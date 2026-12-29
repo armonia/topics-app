@@ -234,16 +234,16 @@ test("CHROME-UNDER-01: what scrolls passes under the bar in every page of the ap
 test("CHROME-UNDER-03: a page's commands stand on the title row, its name is written once, and nothing of it stays over the text", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-03" });
   await seed(request, [{ id: "__dashboard__", type: "dashboard" }]);
-  const range = page.getByTestId("hub-usage-range-7");
+  const fresh = page.getByTestId("title-page-commands").getByTestId("hub-usage-live");
   for (const width of [1440, 900]) {
     await page.setViewportSize({ width, height: 700 });
     await page.goto("/");
-    await expect(page.getByTestId("title-page-commands").getByTestId("hub-usage-range-7")).toBeVisible({ timeout: 20_000 });
-    const [name, live, commands, add] = await Promise.all([title(page), page.getByTestId("hub-usage-live"), range, page.locator('[data-testid="cell-title-row"] button').last()].map((l) => l.boundingBox()));
+    await expect(fresh).toBeVisible({ timeout: 20_000 });
+    const [name, live, row] = await Promise.all([title(page), fresh, page.getByTestId("cell-title-row")].map((l) => l.boundingBox()));
     const middle = (b: typeof name) => b!.y + b!.height / 2;
-    expect(Math.abs(middle(name) - middle(commands)), `${width}: one row`).toBeLessThan(2);
+    expect(Math.abs(middle(name) - middle(live)), `${width}: one row`).toBeLessThan(2);
     expect(live!.x, `${width}: after the name`).toBeGreaterThan(name!.x + name!.width);
-    expect(commands!.x + commands!.width, `${width}: before the plus`).toBeLessThanOrEqual(add!.x);
+    expect(live!.x + live!.width, `${width}: inside the row`).toBeLessThanOrEqual(row!.x + row!.width);
     // Its name is on the title alone: in the page it is for who listens to it.
     const names = await page.locator('[data-testid="dashboard-pane"] h1').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
     expect(names.every((w) => w <= 1), `${width}: the name is not written again`).toBe(true);
@@ -251,10 +251,10 @@ test("CHROME-UNDER-03: a page's commands stand on the title row, its name is wri
     const stuck = await page.locator('[data-testid="dashboard-pane"] *').evaluateAll((els) => els.filter((el) => /sticky|fixed/.test(getComputedStyle(el).position)).length);
     expect(stuck, `${width}: no second bar`).toBe(0);
   }
-  // No title row for them on a phone: the first row of the page, which scrolls with it.
+  // On a phone too, on the title's bar: once, and never a row of the page.
   await page.setViewportSize({ width: 375, height: 700 });
-  await expect(page.locator('[data-testid="dashboard-pane"] [data-testid="page-commands"]').getByTestId("hub-usage-range-7")).toBeVisible();
-  await expect(page.getByTestId("hub-usage-range-7")).toHaveCount(1);
+  await expect(fresh).toBeVisible();
+  await expect(page.getByTestId("hub-usage-live")).toHaveCount(1);
 });
 
 test("LAYOUT-TITLE-01e: a browser's signal at rest stands where its dots come up", async ({ page, request }) => {

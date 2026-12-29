@@ -24,7 +24,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
-import { openBoardSheet } from "./helpers/board-sheet";
+import { openBoardSettings } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -164,8 +164,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     });
     await page.goto("/");
     await openBoard(page);
-    await openBoardSheet(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     const menu = page.getByTestId("board-settings-menu");
     const dash = menu.getByTestId("dispatch-dashboard");
     await expect(dash).toBeVisible();
@@ -231,8 +230,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
         await page.setViewportSize({ width, height: 1800 });
         await page.goto("/");
         await openBoard(page);
-        await openBoardSheet(page);
-    await gear(page).click();
+        await openBoardSettings(page);
         const chart = page.getByTestId("board-settings-menu").getByTestId("dispatch-chart");
         await expect(chart).toBeVisible({ timeout: 15000 });
         // The top label is the highest axis text; it must sit wholly inside the chart box.
@@ -256,8 +254,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     await page.setViewportSize({ width: 400, height: 1800 });
     await page.goto("/");
     await openBoard(page);
-    await openBoardSheet(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     const menu = page.getByTestId("board-settings-menu");
     await expect(menu.getByTestId("dispatch-dashboard-queue-row")).toHaveCount(3);
     await expect(menu.getByTestId("dispatch-dashboard-start-now")).toBeVisible();
@@ -285,8 +282,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     });
     await page.goto("/");
     await openBoard(page);
-    await openBoardSheet(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     const menu = page.getByTestId("board-settings-menu");
     const dash = menu;
     const rows = menu.getByTestId("dispatch-dashboard-queue-row");
@@ -315,8 +311,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
       await page.setViewportSize({ width, height: 1800 });
       await page.goto("/");
       await openBoard(page);
-      await openBoardSheet(page);
-    await gear(page).click();
+      await openBoardSettings(page);
       const menu = page.getByTestId("board-settings-menu");
       const answer = menu.getByTestId("dispatch-dashboard-answer");
       await expect(answer).toContainText("2 card sono ferme per un guasto");
@@ -349,8 +344,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
       await page.setViewportSize({ width, height: 1800 });
       await page.goto("/");
       await openBoard(page);
-      await openBoardSheet(page);
-    await gear(page).click();
+      await openBoardSettings(page);
       const menu = page.getByTestId("board-settings-menu");
       // The test env starts with Auto-dispatch off: the red box keeps the fault, the amber one says it is off.
       await expect(menu.getByTestId("dispatch-dashboard-answer")).toContainText("1 card è ferma per un guasto");

@@ -242,7 +242,8 @@ test.describe("Top bar della kanban — si legge da sola", () => {
 
   test("TOPBAR-04: il chip del carico dice l'AZIONE, e non c'è quando non c'è niente da fare", async ({ page }) => {
     await stubProbes(page, { running: 4 }); // 4 in flight, 2 recommended
-    await page.setViewportSize(WIDE);
+    // The first project filter comes before the load on the bar of every project: this wide there is room for both.
+    await page.setViewportSize({ ...WIDE, width: 2700 });
     await page.goto("/");
     await openProjectBoard(page);
 
@@ -306,7 +307,8 @@ test.describe("Top bar della kanban — si legge da sola", () => {
 
   test("TOPBAR-06: le cartelle di lavoro dicono di cosa sono, e come si liberano", async ({ page }) => {
     await stubProbes(page);
-    await page.setViewportSize(WIDE);
+    // The first project filter comes before the load on the bar of every project: this wide there is room for both.
+    await page.setViewportSize({ ...WIDE, width: 2700 });
     await page.goto("/");
     await openProjectBoard(page);
 

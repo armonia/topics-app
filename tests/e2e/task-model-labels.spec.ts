@@ -11,7 +11,7 @@ import { hermetic } from './fixtures/hermetic';
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectInnerPanes, seedProjectPane } from './helpers/api-fixtures';
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { openThisBoard } from './helpers/open-this-board';
-import { openBoardSheet } from './helpers/board-sheet';
+import { openBoardSettings } from './helpers/board-sheet';
 import { clickModel, modelDoor } from './helpers/chat-work';
 
 hermetic(test);
@@ -167,11 +167,9 @@ for (const device of [
 
         await openProjectBoard(page);
         const projectWindow = page.locator(`[data-testid="project-window"][data-project-path="${projectPath}"]`);
-        await openBoardSheet(page, projectWindow);
+        await expect(projectWindow).toBeVisible();
         const settingsButton = page.getByRole('button', { name: /Auto-dispatch settings|Impostazioni auto-dispatch/ });
-        await expect(settingsButton).toBeVisible();
-        await settingsButton.scrollIntoViewIfNeeded();
-        await settingsButton.click();
+        await openBoardSettings(page);
         await expect(settingsButton).toHaveAttribute('aria-expanded', 'true');
         // The per-board rows (the model among them) sit under «This board», closed by default.
         await openThisBoard(page);

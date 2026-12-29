@@ -10,7 +10,7 @@ import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 import { sheetFilterCount, type BoardFilters } from './constants';
-import { InlineFilters } from './InlineFilters';
+import { FilterReset, InlineFilters } from './InlineFilters';
 import { useLayoutMobile } from '../../hooks/useMobile';
 import { BrakeChip } from './BrakeChip';
 import { useBrakeShown } from './useBrakeShown';
@@ -19,6 +19,8 @@ import { ProjectFilterPicker } from './ProjectFilterPicker';
 
 /** Widths of the bar where the next group fits: the search, the views, the grouping with the actions, the rest. */
 const TIERS = [560, 860, 1100, 1360] as const;
+/** On the board of every project the last step waits for the room of the first project filter too: a wider window never takes it back. */
+const TIERS_ALL = [560, 860, 1100, 1480] as const;
 /** «Frenato» with its reason: a state, so it is on the bar before any command. */
 const BRAKE_ROOM = 340;
 /** The board's name and the one button, when only they and the brake are on the bar. */
@@ -28,6 +30,8 @@ const GOALS_ROOM = 60;
 const LOAD_ROOM = 320;
 const PROJECT_MENU = 90;
 const FIRST_PROJECT = 150;
+/** Past the third step, the pixels that let the first project filter in beside the short hint; before them the projects are in the sheet. */
+const PROJECTS_FROM = 80;
 /** The search at the start of each step. Beside the projects the row itself says who gives way (`useSearchRoom`, KANBAN-SEARCH-ROOM-01). */
 const SEARCH_FROM = [0, 144, 144, 200, 208] as const;
 const SEARCH_WHOLE = 248;
@@ -68,17 +72,20 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
   // There the board draws the search itself, on a row of its own.
   const phone = useLayoutMobile();
   return (
-    <PaneCommands tiers={TIERS} reserve={braked ? BRAKE_ROOM : 0}>
+    <PaneCommands tiers={mode === 'all' ? TIERS_ALL : TIERS} reserve={braked ? BRAKE_ROOM : 0}>
       {(tier, spare) => {
         // The projects stand beside the search, and share one room with it, from the third step of a board with more than one.
-        const withProjects = tier > 2 && mode === 'all';
-        let left = spare - (SEARCH_WHOLE - SEARCH_FROM[tier]!) - (withProjects ? FIRST_PROJECT : 0);
+        const withProjects = mode === 'all' && (tier > 3 || (tier === 3 && spare >= PROJECTS_FROM));
+        const from = SEARCH_FROM[tier]! + (mode === 'all' && tier > 3 ? TIERS_ALL[3] - TIERS[3] : 0);
+        let left = spare - (SEARCH_WHOLE - from) - (withProjects ? FIRST_PROJECT : 0);
         const take = (px: number) => { const fits = tier > 3 && left >= px; if (fits) left -= px; return fits; };
         const goalsOnBar = !!goals && take(GOALS_ROOM);
         const loadOnBar = take(LOAD_ROOM);
-        const searchWidth = Math.min(SEARCH_WHOLE, SEARCH_FROM[tier]! + spare);
+        // One word in the search must not push the first project out: there the way to clear it is in the sheet.
+        const resetInSheet = withProjects && tier === 3;
+        const searchWidth = Math.min(SEARCH_WHOLE, from + spare);
         const rowWidth = withProjects ? SEARCH_WHOLE + FIRST_PROJECT + PROJECT_MENU + left : searchWidth;
-        const search = <div className="flex w-full" style={tier ? { width: rowWidth } : undefined}><InlineFilters filters={filters} onFiltersChange={onFiltersChange} tasks={tasks} mode={mode} searchOnly={!withProjects} /></div>;
+        const search = <div className="flex w-full" style={tier ? { width: rowWidth } : undefined}><InlineFilters filters={filters} onFiltersChange={onFiltersChange} tasks={tasks} mode={mode} searchOnly={!withProjects} resetInSheet={resetInSheet} /></div>;
         // The button says what is on where the bar does not show it: the projects, «For you», the cards of no version.
         const count = sheetFilterCount(withProjects ? { ...filters, projectId: [] } : filters)
           + (tier === 0 && !phone && filters.forYou ? 1 : 0) + (unversioned?.on ? 1 : 0);
@@ -97,7 +104,8 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
                 <SheetSection title={tr('board.sheet.show')}>
                   {tier < 2 && scope}
                   {origin(tier === 0 ? 'all' : 'rest')}
-                  {tier < 3 && <div className="flex w-full empty:hidden">{project}</div>}
+                  {!withProjects && <div className="flex w-full empty:hidden">{project}</div>}
+                  {resetInSheet && <FilterReset filters={filters} onFiltersChange={onFiltersChange} named />}
                 </SheetSection>
                 <SheetSection title={tr('board.sheet.view')}>
                   {tier < 2 && view(true)}

@@ -135,7 +135,8 @@ test.describe("at 1440", () => {
     // «agenda» sorts before the scene's own projects and is short: it is the one that finds room at 1440.
     const more = await addSceneProjects(request, ["agenda", "blog", "corsi", "negozio", "turni"]);
     try {
-      await openSceneBoard(page, "all");
+      // Tabs at the side: five more projects are five tabs, and a strip of them leaves the board one button.
+      await openSceneBoard(page, "all", { "app-settings": JSON.stringify({ tabsPosition: "side" }) });
       const chips = page.locator('[data-testid^="project-filter-chip-"]');
       await expect(chips, "the scene's three and these five").toHaveCount(8);
       const measure = () => page.getByTestId("board-toolbar").evaluate((bar) => {

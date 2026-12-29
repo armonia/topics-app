@@ -55,7 +55,7 @@ import { removeTmpDir } from "./helpers/file-project";
 import { openAdvanced, openCapMode } from "./helpers/open-cap-mode";
 import { openThisBoard } from "./helpers/open-this-board";
 import { openAddMenuItem } from "./helpers/add-menu";
-import { openBoardSheet } from "./helpers/board-sheet";
+import { openBoardSettings } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -256,8 +256,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await page.setViewportSize({ width: 1000, height: 560 });
     await page.goto("/");
     await openBoard(page);
-    await openBoardSheet(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await expect(panel(page)).toBeVisible();
     const m = (await menu(page).boundingBox())!;
     expect(m.y + m.height, "il pannello esce dal fondo della finestra").toBeLessThanOrEqual(560);
@@ -551,8 +550,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
       // The panel changes shape with the width and may close on the way: retried until the field holds.
       await expect(async () => {
         if (!(await again.isVisible())) {
-          await openBoardSheet(page);
-          await gear(page).click();
+          await openBoardSettings(page);
           await openThisBoard(page);
         }
         await again.scrollIntoViewIfNeeded({ timeout: 2_000 });

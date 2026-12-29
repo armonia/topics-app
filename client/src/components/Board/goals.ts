@@ -244,10 +244,13 @@ type Waiter = Pick<BoardTask, 'status' | 'archived' | 'reviewPlace' | 'waitOnPer
  * Does the card really wait for a person? `waitOnPerson` minus the technical
  * cases: a note of the machine, and a review that only waits for CI, landing or
  * another card. In review the server's place is the answer, the one the column
- * and the badge already show.
+ * and the badge already show, but for a note of the machine.
  */
 export function awaitsPerson(task: Waiter): boolean {
-  if (task.status === 'review' && task.reviewPlace) return taskWaitsOnPerson(task);
+  if (task.status === 'review' && task.reviewPlace) {
+    if (!taskWaitsOnPerson(task)) return false;
+    if (task.waitOnPerson?.reason !== 'question' && task.waitOnPerson?.reason !== 'human_ask') return true;
+  }
   const wait = task.waitOnPerson;
   if (!wait) return false;
   if (wait.reason === 'human_ask') return task.humanAskClass !== 'system' && !isMachineAsk(wait.detail?.trim());

@@ -56,6 +56,8 @@ test.beforeEach(async ({ page, request }) => {
   });
 });
 
+/** The name alone on the bar, the app as it comes: a strip of tabs takes its own room from the commands. */
+const TABS_AT_THE_SIDE = { "app-settings": JSON.stringify({ tabsPosition: "side" }) };
 const LONG = "cerca, priorità, @agente, etichetta…";
 const SHORT = "cerca…";
 
@@ -75,7 +77,7 @@ const bar = (page: Page) => page.getByTestId("board-toolbar").evaluate((el) => {
 test("at 1440 with «Consegna» lit the first project keeps its place and its numbers, and the hint is whole", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await openSceneBoard(page, "all");
+  await openSceneBoard(page, "all", TABS_AT_THE_SIDE);
   await expect(page.getByTestId("delivery-badge")).toContainText("2");
   await expect(page.locator("[data-task-card]").first()).toBeVisible();
   const opened = await frames(page);
@@ -100,7 +102,7 @@ test("resizing goes from one hint to the other once, with no cut frame, and the 
   test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
   // From 1536 up the views carry their names, and take back the room a wider window gives: hence this far.
   await page.setViewportSize({ width: 2000, height: 900 });
-  await openSceneBoard(page, "all");
+  await openSceneBoard(page, "all", TABS_AT_THE_SIDE);
   await expect(page.getByTestId("delivery-badge")).toContainText("2");
   expect(await bar(page), "wide enough for the hint and both projects").toMatchObject({ hint: LONG, filters: 2 });
   await frames(page);
@@ -129,7 +131,7 @@ for (const lit of [true, false]) {
     // At rest: the closed cards answer as the server has them, with no debt.
     if (!lit) await page.route((url) => url.pathname === "/api/all-boards/tasks", (route) => route.continue());
     await page.setViewportSize({ width: 1200, height: 900 });
-    await openSceneBoard(page, "all");
+    await openSceneBoard(page, "all", TABS_AT_THE_SIDE);
     await expect(page.locator("[data-task-card]").first()).toBeVisible();
     const seen: Record<string, unknown>[] = [];
     for (let width = 1200; width <= 1760; width += 10) {
@@ -152,12 +154,15 @@ for (const lit of [true, false]) {
     const badge = page.getByTestId("delivery-badge");
     if (lit) await expect(page.getByTestId("delivery-unlanded-count")).toHaveText("2");
     else await expect(badge).toHaveText("Consegna");
-    expect(seen.filter((s) => s.row).length, "most of these widths have the projects on the bar").toBeGreaterThan(30);
+    expect(seen.filter((s) => s.row).length, "most of these widths have the projects on the bar").toBeGreaterThan(25);
     expect(seen.filter((s) => s.row && !s.filters).map((s) => s.width), "widths with the projects on the bar and no filter of theirs").toEqual([]);
     expect(seen.filter((s) => (s.cut as string[]).length).map((s) => [s.width, s.cut]), "words cut").toEqual([]);
     expect(seen.filter((s) => (s.over as number) > 1).map((s) => s.width), "widths where the bar runs past the edge").toEqual([]);
     expect((await frames(page)).cut, "no frame showed a cut hint").toBe(0);
-    expect(seen.at(-1), "wide enough for every word").toMatchObject({ views: true, conductor: true, hint: LONG });
+    await page.setViewportSize({ width: 2200, height: 900 });
+    await expect.poll(() => bar(page), { message: "wide enough for the long hint and a filter" }).toMatchObject({ hint: LONG });
+    await expect(page.getByTestId("board-view-grid").locator("span"), "and for the views' names").toBeVisible();
+    await expect(page.getByTestId("board-open-orchestrator").locator("span")).toBeVisible();
   });
 }
 
@@ -167,7 +172,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.addInitScript((t) => { localStorage.setItem("theme", t); }, theme);
     await page.emulateMedia({ colorScheme: theme });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await openSceneBoard(page, "all");
+    await openSceneBoard(page, "all", TABS_AT_THE_SIDE);
     const count = page.getByTestId("delivery-unlanded-count");
     await expect(count).toHaveText("2");
     const ratio = await paintedContrast(count);
