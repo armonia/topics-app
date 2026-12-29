@@ -15,6 +15,9 @@ pub struct RequestSources {
     pub other_cards: String,
     /// What the person wrote afterwards: a newer decision replaces an older request.
     pub later: String,
+    /// What the chat answered and ran from the person's message on: what needs no card.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub delivered: String,
 }
 
 const MAX_REQUEST: usize = 16_000;
@@ -41,6 +44,98 @@ pub const REQUEST_RULES: [&str; 9] = [
     r#"Only "missing" blocks. A request covered or superseded never does. An agent saying it is done is not a proof on its own; a question or a request to explain is done when the agent's words answer it."#,
     r#"For each missing request quote the person's own words, so that a card for it is already written. Never create the card."#,
 ];
+
+/// How the card reviewer reads the chat its message was written in.
+pub const CARD_DELIVERED_RULE: &str = r#"DELIVERED is what the chat of MESSAGE answered and ran from that message on. A request answered or done there is "done": it is not this card's work, and its absence from the diff is never a reason to reject. A line starting with ">" is a tool call that chat really ran ("[failed]" if it ended in error). An agent only saying it will do something proves nothing."#;
+
+/// What a send-back says of a request the card was never about.
+pub const OUTSIDE_CARD_NOTE: &str = "Una richiesta del messaggio che non è di questa card si chiude nominando la card che la porta (l'id), o aprendone una, nella consegna o nel thread."; // allow-italian: the agent-facing wording is the data
+
+const OPEN_WORDS: [&str; 2] = ["non fatta", "missing"]; // allow-italian: the reviewer's vocabulary
+const LEADING_WORDS: [&str; 4] = ["non fatta", "fatta", "scartata", "non visto qui"]; // allow-italian: the reviewer's vocabulary
+const STATUS_WORDS: [&str; 8] = ["non fatta", "fatta", "scartata", "non visto qui", "done", "covered by", "superseded by", "missing"]; // allow-italian: the reviewer's vocabulary
+
+/// What follows `word` when `text` opens with it as a whole word.
+fn after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    let rest = text.strip_prefix(word)?;
+    (!rest.starts_with(char::is_alphabetic)).then_some(rest)
+}
+
+/// The line past its bullets and numbers, and what follows each of its colons.
+fn status_places(line: &str) -> (&str, Vec<&str>) {
+    let leading = line.trim_start_matches(|c: char| !c.is_alphabetic());
+    let after = line.match_indices(':').map(|(at, _)| {
+        let rest = line[at + 1..].trim_start();
+        rest.strip_prefix(['"', '\'']).unwrap_or(rest)
+    });
+    (leading, after.collect())
+}
+
+/// Why an "ok" of the card reviewer cannot be taken: every list has a line that
+/// answers a request, and none that leaves one open (`readCardVerdict`).
+pub fn unread_card_ok(note: &str, requests: &[String]) -> Option<&'static str> {
+    let lines: Vec<String> = note.split('\n').chain(requests.iter().map(String::as_str)).map(|l| l.trim().to_lowercase()).collect();
+    let outcome = |line: &String| {
+        let (leading, after) = status_places(line);
+        LEADING_WORDS.iter().any(|w| after_word(leading, w).is_some()) || after.iter().any(|rest| STATUS_WORDS.iter().any(|w| after_word(rest, w).is_some()))
+    };
+    let open = |line: &String| {
+        let (leading, after) = status_places(line);
+        let closes = |rest: &str| {
+            let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '.'));
+            rest.is_empty() || rest.starts_with('(')
+        };
+        OPEN_WORDS.iter().any(|w| after_word(leading, w).is_some()) || after.iter().any(|rest| OPEN_WORDS.iter().any(|w| after_word(rest, w).is_some_and(closes)))
+    };
+    if !lines.iter().any(outcome) {
+        return Some("an ok with no outcome line for the requests");
+    }
+    lines.iter().any(open).then_some("an ok that lists a request not done")
+}
+
+/// The keys a person's send carries: a UUID from the app (`steer-` mid-turn).
+/// Mandates, wakes and mail waits are machine text, stored with role `user` too.
+fn is_person_key(key: &str) -> bool {
+    let id = key.strip_prefix("steer-").unwrap_or(key);
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => matches!(b, b'0'..=b'9' | b'a'..=b'f'),
+        })
+}
+
+const CHANNEL_KEY: &str = "channels-turn-";
+const CHANNEL_OPEN: &str = "<messaggio da=\""; // allow-italian: the tag the channels write
+const CHANNEL_CLOSE: &str = "</messaggio>"; // allow-italian: the tag the channels write
+
+/// The messages people sent inside a channel turn; `da="-"` is a scheduled job.
+fn channel_messages(content: &str) -> String {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = content[from..].find(CHANNEL_OPEN).map(|i| from + i) {
+        let body = at + CHANNEL_OPEN.len();
+        if content[body..].starts_with("-\"") {
+            from = body;
+            continue;
+        }
+        let Some(end) = content[body..].find(CHANNEL_CLOSE).map(|i| body + i + CHANNEL_CLOSE.len()) else { break };
+        found.push(&content[at..end]);
+        from = end;
+    }
+    found.join("\n")
+}
+
+/// The part of a `user` row a person typed, told by the key of the send
+/// (`server/lib/person-text.ts`). `content` comes trimmed.
+pub fn person_text(content: &str, key: &str) -> String {
+    if is_person_key(key) {
+        content.to_string()
+    } else if key.starts_with(CHANNEL_KEY) {
+        channel_messages(content)
+    } else {
+        String::new()
+    }
+}
 
 const CUT: &str = "\n[...cut]\n";
 /// The cut inside a command, which stays one line.
@@ -121,7 +216,7 @@ fn pieces(s: &str, max: usize) -> Vec<String> {
 }
 
 /// What was run and answered from exchange `first` on: a request can be answered later.
-fn delivered_from(exchanges: &[Exchange], first: usize) -> String {
+pub fn delivered_from(exchanges: &[Exchange], first: usize) -> String {
     let kept: Vec<(String, Vec<(String, &[String])>)> = exchanges[first..]
         .iter()
         .enumerate()
@@ -240,11 +335,14 @@ pub fn source_blocks(sources: &RequestSources, nonce: &str) -> Vec<String> {
     if !sources.later.is_empty() {
         out.push(fence("LATER", nonce, &tail(&sources.later, MAX_LATER)));
     }
+    if !sources.delivered.is_empty() {
+        out.push(fence("DELIVERED", nonce, &sources.delivered));
+    }
     out
 }
 
 /// The mandate of the check that runs before a finished chat is archived.
-pub fn build_chat_audit(sources: &RequestSources, delivered: &str, nonce: &str) -> String {
+pub fn build_chat_audit(sources: &RequestSources, nonce: &str) -> String {
     let mut lines = vec![
         "You check whether a chat can be closed. Answer with ONE JSON object and nothing else.".to_string(),
         format!(r#"The object always carries "nonce":"{nonce}". An answer without it, or with other text around it, is discarded."#),
@@ -255,6 +353,5 @@ pub fn build_chat_audit(sources: &RequestSources, delivered: &str, nonce: &str) 
     lines.push(r##"Outcomes, with the keys in this order, so that the list is written before the verdict. Every line starts with the #N of its message and every #N of MESSAGE has at least one line ("#N: no request" when it asks for nothing): an answer that skips a number is discarded, "ok" or "reject". {"nonce":"...","requests":["#N <request>: done (proof) | covered by <id> | superseded by <words> | missing"],"verdict":"ok"} when no line says missing; {"nonce":"...","requests":[...],"verdict":"reject","missing":["..."],"why":"..."} when at least one does. Never "reject" with no missing line. "missing" holds one entry per missing request: the words of that request alone, copied exactly from MESSAGE. "why" is ONE line, in the language of the person's messages: the chat stays open, each missing request in their words, and an offer to open a card for them."##.to_string());
     lines.push(String::new());
     lines.extend(source_blocks(sources, nonce));
-    lines.push(fence("DELIVERED", nonce, delivered));
     lines.join("\n")
 }

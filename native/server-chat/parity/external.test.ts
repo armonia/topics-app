@@ -709,6 +709,17 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
   db.run("INSERT INTO task_comments VALUES ('c4', 'agent:t1', ?, 'comment')", [`added  the\n${"ask 🎉 ".repeat(100)}end`]);
   db.run("UPDATE tasks SET assigned_topic_id = 'w' WHERE id = 'c3'");
   db.run("INSERT INTO task_comments VALUES ('c3', 'agent:w', ?, 'comment'), ('c3', 'agent:r', 'merge', 'comment')", [`delivered  the\n${"row 🎉 ".repeat(200)}end`]);
+  // Machine text stored as the person's, another agent's steer, a channel envelope; a card the thread names.
+  const uid = "00000000-0000-4000-8000-000000000009";
+  for (const [id, content, key, blocks] of [
+    ["k1", "do the whole board", "drive:1", null],
+    ["k2", "rewrite everything", `steer-${uid}`, '[{"kind":"steered","byAgent":true}]'],
+    ["k3", "from a channel agent", uid, '[{"kind":"steered","route":{"kind":"channel"}}]'],
+    ["k4", '<history>old ask</history><messaggio da="Ann">move the panel</messaggio>', "channels-turn-9", null],
+    ["k5", "and the footer", uid, null],
+  ] as const) db.run("INSERT INTO messages VALUES (?, 's', 'user', ?, ?, ?, NULL, NULL, ?)", [id, content, blocks, ++order, key]);
+  db.run("INSERT INTO tasks (id, text, status, created_source, archived) VALUES ('aaaaaaaa-1', 'named', 'todo', NULL, 0), ('c5', 'shipped', 'done', 'message:m1', 1), ('c6', 'dropped', 'todo', 'message:m1', 1)");
+  db.run("INSERT INTO task_comments VALUES ('c1', 'agent:x', 'The rest is card aaaaaaaa.', 'comment')");
   // One entry per reading, in the order the gate asks: `missing:<quote>|<quote>:<line>` or `ok:<line>|<line>`.
   const ok = "ok:#1 blue button: done|- #2 forget the csv: superseded by the newer words";
   // An "ok" that skips a message, and one whose list leaves a request open.

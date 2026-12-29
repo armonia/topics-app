@@ -161,6 +161,12 @@ export interface ScheduledReviewDeps {
   decidedSince?(card: ScheduledReviewCard): boolean;
   /** Send the card back to its agent with `why`; `true` = it left review. */
   bounce(card: ScheduledReviewCard, why: string): boolean;
+  /** Has the card used all its automatic send-backs? A refused one is then a person's turn. */
+  roundsSpent?(card: ScheduledReviewCard): boolean;
+  /** Was this very commit already left to a person with no send-back left, and has nobody spoken since? */
+  leftAtCap?(card: ScheduledReviewCard): boolean;
+  /** Write on the card why it now waits for a person, once per commit. */
+  sayCapped?(card: ScheduledReviewCard, why: string): void;
   /** Answer the agent's technical question and send the card back; `true` = it left review. */
   answer(card: ScheduledReviewCard, text: string): boolean;
   /** Write the verdict as a row of the card's bar, so the automatic land's verdict reads it. */
@@ -309,6 +315,18 @@ async function passNoDelivery(card: ScheduledReviewCard, deps: ScheduledReviewDe
   return deps.closeWithProof?.(card, d.proof) ? pass("closed", d.proof) : pass("held", "the close was refused");
 }
 
+/**
+ * The send-back of a delivery. Refused because the rounds are spent, the card is a
+ * person's and says why: staying silent would ask the model again at every pass,
+ * until one "ok" by chance landed it.
+ */
+function sendBack(card: ScheduledReviewCard, deps: ScheduledReviewDeps, why: string, reason: string, refused: Pass = pass("skipped")): Pass {
+  if (deps.bounce(card, why)) return pass("bounced", reason);
+  if (deps.decidedSince?.(card) === true || deps.turnIsLive(card) || !deps.roundsSpent?.(card)) return refused;
+  deps.sayCapped?.(card, reason);
+  return pass("person", `${reason}; the send-back is exhausted`);
+}
+
 async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, now: Date): Promise<Pass> {
   const commit = card.deliveryCommit;
   const covered = deps.covers?.(card.projectId) ?? [];
@@ -317,7 +335,7 @@ async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, 
   const noBar = covered.length > 0 && card.boardHasBar === false && (card.checksState === null || card.checksState === "unknown");
   // Only a commit the bar already cleared is judged: a running, missing or red bar belongs to the other doors.
   if (!noBar && (card.checksState !== "pass" || !sameCommit(card.checksCommit, commit))) return pass("skipped");
-  if (deps.turnIsLive(card)) return pass("skipped");
+  if (deps.turnIsLive(card) || deps.leftAtCap?.(card)) return pass("skipped");
   // Every pass is stamped before it starts, whatever it ends in: an unmeasured card, a held land or a person's card
   // is looked at again after the interval, never at the next beat (a pass runs git and tests).
   deps.stamp(card, now.toISOString());
@@ -328,12 +346,12 @@ async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, 
   if (place) return pass("person", `the delivery touches ${place}`);
 
   const earlier = await deps.bouncedBefore(card);
-  if (earlier) return deps.bounce(card, redeliveryMessage(commit, earlier)) ? pass("bounced", "the same commit delivered again after a red") : pass("skipped");
+  if (earlier) return sendBack(card, deps, redeliveryMessage(commit, earlier), "the same commit delivered again after a red");
 
   const claims = await deps.falseMainClaims(card).catch(() => null);
   if (claims && claims.length > 0) {
     const why = `Ripasso a orario su \`${short(commit)}\`: dici che ${claims.slice(0, 5).join(", ")} è già su main, ma origin/main non ha quel commit. Consegna il lavoro invece di dichiararlo fatto.`;
-    return deps.bounce(card, why) ? pass("bounced", "a claim of already on main that origin/main does not bear out") : pass("skipped");
+    return sendBack(card, deps, why, "a claim of already on main that origin/main does not bear out");
   }
 
   // `null` is "could not tell", never "no": the card then goes through the ordinary review below.
@@ -357,19 +375,21 @@ async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, 
   }
 
   const ci = await deps.prCi?.(card);
-  if (ci?.kind === "red") return deps.bounce(card, ciRedMessage(commit, ci.name)) ? pass("bounced", `pull request CI red: ${ci.name}`) : pass("skipped");
+  if (ci?.kind === "red") return sendBack(card, deps, ciRedMessage(commit, ci.name), `pull request CI red: ${ci.name}`);
   if (ci?.kind === "waiting" || ci?.kind === "expired") return pass("held", `pull request CI: ${ci.why}`);
 
   const report = await deps.inspect(card, files, ci?.kind === "go" && !!ci.unitRan).catch((e): InspectionReport => ({ kind: "unmeasured", why: String(e) }));
   if (report.kind === "unmeasured") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} non misurata: ${report.why}`); return pass("unmeasured", report.why); }
-  if (report.kind !== "green") return deps.bounce(card, scheduledReviewMessage(commit, report)) ? pass("bounced", report.kind === "red" ? "tests red" : "conflict with main") : pass("skipped");
+  if (report.kind !== "green") return sendBack(card, deps, scheduledReviewMessage(commit, report), report.kind === "red" ? "tests red" : "conflict with main");
 
   const sense: Sensed = await (covered.length > 0 ? senseCovered(card, files, deps, covered) : deps.sense(card, files))
     .catch((e): SenseVerdict => ({ kind: "unmeasured", why: String(e) }));
   if (sense.kind === "unmeasured") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} senso non misurato: ${sense.why}`); return pass("unmeasured", sense.why); }
-  if (sense.kind === "split") return deps.bounce(card, splitMessage(commit, sense.chunks)) ? pass("bounced", "the delivery is too large: sent back to be split") : pass("held", "the delivery is too large and the send-back was refused");
+  if (sense.kind === "split") {
+    return sendBack(card, deps, splitMessage(commit, sense.chunks), "the delivery is too large: sent back to be split", pass("held", "the delivery is too large and the send-back was refused"));
+  }
   if (sense.kind === "person") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} a una persona: ${sense.why}`); return pass("person", sense.class ? `${sense.class}: ${sense.why}` : sense.why); }
-  if (sense.kind === "reject") return deps.bounce(card, `Ripasso a orario su \`${short(commit)}\`: ${sense.why}${sense.mark ? `\n\n${sense.mark}` : ""}`) ? pass("bounced", sense.why) : pass("skipped");
+  if (sense.kind === "reject") return sendBack(card, deps, `Ripasso a orario su \`${short(commit)}\`: ${sense.why}${sense.mark ? `\n\n${sense.mark}` : ""}`, sense.why);
   if (sense.kind === "answer") return deps.answer(card, sense.text) ? pass("answered", "a technical question answered") : pass("skipped");
   // A question the reviewer did not answer stays with the person who was asked.
   const ask = (card.humanAsk ?? "").trim();
