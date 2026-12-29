@@ -776,7 +776,9 @@ impl ChromiumEngine {
                     },
                 };
                 // A slow viewer drops frames, it does not delay the others.
-                ctx.cast.lock().await.viewers.retain(|(_, tx)| !matches!(tx.try_send(frame.clone()), Err(mpsc::error::TrySendError::Closed(_))));
+                let mut cast = ctx.cast.lock().await;
+                cast.viewers.retain(|(_, tx)| !matches!(tx.try_send(frame.clone()), Err(mpsc::error::TrySendError::Closed(_))));
+                cast.last = Some(frame);
             }
             "Page.lifecycleEvent" if p["frameId"] == page.frame_id.as_str() => {
                 let (loader, name) = (p["loaderId"].as_str().unwrap_or("").to_owned(), p["name"].as_str().unwrap_or("").to_owned());
@@ -1196,6 +1198,7 @@ impl ChromiumEngine {
             }
         }
         cast.viewers.clear();
+        cast.last = None;
         ctx.casting.store(false, Ordering::SeqCst);
         if std::mem::take(&mut cast.running) && !ctx.is_dead() {
             if let Err(e) = ctx.page.send("Page.stopScreencast", json!({})).await {
@@ -1479,8 +1482,10 @@ impl BrowserEngine for ChromiumEngine {
         // A live context keeps the density it was created with.
         apply_viewport(&ctx.page, size, ctx.device_scale_factor).await?;
         lock(&ctx.data).viewport = Some(size);
-        let cast = ctx.cast.lock().await;
+        let mut cast = ctx.cast.lock().await;
         if cast.running {
+            // Of the old size.
+            cast.last = None;
             // The cast locks its size at start: restart it.
             let params = cast_params(&cast.options, size, ctx.device_scale_factor);
             let restarted = match ctx.page.send("Page.stopScreencast", json!({})).await {
@@ -1512,6 +1517,10 @@ impl BrowserEngine for ChromiumEngine {
         let mut cast = ctx.cast.lock().await;
         let viewer = self.next_viewer.fetch_add(1, Ordering::SeqCst);
         let (tx, frames) = mpsc::channel(2);
+        if let Some(frame) = &cast.last {
+            // The channel is new: it has room.
+            drop(tx.try_send(frame.clone()));
+        }
         cast.viewers.push((viewer, tx));
         // Further viewers join the running cast.
         if !cast.running {

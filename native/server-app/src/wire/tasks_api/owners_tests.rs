@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 use topics_server_tasks_api::{Request, TasksApi};
 
+use super::identity::signer::PERSON_VERDICT_HEADER;
 use crate::App;
 
 /// The app over a new database; the folder goes with the test process.
@@ -34,10 +35,11 @@ async fn seed(app: &Arc<App>, sql: &'static str) {
     app.ctx.db.write(move |db| db.execute_batch(sql)).await.unwrap();
 }
 
-/// A click of the person.
+/// A click of the person, as the door of these routes hands on a signed one: on
+/// a Mac, with its root anchor, an unsigned click is not the person's.
 async fn press(app: &Arc<App>, path: &str) -> (u16, Value) {
     let api = app.services.get::<TasksApi>();
-    let request = Request { method: "POST".into(), path: path.into(), headers: vec![("x-topics-action-origin".into(), "interface".into())], ..Default::default() };
+    let request = Request { method: "POST".into(), path: path.into(), headers: vec![("x-topics-action-origin".into(), "interface".into()), (PERSON_VERDICT_HEADER.into(), "1".into())], ..Default::default() };
     let outcome = tokio::task::spawn_blocking(move || api.handle(&request)).await.unwrap().expect("a route");
     (outcome.reply.status, serde_json::from_slice(&outcome.reply.body).unwrap())
 }

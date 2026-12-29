@@ -205,9 +205,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cited-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("long.ts"), "a".repeat(10_001)).unwrap();
-        let shown = dir.to_string_lossy();
-        let text = format!("[@long.ts](/mention/file{shown}/long.ts) [@passwd](/mention/file/etc/passwd)");
-        let block = cited_files_block(&[&text], |p| p.starts_with(&*shown).then(|| PathBuf::from(p)));
+        // As the app writes it: forward slashes, one of them before the path.
+        let shown = dir.to_string_lossy().replace('\\', "/");
+        let text = format!("[@long.ts](/mention/file/{}/long.ts) [@passwd](/mention/file/etc/passwd)", shown.trim_start_matches('/'));
+        let block = cited_files_block(&[&text], |p| p.starts_with(&shown).then(|| PathBuf::from(p)));
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(block.contains(&format!("{}\n...(truncated)", "a".repeat(10_000))), "{block}");
         assert!(block.contains("<file path=\"/etc/passwd\">\n(Error reading file)"), "{block}");

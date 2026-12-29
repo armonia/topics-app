@@ -170,6 +170,8 @@ mod tests {
         assert_eq!(names(), [json!("#lancio"), Value::Null]);
         db.execute_batch(r##"INSERT INTO turns VALUES (2, 'discord', '9', '', 'eccoci', 'done', 6000, '{"chat_title":"#clienti"}');"##).unwrap();
         assert_eq!(names(), [json!("#lancio"), json!("#clienti")]);
+        // Windows removes no file that is still open.
+        drop(db);
         std::fs::remove_dir_all(home).unwrap();
     }
 

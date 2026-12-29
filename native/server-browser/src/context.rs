@@ -144,6 +144,8 @@ pub struct Cast {
     pub running: bool,
     pub options: ScreencastOptions,
     pub viewers: Vec<(u64, mpsc::Sender<Frame>)>,
+    /// The latest frame, for a viewer that joins: a still page sends no other.
+    pub last: Option<Frame>,
 }
 
 pub enum Owner {

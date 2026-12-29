@@ -306,6 +306,23 @@ fn detach(command: &mut Command) {
     }
 }
 
+/// Windows has no `/bin/sh`: the one of Git, which a checkout comes with. With
+/// no Git found the spawn fails and the check is not measured.
+fn check_shell(path: Option<&str>) -> String {
+    if !cfg!(windows) {
+        return "/bin/sh".into();
+    }
+    let folders: Vec<PathBuf> = path.map(|p| std::env::split_paths(p).collect()).unwrap_or_default();
+    git_shell(&folders).map_or_else(|| "sh.exe".into(), |sh| sh.to_string_lossy().into_owned())
+}
+
+/// `bin\sh.exe` of the Git whose `cmd` or `bin` folder is on the path.
+fn git_shell(folders: &[PathBuf]) -> Option<PathBuf> {
+    folders.iter().filter(|dir| dir.join("git.exe").is_file()).find_map(|dir| {
+        dir.ancestors().skip(1).take(2).map(|root| root.join("bin").join("sh.exe")).find(|sh| sh.is_file())
+    })
+}
+
 fn spawn(host: &dyn ChecksHost, check: &ReviewCheck, opts: &ExecOpts) -> Result<Child, String> {
     let given = |name: &str| opts.env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
     let path = given("PATH").or_else(|| std::env::var("PATH").ok());
@@ -313,8 +330,7 @@ fn spawn(host: &dyn ChecksHost, check: &ReviewCheck, opts: &ExecOpts) -> Result<
     if let Some(note) = note {
         host.log(LogLevel::Warn, &note);
     }
-    // The same shell on Windows, where it is not there: the check is not measured, as in Bun.
-    let argv = host.low_priority_argv(vec!["/bin/sh".into(), "-lc".into(), check.cmd.clone()]);
+    let argv = host.low_priority_argv(vec![check_shell(path.as_deref()), "-lc".into(), check.cmd.clone()]);
     let program = argv.first().ok_or("no command to run")?;
     let slots = std::env::var("TOPICS_GATE_SLOTS").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| host.gate_slots().to_string());
     let mut command = Command::new(program);
@@ -333,6 +349,10 @@ fn spawn(host: &dyn ChecksHost, check: &ReviewCheck, opts: &ExecOpts) -> Result<
         .stderr(Stdio::piped());
     if let Some(path) = pinned.filter(|p| !p.is_empty()) {
         command.env("PATH", path);
+    }
+    // A login shell of Git for Windows stays in the checkout only when told to.
+    if cfg!(windows) {
+        command.env("CHERE_INVOKING", "1");
     }
     detach(&mut command);
     command.spawn().map_err(|e| spawn_error(&e, program))
@@ -610,4 +630,25 @@ async fn run_process(host: Arc<dyn ChecksHost>, check: &ReviewCheck, opts: &Exec
         tail: tail.unwrap_or_else(|| if timed_out { "(nessun output prima del timeout)" } else { "(nessun output)" }.into()),
         ..CheckRun::default()
     })
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::git_shell;
+
+    #[test]
+    fn the_shell_of_git_is_found_from_the_folder_git_runs_from() {
+        let root = std::env::temp_dir().join(format!("git-shell-{}", std::process::id()));
+        for dir in ["Git/cmd", "Git/bin", "Git/mingw64/bin", "other"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in ["Git/cmd/git.exe", "Git/mingw64/bin/git.exe", "Git/bin/sh.exe"] {
+            std::fs::write(root.join(file), "").unwrap();
+        }
+        let sh = Some(root.join("Git/bin/sh.exe"));
+        assert_eq!(git_shell(&[root.join("other"), root.join("Git/cmd")]), sh);
+        assert_eq!(git_shell(&[root.join("Git/mingw64/bin")]), sh);
+        assert_eq!(git_shell(&[root.join("other")]), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

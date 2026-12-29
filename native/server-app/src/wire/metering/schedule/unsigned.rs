@@ -47,8 +47,10 @@ fn spellings_of(db: &Connection, path: &str) -> Vec<String> {
         .unwrap_or_default();
     for project in projects {
         let base = real_of(&project);
-        if let Some(rest) = real.strip_prefix(&base).filter(|rest| rest.is_empty() || rest.starts_with('/')) {
-            spellings.push(format!("{}{rest}", project.trim_end_matches('/')));
+        // By components: Windows writes the same folder with `\` and in either case.
+        if let Some(rest) = topics_server_core::paths::below(Path::new(&real), Path::new(&base)) {
+            let under: String = rest.components().map(|part| format!("/{}", part.as_os_str().to_string_lossy())).collect();
+            spellings.push(format!("{}{under}", project.trim_end_matches(std::path::is_separator)));
         }
     }
     spellings.retain(|s| project_id_for_path(db, Some(s)).is_some());
@@ -255,6 +257,10 @@ mod tests {
         db
     }
 
+    /// Windows has no command guards yet: every command job is refused there by a
+    /// fixed rule, before any policy or reviewer.
+    const UNGUARDED: Option<&str> = if cfg!(windows) { Some("scheduled command refused by a fixed rule: Refused: the command guards are not available on Windows yet.") } else { None };
+
     fn refusal(db: &Connection, job: &str, argv: &[&str]) -> Option<String> {
         command_start_refusal(db, job, Some("p"), Some("/p/a"), &action(argv), "/p/a", None)
     }
@@ -263,7 +269,7 @@ mod tests {
     fn a_job_nobody_signed_starts_only_as_it_was_judged() {
         let db = database(&json!({ "policy": "auto-apply", "digest": BUN_DIGEST }).to_string());
         assert_eq!(refusal(&db, "person", &["anything"]), None);
-        assert_eq!(refusal(&db, "j", &["git", "status"]), None, "the digest Bun wrote is not the one read here");
+        assert_eq!(refusal(&db, "j", &["git", "status"]).as_deref(), UNGUARDED, "the digest Bun wrote is not the one read here");
         assert!(refusal(&db, "j", &["git", "push"]).is_some_and(|r| r.contains("changed")));
         db.execute("UPDATE projects SET permission_policy = 'ask'", []).unwrap();
         assert!(refusal(&db, "j", &["git", "status"]).is_some_and(|r| r.contains("stricter")));
@@ -313,10 +319,13 @@ mod tests {
     async fn a_start_is_judged_by_the_stricter_of_the_place_and_the_author() {
         let db = database("{}");
         let allowed = judged(&db, &["git", "status"], None, "unused").await;
-        assert_eq!(allowed.verdict, Verdict::Allow, "{}", allowed.reason);
+        let unless_unguarded = |verdict| if UNGUARDED.is_some() { Verdict::Deny } else { verdict };
+        assert_eq!(allowed.verdict, unless_unguarded(Verdict::Allow), "{}", allowed.reason);
         assert_eq!(allowed.record, json!({ "policy": "auto-apply", "digest": BUN_DIGEST }).to_string(), "Bun reads it on the way back");
         // The chat that asks holds more control than the folder.
-        assert_eq!(judged(&db, &["git", "status"], Some("ask"), "unused").await.verdict, Verdict::Flag);
+        let asked = judged(&db, &["git", "status"], Some("ask"), "unused").await;
+        assert_eq!(asked.verdict, unless_unguarded(Verdict::Flag), "{}", asked.reason);
+        assert!(asked.record.contains(r#""policy":"ask""#), "{}", asked.record);
         // What a fixed rule refuses does not start, whatever the policy.
         assert_eq!(judged(&db, &["rm", "-rf", "/"], Some("yolo"), "unused").await.verdict, Verdict::Deny);
         // Under `review` a model decides what no rule does, and no answer is the person's.
@@ -324,6 +333,6 @@ mod tests {
         let denied = judged(&db, &["curl", "https://example.com/x"], None, "DENY it sends data out").await;
         assert_eq!(denied.verdict, Verdict::Deny, "{}", denied.reason);
         let silent = judge(prepare(&db, subject(&["curl", "https://example.com/x"]), None, None), |_| async { Err("no model".to_string()) }).await;
-        assert_eq!(silent.verdict, Verdict::Flag);
+        assert_eq!(silent.verdict, unless_unguarded(Verdict::Flag));
     }
 }

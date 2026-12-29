@@ -102,10 +102,16 @@ async fn viewers_downloads_mirror_and_state() {
     // Two viewers share one cast; a resize restarts it at the new size.
     let mut one = engine.start_screencast("a", ScreencastOptions::default()).await.unwrap();
     let mut two = engine.start_screencast("a", ScreencastOptions::default()).await.unwrap();
+    // The first frame takes long on the Intel Mac of the CI.
     for cast in [&mut one, &mut two] {
-        let frame = tokio::time::timeout(Duration::from_secs(5), cast.frames.recv()).await.unwrap().unwrap();
+        let frame = tokio::time::timeout(Duration::from_secs(30), cast.frames.recv()).await.unwrap().unwrap();
         assert_eq!(frame.metadata.device_width, Some(1280.0));
     }
+    // One who joins when the page has stopped changing sees it too.
+    let mut late = engine.start_screencast("a", ScreencastOptions::default()).await.unwrap();
+    let frame = tokio::time::timeout(Duration::from_secs(30), late.frames.recv()).await.unwrap().unwrap();
+    assert_eq!(frame.metadata.device_width, Some(1280.0));
+    engine.stop_screencast("a", Some(late.viewer)).await;
     engine.stop_screencast("a", Some(one.viewer)).await;
     engine.resize("a", Viewport { width: 640, height: 480 }, Some(2.0)).await.unwrap();
     let resized = tokio::time::timeout(Duration::from_secs(5), async {

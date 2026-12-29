@@ -84,7 +84,8 @@ impl Bench {
         );
         bench.sql(&format!("INSERT INTO worktrees VALUES ('w', '{}', 'work', 'branch', NULL)", text(&bench.wt)));
         let shot = bench.evidence.join("after.png");
-        bench.sql(&format!("INSERT INTO task_comments VALUES ('m', 't', 'see {}', '[\"{0}\"]')", text(&shot)));
+        // As JSON: the backslashes of a Windows path are escapes there.
+        bench.sql(&format!("INSERT INTO task_comments VALUES ('m', 't', 'see {}', '{}')", text(&shot), json!([text(&shot)])));
         bench
     }
 

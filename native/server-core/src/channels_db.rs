@@ -14,13 +14,26 @@ use rusqlite::{Connection, OpenFlags};
 
 const READ: OpenFlags = OpenFlags::SQLITE_OPEN_READ_ONLY.union(OpenFlags::SQLITE_OPEN_NO_MUTEX);
 
+/// `\\?\C:\x`, what `canonicalize` answers on Windows, is `C:\x` in a URL: the
+/// `?` of the prefix would be read as a folder.
+fn without_verbatim(bytes: &[u8]) -> &[u8] {
+    match bytes.strip_prefix(br"\\?\") {
+        Some(rest) if rest.get(1) == Some(&b':') => rest,
+        _ => bytes,
+    }
+}
+
 /// `pathToFileURL(path).href`, for an absolute path.
 fn file_url(path: &Path) -> String {
+    let mut bytes = path.as_os_str().as_encoded_bytes();
+    if cfg!(windows) {
+        bytes = without_verbatim(bytes);
+    }
     let mut url = String::from("file://");
     if cfg!(windows) {
         url.push('/');
     }
-    for &byte in path.as_os_str().as_encoded_bytes() {
+    for &byte in bytes {
         match byte {
             b'\\' if cfg!(windows) => url.push('/'),
             b':' if cfg!(windows) => url.push(':'),
@@ -69,6 +82,14 @@ mod tests {
 
     fn count(db: &Connection) -> i64 {
         db.query_row("SELECT count(*) FROM turns", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_verbatim_drive_path_loses_its_prefix_and_nothing_else_does() {
+        assert_eq!(without_verbatim(br"\\?\C:\a\c.sqlite"), br"C:\a\c.sqlite");
+        for kept in [&br"C:\a"[..], br"\\?\UNC\host\share", br"\\host\share", b"/a/b"] {
+            assert_eq!(without_verbatim(kept), kept);
+        }
     }
 
     #[test]

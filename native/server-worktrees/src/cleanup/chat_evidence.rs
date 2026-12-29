@@ -65,13 +65,23 @@ fn percent(text: &str, keep: &str) -> String {
         .collect()
 }
 
-/// The ways a path under `<kind>/<id>/` is written: plain, Windows, inside JSON, and in a URL.
-fn spellings(kind: &str, topic_id: &str, rel: &str) -> [String; 5] {
+/// The ways a path under `<kind>/<id>/` is written: plain, Windows, inside JSON,
+/// and in a URL. On Windows a chat also mixes the two separators: it appends
+/// `/shot.png` to the folder it was told with backslashes, or the other way round.
+fn spellings(kind: &str, topic_id: &str, rel: &str) -> Vec<String> {
     let path = format!("{kind}/{topic_id}/{rel}");
-    let windows = path.replace('/', "\\");
-    let quoted = Value::from(windows.clone()).to_string();
-    let inside_json = quoted[1..quoted.len() - 1].to_string();
-    [path.clone(), windows, inside_json, percent(&path, "-_.!~*'();/?:@&=+$,#"), percent(&path, "-_.!~*'()")]
+    let mut out = Vec::new();
+    for folder in ['/', '\\'] {
+        for file in ['/', '\\'] {
+            let written = format!("{kind}{folder}{topic_id}{file}{}", rel.replace('/', &file.to_string()));
+            let quoted = Value::from(written.as_str()).to_string();
+            out.push(written);
+            out.push(quoted[1..quoted.len() - 1].to_string());
+        }
+    }
+    out.push(percent(&path, "-_.!~*'();/?:@&=+$,#"));
+    out.push(percent(&path, "-_.!~*'()"));
+    out
 }
 
 fn files_under(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -388,6 +398,17 @@ mod tests {
 
     /// Several steps of rows, a row older than the chat, and a write between the
     /// search and the rewrite: the writer is free and what it wrote stays.
+    #[test]
+    fn a_path_is_known_whichever_separators_it_is_written_with() {
+        let from = spellings("chat-evidence", "t", "report/a.png");
+        let into = spellings("chat-attachments", "t", "report/a.png");
+        assert_eq!(from.len(), into.len());
+        for written in [r"chat-evidence/t\report\a.png", r"chat-evidence\t/report/a.png", r"chat-evidence\\t\\report\\a.png"] {
+            let at = from.iter().position(|n| n == written).unwrap_or_else(|| panic!("{written}: {from:?}"));
+            assert_eq!(into[at], written.replace("chat-evidence", "chat-attachments"));
+        }
+    }
+
     #[test]
     fn the_search_holds_no_writer_and_reads_nothing_older_than_the_chat() {
         let at = std::env::temp_dir().join(format!("chat-evidence-steps-{}", std::process::id()));

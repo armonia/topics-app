@@ -62,8 +62,9 @@ fn best_project<'a>(projects: &'a [Project], here: Option<&str>) -> Option<&'a P
     let here = here.filter(|p| !p.is_empty())?;
     let mut best: Option<(&Project, usize)> = None;
     for project in projects {
-        let base = project.path.trim_end_matches('/');
-        let inside = here == base || here.strip_prefix(base).is_some_and(|rest| rest.starts_with('/'));
+        // Either slash on Windows, the one `/` elsewhere.
+        let base = project.path.trim_end_matches(std::path::is_separator);
+        let inside = here == base || here.strip_prefix(base).is_some_and(|rest| rest.starts_with(std::path::is_separator));
         if inside && best.is_none_or(|(_, len)| base.len() > len) {
             best = Some((project, base.len()));
         }

@@ -42,6 +42,8 @@ impl Server {
         let log = std::fs::OpenOptions::new().create(true).append(true).open(self.root.join("server.log")).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_topics-server-rs"))
             .env_clear()
+            // Windows opens no socket in a process that was not told where the system is.
+            .envs(std::env::var_os("SystemRoot").map(|system| ("SystemRoot", system)))
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("SHELL", "/bin/sh")
             .env("TOPICS_RUST_SOLO", "1")
