@@ -92,6 +92,17 @@ impl Thread<'_> {
         Ok((max_order, parent))
     }
 
+    /// The transaction of a writer that appends. The chat is read once BEFORE the write lock is
+    /// taken: the first read of a long one takes seconds, and every other writer would wait for it.
+    /// Read again inside, it is in memory and still true. Inside an open transaction the lock is
+    /// already held, by a caller that did the same.
+    pub fn append_transaction<T>(&self, session_key: &str, work: impl FnOnce() -> Result<T, ThreadError>) -> Result<T, ThreadError> {
+        if self.db.is_autocommit() {
+            self.last_active_id(session_key)?;
+        }
+        self.transaction(work)
+    }
+
     fn imported_row_params(&self, session_key: &str, msg: &Message, sort_order: i64, live: bool) -> Params {
         let blocks = present(msg.get("blocks"));
         let calls = self.redacted(msg.get("toolCalls"));
@@ -181,7 +192,7 @@ impl Thread<'_> {
             stored.insert("endReason".into(), Value::from("done"));
         }
         let column = self.ports.blocks_column(blocks, true);
-        self.transaction(|| {
+        self.append_transaction(session_key, || {
             let (max_order, parent) = self.next_append_slot(session_key)?;
             stored.insert("parentId".into(), parent);
             self.ports.write_split_row(self.db, &id, &column, &mut |column| {
@@ -222,7 +233,7 @@ impl Thread<'_> {
     }
 
     pub fn create_partial_message(&self, session_key: &str, role: &str) -> Result<Message, ThreadError> {
-        self.transaction(|| {
+        self.append_transaction(session_key, || {
             let (max_order, parent) = self.next_append_slot(session_key)?;
             let id = self.ports.new_id();
             let stored = object(json!({
@@ -255,7 +266,7 @@ impl Thread<'_> {
     /// Reattach after a restart: REUSE the surviving row of the turn, body
     /// untouched, or create a fresh partial one.
     pub fn reuse_or_create_partial_for_reattach(&self, session_key: &str) -> Result<Message, ThreadError> {
-        self.transaction(|| {
+        self.append_transaction(session_key, || {
             let turn = row::all_named_session(self.db, sql::GET_TURN_ROW, session_key)?;
             let found = match turn {
                 Some(found) => Some(found),
@@ -304,7 +315,7 @@ impl Thread<'_> {
 
     /// A spontaneous turn picks up the "no answer" notice before it, when there is one.
     pub fn reuse_headstone_or_create(&self, session_key: &str) -> Result<Message, ThreadError> {
-        self.transaction(|| {
+        self.append_transaction(session_key, || {
             let found = row::first(self.db, sql::GET_LAST_MESSAGE, &[text(session_key)])?;
             let view = found.as_ref().map(|r| {
                 let or_empty = |name: &str| if r.json(name).is_null() { String::new() } else { r.string(name) };
