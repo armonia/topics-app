@@ -11,7 +11,7 @@ import type { Database } from "bun:sqlite";
 
 import { parsePersonAskClass } from "../../shared/ask-class";
 import { cleanImageRef, cleanImageRefs, questionImageRefs } from "../../shared/ask-images";
-import { answersOpenQuestion, type OpenQuestion } from "../../shared/open-questions";
+import { answersOpenQuestion, carriesThisAnswer, type OpenQuestion } from "../../shared/open-questions";
 export type { OpenQuestion };
 export type OpenQuestionOption = OpenQuestion["options"][number];
 
@@ -87,7 +87,7 @@ export function normalizeOptions(raw: unknown): OpenQuestionOption[] {
 }
 
 /** A question of a card that is closed or gone asks nobody anything: it is not listed, whatever its row says. */
-const CARD_STILL_OPEN = "(task_id IS NULL OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = open_questions.task_id AND t.archived = 0 AND t.status != 'done'))";
+export const CARD_STILL_OPEN = "(task_id IS NULL OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = open_questions.task_id AND t.archived = 0 AND t.status != 'done'))";
 
 export function listOpenQuestions(db: Database, topicId: string): OpenQuestion[] {
   const rows = db
@@ -206,9 +206,9 @@ export function closeOpenQuestion(
 
 /** Marks as delivered the answers given on a card that `content`, a message just stored in this chat, carries. True when any was. */
 function markAnswersDelivered(db: Database, topicId: string, content: string): boolean {
-  const owed = db.prepare("SELECT id, question FROM open_questions WHERE topic_id = ? AND answer IS NOT NULL AND delivered_at IS NULL").all(topicId) as { id: string; question: string }[];
-  const carried = owed.filter((q) => answersOpenQuestion(content, q));
+  const owed = db.prepare("SELECT id, question, answer FROM open_questions WHERE topic_id = ? AND answer IS NOT NULL AND delivered_at IS NULL").all(topicId) as { id: string; question: string; answer: string }[];
+  const carried = owed.filter((a) => carriesThisAnswer(content, a));
   const mark = db.prepare("UPDATE open_questions SET delivered_at = ? WHERE id = ?");
-  for (const q of carried) mark.run(new Date().toISOString(), q.id);
+  for (const a of carried) mark.run(new Date().toISOString(), a.id);
   return carried.length > 0;
 }

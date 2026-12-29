@@ -94,8 +94,8 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const send = async (words: string, each: readonly string[]): Promise<boolean> => {
     onError(null);
     try {
-      if (changing) await boardApi.comment(task.projectId, task.id, tr('board.review.changed', { from: decision.words ?? decision.said, to: words }));
-      else if (steps.length > 0 && open.length > 0) await boardApi.answer(task.projectId, task.id, open.map((q, i) => ({ id: q.id, answer: each[i]! })));
+      if (steps.length > 0 && open.length > 0) await boardApi.answer(task.projectId, task.id, open.map((q, i) => ({ id: q.id, answer: each[i]!, ...(changing ? { change: true } : {}) })));
+      else if (changing) await boardApi.comment(task.projectId, task.id, tr('board.review.changed', { from: decision.words ?? decision.said, to: words }));
       else if (task.status !== 'review') await boardApi.comment(task.projectId, task.id, words);
       else await boardApi.review(task.projectId, task.id, 'reject', words);
       clearRaw();

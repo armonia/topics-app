@@ -60,8 +60,9 @@ impl RemoteNodeLane {
         if node.delegation.is_some() {
             return Some("no_road");
         }
-        let card = self.card(task_id).unwrap_or(Value::Null);
-        let answers: Vec<Value> = card["owedAnswers"].as_array().into_iter().flatten().map(|a| json!({ "id": a["id"], "answer": a["answer"] })).collect();
+        let given = owed["answers"].as_array().map(Vec::as_slice).unwrap_or_default();
+        // `change`: the node may hold an earlier answer to the same question, which this one replaces.
+        let answers: Vec<Value> = given.iter().map(|a| json!({ "id": a["id"], "answer": a["answer"], "change": true })).collect();
         let mut input = node.call();
         input["answers"] = answers.into();
         let outcome = match self.ports.answer_run(&input).await {
@@ -74,7 +75,7 @@ impl RemoteNodeLane {
         if outcome == "no_road" {
             return Some("no_road");
         }
-        match self.host.answers_handed_over(task_id, &strings(&owed, "ids")) {
+        match self.host.answers_handed_over(task_id, given) {
             Ok(Some(card)) => self.host.emit(&card),
             Ok(None) => {}
             Err(err) => self.log_error(&format!("node: answers of {task_id} not marked"), &err),
@@ -93,9 +94,9 @@ impl RemoteNodeLane {
         }
     }
 
-    /// What a new run starts with beside the thread: the answers nobody has read yet, and their ids.
-    pub(super) fn owed_brief(&self, task_id: &str) -> Option<(String, Vec<String>)> {
+    /// What a new run starts with beside the thread: the answers nobody has read yet, as words and one by one.
+    pub(super) fn owed_brief(&self, task_id: &str) -> Option<(String, Vec<Value>)> {
         let owed = self.host.owed_answers(task_id)?;
-        Some((text(&owed, "text")?.to_owned(), strings(&owed, "ids")))
+        Some((text(&owed, "text")?.to_owned(), owed["answers"].as_array().cloned().unwrap_or_default()))
     }
 }

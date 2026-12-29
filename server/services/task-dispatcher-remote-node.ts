@@ -972,7 +972,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         created = bundled;
       }
       const { runId } = created;
-      if (owed) svc.answersHandedOver(task.id, owed.ids);
+      if (owed) svc.answersHandedOver(task.id, owed.answers);
       startSetupFails.delete(task.id);
       const cancelCreated = async (): Promise<boolean> => {
         try {

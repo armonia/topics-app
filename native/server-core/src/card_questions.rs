@@ -2,14 +2,14 @@
 //!
 //! The question is a row of `open_questions` that names the card. The answer given on the card is written on the same row
 //! BEFORE anybody tries to deliver it, and the row says it was delivered only when the message that carries it is stored in
-//! the agent's chat. So the row is the queue: a restart, a turn that dies or a new session leave the answer owed.
+//! the agent's chat, or when the agent read it on the card during its turn (`answers_read_in`). So the row is the queue: a restart, a turn that dies or a new session leave the answer owed.
 
 use std::collections::{BTreeSet, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension, Result, Row};
 use serde_json::{json, Map, Value};
 
-use crate::js::{iso_time, now_ms};
+use crate::js::{iso_time, now_ms, stringify};
 
 const PERSON_CLASSES: [&str; 6] = ["visual", "money", "public", "people", "irreversible", "decision"];
 /// `MAX_QUESTION_IMAGES` of `shared/ask-images.ts`.
@@ -34,12 +34,74 @@ pub struct CardQuestions {
 pub struct OwedMessage {
     pub text: String,
     pub comment_ids: Vec<String>,
-    pub ids: Vec<String>,
+    /// `OwedAnswer`: `{ id, question, answer, commentId }`.
+    pub answers: Vec<Value>,
+}
+
+/// An answer as a person gives it. `change`: it takes the place of the one already given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GivenAnswer {
+    pub id: String,
+    pub answer: String,
+    pub change: bool,
 }
 
 /// How the message that answers a question begins (`openQuestionAnswerLead`).
 pub fn answer_lead(id: &str, question: &str) -> String {
     format!("Answer to open question {} «{question}»:", id.chars().take(LEAD_ID_CHARS).collect::<String>())
+}
+
+const CARD_ANSWERS_HEADING: &str =
+    "answers the person gave to this card's questions (act on them now: once its agent has read them here they are not sent again):";
+/// The start of a tool's result that reaches the model whatever its length: the runtimes cut a long one, and the chat keeps it whole.
+const ALWAYS_READ_UNITS: usize = 20_000;
+
+fn said<'a>(answer: &'a Value, key: &str) -> &'a str {
+    answer[key].as_str().unwrap_or_default()
+}
+
+/// One answer as its agent reads it (`cardAnswerLine`): the whole line is the receipt.
+pub(crate) fn card_answer_line(owed: &Value) -> String {
+    let answering: String = said(owed, "commentId").chars().take(LEAD_ID_CHARS).collect();
+    format!("  ({answering}) «{}»: {}", said(owed, "question"), stringify(&said(owed, "answer").into()))
+}
+
+/// The answers its agent has not received, as lines for it to read on the card (`cardAnswerLines`): in `get_task`, before a
+/// thread whose length can cut what follows, and in the refusal of a delivery that does not reply to them.
+pub fn card_answer_lines(owed: &[Value]) -> Vec<String> {
+    let heading = (!owed.is_empty()).then(|| CARD_ANSWERS_HEADING.to_string());
+    heading.into_iter().chain(owed.iter().map(card_answer_line)).collect()
+}
+
+/// The owed answers these results handed to the agent whole (`answersReadIn`). In doubt one is not among them, and is sent.
+pub fn answers_read_in(owed: &[Value], reads: &[String]) -> Vec<Value> {
+    let start = |text: &str| -> String {
+        let mut units = 0;
+        text.chars().take_while(|c| { units += c.len_utf16(); units <= ALWAYS_READ_UNITS }).collect()
+    };
+    let starts: Vec<String> = reads.iter().map(|text| start(text)).collect();
+    let was_read = |a: &&Value| !said(a, "commentId").is_empty() && starts.iter().any(|text| text.contains(&card_answer_line(a)));
+    owed.iter().filter(was_read).cloned().collect()
+}
+
+/// The results of these messages that show the card's answers to its agent (`taskReadsOf`): `get_task` that went well,
+/// `update_task` refused.
+pub fn task_reads_of(messages: &[Value]) -> Vec<String> {
+    let blocks = messages.iter().filter(|m| m["role"] == "assistant").flat_map(|m| m["blocks"].as_array().into_iter().flatten());
+    blocks
+        .filter(|b| b["kind"] == "tool")
+        .map(|b| &b["toolCall"])
+        .filter(|call| {
+            let tool = match call["status"].as_str() {
+                Some("success") => "get_task",
+                Some("error") => "update_task",
+                _ => return false,
+            };
+            call["name"].as_str().and_then(|n| n.strip_suffix(tool)).is_some_and(|before| before.is_empty() || before.ends_with('_'))
+        })
+        .filter_map(|call| [&call["detail"]["result"], &call["result"], &call["error"]].into_iter().find_map(|r| r.as_str().filter(|t| !t.is_empty())))
+        .map(str::to_string)
+        .collect()
 }
 
 /// Why a card cannot ask this, in words its agent acts on (`cardQuestionRefusal`).
@@ -88,6 +150,11 @@ fn question_of(row: &Row) -> Result<Value> {
     Ok(Value::Object(out))
 }
 
+fn owed_of(row: &Row) -> Result<Value> {
+    let text = |name: &str| row.get::<_, Option<String>>(name).map(Option::unwrap_or_default);
+    Ok(json!({ "id": text("id")?, "question": text("question")?, "answer": text("answer")?, "commentId": text("answer_comment_id")? }))
+}
+
 /// The open questions and the owed answers of these cards. A schema without the columns has none.
 pub fn card_questions_for(db: &Connection, ids: &[String]) -> HashMap<String, CardQuestions> {
     let mut out: HashMap<String, CardQuestions> = HashMap::new();
@@ -103,7 +170,7 @@ pub fn card_questions_for(db: &Connection, ids: &[String]) -> HashMap<String, Ca
             let said = if open {
                 question_of(row)?
             } else {
-                json!({ "id": row.get::<_, String>("id")?, "question": row.get::<_, String>("question")?, "answer": row.get::<_, String>("answer")? })
+                owed_of(row)?
             };
             Ok((row.get("task_id")?, open, said))
         })?;
@@ -128,30 +195,41 @@ pub fn move_questions_to_topic(db: &Connection, task_id: &str, topic_id: &str) {
     let _ = db.execute(sql, [topic_id, task_id]);
 }
 
-/// The questions these answers are for, or `None` when one of them is no longer open on this card.
-pub fn questions_answered(db: &Connection, task_id: &str, given: &[(String, String)]) -> Option<Vec<Value>> {
+/// The questions these answers are for (`{ question, before? }`, `before` = the answer this one replaces), or `None` when
+/// one of them can no longer be answered on this card.
+pub fn questions_answered(db: &Connection, task_id: &str, given: &[GivenAnswer]) -> Option<Vec<Value>> {
     let open = card_questions_for(db, &[task_id.to_string()]).remove(task_id).unwrap_or_default().open;
-    given.iter().map(|(id, _)| open.iter().find(|q| q["id"] == id.as_str()).cloned()).collect()
+    let answered = |id: &str| {
+        let sql = format!("SELECT question, answer FROM open_questions WHERE id = ? AND task_id = ? AND status = 'answered' AND answer IS NOT NULL AND {CARD_STILL_OPEN}");
+        let row = db.query_row(&sql, [id, task_id], |r| Ok(json!({ "question": r.get::<_, String>(0)?, "before": r.get::<_, String>(1)? })));
+        row.optional().ok().flatten()
+    };
+    let of = |g: &GivenAnswer| match open.iter().find(|q| q["id"] == g.id.as_str()) {
+        Some(q) => Some(json!({ "question": q["question"] })),
+        None => g.change.then(|| answered(&g.id)).flatten(),
+    };
+    given.iter().map(of).collect()
 }
 
 /// `readGivenAnswers`: the answers of the body, or `None` when it is not a list of them.
-pub fn read_given_answers(raw: &Value) -> Option<Vec<(String, String)>> {
+pub fn read_given_answers(raw: &Value) -> Option<Vec<GivenAnswer>> {
     let list = raw.as_array().filter(|l| !l.is_empty())?;
-    let given: Vec<(String, String)> = list
+    let given: Vec<GivenAnswer> = list
         .iter()
-        .map(|a| (a["id"].as_str().unwrap_or_default().to_string(), a["answer"].as_str().unwrap_or_default().trim().to_string()))
+        .map(|a| GivenAnswer { id: said(a, "id").to_string(), answer: said(a, "answer").trim().to_string(), change: a["change"] == true })
         .collect();
-    let ids: BTreeSet<&str> = given.iter().map(|(id, _)| id.as_str()).collect();
-    (ids.len() == given.len() && given.iter().all(|(id, answer)| !id.is_empty() && !answer.is_empty())).then_some(given)
+    let ids: BTreeSet<&str> = given.iter().map(|g| g.id.as_str()).collect();
+    (ids.len() == given.len() && given.iter().all(|g| !g.id.is_empty() && !g.answer.is_empty())).then_some(given)
 }
 
 /// Writes the answers down: from here on they are owed to the agent.
-pub fn record_answers(db: &Connection, given: &[(String, String)], comment_id: &str) -> Result<()> {
+pub fn record_answers(db: &Connection, given: &[GivenAnswer], comment_id: &str) -> Result<()> {
     let at = iso_time(now_ms());
     let write = db.unchecked_transaction()?;
-    for (id, answer) in given {
-        let sql = "UPDATE open_questions SET status = 'answered', answer = ?, answer_comment_id = ?, closed_at = ? WHERE id = ? AND status = 'open'";
-        write.execute(sql, params![answer, comment_id, at, id])?;
+    for GivenAnswer { id, answer, change } in given {
+        let sql = "UPDATE open_questions SET status = 'answered', answer = ?, answer_comment_id = ?, closed_at = ?, delivered_at = NULL \
+                   WHERE id = ? AND (status = 'open' OR (? AND status = 'answered'))";
+        write.execute(sql, params![answer, comment_id, at, id, change])?;
     }
     write.commit()
 }
@@ -160,39 +238,39 @@ pub fn record_answers(db: &Connection, given: &[(String, String)], comment_id: &
 pub fn owed_answers_message(db: &Connection, task_id: &str) -> Option<OwedMessage> {
     let sql = "SELECT id, question, answer, answer_comment_id FROM open_questions \
                WHERE task_id = ? AND answer IS NOT NULL AND delivered_at IS NULL ORDER BY closed_at ASC, rowid ASC";
-    let read = || -> Result<Vec<(String, String, String, Option<String>)>> {
-        let mut statement = db.prepare_cached(sql)?;
-        let rows = statement.query_map([task_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
-        rows.collect()
-    };
-    let rows = read().ok().filter(|r| !r.is_empty())?;
+    let read = || -> Result<Vec<Value>> { db.prepare_cached(sql)?.query_map([task_id], owed_of)?.collect() };
+    let answers = read().ok().filter(|r| !r.is_empty())?;
     let mut comment_ids: Vec<String> = Vec::new();
-    for id in rows.iter().filter_map(|r| r.3.clone()).filter(|id| !id.is_empty()) {
-        if !comment_ids.contains(&id) {
-            comment_ids.push(id);
+    for id in answers.iter().map(|a| said(a, "commentId")).filter(|id| !id.is_empty()) {
+        if !comment_ids.iter().any(|known| known == id) {
+            comment_ids.push(id.to_string());
         }
     }
-    Some(OwedMessage {
-        text: rows.iter().map(|(id, question, answer, _)| format!("{} {answer}", answer_lead(id, question))).collect::<Vec<_>>().join("\n\n"),
-        comment_ids,
-        ids: rows.into_iter().map(|r| r.0).collect(),
-    })
+    Some(OwedMessage { text: answers.iter().map(answer_words).collect::<Vec<_>>().join("\n\n"), comment_ids, answers })
 }
 
-/// Somebody else hands these over: the node that runs the card, or the brief of a new run.
-pub fn set_delivered(db: &Connection, ids: &[String]) -> Result<()> {
+/// One owed answer in the message that hands it over.
+fn answer_words(owed: &Value) -> String {
+    format!("{} {}", answer_lead(said(owed, "id"), said(owed, "question")), said(owed, "answer"))
+}
+
+/// These very answers are with the agent. One changed meanwhile is another answering of the same row, and stays owed.
+pub fn set_delivered(db: &Connection, answers: &[Value]) -> Result<()> {
     let at = iso_time(now_ms());
-    for id in ids {
-        db.execute("UPDATE open_questions SET delivered_at = ? WHERE id = ?", [&at, id])?;
+    for a in answers {
+        let sql = "UPDATE open_questions SET delivered_at = ? WHERE id = ? AND COALESCE(answer_comment_id, '') = ?";
+        db.execute(sql, [at.as_str(), said(a, "id"), said(a, "commentId")])?;
     }
     Ok(())
 }
 
-/// Marks as delivered the owed answers of this chat that `content`, a message just stored in it, carries.
+/// Marks as delivered the owed answers of this chat that `content`, a message just stored in it, carries: this very
+/// answer (`carriesThisAnswer`), not an earlier one to the same question.
 pub fn mark_answers_delivered(db: &Connection, topic_id: &str, content: &str) -> Result<bool> {
-    let mut statement = db.prepare_cached("SELECT id, question FROM open_questions WHERE topic_id = ? AND answer IS NOT NULL AND delivered_at IS NULL")?;
-    let owed: Vec<(String, String)> = statement.query_map([topic_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_>>()?;
-    let carried: Vec<String> = owed.into_iter().filter(|(id, question)| content.contains(&answer_lead(id, question))).map(|(id, _)| id).collect();
+    let sql = "SELECT id, question, answer, answer_comment_id FROM open_questions WHERE topic_id = ? AND answer IS NOT NULL AND delivered_at IS NULL";
+    let owed: Vec<Value> = db.prepare_cached(sql)?.query_map([topic_id], owed_of)?.collect::<Result<_>>()?;
+    let content = format!("{content}\n\n");
+    let carried: Vec<Value> = owed.into_iter().filter(|a| content.contains(&format!("{}\n\n", answer_words(a)))).collect();
     set_delivered(db, &carried)?;
     Ok(!carried.is_empty())
 }
