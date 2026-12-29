@@ -1,5 +1,3 @@
-#[cfg(feature = "model")]
-use reqwest::Client as ReqwestClient;
 use serde_cow::CowStr;
 
 #[cfg(feature = "model")]
@@ -151,7 +149,7 @@ impl Attachment {
     ///
     /// [`Message`]: super::Message
     pub async fn download(&self) -> Result<Vec<u8>> {
-        let reqwest = ReqwestClient::new();
+        let reqwest = crate::http::discord_client_builder().build()?;
         let bytes = reqwest.get(&self.url).send().await?.bytes().await?;
         Ok(bytes.to_vec())
     }

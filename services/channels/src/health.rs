@@ -82,6 +82,19 @@ pub fn slow_turns_sql() -> String {
     )
 }
 
+/// A Discord message that enters later than this after it was written is late (normal: 0.3 to 3 s).
+pub const LATE_INBOUND_MS: i64 = 20_000;
+
+/// Discord messages of the last hour that entered late: the id carries the time of writing, `seen.t` is the arrival.
+/// The `#agenti` rows repeat a message already counted. WhatsApp is out: `seen` does not keep when it was written.
+pub fn late_inbound_sql() -> String {
+    format!(
+        "SELECT '', CAST(msg_id AS INTEGER) FROM seen WHERE (channel = 'discord' OR channel LIKE 'discord:%') AND channel NOT LIKE '%#agenti'
+         AND msg_id NOT GLOB '*[^0-9]*' AND t > ?1 AND t - ((CAST(msg_id AS INTEGER) >> 22) + {}) > {LATE_INBOUND_MS}",
+        crate::channel::discord_snowflake_ms(0)
+    )
+}
+
 /// Un problema di adesso: la riga e i fatti che conta (righe della coda, turni, voci del log, lavori). Il testo da solo
 /// non basta a dire se è nuovo: «1 lavori senza esito» alle 11 e alle 12 può essere un lavoro diverso.
 struct Problem {
@@ -174,6 +187,9 @@ fn findings(home: &Path, now_ms_val: i64) -> Result<Vec<Problem>, String> {
         (all(LOST_TURNS_SQL, hour_ago), false, "turni chiusi senza risposta e senza silenzio voluto nell'ultima ora"),
         // first reply later than the slow threshold: the p95 over 14 days was 167 s and nothing fired before the timeout
         (all(&slow_turns_sql(), hour_ago), false, "turni con la prima risposta oltre la soglia di lentezza nell'ultima ora"),
+        // 29/12: one silent address of Discord delayed every message by 76 s for four hours and this said «Canali a posto».
+        // Counted like a stopped queue: one line for the whole stretch, not one per message
+        (all(&late_inbound_sql(), hour_ago), true, "messaggi Discord entrati con oltre 20 secondi di ritardo nell'ultima ora"),
         (all("SELECT '', rowid FROM log WHERE what = 'ospite_senza_risposta' AND t > ?1", hour_ago), false, "turni di ospiti finiti senza nessun messaggio partito nell'ultima ora"),
         // una promessa che un giorno di battiti non ha chiuso (chat_beat.rs): fino al 22/11 quelle ai clienti restavano aperte
         // per giorni senza che nessuno le leggesse
