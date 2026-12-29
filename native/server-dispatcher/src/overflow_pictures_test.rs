@@ -68,3 +68,31 @@ fn a_wait_says_the_browser_when_that_is_what_no_machine_has() {
     assert_eq!(wait_of(&["os:linux", "tool:browser"]), "waits for os:linux (Pc)");
     assert_eq!(wait_of(&[]), "waits for os:linux (nobody)");
 }
+
+/// A card the text rules keep here reaches a cloud with no declared browser only
+/// when the bridge covers its picture.
+fn cloud_seat(covered: bool) -> bool {
+    let fake = Fake::new();
+    *fake.other::<FakeRules>().0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(move |name: &str, _: Value| match name {
+        "overflowMachines" => Some(json!([{ "id": "cloud", "name": "Cloud", "kind": "cloud", "online": true, "slots": 2, "capabilities": [] }])),
+        "needsMacBridge" => Some(json!(true)),
+        "macBridgeCovers" => Some(json!(covered)),
+        "effectiveRequires" => Some(json!(["tool:browser"])),
+        "requiresWithoutPictures" => Some(json!([])),
+        _ => None,
+    }));
+    fake.add_card("card", "p", json!({}));
+    let out = Arc::new(std::sync::Mutex::new(false));
+    let seen = out.clone();
+    with_engine(fake, |engine, fake| async move {
+        *seen.lock().unwrap() = engine.seat_for_card(&fake.card("card"), &json!({}), &[]);
+    });
+    let seat = *out.lock().unwrap();
+    seat
+}
+
+#[test]
+fn a_picture_the_bridge_covers_goes_to_the_cloud() {
+    assert!(cloud_seat(true));
+    assert!(!cloud_seat(false));
+}
