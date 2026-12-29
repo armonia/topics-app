@@ -616,13 +616,62 @@ def unanswered_owner_turns(db, now):
     return safe(run)
 
 
+# DEF-B: what a promise waits for is read from its «Resta aperto:» line, the fixed form Jarvis closes a status with
+OPEN_LINE = re.compile(r"(?i)\bresta(?:no)? apert[oaie]\s*:?\s*([^\n]*)")
+# a person: their yes, opinion or answer, or a name, a mention or «da te» as the one we wait on
+WAITS_PERSON = re.compile(
+    r"(?i:\b(?:il tuo|la tua|i tuoi|le tue|un tuo|il suo|la sua|le sue)\s+(?:(?:due|tre)\s+)?(?:ok\b|sì|codice\b|occhio|giudizio|parere|rispost|scelt|voto"
+    r"|conferm|via\b|login|revisione|approvazione|valori))"
+    r"|(?i:\b(?:l'ok|il sì|il via|l'approvazione|la risposta|la conferma|la scelta|il parere|il giudizio)\s+di\s)"
+    r"|(?i:\b(?:ok|sì) tuo\b|\baspett\w+\s+che\s+(?:l[oaie]\s+)?\w+\s+tu\b)"
+    r"|(?i:\bda\s+(?:te\b|<@))|\bda\s+[A-ZÀ-Ý][a-zà-ÿ]+"
+    r"|(?i:\baspett\w+\s+(?:che\s+)?(?:te\b|tu\b|<@))|\b[Aa]spett\w+\s+(?:che\s+)?[A-ZÀ-Ý][a-zà-ÿ]+"
+    r"|(?i:<@\w+>,?\s+mi\s+(?:dai|dici|confermi|mandi)\b)")
+# work of ours in the same line: the promise is still ours to keep, whoever else it also waits for
+WAITS_US = re.compile(r"(?i)\bda (?:me|jarvis)\b|\brevisore\b|\bPC\b|\bMac\b|\bin coda\b|\bfinisco\b|\bcorreggo\b|\blettura\b|\bagente\b")
+# «per la tarda mattinata di oggi, 29/12»: a time of day said in words, which the service does not store in due_at
+LATE_MORNING = re.compile(r"(?i)\b(?:in|per la)\s+(?:tarda\s+)?mattinata(?:\s+di\s+(?:oggi|domani))?(?:,?\s+(\d{1,2})/(\d{1,2}))?")
+# how long a promise closed as expired with nothing sent stays in the count
+EXPIRED_SHOWN = 7 * 86_400_000
+
+
+def waits_for_person(text):
+    lines = OPEN_LINE.findall(text or "")
+    if not lines:
+        return False
+    # the first sentence of the last such line: «Fine di tutto: …» and the rest say something else
+    first = re.split(r"\.\s|(?i:\bfine di tutto)", lines[-1])[0]
+    return bool(WAITS_PERSON.search(first)) and not WAITS_US.search(first)
+
+
+def promised_by(text, created):
+    """The deadline of a promise «in (tarda) mattinata», 13:00 local of the day it names; None when it says no such thing."""
+    m = LATE_MORNING.search(text or "")
+    if not m:
+        return None
+    day = time.localtime(created / 1000)
+    year, month, mday = day.tm_year, day.tm_mon, day.tm_mday
+    if m.group(1):
+        mday, month = int(m.group(1)), int(m.group(2))
+        year += month < day.tm_mon
+    elif "domani" in m.group(0).lower():
+        mday += 1
+    return int(time.mktime((year, month, mday, 13, 0, 0, 0, 0, -1))) * 1000
+
+
 def promises_without_follow_up(db, now):
-    """DEF-B: promessa aperta, nata da almeno 2 h, senza un invio di un bot nella stessa conversazione dopo created + 60 s."""
+    """DEF-B: promise at least 2 h old, open or expired in the last 7 days, past its deadline if it has one, not waiting for a
+    person, with no bot send in the same conversation after created + 60 s."""
     def run():
         bot = last_bot_send(db)
-        rows = db.execute("SELECT id, chat, COALESCE(thread, ''), created FROM promises WHERE closed IS NULL AND created <= ?",
-                          (now - 7_200_000,)).fetchall()
-        return sorted(pid for pid, chat, thread, created in rows if bot.get((chat, thread), -1) <= created + 60_000)
+        rows = db.execute(
+            "SELECT id, chat, COALESCE(thread, ''), created, text, due_at FROM promises WHERE created <= ?"
+            " AND (closed IS NULL OR (closed_text = 'scaduta' AND closed >= ?))",
+            (now - 7_200_000, now - EXPIRED_SHOWN)).fetchall()
+        return sorted(pid for pid, chat, thread, created, text, due in rows
+                      if bot.get((chat, thread), -1) <= created + 60_000
+                      and (due or promised_by(text, created) or 0) <= now
+                      and not waits_for_person(text))
     return safe(run)
 
 
