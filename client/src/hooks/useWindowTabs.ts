@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { Topic } from '../types';
 import { usePaneStore } from '../state/pane/store';
 import { isLiveSpaceId, resolvePaneSpace } from '../state/pane/reducers/spaces';
-import { DEFAULT_SPACE_ID, type Pane } from '../state/pane/types';
+import { DEFAULT_SPACE_ID, type Pane, type PaneType } from '../state/pane/types';
 import { flushPaneStoreNow } from '../state/pane/middleware';
 import { spaceWindowsNow } from '../state/windowPresence';
 import { expectWindow, giveUpWindow, learnShell, windowsSettled } from '../state/tornOffWindows';
@@ -25,7 +25,7 @@ import { currentWindowLabel, tauriInvoke } from '../lib/shell/tauri';
 import { spaceWindowId } from '../lib/windowRole';
 import {
   GO_TO_PANE_EVENT, SHOW_PANE_EVENT, canMoveTabs, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, savedWindows, showPaneInWindow, splitSaved, windowHolding,
-  type SavedFrame, type ShowPaneDetail,
+  type ProjectRequest, type SavedFrame, type ShowPaneDetail,
 } from '../lib/windowTabs';
 import { landFlight } from '../lib/tabFlight';
 import { useRefMirror } from './useRefMirror';
@@ -44,6 +44,8 @@ export interface WindowTabsArgs {
   /** Open a chat the ordinary way: a project's chat goes back into its project. */
   openTopic: (topicId: string) => void;
   openProject: (projectPath: string) => void;
+  /** Open a tab in a project this window draws. */
+  addInProject: (projectPath: string, type: PaneType, subType?: string) => void;
   knownProjects: () => Iterable<string>;
 }
 
@@ -131,9 +133,9 @@ export function useWindowTabs(args: WindowTabsArgs) {
     }
   }, [latest, openHome]);
 
-  /** For a click: `true` when another window took it. If that window is gone,
-   *  the tab is opened here by `otherwise`. */
-  const goElsewhere = useCallback((id: string, otherwise: () => void): boolean => {
+  /** For a click: `true` when another window took it, with what is asked of the
+   *  project it has. If that window is gone, the tab is opened here by `otherwise`. */
+  const goElsewhere = useCallback((id: string, otherwise: () => void, asks: ProjectRequest | null = null): boolean => {
     const holder = holderOf(id);
     const { panes, spaces } = usePaneStore.getState();
     const torn = resolvePaneSpace(panes[id], spaces);
@@ -144,7 +146,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
       else if (spaceWindowsNow().has(torn)) claimSpaceLocally(torn);
       return false;
     }
-    void showPaneInWindow(holder.label, holder.paneId).then((shown) => {
+    void showPaneInWindow(holder.label, holder.paneId, false, asks).then((shown) => {
       if (shown) return;
       const s = usePaneStore.getState();
       const space = resolvePaneSpace(s.panes[id], s.spaces);
@@ -275,7 +277,9 @@ export function useWindowTabs(args: WindowTabsArgs) {
       const { paneId, adopt, pane, flight } = (e as CustomEvent<ShowPaneDetail>).detail;
       const { topicsRef, opensAsProjectPane, openTopic, showHere, ready: read } = latest.current;
       const s = usePaneStore.getState();
-      if (adopt && !read) { early.current.push({ paneId, adopt, pane }); return; }
+      const asks = pane && 'inProject' in pane ? pane : null;
+      if ((adopt || asks) && !read) { early.current.push({ paneId, adopt, pane }); return; }
+      if (asks) { latest.current.addInProject(asks.inProject, asks.type, asks.subType); return; }
       if (adopt) {
         // Counted before the tab leaves its group, and answered once it is drawn.
         const from = resolvePaneSpace(s.panes[paneId], s.spaces);
@@ -287,8 +291,8 @@ export function useWindowTabs(args: WindowTabsArgs) {
             if (!isProjectTabOut(s.panes[paneId])) { openTopic(paneId); return; }
           } else if (!s.panes[paneId]) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id: paneId, type: 'chat', title: topic?.name ?? '' }, projectRootOf(topic!.projectPath!)), groupId: 'group:default', spaceId: own! } });
         }
-        if (pane && !s.panes[paneId]) {
-          s.dispatch({ type: 'OPEN_PANE', payload: { ...pane, preview: false, groupId: 'group:default', spaceId: own ?? s.activeSpaceId } });
+        if (pane && !asks && !s.panes[paneId]) {
+          s.dispatch({ type: 'OPEN_PANE', payload: { ...(pane as Pane), preview: false, groupId: 'group:default', spaceId: own ?? s.activeSpaceId } });
         } else {
           bringPaneIntoSpace(paneId, own ?? s.activeSpaceId);
         }
