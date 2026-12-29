@@ -24,6 +24,6 @@ once more, and one that fails again SHALL be named in the text the agent reads.
 - **THEN** it names the late messages instead of saying that all is well
 
 #### Scenario: an attachment does not arrive
-- **GIVEN** a message with a file whose download fails twice
+- **GIVEN** a message with a file whose download fails, or is answered with an HTTP error, twice
 - **WHEN** the message enters
-- **THEN** its text says which file was not downloaded
+- **THEN** its text says which file was not downloaded, and the page of the error is not handed over as the file

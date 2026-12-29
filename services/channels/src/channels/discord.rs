@@ -1708,14 +1708,17 @@ mod tests {
         assert!(passes[0].contains("2 canali o elenchi non letti, 0 senza accesso") && passes[1].contains("riprova del recupero") && passes[2].contains("0 canali o elenchi non letti"), "{passes:?}");
     }
 
-    // An attachment whose download falls once is taken at the second try; one that falls twice is named in the text.
+    // An attachment whose download falls once is taken at the second try; one that falls twice, or that Discord refuses
+    // twice, is named in the text, and the page of the refusal is not handed over as the file.
     #[cfg(feature = "discord")]
     #[tokio::test]
     async fn an_attachment_is_tried_twice_and_a_lost_one_is_named_to_the_agent() {
         use std::io::{Read, Write};
         use std::sync::atomic::Ordering;
-        // drops the first `falls` connections, then serves the file
-        let files = |falls: usize| {
+        // set once per process: a folder of its own, never removed under another test
+        crate::media::set_dir(std::env::temp_dir().join(format!("jc-attachments-{}", std::process::id())).join("in"));
+        // drops the first `falls` connections, then answers `status` with a body
+        let files = |falls: usize, status: &'static str| {
             let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}/f", server.local_addr().unwrap());
             let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1724,23 +1727,24 @@ mod tests {
                 for mut s in server.incoming().flatten() {
                     let _ = s.read(&mut [0u8; 4096]);
                     if count.fetch_add(1, Ordering::SeqCst) >= falls {
-                        let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+                        let _ = write!(s, "HTTP/1.1 {status}\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
                     }
                 }
             });
             (url, asked)
         };
-        let ((once, once_asked), (gone, gone_asked)) = (files(1), files(usize::MAX));
+        let ((once, once_asked), (gone, gone_asked), (refused, refused_asked)) = (files(1, "200 OK"), files(usize::MAX, "200 OK"), files(0, "404 Not Found"));
         let id = at_ms(crate::store::now_ms());
         let http = fake_discord(move |_, _| (200, server_channel("5", id).to_string()));
         let mut m = history_message(id, "5", "guarda", false);
         let file = |n: u64, name: &str, url: &str| serde_json::json!({ "id": n.to_string(), "filename": name, "size": 2, "url": url, "proxy_url": url });
-        m["attachments"] = serde_json::json!([file(1, "once.png", &once), file(2, "gone.pdf", &gone)]);
+        m["attachments"] = serde_json::json!([file(1, "once.png", &once), file(2, "gone.pdf", &gone), file(3, "refused.png", &refused)]);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Inbound>();
         super::live::Handler::for_test(tx).handle(&http, serde_json::from_value(m).unwrap(), Origin::RestServer).await;
         let got = rx.recv().await.unwrap();
-        assert_eq!(got.text, format!("guarda\n{}", missing_attachment_line("gone.pdf")));
-        assert_eq!((once_asked.load(Ordering::SeqCst), gone_asked.load(Ordering::SeqCst)), (2, 2));
+        assert_eq!(got.text, format!("guarda\n{}\n{}", missing_attachment_line("gone.pdf"), missing_attachment_line("refused.png")));
+        assert_eq!([&once_asked, &gone_asked, &refused_asked].map(|n| n.load(Ordering::SeqCst)), [2, 2, 2]);
+        assert_eq!(got.media.len(), 1, "only the file that arrived: {:?}", got.media);
     }
 
     // La rete non torna entro le riprove, e intanto arriva altro: il recupero seguente riparte dallo stesso punto.
