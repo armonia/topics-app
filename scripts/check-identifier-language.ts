@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // addon: the native Node library Topics loads (`server/lib/native-addon.ts`).
+  "addon",
   // codesign: the macOS tool that signs the Rust server (`scripts/server-program-signature.ts`).
   "codesign",
   // EBML, moov: the header of a Matroska/WebM file and the index box of an MP4 (`server/lib/clip-shape.ts`).
