@@ -432,7 +432,7 @@ impl InputHost for Host {
     fn partial_args_emit_ms(&self) -> i64 {
         50
     }
-    fn extract_primary_tool_arg(&self, _: &str) -> Option<(String, String)> {
+    fn extract_partial_tool_args(&self, _: &str, _: &str) -> Option<serde_json::Map<String, Value>> {
         None
     }
     fn detect_user_input_request(&self, name: &str, input: &Value) -> Option<Value> {

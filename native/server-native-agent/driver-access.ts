@@ -81,9 +81,10 @@ const ops: Record<string, (a: any) => unknown> = {
   specs: () => fleet.mcpToolSpecs(),
   status: () => fleet.mcpFleetStatus(),
   execute: async (a) => {
-    const r = await fleet.executeMcpTool(a.tool, a.input ?? {});
+    const said: string[] = [];
+    const r = await fleet.executeMcpTool(a.tool, a.input ?? {}, (text: string) => said.push(text));
     // The label is the caller's in Rust: the tool's name.
-    return { content: r.content, isError: Boolean(r.isError), ...(r.images ? { images: r.images.map(({ label: _, ...img }: any) => img) } : {}) };
+    return { content: r.content, isError: Boolean(r.isError), said, ...(r.images ? { images: r.images.map(({ label: _, ...img }: any) => img) } : {}) };
   },
   closeFleet: () => { fleet.closeMcpFleet(); for (const c of connections.values()) c.close(); return null; },
   wwwAuth: (a) => oauth.parseWwwAuthenticate(a.header),

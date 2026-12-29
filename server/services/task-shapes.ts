@@ -19,6 +19,7 @@ import type { AutoMergeIntent, CardOwnership } from "../../shared/step-owners";
 import type { WaitOnPerson } from "../../shared/waits-on-person";
 import type { ChannelKind, ChannelPlace } from "../../shared/channel-origin";
 import type { CheckRun } from "./review-checks";
+import type { CheckStep } from "../../shared/check-steps";
 import type { TaskLabelRow } from "../../shared/task-labels";
 import type {
   TaskStatus,
@@ -430,7 +431,7 @@ export interface Task extends CardWorkFields {
    *  ABSENT when no run is in flight or when progress is unknown: a zero here
    *  would say "no command done", which is a different claim, and an explicit
    *  `null` would cost bytes on every task for a rare case. */
-  checksProgress?: { done: number; total: number } | null;
+  checksProgress?: { done: number; total: number; steps?: CheckStep[] } | null;
   /** The pull request and the CI run a `github-ci:` row is waiting on, while it
    *  waits. They exist within seconds of the push and used to reach the card
    *  only inside the verdict's tail, a quarter of an hour later. ABSENT for the

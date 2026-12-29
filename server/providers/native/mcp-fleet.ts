@@ -19,6 +19,7 @@
  * screen shows.
  */
 
+import { mcpProgressText, runningNote } from "./running-note";
 import { resolveInheritedMcp, type McpServerDef } from "../mcp-inheritance";
 import {
   connectMcpServer,
@@ -303,15 +304,19 @@ export function mcpFleetStatus(): McpFleetStatus {
  * exception here would kill a turn for a server that was merely down. The agent
  * reads the reason and can go another way.
  */
-export async function executeMcpTool(name: string, input: Record<string, unknown>): Promise<ToolResult> {
+export async function executeMcpTool(name: string, input: Record<string, unknown>, onOutput?: (tail: string) => void): Promise<ToolResult> {
   const mounted = toolsByName.get(name);
   if (!mounted) {
     return { content: `unknown MCP tool: ${name}`, isError: true };
   }
   const conn = connections.get(mounted.server);
   if (!conn) return { content: `MCP server '${mounted.server}' is not connected`, isError: true };
+  const note = runningNote(onOutput);
   try {
-    const out = await conn.callTool(mounted.tool, input);
+    const out = await conn.callTool(mounted.tool, input, onOutput && ((params) => {
+      const text = mcpProgressText(params);
+      if (text) note.say(text);
+    }));
     // A SUCCESSFUL call may have changed this server's own tool list: that is
     // exactly what a gateway does when the agent asks it to mount a child.
     //
@@ -327,6 +332,8 @@ export async function executeMcpTool(name: string, input: Record<string, unknown
     return { content: out.content, images: out.images?.map((img) => ({ ...img, label: name })), isError: out.isError };
   } catch (err) {
     return { content: err instanceof Error ? err.message : String(err), isError: true };
+  } finally {
+    note.stop();
   }
 }
 

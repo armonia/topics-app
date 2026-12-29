@@ -115,6 +115,8 @@ describe("rules on values", () => {
   test("the checks_json column", async () => {
     const raws = [null, "", " ", "x", "[]", "{}", "null", "4", '"s"', '[{"name":"a","z":1,"b":[1.0]}]', '{"runs":[]}', '{"runs":[1,null]}', '{"runs":{}}',
       ...["1,2", "0,3", "3,3", "4,3", "-1,3", "0,0", "1.5,2", '"1",2', "null,2", "1e400,2"].map((p) => `{"runs":[{"ok":true}],"progress":{"done":${p.split(",")[0]},"total":${p.split(",")[1]}}}`),
+      ...['[{"name":"a","state":"running","since":5,"x":1},{"name":"b","state":"pass","ms":1.5}]', '[{"name":"a","state":"odd"},{"name":2,"state":"pass"},null,4,{"name":"","state":"waiting","ms":"9"}]', "[]", "{}", "null"]
+        .map((steps) => `{"progress":{"done":0,"total":2,"steps":${steps}}}`),
       '{"progress":[1]}', '{"progress":null}', '{"progress":{"done":1}}', '[{"progress":{"done":1,"total":2}}]',
       ...['{"prUrl":"https://a"}', '{"prUrl":"https://a","runUrl":"https://b"}', '{"prUrl":"https://a","runUrl":"http://b"}', '{"prUrl":"http://a"}', '{"runUrl":"https://b"}', '"https://a"', "null", "[]"].map((ci) => `{"ci":${ci}}`)];
     await same(raws.filter((r) => !r?.includes("1e400")).map((raw) => ({ op: "column", raw })), (q) => [parseChecksJson(q.raw), parseChecksProgress(q.raw), parseChecksCi(q.raw)]);
@@ -546,6 +548,7 @@ describe.skipIf(process.platform === "win32")("a round of real commands", () => 
           over.runs = await rc.runReviewChecks(q.checks, {
             cwd: q.cwd, timeoutMs: q.timeoutMs, signal: abort.signal, taskId: q.taskId, commit: "c1", treeSampleMs: 20, sampleTreeKB: async () => q.treeKB ?? null,
             onProgress: (run, i, total) => events.push({ progress: [run.name, i, total] }),
+            onStep: (i, state) => events.push({ step: [i, state] }),
           });
         } catch (e) { over.interrupted = (e as Error).message; }
         return wire({ ...over, events, live: freezableRuns().length, peak: cardMemPeakGB(q.taskId ?? "") });

@@ -4,6 +4,8 @@ import { useT } from '../../hooks/useT';
 import { Spinner } from '../Shared/Spinner';
 import { type BoardTask, NOT_MEASURED_EXIT, type CheckRun } from '../../lib/board';
 import { taskActionWord } from './taskActionWords';
+import { CheckStepList } from './CheckStepList';
+import '../../lib/i18n-live-words';
 import { X, Check, CircleHelp } from 'lucide-react';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
@@ -32,6 +34,7 @@ export function ChecksSection({ task }: { task: BoardTask }) {
             ? tr('board.task.checks.runningProgress', { done: progress.done, total: progress.total })
             : tr('board.task.checks.running')}
         </div>
+        {progress?.steps && <CheckStepList steps={progress.steps} />}
         {/* The CI links, as soon as they exist. A `github-ci:` line waits on
             GitHub for about fifteen minutes and until now the card had
             nothing to open: the PR and the run only showed up in the verdict
