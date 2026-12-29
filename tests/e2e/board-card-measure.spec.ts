@@ -13,7 +13,7 @@ import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { openSceneBoard, seedBoardScene, type BoardScene } from "./helpers/board-scene";
 import { stubQuotaRate } from "./helpers/quota-rate";
-import { wholeAnswer } from "./helpers/whole-answer";
+import { fetchWhole } from "./helpers/whole-answer";
 
 hermetic(test);
 test.describe.configure({ timeout: 90_000 });
@@ -32,7 +32,7 @@ const WORK = [
 test("the figures and a whole date stay in the box", async ({ page }) => {
   await stubQuotaRate(page);
   await page.route(/\/api\/all-boards\/tasks(\?|$)/, async (route) => {
-    const res = await wholeAnswer(route);
+    const res = await fetchWhole(route);
     const body = (await res.json()) as { tasks: Record<string, unknown>[] };
     const tasks = body.tasks.map((t, i) => ({ ...t, model: "claude-haiku-5-5", agentCacheReadTokens: 0, agentCostCents: 1, updatedAt: "2026-12-25T07:05:00.000Z", ...WORK[i % 2] }));
     await route.fulfill({ json: { ...body, tasks } });

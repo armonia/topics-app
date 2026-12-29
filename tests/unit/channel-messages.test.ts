@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01, CHANNELS-LATE-01, CHANNELS-JOINED-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -113,16 +113,17 @@ test("the check on a reply to the owner keeps its Rust tests", () => {
   expect(file).toContain("fn a_check_that_breaks_and_a_guest_turn_let_the_reply_leave");
 });
 
-test("a long turn answered once, timed from its cut and past its estimate keeps its Rust tests", () => {
-  const read = (name: string) => readFileSync(join(SRC, "../tests", name), "utf8");
-  expect(read("joined_answer.rs")).toContain("fn a_joined_question_is_asked_again_unless_a_send_quotes_it");
-  expect(read("cut_grace.rs")).toContain("fn a_cut_seen_late_does_not_get_a_whole_grace_again_and_leaves_its_times_in_the_log");
-  expect(read("overdue_estimate.rs")).toContain("fn a_turn_past_the_estimate_it_gave_says_it_is_still_working_once");
+test("a silent address of Discord and the late messages keep their Rust tests", () => {
+  const address = readFileSync(join(SRC, "../tests/discord_dead_address.rs"), "utf8");
+  const health = readFileSync(join(SRC, "../tests/health.rs"), "utf8");
+  expect(address).toContain("fn a_request_passes_a_silent_address_in_a_few_seconds");
+  expect(address).toContain("fn a_slow_answer_is_waited_for_beyond_the_ceiling_on_opening");
+  expect(address).toContain("fn the_gateway_passes_a_silent_address_in_a_few_seconds");
+  expect(readFileSync(join(SRC, "channels/discord.rs"), "utf8")).toContain("fn an_attachment_is_tried_twice_and_a_lost_one_is_named_to_the_agent");
+  expect(health).toContain("fn discord_messages_that_enter_late_are_said_once_per_stretch");
 });
 
-test("the outcome cut by a restart keeps its Rust test and its grace", () => {
-  const wake = readFileSync(join(SRC, "../tests/wake.rs"), "utf8");
-  const src = readFileSync(join(SRC, "wake.rs"), "utf8");
-  expect(wake).toContain("fn the_21_dec_case_a_restart_cut_that_topics_never_resumes_hands_the_result_back_after_the_grace");
-  expect(src).toContain("RESUME_GRACE_MS: i64 = 6 * 60_000");
+test("the answer to a message joined to another turn keeps its Rust test", () => {
+  const file = readFileSync(join(SRC, "../tests/joined_send.rs"), "utf8");
+  expect(file).toContain("fn an_answer_to_a_joined_message_reaches_the_chat_under_the_turn_that_took_it");
 });

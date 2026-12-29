@@ -427,13 +427,13 @@ impl Commands {
         found.is_some_and(|r| r.status == Status::Running && self.host.listen_of(&r.process_id).is_some_and(|l| !l.is_empty()))
     }
 
-    /// `commandWakeState`. `own_wake`: the process whose wake opened this turn.
+    /// `commandWakeState`. `own_wake`: the processes whose wake opened this turn, comma separated.
     pub fn command_wake_state(&self, session_key: &str, own_wake: Option<&str>) -> CommandWakeState {
         let owes = |r: &ScriptProcess| r.cmd.as_ref().is_some_and(|c| c.wake && c.session_key == session_key);
         self.loaded_state(|state| {
             if state.running.iter().any(owes) {
                 CommandWakeState::Running
-            } else if state.recent.iter().any(|r| owes(r) && !r.wake_failed && Some(r.process_id.as_str()) != own_wake) {
+            } else if state.recent.iter().any(|r| owes(r) && !r.wake_failed && !own_wake.is_some_and(|own| own.split(',').any(|id| id == r.process_id))) {
                 CommandWakeState::WakeQueued
             } else {
                 CommandWakeState::None

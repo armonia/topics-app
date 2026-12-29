@@ -5,9 +5,9 @@ forma sul computer, sul tablet e sul telefono: freccia o icona, testo, i conti i
 che segue il nome SHALL stare sulla mezzeria della riga, entro un decimo di punto, con una riga di testo o con due.
 
 DUE RIGHE DI TESTO SHALL averle solo chi chiede, chi ha una novità, chi è in errore e chi Topics tiene fermo: tutte le
-altre SHALL stare su una, e che un lavoro è in corso lo dicono i puntini. Le altezze SHALL essere: una riga 32 px col
-mouse e 40 col dito, due righe 42 e 50 (48 sul telefono), un progetto e una tessera fissata in forma di riga 34 e 40 (44 la tessera, col dito); la freccia di un progetto
-risponde comunque su 44. A 390x844 la scena di prova SHALL
+altre SHALL stare su una, e che un lavoro è in corso lo dicono i puntini. L'ALTEZZA SHALL essere una sola per
+ogni riga (cartella, progetto, chat, terminale, pagina), con una riga di testo o con due: 32 px col mouse e 40 col dito.
+Una tessera fissata in forma di riga è alta uguale, 44 col dito; la freccia di un progetto risponde comunque su 44. A 390x844 la scena di prova SHALL
 mostrare almeno sedici righe intere sopra la barra.
 
 LA RIGA SI COLORA PER INTERO: ambra «ha bisogno di te», blu «da leggere», rosso «errore». Ogni testo, glifo e conto

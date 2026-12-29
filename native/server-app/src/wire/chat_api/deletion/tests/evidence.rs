@@ -36,7 +36,8 @@ async fn the_evidence_of_the_chat_goes_and_the_script_of_a_job_in_it_outlives_th
     arm_evidence_cleanup(&f.app);
 
     // The rows do not go the first time: the chat stays archived, which is when that cleanup would act.
-    f.write(|db| db.execute_batch("CREATE TRIGGER hold BEFORE DELETE ON topics BEGIN SELECT RAISE(ABORT, 'held'); END")).await;
+    // Not `f.write`: the server's one writer refuses every change of the schema.
+    on_own_connection(&f.app.ctx, |db| db.execute_batch("CREATE TRIGGER hold BEFORE DELETE ON topics BEGIN SELECT RAISE(ABORT, 'held'); END")).expect("hold");
     let (token, files) = answered(&f).await;
     assert!(listed(&files, "files", "photo-from-a-command.png").is_some(), "{files}");
     assert!(listed(&files, "files", "photo-of-an-archived-chat.png").is_some(), "{files}");
@@ -47,7 +48,7 @@ async fn the_evidence_of_the_chat_goes_and_the_script_of_a_job_in_it_outlives_th
     assert!(script.exists(), "the cleanup of archived chats took it");
     assert!(!photo.exists() && !evidence.join("frames").exists() && !media.join("chat-attachments/gone").exists());
 
-    f.write(|db| db.execute_batch("DROP TRIGGER hold")).await;
+    on_own_connection(&f.app.ctx, |db| db.execute_batch("DROP TRIGGER hold")).expect("release");
     f.delete().await;
     assert!(script.exists());
 }

@@ -791,7 +791,6 @@
     ],
     "client/src/components/Terminal/SingleTerminalPane.tsx": [
       "buf",
-      "fitAddon",
       "obs",
       "raf",
       "xterm"

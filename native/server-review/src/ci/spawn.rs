@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::task::JoinHandle;
+use topics_server_core::github_token::{self, Auth};
 
 use super::gate::{github_gate, github_lane, head, is_github_call, QUEUE_FULL_CODE};
 use super::js;
@@ -62,7 +63,28 @@ impl Spawn for Capped {
                 return Spawned { code: QUEUE_FULL_CODE, out: String::new(), err };
             }
         }
-        run_piped(&self.priority.low(argv), cwd, None, &[("GIT_TERMINAL_PROMPT", "0"), ("GH_PROMPT_DISABLED", "1")], cap_ms).await
+        let auth = github_token::auth_for_async(argv).await;
+        if matches!(auth, Auth::Locked) {
+            return Spawned { code: github_token::LOCKED_CODE, out: String::new(), err: github_token::LOCKED_WHY.into() };
+        }
+        let low = self.priority.low(argv);
+        let env = |auth: &Auth| {
+            let mut env = vec![("GIT_TERMINAL_PROMPT".to_string(), "0".to_string()), ("GH_PROMPT_DISABLED".to_string(), "1".to_string())];
+            env.extend(auth.env().into_iter().map(|(k, v)| (k.to_string(), v.to_string())));
+            env
+        };
+        let once = |env: Vec<(String, String)>| {
+            let low = &low;
+            async move {
+                let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+                run_piped(low, cwd, None, &env, cap_ms).await
+            }
+        };
+        let done = once(env(&auth)).await;
+        match github_token::retry_async(argv, &auth, done.code, &done.err).await {
+            Some(next) => once(env(&next)).await,
+            None => done,
+        }
     }
 }
 

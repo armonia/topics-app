@@ -1681,7 +1681,8 @@ un iPad in verticale, che non si posizionano da un rettangolo.
 - **GIVEN** un iPad in orizzontale con la tastiera della chat aperta
 - **WHEN** si apre il menu «+» del composer, il pannello dell'autonomia o
   l'ispettore del contesto
-- **THEN** il pannello SHALL stare rispetto al suo bottone dove sta senza tastiera
+- **THEN** il pannello SHALL restare attaccato al suo bottone e SHALL stare tutto
+  sopra la tastiera: se è più alto dello spazio che resta, si accorcia e scorre
 
 #### Scenario: la finestra del browser del topic con la tastiera su
 - **GIVEN** la stessa tastiera aperta

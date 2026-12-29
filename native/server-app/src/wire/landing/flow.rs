@@ -124,7 +124,6 @@ impl Host {
         self.entered(|| on_board(board, change))
     }
 
-
     pub(super) fn read<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         self.app()?.ctx.db.read_blocking(query).map_err(|e| e.to_string())
     }
@@ -485,13 +484,13 @@ impl FlowHost for Host {
         if trees::commit_is_ancestor(at, commit, &main_ref) == Some(true) {
             return Some(Ok(Some(commit.to_string())));
         }
-        let board = match self.board() {
-            Ok(board) => board,
-            Err(error) => return Some(Err(error)),
-        };
+        let Ok(board) = self.board() else { return Some(Ok(None)) };
         let merge = topics_server_tasks::side::runs::diff_range::landed_merge_range(&*board, repo, task_id, Some(&main_ref));
         let sha = merge.and_then(|found| found.range.split("..").nth(1).map(str::to_string));
         Some(Ok(sha.filter(|sha| !sha.is_empty() && trees::commit_is_ancestor(at, commit, sha) == Some(true))))
+    }
+    fn branch_outside_main(&self, repo: &str, branch: &str, commit: &str) -> Option<OutsideMain> {
+        Some(self.desk().map_or(OutsideMain::Unknown, |desk| desk.outside_main(repo, branch, Some(commit))))
     }
     fn work_still_on_main(&self, repo: &str, commit: &str) -> Option<WorkOnMain> {
         Some(crate::wire::landing::work_word(trees::work_on_published_main(Path::new(repo), commit)))

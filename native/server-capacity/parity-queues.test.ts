@@ -11,6 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as slot from "../../shared/slot-acquired";
+import CASES from "../../server/lib/heavy-command.cases.json";
 import { heavyLabel, isHeavyCommand } from "../../server/lib/heavy-command";
 import { admits, HEAVY_SLOT_DEFAULTS } from "../../server/services/heavy-slot";
 import { acquireHeavySlotForCommand, createDefaultHeavySlotBroker } from "../../server/services/heavy-slot-default";
@@ -91,11 +92,11 @@ test("which commands are heavy, and their label", async () => {
     "bun", "bunx", "npm", "pnpm", "yarn", "npx", "run", "test", "tests", "e2e", "build", "typecheck", "type-check", "lint", "knip", "check:deadcode",
     "check:deadcode-prod", "playwright", "install", "codegen", "vitest", "jest", "cypress", "spec-flow", "pytest", "cargo", "+nightly", "tauri", "nextest",
     "clippy", "fmt", "bench", "go", "astro", "vite", "next", "nuxt", "dev", "developer", "tsc", "tsgo", "--lsp", "eslint", "ffmpeg", "chromium.launch",
-    "chromium", "google-chrome", "chrome-browser", "--headless", "colima", "limactl", "podman", "machine", "start", "status", "ls", "git", "grep", "echo", "cat", "tee", "sed", "bash", "sh", "for", "case", "done", "a=", "timeout", "5s", "x.ts", "é", "ſ", "K", "_",
+    "which", "command", "-v", "-c", "ssh", "host", "-exec", "npx", "node", "jc", "s", "send", "/", "$(which ffmpeg)", "pgrep", "chromium", "google-chrome", "chrome-browser", "--headless", "colima", "limactl", "podman", "machine", "start", "status", "ls", "git", "grep", "echo", "cat", "tee", "sed", "bash", "sh", "for", "case", "done", "a=", "timeout", "5s", "x.ts", "é", "ſ", "K", "_",
   ];
   const glue = [" ", " ", " ", " ", "  ", "\t", "\n", ";", "&", "&& ", "|", "(", ")", "`", "'", "\"", ":", "-", ".", "/", "", "\u00a0", "\u0085", "\ufeff", "\u2028", "\u000b", "\u180e", "$(", "$'", "<<EOF\n", "<<'EOF'\n", "\nEOF\n", "<<<", " > ", ">&", "<(", "\\", "#", "{ ", " }"];
   const commands = ["", " ", "\ufeff bun test \u0085", "a".repeat(200), "🙂".repeat(60), `${"x".repeat(79)}🙂y`.replace("🙂y", "é"), "tsc --lsp && tsc", "tsgo\u00a0--lsp"];
-  commands.push(...QUOTING);
+  commands.push(...QUOTING, ...CASES.light, ...CASES.replies, ...CASES.heavy);
   for (let i = 0; i < 6000; i++) {
     let text = "";
     for (let n = 1 + r.below(6); n > 0; n--) text += r.pick(words) + r.pick(glue);
