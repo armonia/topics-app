@@ -1,11 +1,12 @@
 /**
- * Two questions about the files under `scripts/`, asked by `check:gates-orfani`:
+ * Three questions about the files under `scripts/`, asked by `check:gates-orfani`:
  *
  *   1. does somebody name every program? A program counts as named when its name
  *      is in the CODE of another file (package.json, a workflow, any source
  *      file) or in the list of commands typed by hand (`scripts/hand-run.md`).
  *      A comment, a test and a document name a program without using it;
  *   2. does every folder stay under the size threshold?
+ *   3. does every path called from outside the repository still exist?
  *
  * WHY. On 28/12 `scripts/` held 380 loose programs, and nothing told a tool in
  * use from a probe written once for a delivery and forgotten.
@@ -31,6 +32,45 @@ export const STARTED_BY_PATTERN: { files: RegExp; starter: string }[] = [
   { files: /^scripts\/ops\/[^/]+-test\.sh$/, starter: ".github/workflows/ops.yml" },
   // Every file of the folder is installed as a hook, then started by git.
   { files: /^scripts\/git-hooks\/[^./]+(-[^./]+)*$/, starter: "scripts/install-graphify-hooks.sh" },
+];
+
+/**
+ * Paths that callers outside this repository run (the owner's Mac: launchd jobs,
+ * cron, shells). A file moved away from here leaves a forwarder at this path
+ * until its caller has changed; the entry goes only then.
+ */
+export const CALLED_FROM_OUTSIDE: string[] = [
+  "scripts/backup-restore-check.ts",
+  "scripts/bench/cloud-vs-local/run.sh",
+  "scripts/build-client-publish.ts",
+  "scripts/build-client.ts",
+  "scripts/bump-version.sh",
+  "scripts/check-expiring-quota.ts",
+  "scripts/ci-permanent-reserve.sh",
+  "scripts/ci-queue-report.ts",
+  "scripts/db-snapshot.ts",
+  "scripts/disk-budget-check.ts",
+  "scripts/gen-changelog.mjs",
+  "scripts/heavy-slot.ts",
+  "scripts/install-db-snapshot.ts",
+  "scripts/light-placement.sh",
+  "scripts/lint.ts",
+  "scripts/ops/jcode-log-expire-test.sh",
+  "scripts/ops/rotate-logs.sh",
+  "scripts/pinned-bun.sh",
+  "scripts/release-run-dir.sh",
+  "scripts/release.sh",
+  "scripts/server-engine.ts",
+  "scripts/server-program-key.sh",
+  "scripts/server-program.ts",
+  "scripts/server-reload-gate.sh",
+  "scripts/server-watch.sh",
+  "scripts/slot.ts",
+  "scripts/start-prod.sh",
+  "scripts/test-touched.ts",
+  "scripts/typecheck-server.ts",
+  "scripts/ui-docs/build.mjs",
+  "scripts/worktree-orphans.ts",
 ];
 
 const PROGRAM = /\.(tsx?|[cm]?js|sh|bash|py)$/;
@@ -130,6 +170,14 @@ export function staleHandRunRows(files: string[], list: string): string[] {
     .map((path) => `${HAND_RUN_LIST} names ${path}, which does not exist: remove the row`);
 }
 
+/** Paths called from outside that no longer answer. */
+export function missingOutsidePaths(files: string[], paths: string[] = CALLED_FROM_OUTSIDE): string[] {
+  const tracked = new Set(files);
+  return paths
+    .filter((path) => !tracked.has(path))
+    .map((path) => `${path} is called from outside the repository and is gone: leave a forwarder at that path`);
+}
+
 /** Every finding on the checkout at `root`; empty when `scripts/` is in order. */
 export function scriptWiringProblems(root: string): string[] {
   const listed = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
@@ -159,5 +207,6 @@ export function scriptWiringProblems(root: string): string[] {
     ),
     ...crowdedFolders(files),
     ...staleHandRunRows(files, read(HAND_RUN_LIST)),
+    ...missingOutsidePaths(files),
   ];
 }

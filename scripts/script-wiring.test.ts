@@ -9,6 +9,7 @@ import {
   FOLDER_LIMIT,
   HAND_RUN_LIST,
   crowdedFolders,
+  missingOutsidePaths,
   scriptWiringProblems,
   staleHandRunRows,
   unnamedPrograms,
@@ -97,6 +98,13 @@ describe("folder size and hand-run rows", () => {
 
   it("is red on a row whose program is gone", () => {
     expect(staleHandRunRows(["scripts/a.sh"], "| `scripts/a.sh` | x |\n| `scripts/b.sh` | y |\n")).toHaveLength(1);
+  });
+});
+
+describe("paths called from outside the repository", () => {
+  it("is red when one of them is gone", () => {
+    expect(missingOutsidePaths(["scripts/a.sh"], ["scripts/a.sh"])).toEqual([]);
+    expect(missingOutsidePaths([], ["scripts/a.sh"])).toHaveLength(1);
   });
 });
 
