@@ -1,5 +1,0 @@
-# The user menu is short on purpose: "Initial setup" and "Support and community"
-# moved into Settings, so the phone's menu sheet has two rows less.
-visual-phone/settings.png
-# The plan opens as a sheet over the Settings page it now belongs to.
-visual-phone/settings-plan.png
