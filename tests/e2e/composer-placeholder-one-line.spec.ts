@@ -2,9 +2,9 @@
  * AN EMPTY FIELD IS ONE LINE, WHATEVER STANDS BESIDE IT (CHAT-FIELD-02).
  *
  * On a phone the model of a chat that is not on the usual one took 80px of the
- * row, and «Messaggio…» broke in two: an empty field two lines tall. The model
- * gives up its room first and its name still reads; where even that is not
- * enough the words end in an ellipsis.
+ * row, and the one word of the placeholder broke in two: an empty field two
+ * lines tall. The model gives up its room first and its name still reads; where
+ * even that is not enough the words are cut short, on their one line.
  *
  * @covers CHAT-FIELD-02
  */
@@ -123,6 +123,9 @@ for (const language of ["it", "en"] as const) {
     test.info().annotations.push({ type: "spec", description: "CHAT-FIELD-02" });
     // Beside the column at its widest a tablet leaves the chat a phone's width, and there the words are the project's.
     const field = await openChat(page, inProject, language, 800, { sidebarWidth: 400, sidebarCollapsed: false });
+    const reopen = page.getByTestId("sidebar-reopen").filter({ visible: true });
+    if ((await reopen.count()) > 0) await reopen.first().click();
+    await expect.poll(() => page.getByTestId("composer-row").evaluate((el) => el.clientWidth), { message: "the card is narrow" }).toBeLessThan(420);
     await expectOneLine(page, field, words["chat.composer.placeholderProject"]!, `project 800 ${language}`);
   });
 }
