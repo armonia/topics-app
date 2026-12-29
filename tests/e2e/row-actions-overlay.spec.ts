@@ -229,8 +229,8 @@ test("CODA-3: il comando è l'ULTIMO — nessun segnale gli sta a destra", async
  * significherebbe provare la geometria attraverso tre sistemi che non c'entrano
  * (segnali, streaming, soglie di visto).
  * The number is pinned where it can really be checked instead:
- * `selectionStyles.test.ts` checks that `SECTION_CARD` mounts `ROW_H` (a
- * header is a row since 25/11: 34 with the mouse, iOS's 44 with the finger). */
+ * `selectionStyles.test.ts` checks that `SECTION_CARD` mounts `SECTION_H` (a
+ * header is a row since 25/11: 32 with the mouse, iOS's 44 with the finger). */
 
 test("CODA-6: una tessera fissata in forma di riga è alta quanto un progetto, una chat ferma sta su una riga di testo", async ({ page, request }) => {
   // Due pixel fra card impilate nella stessa colonna — 36 contro 34 — che

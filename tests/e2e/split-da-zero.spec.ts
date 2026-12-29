@@ -726,7 +726,7 @@ test.describe("split, from zero", () => {
       }, inner.name) as Promise<Record<string, Box>>;
       // Since LAYOUT-43 Board is a tile of the nav row: one line, 32 with a mouse and
       // 44 under a finger, the tile's own 4px inset, and no ground at rest.
-      const row = (ground: string) => ({ h: 34, pl: "8px", pr: "8px", ground });
+      const row = (h: number, ground: string) => ({ h, pl: "8px", pr: "8px", ground });
       // Pointer parked on the page, colours settled (`transition-colors`).
       await page.mouse.move(900, 500);
       await expect.poll(measure, { timeout: 5_000 }).toEqual({
@@ -735,9 +735,11 @@ test.describe("split, from zero", () => {
         // in), so its name stays on the project name's column. A chat at rest is one line of text (LAYOUT-47),
         // 32 plus the card's hairline on each side.
         tab: { h: 34, pl: "4px", pr: "4px", ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
-        board: { h: 32, pl: "4px", pr: "4px", ground: NONE }, me: row(NONE), header: row(NONE),
+        board: { h: 32, pl: "4px", pr: "4px", ground: NONE }, me: row(34, NONE),
+        // A section's header is as tall as the rows it faces: 32 (LAYOUT-47).
+        header: row(32, NONE),
         // A closed island is only its header: no ground of its own either.
-        island: { h: 34, pl: "0px", pr: "0px", ground: NONE },
+        island: { h: 32, pl: "0px", pr: "0px", ground: NONE },
       });
 
       // Active in some way: an open island is the card, the header stays a
