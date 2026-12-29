@@ -298,7 +298,7 @@ fn run(thread: &Thread<'_>, streams: &mut StreamRegistry, op: &str, a: &[Value])
                 row_id: o["rowId"].as_str().map(str::to_string),
                 cancel_questions: o["cancelQuestions"] == true,
             };
-            Value::Array(streams.end_stream(thread, s(0), &opts))
+            Value::Array(streams.end_stream(thread, s(0), &opts).announce(thread.ports, s(0)))
         }
         "statements" => {
             let columns = |list: bool| {

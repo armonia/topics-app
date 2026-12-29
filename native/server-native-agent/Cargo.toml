@@ -36,7 +36,6 @@ topics-server-prompt = { path = "../server-prompt" }
 topics-server-providers = { path = "../server-providers" }
 axum = { version = "0.8", default-features = false }
 topics-server-relay = { path = "../server-relay" }
-topics-server-review = { path = "../server-review" }
 topics-server-shared = { path = "../server-shared" }
 topics-server-system-around = { path = "../server-system-around" }
 topics-server-tasks = { path = "../server-tasks" }

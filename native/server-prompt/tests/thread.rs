@@ -163,7 +163,7 @@ fn ending_a_turn_leaves_the_question_open_and_brings_back_the_shadowed_one() {
     let mut streams = StreamRegistry::default();
     streams.start_stream(&thread, "s", "earlier", None, false, false);
     streams.start_stream(&thread, "s", id, None, false, false);
-    let ended = streams.end_stream(&thread, "s", &EndStreamOpts::default());
+    let ended = streams.end_stream(&thread, "s", &EndStreamOpts::default()).announce(&ports, "s");
     assert_eq!(ended.len(), 1);
     assert_eq!(ended[0]["id"], "run");
     assert_eq!(streams.is_streaming("s").map(|s| s.message_id.as_str()), Some("earlier"));
@@ -183,7 +183,7 @@ fn ending_a_turn_expires_its_google_confirmation() {
     thread.add_tool_call_to_last_message("s", &call, false, None).unwrap();
     let mut streams = StreamRegistry::default();
     streams.start_stream(&thread, "s", id, None, false, false);
-    assert_eq!(streams.end_stream(&thread, "s", &EndStreamOpts::default()).len(), 1);
+    assert_eq!(streams.end_stream(&thread, "s", &EndStreamOpts::default()).announce(&ports, "s").len(), 1);
     let saved = thread.get_message_by_id(id).unwrap().unwrap();
     assert_eq!(saved["toolCalls"][0]["status"], "error");
 }

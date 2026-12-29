@@ -26,6 +26,7 @@ use topics_server_chat::turn::stream_action_feed::StreamActionFeed;
 use topics_server_chat_around::utils::fanout::DEVICE_REVOKED;
 use topics_server_core::rusqlite::{params_from_iter, Connection, OptionalExtension};
 use topics_server_core::{js, Ctx};
+use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_hub::local::{Grantee, LocalHub, OwnFrame, Principals, World};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_shared::server::provider_hold::ProviderHolds;
@@ -186,7 +187,7 @@ impl World for AppWorld {
         Some(Box::new(move |device| self.read("notice preferences", |db| Ok(announce.of(db, device, &zone))).unwrap_or_else(|| message.clone())))
     }
 
-    /// In Bun's order. The memory pressure has no holder a socket can ask.
+    /// In Bun's order.
     fn banners(&self) -> Vec<Value> {
         let mut frames = Vec::new();
         if let Some(holds) = self.neighbour::<ProviderHolds>("server-shared::ProviderHolds::provider_hold") {
@@ -202,7 +203,9 @@ impl World for AppWorld {
                 frames.push(json!({ "type": "swap-freeze:state", "views": views }));
             }
         }
-        self.not_wired("server-dispatcher: the memory:pressure signal");
+        if let Some(signal) = self.neighbour::<MemSignal>("server-fleet::nodes::mem_signal::MemSignal::swap") {
+            frames.push(crate::wire::capacity::pressure_frame(signal.swap().sustained));
+        }
         if let Some(holds) = self.neighbour::<ProviderHolds>("server-shared::ProviderHolds::plan_usage") {
             if let Some(usage) = holds.plan_usage(holds.now()) {
                 frames.push(json!({ "type": "provider:usage", "fiveHour": usage.five_hour, "sevenDay": usage.seven_day, "observedAtMs": usage.observed_at_ms }));
@@ -317,8 +320,10 @@ impl World for AppWorld {
         }
     }
 
-    fn note_external_wait_frame(&self, _message: &Value) {
-        self.not_wired("server-attention::ExternalWaits::note_frame (nobody holds the readings)");
+    fn note_external_wait_frame(&self, message: &Value) {
+        if let Some(app) = self.app.upgrade() {
+            crate::wire::attention::external_wait_frame(&app, message);
+        }
     }
 
     fn note_close_state_frame(&self, message: &Value) {
@@ -504,5 +509,14 @@ mod tests {
     fn the_init_leaves_out_the_per_task_keys() {
         let all = json!({ "data": { "theme": 1, "topic-browser:x": 2 }, "meta": { "theme": 3, "topic-browser:x": 4 } });
         assert_eq!(ui_state_frame(&all).to_string(), r#"{"type":"ui-state:init","data":{"theme":1},"meta":{"theme":3}}"#);
+    }
+
+    /// A window that opened during a memory shortage must hear of it at once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_window_that_opens_is_told_the_memory_pressure() {
+        let app = crate::wire::nodes::test_app("banners-memory");
+        let world = AppWorld { app: Arc::downgrade(&app), feed: Mutex::default(), said: Mutex::default() };
+        let frames = world.banners();
+        assert!(frames.iter().any(|f| f["type"] == "memory:pressure" && f["pressure"].is_boolean()), "{frames:?}");
     }
 }

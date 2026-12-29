@@ -351,7 +351,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // istanza sola: dentro c'è il ledger che tiene i token delle figlie gia' morte.
   const dispatchUsageReader = createDispatchUsageReader({
     db: ctx.db,
-    read: (p) => transcriptUsageReader.read(p),
+    read: (p) => transcriptUsageReader.tryRead(p),
   });
 
   // The per-session consumption (load screen, Processes view, card drawer) reads the

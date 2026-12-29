@@ -467,10 +467,6 @@ impl ChromiumEngine {
         sweep::reap_at_boot();
     }
 
-    pub fn navigation_in_flight(&self, id: &str) -> bool {
-        self.flights.in_flight(id)
-    }
-
     fn arc(&self) -> EngineResult<Arc<Self>> {
         self.me.upgrade().ok_or_else(|| err("the browser engine is shutting down"))
     }

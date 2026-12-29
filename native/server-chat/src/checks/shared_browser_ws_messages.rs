@@ -143,17 +143,6 @@ fn object(map: &Map<String, Value>, fields: &[Field], path: &str, issues: &mut V
     out
 }
 
-/// The payload of an `input` message alone (`inputPayloadSchema`).
-pub fn parse_input_payload(value: &Value) -> Result<Value, String> {
-    let mut issues = Vec::new();
-    let out = check(value, &Object(INPUT_PAYLOAD), "", &mut issues);
-    if issues.is_empty() {
-        Ok(out)
-    } else {
-        Err(issues.join("; "))
-    }
-}
-
 pub fn parse_browser_ws_message(value: &Value) -> Result<Value, String> {
     let Some(map) = value.as_object() else { return Err("<root>: Invalid input".into()) };
     let kind = map.get("type").and_then(Value::as_str).unwrap_or_default();
