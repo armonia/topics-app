@@ -288,10 +288,11 @@ export function installSpies(): void {
     redCommentOf: () => null,
     sweepAfterLand: async () => w().log("sweepAfterLand"),
   }));
-  spy(reviewSweepModule, "createReviewSweep", () => ({
+  spy(reviewSweepModule, "createReviewSweep", (deps: Json) => ({
     unmeasuredInReview: () => w().yes("unmeasured"),
     remeasureInReview: async (t: Json) => w().log("remeasure", t.id),
-    probeConflict: async () => w().yes("conflictProbe"),
+    // The real probe answers "no" for a decided land already in flight; Rust asks that before its own probe.
+    probeConflict: async (t: Json) => !(t.landIntent && deps.landInFlight(t.projectId, t.id)) && w().yes("conflictProbe"),
     isMeasuring: () => w().yes("measuring"),
     hasFreeSlot: () => w().yes("freeSlot"),
   }));
