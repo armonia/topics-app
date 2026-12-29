@@ -675,7 +675,7 @@ pub(crate) static POPUP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 /// Closed ones are dropped when the list is next read, so no close hook is needed.
 static PANE_POPUPS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
-fn pane_popups() -> std::sync::MutexGuard<'static, Vec<(String, String)>> {
+pub(crate) fn pane_popups() -> std::sync::MutexGuard<'static, Vec<(String, String)>> {
     PANE_POPUPS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -853,6 +853,7 @@ pub(crate) fn open_page_popup(
         .inspect(|_popup| {
             if let Some(pane) = pane_id_from_label(pane_label) {
                 pane_popups().push((label.clone(), pane.to_string()));
+                crate::browser_audio::apply(_popup.as_ref(), crate::browser_audio::is_muted(pane));
             }
             #[cfg(target_os = "macos")]
             install_page_dialogs(_popup.as_ref());
@@ -1686,12 +1687,15 @@ pub(crate) fn browser_open(
     // pop-out, non di `main`. Optional per compatibilità coi bundle vecchi (None
     // = `main`, il vecchio comportamento).
     window_label: Option<String>,
+    // Born without sound: an agent opened it (browser_audio.rs). A view that is
+    // alive keeps the state it has, which the person may have chosen.
+    muted: Option<bool>,
 ) -> Result<BrowserOpenAnswer, String> {
     let (tx, rx) = std::sync::mpsc::channel::<Result<BrowserOpenAnswer, String>>();
     let app_for_main = app.clone();
     app.run_on_main_thread(move || {
         let out = no_abort("browser_open", move || {
-            browser_open_inner(app_for_main, id, url, x, y, width, height, isolate, window_label)
+            browser_open_inner(app_for_main, id, url, x, y, width, height, isolate, window_label, muted)
         });
         // The receiver is gone only if this command was cancelled; nobody to tell.
         let _ = tx.send(out);
@@ -1786,6 +1790,7 @@ pub(crate) fn browser_open_inner(
     height: f64,
     isolate: Option<bool>,
     window_label: Option<String>,
+    muted: Option<bool>,
 ) -> Result<BrowserOpenAnswer, String> {
     use tauri::Manager;
     let label = browser_label(&id);
@@ -1893,6 +1898,11 @@ pub(crate) fn browser_open_inner(
         // release a toccarla sarebbe morta in build. Lo becca ora
         // `scripts/check-cross-shell.sh`.
         .on_page_load(|_webview, _payload| {
+            if matches!(_payload.event(), tauri::webview::PageLoadEvent::Started) {
+                if let Some(pane) = pane_id_from_label(_webview.label()) {
+                    crate::browser_audio::note_new_page(pane);
+                }
+            }
             #[cfg(target_os = "macos")]
             {
                 // A page arrived: its white ground back (see browser_identity).
@@ -2060,6 +2070,13 @@ pub(crate) fn browser_open_inner(
             tauri::LogicalSize::new(width.max(1.0), height.max(1.0)),
         )
         .map_err(|e| e.to_string())?;
+    // Same main-thread turn as the creation: the page has not run a line yet.
+    if let Some(wv) = app.get_webview(&label) {
+        let muted = muted.unwrap_or_else(|| crate::browser_audio::is_muted(&id));
+        crate::browser_audio::note_muted(&id, muted);
+        crate::browser_audio::apply(&wv, muted);
+        crate::browser_audio::watch(&wv, &id);
+    }
     // Windows: the app's own chords (Ctrl+W, Ctrl+1-9, Ctrl+Shift+Tab, Esc,
     // Ctrl+R) would end in this pane and stop there. The accelerator hook gives
     // them back to the renderer of the window that hosts the pane. `window`, not
@@ -2601,6 +2618,8 @@ pub(crate) fn browser_evict_pane(app: &tauri::AppHandle, id: &str, close: bool, 
         // here is load-bearing on both ends.
         #[cfg(target_os = "macos")]
         remove_nav_state_observer(id);
+        #[cfg(target_os = "macos")]
+        crate::browser_audio::unwatch(id);
         // SMONTA PRIMA DI CHIUDERE. `close()` da solo non libera il processo
         // WebContent: wry non dealloca mai la WKWebView. `impl Drop for
         // InnerWebView` (wry 0.55.1, `src/wkwebview/mod.rs:1413`) chiama
@@ -2680,6 +2699,7 @@ pub(crate) fn browser_evict_pane(app: &tauri::AppHandle, id: &str, close: bool, 
     if let Ok(mut v) = NAV_STATE_EVENTS.lock() {
         v.retain(|e| e.pane_id != id);
     }
+    crate::browser_audio::forget(id);
     // Symmetric with NAV_ERROR_EVENTS: drop queued download events nobody
     // will drain (browser_take_download_events only ever polls live ids).
     if let Ok(mut v) = DOWNLOAD_EVENTS.lock() {
