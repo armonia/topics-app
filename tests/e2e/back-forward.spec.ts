@@ -162,22 +162,26 @@ test("a tab taken to another window is stepped over, and is there again when it 
   await front(main, ids[1]);
 });
 
+/** The pair beside the command that reopens the column: the header's own is still
+ *  in the page, cut away with the column. */
+const arrowsOutside = (page: Page) => ["nav-back", "nav-forward"].map((id) => page.locator(`#main-content [data-testid="${id}"]`).locator("visible=true"));
+
 test("with the column closed the arrows are beside the command that reopens it", async ({ page }) => {
   await goToApp(page);
   await visit(page, ids[0], ids[1]);
   await page.getByTestId("sidebar-collapse").click();
   const reopen = page.getByTestId("sidebar-reopen").locator("visible=true").first();
   await expect(reopen).toBeVisible();
-  await expect(back(page)).toHaveCount(1);
-  const [a, b, c, first] = await Promise.all([reopen, back(page), forward(page), tab(page, ids[1])].map(async (l) => (await l.boundingBox())!));
+  const [before, after] = arrowsOutside(page);
+  const [a, b, c, first] = await Promise.all([reopen, before, after, tab(page, ids[1])].map(async (l) => (await l.boundingBox())!));
   expect(Math.round(b.x - (a.x + a.width))).toBe(6);
   expect(Math.round(c.x - b.x)).toBe(28);
   expect(first.x, "no tab under the arrows").toBeGreaterThanOrEqual(c.x + c.width);
-  await back(page).click();
+  await before.click();
   await front(page, ids[0]);
-  await expect(back(page)).toBeDisabled();
-  await expect(back(page), "it goes dim, it does not go away").toBeVisible();
-  await forward(page).click();
+  await expect(before).toBeDisabled();
+  await expect(before, "it goes dim, it does not go away").toBeVisible();
+  await after.click();
   await front(page, ids[1]);
 });
 
@@ -189,8 +193,7 @@ test("a torn-off window has the arrows from the start", async ({ context }) => {
   await dragRow(main, NAMES[1], { kind: "outside", x: 1200, y: 300 });
   const { page: torn } = await openAsked(context, main);
   await expect(tabOf(torn, ids[1]).first()).toBeAttached({ timeout: 15_000 });
-  await expect(back(torn)).toBeVisible();
-  await expect(forward(torn)).toBeVisible();
+  for (const arrow of arrowsOutside(torn)) await expect(arrow).toBeInViewport({ ratio: 1 });
 });
 
 test.describe("on a phone", () => {
