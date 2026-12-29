@@ -125,8 +125,7 @@ describe("scanBranchesOutsideBase", () => {
     const git = fakeGit((args) => {
       if (args[0] === "rev-parse" && args[3] === "refs/heads/main") return { code: 1 };
       if (args[0] === "rev-parse" && args[3] === "refs/heads/master") return { code: 0, stdout: "abc\n" };
-      if (args[0] === "for-each-ref") return { code: 0, stdout: "feature/x\n" };
-      if (args[0] === "rev-list") return { code: 0, stdout: "3\n" };
+      if (args[0] === "for-each-ref") return { code: 0, stdout: "3 7 feature/x\n" };
       return { code: 1 };
     });
     expect(await scanBranchesOutsideBase("/repo", git.run, () => true)).toEqual({
@@ -134,15 +133,15 @@ describe("scanBranchesOutsideBase", () => {
       base: "master",
       branches: [{ name: "feature/x", ahead: 3 }],
     });
-    expect(git.seen.find((a) => a[0] === "for-each-ref")).toContain("--no-merged=master");
-    expect(git.seen.find((a) => a[0] === "rev-list")).toContain("master..feature/x");
+    const listing = git.seen.find((a) => a[0] === "for-each-ref");
+    expect(listing).toContain("--no-merged=master");
+    expect(listing).toContain("--format=%(ahead-behind:master) %(refname:short)");
   });
 
   it("with main present it reads the branches and how far ahead each one is", async () => {
     const git = fakeGit((args) => {
       if (args[0] === "rev-parse" && args[3] === "refs/heads/main") return { code: 0, stdout: "abc\n" };
-      if (args[0] === "for-each-ref") return { code: 0, stdout: "topics/uno\ntopics/due\n" };
-      if (args[0] === "rev-list") return { code: 0, stdout: args[2]!.includes("uno") ? "2\n" : "0\n" };
+      if (args[0] === "for-each-ref") return { code: 0, stdout: "2 5 topics/uno\n0 0 topics/due\n" };
       return { code: 1 };
     });
     expect(await scanBranchesOutsideBase("/repo", git.run, () => true)).toEqual({
@@ -153,23 +152,50 @@ describe("scanBranchesOutsideBase", () => {
   });
 });
 
-describe("scanBranchesOutsideBase concurrency", () => {
-  test("spawns at most a handful of rev-list counters at once", async () => {
-    let inFlight = 0;
-    let peak = 0;
-    const names = Array.from({ length: 40 }, (_, i) => `topics/b${i}`);
+describe("scanBranchesOutsideBase: how many processes", () => {
+  const names = Array.from({ length: 40 }, (_, i) => `topics/b${i}`);
+
+  /** A git with 40 branches; `knowsAheadBehind: false` is one older than 2.41. */
+  function gitWith40(knowsAheadBehind: boolean) {
+    const seen: string[][] = [];
+    const load = { now: 0, peak: 0 };
     const run = async (_cwd: string, args: string[]) => {
+      seen.push(args);
       if (args[0] === "rev-parse") return { code: 0, stdout: "", stderr: "" };
-      if (args[0] === "for-each-ref") return { code: 0, stdout: names.join("\n"), stderr: "" };
-      inFlight++;
-      peak = Math.max(peak, inFlight);
+      if (args[0] === "for-each-ref") {
+        const counts = args.some((a) => a.includes("%(ahead-behind:"));
+        if (counts && !knowsAheadBehind) return { code: 128, stdout: "", stderr: "fatal: unknown field name: ahead-behind:main\n" };
+        return { code: 0, stdout: names.map((n) => (counts ? `3 9 ${n}` : n)).join("\n"), stderr: "" };
+      }
+      load.peak = Math.max(load.peak, ++load.now);
       await new Promise((r) => setTimeout(r, 1));
-      inFlight--;
+      load.now--;
       return { code: 0, stdout: "3\n", stderr: "" };
     };
-    const out = await scanBranchesOutsideBase("/repo", run, () => true);
-    expect(out.kind === "ok" && out.branches.length).toBe(40);
-    expect(out.kind === "ok" && out.branches[39]).toEqual({ name: "topics/b39", ahead: 3 });
-    expect(peak).toBeLessThanOrEqual(4);
+    return { run, seen, load };
+  }
+  const all = { kind: "ok" as const, base: "main", branches: names.map((name) => ({ name, ahead: 3 })) };
+
+  // Measured 2026-12-29: 4,706 branches, one `rev-list` each, up to 346 seconds per answer.
+  test("one git lists and counts, whatever the number of branches", async () => {
+    const git = gitWith40(true);
+    expect(await scanBranchesOutsideBase("/repo", git.run, () => true)).toEqual(all);
+    expect(git.seen.map((a) => a[0])).toEqual(["rev-parse", "for-each-ref"]);
+  });
+
+  test("a git without ahead-behind still answers, a handful of counters at a time", async () => {
+    const git = gitWith40(false);
+    expect(await scanBranchesOutsideBase("/repo", git.run, () => true)).toEqual(all);
+    expect(git.load.peak).toBeLessThanOrEqual(4);
+  });
+
+  test("a listing stopped by its deadline does not start one git per branch", async () => {
+    const seen: string[] = [];
+    const run = async (_cwd: string, args: string[]) => {
+      seen.push(args[0]!);
+      return { code: args[0] === "for-each-ref" ? 124 : 0, stdout: "", stderr: "" };
+    };
+    expect(await scanBranchesOutsideBase("/repo", run, () => true)).toEqual({ kind: "not-a-repo" });
+    expect(seen).toEqual(["rev-parse", "for-each-ref"]);
   });
 });

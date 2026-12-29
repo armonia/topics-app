@@ -148,7 +148,7 @@ impl TopicsPorts for Fake {
         self.record(json!({ "reopen": id }));
         Some(topic)
     }
-    fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str) -> Option<String>) -> Result<Vec<UiStateRow>, String> {
+    fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str, &str) -> Option<String>) -> Result<Vec<UiStateRow>, String> {
         if self.flag("uiStateFails") {
             return Err("database is locked".into());
         }
@@ -156,12 +156,24 @@ impl TopicsPorts for Fake {
         let mut out = Vec::new();
         for row in self.list("uiState") {
             let (key, value) = (row[0].as_str().unwrap_or_default(), row[1].as_str().unwrap_or_default());
-            if let Some(value) = rewrite(value) {
+            if let Some(value) = rewrite(key, value) {
                 seq += 1;
                 out.push(UiStateRow { key: key.into(), value, server_seq: seq });
             }
         }
         Ok(out)
+    }
+    fn ui_state_rows(&self) -> Result<Vec<(String, String)>, String> {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        Ok(self.list("uiState").iter().map(|row| (text(&row[0]), text(&row[1]))).collect())
+    }
+    fn ui_state_put(&self, key: &str, value: &str) -> Result<i64, String> {
+        self.record(json!({ "putUiState": key, "value": value }));
+        Ok(1)
+    }
+    fn ui_state_delete(&self, key: &str) -> Result<(), String> {
+        self.record(json!({ "deleteUiState": key }));
+        Ok(())
     }
     fn purge_topic_browser_state(&self, id: &str) {
         self.record(json!({ "purgeBrowser": id }));

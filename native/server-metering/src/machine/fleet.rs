@@ -316,6 +316,8 @@ pub struct TableProbe {
 type Probe = Arc<dyn Fn(&[PsRow]) -> TableProbe + Send + Sync>;
 
 type Source<T> = Option<Box<dyn Fn() -> Vec<T> + Send>>;
+/// Shared, so that it can be called with nothing held.
+type SharedSource<T> = Option<Arc<dyn Fn() -> Vec<T> + Send + Sync>>;
 
 #[derive(Default)]
 struct State {
@@ -323,7 +325,7 @@ struct State {
     sockets: Vec<(String, String)>,
     sessions: Source<Value>,
     scripts: Source<Value>,
-    projects: Source<String>,
+    projects: SharedSource<String>,
     cached: Option<Value>,
     cached_at: f64,
     previous: Option<Sample>,
@@ -413,8 +415,15 @@ impl Fleet {
         lock(&self.state).scripts = Some(Box::new(source));
     }
 
-    pub fn register_project_source(&self, source: impl Fn() -> Vec<String> + Send + 'static) {
-        lock(&self.state).projects = Some(Box::new(source));
+    pub fn register_project_source(&self, source: impl Fn() -> Vec<String> + Send + Sync + 'static) {
+        lock(&self.state).projects = Some(Arc::new(source));
+    }
+
+    /// The source reads the database, and whoever holds a reader of the database may be
+    /// waiting for this table: nothing of the fleet is held while it is asked.
+    fn known_projects(&self) -> Vec<String> {
+        let source = lock(&self.state).projects.clone();
+        source.map(|ask| ask()).unwrap_or_default()
     }
 
     pub fn set_table_probe(&self, probe: impl Fn(&[PsRow]) -> TableProbe + Send + Sync + 'static) {
@@ -482,12 +491,11 @@ impl Fleet {
         (seconds / dt / cores.max(1.0)) * 100.0
     }
 
-    fn finish(&self, rows: Vec<PsRow>, base: Option<&Sample>, now: f64) -> Value {
+    fn finish(&self, rows: Vec<PsRow>, base: Option<&Sample>, now: f64, project_paths: Vec<String>) -> Value {
         let mut state = lock(&self.state);
         let mut sessions = state.sessions.as_ref().map(|s| s()).unwrap_or_default();
         state.detached = with_detached(&mut state.lineage, &mut sessions, &rows);
         let scripts = state.scripts.as_ref().map(|s| s()).unwrap_or_default();
-        let project_paths = state.projects.as_ref().map(|s| s()).unwrap_or_default();
         let reaped = self.reaped_percent(&mut state, &rows, &sessions, now, self.host.machine_cores());
         let instant = instant_cpu(base, now);
         let mut usage = self.host.summarize(FleetSummaryInput {
@@ -544,14 +552,15 @@ impl Fleet {
         if let Some(cached) = self.fresh() {
             return cached;
         }
+        let projects = self.known_projects();
         let _one = lock(&self.reading);
         if let Some(cached) = self.fresh() {
             return cached;
         }
-        self.read().unwrap_or_else(|_| lock(&self.state).cached.clone().unwrap_or_else(|| self.unsupported()))
+        self.read(projects).unwrap_or_else(|_| lock(&self.state).cached.clone().unwrap_or_else(|| self.unsupported()))
     }
 
-    fn read(&self) -> Result<Value, String> {
+    fn read(&self, projects: Vec<String>) -> Result<Value, String> {
         let now = (self.now)();
         let rows = (self.take)()?;
         if rows.is_empty() {
@@ -565,11 +574,11 @@ impl Fleet {
                 let base = sample(now, &rows);
                 let at = (self.now)();
                 lock(&self.state).previous = Some(sample(at, &second));
-                return Ok(self.finish(second, Some(&base), at));
+                return Ok(self.finish(second, Some(&base), at, projects));
             }
         }
         let current = sample(now, &rows);
-        let usage = self.finish(rows, base.as_ref(), now);
+        let usage = self.finish(rows, base.as_ref(), now, projects);
         let mut state = lock(&self.state);
         state.previous = Some(current);
         state.cached_at = (self.now)();
@@ -653,4 +662,79 @@ fn roots(sockets: &[(String, String)], rows: &[PsRow], self_pid: i64) -> Vec<(St
         }
     }
     out
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::sync::mpsc;
+
+    use topics_server_core::{rusqlite, Db};
+
+    use super::*;
+
+    struct OneRow;
+
+    impl FleetHost for OneRow {
+        fn parse_ps_rows(&self, _text: &str) -> Vec<PsRow> {
+            Vec::new()
+        }
+        fn summarize(&self, input: FleetSummaryInput<'_>) -> Value {
+            json!({ "cpuCores": 1, "cpuPercent": 0, "otherCpuPercent": 0, "scriptsCpuPercent": 0, "projects": input.project_paths })
+        }
+        fn machine_cores(&self) -> f64 {
+            1.0
+        }
+        fn machine_cpu_percent(&self) -> Option<f64> {
+            None
+        }
+    }
+
+    /// Every reader of the database held by a reading that needs the table, while the
+    /// table needs a reader to know the projects: nobody would give anything back.
+    ///
+    /// @covers RUSTSRV-10
+    #[test]
+    fn the_table_of_the_processes_is_not_kept_while_the_projects_are_read() {
+        const SOON: Duration = Duration::from_secs(20);
+        const READERS: usize = 4;
+        let file = std::env::temp_dir().join(format!("metering-fleet-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        rusqlite::Connection::open(&file).unwrap().execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE projects (path TEXT); INSERT INTO projects VALUES ('/w/acme')").unwrap();
+        let db = Db::new(Some(file), []);
+        let row = PsRow { pid: 1, command: "init".into(), ..PsRow::default() };
+        let fleet = Arc::new(Fleet::new(Arc::new(OneRow)).with_sources(move || Ok(vec![row.clone()]), || 0.0, || None, 1));
+
+        let (asked, asks) = mpsc::channel();
+        let (go_on, wait) = mpsc::channel::<()>();
+        let (source, wait) = (db.clone(), Mutex::new(wait));
+        fleet.register_project_source(move || {
+            let _ = asked.send(());
+            // Until the test lets go of its end.
+            let _ = lock(&wait).recv();
+            source.read_blocking(|c| c.query_row("SELECT path FROM projects", [], |r| r.get(0))).map(|path| vec![path]).unwrap_or_default()
+        });
+        let (told, ended) = mpsc::channel();
+        std::thread::spawn({
+            let (fleet, told) = (fleet.clone(), told.clone());
+            move || told.send(fleet.usage())
+        });
+        asks.recv_timeout(SOON).unwrap();
+        let (held, holds) = mpsc::channel();
+        for _ in 0..READERS {
+            let (db, fleet, told, held) = (db.clone(), fleet.clone(), told.clone(), held.clone());
+            std::thread::spawn(move || {
+                let usage = db.read_blocking(|_| {
+                    held.send(()).unwrap();
+                    Ok(fleet.usage())
+                });
+                told.send(usage.unwrap())
+            });
+        }
+        (0..READERS).for_each(|_| holds.recv_timeout(SOON).unwrap());
+        drop(go_on);
+        for _ in 0..=READERS {
+            let usage = ended.recv_timeout(Duration::from_secs(8)).expect("the readers and the table wait for each other");
+            assert_eq!(usage["projects"], json!(["/w/acme"]));
+        }
+    }
 }
