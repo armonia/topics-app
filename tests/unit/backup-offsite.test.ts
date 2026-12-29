@@ -563,6 +563,15 @@ describe("the copy of the week before", () => {
     expect(onHost(scp.dir, `${SLOT}.part`)).toEqual(SNAPSHOT_BYTES);
     expect(existsSync(join(dir, RECEIPT_FILE))).toBe(false);
   });
+
+  test("two nights in a row that fail half way still keep the old copy", () => {
+    const scp = remoteWithLastWeek();
+    const options = onFakeHost(fakeBatchClient(scp.dir, { refuseOverwrite: true, failRenameOfPart: true }));
+    for (let night = 0; night < 2; night++) {
+      expect(() => copyOffsite(backupsWithSnapshot(), SNAPSHOT, DRIVE, TUESDAY, scp.transfer, UP, options)).toThrow(/off-disk rename failed/);
+    }
+    expect(onHost(scp.dir, `${SLOT}.old`)).toEqual(LAST_WEEK);
+  });
 });
 
 describe("offsiteSlot", () => {
