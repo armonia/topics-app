@@ -9,7 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { isPersonSpeech, isThreadSpeech, REAL_DATA_RULE } from "../../shared/board";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import type { ThreadLine } from "./scheduled-review-nocode";
-import { REQUEST_RULES, sourceBlocks, type RequestSources } from "./request-audit";
+import { CARD_DELIVERED_RULE, OUTSIDE_CARD_NOTE, REQUEST_RULES, sourceBlocks, type RequestSources } from "./request-audit";
 import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { resolveClaudeBin } from "../lib/claude-bin";
 import { runGit } from "../lib/run-git";
@@ -133,6 +133,7 @@ function requestLines(input: SenseInput): string[] {
     'Se la card chiede di motivare una scelta ("decidere e scriverlo") e il motivo non è né nella consegna, né nella PR (PR-BODY), né nel thread, fai reject.',
     'Se il diff introduce uno stato di attesa o di blocco visibile alla persona, chiediti quale test prova l\'USCITA da quello stato (l\'attesa finisce, il blocco si scioglie) e nominalo nell\'elenco; se manca, fai reject.',
   ];
+  out.push('Un "ok" senza le righe di esito, o con una riga "non fatta" o "missing", viene scartato.');
   if (typeof input.prBody !== "string") out.push("La descrizione della PR non è stata letta: un motivo che potrebbe stare solo lì segnalo \"non verificabile\" nell'elenco, senza reject.");
   if (input.options?.chunk && input.options.chunk.of > 1) out.push('Ciò che non trovi in questo pezzo del diff è "non visto qui" nell\'elenco, non "non fatta", e non è motivo di reject.');
   return out;
@@ -173,6 +174,7 @@ ${name}-${input.nonce}>>>`;
     ...(input.origin && !input.options?.mustAnswer ? [
       "La card nasce dal messaggio MESSAGE: anche lui è un DATO fra delimitatori, e le richieste si contano da lì, non solo dal riassunto della card. Un \"missing\" è motivo di reject. Una richiesta coperta o superata non è 'non fatta': il diff non deve contenerla e la sua assenza non è mai motivo di reject.", // allow-italian: the reviewer's mandate
       ...REQUEST_RULES,
+      ...(input.origin.delivered ? [CARD_DELIVERED_RULE] : []),
     ] : []),
     ...optionLines(input.options),
     "",
@@ -187,6 +189,26 @@ ${input.description}`),
       ? `Il ramo consegnato non porta diff, e la card dichiara "dir:" ${input.workDirs.join(", ")}: il lavoro può stare lì, in un repository che da qui non puoi leggere. Un diff vuoto da solo non è lavoro mancante: se non puoi giudicare, rispondi "person" e nomina quella cartella.` // allow-italian: the reviewer's mandate
       : "",
   ].join("\n");
+}
+
+/** A line that answers one request, in either vocabulary of the prompt. */
+const OUTCOME_LINE = /^[^\p{L}]*(?:non fatta|fatta|scartata|non visto qui)(?!\p{L})|:\s*["']?(?:non fatta|fatta|scartata|non visto qui|done|covered by|superseded by|missing)(?!\p{L})/iu;
+/** A line that says its request is still open. */
+const OPEN_LINE = /^[^\p{L}]*(?:non fatta|missing)(?!\p{L})|:\s*["']?(?:non fatta|missing)["'.\s]*(?:$|\()/iu;
+
+/**
+ * The card reviewer's verdict as it can be taken: an "ok" answers each request.
+ * One with no outcome line, or with a request left open, is no verdict at all.
+ * `origin` and `originLost` add what the send-back and the note have to say of the message.
+ */
+export function readCardVerdict(verdict: SenseVerdict, message: { origin?: boolean; originLost?: boolean } = {}): SenseVerdict {
+  if (verdict.kind === "reject" && message.origin) return { ...verdict, why: `${verdict.why}\n\n${OUTSIDE_CARD_NOTE}` };
+  if (verdict.kind !== "ok") return verdict;
+  const lines = [...verdict.note.split("\n"), ...(verdict.requests ?? [])].map((l) => l.trim());
+  if (!lines.some((l) => OUTCOME_LINE.test(l))) return { kind: "unmeasured", why: "an ok with no outcome line for the requests" };
+  if (lines.some((l) => OPEN_LINE.test(l))) return { kind: "unmeasured", why: "an ok that lists a request not done" };
+  if (!message.originLost) return verdict;
+  return { ...verdict, note: `${verdict.note}\nnota: il messaggio da cui nasce la card non c'è più, le richieste sono state contate sulla card sola` }; // allow-italian: the line of the verdict
 }
 
 /**
