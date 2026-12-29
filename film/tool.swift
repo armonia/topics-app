@@ -47,6 +47,17 @@ case "windows":
     print(w[kCGWindowOwnerName as String] as? String ?? "?", w[kCGWindowNumber as String]!, "layer", w[kCGWindowLayer as String]!,
           "alpha", w[kCGWindowAlpha as String]!, Int(b["X"]!), Int(b["Y"]!), Int(b["Width"]!), Int(b["Height"]!))
   }
+case "watch":
+  // Our panels sit on layer 101 (window_flight.rs).
+  var first = 0, last = 0
+  let end = Date().addingTimeInterval(Double(a[2])!)
+  while Date() < end {
+    let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+    let up = l.contains { ($0[kCGWindowLayer as String] as? Int) == 101 && ["topics", "app"].contains(($0[kCGWindowOwnerName as String] as? String ?? "").lowercased()) }
+    if up { let now = Int(Date().timeIntervalSince1970 * 1000); if first == 0 { first = now }; last = now }
+    usleep(5_000)
+  }
+  print(first, last)
 default:
   exit(2)
 }

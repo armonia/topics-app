@@ -156,6 +156,8 @@ const record = (name, seconds) => {
   p.stderr.on('data', (d) => { err += d; });
   return new Promise((ok) => p.on('exit', (code) => { say('film', name, 'exit', code, existsSync(file) ? statSync(file).size : 'missing', err.trim()); ok(); }));
 };
+// When the panel with the picture of the window was on the screen.
+const watch = (seconds) => new Promise((ok) => { let out = ''; const p = spawn(TOOL, ['watch', String(seconds)]); p.stdout.on('data', (d) => { out += d; }); p.on('exit', () => ok(out.trim())); });
 const shot = (name) => quiet('screencapture', ['-x', join(OUT, `${name}.png`)]);
 const ours = () => tool('windows').split('\n').filter((l) => /^(topics|app) /i.test(l)).join('\n');
 
@@ -165,23 +167,11 @@ async function scene(name, { tabs = 1, theme = 'light', flight = true }) {
   await api('PUT', '/api/ui-state/theme', theme);
   await openApp();
   say('page', JSON.stringify(await run('main', `return { reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, dark: document.documentElement.classList.contains('dark'), at: location.href, w: innerWidth, h: innerHeight }`)));
-  // The torn-off window fits this screen, and what the page asks of the shell is noted.
-  say('hooked', await run('main', `
-    const t = window.__TAURI_INTERNALS__; const was = t.invoke; window.__asked = [];
-    const now = (cmd, args, o) => {
-      if (cmd === 'window_detach_space') args = { ...args, width: ${TORN.w}, height: ${TORN.h} };
-      const at = Date.now();
-      const out = was.call(t, cmd, args, o);
-      if (cmd === 'window_fly_home') out.then((answer) => window.__asked.push({ at, took: Date.now() - at, to: args.to, answer }), (e) => window.__asked.push({ at, to: args.to, answer: String(e) }));
-      return out;
-    };
-    try { t.invoke = now; } catch {}
-    return t.invoke === now;`));
   const move = [FLYING, 'Ordine delle cartelle', 'Prezzi in pagina'].slice(0, tabs).map((c) => ids[c]);
   const open = (c) => run('main', `window.dispatchEvent(new CustomEvent('topics:open-topic', { detail: { topicId: '${ids[c]}', mode: 'permanent' } }))`);
   await open(FLYING);
   await sleep(1200);
-  await run('main', `window.dispatchEvent(new CustomEvent('topics:tear-off', { detail: { paneIds: ${JSON.stringify(move)}, at: { x: ${TORN.x}, y: ${TORN.y} } }, cancelable: true }))`);
+  await run('main', `window.dispatchEvent(new CustomEvent('topics:tear-off', { detail: { paneIds: ${JSON.stringify(move)}, at: { x: ${TORN.x}, y: ${TORN.y}, width: ${TORN.w}, height: ${TORN.h} } }, cancelable: true }))`);
   await run('torn', 'return 1', 60000);
   await open(BEHIND);
   await sleep(2500);
@@ -199,15 +189,17 @@ async function scene(name, { tabs = 1, theme = 'light', flight = true }) {
   tool('move', px - 160, py + 170, 0.2);
   const film = record(name, 6);
   await sleep(2600);
+  const seen = watch(3);
   const pressed = Number(tool('click', px, py, 0.5));
   await film;
   shot(`${name}-after`);
-  const told = await run('main', `return { asked: window.__asked, front: [...document.querySelectorAll('[data-pane-id][data-focused="true"]')].map((e) => e.dataset.paneId) }`);
-  const landed = told.asked.map((l) => ({ after: l.at - pressed, took: l.took, x: Math.round(l.to.x), y: Math.round(l.to.y), w: Math.round(l.to.w), answer: l.answer }));
-  say('landing', JSON.stringify(landed), 'in front', told.front.includes(ids[FLYING]), '\n' + ours());
+  const front = await run('main', `return [...document.querySelectorAll('[data-pane-id][data-focused="true"]')].map((e) => e.dataset.paneId)`);
+  const [first, last] = (await seen).split(' ').map(Number);
+  const flew = first > 0;
+  say('picture on screen', flew ? `from ${first - pressed} to ${last - pressed} ms after the click` : 'never', '| in front', front.includes(ids[FLYING]), '\n' + ours());
   await closeApp();
-  if (!told.front.includes(ids[FLYING])) throw new Error('the chat is not in front');
-  if (flight !== landed.some((l) => l.answer === true)) throw new Error(`flight ${!flight}, expected ${flight}`);
+  if (!front.includes(ids[FLYING])) throw new Error('the chat is not in front');
+  if (flight !== flew) throw new Error(`flight ${flew}, expected ${flight}`);
 }
 
 async function quickLook() {
