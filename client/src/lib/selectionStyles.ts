@@ -616,8 +616,11 @@ export const TAB_BUTTON =
 export const TAB_BUTTON_SQUARE = 'w-11 md:w-[34px]';
 /** One of two that are a pair (back and forward): as tall, 28 wide and touching,
  *  56 together. Two squares would push the «+» out of the column's 256. */
+const PAIRED_BOX = 'w-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors duration-instant';
 export const TAB_BUTTON_PAIRED =
-  `${TAB_BUTTON_H} w-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors duration-instant`;
+  `${TAB_BUTTON_H} ${PAIRED_BOX}`;
+/** The same pair in the row of a strip, whose buttons are 28 tall. */
+export const ROW_BUTTON_PAIRED = `h-7 ${PAIRED_BOX}`;
 /** {@link TAB_BUTTON_H} from 768px up, as a number for the row arithmetic. */
 export const TAB_BUTTON_PX = 34;
 
@@ -1001,14 +1004,18 @@ export const CHROME_ROW_ACTION_RESERVE = 'pr-[48px] md:pr-[40px]';
  * Under a finger the box grows to 44 ({@link ROW_ACTION_BOX}): 48 put the
  * phone's title 2px under the button that opens the column (23/12).
  */
-export const CHROME_ROW_ACTION_RESERVE_LEFT = 'pl-[48px] md:pl-[40px] coarse:max-md:pl-[56px]';
+/** Back and forward beside the command that reopens the column (NAV-TRAIL-02), and
+ *  the step after them. From 768 up: on the phone the title holds back alone. */
+export const NAV_ARROWS_ROOM = 2 * 28 + ROW_INSET;
+export const CHROME_ROW_ACTION_RESERVE_LEFT = 'pl-[48px] md:pl-[102px] coarse:max-md:pl-[56px]';
 /**
  * The same room on the title row, where the command that reopens the column
  * is a tab button ({@link TAB_BUTTON}: 44 with the finger, 34 with the mouse)
- * like the title tab beside it: ROW_INSET + box + ROW_INSET, 56 and 46.
+ * like the title tab beside it: ROW_INSET + box + ROW_INSET, 56, and from 768 up
+ * {@link NAV_ARROWS_ROOM} more, 108.
  * `selectionStyles.test.ts` recomputes both from the box.
  */
-export const CHROME_ROW_TAB_RESERVE_LEFT = 'pl-[56px] md:pl-[46px]';
+export const CHROME_ROW_TAB_RESERVE_LEFT = 'pl-[56px] md:pl-[108px]';
 
 /**
  * LA RIGA DELLE TAB, UNA VOLTA SOLA — e ora che è un vetro conta il doppio.

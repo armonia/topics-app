@@ -162,6 +162,37 @@ test("a tab taken to another window is stepped over, and is there again when it 
   await front(main, ids[1]);
 });
 
+test("with the column closed the arrows are beside the command that reopens it", async ({ page }) => {
+  await goToApp(page);
+  await visit(page, ids[0], ids[1]);
+  await page.getByTestId("sidebar-collapse").click();
+  const reopen = page.getByTestId("sidebar-reopen").locator("visible=true").first();
+  await expect(reopen).toBeVisible();
+  await expect(back(page)).toHaveCount(1);
+  const [a, b, c, first] = await Promise.all([reopen, back(page), forward(page), tab(page, ids[1])].map(async (l) => (await l.boundingBox())!));
+  expect(Math.round(b.x - (a.x + a.width))).toBe(6);
+  expect(Math.round(c.x - b.x)).toBe(28);
+  expect(first.x, "no tab under the arrows").toBeGreaterThanOrEqual(c.x + c.width);
+  await back(page).click();
+  await front(page, ids[0]);
+  await expect(back(page)).toBeDisabled();
+  await expect(back(page), "it goes dim, it does not go away").toBeVisible();
+  await forward(page).click();
+  await front(page, ids[1]);
+});
+
+test("a torn-off window has the arrows from the start", async ({ context }) => {
+  test.setTimeout(90_000);
+  const main = await openWindow(context, "main", {}, MAC);
+  await goToApp(main);
+  await expect(rowOf(main, NAMES[0])).toBeVisible({ timeout: 15_000 });
+  await dragRow(main, NAMES[1], { kind: "outside", x: 1200, y: 300 });
+  const { page: torn } = await openAsked(context, main);
+  await expect(tabOf(torn, ids[1]).first()).toBeAttached({ timeout: 15_000 });
+  await expect(back(torn)).toBeVisible();
+  await expect(forward(torn)).toBeVisible();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
   test("the title holds back alone, as big as a finger", async ({ page }) => {
