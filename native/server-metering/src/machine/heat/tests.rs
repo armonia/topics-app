@@ -1,16 +1,19 @@
 //! The cases of `server/services/machine-heat.test.ts`, on the same machine.
-//! @covers TURN-CEILING-05
+//! @covers TURN-CEILING-05, TURN-CEILING-06
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 
 use super::*;
+use crate::machine::governor::{register_freezable_run, BudgetGovernor, FreezableRun, Signal};
+use crate::machine::ports::GovernorHost;
 
 const HOT: HeatSample = HeatSample { cpu_pct: Some(97.0), gpu_pct: None, thermal: None, load_per_core: Some(1.2), memory_pressure: false };
 const COOL: HeatSample =
     HeatSample { cpu_pct: Some(50.0), gpu_pct: Some(20.0), thermal: Some(0.0), load_per_core: Some(0.6), memory_pressure: false };
 
 fn row(pid: i64, ppid: i64, command: &str, cpu_pct: f64) -> HeatRow {
-    HeatRow { pid, ppid, command: command.into(), cpu_pct }
+    HeatRow { pid, ppid, pgid: 0, command: command.into(), cpu_pct }
 }
 
 /// A chat's build, a card's test run, a sub-agent's type check, a detached hobby job.
@@ -118,6 +121,7 @@ fn bench() -> Bench {
             sessions: vec![own("topic:chat", 200), own("topic:card", 300), own("topic:sub", 400), own("topic:night", 500)],
             roots: vec!["/home/me/pawmart".into()],
             personal: HashSet::new(),
+            personal_jobs: HashSet::new(),
         },
         jobs: vec![job("chat-build", Some("topic:chat"), false, 130.0), job("night-queue", None, true, 40.0)],
         events: Vec::new(),
@@ -389,6 +393,7 @@ fn what_a_person_starts_in_their_own_terminal_is_theirs() {
         sessions: vec![("topic:chat".into(), vec![200]), ("term:mine".into(), vec![600])],
         personal: HashSet::from(["term:mine".into()]),
         roots: vec!["/home/me/app".into()],
+        ..Default::default()
     };
     let table = [
         row(100, 1, "bun server.ts", 1.0),
@@ -422,6 +427,7 @@ fn a_detached_job_of_a_hobby_project_passes_the_same_screen_as_the_commands() {
         commands: vec![command(830), command(840)],
         detached: vec![vec![800, 810, 820]],
         hobbies: &["/home/me/app".into()],
+        launcher: "",
     };
     // 800 has somebody connected to it, 820 is no hobby, 830 holds a test run.
     let jobs = heat_targets(input, &mut |pid| pid != 800);
@@ -439,6 +445,82 @@ fn a_test_run_is_never_taken_for_a_compile() {
     }
     assert_eq!(classify_command("vite preview --port 4000"), HeatKind::Other);
     assert_eq!(tool_name("node /w/node_modules/typescript/bin/tsc -p ."), "tsc");
+}
+
+/// A card's test run keeps the load ours and is never a candidate. Beside it,
+/// waits and two launches to another machine, one still packing the files here.
+fn weightless() -> Vec<HeatRow> {
+    vec![
+        row(100, 1, "bun server.ts", 1.0),
+        row(300, 100, "claude --resume card", 1.0),
+        row(301, 300, "bun test ./server", 600.0),
+        row(200, 100, "claude --resume chat", 1.0),
+        row(210, 200, "sleep 600", 0.0),
+        row(220, 200, "tail -f build.log", 0.0),
+        row(230, 200, "scp out.tar node:/tmp", 3.0),
+        row(240, 200, "/bin/zsh -c offload -- bun run build:client", 0.0),
+        row(241, 240, "bash /Users/me/bin/offload -- bun run build:client", 0.0),
+        row(242, 241, "rsync -a ./ node:work", 60.0),
+        row(250, 200, "python3 /opt/tools/send-away.py --pc", 45.0),
+    ]
+}
+
+fn targets(table: &[HeatRow], commands: &[i32]) -> Vec<PausableJob> {
+    let owners = HeatOwners { server_pid: 100, sessions: vec![("topic:chat".into(), vec![200]), ("topic:card".into(), vec![300])], ..Default::default() };
+    let command = |pid: &i32| crate::machine::governor::FreezableRun { id: format!("cmd:{pid}"), pid: *pid, ..Default::default() };
+    let input = TargetsInput {
+        rows: table,
+        processes: &agent_processes(table, &owners),
+        commands: commands.iter().map(command).collect(),
+        detached: Vec::new(),
+        hobbies: &[],
+        launcher: "send-away",
+    };
+    heat_targets(input, &mut |_| true)
+}
+
+fn loaded(table: Vec<HeatRow>, commands: &[i32]) -> Bench {
+    let b = bench();
+    let jobs = targets(&table, commands);
+    b.set(|m| {
+        m.jobs = jobs;
+        m.rows = table;
+    });
+    b
+}
+
+#[test]
+fn waits_and_launches_to_another_machine_run_through_even_as_the_only_candidates() {
+    let b = loaded(weightless(), &[210, 220, 230, 240, 250]);
+    b.run(13 * MIN);
+    assert_eq!((b.heat.level(), b.count("pause")), (4, 0));
+    assert!(b.paused().is_empty());
+    // Nor by the owner's choice: no wait stands in for what weighs most.
+    assert!(!b.heat.choose(Choice::Pause));
+    assert_eq!(b.count("pause"), 0);
+}
+
+#[test]
+fn what_really_weighs_is_stopped_and_nothing_else() {
+    let mut table = weightless();
+    table.push(row(260, 200, "swift build -c release", 160.0));
+    let b = loaded(table, &[210, 220, 230, 240, 250, 260]);
+    b.run(3 * MIN);
+    assert_eq!(b.count("pause"), 1);
+    assert_eq!(b.heat.paused_ids(), ["cmd:260"]);
+}
+
+#[test]
+fn the_weight_of_a_launch_is_elsewhere_what_runs_beside_it_is_still_local() {
+    let table = [
+        row(200, 100, "claude --resume chat", 1.0),
+        // One shell running a launch and a local build side by side.
+        row(210, 200, "/bin/bash -c offload -- make & cargo build", 0.0),
+        row(211, 210, "bash /Users/me/bin/offload.sh -- make", 0.0),
+        row(212, 211, "ssh pc make", 25.0),
+        row(213, 210, "cargo build", 90.0),
+    ];
+    assert_eq!(targets(&table, &[210])[0].cpu_pct, 90.0);
 }
 
 #[test]
@@ -500,4 +582,158 @@ fn resume_all_frees_everything_and_nothing_is_taken_again() {
 fn a_mute_macos_tool_is_not_zero() {
     assert_eq!(parse_gpu_percent(r#""PerformanceStatistics" = {"Device Utilization %"=43,"Renderer Utilization %"=12}"#), Some(43.0));
     assert_eq!((parse_gpu_percent(""), parse_thermal_state("2\n"), parse_thermal_state(""), parse_thermal_state("4")), (None, Some(2.0), None, None));
+}
+
+/// Over budget or not, with the commands as the screen lists them, unweighed.
+#[derive(Default)]
+struct Spender {
+    over: std::sync::atomic::AtomicBool,
+    at: std::sync::atomic::AtomicU64,
+    rows: Mutex<Vec<HeatRow>>,
+    /// What is stopped now, and every signal sent.
+    stopped: Mutex<Vec<String>>,
+    sent: Mutex<Vec<(i32, Signal)>>,
+    released: Mutex<Vec<String>>,
+}
+
+impl GovernorHost for Spender {
+    fn read(&self) -> Option<(f64, f64, Option<f64>)> {
+        let at = self.at.fetch_add(1, Ordering::SeqCst) as f64 * 60_000.0;
+        Some((if self.over.load(Ordering::SeqCst) { 0.9 } else { 0.1 }, 0.5, Some(at)))
+    }
+    fn signal_tree(&self, pid: i32, signal: Signal) -> Result<(), String> {
+        let mut stopped = lock(&self.stopped);
+        stopped.retain(|id| *id != format!("cmd:{pid}"));
+        if signal == Signal::Stop {
+            stopped.push(format!("cmd:{pid}"));
+        }
+        lock(&self.sent).push((pid, signal));
+        Ok(())
+    }
+    fn log(&self, _message: &str) {}
+    fn release(&self, id: &str) {
+        lock(&self.released).push(id.to_string());
+    }
+    fn load_table(&self) -> Option<(Vec<HeatRow>, String)> {
+        Some((lock(&self.rows).clone(), String::new()))
+    }
+    fn agent_commands(&self) -> Option<Result<Vec<FreezableRun>, String>> {
+        // The heavy one is the older: the newest is what the plan stops first.
+        let rows = lock(&self.rows).clone();
+        Some(Ok(rows.iter().map(|r| FreezableRun { id: format!("cmd:{}", r.pid), pid: r.pid as i32, started_at: r.pid as f64, ..Default::default() }).collect()))
+    }
+}
+
+fn spending(rows: Vec<HeatRow>) -> (Arc<Spender>, BudgetGovernor) {
+    let host = Arc::new(Spender { over: true.into(), rows: Mutex::new(rows), ..Default::default() });
+    (host.clone(), BudgetGovernor::new(host))
+}
+
+#[test]
+fn over_budget_the_command_that_weighs_is_stopped_and_not_the_wait_started_after_it() {
+    let (host, governor) = spending(vec![row(10, 1, "swift build", 160.0), row(20, 1, "sleep 600", 0.0), row(30, 1, "offload -- make", 80.0)]);
+    for _ in 0..8 {
+        governor.sample_once();
+    }
+    assert_eq!(*lock(&host.sent), [(10, Signal::Stop)]);
+}
+
+#[test]
+fn over_budget_with_only_light_commands_nothing_is_stopped() {
+    let (host, governor) = spending(vec![row(10, 1, "tail -2 log", 0.0), row(20, 1, "sleep 600", 0.0), row(30, 1, "ssh pc make", 3.0)]);
+    for _ in 0..8 {
+        governor.sample_once();
+    }
+    assert!(lock(&host.sent).is_empty());
+}
+
+#[test]
+fn a_stopped_command_weighs_nothing_and_is_still_continued() {
+    let (host, governor) = spending(vec![row(10, 1, "swift build", 160.0)]);
+    for _ in 0..4 {
+        governor.sample_once();
+    }
+    lock(&host.rows)[0].cpu_pct = 0.0;
+    governor.sample_once();
+    assert_eq!(governor.frozen_ids(), ["cmd:10"]);
+    host.over.store(false, Ordering::SeqCst);
+    for _ in 0..3 {
+        governor.sample_once();
+    }
+    assert_eq!(*lock(&host.sent), [(10, Signal::Stop), (10, Signal::Continue)]);
+}
+
+// The registry of the checks is the process's own: ids and pids nobody else uses.
+#[test]
+fn over_budget_a_light_check_is_not_stopped_beside_a_heavy_build() {
+    let (host, governor) = spending(Vec::new());
+    lock(&host.rows).extend([row(9010, 1, "swift build", 400.0), row(9020, 1, "sleep 600", 0.0)]);
+    let check = |pid: i32| FreezableRun { id: format!("check:{pid}"), pid, started_at: f64::from(pid), ..Default::default() };
+    let off = (register_freezable_run(check(9010)), register_freezable_run(check(9020)));
+    for _ in 0..8 {
+        governor.sample_once();
+    }
+    let frozen = governor.frozen_ids();
+    (off.0)();
+    (off.1)();
+    // The same pids are offered as commands too: only the heavy one is ever taken.
+    assert!(!frozen.is_empty() && frozen.iter().all(|id| id.ends_with("9010")), "{frozen:?}");
+}
+
+#[test]
+fn a_check_whose_root_dies_while_stopped_is_released_at_once() {
+    let (host, governor) = spending(Vec::new());
+    lock(&host.rows).push(row(9030, 1, "bun test", 400.0));
+    let off = register_freezable_run(FreezableRun { id: "check:9030".into(), pid: 9030, started_at: 9030.0, ..Default::default() });
+    for _ in 0..3 {
+        governor.sample_once();
+    }
+    assert!(governor.frozen_ids().contains(&"check:9030".to_string()));
+    off();
+    governor.sample_once();
+    assert!(lock(&host.released).contains(&"check:9030".to_string()), "{:?}", lock(&host.released));
+}
+
+/// A command whose subshell left a child behind: reparented, still in its group.
+fn with_a_child_left_in_the_group(command: &str) -> Vec<HeatRow> {
+    let grouped = |pid, ppid, pgid, command: &str, cpu| HeatRow { pgid, ..row(pid, ppid, command, cpu) };
+    vec![
+        row(100, 1, "bun server.ts", 1.0),
+        row(200, 100, "claude --resume chat", 1.0),
+        grouped(210, 200, 210, "/bin/zsh -c (make &); sleep 600", 0.0),
+        grouped(211, 210, 210, "sleep 600", 0.0),
+        grouped(212, 1, 210, command, 300.0),
+    ]
+}
+
+#[test]
+fn a_build_left_in_the_group_by_a_subshell_weighs_on_its_command() {
+    let job = &targets(&with_a_child_left_in_the_group("cargo build"), &[210])[0];
+    assert_eq!((job.name.as_str(), job.cpu_pct, job.session_key.as_deref()), ("cargo", 300.0, Some("topic:chat")));
+    // A test run among them still keeps the job from being paused.
+    assert!(targets(&with_a_child_left_in_the_group("bun test ./server"), &[210]).is_empty());
+}
+
+#[test]
+fn what_a_person_left_running_stays_theirs_when_a_cli_takes_the_terminal() {
+    let mut shells = PersonalShells::default();
+    // `make` was left by a subshell: init's child, on the shell's account.
+    let mut table = vec![row(100, 1, "bun server.ts", 1.0), row(600, 100, "-zsh", 0.0), row(601, 600, "cargo build", 90.0), row(602, 1, "make -j8", 90.0)];
+    let open = [("term:mine".to_string(), false)];
+    let heads = [("term:mine".to_string(), 600)];
+    let detached = [("term:mine".to_string(), vec![602])];
+    shells.see(&open, &[]);
+    shells.jobs(&ShellProcesses { rows: &table, terminals: &heads, detached: &detached, ..Default::default() });
+    // The CLI is seen for a beat before it is known to be one.
+    table.push(row(700, 600, "claude", 90.0));
+    shells.jobs(&ShellProcesses { rows: &table, terminals: &heads, detached: &detached, ..Default::default() });
+    table.extend([row(701, 700, "tsc -p .", 90.0), row(603, 601, "rustc main.rs", 90.0)]);
+    let personal = shells.see(&open, &["term:mine".into()]).clone();
+    assert!(!personal.contains("term:mine"));
+    let jobs = shells.jobs(&ShellProcesses { rows: &table, terminals: &heads, agent_pids: &[700], detached: &detached });
+    let owners = HeatOwners { server_pid: 100, sessions: vec![("term:mine".into(), vec![600, 602])], personal, personal_jobs: jobs.clone(), ..Default::default() };
+    let mut agents: Vec<i64> = agent_processes(&table, &owners).iter().map(|p| p.pid).filter(|pid| *pid != 600).collect();
+    agents.sort_unstable();
+    assert_eq!(agents, [700, 701]);
+    assert!(jobs.contains(&601) && jobs.contains(&602) && !jobs.contains(&700), "{jobs:?}");
 }
