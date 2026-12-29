@@ -15,6 +15,17 @@ use std::sync::Arc;
 pub use registry::Registry;
 use topics_server_core::Ctx;
 
+/// The argument that turns the server program into the Topics MCP bridge.
+pub use topics_server_mcp::TOPICS_MCP_BRIDGE_FLAG as MCP_BRIDGE_FLAG;
+
+/// The Topics MCP bridge on stdin and stdout, until the CLI closes it. `args` are
+/// those after the flag (`--base-url`, `--session-key`, ...).
+pub async fn run_mcp_bridge(root: PathBuf, args: Vec<String>) -> Result<(), String> {
+    let home = topics_server_core::dirs::home();
+    let ports = Arc::new(topics_server_native_agent::mcp_host::HostPorts { root, home });
+    topics_server_mcp::server::run_stdio(&args, ports).await
+}
+
 /// What a wiring file gets.
 pub struct App {
     /// Database (this process is the one writer), folders, caller of the request.

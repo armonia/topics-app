@@ -21,6 +21,15 @@ fn main() {
         }
         return;
     }
+    // The Topics tools of an agent's CLI, over stdio: the same program stands in
+    // for `bun run topics-mcp-bridge` where there is no Bun (the installed app).
+    if std::env::args().nth(1).as_deref() == Some(topics_server_app::MCP_BRIDGE_FLAG) {
+        if let Err(error) = run_mcp_bridge(std::env::args().skip(2).collect()) {
+            eprintln!("[topics-mcp] {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     // Before anybody opens a database.
     topics_server_rs::memory::give_sqlite_the_allocator();
     // Before the runtime: it changes the environment, which no thread may be reading.
@@ -40,4 +49,11 @@ fn main() {
         eprintln!("[front] {error}");
         std::process::exit(1);
     }
+}
+
+/// One thread: a bridge lives beside every chat.
+fn run_mcp_bridge(args: Vec<String>) -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    let root = std::env::var_os("TOPICS_FRONT_ROOT").map(std::path::PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+    runtime.block_on(topics_server_app::run_mcp_bridge(root, args))
 }

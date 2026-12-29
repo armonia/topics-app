@@ -232,6 +232,16 @@ jobs:
       # "connecting"). macOS builds a UNIVERSAL sidecar (arm64+x86_64 via lipo) to
       # match the universal .app. See scripts/build-server-sidecar.sh + PORTING-PLAN
       # W-A. The script also regenerates the embedded-migrations manifest first.
+      # `desktop-tauri/src-tauri/server-program` says which server the app
+      # carries. A Rust build ships one file more, declared by an extra config.
+      - name: Server program of this build
+        id: server
+        shell: bash
+        run: |
+          if [ "$(tr -d '[:space:]' < desktop-tauri/src-tauri/server-program)" = rust ]; then
+            echo "args=--config src-tauri/tauri.rust-server.conf.json" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build server sidecar (macOS universal)
         if: runner.os == 'macOS'
         run: ./scripts/build-server-sidecar.sh macos
@@ -498,7 +508,7 @@ jobs:
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: false
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ steps.server.outputs.args }}
 
   # Porta la draft in pubblicata. IL CANCELLO SONO GLI ASSET, non l'exit code
   # dei build.
