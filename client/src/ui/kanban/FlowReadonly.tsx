@@ -5,7 +5,6 @@ import { IconButton } from '../primitives/Button';
 import { focusOnMount } from '../primitives/overlay';
 import { FlowCanvas, StepDetail } from '../flows/FlowCanvas';
 import type { CanvasStep, FlowCanvasModel } from '../flows/model';
-import { FOCUS_RING } from '../shell/pressable';
 
 export interface FlowPanelProps {
   name: string;
@@ -43,7 +42,7 @@ export function FlowPanel({ name, icon: Icon, model, onOpenFull, selected, onSte
       aria-label={p.label(name)}
       data-flow-panel=""
       className={clsx(
-        'z-20 flex flex-col border-l border-app-border bg-surface focus:outline-none',
+        'z-20 flex flex-col border-l border-app-border bg-surface',
         phone ? 'absolute inset-x-0 bottom-0 top-11' : 'relative w-120 max-w-[50%] shrink-0',
       )}
     >
@@ -66,7 +65,7 @@ export function FlowPanel({ name, icon: Icon, model, onOpenFull, selected, onSte
           type="button"
           onClick={onOpenFull}
           data-flow-open-full=""
-          className={clsx('mt-4 inline-flex h-7 shrink-0 items-center gap-1.5 self-start rounded-lg bg-black/[0.05] px-2.5 text-prose font-medium text-app-text transition-colors hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]', FOCUS_RING)}
+          className={clsx('mt-4 inline-flex h-7 shrink-0 items-center gap-1.5 self-start rounded-lg bg-black/[0.05] px-2.5 text-prose font-medium text-app-text transition-colors hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]')}
         >
           <Workflow size={14} className="shrink-0" aria-hidden="true" />
           {p.openFull}

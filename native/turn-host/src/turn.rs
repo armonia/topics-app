@@ -89,9 +89,9 @@ impl Ctl {
                     let _ = tx.send(crate::bash::CmdControl::Freeze(pid));
                 }
             }
-            Control::Thaw(pid, ms, brake) => {
+            Control::Thaw(pid, ms, why) => {
                 if let Some(tx) = &self.cmd_tx {
-                    let _ = tx.send(crate::bash::CmdControl::Thaw(pid, ms, brake));
+                    let _ = tx.send(crate::bash::CmdControl::Thaw(pid, ms, why));
                 }
             }
         }

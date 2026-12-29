@@ -112,7 +112,7 @@ fn control_of(msg: &Value) -> Option<Control> {
         "abort" => Some(Control::Abort(msg["cause"].as_str().unwrap_or("user").to_string())),
         "steer" if msg["item"]["id"].is_string() && msg["item"]["text"].is_string() => Some(Control::Steer(msg["item"].clone())),
         "freeze" => Some(Control::Freeze(pid()?)),
-        "thaw" => Some(Control::Thaw(pid()?, msg["frozenMs"].as_f64().unwrap_or(0.0) as u64, msg["brake"].as_str().unwrap_or_default().to_string())),
+        "thaw" => Some(Control::Thaw(pid()?, msg["frozenMs"].as_f64().unwrap_or(0.0) as u64, msg["why"].as_str().unwrap_or_default().to_string())),
         _ => None,
     }
 }

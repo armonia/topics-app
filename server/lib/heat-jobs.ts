@@ -130,6 +130,24 @@ export function classifyCommand(command: string): HeatKind {
   return COMPILERS.has(name) || name.endsWith("-build") ? "compile" : "other";
 }
 
+/** Below this share of a core an app is not what heats the computer. */
+const APP_MIN_CPU_PCT = 50;
+
+/**
+ * The app that weighs most, by the name a person knows it by, with every process of it counted together: a browser is
+ * thirty processes and none of them stands out alone. Null when none does.
+ */
+export function heaviestApp(rows: readonly HeatRow[]): string | null {
+  const byApp = new Map<string, number>();
+  for (const { command, cpuPct } of rows) {
+    const app = /\/([^/]+)\.app\//.exec(command)?.[1];
+    if (app) byApp.set(app, (byApp.get(app) ?? 0) + cpuPct);
+  }
+  const [name, cpu] = [...byApp].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+  // «Google Chrome» is Chrome to everybody.
+  return cpu >= APP_MIN_CPU_PCT ? name.replace(/^(?:Google|Microsoft|Adobe) /, "") : null;
+}
+
 /** What a person would call this process, or null when there is no word for it. */
 export function causeKindOf(p: { name: string; kind: HeatKind }): "compile" | "check" | "test" | null {
   if (p.kind === "test") return "test";

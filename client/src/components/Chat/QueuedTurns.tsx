@@ -259,7 +259,7 @@ function QueuedField({ draftKey, initial, onCommit, onCancel }: { draftKey: stri
           else if (e.key === 'Escape') { e.preventDefault(); close(false); }
         }}
         rows={1}
-        className="col-start-1 row-start-1 w-full resize-none overflow-hidden bg-transparent leading-[inherit] text-app-text outline-none"
+        className="col-start-1 row-start-1 w-full resize-none overflow-hidden bg-transparent leading-[inherit] text-app-text"
       />
     </span>
   );

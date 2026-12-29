@@ -2,6 +2,7 @@
  * Budget governor, swap brake and freezer, and the dispatch tick.
  */
 import { createSwapFreezer, oneLine } from "../services/swap-freeze";
+import type { FreezeCause } from "../../shared/freeze-cause";
 import { setActiveSwapFreezer, setSwapFreezeBroadcast, announceSwapFreeze } from "../lib/swap-freeze-hold";
 import { readProcessStates, readProcessTable, readStartTimes } from "../lib/process-snapshot";
 import { createXpcAttribution, printPidDomain } from "../lib/xpc-attribution";
@@ -20,7 +21,6 @@ import { treeFootprintKB } from "../lib/card-memory-peaks";
 import { machineCores } from "../lib/machine-cores";
 import { heatRows, machinePersonalShells, offloadCommand, wireMachineHeat } from "./machine-heat-wiring";
 import { weighingCommands } from "../lib/heat-jobs";
-import type { FreezeBrake } from "../../shared/swap-freeze";
 import { sharedMachineHeat } from "../services/machine-heat";
 import { createBudgetGovernor, freezableRuns, liveCheckTreeGB, setActiveBudgetGovernor, signalProcessTree } from "../services/budget-governor";
 import { createSwapBrake, killCheckTree } from "../services/review-checks-brakes";
@@ -98,12 +98,12 @@ export function bootGovernor(scope: AfterListen) {
         governorFrozenAt.set(root.pid, Date.now());
         nativeCommandByPid(root.pid)?.onFreeze();
       },
-      onThaw: (brake?: FreezeBrake) => {
+      onThaw: (cause: FreezeCause) => {
         if (root.taskId) taskDispatcher.releaseWork(root.taskId, `cpu:${root.pid}`);
         if (root.kind !== "native") return;
         const at = governorFrozenAt.get(root.pid);
         governorFrozenAt.delete(root.pid);
-        nativeCommandByPid(root.pid)?.onThaw(at === undefined ? 0 : Date.now() - at, brake);
+        nativeCommandByPid(root.pid)?.onThaw(at === undefined ? 0 : Date.now() - at, cause);
       },
     }));
   }
@@ -296,7 +296,7 @@ export function bootGovernor(scope: AfterListen) {
     },
     onThawTree: (root, frozenMs) => {
       if (root.taskId) taskDispatcher.releaseWork(root.taskId, `swap:${root.pid}`);
-      if (root.kind === "native") { try { nativeCommandByPid(root.pid)?.onThaw(frozenMs, "memory"); } catch { /* it resumes anyway */ } return; }
+      if (root.kind === "native") { try { nativeCommandByPid(root.pid)?.onThaw(frozenMs, "swap"); } catch { /* it resumes anyway */ } return; }
       const path = frozenShellOutputs.get(root.pid);
       frozenShellOutputs.delete(root.pid);
       if (path) appendFrozenNote(path, frozenMs);

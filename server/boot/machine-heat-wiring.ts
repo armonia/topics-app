@@ -15,7 +15,7 @@ import os from "node:os";
 import { join } from "node:path";
 import { writeFileAtomic } from "../lib/atomic-write";
 import { detachedSessionPids, lastFleetTable } from "../lib/fleet-usage";
-import { agentProcesses, createPersonalShells, type HeatProcess, type HeatRow } from "../lib/heat-jobs";
+import { agentProcesses, createPersonalShells, heaviestApp, type HeatProcess, type HeatRow } from "../lib/heat-jobs";
 import { createHeatSensors } from "../lib/heat-sensors";
 import { heatTargets } from "../lib/heat-targets";
 import { parseOffloadGuardConfig } from "../lib/offload-guard";
@@ -29,7 +29,7 @@ import { listSessionCliPids } from "../providers/session-pids";
 import { getAgentPtyCliPids, listTerminalOwners } from "../routes/terminal";
 import type { FreezableRun } from "../services/budget-governor";
 import { createMachineHeat, setSharedMachineHeat, type DurationStore, type MachineHeat, type PausableJob } from "../services/machine-heat";
-import { machineNoun } from "../services/turn-ceiling";
+import { machineNoun, sharedTurnCeiling } from "../services/turn-ceiling";
 import { resolveHeatControlEnabled } from "../services/app-settings";
 import { topicsHome } from "../services/daemon-state";
 import type { SwapFreezeLedger } from "../services/swap-freeze-ledger";
@@ -166,6 +166,8 @@ export function wireMachineHeat(deps: {
       personalShells();
       return resolveHeatControlEnabled();
     },
+    heaviestApp: () => heaviestApp(rows),
+    turnsWaiting: () => sharedTurnCeiling()?.queued().length ?? 0,
     pausable,
     durations: heatHistoryFile(join(deps.stateDir, "heat-history.json")),
     machine: machineNoun(),

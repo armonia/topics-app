@@ -36,6 +36,8 @@
  * is missing, and in that case nothing here is touched.
  */
 
+import { COMMAND_PREVIEW_CHARS } from './command-preview';
+
 /** How deep we look for the copy inside `detail`. */
 const MAX_DEPTH = 2;
 
@@ -329,6 +331,8 @@ export const STRIP_FIELDS = ['output', 'content', 'result'] as const;
  * 512 covers every one of those with room to spare, and on the six topics it
  * removes 32-59% of the `args` bytes and 30-91% of the non-text `detail`
  * bytes. The short strings that remain are the ones the row actually draws.
+ * One field keeps more: the `command` of a shell, which the row reads into words
+ * (`COMMAND_PREVIEW_CHARS`, command-preview.ts).
  *
  * What is NOT here, and why: `toolCall.result` that survived `leanToolCall`
  * (a result with no identical copy in `detail`) weighed 2-13 KB per topic on
@@ -370,10 +374,10 @@ type Previewed = { value: unknown; removed: number };
  * head, recursively through objects and arrays. Same reference (and `removed`
  * 0) when nothing was long enough, so a caller can skip the copy of the row.
  */
-function previewLongStrings(value: unknown, depth = 0): Previewed {
+function previewLongStrings(value: unknown, depth = 0, max = WIRE_STRING_PREVIEW_CHARS): Previewed {
   if (typeof value === 'string') {
-    if (value.length <= WIRE_STRING_PREVIEW_CHARS) return { value, removed: 0 };
-    return { value: value.slice(0, WIRE_STRING_PREVIEW_CHARS), removed: value.length - WIRE_STRING_PREVIEW_CHARS };
+    if (value.length <= max) return { value, removed: 0 };
+    return { value: value.slice(0, max), removed: value.length - max };
   }
   if (depth >= PREVIEW_MAX_DEPTH || value === null || typeof value !== 'object') return { value, removed: 0 };
   let removed = 0;
@@ -473,7 +477,8 @@ export function stripDetailText<T extends StrippableToolCall>(tc: T): T {
       newDet[k] = v;
       continue;
     }
-    const p = previewLongStrings(v);
+    // The closed row reads the command of a shell into words: it alone keeps more of its head.
+    const p = previewLongStrings(v, 0, rec.type === 'shell' && k === 'command' ? COMMAND_PREVIEW_CHARS : undefined);
     bytes += p.removed;
     newDet[k] = p.value;
   }

@@ -25,8 +25,7 @@ pub enum HostControl {
         pid: u32,
         #[serde(rename = "frozenMs")]
         frozen_ms: u64,
-        /// Which brake held it: `"cpu"`, `"heat"` or `"memory"`.
-        brake: &'static str,
+        why: &'static str,
     },
     /// A message the person wrote meanwhile (`lib/turn-steer.ts`), as its JSON.
     Steer { item: Value },
@@ -116,7 +115,7 @@ impl TurnEffects {
                     command: event.get("command").and_then(Value::as_str).unwrap_or_default().into(),
                     started_at: at,
                     on_freeze: Box::new(move || freeze(HostControl::Freeze { pid })),
-                    on_thaw: Box::new(move |frozen_ms, brake| thaw(HostControl::Thaw { pid, frozen_ms, brake })),
+                    on_thaw: Box::new(move |frozen_ms, cause| thaw(HostControl::Thaw { pid, frozen_ms, why: cause.why() })),
                 });
                 self.lock().insert(pid, forget);
                 self.started_at.lock().unwrap_or_else(PoisonError::into_inner).insert(pid, at);

@@ -79,6 +79,9 @@ impl HeatHost for Rig {
     fn enabled(&self) -> bool {
         lock(&self.0).enabled
     }
+    fn heaviest_app(&self) -> Option<String> {
+        super::heaviest_app(&lock(&self.0).rows)
+    }
     fn pausable(&self) -> Vec<PausableJob> {
         lock(&self.0).jobs.clone()
     }
@@ -526,7 +529,51 @@ fn the_signal_names_the_cause_and_the_time_it_knows() {
     assert_eq!(heat_signal_it(&hot, now), "Mac carico · compilazione · ~4 min"); // allow-italian: the menu line
     assert_eq!(heat_signal_it(&HeatSnapshot { resume_at: Some(now - 1), ..hot.clone() }, now), "Mac carico · compilazione"); // allow-italian: same
     assert_eq!(heat_signal_it(&HeatSnapshot { resume_at: Some(now + 90 * MIN), ..hot.clone() }, now), "Mac carico · compilazione · ~1 h 30 min"); // allow-italian: same
-    assert_eq!(heat_signal_it(&HeatSnapshot { cause: None, machine: "computer", ..hot }, now), "Computer carico"); // allow-italian: same
+    let not_ours = HeatSnapshot { cause: None, resume_at: None, outside: Some("Chrome".into()), waiting: 2, ..hot.clone() };
+    assert_eq!(heat_signal_it(&not_ours, now), "Mac carico · Chrome · 2 in attesa"); // allow-italian: same
+    assert_eq!(heat_signal_it(&HeatSnapshot { waiting: 1, ..not_ours }, now), "Mac carico · Chrome · 1 in attesa"); // allow-italian: same
+    let unnamed = HeatCause { name: "ffmpeg".into(), kind: None, project: None, session_key: None };
+    assert_eq!(heat_signal_it(&HeatSnapshot { cause: Some(unnamed), resume_at: None, ..hot.clone() }, now), "Mac carico · ffmpeg"); // allow-italian: same
+    let nothing = HeatSnapshot { cause: None, resume_at: None, machine: "computer", ..hot };
+    assert_eq!(heat_signal_it(&nothing, now), "Computer carico · va tutto più piano"); // allow-italian: same
+}
+
+#[test]
+fn the_heaviest_app_counts_all_its_processes_together() {
+    let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+    let helper = "/Applications/Google Chrome.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper --type=renderer";
+    let zoom = "/Applications/zoom.us.app/Contents/MacOS/zoom.us";
+    assert_eq!(heaviest_app(&[row(1, 0, chrome, 30.0), row(2, 1, helper, 30.0), row(3, 0, zoom, 55.0)]).as_deref(), Some("Chrome"));
+    assert_eq!(heaviest_app(&[row(1, 0, chrome, 49.0), row(2, 0, "cargo build", 300.0)]), None);
+}
+
+#[test]
+fn a_hot_computer_says_since_when_what_is_outside_and_how_many_wait() {
+    let b = bench();
+    b.run(2 * MIN);
+    let ours = b.heat.snapshot();
+    assert!(ours.cause_since.is_some());
+    assert_eq!((ours.outside, ours.waiting), (None, 2));
+    // Nothing of ours stands out: the app of somebody else is named.
+    b.set(|m| m.rows = vec![row(700, 1, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 400.0)]);
+    b.run(10_000);
+    let theirs = b.heat.snapshot();
+    assert_eq!((theirs.cause.clone(), theirs.outside.as_deref()), (None, Some("Chrome")));
+    assert_eq!(theirs.to_json()["outside"], json!("Chrome"));
+}
+
+#[test]
+fn resume_all_frees_everything_and_nothing_is_taken_again() {
+    let b = bench();
+    b.run(2 * MIN);
+    let said = lock(&b.rig.0).said;
+    b.heat.resume_all();
+    let freed = b.heat.snapshot();
+    assert_eq!((freed.paused.len(), freed.waiting, b.heat.paused_ids().len()), (0, 0, 0));
+    assert_eq!((b.count("resume"), lock(&b.rig.0).said), (2, said + 1));
+    b.run(2 * MIN);
+    // The chat's job is exempt by session, the sessionless one by its id.
+    assert_eq!((b.count("pause"), b.heat.paused_ids().len()), (2, 0));
 }
 
 #[test]

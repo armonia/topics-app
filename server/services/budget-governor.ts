@@ -26,9 +26,9 @@
  * user's browser. Only what is in this registry can be frozen, and only check
  * runners ever enter it.
  */
+import type { FreezeCause } from "../../shared/freeze-cause";
 import { EMPTY_FREEZE_STATE, freezePlan, type FreezeState, type FreezeTarget } from "../../shared/board";
 import { getDescendantPids } from "../lib/process-tree";
-import type { FreezeBrake } from "../../shared/swap-freeze";
 
 /** A check run that may be paused. Registered by whoever spawned it. */
 export interface FreezableRun {
@@ -52,7 +52,8 @@ export interface FreezableRun {
   /** Called when the run is paused, so its own deadline can stop counting.
    *  A frozen gate that times out would be this module inventing a red. */
   onFreeze?: () => void;
-  onThaw?: (brake?: FreezeBrake) => void;
+  /** Told which brake let it go: the governor's own pause, or the hot computer's. */
+  onThaw?: (cause: FreezeCause) => void;
 }
 
 const runs = new Map<string, FreezableRun>();

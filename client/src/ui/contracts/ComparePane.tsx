@@ -1,6 +1,5 @@
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
-import { FOCUS_RING } from '../shell/pressable';
 import type { CompareRowModel, DiffPartModel } from './model';
 
 /** One run of words: removed struck through in red, added lit in green, the rest as is. */
@@ -75,7 +74,7 @@ export function ComparePane({ rows, fromLabel, toLabel, focusId, focusKey, onOpe
               className={clsx('border-b border-app-border last:border-b-0', r.id === focusId && 'ring-2 ring-inset ring-sky-500/50')}
             >
               <div className="flex items-start gap-2 px-4 pt-2.5">
-                <button type="button" onClick={() => onOpenClause(r.id)} className={clsx('min-w-0 rounded text-left text-prose font-semibold leading-5 text-app-text [overflow-wrap:break-word] hover:underline', FOCUS_RING)}>
+                <button type="button" onClick={() => onOpenClause(r.id)} className={clsx('min-w-0 rounded text-left text-prose font-semibold leading-5 text-app-text [overflow-wrap:break-word] hover:underline')}>
                   {copy.contracts.page.clauseHeading(r.n, r.title)}
                 </button>
                 <span className={clsx('inline-flex h-5 shrink-0 items-center rounded px-1.5 text-mini', STATUS_TONE[r.status])}>{t.status[r.status]}</span>

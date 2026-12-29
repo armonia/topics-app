@@ -349,11 +349,8 @@ test.describe("Topic Management - Settings & Organization", () => {
     const alphaTopic = page.getByRole("treeitem", { name: new RegExp(`E2E-Alpha-${TS}`) });
     await alphaTopic.waitFor({ state: "visible", timeout: 10000 });
 
-    // The unread badge shows the count inside a styled span. Target by aria-label
-    // (NotificationBadge renders aria-label=`${count} unread`) — the broad
-    // span+hasText:"3" also matched the topic-name span (strict-mode violation).
-    const badge = alphaTopic.locator('span[aria-label="Non letti: 3"]');
-    await expect(badge).toBeVisible({ timeout: 5000 });
+    // Unread is a dot at the end of the row, said in words to a screen reader.
+    await expect(alphaTopic.getByRole("img", { name: "Finita, da leggere" })).toBeVisible({ timeout: 5000 });
   });
 
   test("TOPICUI-11: color customization via context menu persists", async ({

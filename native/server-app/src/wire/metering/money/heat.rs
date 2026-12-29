@@ -27,7 +27,7 @@ use topics_server_fleet::machine::host::{cpu_times, load_average};
 use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_metering::api::{signal_process_tree, BudgetGovernor, Fleet, Signal};
 use topics_server_metering::machine::heat::{
-    agent_processes, heat_signal_it, heat_targets, parse_gpu_percent, parse_thermal_state, Choice, HeatHost, HeatOwners, HeatProcess, HeatRow,
+    agent_processes, heat_signal_it, heat_targets, heaviest_app, parse_gpu_percent, parse_thermal_state, Choice, HeatHost, HeatOwners, HeatProcess, HeatRow,
     HeatSample, HeatSnapshot, MachineHeat, PausableJob, PersonalShells, TargetsInput,
 };
 use topics_server_metering::machine::fleet::FleetTable;
@@ -266,6 +266,15 @@ impl HeatHost for Host {
         set.ok().flatten().is_none_or(|on| on == 1)
     }
 
+    /// Over the whole table: what is not ours is named too.
+    fn heaviest_app(&self) -> Option<String> {
+        heaviest_app(&lock(&self.table).0)
+    }
+
+    fn turns_waiting(&self) -> usize {
+        self.app.upgrade().map_or(0, |app| queued_turns(&app).len())
+    }
+
     /// Commands of the agents, plus what a hobby project left detached.
     fn pausable(&self) -> Vec<PausableJob> {
         let Some(app) = self.app.upgrade() else { return Vec::new() };
@@ -297,7 +306,7 @@ impl HeatHost for Host {
         signal_process_tree(run.pid, Signal::Continue, &Descendants);
         let released = self.levers.thaw_recorded(&format!("heat:{}", run.id));
         if let Some(hook) = &run.on_thaw {
-            hook("heat");
+            hook(topics_server_shared::server::freeze_cause::FreezeCause::Heat);
         }
         if let Some(task) = &run.task_id {
             self.levers.work_thawed(task, run.pid);
@@ -348,6 +357,11 @@ fn frame(snapshot: &HeatSnapshot) -> Value {
     Value::Object(frame)
 }
 
+/// The turns in line for the computer, none without a ceiling.
+fn queued_turns(app: &App) -> Vec<String> {
+    crate::wire::turn_ceiling::door(app).and_then(|d| d.ceiling().cloned()).map(|c| c.queued()).unwrap_or_default()
+}
+
 // ---- what the neighbours ask ----
 
 /// `None` when the ladder is off: nothing is slowed.
@@ -388,7 +402,8 @@ fn load_wait_words(heat: Option<HeatSnapshot>, queued: bool, session_key: &str) 
 async fn read(app: Arc<App>, ctx: Ctx) -> Response {
     let owner = ctx.db.read(|db| Ok(resolve_owner_names(&get_app_settings(db)).into_iter().next())).await.ok().flatten();
     let snapshot = service(&app).map_or_else(|| HeatSnapshot::calm(machine_noun()), |heat| heat.snapshot());
-    let waiting = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned()).map(|c| c.queued()).unwrap_or_default();
+    // The list of the queued turns takes the place of the snapshot's count.
+    let waiting = queued_turns(&app);
     let mut body = snapshot.to_json();
     body["waiting"] = waiting.into();
     // The line of the top-bar menu, which has no catalogue of its own.
@@ -431,10 +446,25 @@ async fn resume(app: Arc<App>, ctx: Ctx, headers: HeaderMap, body: Bytes) -> Res
     if let Some(refusal) = refused(&app, &ctx, &headers, "resuming work held for load") {
         return refusal;
     }
+    let ceiling = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned());
+    // `{ all: true }`: everything that is held.
+    if serde_json::from_slice::<Value>(&body).is_ok_and(|v| v["all"] == true) {
+        if let Some(ceiling) = ceiling {
+            for session in ceiling.queued() {
+                ceiling.release(&session);
+            }
+        }
+        asked(&app, |heat| {
+            heat.resume_all();
+            true
+        })
+        .await;
+        return Reply::json(json!({ "ok": true }));
+    }
     let Some(session) = field(&body, "sessionKey").filter(|key| !key.is_empty()) else {
         return Reply::json_status(400, json!({ "error": "sessionKey required" }));
     };
-    if let Some(ceiling) = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned()) {
+    if let Some(ceiling) = ceiling {
         ceiling.release(&session);
     }
     asked(&app, move |heat| {

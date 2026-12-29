@@ -93,7 +93,7 @@ async fn the_governor_is_given_the_commands_of_the_agents() {
     assert_eq!(run.id, format!("cmd:{}", busy.child.id()));
     // The governor's stop holds the command's own deadline and re-arms it.
     (run.on_freeze.as_ref().unwrap())();
-    (run.on_thaw.as_ref().unwrap())("cpu");
+    (run.on_thaw.as_ref().unwrap())(FreezeCause::Cpu);
     assert_eq!((busy.stopped.load(Ordering::SeqCst), busy.let_go.load(Ordering::SeqCst)), (1, 1));
 }
 

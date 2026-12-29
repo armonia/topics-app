@@ -19,6 +19,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
+import { noticeBar } from "./helpers/system-notice";
 
 hermetic(test);
 
@@ -101,17 +102,17 @@ for (const width of WIDTHS) {
       for (const ws of sockets) {
         ws.send(JSON.stringify({ type: "provider:hold", untilMs: Date.now() + 3 * 3600e3, window: "five_hour", reason: "e2e", sinceMs: Date.now() }));
       }
-      const card = page.getByTestId("provider-hold-notice");
+      const card = noticeBar(page);
       await expect(card).toBeVisible();
       const g = await page.evaluate(() => {
         const band = document.querySelector('[data-testid="mobile-transport-band"]')!;
-        const c = document.querySelector('[data-testid="provider-hold-notice"]')!.getBoundingClientRect();
+        const c = document.querySelector('[data-testid="system-notice"]')!.getBoundingClientRect();
         const firstButton = document.querySelector('[data-testid="mobile-chrome-bar"] button')!.getBoundingClientRect();
         return {
           bandBg: getComputedStyle(band).backgroundColor,
           bandBorder: getComputedStyle(band).borderTopWidth,
           left: c.left, right: window.innerWidth - c.right, gapToBar: firstButton.top - c.bottom,
-          cardBg: getComputedStyle(document.querySelector('[data-testid="provider-hold-notice"]')!).backgroundColor,
+          cardBg: getComputedStyle(document.querySelector('[data-testid="system-notice"]')!).backgroundColor,
         };
       });
       // No slab behind the cards: the band itself paints nothing.
