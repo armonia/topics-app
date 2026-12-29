@@ -45,6 +45,20 @@ export async function registryPolls(page: Page, n: number): Promise<void> {
   }
 }
 
+/**
+ * Runs the page's clock until the page takes for over a turn the registry does not list. How many misses that takes is
+ * `reconcileOrphanStreams.test.ts`'s to say, and two reads can fall in one step (the one that follows a socket just
+ * opened), so they are not counted here: each round must be answered, and the Stop gone within a minute of the page's time.
+ */
+export async function registrySettles(page: Page): Promise<void> {
+  const stop = page.locator(STOP);
+  for (let round = 0; round < 4 && (await stop.count()) > 0; round++) {
+    await registryPolls(page, 1);
+    await expect(stop).toHaveCount(0, { timeout: 1_000 }).catch(() => {});
+  }
+  await expect(stop, "the registry's silence did not settle the turn").toHaveCount(0);
+}
+
 /** Puts the fake CLI in front of the test server's, from the next spawn on. */
 function installSilentToolCli(): void {
   removeCli = installFakeCli(resolve(__dirname, "fake-claude-silent-tool.ts"));
