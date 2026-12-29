@@ -13,13 +13,12 @@
  * every stop leaves a note in the thread and the ceiling is multiplied by the stops + 1.
  */
 import { spendWords } from "../../shared/usage-amount";
+import { CARD_CAP_NOTE_PREFIX } from "../../shared/review-place";
 import type { Task, TaskService } from "./tasks";
 import { quietly } from "./task-dispatcher-spend-cap";
 import type { TaskAttemptStore } from "./task-attempts";
 
 export const DEFAULT_CARD_ATTEMPT_CAP = 8;
-/** Opening words of the thread note left by every stop: the count of stops is read from them. */
-export const CARD_CAP_NOTE_PREFIX = "Tetto della card:"; // allow-italian: user-facing board comment
 
 /** `TOPICS_CARD_ATTEMPT_CAP`: launches per card before a person is asked; `0` switches it off. */
 export function cardAttemptCap(env: Record<string, string | undefined> = process.env): number {

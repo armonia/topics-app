@@ -173,8 +173,11 @@ pub(super) fn place_of(svc: &TaskService, around: &Around, b: &BoardFacts, card:
             place: json!({ "section": "moving", "at": { "key": format!("board.review.at.{code}") }, "lands": decided.lands }),
             wait: None,
         },
-        Place::You { code, question } => {
-            let vars: Map<String, Value> = question.iter().filter(|q| !q.is_empty()).map(|q| ("question".to_string(), json!(q))).collect();
+        Place::You { code, question, tries } => {
+            let vars: Map<String, Value> = [("question", &question), ("tries", &tries)]
+                .into_iter()
+                .filter_map(|(name, text)| Some((name.to_string(), json!(text.as_deref().filter(|t| !t.is_empty())?))))
+                .collect();
             Reading {
                 wait: Some(wait_of(code, question.as_deref(), human_ask.as_deref(), block_ask.or(agent_ask).as_deref())),
                 place: json!({ "section": "you", "reason": { "key": format!("board.review.ask.{code}"), "vars": vars }, "lands": decided.lands }),

@@ -30,7 +30,7 @@ import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { useUnsavedField } from '../../hooks/useUnsavedText';
 import { useTitleEdit } from './useTitleEdit';
-import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
+import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, parseQuestionBlocks, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
@@ -501,6 +501,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       : []),
     [pending, task, tr],
   );
+  const askedContent = pending ? lastThreadComment!.content : '';
+  const moreQuestions = useMemo(() => parseQuestionBlocks(askedContent).slice(1).map((q) => ({ ...q, question: stripMarkdown(q.question) })), [askedContent]);
   // Quale commento è il piano, e quando NON c'è nessun piano: la regola sta in
   // `planPanel.ts`, che è puro e ha i suoi test — qui resta solo il legame.
   const planComment = useMemo(
@@ -1426,9 +1428,9 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                       <AskBox
                         taskId={task.id}
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
-                        options={pending ? replyOptions : []}
+                        options={pending ? replyOptions : []} more={moreQuestions}
                         busy={sending || busy || uploading}
-                        consent={cardConsent(task, replyOptions, pending?.question)}
+                        consent={cardConsent(task, replyOptions, pending?.question) || moreQuestions.some((q) => cardConsent(task, q.options, q.question))}
                         onAnswer={(opt) => void answerOption(opt)}
                       />
                     </div>

@@ -15,6 +15,7 @@ use crate::guards::{checks_red_gate, filter_media, follow_status, parse_patch, r
 use crate::{owner_archive, shared::open_ticket};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
+use crate::routed_answer::{bound_root, root_or};
 
 /// Who signs the writes of one request, and where the gesture came from.
 struct Board {
@@ -747,6 +748,9 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
             let queued = call.task(task_id, Some(project_id))?.unwrap_or_else(|| gated["task"].clone());
             return with_warning(spread(&queued, json!({ "landing": ticket })), &warning, 202);
         }
+        if let Some(told) = crate::routed_answer::from_review(call, &board.signer, board.origin, (project_id, task_id), comment.as_deref().filter(|_| !approve))? {
+            return with_warning(told, &warning, 200);
+        }
         // The quick replies the system itself offers are board actions, not a verdict.
         let archive_gate = owner_archive::board_gate(call, &body)?;
         let intercepted = call.ports.intercept_board_action(object([
@@ -964,18 +968,6 @@ fn persons_approval(call: &mut Call, project_id: &str, task_id: &str) -> Result<
 fn owners_read(call: &Call, task_id: &str, read: fn(&Connection, &str) -> rusqlite::Result<bool>) -> Result<bool, PortError> {
     let id = task_id.to_string();
     call.ports.db().read_blocking(move |db| read(db, &id)).map_err(|e| PortError::new(e.to_string()))
-}
-
-/// `svc.boundRootOf(id)` when there is a dispatcher.
-fn bound_root(call: &Call, task_id: &str) -> Result<Value, PortError> {
-    if !call.has("dispatcher")? {
-        return Ok(Value::Null);
-    }
-    call.ports.svc_bound_root_of(json!(task_id))
-}
-
-fn root_or(root: &Value, task_id: &str) -> String {
-    str_of(root, "id").unwrap_or(task_id).to_string()
 }
 
 /// A line the board writes under a comment that did not do what was clicked. Best effort.

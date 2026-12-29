@@ -247,7 +247,8 @@ function cardCommentContent(content: string, max: number): string {
     if (content.length <= max) return content;
     const open = content.indexOf(QUESTION_FENCE);
     if (open >= 0 && open < max) {
-      const close = content.indexOf(FENCE, open + QUESTION_FENCE.length);
+      // The last block of the comment: two questions are two blocks, and a card needs both.
+      const close = content.indexOf(FENCE, content.lastIndexOf(QUESTION_FENCE) + QUESTION_FENCE.length);
       if (close >= 0) return `${content.slice(0, Math.max(max, close + FENCE.length))}…`;
     }
     return `${content.slice(0, max)}…`;
@@ -588,6 +589,8 @@ function cardCommentsFor(ids: readonly string[], lastWords?: Map<string, ThreadR
           author: full.author,
           content: cardCommentContent(full.content, r === scelta ? CARD_COMMENT_CHARS : CARD_CONTEXT_CHARS),
           kind: full.kind,
+          // The pictures of a question are what one chooses by: the card shows them beside its answers.
+          ...(full.media.length && full.content.includes(QUESTION_FENCE) ? { media: full.media } : {}),
           ...(full.messageId ? { messageId: full.messageId } : {}),
           ...(full.origin ? { origin: full.origin } : {}),
           ...(full.actorPersonName ? { actorPersonName: full.actorPersonName } : {}),

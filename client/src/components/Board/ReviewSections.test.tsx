@@ -7,7 +7,8 @@ import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { columnOfCard, reviewPlaceOf, reviewPlaceText, splitReview, type CardReviewPlace } from '../../lib/reviewPlace';
 import { waitsOnPerson } from '../../lib/waitsOnPerson';
-import { DecideWhenChoice, ReviewAsk, ReviewSections } from './ReviewSections';
+import { AnswerButtons } from './AnswerButtons';
+import { DecideWhenChoice, ReviewSections } from './ReviewSections';
 
 const you = (code: string, question?: string): CardReviewPlace => ({ section: 'you', reason: { key: `board.review.ask.${code}`, vars: question ? { question } : {} }, lands: true });
 const moving = (code: string): CardReviewPlace => ({ section: 'moving', at: { key: `board.review.at.${code}` }, lands: true });
@@ -19,7 +20,7 @@ const draw = (cards: ReturnType<typeof card>[]) => {
   return renderToStaticMarkup(
     <ReviewSections
       yours={parts.yours} yoursTotal={parts.yours.length} moving={parts.moving} onOpen={() => {}}
-      renderCard={(c) => <ReviewAsk key={c.id} question={reviewPlaceText(reviewPlaceOf(c)!, say)} answers={[]} />}
+      renderCard={(c) => <p key={c.id}>{reviewPlaceText(reviewPlaceOf(c)!, say)}</p>}
       renderMenu={(_c, row) => row({} as Parameters<typeof row>[0])}
       decideWhen={{ value: 'needed', onChange: () => {}, everyProject: true }}
     />,
@@ -43,7 +44,7 @@ describe('Review in two parts', () => {
     expect(draw([card('b', you('approve'))])).not.toContain('Niente da decidere');
   });
   test('the recommended answer is the filled one, and only that', () => {
-    const html = renderToStaticMarkup(<ReviewAsk question="Lo mando?" answers={[{ id: 'send', label: 'Manda', recommended: true, onPick: () => {} }, { id: 'leave', label: 'Lascia stare', onPick: () => {} }]} />);
+    const html = renderToStaticMarkup(<AnswerButtons marked={0} enter="" busy={false} onPicture={() => {}} answers={[{ id: 'send', label: 'Manda', recommended: true, onPick: () => {} }, { id: 'leave', label: 'Lascia stare', onPick: () => {} }]} />);
     expect(html.match(/bg-emerald-700/g)).toHaveLength(1);
     expect(html.indexOf('bg-emerald-700')).toBeLessThan(html.indexOf('Manda'));
   });

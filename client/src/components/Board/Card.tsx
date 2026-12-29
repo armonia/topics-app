@@ -32,22 +32,20 @@ import { DraftCard } from './DraftCard';
 import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
 import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
-import { useTaskChoiceRunner } from './useTaskChoiceRunner';
 import { LandingNotice } from './LandingNotice';
 import { CardTurnLine } from './StepOwners';
 import { ReviewFace } from './ReviewFace';
-import { ReviewSections, type DecideWhenControl, type ReviewAnswer } from './ReviewSections';
+import { ReviewSections, type DecideWhenControl, type ElsewhereRowProps } from './ReviewSections';
+import { useStillAsking } from '../../state/cardDecisions';
 import { reviewPlaceOf, reviewPlaceText, splitReview } from '../../lib/reviewPlace';
-import { readRecommendation } from '../Chat/questionAnswers';
 import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { taskActionErrorMessage } from './taskActionError';
 import { cardProgressLine } from './cardProgressLine';
-import { choiceForText, reviewDecisions, reviewFaceExclude, reviewMenuExclude, taskChoices, usableQuestionOptions } from './taskChoices';
+import { choiceForText, reviewFaceExclude, reviewMenuExclude, taskChoices, usableQuestionOptions } from './taskChoices';
 import { taskChoiceState } from './taskChoices';
 import { showsStoppedChip } from './stoppedChip';
-import { taskActionWord } from './taskActionWords';
 import { useT, useLocale } from '../../hooks/useT';
 import { taskTriggerLine } from '../../lib/modelLabel';
 import { machineLabel, useMachines } from '../../state/machinesStore';
@@ -163,6 +161,8 @@ export type ColumnProps = {
   draft?: DraftPreview;
   /** Review only: «When do you want to decide?», where one project's setting answers it. */
   decideWhen?: DecideWhenControl;
+  /** The questions waiting in the other columns: Review says how many, and leads there. */
+  elsewhere?: ElsewhereRowProps;
   /** Drawn above the cards: the open goals, at the head of «In progress». */
   lead?: ReactNode;
   /** Opens the board settings, where the cap actually is: the load gauge in the
@@ -189,7 +189,7 @@ export type ColumnProps = {
   onLoadMore?: () => void;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead, decideWhen, onLoadMore, foldEmpty = false }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead, decideWhen, onLoadMore, elsewhere, foldEmpty = false }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -227,6 +227,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // The pages are of the cards that ask; the rows of the others are short and all there.
   const parts = useMemo(() => (colKey === 'review' && !archived ? splitReview(tasks) : null), [colKey, archived, tasks]);
   const paged = parts ? parts.yours : tasks;
+  const stillAsking = useStillAsking(paged);
   const slice = useMemo(() => columnSlice(status, paged, shown, unloaded), [status, paged, shown, unloaded]);
   // Past the rows on hand the next page comes from the server.
   const showMore = () => {
@@ -463,7 +464,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
             />
           ) : parts && !(tasks.length === 0 && (onShowAll || inLane)) ? (
             <ReviewSections
-              yours={slice.rows} yoursTotal={parts.yours.length} moving={parts.moving} renderCard={renderCard}
+              yours={slice.rows} yoursTotal={stillAsking} elsewhere={elsewhere} moving={parts.moving} renderCard={renderCard}
               renderMenu={(t, row) => (
                 <WithCardMenu
                   task={t} live={liveById.get(t.id)} archived={archived} sessionState={resolveSession?.(t.assignedTopicId) ?? 'unknown'}
@@ -716,8 +717,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
     peekIntent.cancel();
     setSessionPeekOpen(false);
   }, [peekIntent]);
-  // The session can reach the card while the pointer already rests on it (`sessionPeekIntent.ts`).
-  useEffect(() => { peekIntent.sessionChanged(!!task.assignedTopicId); }, [peekIntent, task.assignedTopicId]);
   useEffect(() => () => peekIntent.leave(), [peekIntent]);
   // Stable, so dnd-kit does not see the node unregistered and registered again on every render.
   const setCardRef = useCallback((node: HTMLDivElement | null) => { cardElementRef.current = node; setNodeRef(node); }, [setNodeRef]);
@@ -776,6 +775,10 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const place = reviewPlaceOf(task);
   const goesOn = place?.section === 'moving';
   const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : null;
+  // A card that asks is enough by itself, and the preview of its session would cover the answers of the card beside it.
+  const peeks = !!task.assignedTopicId && asked === null;
+  // The session can reach the card while the pointer already rests on it (`sessionPeekIntent.ts`).
+  useEffect(() => { peekIntent.sessionChanged(peeks); }, [peekIntent, peeks]);
   // A card that asks draws no steps: they are in its own page, so its children are not fetched.
   const fullNeed = cardDetailNeed(task);
   const need = asked !== null && fullNeed === 'children' ? 'none' : fullNeed;
@@ -864,10 +867,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // precedente quando se ne tenta una nuova, altrimenti il messaggio del click
   // di prima resterebbe lì a raccontare un fallimento già superato.
   const fail = (e: unknown, fallback: string) => onError(task.id, taskActionErrorMessage(e, tr, fallback));
-  // Il ripiego, quando il server non manda una frase, nomina l'azione con la
-  // PAROLA della tabella condivisa: dire «Approva non è riuscito» sotto un
-  // bottone che si chiama «Va bene» rimetterebbe due nomi sulla stessa porta.
-  const failedWord = (id: Parameters<typeof taskActionWord>[0]) => tr('board.card.actionFailed', { action: taskActionWord(id, tr).label });
   const clearError = () => onError(task.id, null);
   // Le scelte (`TaskChoiceRow`) passano di qui per la stessa ragione: il loro
   // messaggio arriva già con l'etichetta della voce premuta, e va tradotto e
@@ -890,17 +889,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const { landing, setLanding } = useLandingTicket(task.projectId, task.id, onRefetch);
   const landingBanda = landingBand(landing);
 
-  // Route mutations by the task's own projectId (works in the global board too).
-  const review = async (decision: 'approve' | 'reject', comment?: string) => {
-    if (busy) return;
-    setBusy(true); clearError();
-    try { await boardApi.review(task.projectId, task.id, decision, comment); setThread(null); if (comment === freeText.trim()) clearReply(); onRefetch(); }
-    catch (e) { fail(e, failedWord(decision === 'approve' ? 'accept' : 'send-back')); }
-    finally { setBusy(false); }
-  };
-  // Answering a question re-kicks the same agent tab (server routes reject →
-  // dispatcher.resume), so the answer is a reject carrying the human's choice.
-  const answer = (text: string) => review('reject', text);
   /**
    * ENTER IN THE FIELD = A BUTTON FROM THE ROW ABOVE, carrying what you wrote.
    *
@@ -1141,28 +1129,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
    */
   // The send button names the action IT PERFORMS — the text's one, not the
   // first in the row: with `[0]` it promised «Landa su main» and sent back.
-  // THE ANSWERS OF A CARD THAT ASKS: the asker's own when there are some, else approve and correct. One is filled.
-  const { run: runChoice } = useTaskChoiceRunner(task, { onDone: choiceDone, onError: choiceFailed, onLanding: setLanding });
-  const decisions = asked !== null ? reviewDecisions(task, tr) : null;
-  // Words sent to an open question are its answer, the same call its options make, agent or no agent.
-  const openQuestion = place?.section === 'you' && !!place.reason.vars.question;
-  const answersOfAsker = asked !== null && replyOptions.length > 0;
-  const answers: ReviewAnswer[] = asked === null || titleOnly ? [] : answersOfAsker
-    ? replyOptions.map((opt, i) => {
-      const { label, isRecommended } = readRecommendation({ label: opt });
-      // The words sent are the whole option: the server matches some of them by value.
-      return { id: String(i), label, recommended: isRecommended, onPick: () => void answer(opt) };
-    })
-    : compact ? [] : [
-      ...(decisions?.approve ? [{
-        id: 'approve', label: decisions.approve.label, title: decisions.approve.title, testId: 'task-choice-accept',
-        recommended: !decisions.correctFirst, onPick: () => void runChoice(decisions.approve!),
-      }] : []),
-      {
-        id: 'correct', label: tr(openQuestion ? 'board.review.reply' : 'board.review.correct'),
-        testId: 'review-correct', recommended: decisions?.correctFirst, onPick: () => setReplying(true),
-      },
-    ];
   const primaChoice = useMemo(() => choiceForText(taskChoices(task, { t: tr })), [task, tr]);
   // THE REVIEW FACE, as Attilio decided on 01/11 and 03/11: only «Approva» on
   // the face; «Rifai così» is in neither place (the field below sends the text
@@ -1201,6 +1167,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   return (
     <div
       {...attributes} {...listeners}
+      // A card that asks is not one button: it holds the answers, and Enter on it gives the recommended one (`useAnswerKeys`).
+      {...(asked !== null ? { role: 'group', 'aria-label': task.text } : {})}
       data-task-card={task.id}
       style={{ transform: dragTransform, transition }}
       onClick={(event) => {
@@ -1208,10 +1176,10 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
         onOpen(task.id);
       }}
       ref={setCardRef}
-      onMouseEnter={() => peekIntent.enter(!!task.assignedTopicId)}
+      onMouseEnter={() => peekIntent.enter(peeks)}
       onMouseLeave={() => { peekIntent.leave(); setSessionPeekOpen(false); }}
       // Keyboard focus only: a mouse press focuses too, and the click that follows opens the session.
-      onFocusCapture={(event) => { if (task.assignedTopicId && (event.target as HTMLElement).matches(':focus-visible')) setSessionPeekOpen(true); }}
+      onFocusCapture={(event) => { if (peeks && (event.target as HTMLElement).matches(':focus-visible')) setSessionPeekOpen(true); }}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeSessionPeek();
       }}
@@ -1261,7 +1229,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           lifts every other child one layer, so the text stays above it and
           readable (and the texture grows no crystals over its boxes: SwapIce). */}
       <SwapIce freeze={swapFreeze} size="card" />
-      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen} live={live} anchorRef={cardElementRef} onClose={closeSessionPeek} />}
+      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen && peeks} live={live} anchorRef={cardElementRef} onClose={closeSessionPeek} />}
 
       {/* Eyebrow: WHICH project this card belongs to, and the door to its
           session. Nothing else.
@@ -1279,12 +1247,11 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               <ProjectFamilyLabelText label={projectLabel} className="min-w-0 truncate" />
             </>
           )}
-          title={<MorphText text={task.text} />} since={task.reviewAt ?? task.updatedAt} locale={locale} question={asked} answers={answers} busy={busy}
-          reply={{
-            open: replying, text: freeText, onText: setFreeText, onSend: () => void (openQuestion ? answer(freeText.trim()) : primaryChoiceWithText()), onClose: () => setReplying(false),
-            sendTitle: openQuestion ? tr('board.review.reply') : primaChoice ? tr('board.card.replySendTitle', { action: primaChoice.label }) : tr('board.card.steerSendTitle'),
-            hint: <BoardCommandHint text={freeText} onOpenSession={canOpenSession ? () => onOpenTopic!(task.assignedTopicId!) : undefined} />,
-          }}
+          task={task} title={<MorphText text={task.text} />} locale={locale}
+          asked={asked} change={delivered?.change ?? null} comment={questionComment} usable={replyOptions}
+          buttons={titleOnly ? 'none' : compact ? 'asked' : 'all'} replying={replying} onReplying={setReplying}
+          hint={<BoardCommandHint text={freeText} onOpenSession={canOpenSession ? () => onOpenTopic!(task.assignedTopicId!) : undefined} />}
+          onDone={() => { clearError(); onRefetch(); }} onError={(message) => onError(task.id, message)} onLanding={setLanding}
           menuOpen={ctxMenu !== null} onMenu={(at) => { closeSessionPeek(); setCtxMenu(at); }}
         />
       ) : <>
@@ -2304,7 +2271,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           task={task} live={live} archived={archived} sessionState={sessionState}
           menu={ctxMenu} setMenu={setCtxMenu} snoozeDraft={snoozeAt} setSnoozeDraft={setSnoozeAt}
           onOpen={onOpen} onOpenTopic={onOpenTopic} onRefetch={onRefetch} onError={(message) => onError(task.id, message)}
-          review={asked === null ? undefined : { onFace: answers.length > 0 && !answersOfAsker, onCorrect: () => setReplying(true), onLanding: setLanding }}
+          review={asked === null ? undefined : { onFace: !compact && replyOptions.length === 0, onCorrect: () => setReplying(true), onLanding: setLanding }}
         />
       )}
     </div>

@@ -94,6 +94,31 @@ export function parseQuestionBlock(text: string): { question: string; options: s
   return { question, options: filtered };
 }
 
+/** One ```question block: the only layout the readers of this file understand. */
+export function questionBlock(question: string, options: readonly string[]): string {
+  return ["```question", question.replace(/\r?\n/g, " ").trim(), ...options.map((o) => `- ${o}`), "```"].join("\n");
+}
+
+/** Every question of a comment, in order. An `ask_user_question` with two of them writes two blocks; `parseQuestionBlock` reads the first. */
+export function parseQuestionBlocks(text: string): { question: string; options: string[] }[] {
+  return (text.match(/```question\s+[\s\S]*?```/g) ?? []).map(parseQuestionBlock).filter((q) => q !== null);
+}
+
+const ANSWER_MARK = "\n\u2192 ";
+
+/** The answers to several questions, as one comment a person can read. */
+export function answersText(answers: readonly { question: string; answer: string }[]): string {
+  return answers.map((a) => `${a.question}${ANSWER_MARK}${a.answer}`).join("\n\n");
+}
+
+/** The answers back out of `answersText`, in the order of the questions; null when the text is anything else. */
+export function readAnswersText(text: string, count: number): string[] | null {
+  const parts = text.split(ANSWER_MARK).slice(1);
+  if (parts.length !== count) return null;
+  // Every answer but the last is followed by a blank line and the next question.
+  return parts.map((p, i) => (i < count - 1 ? p.slice(0, Math.max(0, p.lastIndexOf("\n\n"))) : p).trim());
+}
+
 /**
  * Does this parsed block ASK the human something, or is it a DELIVERY that
  * merely offers the next board action as a button?

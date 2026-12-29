@@ -160,7 +160,7 @@ export function CardMenu({ task, live, archived = false, sessionState, menu, set
             <>
               <div className={POPOVER_DIVIDER} />
               {!review.onFace && decisions.approve && choiceRow(decisions.approve)}
-              {!review.onFace && row(<Pencil className={GLYPH} />, tr('board.review.correct'), review.onCorrect, { testId: 'review-correct' })}
+              {!review.onFace && row(<Pencil className={GLYPH} />, tr('board.review.sendBack'), review.onCorrect, { testId: 'review-correct' })}
               {decisions.others.map(choiceRow)}
               <div className={POPOVER_DIVIDER} />
             </>

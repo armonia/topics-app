@@ -101,8 +101,10 @@ describe('the card goes through it', () => {
 
   test('the pointer events and the session of the task both reach the intent', () => {
     expect(src).toContain('createSessionPeekIntent(');
-    expect(src).toContain('onMouseEnter={() => peekIntent.enter(!!task.assignedTopicId)}');
+    // A card that asks opens no preview: it would cover the answers of the card beside it (KANBAN-REVIEW-DECIDE-01).
+    expect(src).toContain('const peeks = !!task.assignedTopicId && asked === null;');
+    expect(src).toContain('onMouseEnter={() => peekIntent.enter(peeks)}');
     expect(src).toContain('onMouseLeave={() => { peekIntent.leave(); setSessionPeekOpen(false); }}');
-    expect(src).toContain('peekIntent.sessionChanged(!!task.assignedTopicId)');
+    expect(src).toContain('peekIntent.sessionChanged(peeks)');
   });
 });

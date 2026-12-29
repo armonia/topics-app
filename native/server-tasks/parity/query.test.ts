@@ -40,6 +40,7 @@ function seed(db: import("bun:sqlite").Database) {
   card(db, "blocked", { blocked_by_task_id: "review", text: "waits for review" });
   card(db, "child-board", { project_id: projectIdForPath("/work/child"), text: "on the child board" });
   card(db, "fenced", { status: "review", parent_task_id: "parent" });
+  card(db, "asks_twice", { status: "review", parent_task_id: "parent" });
   card(db, "gone", { archived: 1, dispatch_state: "queued" });
   card(db, "nogap", { created_missing: "bar", project_id: "_none", status: "backlog" });
   comment(db, "fenced", `${"y".repeat(1180)} ${QUESTION} ${"z".repeat(100)}`, { author: "agent:q" });
@@ -52,6 +53,8 @@ function seed(db: import("bun:sqlite").Database) {
   comment(db, "work", "bookkeeping", { author: "system", kind: "service" });
   comment(db, "work", "status line", { kind: "status" });
   comment(db, "review", "my last words", { author: "user" });
+  // Two questions with a picture: the card needs both blocks whole, and what one chooses by.
+  comment(db, "asks_twice", `\`\`\`question\n${"Q".repeat(1300)}\n- a\n\`\`\`\n\n\`\`\`question\nAnd then?\n- b\n\`\`\`\n${"tail ".repeat(200)}`, { author: "agent:t-work", media: '["/m/a.png","/m/b.png"]' });
   comment(db, "review", "D".repeat(1500), { author: "agent:t-work", kind: "delivery", message_id: "msg1", origin: "mcp", media: '["/m/a.png"]' });
   for (let i = 0; i < 5; i++) comment(db, "review", `machine note ${i} ${"n".repeat(700)}`, { author: "verifier", kind: "review-note" });
   comment(db, "review", "from a guest", { author: "guest:dv", mentions: '["x"]', quiet: 1 });

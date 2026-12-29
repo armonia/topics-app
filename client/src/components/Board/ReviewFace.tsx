@@ -1,11 +1,20 @@
 import '../../lib/i18n-board-words';
-import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
-import { MoreHorizontal, Send } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Check, MoreHorizontal, Send } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { Locale } from '../../lib/i18n';
+import type { BoardTask, CardComment, LandingTicket } from '../../lib/board';
 import { getMinuteClockSnapshot, subscribeMinuteClock } from '../../lib/minuteClock';
+import { isComposingKey } from '../../lib/isComposingKey';
+import { ENTER, MOD_ENTER } from '../../lib/shortcutLabel';
+import { useAnswerKeys } from '../../hooks/useAnswerKeys';
+import { changeDecision, dropDecision, useDecision, type CardDecision } from '../../state/cardDecisions';
+import { Button, TextButton } from '../../ui/primitives/Button';
+import { TextField } from '../../ui/primitives/Field';
+import { AnswerButtons, Thumb } from './AnswerButtons';
+import { AnswerViewer, type AnswerSlide } from './AnswerViewer';
+import { useCardDecision } from './useCardDecision';
 import { fmtWaited } from './format';
-import { ReviewAsk, type ReviewAnswer } from './ReviewSections';
 
 /** How long it has waited: «11 h», moving with the minute. */
 function WaitAge({ iso, locale, className }: { iso: string | null | undefined; locale: Locale; className: string }) {
@@ -14,94 +23,197 @@ function WaitAge({ iso, locale, className }: { iso: string | null | undefined; l
   return waited && iso ? <span data-testid="review-age" title={new Date(iso).toLocaleString(locale)} className={className}>{waited}</span> : null;
 }
 
-/** The field «Correct» and «Reply» open, inside the card. */
-export interface ReviewReply {
-  open: boolean;
-  text: string;
-  onText: (text: string) => void;
-  onSend: () => void;
-  onClose: () => void;
-  /** What sending does, by the name of its action. */
-  sendTitle: string;
-  /** The hint of a `/command` typed here, which only the session can run. */
-  hint?: ReactNode;
+/** The seconds left of a held choice. */
+function useCountdown(until: number, running: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(timer);
+  }, [running]);
+  return Math.max(1, Math.ceil((until - now) / 1000));
+}
+
+/** What was chosen, and the way back: «Undo» while it has not left, «Change» after, when it can still be changed. */
+function Receipt({ decision, onChange }: { decision: CardDecision; onChange: () => void }) {
+  const tr = useT();
+  const { phase, said, next, until, changeable, task } = decision;
+  const left = useCountdown(until, phase === 'held');
+  return (
+    // One line, as tall as a row of answers: the card below must not move.
+    <div className="mt-1.5 flex min-h-7 items-center gap-2 coarse:min-h-11">
+      <Check className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+      <p data-testid="review-said" data-phase={phase} role="status" title={said} className="flex min-w-0 flex-1 text-body-lg leading-5 text-app-text">
+        {/* Long words give way; what happens next, and in how long, is always whole. */}
+        <span className="min-w-0 truncate font-medium">{said}</span>
+        <span className="shrink-0 whitespace-pre text-app-text-secondary">, {phase === 'held' ? <span aria-hidden="true" className="tabular-nums">{tr('board.review.leavesIn', { n: left })}</span> : next}</span>
+      </p>
+      {phase === 'held' && <Button testId="review-undo" variant="outline" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.undo')}</Button>}
+      {phase === 'sent' && changeable && <Button testId="review-change" variant="ghost" onClick={onChange} className="coarse:h-11">{tr('board.review.change')}</Button>}
+    </div>
+  );
 }
 
 /**
- * THE CARD THAT IS UP TO YOU: whose it is and how long it has waited, its name, what it asks, the answers. Nothing else
- * (KANBAN-REVIEW-CARD-01): labels, description, evidence and measures are in the card's own page, one click away.
+ * THE CARD THAT IS UP TO YOU, enough by itself to decide (KANBAN-REVIEW-DECIDE-01): one small row says whose it is, its
+ * name and how long it has waited; then the question whole, every answer with the recommended one first, and the pictures
+ * one chooses by. Its own page is for the detail only.
  */
-export function ReviewFace({ project, title, since, locale, question, answers, busy, reply, menuOpen, onMenu }: {
-  /** Absent on a project's own board, where every card would say the same name: the age then closes the title's row. */
+export function ReviewFace({ task, project, title, locale, asked, change, comment, usable, buttons, replying, onReplying, hint, menuOpen, onMenu, onDone, onError, onLanding }: {
+  task: BoardTask;
+  /** Absent on a project's own board, where every card would say the same name. */
   project: ReactNode;
   title: ReactNode;
-  since: string | null | undefined;
   locale: Locale;
-  question: string;
-  answers: readonly ReviewAnswer[];
-  busy: boolean;
-  reply: ReviewReply;
+  /** What the server says it asks. */
+  asked: string;
+  /** What the delivery changes, in the words of whoever delivered it. */
+  change: string | null;
+  /** The comment with the asker's options, when there is one. */
+  comment: CardComment | null;
+  /** The options that are an answer, and not another name of one of the card's own actions. */
+  usable: readonly string[];
+  /** `all`; `asked`: only the asker's own options (compact cards); `none`: the titles alone. */
+  buttons: 'all' | 'asked' | 'none';
+  replying: boolean;
+  onReplying: (open: boolean) => void;
+  /** The hint of a `/command` typed in the field, which only the session can run. */
+  hint: ReactNode;
   menuOpen: boolean;
   onMenu: (at: { x: number; y: number }) => void;
+  onDone: () => void;
+  onError: (message: string | null) => void;
+  onLanding: (ticket: LandingTicket) => void;
 }) {
   const tr = useT();
+  const decision = useDecision(task.id);
+  const face = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  /** The card itself: the keys are its own wherever the focus is inside it. Set before `useAnswerKeys` reads it. */
+  const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { card.current = face.current?.closest<HTMLElement>('[data-task-card]') ?? null; }, []);
+  const [viewer, setViewer] = useState<number | null>(null);
+  const settled = !!decision && decision.phase !== 'changing';
+  const { question, step, steps, back, answers, evidence, consent, reply, busy } = useCardDecision(task, {
+    asked, change, comment, usable, buttons, replying, onReplying, onDone, onError, onLanding, decision,
+    height: () => face.current?.offsetHeight,
+  });
+  const shown = settled || (replying && !reply.beside) ? [] : answers;
+  const marked = useAnswerKeys(card, {
+    id: `${task.id}:${step}:${decision?.phase ?? ''}`,
+    recommended: shown[0]?.recommended ? 0 : null,
+    consent, leaves: true, busy,
+    canSend: replying && !!reply.text.trim(),
+    onPick: (at) => shown[at]?.onPick(),
+    onSend: reply.send,
+  });
   // At once, inside the press: on an iPhone a focus given later opens no keyboard. And again after the frame: opened from
   // the menu, the menu gives the focus back to the card as it closes.
   useLayoutEffect(() => {
-    if (!reply.open) return;
+    if (!replying) return;
     field.current?.focus();
     const frame = requestAnimationFrame(() => field.current?.focus());
     return () => cancelAnimationFrame(frame);
-  }, [reply.open]);
+  }, [replying, step]);
+  // Answered from the keyboard: the button is gone, the card keeps the focus and its «Undo» is one Tab away.
+  const byKey = useRef(false);
+  useLayoutEffect(() => {
+    if (settled && byKey.current && document.activeElement === document.body) card.current?.focus();
+  }, [settled]);
+
+  const slides = useMemo<AnswerSlide[]>(() => {
+    const chosen = answers.filter((a) => a.picture).map((a) => ({ path: a.picture!, answer: a }));
+    return chosen.length ? chosen : evidence.map((path) => ({ path }));
+  }, [answers, evidence]);
   // With a pointer the menu takes the age's place while the card is under it; with a finger both are always there.
   const age = (
     <WaitAge
-      iso={since} locale={locale}
-      className={`shrink-0 text-compact leading-4 text-app-text-secondary group-focus-within:opacity-0 group-hover:opacity-0 coarse:mr-7 coarse:opacity-100! ${menuOpen ? 'opacity-0' : ''}`}
+      iso={task.reviewAt ?? task.updatedAt} locale={locale}
+      className={`shrink-0 text-app-text-secondary group-focus-within:opacity-0 group-hover:opacity-0 coarse:mr-7 coarse:opacity-100! ${menuOpen ? 'opacity-0' : ''}`}
     />
   );
   return (
-    <div data-testid="review-face">
-      {project && (
-        <div className="mb-1 flex items-center gap-2 text-compact leading-4 text-app-text-secondary">
-          <span className="flex min-w-0 flex-1 items-center gap-1">{project}</span>
-          {age}
+    <div
+      ref={face} data-testid="review-face" data-decision={decision?.phase} style={decision?.height ? { minHeight: decision.height } : undefined}
+      onKeyDownCapture={() => { byKey.current = true; }} onPointerDownCapture={() => { byKey.current = false; }}
+    >
+      <div className="flex items-start gap-2 text-compact leading-4">
+        <span className="min-w-0 flex-1 break-words">
+          {project && <span data-testid="review-project" className="text-app-text-secondary">{project} · </span>}
+          <span data-testid="review-title" className="font-medium text-app-text">{title}</span>
+        </span>
+        {age}
+      </div>
+      {/* A press in here answers; anywhere else it opens the card. */}
+      <div className="mt-0.5 flex gap-2.5">
+        <div className="min-w-0 flex-1">
+          <p data-testid="review-ask" className={`break-words text-body-lg font-medium leading-5 ${settled ? 'text-app-text-secondary' : 'text-app-text'}`}>
+            {question}
+            {steps > 1 && !settled && <>
+              {' '}
+              {step > 0
+                ? <TextButton tone="quiet" data-testid="review-step-back" aria-label={tr('board.review.stepBack')} onClick={(e) => { e.stopPropagation(); back(); }} className="tap-expand text-compact! font-normal! tabular-nums">‹ {tr('questionsDeck.counter', { n: step + 1, total: steps })}</TextButton>
+                : <span data-testid="review-step" className="text-compact font-normal tabular-nums text-app-text-secondary">{tr('questionsDeck.counter', { n: 1, total: steps })}</span>}
+            </>}
+          </p>
+          {settled
+            ? <div onClick={(e) => e.stopPropagation()}><Receipt decision={decision} onChange={() => { changeDecision(task.id); reply.again(); }} /></div>
+            : shown.length > 0 && (
+              <div data-testid="review-answers" className="mt-2" onClick={(e) => e.stopPropagation()}>
+                <AnswerButtons
+                  answers={shown} marked={marked} keys={!replying} enter={consent ? MOD_ENTER : ENTER} busy={busy}
+                  onPicture={(at) => setViewer(shown.slice(0, at).filter((a) => a.picture).length)}
+                />
+              </div>
+            )}
+        </div>
+        {!settled && evidence.length > 0 && !answers.some((a) => a.picture) && (
+          <span className="shrink-0" onClick={(e) => e.stopPropagation()}>
+            <Thumb path={evidence[0]!} name={task.text} more={evidence.length - 1} className="h-16 w-18! coarse:h-22" onOpen={() => setViewer(0)} />
+          </span>
+        )}
+      </div>
+      {decision?.phase === 'changing' && !replying && (
+        <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
+          <Button testId="review-keep" variant="ghost" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.keep', { said: decision.said })}</Button>
         </div>
       )}
-      <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 break-words font-medium">{title}</span>
-        {!project && age}
-      </div>
-      <ReviewAsk question={question} answers={reply.open ? [] : answers} busy={busy} />
-      {reply.open && (
-        <div className="mt-2.5" onClick={(e) => e.stopPropagation()}>
-          {reply.hint}
-          <div className="flex items-center gap-1">
-            <input
-              ref={field} data-testid="review-reply-field" value={reply.text} disabled={busy}
-              onChange={(e) => reply.onText(e.target.value)}
+      {replying && !settled && (
+        <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
+          {hint}
+          <div className="flex items-center gap-1.5">
+            <TextField
+              inputRef={field} testId="review-reply-field" value={reply.text} disabled={busy} onChange={reply.setText}
               onKeyDown={(e) => {
-                // The keys are the field's: the card under it lifts with Space and opens with Enter.
+                // The keys are the field's: the card under it lifts with Space.
                 e.stopPropagation();
-                if (e.key === 'Escape') { e.preventDefault(); reply.onClose(); }
-                if (e.key === 'Enter' && reply.text.trim()) { e.preventDefault(); reply.onSend(); }
+                if (isComposingKey(e)) return;
+                if (e.key === 'Escape') { e.preventDefault(); reply.close(); card.current?.focus(); }
+                if (e.key === 'Enter' && reply.text.trim()) { e.preventDefault(); reply.send(); }
               }}
-              placeholder={tr('board.card.commentPlaceholder')} aria-label={tr('board.card.commentPlaceholder')}
-              className="min-w-0 flex-1 rounded-md bg-app-inset px-2.5 py-1.5 text-compact leading-4 text-app-text placeholder:text-app-placeholder coarse:min-h-11"
+              placeholder={reply.placeholder} className="flex-1 coarse:[&_input]:h-11"
             />
-            <button
-              data-testid="card-reply-send" disabled={busy || !reply.text.trim()} onClick={reply.onSend} title={reply.sendTitle} aria-label={reply.sendTitle}
-              className="flex shrink-0 items-center gap-1 rounded-md bg-sky-500/80 px-2.5 py-1.5 text-compact leading-4 text-white hover:bg-sky-500 disabled:opacity-50 coarse:min-h-11 coarse:min-w-11 coarse:justify-center"
-            ><Send className="h-3.5 w-3.5" aria-hidden="true" /></button>
+            <Button
+              testId="card-reply-send" variant="primary" label={reply.sendLabel} title={reply.sendLabel}
+              onClick={busy || !reply.text.trim() ? false : reply.send} className="coarse:h-11 coarse:min-w-11"
+            ><Send className="h-3.5 w-3.5" aria-hidden="true" /></Button>
           </div>
         </div>
       )}
-      <button
-        data-testid="card-more" aria-haspopup="menu" aria-expanded={menuOpen} aria-label={tr('board.card.turnActions')} title={tr('board.card.turnActions')}
-        onClick={(e) => { e.stopPropagation(); const box = e.currentTarget.getBoundingClientRect(); onMenu({ x: box.right, y: box.bottom }); }}
-        className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded text-app-text-secondary opacity-0 hover:bg-app-hover hover:text-app-text focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 coarse:right-0 coarse:top-0 coarse:h-11 coarse:w-11 coarse:pb-2 coarse:opacity-100"
-      ><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></button>
+      <span data-answer-outside className="absolute right-1.5 top-1.5 coarse:right-0 coarse:top-0" onClick={(e) => e.stopPropagation()}>
+        <Button
+          buttonRef={more} testId="card-more" variant="ghost" size="sm" hasPopup="menu" expanded={menuOpen} label={tr('board.card.turnActions')} title={tr('board.card.turnActions')}
+          onClick={() => { const box = more.current!.getBoundingClientRect(); onMenu({ x: box.right, y: box.bottom }); }}
+          className="w-6 px-0! opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 coarse:h-11! coarse:w-11 coarse:pb-2 coarse:opacity-100"
+        ><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></Button>
+      </span>
+      {viewer !== null && slides.length > 0 && !settled && (
+        <AnswerViewer
+          question={question} slides={slides} start={Math.min(viewer, slides.length - 1)} onClose={() => setViewer(null)}
+          answers={slides.some((s) => s.answer) ? [] : answers}
+        />
+      )}
     </div>
   );
 }

@@ -34,6 +34,7 @@ const CASES: Case[] = [
   ["no verdict and no reviewer coming", unreviewed, "you no_reviewer"],
   ["a question a person owns", { humanAsk: "May I spend 20 euros?", humanAskClass: "money" }, "you question"],
   ["a technical question", { humanAsk: "Which parser?", humanAskClass: "technical" }, "moving queued"],
+  ["the launch ceiling stopped it", { humanAsk: "Tetto della card: 17 tentativi, $4.32 spesi. Non riparte da sola.", humanAskClass: "decision" }, "you spent"], // allow-italian: the server's note
   ["a system note", { humanAsk: "The CI did not clear", humanAskClass: "system" }, "moving queued"],
   ["a system note that says look at the screenshot", { humanAsk: "look at the screenshot", humanAskClass: "system" }, "you asks_to_look"],
   ["the agent's last word is a question", {}, "you question", {}, [agentAsks]],
@@ -93,6 +94,11 @@ describe("where a card in review stands", () => {
     expect(decideReview(CLEAN, BOARD, [])).toEqual({ section: "moving", code: "queued", lands: true });
     expect(decideReview(CLEAN, boardOf({ autoMerge: false }), [])).toEqual({ section: "you", code: "approve", question: null, lands: false });
     expect(decideReview({ ...CLEAN, status: "done" }, BOARD, [])).toBeNull();
+  });
+
+  test("a card out of launches says how many it took, and none of the ceiling's words", () => {
+    const d = decideReview({ ...CLEAN, humanAsk: "Tetto della card: 17 tentativi, $4.32 spesi.", humanAskClass: "decision" }, BOARD, [agentAsks]); // allow-italian: the server's note
+    expect(d).toEqual({ section: "you", code: "spent", question: null, lands: true, tries: "17" });
   });
 
   test("decide when follows the board's switch", () => {
