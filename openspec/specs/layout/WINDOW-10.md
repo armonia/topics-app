@@ -11,12 +11,14 @@ without a bounce, as the system's Quick Look panel goes back to the icon of its 
   shell or from the page, an app older than the flight: the tab comes back, without it;
 - the picture SHALL lie still over its window until the tab is drawn and the conversation
   has taken the place of the grey rows of an opening chat, for 350 ms at most;
-- the picture SHALL wait for the tab 700 ms at most, then leave;
+- the main window SHALL come forward once the picture is laid, 250 ms after the click at
+  most: raising it first kept the shell busy, and the picture was laid too late to fly;
+- the picture SHALL wait for the tab 1000 ms at most, then leave;
 - a window that gives up its last tab SHALL go out of sight under its picture, before it
   sets off, and SHALL NOT be drawn empty;
 - every flight SHALL leave one line in `topics-window.log`: how long after the click each
   step came, and why there was no flight;
-- the tab in the strip SHALL be out of sight 900 ms at most;
+- the tab in the strip SHALL be out of sight 1200 ms at most;
 - the tab can still move while the picture is on the way, as the strip of its project
   opens up: the picture SHALL bend towards it, without stopping and without a jerk;
 - a window with other tabs SHALL stay where it is, and its picture SHALL go all the same;
@@ -34,4 +36,4 @@ without a bounce, as the system's Quick Look panel goes back to the icon of its 
 #### Scenario: a shell that does not answer
 - **GIVEN** a shell that never says whether the picture set off
 - **WHEN** the tab is brought back
-- **THEN** its content SHALL be in front at once, and its tab in sight within 900 ms
+- **THEN** its content SHALL be in front at once, and its tab in sight within 1200 ms

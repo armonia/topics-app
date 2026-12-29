@@ -15,12 +15,16 @@ use std::time::Duration;
 /// x, y, width, height in logical points, y growing down.
 pub(crate) type Rect = (f64, f64, f64, f64);
 
-/// The tab waits this long for the picture to be taken. A picture that comes later
-/// is still used: the window it covers has not gone anywhere.
+/// The tab waits this long for the picture to be taken. One that comes later is
+/// still used.
 const PICTURE_FIRST: Duration = Duration::from_millis(60);
+/// The main window comes forward once the picture is laid, or after this. Raising it
+/// keeps the main thread busy for up to 500 ms (measured), and the picture laid after
+/// that was the reason of the flights that never were.
+const RAISE_LIMIT: Duration = Duration::from_millis(250);
 /// The picture lies still over its window this long at most, waiting to be told
 /// where the tab went; a window waits this long at most for its picture to close.
-const LANDING_LIMIT: Duration = Duration::from_millis(700);
+const LANDING_LIMIT: Duration = Duration::from_millis(1000);
 /// Two frames: the picture is on the screen before its window goes from under it.
 const COVERED: Duration = Duration::from_millis(34);
 /// A window left see-through by a flight, and still there, is shown again.
@@ -176,30 +180,29 @@ pub(crate) fn shoot(from: &tauri::Window, flight: u64) -> Option<Shot> {
     }
 }
 
-/// Lay the picture over its window, on the main thread and before the main window is
-/// raised, or the torn-off one would sink under it and come back up. A picture that
-/// is late is laid when it comes, and its window is kept above until then.
-pub(crate) fn cover(app: &tauri::AppHandle, shot: Shot, flight: u64, last: bool) {
+/// Lay the picture over its window, then `raise` the main one: the other way round the
+/// torn-off window would sink under it and come back up. On the main thread; a picture
+/// that is late is laid when it comes, and only the raising waits for it.
+pub(crate) fn cover(app: &tauri::AppHandle, shot: Shot, flight: u64, last: bool, raise: impl FnOnce() + Send + 'static) {
     #[cfg(target_os = "macos")]
     {
         let Shot { source, photo, ready } = shot;
         let app = app.clone();
         if let Some(ready) = ready {
             laid_over(&app, source, ready, flight, last);
+            raise();
+            diary::note(flight, "main window up");
         } else {
-            let level = super::no_abort("window_flight_above", || Ok(unsafe { picture::keep_above(source) })).unwrap_or(0);
             UNCOVERED.store(source, Ordering::SeqCst);
             let app = app.clone();
             std::thread::spawn(move || {
-                let late = photo.recv_timeout(LANDING_LIMIT).unwrap_or(0);
+                let late = photo.recv_timeout(RAISE_LIMIT).unwrap_or(0);
                 let on_main = app.clone();
                 let _ = app.run_on_main_thread(move || {
                     laid_over(&on_main, source, late, flight, last);
-                    let _ = super::no_abort("window_flight_level", || {
-                        unsafe { picture::back_to_level(source, level) };
-                        Ok(())
-                    });
                     let _ = UNCOVERED.compare_exchange(source, 0, Ordering::SeqCst, Ordering::SeqCst);
+                    raise();
+                    diary::note(flight, "main window up");
                 });
             });
         }
@@ -216,7 +219,10 @@ pub(crate) fn cover(app: &tauri::AppHandle, shot: Shot, flight: u64, last: bool)
         });
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = (app, shot, flight, last, LANDING_LIMIT, COVERED, &READY, &GONE);
+    {
+        let _ = (app, shot, flight, last, RAISE_LIMIT, LANDING_LIMIT, COVERED, &READY, &GONE);
+        raise();
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -488,21 +494,6 @@ pub(crate) mod picture {
     pub unsafe fn throw_away(photo: usize) {
         if photo != 0 {
             CGImageRelease(photo as *mut CgImage);
-        }
-    }
-
-    /// Above the main window that is about to come forward. The level it had.
-    pub unsafe fn keep_above(window: usize) -> isize {
-        let window = window as id;
-        let level: isize = msg_send![window, level];
-        // 3: floating.
-        let _: () = msg_send![window, setLevel: level.max(3)];
-        level
-    }
-
-    pub unsafe fn back_to_level(window: usize, level: isize) {
-        if alive(window) {
-            let _: () = msg_send![window as id, setLevel: level];
         }
     }
 

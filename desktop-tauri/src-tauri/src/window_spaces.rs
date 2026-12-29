@@ -170,10 +170,10 @@ pub(crate) fn window_show_pane(app: tauri::AppHandle, window: tauri::Window, lab
         let detail = serde_json::json!({ "paneId": pane, "adopt": adopt, "pane": data, "flight": flight });
         page.eval(format!("window.dispatchEvent(new CustomEvent('topics:show-pane',{{detail:{detail}}}))"))
             .map_err(|e| e.to_string())?;
-        if let (Some(flight), Some(shot)) = (flight, shot) {
-            window_flight::cover(&app, shot, flight, last);
+        match (flight, shot) {
+            (Some(flight), Some(shot)) => window_flight::cover(&app, shot, flight, last, move || ensure_window_visible(&win)),
+            _ => ensure_window_visible(&win),
         }
-        ensure_window_visible(&win);
         Ok(true)
     })
     .unwrap_or(false)
