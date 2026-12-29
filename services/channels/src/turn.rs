@@ -397,7 +397,7 @@ const JOINED_REMINDER_DEFAULT: &str = "Il proprietario ti ha scritto mentre lavo
 
 fn joined_reminder(question: &str, sends: &[JoinedSend]) -> String {
     let shown: Vec<String> = sends.iter().map(|s| format!("- {}", crate::tick::fit(s.text.trim(), 600))).collect();
-    format!("{}\n\nIl suo messaggio: «{}»\nGià uscito dopo:\n{}", crate::texts::rule("joined-reminder", JOINED_REMINDER_DEFAULT), crate::tick::fit(question.trim(), 600), shown.join("\n"))
+    format!("{}\n\nIl suo messaggio: «{}»\nGià uscito dopo:\n{}", crate::texts::rule("joined-reminder", JOINED_REMINDER_DEFAULT), question.trim(), shown.join("\n"))
 }
 
 /// The send that answered this turn's message under the id of another turn, for the reliability measure: the line ends
@@ -468,19 +468,58 @@ fn taken_rows(db: &Db, r: &TurnRow) -> Vec<TurnRow> {
     .unwrap_or_default()
 }
 
-/// The fingerprint of this final text already left as the final answer of an earlier turn of the chat, after the message
-/// of this row arrived: the row had joined that turn, went back to the queue and read its answer again.
-fn repeats_joined_final(db: &Db, r: &TurnRow, text: &str) -> bool {
-    let Some(digest) = crate::outbox::text_digest(text) else { return false };
+/// The turn this row had joined, when this final text is that turn's own final answer: the row went back to the queue,
+/// was read back into the message of that turn (`steered.into`) and got the same words. The same words from any other
+/// turn are an answer of their own. The reads that count are the ones before the turn queued its answer: a later round of
+/// that turn says something else.
+fn joined_answer_turn(db: &Db, r: &TurnRow, text: &str) -> Option<i64> {
+    let digest = crate::outbox::text_digest(text)?;
     let c = db.lock().unwrap();
-    entered_turn(&c, r.id)
-        && c.query_row(
-            "SELECT EXISTS (SELECT 1 FROM turns t JOIN log l ON l.what = 'testo_finale_uscito' AND l.detail = 'turno:' || t.id || ' ' || ?3
-               WHERE t.key = ?1 AND t.id < ?2 AND l.t >= (SELECT created FROM turns WHERE id = ?2))",
-            (&r.key, r.id, digest),
+    let into: String = c
+        .query_row(
+            "SELECT detail FROM log WHERE what = ?1 AND detail LIKE 'turno:' || ?2 || ' %' ORDER BY rowid DESC LIMIT 1",
+            (crate::engine::JOINED_INTO, r.id),
             |x| x.get(0),
         )
-        .unwrap_or(false)
+        .ok()?;
+    let into = into.split_once(' ')?.1;
+    c.query_row(
+        "SELECT t.id FROM turns t JOIN log l ON l.what = 'testo_finale_uscito' AND l.detail = 'turno:' || t.id || ' ' || ?3
+          WHERE t.key = ?1 AND t.id < ?2 AND l.t >= (SELECT created FROM turns WHERE id = ?2)
+            AND EXISTS (SELECT 1 FROM log a WHERE a.what = ?4 AND a.detail = 'turno:' || t.id || ' ' || ?5 AND a.rowid < l.rowid)
+          ORDER BY t.id DESC LIMIT 1",
+        (&r.key, r.id, digest, crate::engine::ANSWER_READ, into),
+        |x| x.get(0),
+    )
+    .ok()
+}
+
+/// How long a repeated answer waits for the first copy to be taken by the channel.
+const DELIVERY_WAIT: Duration = Duration::from_secs(15);
+
+/// The final answer of `turn` reached the chat: queued is not enough. A failed attempt, no row or no outcome within
+/// `DELIVERY_WAIT` is a «no», and the second copy leaves: saying it twice costs less than not saying it.
+async fn answer_delivered(db: &Db, turn: i64, r: &TurnRow) -> bool {
+    let deadline = tokio::time::Instant::now() + DELIVERY_WAIT;
+    loop {
+        let (rows, sent, untried): (i64, i64, i64) = db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*), COALESCE(SUM(status = 'sent'), 0), COALESCE(SUM(status = 'sending' OR (status = 'pending' AND attempts = 0)), 0)
+                   FROM outbox WHERE origin = 'turno:' || ?1 AND channel = ?2 AND chat = ?3 AND status != 'revocato'",
+                (turn, &r.channel, &r.chat),
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+            )
+            .unwrap_or_default();
+        if rows > 0 && sent == rows {
+            return true;
+        }
+        if rows == 0 || sent + untried < rows || tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 /// The estimate this turn gave the chat (`send_explicit`) has run out and nothing was said since: (when it was given,
@@ -2692,7 +2731,7 @@ impl TurnQueue {
         let may_stay_silent = !sends.is_empty() && sends.iter().all(|s| !s.is_empty());
         let reminder = match sends.first() {
             Some(left) if may_stay_silent => joined_reminder(&asked, left),
-            _ => format!("{}\n\nIl suo messaggio: «{}»", owner_reminder(), crate::tick::fit(asked.trim(), 600)),
+            _ => format!("{}\n\nIl suo messaggio: «{}»", owner_reminder(), asked.trim()),
         };
         if self.answer_or(r, &reminder, None, may_stay_silent, floor).await {
             for (q, left) in questions.iter().zip(&sends) {
@@ -3219,7 +3258,10 @@ impl TurnQueue {
         let sent_here = final_is_report(owner_dm || private_cron || took_owner_steer(&self.db, &r), &sent_texts, &text);
         // il tetto di spesa si dice sempre, come un guasto: nei gruppi a invio esplicito l'ospite resterebbe senza risposta
         let mut deliver = delivers_final(&text, &r.channel, r.meta.explicit_send_only, failed || text == crate::engine::budget_stop(), sent_here);
-        let repeated = deliver && !failed && repeats_joined_final(&self.db, &r, &text);
+        let repeated = match joined_answer_turn(&self.db, &r, &text).filter(|_| deliver && !failed) {
+            Some(turn) => answer_delivered(&self.db, turn, &r).await,
+            None => false,
+        };
         if repeated {
             deliver = false;
             note(&self.db, "testo_finale_gia_uscito", &format!("turno:{}", r.id));
@@ -3334,11 +3376,13 @@ impl TurnQueue {
                 note(&self.db, what, &format!("turno:{} {}", r.id, text));
             }
         }
-        if let Some(digest) = crate::outbox::text_digest(&text).filter(|_| deliver || streamed || voiced) {
+        // only what rings counts as out: an edit of the message already in the chat notifies nobody (`streamed`)
+        if let Some(digest) = crate::outbox::text_digest(&text).filter(|_| deliver || voiced) {
             note(&self.db, "testo_finale_uscito", &format!("turno:{} {digest}", r.id));
         }
-        // the questions this turn read: a final text that left answers them, a stop or a round already due covers them
-        let answered = deliver || streamed || voiced || repeated || stopped || private_hit || held.is_some() || (failed && !matches!(res, Err("scaduto")));
+        // The questions this turn read: a final text that left counts as the answer to all of them, whether or not it speaks
+        // of each; a stop or a round already due covers them. A repeat thrown away answers none
+        let answered = deliver || streamed || voiced || stopped || private_hit || held.is_some() || (failed && !matches!(res, Err("scaduto")));
         if self.close_taken(&r, answered) {
             ask_again = true;
         }
