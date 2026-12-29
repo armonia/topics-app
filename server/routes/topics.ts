@@ -1,5 +1,5 @@
 import { blocksForGuest } from "../lib/message-route";
-import { stopChatProcesses } from "../lib/chat-processes";
+import { archiveTopicFully } from "../services/archive-topic";
 import { hasGrant } from "../lib/grants-query";
 import { resolvePrincipals } from "../lib/principals";
 import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
@@ -57,6 +57,7 @@ import { gitDiffFilePatch, serveDiffBlob } from "../services/task-diff-file";
 import type { ChangeSet } from "../../shared/change-set";
 import { clearRetirement, recordRetirement } from "../services/retirement";
 import { announceChatArchived } from "../services/card-close";
+import { dropTurnCheckpointsInBackground } from "../services/turn-checkpoints";
 import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 import { resolveOutputLanguage } from "../services/app-settings";
 import { parkTopicSession } from "../lib/session-parking";
@@ -1059,28 +1060,22 @@ export function createTopicsRouter(
       for (const topic of updatedTopics) {
         broadcastToAll({ type: "topic:archived", topic });
         if (archived) {
-          extra.stopTopicProcesses?.(topic.id);
-          void stopChatProcesses(topic.sessionKey);
-          // Stesso passo 4 del percorso singolo (services/archive-topic.ts).
-          // È QUESTA la strada che ha prodotto la perdita misurata: le 28
-          // sessioni rimaste vive su chat chiuse portavano tutte la data di
-          // un'archiviazione di progetto in blocco.
-          parkTopicSession(topic.sessionKey);
-          // And step 5 (ASK-15): a turn waiting on a question ends, the question stays.
-          closeAskedTurn({ ctx, abortRoute: chatAbortRoutes }, topic.sessionKey, "il topic e' stato archiviato"); // allow-italian: user-facing reason shown in the chat
-          const purgeResult = purgeTopicFromUiState(ctx.db, broadcastToAll, topic.id, (c) =>
-            browserService?.destroyContext(c),
-          );
-          if (!purgeResult.ok) {
-            purgeFailures.push({ topicId: topic.id, error: purgeResult.error });
-          }
-          // Il fatto, come nel percorso singolo. Un'archiviazione in blocco che
-          // non timbra e' esattamente la strada da cui sono usciti i topic
-          // «aperti» chiusi da settimane: il flag c'era, la data no.
-          recordRetirement(ctx.db, "topic", topic.id, now, "bulk-archive");
-          announceChatArchived(ctx.db, topic.id);
-          // The same step as the single path (T13): idle, rows seen.
-          setClosed(topicSubject(topic.id), { archived: true });
+          // The same steps as a single archive. The flag and the unread are
+          // already committed above, so it repeats neither write nor frame.
+          const res = archiveTopicFully({
+            getTopicById, saveSingleTopic, broadcastToAll,
+            loadUnread: () => unread,
+            saveUnreadEntries: ctx.saveUnreadEntries,
+            purgeFromUiState: (id) =>
+              purgeTopicFromUiState(ctx.db, broadcastToAll, id, (c) => browserService?.destroyContext(c)),
+            parkClaudeSession: parkTopicSession,
+            recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, "bulk-archive"),
+            cancelPendingAsk: (sk, reason) => closeAskedTurn({ ctx, abortRoute: chatAbortRoutes }, sk, reason),
+            announceArchived: (id) => announceChatArchived(ctx.db, id),
+            stopProcesses: extra.stopTopicProcesses,
+            dropCheckpoints: dropTurnCheckpointsInBackground,
+          }, topic.id);
+          if (res.purgeError) purgeFailures.push({ topicId: topic.id, error: res.purgeError });
         } else {
           // Bulk UNarchive — same reopen symmetry as the single-topic DELETE.
           restoreTopicInUiState(ctx.db, broadcastToAll, topic.id);
