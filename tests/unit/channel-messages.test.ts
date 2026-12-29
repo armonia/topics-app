@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LATE-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LATE-01, CHANNELS-LAUNCH-READ-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -121,4 +121,9 @@ test("a silent address of Discord and the late messages keep their Rust tests", 
   expect(address).toContain("fn the_gateway_passes_a_silent_address_in_a_few_seconds");
   expect(readFileSync(join(SRC, "channels/discord.rs"), "utf8")).toContain("fn an_attachment_is_tried_twice_and_a_lost_one_is_named_to_the_agent");
   expect(health).toContain("fn discord_messages_that_enter_late_are_said_once_per_stretch");
+});
+
+test("a chat heavier than 10 MB keeps its Rust test", () => {
+  const file = readFileSync(join(SRC, "../tests/launch.rs"), "utf8");
+  expect(file).toContain("fn a_chat_heavier_than_ten_megabytes_is_still_read");
 });

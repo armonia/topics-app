@@ -12,6 +12,9 @@ use std::sync::Mutex;
 /// (una conversazione viva col proprietario, un agente che scrive molto) li spingevano fuori dalla finestra e la chat
 /// riceveva «⏸️ non ho l'esito» al posto dell'esito che Topics aveva già scritto.
 pub const MESSAGES_LIMIT: usize = 100;
+/// The largest reply read from Topics. ureq stops at 10 MB by itself, and 100 messages of a long chat with its tool
+/// outputs passed that (13 MB on 29/12): the launches of its turns never entered the register.
+const MAX_REPLY_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Ciò che il tick e la chiusura di un turno chiedono a Topics. Un trait perché le prove lo sostituiscono.
 /// Sincrono: chi lo chiama lo fa da un thread di blocco.
@@ -122,7 +125,7 @@ impl HttpProbe {
         if code != 200 {
             return Err(format!("Topics: HTTP {code} su {path}"));
         }
-        r.body_mut().read_json::<Value>().map_err(|e| format!("Topics: risposta illeggibile su {path}: {e}"))
+        r.body_mut().with_config().limit(MAX_REPLY_BYTES).read_json::<Value>().map_err(|e| format!("Topics: risposta illeggibile su {path}: {e}"))
     }
 }
 
