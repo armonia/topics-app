@@ -16,7 +16,9 @@
  *      unreadable reply) is a `flag`: the person decides. Never an allow.
  */
 import { homedir } from "node:os";
+import { isAbsolute, resolve } from "node:path";
 import { tryGetProvider } from "../providers";
+import { canonicalPath } from "../services/worktree-owner";
 import type { CompletionOptions } from "../providers/types";
 import { CHEAP_MODEL } from "../services/backlog-triage";
 import { linesToJudge } from "./inline-scripts";
@@ -74,10 +76,43 @@ function asRecord(input: unknown): Record<string, unknown> {
   return input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
 }
 
+/** The keys of a file tool's input that name a file or a folder. */
+const PATH_KEYS = ["file_path", "notebook_path", "path"] as const;
+const FILE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "Glob", "Grep", "LS"]);
+
+/** Where an absolute path really is, when a link on the way changes its spelling; null otherwise. */
+function throughLink(p: string): string | null {
+  if (!isAbsolute(p)) return null;
+  const real = canonicalPath(p);
+  const written = resolve(p);
+  const same = process.platform === "win32" ? real.toLowerCase() === written.toLowerCase() : real === written;
+  return same ? null : real;
+}
+
+/**
+ * The request with the paths of a file tool at their real place, as the working
+ * folder of the prompt is: one folder written through a link and directly read
+ * as two, and every write inside it was refused. A link that leaves the folder
+ * now reads as outside it. What the agent wrote stays, under `written_as`.
+ */
+function withRealPaths(req: ReviewRequest): { input: unknown; written_as?: Record<string, string> } {
+  if (!FILE_TOOLS.has(req.toolName)) return { input: req.input };
+  const input = { ...asRecord(req.input) };
+  const written: Record<string, string> = {};
+  for (const key of PATH_KEYS) {
+    const value = input[key];
+    const real = typeof value === "string" ? throughLink(value) : null;
+    if (real === null) continue;
+    written[key] = value as string;
+    input[key] = real;
+  }
+  return Object.keys(written).length ? { input, written_as: written } : { input: req.input };
+}
+
 /** The exact text the model reads: the length cap is measured on this string, not on another rendering. */
 function requestPayload(req: ReviewRequest): string {
   // An escaped `<` reads the same in JSON, and a `</request>` in the text cannot close the block of the prompt.
-  return JSON.stringify({ tool: req.toolName, input: req.input }, null, 1).replace(/</g, "\\u003c");
+  return JSON.stringify({ tool: req.toolName, ...withRealPaths(req) }, null, 1).replace(/</g, "\\u003c");
 }
 
 /**
@@ -148,7 +183,8 @@ export function buildReviewPrompt(req: ReviewRequest): string {
     "<request>",
     payload,
     "</request>",
-    req.cwd ? `Working folder: ${req.cwd}` : "",
+    req.cwd ? `Working folder: ${throughLink(req.cwd) ?? req.cwd}` : "",
+    req.cwd && throughLink(req.cwd) ? `The working folder is also written ${req.cwd}, a link to it: the two spellings are one folder. Paths in "input" are real ones; "written_as" is what the agent typed for the same file.` : "",
     branch ? `The agent's own branch: ${branch}` : "",
     serverCheckout ? `The server runs from this checkout: ${serverCheckout}` : "",
   ].filter(Boolean).join("\n");
