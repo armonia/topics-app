@@ -7,6 +7,7 @@
 mod agents;
 mod dependency_audit;
 mod disk_map;
+pub mod handover;
 mod memory;
 mod ports;
 pub(crate) mod road;

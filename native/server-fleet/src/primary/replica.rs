@@ -103,7 +103,7 @@ pub fn run_replica_command_within(what: &str, command: &str, log: &dyn Fn(&str),
     failure
 }
 
-fn describe(status: ExitStatus) -> String {
+pub(super) fn describe(status: ExitStatus) -> String {
     #[cfg(unix)]
     if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
         let name = match signal {

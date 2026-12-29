@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
@@ -26,6 +27,7 @@ use topics_server_fleet::nodes::transport::HttpTransport;
 use topics_server_fleet::primary::boot_hold::{BootHold, HoldDeps};
 use topics_server_fleet::primary::fence::Fence;
 use topics_server_fleet::primary::replaced::ReplacedDeps;
+use topics_server_fleet::primary::markers::{read_retired, RetiredPhase};
 use topics_server_fleet::primary::replica::{replica_commands_from_env, run_replica_command};
 use topics_server_fleet::primary::role::{write_local_machine_id, PrimaryRole, RoleDeps};
 use topics_server_fleet::primary::switch::Switch;
@@ -77,7 +79,11 @@ pub struct Machines {
     /// The map of each disk of this machine, and the last one each node sent.
     pub disk_map: Arc<DiskMapService>,
     pub disk_peers: Arc<DiskPeers<HttpTransport>>,
-    pub switch: Option<Switch>,
+    pub switch: Option<Arc<Switch>>,
+    pub host: Arc<ports::Server>,
+    /// One claim and one switch at a time.
+    pub claiming: AtomicBool,
+    pub switching: AtomicBool,
     pub revocations: Arc<Running>,
     pairings: Mutex<HashMap<String, Pairing>>,
     pub overview: super::routes::OverviewMemory,
@@ -151,7 +157,14 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
     let app_data_dir = dirs::app_data_dir();
     let tooling_dir = shared_tooling_dir();
     let store = MachineStore::new(db.clone(), app.root.clone(), Arc::new(ports::Cpu));
-    let local = run_now(store.upsert_local()).ok_or("no runtime for the local machine row")?.map_err(|e| e.to_string())?;
+    // A server fenced by the marker writes nothing: it reads the row it has, so
+    // that the way out (`primary reclaim`) is there.
+    let fenced = read_retired(&app_data_dir).is_some_and(|marker| marker.phase != RetiredPhase::SetAside);
+    let local = if fenced {
+        run_now(store.get_local()).ok_or("no runtime for the local machine row")?.map_err(|e| e.to_string())?.ok_or("no local machine row")?
+    } else {
+        run_now(store.upsert_local()).ok_or("no runtime for the local machine row")?.map_err(|e| e.to_string())?
+    };
     let local_id = local.id.as_str().unwrap_or_default().to_string();
     write_local_machine_id(&app_data_dir, &local_id, &|line| eprintln!("{line}"));
 
@@ -162,7 +175,11 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         move || id.clone(),
     ))?);
     let hold = Arc::new(BootHold::new(role.clone()));
-    let fence = Arc::new(Fence::new(role.clone(), hold.clone(), Arc::new(ports::Server), app_data_dir.clone()));
+    let host = Arc::new(ports::Server::new(Arc::downgrade(app), database.clone()));
+    let fence = Arc::new(Fence::new(role.clone(), hold.clone(), host.clone(), app_data_dir.clone()));
+    // The fence of the marker is up from the start (`bootPrimaryChange`).
+    fence.set(read_retired(&app_data_dir));
+    host.booted();
     // A server that sent its switch commit stays a secondary, whatever its epoch file says.
     fence.hold_retired_role(&|line| eprintln!("{line}"));
 
@@ -235,7 +252,7 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
     ));
     let disk_map = super::disk_map::service(app, app_data_dir.clone());
     let disk_peers = super::disk_map::peers(db.clone(), state_dir.clone(), app_data_dir.clone(), transport.clone());
-    let switch = Switch::new(Arc::new(ports::InstanceList)).map_err(|e| eprintln!("[primary] the switch is not available: {e}")).ok();
+    let switch = Switch::new(Arc::new(ports::InstanceList)).map_err(|e| eprintln!("[primary] the switch is not available: {e}")).ok().map(Arc::new);
     let providers = Arc::new(Providers::new(state_dir.clone(), transport.clone()));
     let machines = Machines {
         app: Arc::downgrade(app),
@@ -261,6 +278,9 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         disk_map,
         disk_peers,
         switch,
+        host,
+        claiming: AtomicBool::new(false),
+        switching: AtomicBool::new(false),
         revocations: Arc::default(),
         pairings: Mutex::default(),
         overview: Default::default(),
@@ -286,7 +306,7 @@ fn start_primary(m: &Machines, local_id: &str) {
         let wiring = Wiring {
             role: m.role.clone(),
             hold: m.hold.clone(),
-            host: Arc::new(ports::Server),
+            host: m.host.clone(),
             app_data_dir: m.app_data_dir.clone(),
             on_hold_change: on_change(),
             log: Arc::new(|line: &str| eprintln!("{line}")),

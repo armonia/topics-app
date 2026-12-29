@@ -201,6 +201,36 @@ fn now() -> String {
     js::iso_time(js::now_ms())
 }
 
+/// The local row of `host`, written when it is missing.
+fn upsert_row(db: &Connection, host: &str, version: &str) -> rusqlite::Result<Option<Machine>> {
+    let now = now();
+    let id = match one(db, "hostname", host)? {
+        Some(existing) => {
+            let id = text(&existing.id).to_string();
+            db.execute("UPDATE machines SET daemon_version = ?1, status = 'online', last_heartbeat_at = ?2, last_seen_at = ?2, updated_at = ?2 WHERE id = ?3", params![version, now, id])?;
+            id
+        }
+        None => {
+            let id = random_uuid();
+            db.execute(
+                "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, acknowledged_warnings, created_at, updated_at) VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'online', ?6, ?6, NULL, ?6, ?6)",
+                params![id, host, host::arch(), host::platform(), version, now],
+            )?;
+            id
+        }
+    };
+    one(db, "id", &id)
+}
+
+/// `upsertLocal` on a DB file nobody else has open (the copy of a claim): the id
+/// the boot on that file will find for this computer.
+pub fn upsert_local_in(db_path: &std::path::Path, base_dir: &std::path::Path, hostname: &str) -> Result<String, String> {
+    let db = Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|e| e.to_string())?;
+    let row = upsert_row(&db, hostname, &daemon_version(base_dir)).map_err(|e| e.to_string())?;
+    let row = row.ok_or("upsertLocal: row missing after write")?;
+    Ok(text(&row.id).to_string())
+}
+
 impl MachineStore {
     pub fn new(db: Db, base_dir: PathBuf, cpu_gate: Arc<dyn CpuGate>) -> Self {
         Self::with_hostname(db, base_dir, cpu_gate, host::hostname())
@@ -264,27 +294,7 @@ impl MachineStore {
     /// Insert or refresh the local row.
     pub async fn upsert_local(&self) -> Result<Machine, StoreError> {
         let (host, version) = (self.hostname.clone(), daemon_version(&self.base_dir));
-        let row = self
-            .change(move |db| {
-                let now = now();
-                let id = match one(db, "hostname", &host)? {
-                    Some(existing) => {
-                        let id = text(&existing.id).to_string();
-                        db.execute("UPDATE machines SET daemon_version = ?1, status = 'online', last_heartbeat_at = ?2, last_seen_at = ?2, updated_at = ?2 WHERE id = ?3", params![version, now, id])?;
-                        id
-                    }
-                    None => {
-                        let id = random_uuid();
-                        db.execute(
-                            "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, acknowledged_warnings, created_at, updated_at) VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'online', ?6, ?6, NULL, ?6, ?6)",
-                            params![id, host, host::arch(), host::platform(), version, now],
-                        )?;
-                        id
-                    }
-                };
-                one(db, "id", &id)
-            })
-            .await?;
+        let row = self.change(move |db| upsert_row(db, &host, &version)).await?;
         row.ok_or_else(|| StoreError::Db(DbError::Stopped("upsertLocal: row missing after write".into())))
     }
 

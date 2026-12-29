@@ -26,6 +26,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use topics_server_core::dirs;
+use topics_server_app::wire::restart::RestartSoon;
 use topics_server_db::Database;
 use topics_server_fleet::ports::primary::{InstanceEntry, InstanceFiles};
 use topics_server_fleet::primary::fence::receive_checks_for;
@@ -191,6 +192,20 @@ fn apply_pending_primary_change(config: &Config) {
     }
 }
 
+/// `restartThisServerSoon`: the answer of the request leaves first, then this
+/// process stops for its supervisor to start it again.
+fn restart_soon(stop: Stop) -> RestartSoon {
+    let runtime = tokio::runtime::Handle::current();
+    RestartSoon(Box::new(move || {
+        let stop = stop.clone();
+        runtime.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            eprintln!("[primary] stopping now, for the supervisor to start this server again");
+            stop.send_replace(true);
+        });
+    }))
+}
+
 /// `git rev-parse HEAD` of the checkout, read once.
 fn boot_commit(root: &Path) -> Option<String> {
     let out = std::process::Command::new("git").arg("-C").arg(root).args(["rev-parse", "HEAD"]).output().ok()?;
@@ -277,6 +292,7 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
         solo: Some(solo_app.clone()),
         config,
     });
+    solo_app.services.put(Arc::new(restart_soon(stop.clone())));
     let commit = boot_commit(&app.config.root);
     let control = daemon::Control::new(app.config.public_dir.clone(), home.clone(), commit, stop.clone(), solo_app.clone());
     let router = daemon::layer(slices::router(app.clone()), control);

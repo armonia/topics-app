@@ -25,6 +25,7 @@ mod stall;
 mod state;
 mod sweeps;
 mod turns;
+pub(crate) use turns::abort_turn;
 
 pub(crate) use sweeps::busy_sessions;
 pub(crate) use turns::Headless;

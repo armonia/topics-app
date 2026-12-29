@@ -188,10 +188,20 @@ impl PrimaryRole {
         // File first: if the DB write fails the file holds the newer epoch and boot repairs the DB.
         let body = serde_json::to_value(s).map(|v| js::stringify(&v)).map_err(|e| e.to_string())?;
         fsx::write_atomic(&self.deps.state_file, body.as_bytes()).map_err(|e| e.to_string())?;
-        // Under the switch fence the DB is read-only on purpose: the file is the record.
-        match write_db(&lock(&self.deps.db), s) {
+        // Under the switch fence the DB refuses writes on purpose: the file is the record.
+        let fenced = self.internal_writes_fenced.load(Ordering::SeqCst);
+        let db = lock(&self.deps.db);
+        if fenced {
+            // The fence holds the write lock: no point waiting for it.
+            db.busy_timeout(std::time::Duration::ZERO).map_err(|e| e.to_string())?;
+        }
+        let written = write_db(&db, s);
+        if fenced {
+            db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
+        }
+        match written {
             Err(rusqlite::Error::SqliteFailure(e, _))
-                if e.code == rusqlite::ErrorCode::ReadOnly && self.internal_writes_fenced.load(Ordering::SeqCst) =>
+                if fenced && matches!(e.code, rusqlite::ErrorCode::ReadOnly | rusqlite::ErrorCode::DatabaseBusy) =>
             {
                 Ok(())
             }

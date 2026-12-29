@@ -19,6 +19,18 @@ use topics_server_system_around::housekeeping::state::{clear_reload_deferred, to
 use super::landing::{live, Live};
 use crate::App;
 
+/// How this process stops for its supervisor to start it again: registered by
+/// the program that owns the listeners (`server-rs`).
+pub struct RestartSoon(pub Box<dyn Fn() + Send + Sync>);
+
+/// `restartThisServerSoon`.
+pub(super) fn restart_soon(app: &std::sync::Weak<App>) {
+    match app.upgrade().and_then(|app| app.services.find::<RestartSoon>()) {
+        Some(restart) => (restart.0)(),
+        None => eprintln!("[primary] not wired: restart (restart this server by hand)"),
+    }
+}
+
 /// The name the dispatcher door is closed under.
 const REASON: &str = "restart-when-idle";
 const BEAT: Duration = Duration::from_millis(500);
