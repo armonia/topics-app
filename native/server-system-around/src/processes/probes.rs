@@ -117,7 +117,7 @@ pub fn stdout_file_of(pid: i64, timeout_ms: u64) -> Option<String> {
 pub fn frozen_note_line(frozen_ms: i64) -> String {
     let seconds = jsish::round(frozen_ms as f64 / 1000.0) as i64;
     format!(
-        "\n[Topics: comando congelato {seconds} s con il Mac in swap, poi ripreso. Un'operazione con un timeout scaduto durante il fermo e' un effetto del congelamento, non un difetto del codice: rilancia prima di indagare.]\n" // allow-italian: the agent's tool output, same text as Bun
+        "\n[Topics: comando congelato {seconds} s dal freno della memoria (Mac in swap), poi ripreso. Un'operazione con un timeout scaduto durante il fermo e' un effetto del congelamento, non un difetto del codice: rilancia prima di indagare.]\n" // allow-italian: the agent's tool output, same text as Bun
     )
 }
 

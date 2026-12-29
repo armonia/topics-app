@@ -318,6 +318,22 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
         }
     }
 
+    /// Continues each process recorded for one tree, then releases it. A walk
+    /// from the root misses what outlived a root that died while the tree was
+    /// stopped: a child with a session of its own is nobody's descendant by then,
+    /// and releasing the tree takes its guard away too.
+    pub fn thaw_tree(&mut self, tree_id: &str, lstart_of: impl FnOnce(&[i64]) -> Option<HashMap<i64, String>>, mut signal: impl FnMut(i64) -> Result<(), String>) {
+        let tree: Vec<Value> = self.state["active"].as_array().into_iter().flatten().filter(|t| t["treeId"].as_str() == Some(tree_id)).cloned().collect();
+        // A malformed tree has nothing to continue by, and is released all the same.
+        if let Ok(steps) = thaw_steps(&tree) {
+            if !steps.is_empty() {
+                let live = lstart_of(&recorded_pids(&steps));
+                send_steps(&steps, live.as_ref(), &mut signal);
+            }
+        }
+        self.release(tree_id);
+    }
+
     /// Continues every tree the previous server left stopped, only where the
     /// identity still matches. `lstart_of` answers `None` when `ps` did not:
     /// then every pid is continued and the ledger is KEPT. `signal` receives a
@@ -335,46 +351,9 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
         if active.is_empty() {
             return Ok((0, 0));
         }
-        let malformed = || "[freeze] malformed ledger tree".to_owned();
-        let mut order: Vec<i64> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        // Per tree, the steps in thaw order: `(is a group, recorded pid, lstart)`.
-        let mut steps: Vec<(bool, i64, String)> = Vec::new();
-        for tree in &active {
-            let batches = tree["batches"].as_array().ok_or_else(malformed)?;
-            for batch in batches.iter().rev() {
-                let pids = batch["pids"].as_array().ok_or_else(malformed)?;
-                let groups = batch["groups"].as_array().ok_or_else(malformed)?;
-                for p in pids.iter().rev() {
-                    if let Some(r) = read_ref(p) {
-                        steps.push((false, r.pid, r.lstart));
-                    }
-                }
-                for g in groups {
-                    if let (Some(pgid), Some(lstart)) = (g["pgid"].as_i64(), g["leaderLstart"].as_str()) {
-                        steps.push((true, pgid, lstart.to_owned()));
-                    }
-                }
-            }
-        }
-        for (_, pid, _) in &steps {
-            if seen.insert(*pid) {
-                order.push(*pid);
-            }
-        }
-        let live = lstart_of(&order);
-        let (mut continued, mut skipped) = (0, 0);
-        for (group, pid, lstart) in &steps {
-            // Pids 0 and 1 and negative ones would signal whole groups or init.
-            if live.as_ref().is_some_and(|l| l.get(pid) != Some(lstart)) {
-                skipped += 1;
-                continue;
-            }
-            let target = if *group { pid.saturating_neg() } else { *pid };
-            if signal(target).is_ok() && !*group {
-                continued += 1;
-            }
-        }
+        let steps = thaw_steps(&active)?;
+        let live = lstart_of(&recorded_pids(&steps));
+        let (continued, skipped) = send_steps(&steps, live.as_ref(), &mut signal);
         if live.is_some() {
             self.clear_active();
         }
@@ -386,6 +365,53 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
         log(&format!("[freeze] boot: continued {continued} pids of {} tree(s) left by the previous server{tail}", active.len()));
         Ok((continued, skipped))
     }
+}
+
+/// The signals that undo these trees, in thaw order: `(is a group, recorded pid, lstart)`.
+fn thaw_steps(trees: &[Value]) -> Result<Vec<(bool, i64, String)>, String> {
+    let malformed = || "[freeze] malformed ledger tree".to_owned();
+    let mut steps = Vec::new();
+    for tree in trees {
+        let batches = tree["batches"].as_array().ok_or_else(malformed)?;
+        for batch in batches.iter().rev() {
+            let pids = batch["pids"].as_array().ok_or_else(malformed)?;
+            let groups = batch["groups"].as_array().ok_or_else(malformed)?;
+            for p in pids.iter().rev() {
+                if let Some(r) = read_ref(p) {
+                    steps.push((false, r.pid, r.lstart));
+                }
+            }
+            for g in groups {
+                if let (Some(pgid), Some(lstart)) = (g["pgid"].as_i64(), g["leaderLstart"].as_str()) {
+                    steps.push((true, pgid, lstart.to_owned()));
+                }
+            }
+        }
+    }
+    Ok(steps)
+}
+
+fn recorded_pids(steps: &[(bool, i64, String)]) -> Vec<i64> {
+    let mut seen = std::collections::HashSet::new();
+    steps.iter().map(|(_, pid, _)| *pid).filter(|pid| seen.insert(*pid)).collect()
+}
+
+/// Signals each step whose identity still matches, all of them when `ps` did not
+/// answer. Returns how many pids were continued and how many steps were skipped.
+fn send_steps(steps: &[(bool, i64, String)], live: Option<&HashMap<i64, String>>, signal: &mut dyn FnMut(i64) -> Result<(), String>) -> (u32, u32) {
+    let (mut continued, mut skipped) = (0, 0);
+    for (group, pid, lstart) in steps {
+        // Pids 0 and 1 and negative ones would signal whole groups or init.
+        if live.is_some_and(|l| l.get(pid) != Some(lstart)) {
+            skipped += 1;
+            continue;
+        }
+        let target = if *group { pid.saturating_neg() } else { *pid };
+        if signal(target).is_ok() && !*group {
+            continued += 1;
+        }
+    }
+    (continued, skipped)
 }
 
 fn read_ledger(io: &impl LedgerIo) -> Value {
@@ -477,6 +503,17 @@ mod tests {
         let out = ledger.thaw_at_boot(|_| None, |p| { sent.push(p); Ok(()) }, |_| {}).unwrap();
         assert_eq!((out, sent), ((2, 0), vec![12, 11, -20]));
         assert_eq!(ledger.snapshot()["active"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_thaw_continues_what_was_written_down_even_with_the_root_gone() {
+        let mut ledger = frozen();
+        let mut sent = Vec::new();
+        // The root (10) has exited and 12 is another process now.
+        let live: HashMap<i64, String> = [(11, "t11".into()), (12, "other".into()), (20, "t20".into())].into();
+        ledger.thaw_tree("a", |_| Some(live), |p| { sent.push(p); Ok(()) });
+        assert_eq!(sent, vec![11, -20]);
+        assert_eq!(ledger.snapshot()["active"], json!([]));
     }
 
     #[test]
