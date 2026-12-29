@@ -124,6 +124,9 @@ pub enum AutoMergeResult {
         delivery_drift: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on_main: Option<OnMainProof>,
+        /// The delivered commit, read on the repository, holds nothing main does not.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        empty_against_main: bool,
     },
     Skipped(Skipped),
 }

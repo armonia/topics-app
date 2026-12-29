@@ -41,7 +41,7 @@ import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
-import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow } from "../services/visual-ok-gate";
+import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow, mergeVerdictStands, judgedWithNothingToLand, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -467,6 +467,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     if (senseCallsToday() >= MAX_SENSE_CALLS_PER_DAY) { console.warn(`[scheduled-review] daily cap of ${MAX_SENSE_CALLS_PER_DAY} model judgments reached: pass skipped for ${t.id.slice(0, 8)}`); return; }
     const stamp = db.query("SELECT ai_review_reminded_at AS at, archived, prior_commit AS prior FROM tasks WHERE id = ?").get(t.id) as { at?: string | null; archived?: number; prior?: string | null } | null;
     if (stamp?.archived) return;
+    const thread = svc.get(t.id, { projectId: t.projectId });
+    if (thread && judgedWithNothingToLand(thread)) return;
     const card: ScheduledReviewCard = {
       id: t.id, projectId: t.projectId, status: t.status, humanAsk: t.humanAsk ?? null,
       deliveryBranch: t.deliveryBranch ?? null, deliveryCommit: t.deliveryCommit ?? null,
@@ -881,7 +883,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       svc.addComment({
         taskId, author: "system",
         content:
-          `Niente da atterrare: ${reason}. Non è stato fuso niente, quindi la card resta in review. ` +
+          `${NOTHING_TO_LAND_HEAD} ${reason}. Non è stato fuso niente, quindi la card resta in review. ` +
           "Se il lavoro è già su main (o non ce n'era), approvala tu; altrimenti guarda il ramo e rilancia «Landa su main».",
       });
       const fresh = svc.get(taskId, { projectId })?.task;
@@ -889,7 +891,16 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     } catch (err) { console.warn(`[land] nota «niente da atterrare» non scritta per ${taskId}:`, err); }
   }
 
-  const nothingToLand = createNothingToLand({ svc, broadcastToAll, opts, explain: explainNothingToLand });
+  /** The automatic close of an empty delivery needs the reviewer's word, and nothing that keeps the card for a person. */
+  function reviewerMayClose(projectId: string, taskId: string): boolean {
+    const got = svc.get(taskId, { projectId });
+    if (!got || !mergeVerdictStands(got)) return false;
+    const card = withOwners(got.task);
+    if (card.held || card.owners.approval !== "ai" || card.autoMergeIntent === "no") return false;
+    return !(card.humanAsk ?? "").trim() && !personSpokeSinceReview(card.reviewAt ?? null, got.comments);
+  }
+
+  const nothingToLand = createNothingToLand({ svc, broadcastToAll, opts, explain: explainNothingToLand, reviewerMayClose });
 
   const repairsMainCi = repairsMainCiIn(db);
   const unmeasuredStop = createUnmeasuredStop({ svc, boardCiMode: ciPhase.boardCiMode, repairsMainCi });
@@ -1277,7 +1288,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // the same files): `onMain` is the main commit that proves it, and that proof
         // is stronger than "the branch has no commits of its own".
         const onMain = res.onMain ?? null;
-        const verifiedEmpty = onMain ? true : await nothingToLand.branchHasNoOwnCommits(taskId);
+        // A branch delivered by a node has no checkout here: the land's own reading of the repo answers for it.
+        const verifiedEmpty = !!onMain || !!res.emptyAgainstMain || await nothingToLand.branchHasNoOwnCommits(taskId);
         await reapAfterLand(taskId, "nothing");
         nothingToLand.settle(projectId, taskId, onMain ? "il commit consegnato ha sui suoi file lo stesso contenuto di main" : "il ramo non porta commit che main non abbia", {
           recheck: landOpts?.recheck, verifiedEmpty, signer: landOpts?.signer, landedOn: onMain?.commit,

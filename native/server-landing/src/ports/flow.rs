@@ -333,6 +333,8 @@ pub trait FlowHost: Send + Sync {
     /// `sightOkHoldOf` (`visual-ok-gate.ts`, the review card).
     fn sight_ok_hold(&self, card: Option<&CardBundle>, task_id: &str, project_id: &str) -> Result<Option<String>, String>;
     fn sight_delegated(&self, task_id: &str, project_id: &str) -> bool;
+    /// `mergeVerdictStands` (`visual-ok-gate.ts`): independent reviewers said "unire" on the delivery in review.
+    fn merge_verdict_stands(&self, task_id: &str, project_id: &str) -> bool;
     fn realign_for_checks(&self, _task_id: &str) -> Option<Result<RealignOutcome, String>> {
         None
     }

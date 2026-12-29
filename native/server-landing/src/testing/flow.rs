@@ -482,6 +482,9 @@ impl FlowHost for World {
     fn sight_ok_hold(&self, _card: Option<&CardBundle>, _task_id: &str, _project_id: &str) -> Result<Option<String>, String> {
         self.thrown("sight").map(|v| v.as_str().map(str::to_owned))
     }
+    fn merge_verdict_stands(&self, _task_id: &str, _project_id: &str) -> bool {
+        self.thrown("mergeVerdict").is_ok_and(|v| v == Value::Bool(true))
+    }
     fn sight_delegated(&self, _task_id: &str, _project_id: &str) -> bool {
         self.yes("delegated")
     }

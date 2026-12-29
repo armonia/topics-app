@@ -251,8 +251,9 @@ impl Flow {
                 }
                 push_failure = self.close_landed(merger, run, merged, proof)?;
             }
-            AutoMergeResult::Nothing { on_main, .. } => {
-                let verified_empty = on_main.is_some() || self.branch_has_no_own_commits(task);
+            AutoMergeResult::Nothing { on_main, empty_against_main, .. } => {
+                // A branch delivered by a node has no checkout here: the land's own reading of the repo answers for it.
+                let verified_empty = on_main.is_some() || *empty_against_main || self.branch_has_no_own_commits(task);
                 self.ports.host.reap_after_land(task, "nothing")?;
                 let reason = if on_main.is_some() { "il commit consegnato ha sui suoi file lo stesso contenuto di main" } else { "il ramo non porta commit che main non abbia" }; // allow-italian: reason on the card
                 let empty = Empty { automatic: run.opts.recheck.is_some(), verified_empty, signer: run.opts.signer.as_deref(), landed_on: on_main.as_ref().map(|o| o.commit.as_str()) };

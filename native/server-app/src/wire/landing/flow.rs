@@ -590,6 +590,14 @@ impl FlowHost for Host {
         };
         read().unwrap_or(false)
     }
+    fn merge_verdict_stands(&self, task_id: &str, project_id: &str) -> bool {
+        let read = || -> Option<bool> {
+            let review = self.find::<ReviewHost>()?;
+            let card: evidence_api::HoldCard = reshape!(FlowCards::get(self, task_id, Some(project_id))?).ok()?;
+            Some(evidence_api::merge_verdict_stands(&*review, &card))
+        };
+        read().unwrap_or(false)
+    }
     /// The checks measure the tree that lands. Asked while the card's own turn
     /// waits on the delivery, so the refusals of a land do not apply.
     fn realign_for_checks(&self, task_id: &str) -> Option<Result<RealignOutcome, String>> {

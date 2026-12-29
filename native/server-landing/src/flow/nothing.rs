@@ -1,7 +1,15 @@
 //! `tasks-land-nothing.ts`: a land that found nothing to merge. When a person's
 //! approval closes the card, and why the same empty land is never asked twice.
 
+use topics_server_core::step_owners;
+
 use super::{head, text, Flow};
+use crate::auto_merge::person_spoke_since_review;
+use crate::ports::flow::thread_comment;
+use crate::ports::ThreadComment;
+
+/// How the note of a land that found nothing to merge opens (`NOTHING_TO_LAND_HEAD`).
+const NOTHING_TO_LAND_HEAD: &str = "Niente da atterrare:"; // allow-italian: the text a person reads on the card
 
 /// What `settle` knows about the empty land.
 #[derive(Default)]
@@ -22,20 +30,54 @@ impl Flow {
         matches!(self.ports.host.own_commit_files(&checkout.cwd), Ok(Some(0)))
     }
 
+    /// The automatic close of an empty delivery needs the reviewer's word, and
+    /// nothing that keeps the card for a person. What cannot be read is a no.
+    fn reviewer_may_close(&self, project_id: &str, task_id: &str) -> bool {
+        if !self.ports.host.merge_verdict_stands(task_id, project_id) {
+            return false;
+        }
+        let Some(bundle) = self.bundle(task_id, Some(project_id)) else { return false };
+        let Ok(settings) = self.ports.cards.board_settings(project_id) else { return false };
+        let mut owners = None;
+        self.ports.store.with(&mut |db| owners = step_owners::land_owners(db, task_id, settings.dispatch_auto_merge).ok());
+        let ai_may = match owners {
+            Some(Some(land)) => !land.held && land.owners.approval == "ai",
+            // Reduced test schemas: the board's merge switch alone decides.
+            Some(None) => settings.dispatch_auto_merge,
+            None => false,
+        };
+        let thread: Vec<ThreadComment> = bundle.comments.iter().map(thread_comment).collect();
+        ai_may
+            && text(&bundle.task, "autoMergeIntent") != Some("no")
+            && crate::records::text::js_trim(text(&bundle.task, "humanAsk").unwrap_or("")).is_empty()
+            && !person_spoke_since_review(self.ports.thread_rules.as_ref(), text(&bundle.task, "reviewAt"), &thread)
+    }
+
+    /// The delivery now in review was judged "unire" and its land found nothing to merge: no other review is owed on it.
+    pub(super) fn judged_with_nothing_to_land(&self, project_id: &str, task_id: &str) -> bool {
+        let Some(bundle) = self.bundle(task_id, Some(project_id)) else { return false };
+        let since = text(&bundle.task, "reviewAt").unwrap_or("");
+        let found = bundle.comments.iter().any(|c| text(c, "content").is_some_and(|t| t.starts_with(NOTHING_TO_LAND_HEAD)) && text(c, "createdAt").unwrap_or("") >= since);
+        found && self.ports.host.merge_verdict_stands(task_id, project_id)
+    }
+
     /// The land decision is always dropped, or the sweep puts the card back for
-    /// the same empty land. A person's land on a branch verified empty closes the
-    /// card; anything else stays in review with the explanation.
+    /// the same empty land. On a branch verified empty the card closes when a
+    /// person asked for the land or a reviewer's "unire" stands on it; anything
+    /// else stays in review with the explanation.
     pub(super) fn settle_nothing(&self, project_id: &str, task_id: &str, reason: &str, empty: &Empty<'_>) {
         if let Err(error) = self.ports.cards.set_land_intent(task_id, None) {
             self.log(&format!("[land] land decision not cleared for {task_id}: {error}"));
         }
         let in_review = self.task(task_id, Some(project_id)).is_some_and(|c| text(&c, "status") == Some("review"));
-        if !in_review || empty.automatic || !empty.verified_empty {
+        if !in_review || !empty.verified_empty || (empty.automatic && !self.reviewer_may_close(project_id, task_id)) {
             return self.explain_nothing_to_land(project_id, task_id, reason);
         }
         let closed = (|| -> Result<(), String> {
-            self.note(task_id, None, &format!("Niente da fondere ({reason}): approvata da una persona, la card si chiude senza land."))?; // allow-italian: note on the card
-            let done = self.ports.cards.approve(task_id, project_id, empty.signer.unwrap_or("user"))?;
+            let why = if empty.automatic { "verdetto «unire» del revisore" } else { "approvata da una persona" }; // allow-italian: note on the card
+            self.note(task_id, None, &format!("Niente da fondere ({reason}): {why}, la card si chiude senza land."))?; // allow-italian: note on the card
+            let by = empty.signer.unwrap_or(if empty.automatic { "system" } else { "user" });
+            let done = self.ports.cards.approve(task_id, project_id, by)?;
             if let Some(on) = empty.landed_on.filter(|c| !c.is_empty()) {
                 let short = head(on, 10);
                 self.note(task_id, Some("service"), &format!("Già su main: i file della consegna sono identici a quelli del commit {short}."))?; // allow-italian: note on the card
@@ -56,7 +98,7 @@ impl Flow {
         if !self.task(task_id, Some(project_id)).is_some_and(|c| text(&c, "status") == Some("review")) {
             return;
         }
-        let said = self.note(task_id, None, &format!("Niente da atterrare: {reason}. Non è stato fuso niente, quindi la card resta in review. Se il lavoro è già su main (o non ce n'era), approvala tu; altrimenti guarda il ramo e rilancia «Landa su main».")); // allow-italian: note on the card
+        let said = self.note(task_id, None, &format!("{NOTHING_TO_LAND_HEAD} {reason}. Non è stato fuso niente, quindi la card resta in review. Se il lavoro è già su main (o non ce n'era), approvala tu; altrimenti guarda il ramo e rilancia «Landa su main».")); // allow-italian: note on the card
         match said {
             Ok(()) => self.publish(project_id, task_id),
             Err(error) => self.log(&format!("[land] nota «niente da atterrare» non scritta per {task_id}: {error}")), // allow-italian: line of the server log

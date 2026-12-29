@@ -80,6 +80,8 @@ fn nothing_to_land_is_refused_while_the_delivery_is_not_on_main() {
     for world in [World { on_main: true, ..World::default() }, World { carried: true, ..World::default() }] {
         assert!(matches!(level(world).land(delivered()).0, AutoMergeResult::Nothing { on_main: None, .. }));
     }
+    // LAND-35: what was read on main is said, so a delivery with no checkout can be known empty.
+    assert!(matches!(level(World { on_main: true, ..World::default() }).land(delivered()).0, AutoMergeResult::Nothing { empty_against_main: true, .. }));
     let proof = Some(OnMainProof { commit: OTHER.into(), repo_path: "/repo".into() });
     let (result, _) = level(World { proof: proof.clone(), ..World::default() }).land(delivered());
     assert!(matches!(result, AutoMergeResult::Nothing { on_main, .. } if on_main == proof));

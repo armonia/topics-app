@@ -159,7 +159,7 @@ impl Flow {
                 stamp = found;
             }
         });
-        if stamp.1 != 0 {
+        if stamp.1 != 0 || self.judged_with_nothing_to_land(&project, &id) {
             return;
         }
         let commit = owned(card, "deliveryCommit");
