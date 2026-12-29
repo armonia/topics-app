@@ -129,7 +129,9 @@ release. While it is missing the release in service SHALL stay, the release log
 SHALL say what is awaited, and the next round SHALL try again. The supervisor
 SHALL start no program that says another key. The health answer SHALL give the
 commit of the release and the commit the program was compiled from. With the Rust
-server off a release SHALL behave as it did before.
+server off a release SHALL behave as it did before. On a Mac with a signing
+identity (`TOPICS_SERVER_SIGN_IDENTITY`, or the one of the installed Topics app)
+every version SHALL carry the same signing requirement and run from the same path.
 
 #### Scenario: a release that changes none of the three trees
 - **WHEN** it is switched to
@@ -146,6 +148,14 @@ server off a release SHALL behave as it did before.
 #### Scenario: a program of another key is in the place of the right one
 - **WHEN** the supervisor launches the server
 - **THEN** it SHALL refuse the program, say both keys and start Bun
+
+#### Scenario: a new version on a Mac with a signing identity
+- **WHEN** its program is installed and started
+- **THEN** it SHALL be signed once, after the download said the right key, and run from the path of the version before it
+
+#### Scenario: a Mac without a signing identity, or one that cannot sign
+- **WHEN** a program is installed and started
+- **THEN** it SHALL stay as it was downloaded and run from the folder of its key
 
 #### Scenario: the Rust server is off
 - **WHEN** a release with a new key is switched to

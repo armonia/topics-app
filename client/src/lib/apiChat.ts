@@ -93,10 +93,11 @@ export const topicsApi = {
     });
   },
 
-  async bulkArchive(projectPath: string, archived: boolean): Promise<{ ok: boolean; count: number; topics: Topic[] }> {
-    return request<{ ok: boolean; count: number; topics: Topic[] }>('/topics/bulk-archive', {
+  /** `remember` is stored with what the gesture closed and answered back by `restoreGesture` (PROJECT-16). */
+  async bulkArchive(projectPath: string, archived: boolean, opts?: { unpinContents?: boolean; unpinPaneIds?: string[]; root?: string; remember?: unknown; restoreGesture?: boolean }): Promise<{ ok: boolean; count: number; topics: Topic[]; remember?: unknown }> {
+    return request<{ ok: boolean; count: number; topics: Topic[]; remember?: unknown }>('/topics/bulk-archive', {
       method: 'POST',
-      body: JSON.stringify({ projectPath, archived }),
+      body: JSON.stringify({ projectPath, archived, ...opts }),
     });
   },
 

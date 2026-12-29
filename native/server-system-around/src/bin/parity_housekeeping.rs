@@ -469,7 +469,7 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             let tick = num(&a["stepMs"]);
             let said = RefCell::new(Vec::new());
             let outcome = database::run_incremental_vacuum(
-                &db,
+                |step| database::vacuum_step(&db, step),
                 &limits,
                 num(&a["load"]),
                 || { calls.set(calls.get() + 1); busy_after.filter(|n| calls.get() > *n).map(|_| "a turn".to_owned()) },

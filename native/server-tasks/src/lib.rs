@@ -19,4 +19,5 @@ pub mod step_log;
 
 pub use api::*;
 pub use service::triage::{Choice, Decision, Mode, Modes, Request as TriageRequest, TRIAGE_AUTHOR};
+pub use service::owner_request::owner_words_of;
 pub use topics_server_core::rusqlite;
