@@ -228,6 +228,17 @@ function availableTabWidth(bar: HTMLElement, strip: HTMLElement): number {
 // the same loader and NotificationBadge the sidebar draws, one at a time, so
 // the label never moves when a state comes or goes.
 
+/** The rank of each tab of the bar, 1 for the most recently used. */
+const ranksOf = (paneKey: string, recency: readonly string[]): ReadonlyMap<string, number> =>
+  new Map(paneKey.split(',').map((id) => {
+    const at = recency.indexOf(id);
+    return [id, 1 + (at < 0 ? recency.length : at)] as const;
+  }));
+
+/** Keeps the map React already has when the new one says the same: no commit for it. */
+const keepEqual = (next: ReadonlyMap<string, number>) => (current: ReadonlyMap<string, number>) =>
+  current.size === next.size && Array.from(next).every(([id, weight]) => current.get(id) === weight) ? current : next;
+
 /**
  * Chi OSPITA questa barra di tab, per il permalink «Copia link».
  *
@@ -595,6 +606,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   useLayoutEffect(() => { densityMeasureRef.current = densityMeasure; }, [densityMeasure]);
   /** How many pane drags are open: their start and end events come in pairs. */
   const resizeDepth = useRef(0);
+  /** The ranks the release will use, for the widths written before it. */
+  const dragWeights = useRef<ReadonlyMap<string, number>>(new Map());
   const [frozenDensity, setFrozenDensity] = useState<{
     mode: TabDensityMode;
     widthsByPaneId: Map<string, number>;
@@ -609,13 +622,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     [densityMeasure, densityTabs, byName],
   );
   useLayoutEffect(() => {
-    if (!byName) return;
-    const order = recencyRef.current;
-    const next = new Map(paneKey.split(',').map((id) => {
-      const at = order.indexOf(id);
-      return [id, 1 + (at < 0 ? order.length : at)] as const;
-    }));
-    setWeights((current) => (current.size === next.size && [...next].every(([id, weight]) => current.get(id) === weight) ? current : next));
+    if (byName) setWeights(keepEqual(ranksOf(paneKey, recencyRef.current)));
   }, [byName, paneKey, naturalKey, densityMeasure.availablePx]);
   // A title is one tab with the whole row: always full, never squeezed.
   const densityMode = asTitle ? 'full' : (frozenDensity?.mode ?? densityPlan.mode);
@@ -958,11 +965,15 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       // While a divider moves the widths skip React, which is asked only when a
       // tab has to draw something else (another density, a number more or less).
       if (resizeDepth.current > 0) {
-        const tabs = naturalTabsRef.current;
+        const ranks = dragWeights.current;
+        const tabs = naturalTabsRef.current.map((tab) => ({ ...tab, weight: ranks.get(tab.paneId) ?? tab.weight }));
         const plan = stripPlan(next, tabs, wantsRef.current, byName);
         writeLiveWidths(strip, tabs, plan.widths);
         namesReadAtPx.current = -1;
-        if (plan.drawn !== stripPlan(densityMeasureRef.current, tabs, wantsRef.current, byName).drawn) setDensityMeasure(next);
+        if (plan.drawn !== stripPlan(densityMeasureRef.current, tabs, wantsRef.current, byName).drawn) {
+          if (byName) setWeights(keepEqual(ranksOf(paneKey, recencyRef.current)));
+          setDensityMeasure(next);
+        }
         return;
       }
       // A new width of the bar is when a title that changed meanwhile is read again.
@@ -987,12 +998,17 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       });
     };
 
-    const onResizeStart = () => { resizeDepth.current += 1; };
+    const onResizeStart = () => {
+      resizeDepth.current += 1;
+      dragWeights.current = byName ? ranksOf(paneKey, recencyRef.current) : new Map();
+    };
     const onResizeEnd = () => {
       if (resizeDepth.current === 0) return;
       resizeDepth.current -= 1;
       if (resizeDepth.current > 0) return;
       clearLiveWidths(strip);
+      // In the same commit as the new widths, not in one after it.
+      if (byName) setWeights(keepEqual(ranksOf(paneKey, recencyRef.current)));
       measure();
     };
     window.addEventListener('topics:pane-resize-start', onResizeStart);
@@ -1009,7 +1025,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       window.removeEventListener('topics:pane-resize-start', onResizeStart);
       window.removeEventListener('topics:pane-resize-end', onResizeEnd);
     };
-  }, [className, hasLeftOverlay, hasLeadingBlock, hasMenuItems, panes.length, byName, naturalKey, wantsKey, remeasureNames]);
+  }, [className, hasLeftOverlay, hasLeadingBlock, hasMenuItems, panes.length, byName, naturalKey, wantsKey, remeasureNames, paneKey]);
 
   const handleTabClose = (paneId: string) => {
     if (pointerClosePaneRef.current === paneId) {
