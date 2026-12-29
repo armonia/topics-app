@@ -1,186 +1,46 @@
 //! `StreamPorts`: everything the streaming half of a turn does to the server.
 
-use std::sync::Arc;
 
-use serde_json::{json, Map, Value};
-use topics_server_chat::api::{declared_wait, open_questions, KeptPartials, TurnBodyFlushers};
+use serde_json::{json, Value};
+use topics_server_chat::api::{KeptPartials, TurnBodyFlushers};
 use topics_server_chat::resume::{plan_approval, resume_sweep_clock};
 use topics_server_chat::turn::interrupted_turn_block;
 use topics_server_chat::external::chat_turn_origin;
-use topics_server_chat::turn::shared_message_blob::decode_col;
 use topics_server_chat_api::api::TurnMessage;
 use topics_server_chat_api::intake as notices;
 use topics_server_chat_api::ports::{StreamPorts, TurnBody};
-use topics_server_chat_around::goal_continuation::{self, GoalContinuation, TurnEnd as GoalTurnEnd};
-use topics_server_chat_around::hook_continuation::{continue_after_turn_end_hook, goal_bought_turn, HookContinuationInput};
-use topics_server_chat_around::ports::{AbortCauses, RowCodec};
 use topics_server_chat_around::subagent_watch::SubagentWatcher;
 use topics_server_chat_around::{control_tools, goals};
 use topics_server_chat_around::live_tool_tail::cap_live_tool_tail;
-use topics_server_chat_around::reattach_merge::{self, MergePhase, ReattachProduced, RowSnapshot};
+use topics_server_chat_around::reattach_merge::{self, MergePhase};
 use topics_server_chat_around::{crashed_turn_notice, final_text_tail, soft_timer_suspension, tool_call_times, tool_finalize_status, user_row_marks};
 use topics_server_claude_code::provider::usage_limit::parse_claude_usage_limit;
 use topics_server_claude_code::turn::background_shell::classify_shell_tool_result;
-use topics_server_core::js::{iso_time, stringify};
-use topics_server_core::rusqlite::types::ValueRef;
-use topics_server_core::rusqlite::{self, OptionalExtension};
-use topics_server_db::activity_log;
-use topics_server_db::compaction_markers::{backfill_post_tokens, insert_compaction_marker_if_new, NewMarker};
-use topics_server_db::session_context::{record_session_context, Measure};
+use topics_server_core::js::{iso_time};
+use topics_server_core::rusqlite::{OptionalExtension};
+use topics_server_db::compaction_markers::{backfill_post_tokens};
 use topics_server_db::SystemEnv;
-use topics_server_fleet::api::commands::{Commands, NewShell};
 use topics_server_metering::money::api::TurnUsage;
 use topics_server_metering::money::pricing;
-use topics_server_native_agent::subagent::NativeSubagents;
-use topics_server_prompt::{EndStreamOpts, Message};
-use topics_server_providers::{AbortReason, Capability, StopCause};
-use topics_server_shared::server::provider_hold::{HoldRequest, ProviderHolds};
+use topics_server_prompt::{EndStreamOpts};
+use topics_server_providers::{Capability, StopCause};
+use topics_server_shared::server::provider_hold::{ProviderHolds};
 use topics_server_shared::server::{abort_cause, cancelled_notice};
-use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 
-use super::{around, background};
+use super::{around};
 use super::ports::{lock, skipped, Ports};
 use crate::wire::chat::TurnEnds;
-use crate::wire::chat_around::AskPictures;
-use crate::wire::fleet::processes;
 use crate::wire::metering::money::message_quota_pct;
 use crate::wire::providers::plan_limits;
 
-/// How a row's compressed columns are read.
-pub(crate) struct Columns;
+mod helpers;
+mod provider;
+mod rows;
+mod turn_end;
 
-impl RowCodec for Columns {
-    fn decompress(&self, blob: &[u8]) -> Result<String, String> {
-        decode_col(ValueRef::Blob(blob)).map(Option::unwrap_or_default)
-    }
-
-    fn machine_row_kinds(&self) -> Vec<String> {
-        topics_server_shared::shared::prompt_number::MACHINE_ROW_KINDS.iter().map(|k| k.to_string()).collect()
-    }
-}
-
-struct Stops;
-
-impl AbortCauses for Stops {
-    fn machine_stop_tool_error(&self, cause: &str) -> Option<String> {
-        abort_cause::machine_stop_tool_error(cause).map(str::to_string)
-    }
-}
-
-impl Ports {
-    /// The registry of processes; a shell it does not hear of is a missing row, not a failed turn.
-    fn commands(&self) -> Option<Arc<Commands>> {
-        let commands = self.app.services.find::<Commands>();
-        if commands.is_none() {
-            skipped("server-fleet::Commands (background shells)");
-        }
-        commands
-    }
-}
-
-pub(super) fn abort_reason(cause: &str) -> AbortReason {
-    match cause {
-        "watchdog" => AbortReason::Watchdog,
-        "wall-clock" => AbortReason::WallClock,
-        "stall" => AbortReason::Stall,
-        "server-shutdown" => AbortReason::ServerShutdown,
-        "superseded" => AbortReason::Superseded,
-        _ => AbortReason::User,
-    }
-}
-
-impl Ports {
-    /// Runs a write of `tool_calls` unless the column has nothing to add. Once a write
-    /// found the timeline on the row, the column is empty and stays so.
-    fn mirrored_call(&self, write: impl FnOnce() -> bool) {
-        let has_blocks = {
-            let unsaved = lock(&self.body.unsaved);
-            if unsaved.calls_mirrored {
-                return;
-            }
-            unsaved.has_blocks
-        };
-        if write() && has_blocks {
-            lock(&self.body.unsaved).calls_mirrored = true;
-        }
-    }
-}
-
-struct Details;
-
-impl topics_server_shared::ports::ToolDetailDeps for Details {
-    fn batch_edit_unified_diff(&self, edits: &[Value]) -> Result<String, String> {
-        Ok(topics_server_worktrees::git::batch_edit_unified_diff(edits))
-    }
-
-    fn task_tool_call(&self, _name: &str, _args: Option<&Value>, _result: Option<&str>) -> Option<Value> {
-        None
-    }
-}
-
-fn map(value: Value) -> Message {
-    match value {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    }
-}
-
-/// The calls kept on a row, changed in place.
-pub(super) fn patch_tool_calls(ports: &Ports, session_key: &str, row_id: &str, change: impl FnOnce(&mut Vec<Value>)) {
-    let row = ports.thread("tool calls of a row", |t| t.get_message_by_id(row_id)).flatten();
-    let mut calls = row.and_then(|r| r.get("toolCalls").and_then(Value::as_array).cloned()).unwrap_or_default();
-    change(&mut calls);
-    let updates = map(json!({ "toolCalls": calls }));
-    ports.thread("write tool calls", |t| t.update_last_message(session_key, &updates, Some(row_id)));
-}
-
-/// Merges a patch into one tool call; a `null` removes the key.
-pub(super) fn patch_tool(ports: &Ports, session_key: &str, tool_call_id: &str, patch: Value, row_id: Option<&str>) {
-    let row_id = match row_id {
-        Some(row) => Some(row.to_string()),
-        None => StreamPorts::last_message_id(ports, session_key),
-    };
-    let Some(row_id) = row_id else { return };
-    patch_tool_calls(ports, session_key, &row_id, |calls| {
-        for call in calls.iter_mut().filter(|c| c["id"] == tool_call_id) {
-            let (Some(call), Some(patch)) = (call.as_object_mut(), patch.as_object()) else { continue };
-            for (key, value) in patch {
-                match value {
-                    Value::Null => call.remove(key),
-                    value => call.insert(key.clone(), value.clone()),
-                };
-            }
-        }
-    });
-}
-
-fn snapshot_of(row: &Value) -> RowSnapshot {
-    let text = |name: &str| row[name].as_str().map(str::to_string);
-    RowSnapshot { content: text("content").unwrap_or_default(), thinking: text("thinking"), tool_calls_json: text("toolCallsJson"), blocks_json: text("blocksJson") }
-}
-
-fn merged(snapshot: &Value, current: &Value, phase: MergePhase) -> Value {
-    let produced = ReattachProduced {
-        content: current["content"].as_str().unwrap_or_default().to_string(),
-        thinking: current["thinking"].as_str().map(str::to_string),
-        tracked_tools: current["trackedTools"].as_u64().unwrap_or(0) as usize,
-        blocks: current["blocks"].as_array().cloned().unwrap_or_default(),
-    };
-    let merge = reattach_merge::merge_reattached_row(&snapshot_of(snapshot), &produced, phase);
-    let mut out = current.clone();
-    out["content"] = merge.content.into();
-    match merge.thinking {
-        Some(thinking) => out["thinking"] = thinking.into(),
-        None => out["thinking"] = Value::Null,
-    }
-    if let Some(blocks) = merge.blocks {
-        out["blocks"] = Value::Array(blocks);
-    }
-    if let Some(calls) = merge.tool_calls_json.and_then(|c| serde_json::from_str::<Value>(&c).ok()) {
-        out["toolCalls"] = calls;
-    }
-    out
-}
+pub(crate) use helpers::Columns;
+pub(super) use helpers::{abort_reason, patch_tool, patch_tool_calls};
+use helpers::*;
 
 impl StreamPorts for Ports {
     fn quota_pct(&self, figures: &Value, provider: Option<&str>) -> Option<f64> {
@@ -226,30 +86,16 @@ impl StreamPorts for Ports {
     }
 
     fn start_stream(&self, session_key: &str, message_id: &str, survives_restart: bool, broker_keeps: bool) {
-        let inbox = lock(&self.live).inbox.clone();
-        let abort = inbox.map(|inbox| {
-            Arc::new(move || {
-                let _ = inbox.send(TurnMessage::ExternalAbort);
-            }) as Arc<dyn Fn() + Send + Sync>
-        });
-        self.thread("start stream", |t| {
-            self.prompt.streams().start_stream(t, session_key, message_id, abort, survives_restart, broker_keeps);
-            Ok(())
-        });
+        Ports::start_stream(self, session_key, message_id, survives_restart, broker_keeps);
     }
 
     fn end_stream(&self, session_key: &str, row_id: &str, keep_awaiting: &[String]) -> Vec<Value> {
         let opts = EndStreamOpts { keep_awaiting: keep_awaiting.to_vec(), row_id: Some(row_id.to_string()), ..EndStreamOpts::default() };
-        self.thread("end stream", |t| Ok(self.prompt.streams().end_stream(t, session_key, &opts))).unwrap_or_default()
+        self.thread("end stream", |t| Ok(self.prompt.end_stream(t, session_key, &opts))).unwrap_or_default()
     }
 
     fn update_stream_content(&self, session_key: &str, content: &str, thinking: &str) {
-        {
-            let mut unsaved = lock(&self.body.unsaved);
-            unsaved.content = content.to_string();
-            unsaved.thinking = thinking.to_string();
-        }
-        self.prompt.streams().update_stream_content(self.now(), session_key, content, thinking);
+        Ports::update_stream_content(self, session_key, content, thinking);
     }
 
     fn update_stream_activity(&self, session_key: &str) {
@@ -306,43 +152,11 @@ impl StreamPorts for Ports {
     }
 
     fn open_partial_row(&self, session_key: &str, kind: &str) -> Value {
-        let row = self.thread("open partial row", |t| match kind {
-            "reattach" => t.reuse_or_create_partial_for_reattach(session_key),
-            "woken" => t.reuse_headstone_or_create(session_key),
-            _ => t.create_partial_message(session_key, "assistant"),
-        });
-        let Some(mut row) = row else { return Value::Null };
-        {
-            let mut unsaved = lock(&self.body.unsaved);
-            unsaved.row_id = row.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-        }
-        if let Some(born) = row.get("timestamp").and_then(Value::as_str).map(topics_server_shared::services::daemon_state::date_parse).filter(|t| t.is_finite()) {
-            row.insert("timestamp".into(), json!(born as i64));
-        }
-        Value::Object(row)
+        Ports::open_partial_row(self, session_key, kind)
     }
 
     fn read_row_body(&self, row_id: &str) -> Option<Value> {
-        let row = self.db("row body", |db| {
-            db.query_row("SELECT content, thinking, tool_calls, blocks FROM messages WHERE id = ?", [row_id], |r| {
-                let text = |i: usize| -> rusqlite::Result<Option<String>> { Ok(decode_col(r.get_ref(i)?).ok().flatten()) };
-                Ok((text(0)?, text(1)?, text(2)?, text(3)?))
-            })
-            .optional()
-        })??;
-        let (content, thinking, tool_calls, blocks) = row;
-        // The output of a tool is stored apart: put it back before anyone merges.
-        let blocks = blocks.map(|text| match serde_json::from_str::<Value>(&text) {
-            Ok(mut blocks) => {
-                self.db("tool output of a row", |db| {
-                    self.prompt.thread_ports().restore_from_store(db, row_id, &mut blocks);
-                    Ok(())
-                });
-                stringify(&blocks)
-            }
-            Err(_) => text,
-        });
-        Some(json!({ "content": content.unwrap_or_default(), "thinking": thinking, "toolCallsJson": tool_calls, "blocksJson": blocks }))
+        Ports::read_row_body(self, row_id)
     }
 
     fn last_message_id(&self, session_key: &str) -> Option<String> {
@@ -350,16 +164,7 @@ impl StreamPorts for Ports {
     }
 
     fn update_message(&self, session_key: &str, patch: Value, row_id: Option<&str>) -> Option<Value> {
-        let mut patch = map(patch);
-        if patch.shift_remove("clearsPartial").is_some() {
-            patch.insert("partial".into(), Value::Bool(false));
-            patch.insert("streamedAt".into(), Value::Null);
-        }
-        if patch.contains_key("blocks") && row_id.is_none_or(|id| lock(&self.body.unsaved).row_id == id) {
-            // The timeline of this write is newer than the one a timer still holds.
-            self.body.dispose();
-        }
-        self.thread("update row", |t| t.update_last_message(session_key, &patch, row_id))?.map(Value::Object)
+        Ports::update_message(self, session_key, patch, row_id)
     }
 
     fn close_row_as_error(&self, row_id: &str) {
@@ -367,13 +172,7 @@ impl StreamPorts for Ports {
     }
 
     fn set_row_tool_calls(&self, row_id: &str, tool_calls_json: Value) {
-        let text = match tool_calls_json {
-            Value::String(text) => Some(text),
-            Value::Null => None,
-            other => Some(stringify(&other)),
-        };
-        lock(&self.body.unsaved).calls_mirrored = false;
-        self.db("tool calls of a row", |db| db.execute("UPDATE messages SET tool_calls = ? WHERE id = ?", rusqlite::params![text, row_id]));
+        Ports::set_row_tool_calls(self, row_id, tool_calls_json);
     }
 
     /// The cheap writer, as Bun's `mirroredInBlocks`: once the timeline is on the row
@@ -411,42 +210,7 @@ impl StreamPorts for Ports {
     }
 
     fn persist_body(&self, body: TurnBody<'_>, with_text: bool, blocks_bytes: usize, force: bool) {
-        let (mut blocks, mut replayed) = (None, None);
-        // Halfway through a replay the row must not shrink under what it held.
-        if let Some(snapshot) = body.reattach_snapshot {
-            // A window that connects now is shown the replay so far.
-            let view = reattach_merge::replayed_view(Some(&snapshot_of(snapshot)), body.blocks);
-            if let Some(stream) = self.prompt.streams().entry_mut(body.session_key).filter(|s| s.message_id == body.row_id) {
-                stream.replayed_blocks = Some(view);
-            }
-            let current = json!({ "content": body.content, "thinking": body.thinking, "trackedTools": body.tracked_tools, "blocks": body.blocks });
-            let mut whole = merged(snapshot, &current, MergePhase::Progress);
-            let text = |key: &str| whole[key].as_str().unwrap_or_default().to_string();
-            replayed = Some((text("content"), text("thinking")));
-            if let Value::Array(merged) = whole["blocks"].take() {
-                blocks = Some(merged);
-            }
-        }
-        let blocks = blocks.unwrap_or_else(|| body.blocks.to_vec());
-        let waits = |status: Option<&str>| self.is_awaiting_human(status) || status == Some("awaiting_permission");
-        let asking = blocks.iter().any(|b| b["kind"] == "tool" && waits(b["toolCall"]["status"].as_str()));
-        let changed_hands = {
-            let mut unsaved = lock(&self.body.unsaved);
-            unsaved.session_key = body.session_key.to_string();
-            unsaved.row_id = body.row_id.to_string();
-            unsaved.owes_text |= with_text || replayed.is_some();
-            unsaved.blocks = blocks;
-            unsaved.replayed = replayed;
-            // The timeline already holds the whole text, written with it or not.
-            unsaved.written = body.content.to_string();
-            unsaved.content = body.content.to_string();
-            unsaved.thinking = body.thinking.to_string();
-            unsaved.size = blocks_bytes as f64;
-            let before = std::mem::replace(&mut unsaved.asking, asking);
-            before != asking
-        };
-        // Readers ask the row whether a chat waits for a person: that is never late.
-        self.body.persist(force || changed_hands);
+        Ports::persist_body(self, body, with_text, blocks_bytes, force);
     }
 
     fn dispose_body(&self) {
@@ -485,22 +249,7 @@ impl StreamPorts for Ports {
     }
 
     fn insert_compaction(&self, session_key: &str, topic_id: Option<&str>, after_message_id: Option<&str>, marker: Value) -> Option<Value> {
-        let marker = NewMarker {
-            session_key: session_key.to_string(),
-            topic_id: topic_id.map(str::to_string),
-            after_message_id: after_message_id.map(str::to_string),
-            trigger: marker["trigger"].as_str().unwrap_or("unknown").to_string(),
-            pre_tokens: marker["preTokens"].as_f64(),
-            post_tokens: marker["postTokens"].as_f64(),
-        };
-        let written = self.db("compaction marker", |db| Ok(insert_compaction_marker_if_new(db, &SystemEnv, &marker)))?;
-        match written {
-            Ok(m) => Some(marker_value(&m)),
-            Err(error) => {
-                eprintln!("[chat] compaction of {session_key} not written: {error}");
-                None
-            }
-        }
+        Ports::insert_compaction(self, session_key, topic_id, after_message_id, marker)
     }
 
     fn backfill_post_tokens(&self, session_key: &str, tokens: f64) -> Option<Value> {
@@ -512,17 +261,7 @@ impl StreamPorts for Ports {
     }
 
     fn record_session_context(&self, row: Value) {
-        let measure = Measure {
-            session_key: row["sessionKey"].as_str().unwrap_or_default().to_string(),
-            used_tokens: row["usedTokens"].as_f64().unwrap_or(0.0),
-            window_tokens: row["windowTokens"].as_f64().unwrap_or(0.0),
-            estimated: row["estimated"] == true,
-            model: row["model"].as_str().map(str::to_string),
-        };
-        self.db("context size", |db| {
-            record_session_context(db, &SystemEnv, &measure);
-            Ok(())
-        });
+        Ports::record_session_context(self, row);
     }
 
     fn record_prompt_size(&self, topic_id: &str, tokens: f64) {
@@ -578,13 +317,7 @@ impl StreamPorts for Ports {
     }
 
     fn replace_goal_steps(&self, goal_id: &str, steps: Value) {
-        let steps = steps.as_array().cloned().unwrap_or_default();
-        self.db("goal steps", |db| {
-            if let Err(error) = goals::replace_steps(db, goal_id, &steps, self.now()) {
-                eprintln!("[goal] steps of {goal_id}: {error:?}");
-            }
-            Ok(())
-        });
+        Ports::replace_goal_steps(self, goal_id, steps);
     }
 
     fn session_has_open_question(&self, session_key: &str) -> bool {
@@ -616,32 +349,7 @@ impl StreamPorts for Ports {
     }
 
     fn log_stream(&self, kind: &str, entry: Value) {
-        let text = |name: &str| entry[name].as_str().map(str::to_string);
-        let number = |name: &str| entry[name].as_f64();
-        let context = activity_log::StreamContext {
-            session_key: text("sessionKey").unwrap_or_default(),
-            topic_id: text("topicId"),
-            duration_ms: number("durationMs"),
-            tool_call_count: number("toolCallCount"),
-            sub_agent_parent_count: number("subAgentParentCount"),
-            prompt_tokens: number("promptTokens"),
-            completion_tokens: number("completionTokens"),
-            cost_cents: number("costCents"),
-            error_message: text("errorMessage"),
-            extra: entry["extra"].as_object().cloned().unwrap_or_default(),
-        };
-        self.db("activity log", |db| {
-            match kind {
-                "soft_timeout" => activity_log::log_stream_soft_timeout(db, &SystemEnv, &context),
-                "hard_timeout" => activity_log::log_stream_hard_timeout(db, &SystemEnv, &context),
-                "error" => activity_log::log_stream_error(db, &SystemEnv, &context),
-                "complete" => activity_log::log_stream_complete(db, &SystemEnv, &context),
-                "aborted" => activity_log::log_stream_aborted(db, &SystemEnv, &context, text("title").as_deref()),
-                "recovered" => activity_log::log_stream_recovered(db, &SystemEnv, &context),
-                other => eprintln!("[chat] unknown activity kind {other}"),
-            }
-            Ok(())
-        });
+        Ports::log_stream(self, kind, entry);
     }
 
     fn classify_shell(&self, detail: Option<&Value>, result: &str, is_error: bool) -> Option<Value> {
@@ -649,19 +357,7 @@ impl StreamPorts for Ports {
     }
 
     fn register_shell(&self, shell: Value) {
-        let Some(commands) = self.commands() else { return };
-        let text = |name: &str| shell[name].as_str().map(str::to_string);
-        let id = commands.register_background_shell(NewShell {
-            session_key: text("sessionKey").unwrap_or_default(),
-            topic_id: text("topicId"),
-            shell_id: text("shellId").unwrap_or_default(),
-            command: text("command").unwrap_or_default(),
-            cwd: text("cwd").unwrap_or_default(),
-            owner_pid: shell["ownerPid"].as_u64().and_then(|p| u32::try_from(p).ok()),
-            output_path: text("outputPath"),
-        });
-        // Its process is there now: looked up at once, not at the detector's next pass.
-        processes::resolve_shell(commands, id);
+        Ports::register_shell(self, shell);
     }
 
     fn note_shell_output(&self, session_key: &str, shell_id: &str, output: Value) {
@@ -689,34 +385,15 @@ impl StreamPorts for Ports {
     }
 
     fn provider_resync(&self, session_key: &str) {
-        let Some(provider) = self.provider() else { return };
-        let key = session_key.to_string();
-        tokio::spawn(async move {
-            if provider.resync_stream(&key).await {
-                eprintln!("[StreamWS] Resync issued for {key}: recovering the stream if it was detached");
-            }
-        });
+        Ports::provider_resync(self, session_key);
     }
 
     fn provider_unregister_handler(&self, session_key: &str) {
-        let (provider, handler) = {
-            let live = lock(&self.live);
-            (live.provider.clone(), live.handler.clone())
-        };
-        if let Some(provider) = provider {
-            provider.unregister_stream_handler(session_key, handler.as_ref());
-        }
+        Ports::provider_unregister_handler(self, session_key);
     }
 
     fn provider_abort(&self, session_key: &str, reason: &str) {
-        let Some(provider) = self.provider() else { return };
-        let reason = abort_reason(reason);
-        let key = session_key.to_string();
-        tokio::spawn(async move {
-            if let Err(error) = provider.abort(&key, None, reason).await {
-                eprintln!("[chat] abort of {key} failed: {error}");
-            }
-        });
+        Ports::provider_abort(self, session_key, reason);
     }
 
     fn provider_survives_restart(&self) -> bool {
@@ -775,14 +452,7 @@ impl StreamPorts for Ports {
     }
 
     fn set_provider_hold(&self, hold: Value) {
-        let Some(holds) = self.app.services.find::<ProviderHolds>() else { return skipped("server-shared::ProviderHolds") };
-        let request = HoldRequest {
-            until_ms: hold["untilMs"].as_f64().unwrap_or_default(),
-            window: hold["window"].as_str().unwrap_or_default(),
-            reason: hold["reason"].as_str().unwrap_or_default(),
-            provider: hold["provider"].as_str(),
-        };
-        holds.set_provider_hold(request, holds.now());
+        Ports::set_provider_hold(self, hold);
     }
 
     fn remember_codex_hold_login(&self) {
@@ -833,27 +503,12 @@ impl StreamPorts for Ports {
         end
     }
 
-    /// Before the route answers: whoever sent the turn asks then whether it opened.
     fn record_turn_start(&self, session_key: &str, turn_id: &str, by_person: bool, key: &Value) {
-        let Some(natives) = self.app.services.find::<NativeSubagents>() else {
-            return skipped("server-native-agent::NativeSubagents (the start of a child's turn)");
-        };
-        if let Err(error) = around::blocking(|| natives.on_turn_start(session_key, turn_id, by_person, key.as_str())) {
-            eprintln!("[subagent-native] {session_key}: the start of a turn was not recorded: {error}");
-        }
+        Ports::record_turn_start(self, session_key, turn_id, by_person, key);
     }
 
     fn record_turn_end(&self, session_key: &str, info: Value) {
-        match self.app.services.find::<TurnEnds>() {
-            Some(ends) => ends.record(session_key, info.clone()),
-            None => skipped("server-chat::TurnEnds"),
-        }
-        if let Some(ledger) = self.ledger() {
-            lock(&ledger).note_end(session_key, topics_server_chat::api::TurnEnd { stopped: info["cause"] == "user", awaits_human: false });
-        }
-        if let Some(ended) = self.turn_ends() {
-            ended.announce(session_key);
-        }
+        Ports::record_turn_end(self, session_key, info);
     }
 
     fn read_turn_end(&self, session_key: &str) -> Option<Value> {
@@ -930,22 +585,11 @@ impl StreamPorts for Ports {
     }
 
     fn plan_approval_schema(&self) -> Value {
-        let words = topics_server_chat::ports::PlanWords {
-            approve_label: "Approva ed esegui".into(),
-            reject_label: "Rifiuta e riprova".into(),
-            question: "Approvo questo piano?".into(), // allow-italian: text Bun stores
-        };
-        plan_approval::plan_approval_schema(&words)
+        Ports::plan_approval_schema(self)
     }
 
     fn tool_outcome_at_turn_end(&self, reason: &str, turn_end: Option<&Value>, error: Option<&str>) -> Value {
-        let text = |name: &str| turn_end.and_then(|e| e[name].as_str());
-        let outcome = tool_finalize_status::tool_outcome_at_turn_end(&Stops, reason, text("end"), text("cause"), error);
-        let mut out = json!({ "status": outcome.status });
-        if let Some(error) = outcome.error {
-            out["error"] = error.into();
-        }
-        out
+        Ports::tool_outcome_at_turn_end(self, reason, turn_end, error)
     }
 
     fn merge_reattached_row(&self, snapshot: &Value, current: Value) -> Value {
@@ -1015,34 +659,7 @@ impl StreamPorts for Ports {
     }
 
     fn capture_provider_usage(&self, message: &Value) -> Value {
-        let usage = &message["usage"];
-        let count = |names: [&str; 3]| names.iter().find_map(|n| usage[n].as_f64());
-        let input = count(["input_tokens", "inputTokens", "prompt_tokens"]);
-        let output = count(["output_tokens", "outputTokens", "completion_tokens"]);
-        let cache = |name: &str| usage[name].as_f64().unwrap_or(0.0);
-        let (read, written) = (cache("cacheRead"), cache("cacheCreation"));
-        if [input.unwrap_or(0.0), output.unwrap_or(0.0), read, written].iter().all(|n| *n == 0.0) {
-            return json!({});
-        }
-        let mut out = json!({});
-        let number = |n: f64| serde_json::Number::from_f64(n).map_or(Value::Null, |_| json!(n as i64));
-        if let Some(input) = input {
-            out["usagePromptTokens"] = number(input);
-            let long = cache("cacheCreation1h").min(written);
-            out["cacheReadTokens"] = number(read.min(input));
-            out["cacheCreationTokens"] = number(written - long);
-            out["cacheCreation1hTokens"] = number(long);
-        }
-        if let Some(output) = output {
-            out["usageCompletionTokens"] = number(output);
-        }
-        if let Some(model) = message["model"].as_str() {
-            out["usageModel"] = model.into();
-        }
-        if let Some(usd) = usage["costUsd"].as_f64() {
-            out["costCents"] = number((usd * 100.0).round());
-        }
-        out
+        Ports::capture_provider_usage(self, message)
     }
 
     fn undo_inline_mark(&self) {
@@ -1083,12 +700,7 @@ impl StreamPorts for Ports {
     }
 
     fn calls_cost_usd(&self, calls: &[Value], model: &str) -> Option<f64> {
-        let calls: Vec<_> = calls
-            .iter()
-            .filter_map(|c| Some((serde_json::from_str(&c.to_string()).ok()?, c["model"].as_str().map(str::to_string))))
-            .collect();
-        pricing::model_price(model)?;
-        Some(pricing::calls_cost_usd(&calls, model))
+        Ports::calls_cost_usd(self, calls, model)
     }
 
     fn build_context_update(&self, tokens: f64, model: Option<&str>, fallback: Option<&str>, window: Option<f64>) -> Value {
@@ -1100,13 +712,7 @@ impl StreamPorts for Ports {
     }
 
     fn background_of_turn(&self, session_key: &str, own_wake: Option<&str>) -> Value {
-        use crate::wire::chat_around::wakes;
-        let state = wakes::engine_background(&self.app, session_key);
-        let card = if wakes::awaits_card(&self.app, session_key) { "running" } else { "none" };
-        let command = background::command_wake(self, session_key, own_wake);
-        let subagent = background::subagent_wake(self, session_key);
-        let (work, wake_only) = goal_continuation::background_of_turn(state, false, command, subagent, card, wakes::server_waits(&self.app, session_key));
-        json!({ "backgroundWork": work, "backgroundWakeOnly": wake_only })
+        Ports::background_of_turn(self, session_key, own_wake)
     }
 
     fn on_chat_turn_end(&self, topic_id: &str, clean: bool) {
@@ -1121,92 +727,19 @@ impl StreamPorts for Ports {
     }
 
     fn goal_on_turn_end(&self, turn: Value) {
-        let Some(goals) = self.app.services.find::<GoalContinuation>() else { return skipped("server-chat-around::GoalContinuation") };
-        let text = |name: &str| turn[name].as_str().unwrap_or_default().to_string();
-        let flag = |name: &str| turn[name] == true;
-        let info = GoalTurnEnd {
-            session_key: text("sessionKey"),
-            topic_id: text("topicId"),
-            dispatched: flag("dispatched"),
-            end: text("end"),
-            cause: turn["cause"].as_str().map(str::to_string),
-            discarded: flag("discarded"),
-            pending_ask: flag("pendingAsk"),
-            background_work: flag("backgroundWork"),
-            background_wake_only: flag("backgroundWakeOnly"),
-            from_human: flag("fromHuman"),
-            woken: flag("woken"),
-            used_tools: flag("usedTools"),
-            last_assistant_text: text("lastAssistantText"),
-        };
-        lock(&self.live).goal = Some(tokio::spawn(async move { goals.on_turn_end(info).await }));
+        Ports::goal_on_turn_end(self, turn);
     }
 
     fn reconcile_declared_wait(&self, session_key: &str, request: Value) -> bool {
-        let topic_id = request["topicId"].as_str().unwrap_or_default();
-        let report = request["report"].as_str().unwrap_or_default();
-        let by_person = request["byPerson"] == true;
-        let started_at_ms = request["startedAtMs"].as_i64().unwrap_or_default();
-        let done = self.db("declared wait", |db| {
-            let wait = declared_wait::reconcile_declared_wait(db, &AskPictures, topic_id, report, by_person, started_at_ms)?;
-            let questions = if wait.changed { Some(open_questions::list_open_questions(db, &AskPictures, topic_id)?) } else { None };
-            let ask = wait.ask_agent && !declared_wait::already_asked_to_pin(db, session_key)?;
-            Ok((questions, ask))
-        });
-        let Some((questions, ask)) = done else { return false };
-        if let Some(questions) = questions {
-            self.publish(json!({ "type": "open-questions:updated", "topicId": topic_id, "questions": questions }));
-        }
-        ask
+        Ports::reconcile_declared_wait(self, session_key, request)
     }
 
     fn run_turn_end_hook(&self, event: Value) {
-        let Some(hooks) = self.app.services.find::<LifecycleHooks>() else { return skipped("server-shared::LifecycleHooks") };
-        let (goal, inbox) = {
-            let mut live = lock(&self.live);
-            (live.goal.take(), live.inbox.clone())
-        };
-        let Some(inbox) = inbox else { return };
-        tokio::spawn(async move {
-            let payload = event.as_object().cloned().unwrap_or_default();
-            let answer = hooks.run("turn-end", &payload).await;
-            let mut verdict = json!({ "ok": answer.ok });
-            if let Some(reason) = answer.reason {
-                verdict["reason"] = reason.into();
-            }
-            if let Some(text) = answer.continue_with {
-                verdict["continueWith"] = text.into();
-            }
-            if let Some(asked_by) = answer.asked_by {
-                verdict["askedBy"] = json!(asked_by);
-            }
-            // One turn per turn end: the hook yields only when the goal loop bought one.
-            let goal_bought = match goal {
-                Some(outcome) => outcome.await.is_ok_and(|o| goal_bought_turn(&o)),
-                None => false,
-            };
-            let _ = inbox.send(TurnMessage::HookVerdict { verdict, goal_bought_turn: goal_bought });
-        });
+        Ports::run_turn_end_hook(self, event);
     }
 
     fn continue_after_turn_end_hook(&self, request: Value) {
-        let text = |name: &str| request[name].as_str().map(str::to_string);
-        let flag = |name: &str| request[name] == true;
-        let input = HookContinuationInput {
-            session_key: text("sessionKey").unwrap_or_default(),
-            subagent_chat: flag("subagentChat"),
-            text: text("text").unwrap_or_default(),
-            chain_length: request["chainLength"].as_u64().unwrap_or(0) as usize,
-            turn_last_row_id: text("turnLastRowId"),
-            ended_cleanly: flag("endedCleanly"),
-            pending_ask: flag("pendingAsk"),
-            goal_owns_turn: flag("goalOwnsTurn"),
-        };
-        let (app, asked_by) = (self.app.clone(), Some(request["askedBy"].clone()).filter(Value::is_object));
-        tokio::spawn(async move {
-            let db = app.ctx.db.clone();
-            continue_after_turn_end_hook(&input, &db, Arc::new(Columns), &around::Resender { app, decided_on: input.turn_last_row_id.clone(), asked_by }).await;
-        });
+        Ports::continue_after_turn_end_hook(self, request);
     }
 
     fn checkpoints_enabled(&self) -> bool {
@@ -1214,18 +747,7 @@ impl StreamPorts for Ports {
     }
 
     fn capture_turn_checkpoint(&self, project_path: &str, session_key: &str, label: &str) {
-        // Not awaited: a slow git never delays the end of the turn.
-        match around::checkpoint(&self.app, project_path, session_key, label, "after") {
-            Ok(task) => {
-                let key = session_key.to_string();
-                tokio::spawn(async move {
-                    if let Ok(Err(error)) = task.await {
-                        eprintln!("[Chat] end-of-turn checkpoint failed for {key}: {error}");
-                    }
-                });
-            }
-            Err(error) => eprintln!("[solo] {error}"),
-        }
+        Ports::capture_turn_checkpoint(self, project_path, session_key, label);
     }
 }
 
@@ -1254,23 +776,4 @@ fn times_value(times: &tool_call_times::ToolTimes) -> Value {
         out["endedAt"] = at.into();
     }
     out
-}
-
-#[cfg(test)]
-mod quota_tests {
-    use axum::http::HeaderMap;
-
-    use super::*;
-
-    /// The frames of a turn ask the server for their share: the reading answers.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_frames_figures_are_priced_by_the_last_reading() {
-        let app = crate::wire::nodes::test_app("quota-frame");
-        crate::wire::metering::money::quota_fixture::priced_chats(&app).await;
-        let ports = Ports::new(app, HeaderMap::new(), None, false, false).expect("ports");
-        let figures = json!({ "timestamp": iso_time(topics_server_core::js::now_ms()), "model": "claude-opus-5-5", "usagePromptTokens": 50_000, "usageCompletionTokens": 500 });
-        let pct = StreamPorts::quota_pct(&ports, &figures, Some("topics")).expect("a priced frame");
-        assert!(pct > 0.0, "{pct}");
-        assert_eq!(StreamPorts::quota_pct(&ports, &figures, Some("claude")), None, "billed on a key");
-    }
 }

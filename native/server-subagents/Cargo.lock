@@ -3178,15 +3178,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "regress"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32eef8b209c3c1c15dbad02c1f30f9539f00dc7253e0cbcdaae442a50a09d7c1"
-dependencies = [
- "memchr",
-]
-
-[[package]]
 name = "reqwest"
 version = "0.12.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3924,15 +3915,12 @@ dependencies = [
  "tokio",
  "topics-gate",
  "topics-native",
- "topics-server-chat",
- "topics-server-claude-code",
  "topics-server-core",
  "topics-server-files",
  "topics-server-shared",
  "unicode-normalization",
  "ureq",
  "url",
- "uuid",
  "vte",
 ]
 
@@ -3983,7 +3971,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tokio",
  "topics-server-chat",
  "topics-server-core",
@@ -3996,7 +3983,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
- "hyper",
  "hyper-util",
  "indexmap",
  "libc",
@@ -4052,7 +4038,7 @@ dependencies = [
  "jiff",
  "libc",
  "regex",
- "regress 0.10.5",
+ "regress",
  "rustls",
  "rustls-pki-types",
  "serde",
@@ -4111,17 +4097,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "topics-server-agents-around",
- "topics-server-chat-around",
  "topics-server-core",
- "topics-server-files",
- "topics-server-fleet",
- "topics-server-metering",
  "topics-server-prompt",
- "topics-server-relay",
- "topics-server-review",
- "topics-server-system-around",
- "topics-server-tasks",
  "url",
 ]
 
@@ -4129,8 +4106,6 @@ dependencies = [
 name = "topics-server-metering"
 version = "0.1.0"
 dependencies = [
- "axum",
- "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "getrandom 0.3.4",
@@ -4181,7 +4156,6 @@ dependencies = [
  "topics-server-prompt",
  "topics-server-providers",
  "topics-server-relay",
- "topics-server-review",
  "topics-server-shared",
  "topics-server-system-around",
  "topics-server-tasks",
@@ -4204,7 +4178,6 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
- "topics-server-core",
  "topics-server-shared",
  "url",
 ]
@@ -4265,26 +4238,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
- "topics-server-core",
  "url",
-]
-
-[[package]]
-name = "topics-server-review"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "libc",
- "md-5",
- "regex",
- "regress 0.12.0",
- "serde",
- "serde_json",
- "tokio",
- "topics-server-core",
- "url",
- "uuid",
 ]
 
 [[package]]
@@ -4324,13 +4278,11 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "tokio",
- "topics-gate",
  "topics-server-agents-around",
  "topics-server-chat",
  "topics-server-claude-code",
  "topics-server-core",
  "topics-server-db",
- "topics-server-files",
  "topics-server-native-agent",
  "topics-server-shared",
  "topics-server-tasks",
@@ -4360,7 +4312,6 @@ dependencies = [
  "p256",
  "regex",
  "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "sha1",

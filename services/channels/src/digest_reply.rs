@@ -1,7 +1,5 @@
 //! The owner's WhatsApp replies to the decision digest go to Topics (`POST /api/digest/reply`).
-use crate::card::Topics;
-use serde_json::{Value, json};
-use std::path::Path;
+use serde_json::Value;
 
 /// The text said back to the owner, or `None` when Topics did not read the message as a digest reply
 /// (it then goes on as a normal message) or could not be reached. It goes through the probe, so a test never reaches the real server.
@@ -42,6 +40,7 @@ pub fn candidate(m: &crate::channel::Inbound, owner: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_text_that_is_not_a_reply_is_not_consumed() {

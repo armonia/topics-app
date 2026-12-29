@@ -1640,6 +1640,16 @@ fn steer_state_of(cfg: &EngineCfg, c: &Chat, steer_id: &str) -> Option<String> {
     r.body_mut().read_json::<Value>().ok()?["state"].as_str().map(str::to_string)
 }
 
+/// The pause before posting again, after an answer with `code`. A 202 means the message is already queued inside Topics:
+/// asking every 5 seconds was 120 requests in ten minutes of one long turn, so the pause doubles up to 30 seconds.
+fn resend_pause(before: Duration, code: u16) -> Duration {
+    const BASE: Duration = Duration::from_secs(5);
+    match code {
+        202 => (before * 2).clamp(BASE, Duration::from_secs(30)),
+        _ => BASE,
+    }
+}
+
 /// Un turno su Topics: lo stream SSE fino a `[DONE]`. Se la connessione cade (Topics che riparte),
 /// lo stesso messaggio si rimanda con la stessa chiave: Topics lo riconosce e non lo duplica.
 fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender: Option<Value>, recall: Option<Value>) -> Result<String, String> {
@@ -1652,9 +1662,10 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
     let mut failures = 0;
     let mut first = true;
     let mut behind = false;
+    let mut pause = Duration::from_secs(5);
     while failures < 6 && start.elapsed() < max_turn() {
         if !first {
-            std::thread::sleep(Duration::from_secs(5));
+            std::thread::sleep(pause);
         }
         first = false;
         if let Some(m) = &msg_id {
@@ -1670,6 +1681,7 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
             }
         };
         let code = r.status().as_u16();
+        pause = resend_pause(pause, code);
         // 202: Topics tiene questo messaggio in attesa dentro il turno in volo (uno steer con la nostra chiave): si
         // riprova, finito quel turno lo avrà letto (duplicate_message) o mandato da solo
         if code == 202 {
@@ -4045,6 +4057,19 @@ mod sender_label_tests {
 
 #[cfg(test)]
 mod sender_usage_tests {
+    #[test]
+    fn a_message_already_queued_is_not_posted_again_every_five_seconds() {
+        let (mut pause, mut waited, mut posts) = (Duration::from_secs(5), Duration::ZERO, 0);
+        while waited < Duration::from_secs(600) {
+            posts += 1;
+            pause = resend_pause(pause, 202);
+            waited += pause;
+        }
+        assert!(posts <= 25, "{posts} posts in ten minutes");
+        // Anything else goes back to the short pause.
+        assert_eq!(resend_pause(pause, 409), Duration::from_secs(5));
+    }
+
     use super::*;
     use crate::turn::Meta;
 

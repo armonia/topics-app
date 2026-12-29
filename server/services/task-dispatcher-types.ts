@@ -340,7 +340,7 @@ export interface DispatcherDeps {
    * absent/throwing = zeros. The dispatcher records the PER-TURN DELTA on the
    * task, so totals survive retries on fresh sessions.
    */
-  getSessionUsage?: (sessionKey: string) => SessionUsage;
+  getSessionUsage?: (sessionKey: string) => SessionUsage | null;
   /**
    * What the session is doing RIGHT NOW: the tool it is running, its input and
    * when it started; `null` when no tool is running or the host cannot tell.
