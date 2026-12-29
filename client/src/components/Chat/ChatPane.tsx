@@ -60,6 +60,7 @@ import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
 import { parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
 import { answerDeckQuestion } from './answerDeckQuestion';
+import { traceViewAfterAnswer } from '../../lib/answerViewTrace';
 import { joinOpenQuestionParts, readableAnswers, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MailWaitStrip } from '../MailWaits/MailWaitBanner';
 import { LocalWaitBanner } from '../LocalWaits/LocalWaitBanner';
@@ -1138,8 +1139,8 @@ function ChatPaneComponent({
   const strips = isGlobalOrchestrator ? null : (
     <div ref={setDeckEl} className="empty:hidden" style={{ scrollMarginTop: 48, scrollMarginBottom: inputAreaHeight + 24 }}><QuestionsDeck
       questions={openQuestions}
-      blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
-      onAnswer={(question, answer) => answerDeckQuestion({ question, answer, topic, pane: () => paneRootRef.current, send: sendMessage, onFailed: () => toast.error(tr('openQuestion.failed')) })}
+      blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { traceViewAfterAnswer(topic.id); await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
+      onAnswer={(question, answer) => answerDeckQuestion({ question, answer, topic, send: sendMessage, onFailed: () => toast.error(tr('openQuestion.failed')) })}
     /></div>
   );
   const work = useChatWork(topic, paneRootRef, browserInset, !isGlobalOrchestrator);
