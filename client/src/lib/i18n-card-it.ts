@@ -219,10 +219,9 @@ const CARD_IT: Dict = {
   'board.task.answerPlaceholder': "Rispondi alla domanda: l'agent riparte da qui.",
   'board.task.commentPlaceholder': 'Commenta: resta sulla card.',
   'board.task.workspaceLabel': 'Spazio di lavoro',
-  // ONE surface, one name. There were two (the "Sessione" tab with the agent's
-  // steps, the "Discussione" column where you write): the steps and the words
-  // are one list now, and the right word is the one that says what it is - a
-  // conversation, not a log.
+  // ONE surface, one name. There were two (a tab with the agent's steps, a
+  // column where you write): the steps and the words are one list now, and the
+  // right word is the one that says what it is - a conversation, not a log.
   'board.task.moreLabel': 'altro',
   'board.task.filesCount': '{n} file',
   'board.task.deliveryNote': 'Nota di consegna',
