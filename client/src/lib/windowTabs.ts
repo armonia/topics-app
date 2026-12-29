@@ -8,7 +8,7 @@
  * that this group exists FOR the window: it is not listed among the user's
  * groups, and when the window closes its tabs go back to the main one.
  */
-import type { Pane, SpaceMeta } from '../state/pane/types';
+import type { Pane, PaneType, SpaceMeta } from '../state/pane/types';
 import { resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { usePaneStore } from '../state/pane/store';
 import { generateUUID } from '../utils/uuid';
@@ -97,11 +97,15 @@ const TEAR_OFF_EVENT = 'topics:tear-off';
 /** A row clicked in this window for a tab that can be in any. */
 export const GO_TO_PANE_EVENT = 'topics:go-to-pane';
 
+/** A tab to open in a project that the other window has. It travels in the place of
+ *  a tab: an app that knows `window_show_pane` passes it on as it is. */
+export interface ProjectRequest { inProject: string; type: PaneType; subType?: string }
+
 export interface ShowPaneDetail {
   paneId: string;
   adopt?: boolean;
   /** The tab itself, when the other window has no way to know it. */
-  pane?: Pane | null;
+  pane?: Pane | ProjectRequest | null;
   /** The shell is showing the way from the window it comes from (WINDOW-10). */
   flight?: number | null;
 }
@@ -116,7 +120,7 @@ export function letGoOfRow(): void {
 
 /** Bring `label` to the front with `paneId` in view. `false`: no such window here.
  *  `flight`: show the way there; an app that cannot takes no notice. */
-export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | null = null, flight = false): Promise<boolean> {
+export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | ProjectRequest | null = null, flight = false): Promise<boolean> {
   if (!isTauri || !label) return false;
   try {
     const knows = !!(await savedWindows());
