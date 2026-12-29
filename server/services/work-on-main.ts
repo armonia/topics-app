@@ -19,6 +19,9 @@ import { integrationBranch } from "./integration-branch";
 import { workBaseOnMain } from "./change-undone";
 import { commitIsIn, defaultRunGit, type GitRunner } from "./own-commits";
 
+/** Why a land that could not read main closed nothing. */
+export const WORK_UNCLEAR = "git non riesce a leggere se il lavoro consegnato è ancora su main"; // allow-italian: reason on the card
+
 /** `unclear` = git could not say: whoever closes a card treats it as not there. */
 export type WorkOnMain = "there" | "gone" | "unclear";
 

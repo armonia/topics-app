@@ -12,7 +12,7 @@ import { githubRedMessage, sqliteReviewWaitStore, type DeliveryCi } from "../ser
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, type CheckRun } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
-import { landFallout, WORK_UNCLEAR, type TaskAutoMerge } from "../services/task-automerge";
+import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
 import { spawnCapped } from "../services/ci-evidence";
 import { createEntryCiGate, entryCiRefusal } from "../services/entry-ci-gate";
 import type { LandingState } from "../services/landing-audit";
@@ -42,7 +42,7 @@ import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
-import { workOnPublishedMain } from "../services/work-on-main";
+import { WORK_UNCLEAR, workOnPublishedMain } from "../services/work-on-main";
 import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow, mergeVerdictStands, judgedWithNothingToLand, judgedCommitTag, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";

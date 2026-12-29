@@ -52,7 +52,7 @@ import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort, type GithubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
-import { takenBackOnMain } from "./work-on-main";
+import { takenBackOnMain, WORK_UNCLEAR } from "./work-on-main";
 import { contentProof, type OnMainProof } from "./task-landing-content-proof";
 import { mergeQueueHold, readCardPullRequest, type CardPullRequestReader, type EjectionPorts, type Rearm } from "./card-pull-request";
 import { landViaPullRequest, MERGE_GROUP_RED_INSTRUCTION, requeueNote } from "./land-via-pull-request";
@@ -118,9 +118,6 @@ export type AutoMergeResult =
   | { status: "nothing"; branch: string; deliveryDrift?: string | null; onMain?: OnMainProof; emptyAgainstMain?: boolean; undoneOnMain?: boolean }
   | { status: "skipped"; reason: string; code?: LandSkipCode; /** A sentence for the card's thread even though nothing failed (a pull request put back in the merge queue). */ note?: string };
 
-/** Why a land that could not read main closed nothing. */
-export const WORK_UNCLEAR = "git non riesce a leggere se il lavoro consegnato è ancora su main"; // allow-italian: reason on the card
-
 /**
  * PERCHÉ il land non ha atterrato niente. La frase (`reason`) è per l'umano; il
  * codice è per la macchina, e serve a una decisione sola: dove finisce la card.
@@ -134,9 +131,7 @@ export const WORK_UNCLEAR = "git non riesce a leggere se il lavoro consegnato è
  */
 export type LandSkipCode =
   /** Niente worktree/branch: non c'era proprio niente da atterrare. L'unico che lascia la card chiusa. */
-  | "no-branch"
-  /** Git cannot say whether the delivered work is still on main: nothing is closed, the decision stays. */
-  | "work-unclear"
+  | "no-branch" | "work-unclear"
   /** Il branch non esiste più o non è confrontabile con l'integrazione. */
   | "branch-missing"
   /** The integration branch exists neither locally nor on origin: nothing to compare the card with. Not the card's fault. */
@@ -1314,9 +1309,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // A reverted commit is still an ancestor of main: "no branch" would close the card without its code.
         const taken = repo ? await takenBackOnMain(runGit, repo, sha, await comparableMain(repo, deps.defaultBranchOf?.(repo) ?? "main")) : null;
         if (taken === "unclear") return { status: "skipped", code: "work-unclear", reason: WORK_UNCLEAR };
-        if (taken) {
-          return { status: "nothing", branch: declared?.branch?.trim() || delivery?.branch?.trim() || "", undoneOnMain: true };
-        }
+        if (taken) return { status: "nothing", branch: declared?.branch?.trim() || delivery?.branch?.trim() || "", undoneOnMain: true };
       }
       return { status: "skipped", code: choice.code, reason: choice.reason };
     }
