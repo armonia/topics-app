@@ -38,7 +38,7 @@ export function ListSetting({ id, lit, label, hint, changed, items, mono, error,
     <div data-testid={testId}>
       <SettingLine
         id={id} lit={lit} label={label} hint={hint} changed={changed}
-        control={<Button size="sm" icon={Plus} buttonRef={opener} expanded={draft !== null} testId={testId && `${testId}-add`} onClick={() => setDraft(draft === null ? '' : null)}>{words.add}</Button>}
+        control={<Button size="sm" className="coarse:h-11" icon={Plus} buttonRef={opener} expanded={draft !== null} testId={testId && `${testId}-add`} onClick={() => setDraft(draft === null ? '' : null)}>{words.add}</Button>}
       />
       {items.length > 0 && (
         <ul className="flex flex-wrap gap-1.5 px-3.5 pb-3">
@@ -58,8 +58,8 @@ export function ListSetting({ id, lit, label, hint, changed, items, mono, error,
             autoFocus className="min-w-50 flex-1" ariaLabel={words.add} placeholder={words.placeholder} value={draft} onChange={setDraft} testId={testId && `${testId}-field`}
             onEnter={() => { void add(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}
           />
-          <Button variant="primary" testId={testId && `${testId}-save`} onClick={draft.trim() !== '' && (() => { void add(); })}>{words.save}</Button>
-          <Button variant="ghost" onClick={close}>{words.cancel}</Button>
+          <Button variant="primary" className="coarse:h-11" testId={testId && `${testId}-save`} onClick={draft.trim() !== '' && (() => { void add(); })}>{words.save}</Button>
+          <Button variant="ghost" className="coarse:h-11" onClick={close}>{words.cancel}</Button>
         </div>
       )}
       {error && <p role="alert" className="px-3.5 pb-3 text-compact text-red-600 dark:text-red-400">{error}</p>}

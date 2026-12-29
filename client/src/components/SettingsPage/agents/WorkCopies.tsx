@@ -162,7 +162,7 @@ function RootFolder({ app, inUse }: { app: App; inUse: string | null }) {
       <SettingLine
         id="copiesFolder" lit={page?.lit === 'copiesFolder'} label={tr('settingsPage.item.copiesFolder')}
         hint={<span className="break-all font-mono text-mini">{saved ?? inUse ?? tr('worktrees.root.placeholder')}</span>}
-        control={<Button size="sm" expanded={draft !== null} testId="settings-copiesFolder-edit" onClick={() => { setError(null); setDraft(draft === null ? saved ?? '' : null); }}>{tr('worktrees.page.root.change')}</Button>}
+        control={<Button size="sm" className="coarse:h-11" expanded={draft !== null} testId="settings-copiesFolder-edit" onClick={() => { setError(null); setDraft(draft === null ? saved ?? '' : null); }}>{tr('worktrees.page.root.change')}</Button>}
       />
       {draft !== null && (
         <div className="flex flex-col gap-2 px-3.5 pb-3">
@@ -171,8 +171,8 @@ function RootFolder({ app, inUse }: { app: App; inUse: string | null }) {
             hint={tr('worktrees.page.root.hint')} error={error ?? undefined} testId="settings-copiesFolder-field" onEnter={() => { if (draft.trim()) void save(draft.trim()); }}
           />
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" testId="settings-copiesFolder-save" onClick={draft.trim() !== '' && draft.trim() !== saved && (() => { void save(draft.trim()); })}>{tr('worktrees.root.save')}</Button>
-            {saved !== null && <Button variant="ghost" onClick={() => { void save(null); }}>{tr('worktrees.root.reset')}</Button>}
+            <Button variant="primary" className="coarse:h-11" testId="settings-copiesFolder-save" onClick={draft.trim() !== '' && draft.trim() !== saved && (() => { void save(draft.trim()); })}>{tr('worktrees.root.save')}</Button>
+            {saved !== null && <Button variant="ghost" className="coarse:h-11" onClick={() => { void save(null); }}>{tr('worktrees.root.reset')}</Button>}
           </div>
         </div>
       )}
