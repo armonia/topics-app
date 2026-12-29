@@ -307,6 +307,9 @@ mod backlog_tests {
         fn has_second_model(&self) -> bool {
             false
         }
+        fn owner_asked(&self, task_id: &str) -> Result<bool, String> {
+            self.0.owner_asked(task_id)
+        }
         fn update(&self, change: &Value) -> Result<(), String> {
             self.0.update(change)
         }
