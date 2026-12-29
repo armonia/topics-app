@@ -26,19 +26,19 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 pub use jobs::{
-    agent_processes, cause_kind_of, classify_command, heat_targets, heaviest_app, tool_name, CauseKind, HeatKind, HeatOwners, HeatProcess, HeatRow, PausableJob,
-    PersonalShells, TargetsInput,
+    agent_processes, cause_kind_of, classify_command, heat_targets, heaviest_app, tool_name, weighing_commands, CauseKind, HeatKind, HeatOwners, HeatProcess, HeatRow, PausableJob,
+    PersonalShells, ShellProcesses, TargetsInput,
 };
 pub use ladder::{judge_heat, HeatSample, OwnShare, Verdict};
 pub use sensors::{parse_gpu_percent, parse_thermal_state};
 pub use words::heat_signal_it;
 
 use super::util::{js_round, lock};
+use jobs::{loads_this_computer, ON_CPU_PCT};
 use ladder::{step_heat, HeatAverage, HeatState, MAX_PAUSE_MS, RESUME_PER_TICK, STUCK_AFTER_MS};
 
 /// Shorter runs teach nothing about when the next one ends.
 const MIN_RECORDED_MS: i64 = 30_000;
-const ON_CPU_PCT: f64 = 20.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeatCause {
@@ -279,8 +279,15 @@ impl MachineHeat {
         true
     }
 
+    /// What a pause would cool: stopping a wait or a launch elsewhere frees nothing and costs its time.
+    fn weighing(&self) -> Vec<PausableJob> {
+        let mut jobs = self.host.pausable();
+        jobs.retain(|j| loads_this_computer(j.cpu_pct));
+        jobs
+    }
+
     fn pause_one(&self, state: &mut State, at: i64) {
-        let mut candidates = self.host.pausable();
+        let mut candidates = self.weighing();
         candidates.retain(|j| {
             !state.paused.iter().any(|p| p.job.id == j.id)
                 && !state.exempt_jobs.contains(&j.id)
@@ -484,7 +491,7 @@ impl MachineHeat {
         let state = &mut *lock(&self.state);
         let Some((_, target)) = state.cause.clone().filter(|_| self.snapshot().stuck_since.is_some()) else { return false };
         if choice == Choice::Pause {
-            let candidates = self.host.pausable();
+            let candidates = self.weighing();
             let same = |j: &&PausableJob| j.session_key == target.session_key;
             let job = candidates.iter().find(|j| same(j) && j.name == target.name).or_else(|| {
                 target.session_key.as_ref()?;

@@ -14,6 +14,7 @@ use super::budget_message::{machine_budget_message, MemoryNumbers};
 use super::card_price::{CardPriceBoard, CardPriceTask, CardPrices, LiveMemory};
 use super::fleet::{Fleet, PsRow};
 use super::governor::{register_freezable_run, reset_freezable_runs, BudgetGovernor, FreezableRun, Signal};
+use super::heat::HeatRow;
 use super::job_quota::{compute_job_quota, job_quota_env, quota_shim_script, read_live_quota, JobQuota};
 use super::limit_resume::{find_stopped_sessions, run_external_limit_resume, StoppedSession};
 use super::ports::*;
@@ -103,6 +104,9 @@ struct Script {
     events: Vec<Value>,
     reading: Option<(f64, f64, Option<f64>)>,
     commands: Option<Vec<FreezableRun>>,
+    /// The step's process table; `None`, every pid it names is busy.
+    rows: Option<Vec<HeatRow>>,
+    pids: Vec<i32>,
     now: f64,
     fail_signal: Vec<i32>,
     fail_record: Vec<String>,
@@ -132,6 +136,11 @@ impl GovernorHost for FakeGovernorHost {
     }
     fn note(&self, task_id: &str, note: &str) {
         self.event(json!(["note", task_id, note]));
+    }
+    fn load_table(&self) -> Option<(Vec<HeatRow>, String)> {
+        let script = lock(&self.0);
+        let busy = |pid: &i32| HeatRow { pid: i64::from(*pid), ppid: 1, pgid: 0, command: "busy".into(), cpu_pct: 100.0 };
+        Some((script.rows.clone().unwrap_or_else(|| script.pids.iter().map(busy).collect()), String::new()))
     }
     fn agent_commands(&self) -> Option<Result<Vec<FreezableRun>, String>> {
         lock(&self.0).commands.clone().map(Ok)
@@ -183,6 +192,14 @@ fn governor(args: &Value) -> Value {
                 (r["used"].as_f64().unwrap_or(0.0), r["budget"].as_f64().unwrap_or(0.0), r.get("at").and_then(Value::as_f64))
             });
             script.commands = step["commands"].as_array().map(|list| list.iter().map(run_of).collect());
+            let number_of = |v: &Value| v.as_i64().unwrap_or(0);
+            script.rows = step["rows"].as_array().map(|list| {
+                list.iter()
+                    .map(|r| HeatRow { pid: number_of(&r["pid"]), ppid: number_of(&r["ppid"]), pgid: 0, command: text(r, "command").into(), cpu_pct: number(r, "cpuPct") })
+                    .collect()
+            });
+            let named = args["runs"].as_array().into_iter().flatten().chain(step["commands"].as_array().into_iter().flatten());
+            script.pids = named.map(|run| number(run, "pid") as i32).collect();
         }
         if step["thawAll"] == json!(true) {
             governor.thaw_all();

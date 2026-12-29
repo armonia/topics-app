@@ -101,6 +101,7 @@ describe("card 10469e3e: the identity travels through every wire", () => {
     const g = createBudgetGovernor({
       read: () => ({ used: 12, budget: 9.6, at }),
       signalTree: async (pid, sig) => { signals.push(`${sig}:${pid}`); },
+      table: () => ({ rows: [{ pid: 9, ppid: 1, command: "busy", cpuPct: 100 }], launcher: "" }),
       log: () => {},
       note: () => {},
     });

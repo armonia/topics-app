@@ -77,6 +77,7 @@ import {
   nativeTurnsInServer,
   runDetachedTurn,
   reattachDetachedTurn,
+  resyncDetachedTurn,
   abortDetachedTurn,
   steerDetachedTurn,
   detachAll,
@@ -570,6 +571,14 @@ export class NativeProvider implements AIProvider {
    */
   isTurnProcessAlive(sessionKey: string): boolean {
     return Boolean(this.sessions.get(sessionKey)?.abort) || this.detachedLive.has(sessionKey);
+  }
+
+  /**
+   * What the watchdogs ask before they extend a silent turn: re-attach, resend
+   * a turn its host never got, or close it with the reason (`detached-turn.ts`).
+   */
+  async resyncStream(sessionKey: string): Promise<boolean> {
+    return resyncDetachedTurn(sessionKey);
   }
 
   /**

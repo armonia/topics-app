@@ -18,6 +18,7 @@ pub mod subagent;
 pub mod tools;
 pub mod wiring;
 pub mod host;
+pub mod image_views;
 
 // Files of the turn host (`native/turn-host`), the other Rust home of these
 // rules, compiled here too: one text for the in-process and the detached turn.

@@ -238,6 +238,8 @@ pub fn start(app: &Arc<App>) {
     host::local_waits::start(app);
 }
 
+#[cfg(all(test, unix))]
+mod mail_wait_tests;
 #[cfg(test)]
 mod owners_tests;
 

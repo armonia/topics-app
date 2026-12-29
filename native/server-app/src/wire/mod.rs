@@ -50,6 +50,8 @@ mod review_ci;
 pub(crate) mod shared;
 #[cfg(all(test, unix))]
 mod anchored_tests;
+#[cfg(all(test, unix))]
+pub(crate) mod slow_git;
 #[cfg(test)]
 mod automation_bell_tests;
 #[cfg(test)]
