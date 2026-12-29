@@ -16,7 +16,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | settings columns | 20 | 0 | 0 | 0 |
 | periodic work | 59 | 3 | 1 | 0 |
 | startup | 33 | 0 | 0 | 0 |
-| source files | 1717 | 5 | 12 | n/a |
+| source files | 1717 | 5 | 11 | n/a |
 
 ## routes
 
@@ -1236,7 +1236,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | TOPICS_MAC_BRIDGE_RELAY | server/services/mac-bridge-relay.ts:55 | native/server-system-around/src/integrations/mac_bridge_relay.rs:36 | native/server-system-around/parity_integrations.test.ts:936 |
 | TOPICS_MAC_BRIDGE_RELAY_SECRET | server/services/mac-bridge-relay.ts:54 | native/server-system-around/src/integrations/mac_bridge_relay.rs:34 | native/server-system-around/parity_integrations.test.ts:936 |
 | TOPICS_MAC_BRIDGE_RELAY_URL | server/services/mac-bridge-relay.ts:53 | native/server-system-around/src/integrations/mac_bridge_relay.rs:34 | native/server-system-around/parity_integrations.test.ts:936 |
-| TOPICS_MACHINE_READOUT_DIR | server/routes/machine-readout.ts:38 | native/server-fleet/src/processes/readout.rs:238 | native/server-fleet/src/processes/readout.rs:338 |
+| TOPICS_MACHINE_READOUT_DIR | server/routes/machine-readout.ts:38 | native/server-fleet/src/processes/readout.rs:238 | native/server-fleet/src/processes/readout.rs:330 |
 | TOPICS_MAIL_EDM_CLI | server/lib/outbound-config.ts:158 | native/server-attention/src/post/send.rs:182 | native/server-system-around/parity_security.test.ts:346 |
 | TOPICS_MAIL_EDM_FROM | server/lib/outbound-config.ts:157 | native/server-system-around/src/security/outbound_config.rs:111 | native/server-system-around/parity_security.test.ts:346 |
 | TOPICS_MAIL_RECONCILE_DELAY_MS | server/routes/outbound.ts:342 | native/server-app/src/wire/attention/mail/send.rs:259 | native/server-app/src/wire/attention/mail/send.rs:276 |
@@ -2170,7 +2170,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/lib/waiting-ask.ts | server/lib/waiting-ask.ts | native/server-chat-around/src/waiting_ask.rs:1 |  |
 | server/lib/wake-adoption.ts | server/lib/wake-adoption.ts | native/server-fleet/src/ports/processes.rs:141 |  |
 | server/lib/wake-window.ts | server/lib/wake-window.ts | native/server-agents-around/src/agents/wake_window.rs:2 |  |
-| server/lib/warm-lister.ts | server/lib/warm-lister.ts | **missing** |  |
+| server/lib/warm-lister.ts | server/lib/warm-lister.ts | native/server-fleet/src/processes/warm_lister.rs:37 |  |
 | server/lib/warn-throttled.ts | server/lib/warn-throttled.ts | native/server-chat-around/src/ports.rs:306 |  |
 | server/lib/watched-chat.ts | server/lib/watched-chat.ts | native/server-chat/src/external/watched_chat.rs:1 |  |
 | server/lib/websocket-options.ts | server/lib/websocket-options.ts | native/server-hub/src/lib.rs:5 |  |

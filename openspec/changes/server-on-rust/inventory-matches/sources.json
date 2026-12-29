@@ -337,5 +337,8 @@
   },
   "source files: server/lib/desktop-handoff.ts": {
     "rust": "server-rs/src/solo_hub.rs#async fn open_in_app"
+  },
+  "source files: server/lib/warm-lister.ts": {
+    "rust": "native/server-fleet/src/processes/warm_lister.rs#pub struct WarmLister"
   }
 }

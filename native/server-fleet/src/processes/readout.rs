@@ -6,12 +6,12 @@
 //! readings of the processor seconds, so the first one has none: a null, never 0.
 
 use std::collections::HashMap;
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde_json::{json, Map, Value};
 
 use crate::commands::process::parse_iso_ms;
+use crate::processes::warm_lister::WarmLister;
 
 const TOP: usize = 12;
 /// A reading younger than this is served again.
@@ -238,24 +238,16 @@ pub fn machine_readout_dir() -> Option<std::path::PathBuf> {
     std::env::var("TOPICS_MACHINE_READOUT_DIR").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).map(Into::into)
 }
 
-/// The OS's listing. Bun keeps one PowerShell warm on Windows; here each
-/// reading starts its own, which costs more CPU there.
+/// The OS's listing. On Windows one PowerShell is kept warm between readings.
 fn list_processes() -> String {
     if !cfg!(windows) {
         let mut ps = Command::new("ps");
         ps.args(["-axo", "pid=,rss=,%cpu=,comm="]);
         return crate::commands::persist::output_within(ps, std::time::Duration::from_secs(30)).unwrap_or_default();
     }
-    let script = windows_ps_loop();
-    let run = || -> std::io::Result<String> {
-        let mut child = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(b"\n")?;
-        }
-        let out = child.wait_with_output()?;
-        Ok(String::from_utf8_lossy(&out.stdout).replace(WINDOWS_PS_END, ""))
-    };
-    run().unwrap_or_default()
+    static WARM: std::sync::OnceLock<WarmLister> = std::sync::OnceLock::new();
+    let argv = || ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", &windows_ps_loop()].map(String::from).to_vec();
+    WARM.get_or_init(|| WarmLister::new(argv(), WINDOWS_PS_END)).read().unwrap_or_default()
 }
 
 /// The reader of this machine, with its cache.
