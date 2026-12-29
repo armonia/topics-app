@@ -29,6 +29,7 @@ import { createScheduledCardsService } from "../schedule/cards-service";
 import { createScheduleEngine, DEFAULT_MAX_CONCURRENT, type TickResult } from "../schedule/engine";
 import { createCommandAction } from "../schedule/command-action";
 import { createAgentAction } from "../schedule/agent-action";
+import { wireAutomations } from "../schedule/automation-wiring";
 import { buildAgentJobTopic } from "../schedule/agent-job-topic";
 import { createAgentChatDoor } from "../schedule/agent-chat-door";
 import { agentChatPin } from "../schedule/unsigned-start";
@@ -41,9 +42,7 @@ import { startMailRules } from "../mail/rules/wiring";
 import { startMailWaits } from "../mail/waits/wiring";
 import { createPrWaits, ghPrReader } from "../pr-waits/service";
 import { createLocalWaits } from "../local-waits/service";
-import { recordSubjectNotice } from "../attention/owner-notices";
 import { noteExternalWaitChanged } from "../attention/external-waits";
-import { jobSubject } from "../../shared/attention";
 import { createExternalSessionsService } from "../services/external-sessions";
 import { type AgentWorktreeDeps } from "../services/worktree-for-agent";
 import { isChecksHold as isChecksHoldOf } from "../services/checks-lights";
@@ -273,26 +272,27 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   });
   late.mailRules = mailRules;
   if (!quietSkip("mail inbox polling")) startMailInbox(ctx.db, scheduleDelivery.alert, scheduleNow, { onStored: (box, fresh) => { mailWaits.onStored(box, fresh); mailRules.onStored(box, fresh); }, nextWaitExpiry: mailWaits.nextExpiry, openWaits: mailWaits.openCount });
+  const automation = wireAutomations(ctx.db, { command: commandAction.executor, agent: agentAction?.executor, now: scheduleNow });
   const scheduleEngine = createScheduleEngine(ctx.db, {
     maxConcurrent: () => { const set = Number(process.env.TOPICS_SCHEDULE_MAX_COMMANDS); return Number.isInteger(set) && set > 0 ? set : DEFAULT_MAX_CONCURRENT; },
-    executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}) }, now: scheduleNow,
+    executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}), workflow: automation.workflow.executor }, now: scheduleNow,
     // Outcomes leave the app and failures are counted after every tick (R22 to R24); the sweep never throws into the tick.
     onTick: () => {
       void scheduleDelivery.delivery.sweep().catch((error) => console.warn("[schedule] delivery sweep failed:", error));
       // A run started or ended, a next run moved or passed: the chats a kept job comes back to read it again (BGVIS-11).
       noteExternalWaitChanged();
+      automation.syncBell();
     },
   });
   // The registry reports a scheduled command's end; the ones that ended while the server was down close now.
   jobRunner.onEnd((end) => commandAction.ended(end));
   const scheduledJobs = createJobsService(ctx.db, {
-    engine: scheduleEngine, now: scheduleNow, onChanged: noteExternalWaitChanged,
+    engine: scheduleEngine, now: scheduleNow, workflow: automation.workflow, onChanged: () => { noteExternalWaitChanged(); automation.syncBell(); },
     agentJobMode: () => scheduleDelivery.settings().agentJobs,
     // R20: a job turned off or deleted archives its last chat.
     onTurnedOff: (job) => agentAction?.turnedOff(job),
-    // A job made without the person's signature waits in pause: they are told on the bell, under the job's own subject (R26).
-    onPausedByAgent: (job) => recordSubjectNotice({ subject: jobSubject(job.id), title: `The job "${job.name}" waits for you`, body: "It was created without your signature. It is paused until you turn it on.", dedupeKey: `agent-job:${job.id}`, lights: false }),
-    onAgentLimit: (limit) => recordSubjectNotice({ subject: jobSubject("agent-jobs-limit"), title: `${limit} jobs started by agents are on: the limit`, body: "The next one an agent creates or switches on waits for you. Switch off the ones you do not need.", dedupeKey: `agent-jobs-limit:${new Date().toISOString().slice(0, 10)}`, lights: false }),
+    onPausedByAgent: automation.notices.onPausedByAgent,
+    onAgentLimit: automation.notices.onAgentLimit,
     projectPath: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? null,
     knownChoices: { agents: () => registryAgents().map((a) => a.id) },
   });

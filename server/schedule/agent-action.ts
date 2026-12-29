@@ -41,6 +41,7 @@ import { sleep } from "../lib/unref-sleep";
 import { dispatchBrakes } from "../lib/provider-hold";
 import { providerHoldKey } from "../../shared/provider-hold";
 import { OUTPUT_TAIL_BYTES } from "./command-action";
+import { stepKey, workflowStateOf } from "./workflow-state";
 import { ScheduleError } from "../../shared/schedule";
 import { declareSender } from "../lib/message-route";
 
@@ -174,7 +175,11 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
   };
   const isOpen = (runId: string) => db.query("SELECT 1 FROM scheduled_job_runs WHERE id = ? AND status IN ('starting','running')").get(runId) !== null;
   const openAgentRuns = (): ScheduledRun[] => (db.query(`SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-    WHERE r.status = 'running' AND r.${OPEN_RUNS} AND json_extract(j.action_json, '$.kind') = 'agent'`).all() as RunRow[]).map(parseRun);
+    WHERE r.status = 'running' AND r.${OPEN_RUNS} AND COALESCE(json_extract(r.action_json, '$.kind'), json_extract(j.action_json, '$.kind')) = 'agent'`).all() as RunRow[])
+    .map((row) => {
+      const state = workflowStateOf(row.workflow_json);
+      return state ? { ...parseRun(row), occurrenceKey: stepKey(row.occurrence_key, state.at) } : parseRun(row);
+    });
 
   /**
    * The chat of a job's last agent run, whatever that run's status: `keep`
