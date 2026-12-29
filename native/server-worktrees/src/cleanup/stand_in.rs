@@ -234,6 +234,10 @@ impl RunnerPorts for ScriptedHost {
     fn read_open_paths(&self) -> ProcessRead {
         self.read_processes()
     }
+    /// What the script says, on every system.
+    fn working_processes(&self) -> ProcessRead {
+        self.read_processes()
+    }
     fn trash(&self) -> Option<TrashDoor> {
         if let Some(why) = self.trash_refuses.clone() {
             return Some(Arc::new(move |_: &Path| Err(why.clone())));

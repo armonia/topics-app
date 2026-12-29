@@ -96,8 +96,9 @@ impl World {
     fn seed(&self, tree: &Path) {
         let path = self.repo.to_string_lossy().into_owned();
         let board = topics_server_usage::projects::project_id_for_path(&path);
+        // The lowest disk floor: how full the disk of the runner is must not decide the test.
         self.sql(&format!(
-            r#"UPDATE app_settings SET auto_dispatch = 1;
+            r#"UPDATE app_settings SET auto_dispatch = 1, worktree_disk_floor_gb = 1;
                INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p1','r','r','{path}','x','x');
                INSERT INTO board_settings (project_id, max_agents, dispatch_auto_merge, review_checks)
                  VALUES ('{board}', 1, 1, '[{{"name":"bar","cmd":"test -f src/work.ts"}}]');

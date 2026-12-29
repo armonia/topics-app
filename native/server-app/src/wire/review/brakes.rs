@@ -74,6 +74,11 @@ pub(crate) fn memory_floor(app: &Arc<App>) -> checks_api::MemoryFloor {
     if let Some(staged) = app.services.find::<HeldReading>() {
         memory.held = staged.0.clone();
     }
+    // The switch the heavy slot already reads in Bun: a test server waits on
+    // nothing its runner is doing. On a Mac the floor alone holds a check two minutes.
+    if std::env::var("TOPICS_HEAVY_SLOT_PRESSURE").is_ok_and(|v| v == "off") {
+        memory.held = Arc::new(|| Some(cp::HeldMemory::default()));
+    }
     #[cfg(test)]
     if let Some(staged) = app.services.find::<LoadReading>() {
         memory.load_per_core = Some(Arc::new(move || Some(staged.0)));

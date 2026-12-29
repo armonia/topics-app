@@ -100,7 +100,9 @@ func handle(_ client: Int32, requirement: String) {
     // A group of its own, so a Stop ends everything it started.
     posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
     posix_spawnattr_setpgroup(&attributes, 0)
-    let argv = ["/bin/sh", "-c", command].map { strdup($0) } + [nil]
+    // The words typed first: in one expression with `+ [nil]` Swift cannot type them.
+    let words: [String] = ["/bin/sh", "-c", command]
+    let argv = words.map { strdup($0) } + [nil]
     let envp = environment.map { strdup($0) } + [nil]
     var child: pid_t = 0
     let started = posix_spawn(&child, "/bin/sh", &actions, &attributes, argv, envp) == 0

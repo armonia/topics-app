@@ -319,6 +319,9 @@ mod backlog_tests {
         fn archive(&self, task_id: &str) -> Result<(), String> {
             self.0.archive(task_id)
         }
+        fn owner_asked(&self, task_id: &str) -> Result<bool, String> {
+            self.0.owner_asked(task_id)
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -47,6 +47,9 @@ function decodeSegment(s: string): string {
   }
 }
 
+/** The href drops the leading slash of an absolute path; a Windows drive had none. */
+const absolutePath = (path: string): string => (/^[A-Za-z]:[\\/]/.test(path) ? path : `/${path}`);
+
 const encodePath = (path: string): string => path.split("/").map(encodeSegment).join("/");
 const decodePath = (path: string): string => path.split("/").map(decodeSegment).join("/");
 
@@ -72,7 +75,7 @@ export function parseMentionHref(href: string, name = ""): MentionRef | null {
   if (!MENTION_KINDS.includes(kind) || isTabLink !== (door === "tab")) return null;
   if (kind === "project" || kind === "file" || kind === "folder") {
     const root = /(?:^|&)in=([^&]*)/.exec(query)?.[1];
-    return { kind, id: `/${decodePath(rest)}`, name, ...(root ? { projectPath: decodeSegment(root) } : {}) };
+    return { kind, id: absolutePath(decodePath(rest)), name, ...(root ? { projectPath: decodeSegment(root) } : {}) };
   }
   return { kind, id: decodeSegment(rest), name };
 }

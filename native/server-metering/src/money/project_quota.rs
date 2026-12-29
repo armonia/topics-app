@@ -473,15 +473,18 @@ impl SharedProjectQuota {
 
     /// The last reading, at once; a stale one is recomputed behind.
     pub fn shared(&self, now: f64) -> Option<Reading> {
+        self.served(now).0
+    }
+
+    /// The last reading and the count started behind it, if it asked for one.
+    fn served(&self, now: f64) -> (Option<Reading>, Option<u64>) {
         let (hit, fresh) = {
             let slot = self.lock();
             let fresh = slot.reading.as_ref().is_some_and(|r| !slot.stale && now >= r.at && now - r.at < PROJECT_QUOTA_TTL_MS);
             (slot.reading.clone(), fresh)
         };
-        if !fresh {
-            self.start(now);
-        }
-        hit
+        let run = (!fresh).then(|| self.start(now));
+        (hit, run)
     }
 
     /// A reading started after this call.
@@ -498,7 +501,11 @@ impl SharedProjectQuota {
 
     /// The shared reading, waiting for the first one if there is none.
     pub fn shared_or_wait(&self, now: f64) -> Option<Reading> {
-        self.shared(now).or_else(|| self.refresh(now))
+        match self.served(now) {
+            (Some(hit), _) => Some(hit),
+            // Joined by its number: asked again, a count already over would start a second one.
+            (None, run) => run.and_then(|run| self.wait(run)),
+        }
     }
 
     /// After a unit change: the limits applied again now, a recount behind.

@@ -20,7 +20,6 @@ use super::card_evidence::{card_attachments_dir, card_evidence_dir, remove_card_
 use super::chat_evidence::keep_shown_evidence;
 use super::disk::{canonical_text, exists, inside};
 use super::gate::{CleanupGate, CleanupRoad, GateOptions, TrashDoor};
-use super::process_cwds::ProcessRead;
 use super::runner::{mode_of, subagent_cwds};
 use super::saved::CleanupFolder;
 use crate::ports::{NoteKind, RunnerPorts, StoredRow, WorktreePorts};
@@ -68,10 +67,6 @@ pub struct CardCloser {
 }
 
 /// No process list on Windows: each folder is asked whether it can be moved instead.
-fn open_paths(host: &dyn RunnerPorts) -> ProcessRead {
-    if cfg!(windows) { Ok(Vec::new()) } else { host.read_open_paths() }
-}
-
 /// Windows cannot say where a process works, but it refuses to rename a folder
 /// somebody is in: that refusal, asked before anything is touched, is the answer.
 fn refuses_to_move(path: &Path) -> Option<String> {
@@ -102,7 +97,7 @@ impl CardCloser {
             held: Box::new(move || held_host.settings().held),
             db: Some(db.clone()),
             trash: trash.clone(),
-            read_processes: Box::new(move || open_paths(&*read_host)),
+            read_processes: Box::new(move || read_host.working_processes()),
             own_ignored: Box::new(move |path, repo| ports.own_ignored(path, Some(repo))),
             clock: js::now_ms,
             report_dir: host.report_dir(),
@@ -312,7 +307,7 @@ impl CardCloser {
 
     fn process_inside(&self, path: &str) -> Option<String> {
         let canonical = canonical_text(path);
-        match open_paths(&*self.host) {
+        match self.host.working_processes() {
             Err(unread) => Some(format!("processi non leggibili: {unread}")),
             Ok(all) => all.iter().find(|p| inside(&p.cwd, path) || inside(&p.cwd, &canonical)).map(|p| {
                 format!("processo nella cartella: {}", if p.command.is_empty() { "senza nome" } else { &p.command })

@@ -17,8 +17,16 @@ use crate::App;
 async fn folder_told(app: &Arc<App>, id: &str) -> PathBuf {
     let (status, body) = ask(app, "GET", &format!("/api/topics/{id}/context-preview"), Value::Null, false).await;
     assert_eq!(status, 200, "{body}");
-    let text = body.to_string();
-    let after = text.split("go in ").nth(1).unwrap_or_else(|| panic!("no evidence folder in the context: {body}"));
+    // Read from the string itself: in the serialized JSON a Windows path has its backslashes doubled.
+    fn told(value: &Value) -> Option<&str> {
+        match value {
+            Value::String(text) => text.split_once("go in ").map(|(_, after)| after),
+            Value::Array(items) => items.iter().find_map(told),
+            Value::Object(fields) => fields.values().find_map(told),
+            _ => None,
+        }
+    }
+    let after = told(&body).unwrap_or_else(|| panic!("no evidence folder in the context: {body}"));
     PathBuf::from(after.split(" (create it").next().unwrap())
 }
 
@@ -111,7 +119,8 @@ async fn archiving_a_chat_removes_its_evidence_and_keeps_what_it_showed() {
         assert!(now.with_file_name("").join(rel).exists(), "{rel}");
     }
     assert!(!now.with_file_name("img").join("stray.png").exists());
-    let rewritten = std::fs::read_to_string(&now).unwrap();
+    // The page keeps the separators it was written with.
+    let rewritten = std::fs::read_to_string(&now).unwrap().replace('\\', "/");
     assert!(rewritten.contains("chat-attachments/t/full.png") && !rewritten.contains("media/chat-evidence"), "{rewritten}");
     let kept = PathBuf::from(content.split("MEDIA:").nth(2).unwrap());
     assert!(kept.ends_with("media/chat-attachments/t/shown.png"), "{kept:?}");

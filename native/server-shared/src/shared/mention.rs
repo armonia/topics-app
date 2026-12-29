@@ -30,6 +30,12 @@ fn decode_segment(segment: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| segment.to_string())
 }
 
+/// The href drops the leading slash of an absolute path; a Windows drive had none.
+fn absolute(path: String) -> String {
+    let drive = matches!(path.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+    if drive { path } else { format!("/{path}") }
+}
+
 fn parse_href<'a>(href: &'a str, name: &'a str) -> Option<Mention<'a>> {
     let path = href.split('?').next().unwrap_or_default();
     let (rest, tab_door) = match path.strip_prefix("/tab/") {
@@ -42,7 +48,7 @@ fn parse_href<'a>(href: &'a str, name: &'a str) -> Option<Mention<'a>> {
         return None;
     }
     let id = if matches!(kind, "project" | "file" | "folder") {
-        format!("/{}", rest.split('/').map(decode_segment).collect::<Vec<_>>().join("/"))
+        absolute(rest.split('/').map(decode_segment).collect::<Vec<_>>().join("/"))
     } else {
         decode_segment(rest)
     };

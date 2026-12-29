@@ -349,6 +349,11 @@ pub trait RunnerPorts: MergedPullPorts {
     fn read_processes(&self) -> ProcessRead;
     /// The same, with every file a process holds open (`read_open_paths`).
     fn read_open_paths(&self) -> ProcessRead;
+    /// Who works where, as the close of a card asks. Windows cannot say where a
+    /// process works: there the refusal to rename the folder is the answer.
+    fn working_processes(&self) -> ProcessRead {
+        if cfg!(windows) { Ok(Vec::new()) } else { self.read_open_paths() }
+    }
     /// `None`: this system has no Trash, and no folder goes.
     fn trash(&self) -> Option<TrashDoor>;
     /// Where the cleanup leaves its reports and the trace of what it removes;
