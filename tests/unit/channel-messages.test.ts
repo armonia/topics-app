@@ -119,5 +119,6 @@ test("a silent address of Discord and the late messages keep their Rust tests", 
   expect(address).toContain("fn a_request_passes_a_silent_address_in_a_few_seconds");
   expect(address).toContain("fn a_slow_answer_is_waited_for_beyond_the_ceiling_on_opening");
   expect(address).toContain("fn the_gateway_passes_a_silent_address_in_a_few_seconds");
+  expect(readFileSync(join(SRC, "channels/discord.rs"), "utf8")).toContain("fn an_attachment_is_tried_twice_and_a_lost_one_is_named_to_the_agent");
   expect(health).toContain("fn discord_messages_that_enter_late_are_said_once_per_stretch");
 });

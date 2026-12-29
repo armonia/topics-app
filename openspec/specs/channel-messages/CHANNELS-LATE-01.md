@@ -5,7 +5,8 @@ move on to the next address of the same name when one does not answer, within a 
 seconds. The wait for the answer to a request already sent SHALL have no ceiling of
 its own: cutting it and sending again could post the same message twice. The health
 check SHALL report the Discord messages of the last hour that entered more than 20
-seconds after they were written.
+seconds after they were written. An attachment whose download fails SHALL be tried
+once more, and one that fails again SHALL be named in the text the agent reads.
 
 #### Scenario: the first of two addresses is silent
 - **GIVEN** a name with two addresses, where the first never opens
@@ -21,3 +22,8 @@ seconds after they were written.
 - **GIVEN** a Discord message that entered 76 seconds after it was written
 - **WHEN** the health check runs within the hour
 - **THEN** it names the late messages instead of saying that all is well
+
+#### Scenario: an attachment does not arrive
+- **GIVEN** a message with a file whose download fails twice
+- **WHEN** the message enters
+- **THEN** its text says which file was not downloaded

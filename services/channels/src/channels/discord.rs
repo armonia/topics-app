@@ -330,6 +330,12 @@ pub fn thread_created_line(author: &str, channel: &str, title: &str, first: Opti
     line
 }
 
+/// What the agent reads in place of an attachment that could not be downloaded.
+pub fn missing_attachment_line(filename: &str) -> String {
+    let name: String = filename.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
+    format!("[allegato \"{name}\" non scaricato: il file non è arrivato, va chiesto di nuovo]")
+}
+
 /// Records the event in the chat registry of the parent channel and of the new thread: the next turn of either shows it
 /// in `<chat-recente>`, with no turn opened for the event itself.
 pub fn note_thread_created(db: &crate::store::Db, key: &str, parent: &str, thread: &str, line: &str) {
@@ -862,7 +868,7 @@ mod live {
 
     impl Handler {
         /// Il corpo di `message`, con la provenienza: il recupero passa da qui, stesse regole e stessa coda del gateway.
-        async fn handle(&self, http: &Http, m: Message, origin: Origin) {
+        pub(super) async fn handle(&self, http: &Http, m: Message, origin: Origin) {
             let Some(own) = self.own_id.get() else { return };
             // il canale padre serve solo per i thread; la cache è spenta, quindi si chiede a Discord
             let fetched = m.channel(http).await.ok();
@@ -890,13 +896,25 @@ mod live {
             // i nostri allegati si contano e basta; quelli degli altri si scaricano per l'agente
             if !i.own {
                 for a in &m.attachments {
-                    match a.download().await {
+                    // a GET can be repeated: one fallen connection must not cost the file
+                    let got = match a.download().await {
+                        Err(_) => a.download().await,
+                        ok => ok,
+                    };
+                    match got {
                         Ok(bytes) => {
                             let ext = std::path::Path::new(&a.filename).extension().and_then(|e| e.to_str()).map(str::to_string);
                             let ext = ext.unwrap_or_else(|| crate::media::ext_for(a.content_type.as_deref(), "bin"));
                             i.media.extend(crate::media::save(&bytes, &ext));
                         }
-                        Err(e) => eprintln!("{}: allegato {} non scaricato: {e}", self.account, a.filename),
+                        Err(e) => {
+                            eprintln!("{}: allegato {} non scaricato: {e}", self.account, a.filename);
+                            // the agent must know there was a file: without the line it answered as if there were none
+                            if !i.text.is_empty() {
+                                i.text.push('\n');
+                            }
+                            i.text.push_str(&missing_attachment_line(&a.filename));
+                        }
                     }
                 }
             }
@@ -1688,6 +1706,41 @@ mod tests {
         let passes = logged(&rec.db, "recupero_buco");
         assert_eq!(passes.len(), 3, "{passes:?}");
         assert!(passes[0].contains("2 canali o elenchi non letti, 0 senza accesso") && passes[1].contains("riprova del recupero") && passes[2].contains("0 canali o elenchi non letti"), "{passes:?}");
+    }
+
+    // An attachment whose download falls once is taken at the second try; one that falls twice is named in the text.
+    #[cfg(feature = "discord")]
+    #[tokio::test]
+    async fn an_attachment_is_tried_twice_and_a_lost_one_is_named_to_the_agent() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::Ordering;
+        // drops the first `falls` connections, then serves the file
+        let files = |falls: usize| {
+            let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/f", server.local_addr().unwrap());
+            let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let count = asked.clone();
+            std::thread::spawn(move || {
+                for mut s in server.incoming().flatten() {
+                    let _ = s.read(&mut [0u8; 4096]);
+                    if count.fetch_add(1, Ordering::SeqCst) >= falls {
+                        let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+                    }
+                }
+            });
+            (url, asked)
+        };
+        let ((once, once_asked), (gone, gone_asked)) = (files(1), files(usize::MAX));
+        let id = at_ms(crate::store::now_ms());
+        let http = fake_discord(move |_, _| (200, server_channel("5", id).to_string()));
+        let mut m = history_message(id, "5", "guarda", false);
+        let file = |n: u64, name: &str, url: &str| serde_json::json!({ "id": n.to_string(), "filename": name, "size": 2, "url": url, "proxy_url": url });
+        m["attachments"] = serde_json::json!([file(1, "once.png", &once), file(2, "gone.pdf", &gone)]);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Inbound>();
+        super::live::Handler::for_test(tx).handle(&http, serde_json::from_value(m).unwrap(), Origin::RestServer).await;
+        let got = rx.recv().await.unwrap();
+        assert_eq!(got.text, format!("guarda\n{}", missing_attachment_line("gone.pdf")));
+        assert_eq!((once_asked.load(Ordering::SeqCst), gone_asked.load(Ordering::SeqCst)), (2, 2));
     }
 
     // La rete non torna entro le riprove, e intanto arriva altro: il recupero seguente riparte dallo stesso punto.
