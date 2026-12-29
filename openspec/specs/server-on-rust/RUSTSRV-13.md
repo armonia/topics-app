@@ -12,11 +12,26 @@ a build that has none. The shell SHALL start the Rust server to serve alone, wit
 no checkout under it.
 
 If the Rust server ends, or gives no answer within a limit, the shell SHALL close
-it, wait until it has ended and start Bun, once. It SHALL remember that choice for
-this version of the app, and a new version SHALL try the Rust server again.
+it, wait until it has ended and start Bun, once. The same SHALL happen when it
+dies after it has answered. A server ended by a quit of the app, by an update or
+by a stop asked of it SHALL NOT count as a failure. The shell SHALL remember the
+way back for this version of the app, and a new version SHALL try the Rust server
+again.
+
+The wait for the first answer SHALL count from the moment the server says the
+database is ready; the wait before that SHALL grow with the size of the database.
+
+When another server holds the data, the Rust server SHALL end with a code of its
+own, and the shell SHALL try it again without starting Bun.
+
+The person SHALL be told in the app, in both languages, that the previous server
+runs in place of the new one, or that another server holds the data.
+
+With the switch off, a Bun server that cannot be started SHALL leave the app
+pointing at the default port.
 
 Inside the app, the Rust server SHALL copy the database once before it opens it
-for the first time, under a name that says when.
+for the first time, under a name that says when. One such copy SHALL be kept.
 
 With no Bun on the machine, the Rust server SHALL be the Topics MCP bridge of
 its agents (Claude Code, Codex, Muse and terminal panes) when started with `--topics-mcp-bridge`, and SHALL name as its version
@@ -30,6 +45,15 @@ the one the shell passes.
 - **GIVEN** a build with `rust`
 - **WHEN** the Rust server ends at once, or never answers
 - **THEN** the shell SHALL start Bun only after the Rust process has ended
+
+#### Scenario: the Rust server dies after it answered
+- **GIVEN** a build with `rust`
+- **WHEN** the Rust server has answered and then dies
+- **THEN** the shell SHALL start Bun and the person SHALL be told
+
+#### Scenario: another server holds the data
+- **WHEN** the Rust server ends saying the data is held
+- **THEN** the shell SHALL NOT start Bun and SHALL NOT remember a failure
 
 #### Scenario: an agent asks for the Topics tools where there is no Bun
 - **WHEN** the server program is started with `--topics-mcp-bridge`

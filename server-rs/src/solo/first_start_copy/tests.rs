@@ -32,6 +32,22 @@ fn the_database_is_copied_once_with_what_is_still_in_its_log() {
 
 /// @covers RUSTSRV-13
 #[test]
+fn a_new_copy_takes_the_place_of_the_older_one() {
+    let dir = folder("one");
+    let database = dir.join("topics.db");
+    Connection::open(&database).expect("open").execute_batch("CREATE TABLE t(a)").expect("write");
+    let older = dir.join("topics.db.before-rust-2026-01-01T00-00-00.000Z");
+    std::fs::write(&older, "older").expect("older");
+    let other = dir.join("topics.db.backup");
+    std::fs::write(&other, "not ours").expect("other");
+
+    let copy = keep(&database).expect("copy").expect("a copy");
+    assert!(copy.exists() && !older.exists() && other.exists() && database.exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// @covers RUSTSRV-13
+#[test]
 fn a_new_install_has_nothing_to_copy_and_never_copies_later() {
     let dir = folder("new");
     let database = dir.join("data").join("topics.db");
