@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.186",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "folders wrapped at every level, one row height, a colour for a new folder (#6525)",
+          "en": "",
+          "scope": "sidebar",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
     "version": "2.5.185",
     "date": "2026-12-29",
     "sections": {
