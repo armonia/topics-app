@@ -399,6 +399,8 @@ CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
 - **THEN** la card SHALL restare in review, senza fondere nulla e senza la decisione di
   atterrare, e una sola nota SHALL nominare il commit che manca
 - **AND** se git non sa dire che cosa c'è sul ramo la card SHALL restare aperta e dirlo
+- **AND** lo stesso SHALL valere per il giro che chiude le card con la pull request unita:
+  finché manca un commit del ramo, o git non risponde, la card SHALL restare com'è
 - **AND** con tutto il ramo su `main` la card SHALL chiudersi `done` con verdetto `landed`
 
 ### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
