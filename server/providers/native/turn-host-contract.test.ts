@@ -115,6 +115,22 @@ describe("turn host pool protocol", () => {
     expect(await h.child.exited).toBe(0);
   }, 40_000);
 
+  test("a spec sent again after its turn ended, or was stopped before starting, does not run", async () => {
+    const h = startHost();
+    h.send(`t1\t${spec("topic:contract05")}`);
+    h.send(`x\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0") && h.of("x").includes("\x01exit 0"));
+    const before = [h.of("t1").length, h.of("x").length];
+    h.send(`t1\t${spec("topic:contract05")}`);
+    h.send(`x\t${spec("topic:contract06")}`);
+    // A turn after them, whole: the two had their time to start.
+    h.send(`t2\t${spec("topic:contract07")}`);
+    await h.until(() => h.of("t2").includes("\x01exit 0"));
+    expect([h.of("t1").length, h.of("x").length]).toEqual(before);
+    h.close();
+    expect(await h.child.exited).toBe(0);
+  }, 40_000);
+
   test("a kill frame for an id the host does not serve is ignored", async () => {
     const h = startHost();
     h.send("ghost\t\x01kill");

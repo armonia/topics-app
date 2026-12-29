@@ -95,6 +95,8 @@ struct Table {
     no_pid: bool,
     /// The next line dies with the socket it was written to.
     lose_next: bool,
+    /// The spawn is acknowledged late, and the session unknown until then.
+    slow_spawn: bool,
     unreachable: Option<String>,
 }
 
@@ -120,6 +122,9 @@ impl MemoryBroker {
     }
     pub fn lose_next_line(&self) {
         self.0.lock().unwrap().lose_next = true;
+    }
+    pub fn slow_spawn(&self) {
+        self.0.lock().unwrap().slow_spawn = true;
     }
     pub fn unreachable(&self, why: &str) {
         self.0.lock().unwrap().unreachable = Some(why.into());
@@ -209,6 +214,10 @@ impl Broker for MemoryBroker {
         self.0.lock().unwrap().sinks.remove(id);
     }
     async fn spawn(&self, id: &str, _request: SpawnRequest) -> Result<Option<u32>, SpawnError> {
+        let slow = self.0.lock().unwrap().slow_spawn;
+        if slow {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
         let mut t = self.0.lock().unwrap();
         if let Some(why) = &t.refuse {
             return Err(SpawnError::Refused(why.clone()));
