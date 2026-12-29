@@ -7,7 +7,8 @@ A NAVIGATION to a video or audio file of `/api/media` SHALL receive a page with 
 player that is paused and muted, never the bytes (the web engine's own media
 document autoplays with sound). A subresource (`<video src>`, a download link)
 SHALL keep receiving the bytes. The evidence viewer of the board SHALL open a
-clip paused and muted. Real web sites opened in the pane SHALL NOT change.
+clip paused and muted. The sound of a real web
+site opened in the pane is MEDIA-07's.
 
 A stopped clip SHALL show its first frame, not a black box, in the engine of the
 Mac app too: WebKit loads only the metadata of a stopped clip, so its address
