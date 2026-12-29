@@ -42,7 +42,7 @@ import { MAX_IMAGE_VIEWS, imageContentId, imageRefusal, imageViewNote } from "./
 import { tmpdir } from "os";
 import { insideAnyRoot, loadWriteRoots } from "./write-roots";
 import { heldLine, receivedLine, withHeldLine } from "../../../shared/held-command";
-import { runningNote } from "./running-note";
+import { readCapped, runningNote } from "./running-note";
 
 import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
@@ -763,26 +763,6 @@ function isTextual(contentType: string): boolean {
 /** The body when it is only going into an error line: readable, not pretty. */
 function plainish(type: string, body: string, u: URL): string {
   return type.includes("html") ? htmlToMarkdown(body, u.toString()).markdown : body.trim();
-}
-
-/** Read a stream up to `maxBytes` and stop pulling: the rest is never downloaded. */
-async function readCapped(stream: ReadableStream<Uint8Array>, maxBytes: number, onBytes: (bytes: number) => void): Promise<string> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let out = "";
-  let bytes = 0;
-  try {
-    while (bytes < maxBytes) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      onBytes(bytes);
-      out += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.cancel().catch(() => { /* the other end is already gone */ });
-  }
-  return out + decoder.decode();
 }
 
 /**

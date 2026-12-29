@@ -14,6 +14,7 @@ import { ToolCardBody } from './ToolCards';
 import { toolCardHasBody } from './toolCardBody';
 import { RunningCallStatus } from './RunningCallStatus';
 import { RowPhaseChip } from './RowPhaseChip';
+import { ElapsedTimer } from './ElapsedTimer';
 import { hasFileText, hasNothingWritten } from './callBeingWritten';
 import { shellPhaseOf } from './silentShell';
 import { iconForCall } from './toolIcons';
@@ -25,7 +26,6 @@ import { TurnHeaderContext } from './turnHeaderContext';
 import { useUsageText } from '../../state/quotaRate';
 import { shortTokens } from '../../lib/formatTokens';
 import { formatDurationMs, toolNameLabel } from './toolGrouping';
-import { formatTurnElapsed } from '../../state/turnClock';
 import { chatApi } from '../../lib/api';
 import { DeckAskContext } from './deckAskContext';
 import { SendOutcomeLine } from './SendOutcomeLine';
@@ -44,7 +44,6 @@ import { DisclosureBody } from './DisclosureBody';
 import { isCommandCall } from '../../../../shared/agent-action';
 import { FindToolIdContext, useFindFocusTool } from '../../state/chatFindFocus';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY } from './useComposerDock';
-import { startVisibleInterval } from '../../state/documentVisibility';
 import { useLearnedPhrases } from '../../state/toolPhraseFallback';
 import { useCardNamedByTitle } from '../../lib/boardTasksStore';
 
@@ -71,39 +70,6 @@ const ToolInputForm = lazy(async () => {
   const { ToolInputForm: C } = await import('./ToolInputForm');
   return { default: C };
 });
-
-/**
- * Live elapsed readout for a call that hasn't settled — ticks every second
- * from `since`. The "hot" signal that time is really passing inside this
- * tool. Hidden for the first ~second so instant tools don't blink a "0.9s"
- * in and out.
- *
- * It also runs while the tool is `waiting_for_input`: there the clock is
- * measuring the HUMAN, and that number is the most useful thing in the row
- * ("this agent has been blocked on me for 4m"). `tone` recolours it so the
- * two readings aren't confused.
- */
-export function ElapsedTimer({ since, tone, title }: { since: number; tone?: string; title?: string }) {
-  // Elapsed lives in state and is advanced by the interval — render stays
-  // pure (no Date.now() during render, react-hooks/purity).
-  const [ms, setMs] = useState(0);
-  useEffect(() => {
-    const update = () => setMs(Date.now() - since);
-    update();
-    return startVisibleInterval(update, 1000);
-  }, [since]);
-  if (ms < 1000) return null;
-  return (
-    <span
-      className={`text-mini tabular-nums ${tone ?? 'text-app-text-muted'}`}
-      data-testid="tool-elapsed"
-      title={title}
-    >
-      {formatTurnElapsed(ms)}
-    </span>
-  );
-}
-
 
 interface Props {
   toolCall: ToolCall;

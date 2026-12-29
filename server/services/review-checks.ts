@@ -334,8 +334,7 @@ export function failureTail(text: string, lines = TAIL_LINES): string {
     : body;
 }
 
-/** `queued` behind other gates of this machine, `frozen` under load. */
-type CheckUnderWay = "running" | "queued" | "frozen";
+type CheckUnderWay = "running" | "queued" | "frozen"; // `queued` behind other gates of this machine, `frozen` under load
 
 interface RunOpts {
   cwd: string;

@@ -322,7 +322,7 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   await expect(row(page, "800").getByTestId("row-end")).not.toHaveText("Non collegato", { timeout: 20_000 });
 });
 
-test("CHROME-UNDER-04: a channel has no second row under its tab, and what people wrote passes behind the bar", async ({ page }) => {
+test("CHROME-UNDER-04i: a channel has no second row under its tab, and what people wrote passes behind the bar", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
   sql(...Array.from({ length: 60 }, (_, i) => received("811", "#canale-02", "Leo", `Riga ${i}`, 30 * MIN - i * 1000, "done", "whatsapp")));
   await page.setViewportSize({ width: 1440, height: 900 });

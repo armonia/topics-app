@@ -177,8 +177,6 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff, linesAbo
   );
 }
 
-// ── Write ───────────────────────────────────────────────────────────────────
-
 export function WriteCard({ filePath, content, linesAbove, isWriting, preview }: {
   filePath: string; content?: string; linesAbove?: number; isWriting?: boolean; preview?: boolean;
 }) {
@@ -706,7 +704,6 @@ export function UnknownCard({ args, result }: { args?: Record<string, unknown>; 
 }
 
 // ── Dispatcher ──────────────────────────────────────────────────────────────
-
 
 /** Card bodies set their own leading: they would otherwise inherit the body's 1.5
  *  (11 px text at 16.5 px lines). 1.25 is the leading of chat code blocks. */

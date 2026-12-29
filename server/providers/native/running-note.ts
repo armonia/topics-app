@@ -62,3 +62,23 @@ export function mcpProgressText(params: unknown): string | null {
   const far = Number.isInteger(done) && Number.isInteger(total) && total > 1 ? `${done}/${total}` : `${Math.floor((done / total) * 100)}%`;
   return message ? `${message} (${far})` : far;
 }
+
+/** Read a stream up to `maxBytes` and stop pulling: the rest is never downloaded. `onBytes` hears how much has arrived. */
+export async function readCapped(stream: ReadableStream<Uint8Array>, maxBytes: number, onBytes: (bytes: number) => void): Promise<string> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let out = "";
+  let bytes = 0;
+  try {
+    while (bytes < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      onBytes(bytes);
+      out += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.cancel().catch(() => { /* the other end is already gone */ });
+  }
+  return out + decoder.decode();
+}

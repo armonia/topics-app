@@ -1,3 +1,4 @@
+/** @covers CHROME-UNDER-04 */
 import { describe, expect, test } from 'bun:test';
 import { edgeSpeed } from './useDragEdgeScroll';
 
