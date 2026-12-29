@@ -7,7 +7,7 @@
  * nothing errored anywhere. `tasks.project_id` is `projectIdForPath(path)`;
  * `projects.id` is a different namespace, and a caller reading the id from
  * `GET /api/projects` picks the wrong one without any way to notice.
- * @covers KANBAN-05
+ * @covers KANBAN-05, KANBAN-BOARD-TARGET-01
  */
 import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -46,5 +46,31 @@ describe("board id from the projects UUID", () => {
     const resp = (await call(router, "POST", "/api/boards/topics-app-ar3jt5/tasks", { text: "z" }))!;
     expect(resp.status).toBe(201);
     expect((await resp.json()).projectId).toBe("topics-app-ar3jt5");
+  });
+
+  // On 28/12 the create landed on the real board while GET and PATCH with the same id answered 404.
+  test("POST, GET and PATCH by UUID all speak about the same board", async () => {
+    const made = await (await call(router, "POST", `/api/boards/${UUID}/tasks`, { text: "x" }))!.json();
+
+    const list = (await call(router, "GET", `/api/boards/${UUID}/tasks`))!;
+    expect(list.status).toBe(200);
+    expect((await list.json()).tasks.map((t: { id: string }) => t.id)).toContain(made.id);
+
+    const one = (await call(router, "GET", `/api/boards/${UUID}/tasks/${made.id}`))!;
+    expect(one.status).toBe(200);
+    expect((await one.json()).task.projectId).toBe(projectIdForPath(PATH));
+
+    const patched = (await call(router, "PATCH", `/api/boards/${UUID}/tasks/${made.id}`, { priority: 3 }))!;
+    expect(patched.status).toBe(200);
+    expect((await patched.json()).priority).toBe(3);
+  });
+
+  test("a card left under the UUID comes along to the board instead of becoming unreachable", async () => {
+    const made = await (await call(router, "POST", `/api/boards/${UUID}/tasks`, { text: "x" }))!.json();
+    db.run("UPDATE tasks SET project_id = ? WHERE id = ?", [UUID, made.id]);
+
+    const one = (await call(router, "GET", `/api/boards/${UUID}/tasks/${made.id}`))!;
+    expect(one.status).toBe(200);
+    expect((await one.json()).task.projectId).toBe(projectIdForPath(PATH));
   });
 });

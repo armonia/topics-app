@@ -2,6 +2,15 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.182 — 2026-12-29
+
+### Correzioni
+- **board** · one git counts every branch outside main (#6408)
+
+### Sotto il cofano
+- claude/card-e3439ee4-d82e-fotrz2 (card e3439ee4) (#6404)
+- **adopt-claude** · the suite cannot spawn itself without end on Windows (#6289)
+
 ## 2.5.181 — 2026-12-28
 
 ### Correzioni

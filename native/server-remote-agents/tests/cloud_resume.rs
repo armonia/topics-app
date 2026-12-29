@@ -1,5 +1,7 @@
 //! A cloud run read again after a restart, and the turns that end while the
 //! session still works in the background (the cases of `node.test.ts`).
+//!
+//! @covers KANBAN-CLOUD-WAIT-01
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -331,4 +333,35 @@ async fn a_session_is_resumed_only_inside_the_round_it_started_in() {
     assert_eq!(*stage.cloud.stopped.lock().unwrap(), [format!("sessions/{first}/archive")]);
     let left: Value = serde_json::from_slice(&std::fs::read(stage.root.join("state").join("runs.json")).unwrap()).unwrap();
     assert_eq!(left.as_object().unwrap().keys().collect::<Vec<_>>(), [&second]);
+}
+
+/// Card 8676a06f: a session that had to wait was moved to review (KANBAN-CLOUD-WAIT-01).
+#[tokio::test]
+async fn a_declared_wait_goes_back_to_waiting_with_the_branch_kept() {
+    let stage = Stage::new("wait");
+    let node = stage.node();
+    let sid = stage.start(&node).await;
+    node.read_run(&sid).await.unwrap();
+    let (branch, _) = stage.work();
+    stage.emit(result("w1", "My part is ready.\n\n`TOPICS-WAIT 40: the other delivery is not on main yet`\n"));
+    let report = serde_json::to_value(node.read_run(&sid).await.unwrap()).unwrap();
+    assert_eq!(
+        (&report["status"], &report["dispatchState"], &report["waitMinutes"], &report["reason"], &report["deliveryBranch"]),
+        (&json!("todo"), &json!("waiting"), &json!(40), &json!("the other delivery is not on main yet"), &json!(branch))
+    );
+    let said = report["comments"][0]["content"].as_str().unwrap();
+    assert!(said.contains("My part is ready.") && !said.contains("TOPICS-WAIT"), "{said}");
+    assert_ne!(report["comments"][0]["kind"], json!("delivery"));
+}
+
+#[tokio::test]
+async fn the_wait_form_quoted_before_the_summary_is_a_delivery() {
+    let stage = Stage::new("quoted");
+    let node = stage.node();
+    let sid = stage.start(&node).await;
+    node.read_run(&sid).await.unwrap();
+    stage.work();
+    stage.emit(result("w2", "The form is:\nTOPICS-WAIT 40: reason\nDone and verified."));
+    let report = node.read_run(&sid).await.unwrap();
+    assert_eq!((report.status, report.dispatch_state), ("review", "delivered"));
 }

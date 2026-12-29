@@ -376,6 +376,10 @@ impl TaskStore for DispatcherHost {
         delivery::remember_attempt_branch(self.card_board()?, task_id, branch)
     }
 
+    fn set_delivery_branch(&self, task_id: &str, branch: &str) -> PortResult<()> {
+        delivery::set_delivery_branch(self.card_board()?, task_id, branch)
+    }
+
     fn record_delivery(&self, args: Value) -> PortResult<()> {
         delivery::record_delivery(self.card_board()?, &args)
     }
