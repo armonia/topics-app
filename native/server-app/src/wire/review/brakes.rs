@@ -131,10 +131,12 @@ impl SwapBeat {
     }
 }
 
-/// A memory window that reads as sustained swap, left on disk where the server
-/// of `root` picks it up when it is built.
+/// A memory window that reads as sustained swap, for as long as the test runs. Its
+/// clock stands still at the newest sample: a sample is good for thirty seconds and
+/// no beat takes new ones here, so on a loaded machine the window went stale before
+/// the first beat had read it.
 #[cfg(test)]
-pub(crate) fn stage_sustained_swap(root: &std::path::Path) {
+pub(crate) fn stage_sustained_swap(app: &App) {
     let now = topics_server_core::js::now_ms();
     let samples: Vec<serde_json::Value> = (0..=10)
         .map(|i| {
@@ -142,9 +144,8 @@ pub(crate) fn stage_sustained_swap(root: &std::path::Path) {
             serde_json::json!({ "at": at, "availGB": 1.0, "swapins": i * 3_000, "compressorPages": 1_000, "pageSize": 16_384, "swapUsedMB": 4_000, "swapTotalMB": 8_000 })
         })
         .collect();
-    let state = topics_server_core::dirs::state_dir(root);
-    let file = topics_server_agents_around::machine::runtime_state::runtime_state_path(&state.to_string_lossy(), "mem-samples.json");
-    let file = std::path::PathBuf::from(file);
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(file, serde_json::json!({ "v": 1, "samples": samples }).to_string()).unwrap();
+    let file = app.ctx.data_dir.join("staged-mem-samples.json");
+    std::fs::write(&file, serde_json::json!({ "v": 1, "samples": samples }).to_string()).unwrap();
+    let store = topics_server_fleet::nodes::mem_signal::FileMemSampleStore(file);
+    app.services.swap(Arc::new(MemSignal::new(true, Some(Arc::new(store)), Some(Arc::new(move || now as f64)))));
 }
