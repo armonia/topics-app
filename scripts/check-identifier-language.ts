@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // addon: the native Node library Topics loads (`server/lib/native-addon.ts`).
+  "addon",
   // getpgid: the POSIX call for the process group of a pid (`server/lib/process-group.ts`).
   "getpgid",
   // codesign: the macOS tool that signs the Rust server (`scripts/lib/server-program-signature.ts`).
