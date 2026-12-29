@@ -20,7 +20,7 @@ use std::path::{Component, Path};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
-use crate::checkpoints::{active_thread, file, load, refused, topic, Topic};
+use crate::checkpoints::{active_thread, file, load, refused, topic, Reads, Topic};
 use crate::turns::{git, git_env, is_repo, list_points, restore_points, slug, with_worktree_index, TurnCheckpoint, REF_ROOT};
 use crate::{js, Env, Outcome, Reply, Request};
 
@@ -338,11 +338,11 @@ fn index(segment: &str) -> Option<usize> {
 }
 
 /// `planForManual`.
-fn manual_plan(env: &Env, db: &Connection, streaming: Streaming, topic: &Topic, checkpoint: &Value) -> Result<Plan, String> {
+fn manual_plan(env: &Env, db: &impl Reads, streaming: Streaming, topic: &Topic, checkpoint: &Value) -> Result<Plan, String> {
     let Some(project) = folder(topic) else { return Ok(Plan::refused("not-a-repo", "")) };
     let tree = checkpoint.get("treeCommit").filter(|v| js::truthy(v));
     let Some(tree) = tree else { return Ok(Plan::refused("legacy-checkpoint", "")) };
-    let active = turn_active(db, &topic.session, streaming).map_err(|e| e.to_string())?;
+    let active = db.read(|c| turn_active(c, &topic.session, streaming)).map_err(|e| e.to_string())?;
     // A value that is not one of this session's commits finds no checkpoint.
     build_plan(env, project, &topic.session, tree.as_str().unwrap_or_default(), active)
 }
@@ -397,9 +397,9 @@ fn truncate_after(db: &Connection, session: &str, kept: Option<&str>) -> rusqlit
     Ok(deleted)
 }
 
-/// `POST .../checkpoints/:idx/plan` and `/rollback`.
-fn manual(env: &Env, db: &Connection, streaming: Streaming, id: &str, idx: &str, rollback: bool) -> Reply {
-    let topic = match topic(db, id) {
+/// `POST .../checkpoints/:idx/plan` and, with the writer, `/rollback`.
+fn manual(env: &Env, db: &impl Reads, rollback: Option<&Connection>, streaming: Streaming, id: &str, idx: &str) -> Reply {
+    let topic = match db.read(|c| topic(c, id)) {
         Ok(Some(topic)) => topic,
         Ok(None) => return not_found("Topic not found"),
         Err(e) => return broken("topic", e),
@@ -417,9 +417,9 @@ fn manual(env: &Env, db: &Connection, streaming: Streaming, id: &str, idx: &str,
         Err(e) => return broken("restore plan", e),
     };
     let (can, verdict) = plan.verdict(true);
-    if !rollback {
+    let Some(writer) = rollback else {
         return Reply::ok(answer(&[("checkpoint", checkpoint)], &plan, verdict).into());
-    }
+    };
     if !can {
         return Reply::json(409, answer(&[("error", "Restore refused".into())], &plan, verdict).into());
     }
@@ -436,10 +436,10 @@ fn manual(env: &Env, db: &Connection, streaming: Streaming, id: &str, idx: &str,
             Err(e) => return Reply::json(500, answer(&[("error", e.into())], &plan, verdict).into()),
         }
     }
-    let cut = active_thread(db, &topic.session).and_then(|thread| {
+    let cut = active_thread(writer, &topic.session).and_then(|thread| {
         let keep = usize::try_from(count).unwrap_or(0).min(thread.len());
         let last = keep.checked_sub(1).map(|i| thread[i].as_str());
-        Ok((keep, truncate_after(db, &topic.session, last)?))
+        Ok((keep, truncate_after(writer, &topic.session, last)?))
     });
     let (keep, deleted) = match cut {
         Ok(cut) => cut,
@@ -475,7 +475,7 @@ fn requested(body: &[u8]) -> Result<Option<String>, &'static str> {
 }
 
 /// `targetTurnPoint`: the restore point a body names, and its plan.
-fn turn_target(env: &Env, db: &Connection, streaming: Streaming, topic: &Topic, body: &[u8]) -> Result<(Option<TurnCheckpoint>, Plan), Reply> {
+fn turn_target(env: &Env, db: &impl Reads, streaming: Streaming, topic: &Topic, body: &[u8]) -> Result<(Option<TurnCheckpoint>, Plan), Reply> {
     let Some(project) = folder(topic) else { return Ok((None, Plan::refused("not-a-repo", ""))) };
     let commit = requested(body).map_err(|message| Reply::json(400, json!({ "error": message })))?;
     let list = restore_points(project, &topic.session);
@@ -484,14 +484,14 @@ fn turn_target(env: &Env, db: &Connection, streaming: Streaming, topic: &Topic, 
         None => list.into_iter().next(),
     };
     let Some(target) = target else { return Ok((None, Plan::refused("no-checkpoint", commit.as_deref().unwrap_or_default()))) };
-    let active = turn_active(db, &topic.session, streaming).map_err(|e| broken("turn state", e))?;
+    let active = db.read(|c| turn_active(c, &topic.session, streaming)).map_err(|e| broken("turn state", e))?;
     let plan = build_plan(env, project, &topic.session, &target.commit, active).map_err(|e| broken("restore plan", e))?;
     Ok((Some(target), plan))
 }
 
 /// `POST .../turn-checkpoints/plan` and `/restore` (what `/rewind` calls).
-fn turn(env: &Env, db: &Connection, streaming: Streaming, id: &str, body: &[u8], restore: bool) -> Reply {
-    let topic = match topic(db, id) {
+fn turn(env: &Env, db: &impl Reads, streaming: Streaming, id: &str, body: &[u8], restore: bool) -> Reply {
+    let topic = match db.read(|c| topic(c, id)) {
         Ok(Some(topic)) => topic,
         Ok(None) => return not_found("Topic not found"),
         Err(e) => return broken("topic", e),
@@ -521,7 +521,15 @@ fn turn(env: &Env, db: &Connection, streaming: Streaming, id: &str, body: &[u8],
     }
 }
 
-pub(crate) fn handle(env: &Env, db: &Connection, request: &Request, streaming: Streaming) -> Option<Outcome> {
+/// Whether the address asks what a rollback or a restore would do.
+pub(crate) fn is_plan(method: &str, path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    method == "POST" && matches!(parts.as_slice(), ["", "api", "topics", _, "checkpoints", _, "plan"] | ["", "api", "topics", _, "turn-checkpoints", "plan"])
+}
+
+/// `writer`: the connection that writes, held by the caller. Without it only the plans
+/// are answered.
+pub(crate) fn handle(env: &Env, db: &impl Reads, writer: Option<&Connection>, request: &Request, streaming: Streaming) -> Option<Outcome> {
     let parts: Vec<&str> = request.path.split('/').collect();
     let ["", "api", "topics", id, kind @ ("checkpoints" | "turn-checkpoints"), rest @ ..] = parts.as_slice() else { return None };
     let dotted = |s: &&str| matches!(s.to_ascii_lowercase().as_str(), "." | ".." | "%2e" | ".%2e" | "%2e." | "%2e%2e");
@@ -531,12 +539,16 @@ pub(crate) fn handle(env: &Env, db: &Connection, request: &Request, streaming: S
     let invalid = || Some(Reply::json(400, json!({ "error": "invalid topic id" })).into());
     let Some(id) = crate::decode(id) else { return invalid() };
     // Before any route reads topic state, files or refs, whatever the method.
-    if let Some(reply) = refused(db, &id) {
-        return Some(reply.into());
+    match db.read(|c| Ok(refused(c, &id))) {
+        Ok(None) => {}
+        Ok(Some(reply)) => return Some(reply.into()),
+        Err(e) => return Some(broken("coordinator", e).into()),
     }
     let reply = match (request.method, *kind, rest) {
-        ("POST", "checkpoints", [idx, action @ ("plan" | "rollback")]) => manual(env, db, streaming, &id, &crate::decode(idx)?, *action == "rollback"),
-        ("POST", "turn-checkpoints", [action @ ("plan" | "restore")]) => turn(env, db, streaming, &id, request.body, *action == "restore"),
+        ("POST", "checkpoints", [idx, "plan"]) => manual(env, db, None, streaming, &id, &crate::decode(idx)?),
+        ("POST", "checkpoints", [idx, "rollback"]) => manual(env, db, Some(writer?), streaming, &id, &crate::decode(idx)?),
+        ("POST", "turn-checkpoints", ["plan"]) => turn(env, db, streaming, &id, request.body, false),
+        ("POST", "turn-checkpoints", ["restore"]) if writer.is_some() => turn(env, db, streaming, &id, request.body, true),
         // SECURITY: Bun joins any decoded id into `checkpoints/<id>.json`, so
         // `..%2F` reads other JSON files of the machine. Refused on purpose: a
         // chat id is never a path.

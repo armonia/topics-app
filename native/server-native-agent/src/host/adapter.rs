@@ -167,6 +167,9 @@ impl contract::Provider for Contract {
     fn is_turn_process_alive(&self, session_key: &str) -> Option<bool> {
         Some(self.0.is_turn_process_alive(session_key))
     }
+    async fn resync_stream(&self, session_key: &str) -> bool {
+        self.0.resync_stream(session_key).await
+    }
     fn owns_session(&self, session_key: &str) -> Option<bool> {
         Some(self.0.owns_session(session_key))
     }

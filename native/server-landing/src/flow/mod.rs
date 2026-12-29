@@ -87,6 +87,10 @@ pub struct Flow {
     options: FlowOptions,
     landings: LandingQueue,
     wait_stall: LandStall,
+    /// The same cap for lands that wait for git to read main.
+    unread_stall: LandStall,
+    /// Person-decided ones among them: the sweep relaunches them, CI phase or not.
+    unread_lands: Mutex<HashSet<String>>,
     lander: OnceLock<AutoLander>,
     meter: OnceLock<NodeDeliveryMeter>,
     sweeping: Mutex<Sweeping>,
@@ -105,6 +109,8 @@ impl Flow {
     pub fn new(ports: FlowPorts, options: FlowOptions, landings: LandingQueue) -> Arc<Self> {
         let flow = Arc::new(Self {
             wait_stall: LandStall::new(None, Some(options.land_wait_cap_ms)),
+            unread_stall: LandStall::new(None, Some(options.land_wait_cap_ms)),
+            unread_lands: Mutex::default(),
             ports,
             options,
             landings,

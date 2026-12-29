@@ -10,7 +10,7 @@ use super::words::{MAX_TECHNICAL_BOUNCES, TECHNICAL_ASK_NOTE};
 use super::{filled, head, lock, text, Flow};
 use crate::api::LandingPhase;
 use crate::auto_merge::{person_spoke_since_review, scheduled_review_cmd};
-use crate::ports::flow::thread_comment;
+use crate::ports::flow::{thread_comment, CiReturn};
 use crate::ports::{Card, ThreadComment};
 
 impl Flow {
@@ -112,6 +112,8 @@ impl Flow {
         }
         // A card back in review after hours starts a fresh wait.
         self.wait_stall.keep_only(&in_review.iter().cloned().collect());
+        self.unread_stall.keep_only(&in_review.iter().cloned().collect());
+        lock(&self.unread_lands).retain(|id| known.contains(id.as_str()));
         lock(&self.sweeping).read_without_bounce.retain(|id, _| known.contains(id.as_str()));
         for card in &self.ports.review.order_for_sweep(rows) {
             let id = text(card, "id").unwrap_or("");
@@ -174,8 +176,21 @@ impl Flow {
             }
             // The CI phase lives in memory: a person's decision in no queue is put back.
             if human {
+                let waited_for_git = lock(&self.unread_lands).contains(id);
                 if !self.ports.ci.pending(project).iter().any(|p| p == id) {
-                    self.ports.ci.return_to_ci_phase(project, id);
+                    if !waited_for_git {
+                        self.ports.ci.return_to_ci_phase(project, id);
+                    } else {
+                        // The reminder of a land waiting for git stays until that land is queued.
+                        let back = self.ports.ci.return_or_land(project, id)?;
+                        if back != CiReturn::No {
+                            // Before the land is queued: its own run may ask to wait again.
+                            lock(&self.unread_lands).remove(id);
+                        }
+                        if back == CiReturn::Land {
+                            self.enqueue_land(project, id, super::LandRunOpts::default());
+                        }
+                    }
                 }
                 continue;
             }

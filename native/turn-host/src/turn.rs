@@ -446,6 +446,9 @@ async fn agent_loop(
                 if denied.is_none() && name == "bash" {
                     denied = ctl.pumped(gate.bash(&t["input"], &autonomy, bash_cwd(&t["input"], Path::new(&workspace)), &created)).await.unwrap_or_else(|e| Some(e.to_string()));
                 }
+                if denied.is_none() && matches!(name, "write_file" | "edit_file") {
+                    denied = gate.file_write(&t["input"], Path::new(&workspace));
+                }
                 let hooked = denied.is_none() && !hooks::is_route_hooked(name);
                 let pre = if hooked {
                     ctl.pumped(hooks::run(hooks::Event::PreTool, &session, &workspace.to_string_lossy(), Some((name, &t["input"])))).await

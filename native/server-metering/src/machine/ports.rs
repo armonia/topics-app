@@ -61,6 +61,10 @@ pub trait GovernorHost: Send + Sync {
     /// `Err`: the signal did not go out.
     fn signal_tree(&self, pid: i32, signal: super::governor::Signal) -> Result<(), String>;
     fn log(&self, message: &str);
+    /// The process table as the brakes weigh it, with the command that routes
+    /// work elsewhere. Only what loads this computer is stopped, check or
+    /// command; with no table (`None`) nothing new is.
+    fn load_table(&self) -> Option<(Vec<super::heat::HeatRow>, String)>;
     fn note(&self, _task_id: &str, _text: &str) {}
     /// The commands of agent sessions, when the process table can tell them.
     fn agent_commands(&self) -> Option<Result<Vec<super::governor::FreezableRun>, String>> {
