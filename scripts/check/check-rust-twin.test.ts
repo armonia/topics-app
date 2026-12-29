@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { gitEnv } from "../tests/setup/bun-test-preload";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { check, isBunProduction } from "./check-rust-twin";
 
 const repos: string[] = [];
@@ -87,7 +87,7 @@ describe("the Rust twin gate", () => {
   });
 
   test("the step is in `gates`, for pull requests and merge groups", () => {
-    const ci = readFileSync(join(import.meta.dir, "..", ".github/workflows/ci.yml"), "utf8");
+    const ci = readFileSync(join(import.meta.dir, "../..", ".github/workflows/ci.yml"), "utf8");
     const gates = ci.split(/^ {2}(?=[a-z0-9-]+:$)/m).find((part) => part.startsWith("gates:")) ?? "";
     expect(gates).toContain('bun run check:rust-twin -- "$BASE"');
   });

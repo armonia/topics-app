@@ -21,7 +21,7 @@
 import { readFileSync, readdirSync, statSync } from "fs";
 import { join, relative, resolve } from "path";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 const SCAN_ROOT = "client/src";
 const EXTENSIONS = /\.(css|tsx?|jsx?)$/;
 const TEST_FILE = /\.test\.[tj]sx?$/;
