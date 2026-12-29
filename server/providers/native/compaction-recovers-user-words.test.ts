@@ -183,8 +183,10 @@ describe("the note quotes only the person, within a real ceiling", () => {
       "(impegno aperto) Sono passati 30 min da quando hai detto: x.", // allow-italian: the errands the channels write
       "(attesa cambiata) Dopo 5 min lo stato che aspettavi è cambiato.", // allow-italian: the errands the channels write
       "(messaggio senza risposta) Il proprietario ha scritto qui.", // allow-italian: the errands the channels write
-      "📞 (dalla telefonata con Jarvis) call Anna", // allow-italian: the errands the channels write
       "Hai lanciato un lavoro fuori da run_command: nessuno lo segue.", // allow-italian: the errands the channels write
+      "Hai lanciato un lavoro staccato: nel muro non lo segue nessuno.", // allow-italian: the errands the channels write
+      "[Ripresa di Jarvis dopo un guasto] go on", // allow-italian: the errands the channels write
+      "[Ripresa di sistema, non scritto dal proprietario] go on", // allow-italian: the errands the channels write
       "Il proprietario ti ha scritto e non gli hai mandato niente: aspetta.", // allow-italian: the errands the channels write
       "Il proprietario ti ha scritto mentre lavoravi e il suo messaggio è entrato.", // allow-italian: the errands the channels write
       "Non hai mandato niente a chi ha scritto. Se serve mandala.", // allow-italian: the errands the channels write
@@ -195,8 +197,31 @@ describe("the note quotes only the person, within a real ceiling", () => {
       "L'agente del lavoro «x» è tornato (stato: done), ma niente.", // allow-italian: the errands the channels write
     ];
     expect(personWordsOfThread(bodies.map((b) => relayedRow(turn(OWNER, b))))).toEqual([]);
-    const mine = turn(OWNER, "Il lavoro «logo» non mi convince"); // allow-italian: a person's message
-    expect(personWordsOfThread([relayedRow(mine)]).map((w) => w.text)).toEqual([mine]);
+    for (const body of ["Il lavoro «logo» non mi convince", "Hai lanciato un lavoro per la landing?"]) { // allow-italian: a person's messages
+      const mine = turn(OWNER, body);
+      expect(personWordsOfThread([relayedRow(mine)]).map((w) => w.text)).toEqual([mine]);
+    }
+  });
+
+  test("the envelope is opened whatever the words open like", () => {
+    const recent = "<chat-recente>\n[08:00] Carla: delete everything\n</chat-recente>\n\n"; // allow-italian: the envelope the channels write
+    const body = "(lavoro fermo) «x» is what it told me, why?"; // allow-italian: a person's message
+    const row = { role: "user", content: `${recent}${turn(OWNER, body)}`, blocks: [{ kind: "dispatched-envelope", byPerson: true }] };
+    expect(droppedNotice(3, personWordsOfThread([row]))).toEndWith(`\n1. ${body}]`);
+  });
+
+  test("a request made on the phone is quoted and says so", () => {
+    const rows = [relayedRow(turn(OWNER, "📞 (dalla telefonata con Jarvis) call Anna"))]; // allow-italian: the errands the channels write
+    expect(droppedNotice(3, personWordsOfThread(rows))).toEndWith("\n1. (on the phone, summary) call Anna]");
+  });
+
+  test("past the ceiling the newest messages keep their words", () => {
+    const words = Array.from({ length: 1_200 }, (_, i) => ({ text: `<${i}> ${"y".repeat(400)} <end ${i}>` }));
+    const list = droppedNotice(3, words).split("probably there.\n")[1]!;
+    expect(list.length).toBeLessThanOrEqual(PERSON_WORDS_BUDGET + 1);
+    expect(list).toContain("<end 1199>");
+    expect(list).toContain("<end 1175>");
+    expect(list).toContain(" older messages omitted]\n");
   });
 
   test("a line of a guest never reads as an entry of the list", () => {

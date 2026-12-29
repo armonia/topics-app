@@ -40,11 +40,15 @@ const NOTICE = /\n*\[(\d+) earlier messages of this conversation were removed/;
 const CHANNEL_TURN = /(?:^|\n)\(turno [0-9]+ · ([^\n]*)\)\n\n<messaggio da="([^"\n]*)"([^>\n]*)>\n/; // allow-italian: the envelope the channels write
 const CHANNEL_END = "\n</messaggio>"; // allow-italian: the envelope the channels write
 const CHANNEL_OWNER = 'proprietario="sì"'; // allow-italian: the envelope the channels write
-/** How the errands open that the service writes under a person's name. */
+/**
+ * How the errands open that the service writes under a person's name. The list
+ * only decides about a row nobody marked `byPerson`: a person may open the same way.
+ */
 const CHANNEL_ERRANDS = [
   "Richiesta del gruppo «", "(lavoro finito: ", "(lavoro fermo) «", "(lavoro appeso) «", // allow-italian: the errands the channels write
   "(impegno aperto) Sono passati ", "(attesa cambiata) Dopo ", "(messaggio senza risposta) ", // allow-italian: the errands the channels write
-  "📞 (dalla telefonata con Jarvis) ", "Hai lanciato un lavoro ", // allow-italian: the errands the channels write
+  "Hai lanciato un lavoro staccato: ", "Hai lanciato un lavoro fuori da run_command: ", // allow-italian: the errands the channels write
+  "[Ripresa di Jarvis dopo un guasto", "[Ripresa di sistema, non scritto", // allow-italian: the errands the channels write
   "Il proprietario ti ha scritto e non gli hai mandato niente", // allow-italian: the errands the channels write
   "Il proprietario ti ha scritto mentre lavoravi e il suo messaggio", // allow-italian: the errands the channels write
   "Non hai mandato niente a chi ha scritto.", // allow-italian: the errands the channels write
@@ -52,6 +56,8 @@ const CHANNEL_ERRANDS = [
 ];
 /** The reports on a background job, which carry its label before what tells them apart. */
 const CHANNEL_JOB_REPORT = /^(?:(?:Il|Del) lavoro «[^\n]*» che avevi lanciato |L'agente del lavoro «[^\n]*» è tornato \(stato: )/; // allow-italian: the errands the channels write
+/** What opens a request made on the phone: somebody's own, in the summary of the call. */
+const PHONE_REQUEST = "📞 (dalla telefonata con Jarvis) "; // allow-italian: the errands the channels write
 /** The block that carries the turns of an earlier chat, envelopes included, ahead of the real one. */
 const CARRIED_OPEN = "<conversazione-precedente>\n"; // allow-italian: the envelope the channels write
 const CARRIED_CLOSE = "\n</conversazione-precedente>"; // allow-italian: the envelope the channels write
@@ -87,17 +93,22 @@ function afterCarried(text: string): number {
   return at;
 }
 
-/** The parts of a message somebody wrote in a channel; null for a job, an errand of the service, or any other text. */
-function channelMessage(text: string): { before: string; sender: string; owner: boolean; body: string } | null {
+/** The parts of a turn of the channels, whoever wrote it; null for any other text. */
+function envelopeOf(text: string): { before: string; place: string; sender: string; owner: boolean; body: string } | null {
   const from = afterCarried(text);
   const own = text.slice(from);
   const found = CHANNEL_TURN.exec(own);
   if (!found || !text.endsWith(CHANNEL_END)) return null;
   const [envelope, place, sender, rest] = found as unknown as [string, string, string, string];
   const body = own.slice(found.index + envelope.length, own.length - CHANNEL_END.length).trim();
-  const errand = CHANNEL_ERRANDS.some((p) => body.startsWith(p)) || CHANNEL_JOB_REPORT.test(body);
-  if (place.startsWith(CHANNEL_JOB) || sender === "-" || errand) return null;
-  return { before: own.slice(0, found.index), sender, owner: rest.includes(CHANNEL_OWNER), body };
+  return { before: own.slice(0, found.index), place, sender, owner: rest.includes(CHANNEL_OWNER), body };
+}
+
+/** A turn that reads as somebody's message: not a job, not an errand of the service. */
+function isChannelMessage(text: string): boolean {
+  const turn = envelopeOf(text);
+  if (!turn || turn.place.startsWith(CHANNEL_JOB) || turn.sender === "-") return false;
+  return !CHANNEL_ERRANDS.some((p) => turn.body.startsWith(p)) && !CHANNEL_JOB_REPORT.test(turn.body);
 }
 
 /**
@@ -106,7 +117,7 @@ function channelMessage(text: string): { before: string; sender: string; owner: 
  * come first and what goes with them after. Any other text stays as it is.
  */
 function saidIn(text: string): string {
-  const message = channelMessage(text);
+  const message = envelopeOf(text);
   if (!message) return text;
   const { before, sender, owner } = message;
   const said: string[] = [];
@@ -132,6 +143,7 @@ function saidIn(text: string): string {
     quoted = ` [in reply to: ${headUnits(body.slice(CHANNEL_QUOTE.length, end), QUOTED_MAX)}]`;
     body = body.slice(end + 3).trim();
   }
+  if (body.startsWith(PHONE_REQUEST)) body = `(on the phone, summary) ${body.slice(PHONE_REQUEST.length)}`;
   if (body) said.push(body);
   const name = sender.lastIndexOf(" (");
   const who = owner ? "" : `${name > 0 ? sender.slice(0, name) : sender}: `;
@@ -182,6 +194,12 @@ function quotedList(words: readonly PersonWord[], budget: number): string {
   // Each entry costs its label, its files and a newline, whatever is left of its text.
   const frames = words.map((_, i) => labels[i]!.length + files[i]!.length + 1);
   const floors = texts.map((t, i) => frames[i]! + floorSize(t));
+  // Half the budget is the newest messages': past the ceiling they are not cut down with the rest.
+  for (let i = texts.length - 1, used = 0; i >= 0; i--) {
+    const whole = frames[i]! + Math.min(texts[i]!.length, PERSON_WORD_MAX) + (texts[i]!.length > PERSON_WORD_MAX ? CUT.length : 0);
+    if ((used += whole) > budget / 2) break;
+    floors[i] = whole;
+  }
   let first = 0;
   let room = budget;
   if (floors.reduce((a, b) => a + b, 0) > budget) {
@@ -189,6 +207,7 @@ function quotedList(words: readonly PersonWord[], budget: number): string {
     first = words.length;
     for (let used = 0; first > 0 && used + floors[first - 1]! <= room; first--) used += floors[first - 1]!;
   }
+  // Oldest first: the floors fit `room`, so the cutting stops before it reaches the newest half.
   const kept = fitted(texts.slice(first), room - frames.slice(first).reduce((a, b) => a + b, 0));
   const lines = kept.map((text, i) => `${labels[first + i]}${text}${files[first + i]}`);
   if (first > 0) lines.unshift(omittedLine(first));
@@ -294,7 +313,7 @@ export function personWordsOfThread(rows: readonly PersonRow[]): PersonWord[] {
     // carries its route: `byPerson` on the envelope says somebody typed it.
     // A row from before that mark is told by the channel's own envelope.
     const relayed = r.role === "user"
-      && blocks.some((b) => b.kind === "dispatched-envelope" && (b.byPerson === true || channelMessage(text) !== null));
+      && blocks.some((b) => b.kind === "dispatched-envelope" && (b.byPerson === true || isChannelMessage(text)));
     if (!text || (!relayed && !isPersonPrompt({ id: "", role: r.role, content: text, blocks }))) continue;
     // The one resume after our tool budget continues a turn: not typed either.
     if (blocks.some((b) => b.kind === "tool-budget-resume" && !(b as { byPerson?: boolean }).byPerson)) continue;

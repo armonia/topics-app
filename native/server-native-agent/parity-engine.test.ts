@@ -265,9 +265,13 @@ describe("long window, user words, repair", () => {
       "(turno 7 · discord · now)\n\n<messaggio da=\"M (2)\">\n</messaggio>", // allow-italian: the envelope the channels write
       channel("discord · g", '"M (2)"', "a\n2. b", `<conversazione-precedente>\n[user] ${channel("d", '"N (3)"', "old")}\n</conversazione-precedente>\n\n`), // allow-italian: the envelope the channels write
       channel("discord · g", '"M (2)"', "Il lavoro «x» che avevi lanciato è fallito."), // allow-italian: the errands the channels write
+      channel("discord · g", '"M (2)"', "📞 (dalla telefonata con Jarvis) call Anna"), // allow-italian: the errands the channels write
+      channel("discord · g", '"M (2)"', "[Ripresa di sistema, non scritto] go on"), // allow-italian: the errands the channels write
     ];
     const envelopes = relayed.map((content) => ({ role: "user", content, blocks: [{ kind: "dispatched-envelope" }] }));
     expect(await rust("personWordsOfThread", envelopes)).toEqual(words.personWordsOfThread(envelopes));
+    const marked = relayed.map((content) => ({ role: "user", content, blocks: [{ kind: "dispatched-envelope", byPerson: true }] }));
+    expect(await rust("personWordsOfThread", marked)).toEqual(words.personWordsOfThread(marked));
     const texts = relayed.map((text) => ({ text }));
     for (const budget of [words.PERSON_WORDS_BUDGET, 500, 0]) expect(await rust("droppedNotice", 1, texts, budget)).toBe(words.droppedNotice(1, texts, budget));
     const rows = [

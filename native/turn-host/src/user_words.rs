@@ -124,7 +124,17 @@ fn quoted_list(words: &[PersonWord], budget: usize) -> String {
     let texts: Vec<String> = said_words(words).iter().map(|w| w.text.replace('\n', INDENT)).collect();
     // Each entry costs its label, its files and a newline, whatever is left of its text.
     let frames: Vec<usize> = labels.iter().zip(&files).map(|(label, files)| units(label) + units(files) + 1).collect();
-    let floors: Vec<usize> = frames.iter().zip(&texts).map(|(frame, text)| frame + floor_size(text)).collect();
+    let mut floors: Vec<usize> = frames.iter().zip(&texts).map(|(frame, text)| frame + floor_size(text)).collect();
+    // Half the budget is the newest messages': past the ceiling they are not cut down with the rest.
+    let mut used = 0;
+    for ((floor, frame), text) in floors.iter_mut().zip(&frames).zip(&texts).rev() {
+        let whole = frame + units(text).min(PERSON_WORD_MAX) + if units(text) > PERSON_WORD_MAX { CUT.len() } else { 0 };
+        used += whole;
+        if used > budget / 2 {
+            break;
+        }
+        *floor = whole;
+    }
     let (mut first, mut room) = (0, budget);
     if floors.iter().sum::<usize>() > budget {
         room = room.saturating_sub(units(&omitted_line(words.len())) + 1);
@@ -138,6 +148,7 @@ fn quoted_list(words: &[PersonWord], budget: usize) -> String {
             first -= 1;
         }
     }
+    // Oldest first: the floors fit `room`, so the cutting stops before it reaches the newest half.
     let kept = fitted(texts.get(first..).unwrap_or_default(), room.saturating_sub(frames.iter().skip(first).sum()));
     let mut lines: Vec<String> = kept
         .iter()
