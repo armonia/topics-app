@@ -32,7 +32,8 @@ pub const KEYCHAIN_SOURCE: &str = "keychain:Claude Code-credentials";
 pub const EXHAUSTED_FALLBACK_MS: i64 = 30 * 60_000;
 const KEYCHAIN_PRESENCE_TTL: Duration = Duration::from_secs(30);
 /// A renewal rotates the refresh token, and a locked Keychain cannot take the
-/// new pair back: nothing is renewed from there until it is unlocked.
+/// new pair back. `~/.jcode/auth.json` mirrors the same pair, so nothing is
+/// renewed from the files either until it is unlocked.
 const LOCKED_RENEWAL: &str = "OAUTH_KEYCHAIN_LOCKED: the Keychain is locked, so the Claude credentials cannot be renewed. Unlock it and retry.";
 /// One line of `security -i` is cut at a fixed buffer (4096 bytes): stay under.
 const SECURITY_MAX_LINE: usize = 3500;
@@ -378,7 +379,7 @@ impl Auth {
 
     /// The kept answer, or the one a locked Keychain gets without any child.
     fn kept_lookup(&self, args: &[String], stamp: Option<&Stamp>) -> Option<SecurityOutput> {
-        self.inner.lookups.get(&args.join("\0"), stamp).or_else(|| {
+        self.inner.lookups.get_or_held(&args.join("\0"), stamp, || self.keychain_closed()).or_else(|| {
             self.keychain_closed().then(|| SecurityOutput { status: None, stdout: String::new(), stderr: "keychain locked".into() })
         })
     }
@@ -393,6 +394,11 @@ impl Auth {
 
     fn keychain_closed(&self) -> bool {
         (lock(&self.inner.unlocked))() == Some(false)
+    }
+
+    /// No renewal from any source: see `LOCKED_RENEWAL`.
+    fn locked_out(&self) -> bool {
+        self.keychain_enabled() && self.keychain_closed()
     }
 
     /// @internal Tests stand in for the Security framework.
@@ -853,7 +859,7 @@ impl Auth {
         self.state().source_path = Some(found.source.clone());
         let c = &found.creds;
         // Without a refresh token there is nothing to renew: the API will say.
-        let locked = found.source == KEYCHAIN_SOURCE && self.keychain_closed();
+        let locked = self.locked_out();
         let left = c.expires_at - js::now_ms() as f64;
         let token = if left > REFRESH_MARGIN_MS || c.refresh_token.is_empty() || (locked && left > 0.0) {
             c.access_token.clone()
@@ -912,7 +918,7 @@ impl Auth {
         }
         let spent = reread.unwrap_or(creds);
         // Asked again here: it may have locked while we waited for the file lock.
-        if source == KEYCHAIN_SOURCE && self.keychain_closed() {
+        if self.locked_out() {
             return Err(AuthError::Failed(LOCKED_RENEWAL.into()));
         }
         let next = self.refresh_credentials(&spent).await?;
@@ -927,7 +933,7 @@ impl Auth {
     /// sources still carry it. `Ok(None)` means a new `/login` is needed.
     pub async fn recover_after_401(&self, stale: &str) -> Result<Option<String>, AuthError> {
         // While locked nothing can be read again: the copy in memory is all there is.
-        if !(self.keychain_enabled() && self.keychain_closed()) {
+        if !self.locked_out() {
             self.forget_secrets();
         }
         let Some(on_disk) = self.current_credentials().await? else { return Ok(None) };

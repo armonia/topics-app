@@ -9,8 +9,8 @@
  * and the flag stays off unless the test turns it on.
  * @covers CHAT-REL-06, SYSTEM-03
  */
-import { describe, expect, test, beforeEach, afterEach } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "fs";
+import { describe, expect, test, beforeEach, afterEach, setSystemTime } from "bun:test";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -18,6 +18,8 @@ import {
   writeCredentials, getAccessToken, setKeychainUnlockedForTests, type KeychainRunResult,
 } from "./auth";
 import { claudeLoginSource } from './login-source';
+import { CloudApi } from "../claude-cloud/api";
+import { renewedDirLogin } from "../claude-cloud/creds";
 import { securityArgs } from "../../../tests/helpers/security-stdin";
 
 const HOME_VERA = process.env.HOME;
@@ -233,6 +235,97 @@ describe("the Keychain candidate", () => {
         expect(renewals).toBe(0);
       });
     }
+
+    // A process just started holds no copy, and `~/.jcode/auth.json` mirrors the Keychain's pair.
+    const mirrorPath = () => join(homeDir, ".jcode", "auth.json");
+    function mirror(leftMs: number) {
+      mkdirSync(join(homeDir, ".jcode"), { recursive: true });
+      writeFileSync(mirrorPath(), JSON.stringify({ anthropic_accounts: [{ access: "kc-live", refresh: "kc-refresh", expires: Date.now() + leftMs }] }));
+    }
+    const mirroredRefresh = () => JSON.parse(readFileSync(mirrorPath(), "utf8")).anthropic_accounts[0].refresh;
+
+    for (const [name, leftMs] of [["about to expire", 60_000], ["expired", -60_000]] as const) {
+      test(`fresh process, locked, mirrored key ${name}: no renewal from the file`, async () => {
+        mirror(leftMs);
+        setKeychainUnlockedForTests(() => false);
+        const token = await getAccessToken().catch((e: Error) => e.message);
+        expect(renewals).toBe(0);
+        if (leftMs > 0) expect(token).toBe("kc-live");
+        else expect(token).toStartWith("OAUTH_KEYCHAIN_LOCKED");
+        expect(await recoverAfter401("kc-live")).toBeNull();
+        expect(renewals).toBe(0);
+        expect(mirroredRefresh()).toBe("kc-refresh");
+        expect(calls).toEqual([]);
+      });
+    }
+
+    test("it locks while the renewal waits for the file lock: no renewal", async () => {
+      item = null;
+      mirror(-60_000);
+      let unlocked = true;
+      setKeychainUnlockedForTests(() => unlocked);
+      const lock = `${mirrorPath()}.lock`;
+      writeFileSync(lock, JSON.stringify({ pid: 1, at: Date.now() }));
+      const asked = getAccessToken().catch((e: Error) => e.message);
+      await Bun.sleep(100);
+      unlocked = false;
+      rmSync(lock);
+      expect(await asked).toStartWith("OAUTH_KEYCHAIN_LOCKED");
+      expect(renewals).toBe(0);
+    });
+
+    test("where the Keychain is off, the file is renewed as before", async () => {
+      process.env.TOPICS_CREDENTIALS_KEYCHAIN = "0";
+      mirror(-60_000);
+      setKeychainUnlockedForTests(() => false);
+      expect(await getAccessToken()).toBe("new");
+      expect(renewals).toBe(1);
+      expect(mirroredRefresh()).toBe("new-refresh");
+    });
+
+    test("the copy in memory outlives a cloud refusal and an hour only while locked", async () => {
+      (item!.claudeAiOauth as Record<string, unknown>).expiresAt = Date.now() + 5 * 3_600_000;
+      let unlocked = true;
+      setKeychainUnlockedForTests(() => unlocked);
+      expect(await getAccessToken()).toBe("kc-live");
+      const warm = calls.length;
+      let sent = 0;
+      const refusing = new CloudApi(
+        async () => ({ accessToken: (await getAccessToken())!, orgUuid: "o" }),
+        async () => { sent++; return new Response("no", { status: sent % 2 ? 401 : 403 }); },
+      );
+      unlocked = false;
+      try {
+        for (let i = 1; i <= 2; i++) {
+          await expect(refusing.defaultEnvironmentId()).rejects.toThrow("rifiuta l'account");
+          // One request per question: the kept token is not tried in a loop.
+          expect(sent).toBe(i);
+          expect(await getAccessToken()).toBe("kc-live");
+        }
+        setSystemTime(new Date(Date.now() + 61 * 60_000));
+        expect(await getAccessToken()).toBe("kc-live");
+        expect(calls.length).toBe(warm);
+        // Unlocked, an hour and a refusal both make it read again.
+        unlocked = true;
+        await getAccessToken();
+        expect(calls.length).toBe(warm * 2);
+        await expect(refusing.defaultEnvironmentId()).rejects.toThrow("rifiuta l'account");
+        await getAccessToken();
+        expect(calls.length).toBe(warm * 3);
+      } finally { setSystemTime(); }
+      expect(renewals).toBe(0);
+    });
+
+    test("the CLI is not asked to renew a cloud login folder either", async () => {
+      setKeychainUnlockedForTests(() => false);
+      const now = 1_000_000;
+      let ran = 0;
+      for (const [leftMs, token] of [[60_000, "dir"], [-60_000, undefined]] as const) {
+        writeFileSync(join(homeDir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "dir", expiresAt: now + leftMs } }));
+        expect((await renewedDirLogin(homeDir, { now, renew: async () => { ran++; } }))?.accessToken).toBe(token as string);
+      }
+      expect(ran).toBe(0);
+    });
 
     test("an item that cannot be read for another reason than \"not found\" is not rewritten", () => {
       for (const [status, stdout] of [[36, ""], [null, ""], [0, "not json"]] as const) {

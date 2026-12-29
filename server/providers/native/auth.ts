@@ -240,13 +240,15 @@ const keychainClosed = (): boolean => _unlocked() === false;
 
 /**
  * A renewal rotates the refresh token, and a locked Keychain cannot take the new
- * pair back: it would live in this process only, and a restart would log the
- * CLI out too. So nothing is renewed from there until it is unlocked.
+ * pair back. The files are no way around it: `~/.jcode/auth.json` mirrors the
+ * same pair, so renewing from there leaves a spent token in the Keychain. While
+ * it is locked nothing is renewed, whatever the source.
  */
+export const keychainLockedOut = (): boolean => keychainEnabled() && keychainClosed();
 const LOCKED_RENEWAL = "OAUTH_KEYCHAIN_LOCKED: the Keychain is locked, so the Claude credentials cannot be renewed. Unlock it and retry.";
 
 function keptLookup(args: string[], stamp: string | null): KeychainRunResult | null {
-  return _lookups.get(args.join("\0"), stamp) ?? (keychainClosed() ? LOCKED : null);
+  return _lookups.get(args.join("\0"), stamp, keychainClosed) ?? (keychainClosed() ? LOCKED : null);
 }
 
 function keepLookup(args: string[], stamp: string | null, r: KeychainRunResult): KeychainRunResult {
@@ -830,7 +832,7 @@ export async function getAccessToken(): Promise<string | null> {
   if (fresh) return creds.accessToken;
   // Senza refresh token non c'è niente da rinnovare: si usa il token, e se è morto lo dice l'API.
   if (!creds.refreshToken) return creds.accessToken;
-  if (creds.sourcePath === KEYCHAIN_SOURCE && keychainClosed()) {
+  if (keychainLockedOut()) {
     if (creds.expiresAt > Date.now()) return creds.accessToken;
     throw new Error(LOCKED_RENEWAL);
   }
@@ -884,7 +886,7 @@ function renewSerialized(
 
       const spent = reread ?? creds;
       // Asked again here: it may have locked while we waited for the file lock.
-      if (sourcePath === KEYCHAIN_SOURCE && keychainClosed()) throw new Error(LOCKED_RENEWAL);
+      if (keychainLockedOut()) throw new Error(LOCKED_RENEWAL);
       const next = await refreshCredentials(spent);
       // Written WHERE it was read: see the header. A renewal that is not saved
       // logs the user's CLI out, so a failed write keeps the pair in memory
@@ -905,6 +907,14 @@ function renewSerialized(
 }
 
 /**
+ * After a refusal the secrets are read again. While the Keychain is locked they
+ * cannot be: the copy in memory is all there is, so it stays.
+ */
+export function forgetRefusedSecrets(): void {
+  if (!keychainLockedOut()) forgetSecrets();
+}
+
+/**
  * A 401 ON A TOKEN THAT LOOKED FRESH.
  *
  * `getAccessToken` renews on the clock, five minutes before `expiresAt`. But
@@ -922,8 +932,7 @@ function renewSerialized(
  * fixes it. The caller says so in the chat instead of retrying forever.
  */
 export async function recoverAfter401(staleToken: string): Promise<string | null> {
-  // While locked nothing can be read again: the copy in memory is all there is.
-  if (!(keychainEnabled() && keychainClosed())) forgetSecrets();
+  forgetRefusedSecrets();
   const onDisk = await currentCredentials();
   if (!onDisk) return null;
   if (onDisk.sourcePath) _sourcePath = onDisk.sourcePath;

@@ -11,6 +11,7 @@ import { cloudApiIsReal, type CloudCredentials } from "./api";
 import { runBounded } from "../../lib/bounded-spawn";
 import { createSecretCache, isLastingAnswer, keychainStamp, readSecretFile } from "../../lib/secret-cache";
 import { defaultKeychainUnlocked } from "../../lib/keychain-unlocked";
+import { keychainLockedOut } from "../native/auth";
 
 interface OAuthBlob {
   accessToken: string;
@@ -18,13 +19,14 @@ interface OAuthBlob {
 
 interface Found { exitCode: number | null; stdout: string; timedOut?: boolean }
 const found = createSecretCache<Found>();
+const keychainLocked = (): boolean => defaultKeychainUnlocked() === false;
 
 /** `security find-generic-password … -w`, run again only when the Keychain changed; never on a locked one. */
 async function findSecret(service: string): Promise<Found> {
   const stamp = keychainStamp();
-  const hit = found.get(service, stamp);
+  const hit = found.get(service, stamp, keychainLocked);
   if (hit) return hit;
-  if (defaultKeychainUnlocked() === false) return { exitCode: null, stdout: "" };
+  if (keychainLocked()) return { exitCode: null, stdout: "" };
   const r = await runBounded(["security", "find-generic-password", "-s", service, "-w"], { stdout: "pipe", stderr: "ignore", timeoutMs: 10_000 });
   if (isLastingAnswer(r.exitCode)) found.set(service, stamp, r);
   return r;
@@ -106,9 +108,9 @@ function keychainDirBlob(dir: string): string | null {
   if (process.platform !== "darwin" || process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return null;
   const service = dirKeychainService(dir);
   const stamp = keychainStamp();
-  const hit = found.get(service, stamp);
+  const hit = found.get(service, stamp, keychainLocked);
   if (hit) return hit.exitCode === 0 ? hit.stdout : null;
-  if (defaultKeychainUnlocked() === false) return null;
+  if (keychainLocked()) return null;
   try {
     const stdout = execFileSync("security", ["find-generic-password", "-s", dirKeychainService(dir), "-w"], {
       encoding: "utf8",
@@ -203,6 +205,8 @@ export async function renewedDirLogin(
   const l = readDirLogin(dir);
   if (!l) return null;
   if (l.expiresAt === null || l.expiresAt - now > RENEW_MARGIN_MS) return l;
+  // The CLI could not save the renewed pair in a locked Keychain either, and would open its dialog.
+  if (keychainLockedOut()) return l.expiresAt > now ? l : null;
   try { await (opts.renew ?? runClaudeStatus)(dir); } catch { /* unreadable after: the re-read below says it */ }
   return readDirLogin(dir);
 }

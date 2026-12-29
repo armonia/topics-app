@@ -40,7 +40,8 @@ export function forgetSecrets(): void {
 }
 
 export interface SecretCache<T> {
-  get(key: string, stamp: string | null): T | undefined;
+  /** `locked`: asked only about an answer past its age. While it says yes nothing can be read again, so that answer stays. */
+  get(key: string, stamp: string | null, locked?: () => boolean): T | undefined;
   set(key: string, stamp: string | null, value: T): void;
 }
 
@@ -48,9 +49,10 @@ export function createSecretCache<T>(now: () => number = Date.now): SecretCache<
   const kept = new Map<string, { stamp: string; at: number; value: T }>();
   caches.add(kept);
   return {
-    get(key, stamp) {
+    get(key, stamp, locked = () => false) {
       const hit = kept.get(key);
-      return hit && stamp !== null && hit.stamp === stamp && now() - hit.at < SECRET_MAX_AGE_MS ? hit.value : undefined;
+      if (!hit || stamp === null || hit.stamp !== stamp) return undefined;
+      return now() - hit.at < SECRET_MAX_AGE_MS || locked() ? hit.value : undefined;
     },
     set(key, stamp, value) {
       if (stamp === null) kept.delete(key);

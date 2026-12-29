@@ -31,6 +31,10 @@ pub fn is_source(path: &Path) -> bool {
 
 /// `keychainEnabled`: macOS only; `TOPICS_CREDENTIALS_KEYCHAIN` 1 or 0 decides, else on outside tests.
 pub fn enabled() -> bool {
+    #[cfg(test)]
+    if let Some((enabled, _)) = TEST_KEYCHAIN.with(std::cell::Cell::get) {
+        return enabled;
+    }
     if !cfg!(target_os = "macos") {
         return false;
     }
@@ -86,15 +90,15 @@ fn unlocked() -> Option<bool> {
 
 #[cfg(test)]
 thread_local! {
-    /// A test's locked Keychain, seen by its own thread only.
-    pub static TEST_CLOSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A test's Keychain as `(enabled, closed)`, seen by its own thread only.
+    pub static TEST_KEYCHAIN: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Is the Keychain known to be locked?
 pub fn closed() -> bool {
     #[cfg(test)]
-    if TEST_CLOSED.with(std::cell::Cell::get) {
-        return true;
+    if let Some((_, closed)) = TEST_KEYCHAIN.with(std::cell::Cell::get) {
+        return closed;
     }
     unlocked() == Some(false)
 }
@@ -182,14 +186,20 @@ struct Kept {
 struct Documents(Mutex<Option<Kept>>);
 
 impl Documents {
-    /// What `read` answers, asked again only when `stamp` moved. No item is not kept.
-    fn get(&self, stamp: Option<(SystemTime, u64)>, read: impl FnOnce() -> Vec<Value>) -> Vec<Value> {
+    /// What `read` answers, asked again only when `stamp` moved or the answer is
+    /// past its age. No item is not kept. While `closed` nothing can be read
+    /// again: what is held stays, whatever its age.
+    fn get(&self, now: Instant, stamp: Option<(SystemTime, u64)>, closed: impl FnOnce() -> bool, read: impl FnOnce() -> Vec<Value>) -> Vec<Value> {
         let mut kept = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(k) = kept.as_ref().filter(|k| Some(k.stamp) == stamp && k.at.elapsed() < MAX_AGE) {
+        let held = kept.as_ref().filter(|k| Some(k.stamp) == stamp);
+        if let Some(k) = held.filter(|k| now.saturating_duration_since(k.at) < MAX_AGE) {
             return k.documents.clone();
         }
+        if closed() {
+            return held.map(|k| k.documents.clone()).unwrap_or_default();
+        }
         let documents = read();
-        *kept = stamp.filter(|_| !documents.is_empty()).map(|stamp| Kept { stamp, at: Instant::now(), documents: documents.clone() });
+        *kept = stamp.filter(|_| !documents.is_empty()).map(|stamp| Kept { stamp, at: now, documents: documents.clone() });
         documents
     }
 
@@ -212,7 +222,7 @@ pub fn forget() {
 pub fn read_documents() -> Vec<Value> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let stamp = home.and_then(|h| stamp_of(&h.join("Library/Keychains/login.keychain-db")));
-    DOCUMENTS.get(stamp, || read_documents_with(&security, closed(), &login_user()))
+    DOCUMENTS.get(Instant::now(), stamp, closed, || read_documents_with(&security, closed(), &login_user()))
 }
 
 fn read_documents_with(run: Runner, closed: bool, user: &str) -> Vec<Value> {
@@ -415,12 +425,26 @@ mod tests {
         };
         let first = Some((SystemTime::UNIX_EPOCH, 1));
         for _ in 0..20 {
-            documents.get(first, read);
+            documents.get(Instant::now(), first, || false, read);
         }
         assert_eq!(asked.get(), 1);
-        documents.get(Some((SystemTime::UNIX_EPOCH, 2)), read);
+        documents.get(Instant::now(), Some((SystemTime::UNIX_EPOCH, 2)), || false, read);
         documents.clear();
-        documents.get(Some((SystemTime::UNIX_EPOCH, 2)), read);
+        documents.get(Instant::now(), Some((SystemTime::UNIX_EPOCH, 2)), || false, read);
         assert_eq!(asked.get(), 3);
+    }
+
+    /// MP-AUTH-02: an hour later the item is read again, unless the Keychain is locked.
+    #[test]
+    fn a_held_document_outlives_its_age_only_while_the_keychain_is_locked() {
+        let documents = Documents::default();
+        let (start, stamp) = (Instant::now(), Some((SystemTime::UNIX_EPOCH, 1)));
+        documents.get(start, stamp, || false, || vec![json!("held")]);
+        let later = start + MAX_AGE;
+        assert_eq!(documents.get(later, stamp, || true, Vec::new), [json!("held")]);
+        // A database being written has no stamp: nothing is answered, nothing is lost.
+        assert!(documents.get(later, None, || true, Vec::new).is_empty());
+        assert_eq!(documents.get(later, stamp, || true, Vec::new), [json!("held")]);
+        assert_eq!(documents.get(later, stamp, || false, || vec![json!("read again")]), [json!("read again")]);
     }
 }
