@@ -8,9 +8,9 @@ import { matchesQuery, type AutomationArea, type AutomationLevel, type Automatio
 import { usageTotal } from './automationsHead';
 import type { JobRun, ScheduledJob } from './scheduledJobs';
 
-export type ItemKind = 'agent' | 'card' | 'command' | 'app';
+export type ItemKind = 'agent' | 'card' | 'command' | 'workflow' | 'app';
 export type ItemFilter = 'all' | 'look' | 'off';
-export type ItemGrouping = 'project' | 'agent' | 'area' | 'system';
+export type ItemGrouping = 'state' | 'project' | 'agent' | 'area' | 'system';
 
 export interface AutomationItem {
   id: string;
@@ -21,6 +21,8 @@ export interface AutomationItem {
   running: boolean;
   /** It fires on one date and never again. */
   once: boolean;
+  /** On in both engines that know it, so it starts twice: the switch turns both off. */
+  twice?: boolean;
   project: string | null;
   agent: string | null;
   area: AutomationArea | null;
@@ -66,14 +68,36 @@ function ofJob(job: ScheduledJob, { projects, agents, jobAgents }: ListSources):
   const agentId = action.kind === 'agent' ? action.agentId ?? null : null;
   return {
     id: `job:${job.id}`, title: job.name, kind: action.kind, enabled: job.enabled, running: job.lastRun?.status === 'running', once: job.schedule.kind === 'at',
-    level: job.waitsForSwitchOn ? 'te' : job.enabled && isBadRun(job.lastRun) ? 'rotto' : 'va',
+    level: job.waitsForSwitchOn || job.asks ? 'te' : job.enabled && isBadRun(job.lastRun) ? 'rotto' : 'va',
     project: projects.get(job.projectId ?? '') ?? null,
     agent: agentId ? agents.get(agentId) ?? agentName(agentId) : jobAgents.get(job.id) ?? null,
     area: null, system: 'topics', next: job.enabled && job.nextRunAt ? Date.parse(job.nextRunAt) : null, day: job.day ?? [], hub: null, job,
   };
 }
 
-/** Every automation once: a job both engines know is the hub's row with the job's commands. */
+/**
+ * An off copy brought over from Jarvis, before Jarvis has said whether it runs
+ * the job: switching it on or running it could start a second engine (AUTO-06).
+ */
+export function waitsForJarvisList(job: ScheduledJob | null, listed: boolean): boolean {
+  return !listed && job !== null && !job.enabled && !job.shadow && job.createdBy === 'importer';
+}
+
+/**
+ * A job two engines know has one state and one switch: the ones of who runs it.
+ * Topics runs it when its copy is on and records nothing only (shadow);
+ * otherwise it is Jarvis's, and the Topics copy is left out, so that no command
+ * of the row can switch a second engine on (AUTO-06).
+ */
+function merged(item: AutomationItem, job: ScheduledJob, sources: ListSources): AutomationItem {
+  const own = ofJob(job, sources);
+  const project = own.project ?? item.project;
+  if (!job.enabled || job.shadow) return { ...item, project };
+  const twice = item.hub?.enabled === true;
+  return { ...item, job, project, enabled: true, running: own.running, next: own.next, level: twice ? 'rotto' : own.level === 'te' ? own.level : item.level, ...(twice ? { twice } : {}) };
+}
+
+/** Every automation once: a job both engines know is the hub's row, commanded by the engine that runs it. */
 export function automationList(sources: ListSources): AutomationItem[] {
   const byId = new Map(sources.jobs.map((job) => [job.id, job]));
   const hub = sources.rows.map((row) => {
@@ -81,8 +105,7 @@ export function automationList(sources: ListSources): AutomationItem[] {
     const job = row.jobId ? byId.get(row.jobId) : undefined;
     if (!job) return item;
     byId.delete(job.id);
-    const own = ofJob(job, sources);
-    return { ...item, job, project: own.project ?? item.project, running: own.running, level: own.level === 'te' ? own.level : item.level, enabled: own.enabled };
+    return merged(item, job, sources);
   });
   return [...hub, ...sources.own.map((row) => ofHub(row, true, sources)), ...[...byId.values()].map((job) => ofJob(job, sources))];
 }
@@ -102,8 +125,11 @@ export function matchesItem(item: AutomationItem, filter: ItemFilter, query: str
 export interface ItemGroup { id: string; name: string | null; items: AutomationItem[] }
 
 const LAST = ['none', 'once', 'computer'];
+const STATES = ['look', 'next', 'off'];
 
 function groupOf(item: AutomationItem, by: ItemGrouping): string {
+  // The panel's own reading: what needs a look, what starts next, what is off.
+  if (by === 'state') return needsLook(item) ? 'look' : item.enabled ? 'next' : 'off';
   if (by === 'system') return item.kind === 'app' ? 'computer' : `system:${item.system}`;
   if (item.kind === 'app') return 'computer';
   if (item.once) return 'once';
@@ -112,14 +138,15 @@ function groupOf(item: AutomationItem, by: ItemGrouping): string {
   return name ? `name:${name}` : 'none';
 }
 
-/** In a group what needs a look, what runs, the costliest, what is off. The groups with something to look at first, then the named ones by name, what has none, the one-time jobs and this computer. */
+/** In a group what needs a look, what runs, the costliest, what is off. The groups with something to look at first, then the named ones by name, what has none, the one-time jobs and this computer. By state: the three sections in their order, what starts next in time order. */
 export function groupItems(items: AutomationItem[], by: ItemGrouping): ItemGroup[] {
   const groups = new Map<string, AutomationItem[]>();
   for (const item of items) groups.set(groupOf(item, by), [...(groups.get(groupOf(item, by)) ?? []), item]);
   const rank = (item: AutomationItem) => (needsLook(item) ? 0 : item.running ? 1 : item.enabled ? 2 : 3);
+  const nextAt = (item: AutomationItem) => (by === 'state' ? item.next ?? Number.MAX_SAFE_INTEGER : 0);
   return [...groups]
-    .map(([id, list]) => ({ id, name: id.startsWith('name:') ? id.slice(5) : null, items: [...list].sort((a, b) => rank(a) - rank(b) || usageTotal(b.hub?.usage ?? null) - usageTotal(a.hub?.usage ?? null) || a.title.localeCompare(b.title)) }))
-    .sort((a, b) => Number(b.items.some(needsLook)) - Number(a.items.some(needsLook)) || LAST.indexOf(a.id) - LAST.indexOf(b.id) || (a.name ?? a.id).localeCompare(b.name ?? b.id));
+    .map(([id, list]) => ({ id, name: id.startsWith('name:') ? id.slice(5) : null, items: [...list].sort((a, b) => rank(a) - rank(b) || nextAt(a) - nextAt(b) || usageTotal(b.hub?.usage ?? null) - usageTotal(a.hub?.usage ?? null) || a.title.localeCompare(b.title)) }))
+    .sort((a, b) => (by === 'state' ? STATES.indexOf(a.id) - STATES.indexOf(b.id) : 0) || Number(b.items.some(needsLook)) - Number(a.items.some(needsLook)) || LAST.indexOf(a.id) - LAST.indexOf(b.id) || (a.name ?? a.id).localeCompare(b.name ?? b.id));
 }
 
 /** What starts from now to `until`, in time order. */

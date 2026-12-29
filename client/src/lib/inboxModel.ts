@@ -194,9 +194,12 @@ export function quietItemsOf(
   });
 }
 
-/** The seen items of «Mark all seen»: exactly the finished rows listed. */
+/** A scheduled job whose last round failed: it waits for a look, unlike a turn that is just finished. */
+export const isFailedRound = (item: Pick<InboxItem, 'kind' | 'tier'>): boolean => item.kind === 'job' && item.tier === 'error';
+
+/** The seen items of «Mark all seen»: exactly the finished rows listed. A failed automation is counted, not listed among them. */
 export function markAllSeenItems(model: InboxModel): AttentionSeenItem[] {
-  return model.finished.map((f) => f.seen);
+  return model.finished.filter((f) => !isFailedRound(f)).map((f) => f.seen);
 }
 
 /** A history row's day, for the «History» tab's groups: today, yesterday, or the date. */

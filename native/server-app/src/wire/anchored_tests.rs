@@ -44,21 +44,21 @@ async fn loosenings(app: &Arc<App>) -> [u16; 2] {
     ]
 }
 
-async fn converted(app: &Arc<App>) -> u16 {
-    status(app, "POST", "/api/scheduled-jobs/none/convert-to-card", json!({ "projectId": "p" })).await
+async fn switched_on(app: &Arc<App>) -> u16 {
+    status(app, "PATCH", "/api/boards/p/scheduled-cards/none", json!({ "enabled": true })).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn with_no_key_and_no_off_the_interface_header_is_not_the_person() {
     let (_at, app) = anchored("anchored", None).await;
     assert_eq!(loosenings(&app).await, [403, 403]);
-    assert_eq!(converted(&app).await, 403, "a scheduled card takes the person, not the header");
+    assert_eq!(switched_on(&app).await, 403, "a scheduled card takes the person, not the header");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_owners_off_lets_the_app_speak_for_the_person() {
     let (_at, app) = anchored("anchored-off", Some("off\n")).await;
     assert_eq!(loosenings(&app).await, [200, 200]);
-    // Past the gate: the job does not exist, which Bun answers with a 400.
-    assert_eq!(converted(&app).await, 400);
+    // Past the gate: the recurrence does not exist.
+    assert_eq!(switched_on(&app).await, 404);
 }
