@@ -4,7 +4,7 @@ A pure function in `shared/` SHALL say, for a card in review, whether it is a pe
 
 A card SHALL go on by itself only while somebody is coming for it: a check run, a reviewer, an agent, or a land a person already approved. With nobody coming it SHALL be a person's.
 
-A question classed `technical` or `system` SHALL NOT be quoted to a person as a question. A card with the board's automatic merge off SHALL be a person's once its work is finished, and the answer SHALL say that approving does not merge. While a reviewer has still to look at it, it is the reviewer's.
+A question classed `technical` or `system` SHALL NOT be quoted to a person as a question. A card its launch ceiling stopped SHALL be a person's, asked whether to try again or close it, never with the ceiling's own accounts. A commit the checks gave no outcome on after every measure SHALL go back to the agent, once per commit, also when an earlier sweep had left a question about it: it SHALL become a person's question only when no agent can take it. A card with the board's automatic merge off SHALL be a person's once its work is finished, and the answer SHALL say that approving does not merge. While a reviewer has still to look at it, it is the reviewer's.
 
 The server SHALL compute the answer for every card in review it sends, reading the whole thread, and SHALL put it in one field of the card, `reviewPlace`: the section, a phrase as a translation key with its variables (`reason` when it is a person's, `at` when it goes on), and whether approving merges. A card that is not in review SHALL not carry the field. The list and the single card SHALL say the same.
 
@@ -35,4 +35,11 @@ Every count of cards in review that wait for a person SHALL read that field and 
 - **WHEN** the board tab, the bell, the section and `/api/needs-you` count them
 - **THEN** they SHALL say the same number, over the same cards
 
-> Tests: `shared/review-place.test.ts`, `server/services/tasks/review-place.test.ts`, `server/services/tasks/review-counts.test.ts`.
+#### Scenario: no outcome from the checks
+- **GIVEN** a delivered commit measured three times with no outcome
+- **WHEN** the review sweep reads the card
+- **THEN** the card SHALL go back to its agent, and no question SHALL be left for the person
+- **WHEN** no agent can take it
+- **THEN** the card SHALL stay in review with the question
+
+> Tests: `server/routes/tasks-review-sweep.test.ts`, `shared/review-place.test.ts`, `server/services/tasks/review-place.test.ts`, `server/services/tasks/review-counts.test.ts`.

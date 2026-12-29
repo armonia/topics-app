@@ -2,8 +2,9 @@
 //! (`server/services/board-ask-routing.ts`). The registry of who is waiting is
 //! process memory: [`RoutedAsks`], one per server.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 
+use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::Connection;
@@ -11,6 +12,8 @@ use topics_server_shared::shared::ask_class::{parse_person_ask_class, AskClass};
 
 use super::text;
 use crate::ports::RunPorts;
+use crate::pure::board_questions::{question_block, read_answers_text};
+use crate::pure::js_text::{collapse_spaces, pattern};
 
 /// How long the card is held for an owner that stopped coming back.
 const OWNER_HEARTBEAT_MS: i64 = 120_000;
@@ -30,11 +33,28 @@ struct RoutedAsk {
     question_key: String,
     text: String,
     options: Vec<String>,
+    /// Every question of the ask, the first included.
+    asked: Vec<Asked>,
     is_child: bool,
     asked_at: i64,
     touched_at: i64,
     /// Its turn was closed (`releaseRoutedAsks`): nobody waits for the reply.
     asker_gone: bool,
+}
+
+/// One question of an ask: its key, and what its buttons say next to the label they stand for.
+#[derive(Debug, Clone)]
+struct Asked {
+    key: String,
+    words: Vec<String>,
+    labels: Vec<String>,
+}
+
+impl Asked {
+    /// Whoever asked reads the label it wrote, not the explanation beside it.
+    fn label_of(&self, said: &str) -> String {
+        self.words.iter().position(|w| w == said).and_then(|i| self.labels.get(i)).cloned().unwrap_or_else(|| said.to_string())
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -43,6 +63,8 @@ pub struct Ask {
     pub text: String,
     pub ask_class: Option<AskClass>,
     pub options: Vec<String>,
+    /// The same options as the thread prints them: with their explanation, and the recommended one marked.
+    pub words: Vec<String>,
     /// Pictures of the question and of its options, as the agent wrote them.
     pub images: Vec<String>,
     /// Which option carries which picture.
@@ -66,6 +88,21 @@ fn filled(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| !text::trim(s).is_empty())
 }
 
+/// `Label (explanation) (consigliata)`: one line, so the block's layout holds. // allow-italian: the word the thread prints
+fn option_words(option: &Value) -> Option<String> {
+    static MARK: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)[{S}]*\((?:consigliat[oa]|recommended)\)[{S}]*$")); // allow-italian: the word agents write
+    static FENCE: LazyLock<Regex> = LazyLock::new(|| pattern(r"`{3,}"));
+    let label = text::trim(filled(if option.is_string() { option } else { &option["label"] })?);
+    let why = option["description"].as_str().map(|d| collapse_spaces(&FENCE.replace_all(d, ""))).unwrap_or_default();
+    let (why, recommended) = (text::trim(&why), option["recommended"] == Value::Bool(true));
+    if why.is_empty() && !recommended {
+        return Some(label.to_string());
+    }
+    let marked = recommended || MARK.is_match(label);
+    let why = if why.is_empty() { String::new() } else { format!(" ({why})") };
+    Some(format!("{}{why}{}", MARK.replace(label, ""), if marked { " (consigliata)" } else { "" })) // allow-italian: the word the thread prints
+}
+
 /// The first question of an `ask_user_question`.
 pub fn normalize_ask(questions: &[Value]) -> Option<Ask> {
     let q = questions.first()?;
@@ -77,6 +114,7 @@ pub fn normalize_ask(questions: &[Value]) -> Option<Ask> {
     let key = named(&q["key"]).or_else(|| named(&q["header"])).unwrap_or_else(|| "answer".into());
     let choices = q["options"].as_array().map(Vec::as_slice).unwrap_or_default();
     let options = choices.iter().filter_map(|o| filled(if o.is_string() { o } else { &o["label"] })).map(|l| text::trim(l).to_string()).collect();
+    let words = choices.iter().filter_map(option_words).collect();
     let option_images: Vec<(String, String)> = choices
         .iter()
         .filter_map(|o| Some((text::trim(o["label"].as_str()?).to_string(), text::trim(filled(&o["image"])?).to_string())))
@@ -89,7 +127,7 @@ pub fn normalize_ask(questions: &[Value]) -> Option<Ask> {
         }
     }
     let ask_class = parse_person_ask_class(&q["class"]);
-    Some(Ask { key, text: question.to_string(), ask_class, options, images, option_images })
+    Some(Ask { key, text: question.to_string(), ask_class, options, words, images, option_images })
 }
 
 #[derive(Debug, Serialize)]
@@ -177,7 +215,10 @@ impl RoutedAsks {
     /// the session has no card. One question per card.
     pub fn route(&self, db: &Connection, ports: &dyn RunPorts, session_key: &str, questions: &[Value]) -> Option<RoutedAskOutcome> {
         let owner = ports.board_task_for_session(db, session_key)?;
-        let q = normalize_ask(questions)?;
+        let all: Vec<Ask> = questions.iter().filter_map(|one| normalize_ask(std::slice::from_ref(one))).collect();
+        let first = all.first()?;
+        // One rendez-vous, so one row and one identity, however many questions it holds.
+        let (key, said) = (first.key.clone(), all.iter().map(|one| one.text.as_str()).collect::<Vec<_>>().join("\n"));
         let now = ports.now_ms();
         let outcome = |shown: bool, ask_id: Option<String>, created: Option<bool>, busy: Option<Busy>| RoutedAskOutcome {
             task_id: owner.task_id.clone(),
@@ -189,7 +230,7 @@ impl RoutedAsks {
         };
         if let Some(open) = self.of(&owner.task_id) {
             // The same question again: this leg is the heartbeat.
-            if open.session_key == session_key && open.question_key == q.key && open.text == q.text {
+            if open.session_key == session_key && open.question_key == key && open.text == said {
                 self.lock().iter_mut().filter(|r| r.task_id == owner.task_id).for_each(|r| r.touched_at = now);
                 return Some(outcome(true, Some(open.ask_id), Some(false), None));
             }
@@ -204,20 +245,38 @@ impl RoutedAsks {
             }
         }
         let intro = if owner.is_child { "Una sessione di lavoro di questo task chiede:" } else { "Domanda a meta' turno:" };
-        let pictures = if q.option_images.is_empty() {
-            String::new()
-        } else {
-            let list: Vec<String> = q
+        let mut images: Vec<&String> = Vec::new();
+        all.iter().flat_map(|one| &one.images).for_each(|i| if !images.contains(&i) { images.push(i) });
+        let body_of = |one: &Ask, opening: &str| {
+            let list: Vec<String> = one
                 .option_images
                 .iter()
-                .map(|(label, image)| format!("{label} = n. {}", q.images.iter().position(|i| i == image).map_or(0, |p| p + 1)))
+                .map(|(label, image)| format!("{label} = n. {}", images.iter().position(|i| *i == image).map_or(0, |p| p + 1)))
                 .collect();
-            format!("\n\nImmagini: {}", list.join(", "))
+            let pictures = if list.is_empty() { String::new() } else { format!("\n\nImmagini: {}", list.join(", ")) };
+            let class = one.ask_class.map(|c| format!("\n\nClasse: {}", class_label(c))).unwrap_or_default();
+            format!("{opening}{}{pictures}{class}", one.text)
         };
-        let media: Vec<String> = q.images.iter().map(|i| ports.ask_image_path(i)).collect();
-        let class = q.ask_class.map(|c| format!("\n\nClasse: {}", class_label(c))).unwrap_or_default();
-        let content = format!("{intro}\n\n{}{pictures}{class}", q.text);
-        let Some(ask_id) = comment(ports, &owner.task_id, &owner.project_id, &content, &q.options, &media, session_key) else {
+        let media: Vec<String> = images.iter().map(|i| ports.ask_image_path(i)).collect();
+        // More than one question: a block each, written whole here. One alone keeps the thread's own writer.
+        let (content, options) = if all.len() > 1 {
+            let opening = format!("{intro} ");
+            let blocks: Vec<String> = all.iter().enumerate().map(|(i, one)| question_block(&body_of(one, if i == 0 { &opening } else { "" }), &one.words)).collect();
+            (blocks.join("\n\n"), Vec::new())
+        } else {
+            (body_of(first, &format!("{intro}\n\n")), first.words.clone())
+        };
+        let asked: Vec<Asked> = all
+            .iter()
+            .enumerate()
+            .map(|(i, one)| Asked {
+                // Two questions with no key of their own share the default one: the text tells them apart.
+                key: if all[..i].iter().any(|other| other.key == one.key) { one.text.clone() } else { one.key.clone() },
+                words: one.words.clone(),
+                labels: one.options.clone(),
+            })
+            .collect();
+        let Some(ask_id) = comment(ports, &owner.task_id, &owner.project_id, &content, &options, &media, session_key) else {
             return Some(outcome(false, None, None, None));
         };
         let mut open = self.lock();
@@ -227,9 +286,10 @@ impl RoutedAsks {
             ask_id: ask_id.clone(),
             session_key: session_key.into(),
             project_id: owner.project_id.clone(),
-            question_key: q.key,
-            text: q.text,
-            options: q.options,
+            question_key: key,
+            text: said,
+            options: first.options.clone(),
+            asked,
             is_child: owner.is_child,
             asked_at: now,
             touched_at: now,
@@ -267,7 +327,11 @@ impl RoutedAsks {
             return nothing;
         }
         let mut answers = Map::new();
-        answers.insert(open.question_key, body.into());
+        let each = (open.asked.len() > 1).then(|| read_answers_text(body, open.asked.len())).flatten();
+        match each {
+            Some(each) => open.asked.iter().zip(each).for_each(|(q, said)| drop(answers.insert(q.key.clone(), q.label_of(&said).into()))),
+            None => drop(answers.insert(open.question_key, open.asked.first().map_or_else(|| body.to_string(), |q| q.label_of(body)).into())),
+        }
         RoutedAnswer { delivered: ports.ask_deliver(&open.session_key, Value::Object(answers)).unwrap_or(false), stale: None }
     }
 

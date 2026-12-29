@@ -150,8 +150,10 @@ fn card_comment_content(content: &str, max: usize) -> String {
     }
     if let Some(open) = content.find(QUESTION_FENCE) {
         if js_text::len(&content[..open]) < max {
-            if let Some(close) = content[open + QUESTION_FENCE.len()..].find(FENCE) {
-                let end = open + QUESTION_FENCE.len() + close + FENCE.len();
+            // The last block of the comment: a card needs every question.
+            let last = content.rfind(QUESTION_FENCE).unwrap_or(open) + QUESTION_FENCE.len();
+            if let Some(close) = content[last..].find(FENCE) {
+                let end = last + close + FENCE.len();
                 let keep = js_text::len(&content[..end]).max(max);
                 return format!("{}…", js_text::head(content, keep));
             }
@@ -225,6 +227,7 @@ fn card_comments_for(svc: &TaskService, ids: &[String], last_words: &mut HashMap
             .map(|(i, c)| {
                 let max = if i == chosen { CARD_COMMENT_CHARS } else { CARD_CONTEXT_CHARS };
                 let mut v = json!({ "author": c.author, "content": card_comment_content(&c.content, max), "kind": c.kind });
+                if !c.media.is_empty() && c.content.contains(QUESTION_FENCE) { v["media"] = json!(c.media) }
                 let optional = [
                     ("messageId", &c.message_id),
                     ("origin", &c.origin),

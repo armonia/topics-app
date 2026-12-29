@@ -75,6 +75,7 @@ export const REVIEW_CARDS: Record<string, ReviewCard> = {
   ask_money: { is: "ask.question", over: { human_ask: "May I spend 20 euros?", human_ask_class: "money" } },
   ask_visual: { is: "ask.question", over: { human_ask: "Does it look right?", human_ask_class: "visual" } },
   ask_technical: { is: "at.queued", over: { human_ask: "Which parser?", human_ask_class: "technical" } },
+  ask_out_of_launches: { is: "ask.spent", over: { human_ask: "Tetto della card: 17 tentativi, $4.32 spesi.", human_ask_class: "decision" } }, // allow-italian: the server's note
   ask_system: { is: "ask.asks_to_look", over: { human_ask: "Look at it", human_ask_class: "system" } },
 
   // A person did something, or was left something.
