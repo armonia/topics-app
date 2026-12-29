@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use serde_json::{json, Map, Value};
 use topics_server_core::js;
+use topics_server_core::secret_cache::{file_stamp, keychain_stamp, keychain_unlocked, SecretCache, Stamp};
 
 use super::cli_user_agent::CliUserAgent;
 use super::env::{js_number, number_value, pretty, slice_utf16, truthy, Env};
@@ -270,6 +271,11 @@ struct Inner {
     /// Held while the Keychain is asked whether it has a login.
     asking: tokio::sync::Mutex<()>,
     next_id: AtomicU64,
+    /// One `security` per lookup and per change of the Keychain, one read per change of a file.
+    lookups: SecretCache<SecurityOutput>,
+    documents: SecretCache<Value>,
+    /// Asked before `security`, which on a locked Keychain opens the password dialog.
+    unlocked: Mutex<fn() -> Option<bool>>,
 }
 
 /// One process's view of the credentials. Cheap to clone; clones share state.
@@ -304,6 +310,9 @@ impl Auth {
                 in_flight: Mutex::new(None),
                 asking: tokio::sync::Mutex::new(()),
                 next_id: AtomicU64::new(1),
+                lookups: SecretCache::default(),
+                documents: SecretCache::default(),
+                unlocked: Mutex::new(keychain_unlocked),
             }),
         }
     }
@@ -357,12 +366,63 @@ impl Auth {
         args
     }
 
+    /// The kept answer, or the one a locked Keychain gets without any child.
+    fn kept_lookup(&self, args: &[String], stamp: Option<&Stamp>) -> Option<SecurityOutput> {
+        self.inner.lookups.get(&args.join("\0"), stamp).or_else(|| {
+            let locked = (lock(&self.inner.unlocked))() == Some(false);
+            locked.then(|| SecurityOutput { status: None, stdout: String::new(), stderr: "keychain locked".into() })
+        })
+    }
+
+    fn keep_lookup(&self, args: &[String], stamp: Option<Stamp>, r: SecurityOutput) -> SecurityOutput {
+        // Found and "no such item" last; a refusal or a deadline is asked again.
+        if matches!(r.status, Some(0 | 44)) {
+            self.inner.lookups.set(&args.join("\0"), stamp, r.clone());
+        }
+        r
+    }
+
+    /// @internal Tests stand in for the Security framework.
+    pub fn set_keychain_probe(&self, probe: fn() -> Option<bool>) {
+        *lock(&self.inner.unlocked) = probe;
+    }
+
+    fn forget_secrets(&self) {
+        self.inner.lookups.clear();
+        self.inner.documents.clear();
+    }
+
     pub fn find_keychain_item(&self, account: Option<&str>, with_secret: bool) -> SecurityOutput {
-        self.inner.security.run_sync(&Self::lookup_args(account, with_secret))
+        let args = Self::lookup_args(account, with_secret);
+        // The stamp is taken BEFORE the read: a change during it is seen by the next one.
+        let stamp = keychain_stamp(&self.inner.env.home());
+        match self.kept_lookup(&args, stamp.as_ref()) {
+            Some(kept) => kept,
+            None => self.keep_lookup(&args, stamp, self.inner.security.run_sync(&args)),
+        }
     }
 
     async fn find_keychain_item_async(&self, account: Option<&str>, with_secret: bool) -> SecurityOutput {
-        self.inner.security.run(&Self::lookup_args(account, with_secret)).await
+        let args = Self::lookup_args(account, with_secret);
+        let stamp = keychain_stamp(&self.inner.env.home());
+        match self.kept_lookup(&args, stamp.as_ref()) {
+            Some(kept) => kept,
+            None => {
+                let r = self.inner.security.run(&args).await;
+                self.keep_lookup(&args, stamp, r)
+            }
+        }
+    }
+
+    /// `read_json` of a credential file, done again only when it changed.
+    fn credential_document(&self, path: &str) -> Option<Value> {
+        let stamp = file_stamp(std::path::Path::new(path));
+        if let Some(kept) = self.inner.documents.get(path, stamp.as_ref()) {
+            return Some(kept);
+        }
+        let doc = read_json(path)?;
+        self.inner.documents.set(path, stamp, doc.clone());
+        Some(doc)
     }
 
     fn item_credentials(r: &SecurityOutput) -> Option<Sourced> {
@@ -411,6 +471,8 @@ impl Auth {
 
     /// The CLI's sibling keys are preserved: only the rotating pair changes.
     pub fn write_keychain(&self, next: &Credentials) -> Result<(), String> {
+        // The item is rewritten whole: its sibling keys are read now, not from memory.
+        self.forget_secrets();
         let account = self.keychain_account();
         let current = self.find_keychain_item(Some(&account), true);
         let mut doc = match serde_json::from_str::<Value>(current.stdout.trim()) {
@@ -426,6 +488,7 @@ impl Auth {
             .map(String::from)
             .to_vec();
         let r = self.inner.security.run_sync(&args);
+        self.forget_secrets();
         if r.status == Some(0) {
             return Ok(());
         }
@@ -442,7 +505,7 @@ impl Auth {
     fn file_credentials(&self) -> Vec<Sourced> {
         self.credential_paths()
             .into_iter()
-            .filter_map(|path| Some(Sourced { creds: parse_any_format(&read_json(&path)?)?, source: path }))
+            .filter_map(|path| Some(Sourced { creds: parse_any_format(&self.credential_document(&path)?)?, source: path }))
             .collect()
     }
 
@@ -697,7 +760,7 @@ impl Auth {
         if source == KEYCHAIN_SOURCE {
             return self.read_keychain_async().await.map(|s| s.creds);
         }
-        parse_any_format(&read_json(source)?)
+        parse_any_format(&self.credential_document(source)?)
     }
 
     /// Gone (a logout), rather than unreadable for now.
@@ -817,6 +880,7 @@ impl Auth {
     /// The API refused a token that looked fresh: re-read, and renew only if the
     /// sources still carry it. `Ok(None)` means a new `/login` is needed.
     pub async fn recover_after_401(&self, stale: &str) -> Result<Option<String>, AuthError> {
+        self.forget_secrets();
         let Some(on_disk) = self.current_credentials().await? else { return Ok(None) };
         self.state().source_path = Some(on_disk.source.clone());
         if on_disk.creds.access_token != stale {

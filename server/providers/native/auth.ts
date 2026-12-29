@@ -37,6 +37,8 @@ import { join } from "path";
 import { spawnSync } from "child_process";
 import { runBounded } from "../../lib/bounded-spawn";
 import { writeFileAtomic } from "../../lib/atomic-write";
+import { createSecretCache, forgetSecrets, isLastingAnswer, keychainStamp, readSecretFile } from "../../lib/secret-cache";
+import { defaultKeychainUnlocked } from "../../lib/keychain-unlocked";
 
 /**
  * Il client id di Claude Code. Non è un segreto (sta in chiaro in ogni
@@ -174,6 +176,7 @@ let _runnerAsync: KeychainRunnerAsync = defaultAsyncRunner;
  * @internal
  */
 export function setKeychainRunnerForTests(run: KeychainRunner | null, runAsync?: KeychainRunnerAsync): void {
+  forgetSecrets();
   _runner = run ?? defaultRunner;
   _runnerAsync = runAsync ?? (run ? async (cmd, args) => run(cmd, args) : defaultAsyncRunner);
 }
@@ -222,12 +225,36 @@ function keychainLookup(account: string | null, withSecret: boolean): string[] {
   return args;
 }
 
-export function findKeychainItem(account: string | null, withSecret: boolean): KeychainRunResult {
-  return _runner("security", keychainLookup(account, withSecret));
+// One `security` per lookup and per change of the Keychain (secret-cache.ts).
+const _lookups = createSecretCache<KeychainRunResult>();
+/** A locked Keychain is not asked: `security` would open the password dialog. */
+const LOCKED: KeychainRunResult = { status: null, stdout: "", stderr: "keychain locked" };
+let _unlocked: () => boolean | null = defaultKeychainUnlocked;
+/** @internal */
+export function setKeychainUnlockedForTests(probe: (() => boolean | null) | null): void {
+  _unlocked = probe ?? defaultKeychainUnlocked;
 }
 
-function findKeychainItemAsync(account: string | null, withSecret: boolean): Promise<KeychainRunResult> {
-  return _runnerAsync("security", keychainLookup(account, withSecret));
+function keptLookup(args: string[], stamp: string | null): KeychainRunResult | null {
+  return _lookups.get(args.join("\0"), stamp) ?? (_unlocked() === false ? LOCKED : null);
+}
+
+function keepLookup(args: string[], stamp: string | null, r: KeychainRunResult): KeychainRunResult {
+  if (isLastingAnswer(r.status)) _lookups.set(args.join("\0"), stamp, r);
+  return r;
+}
+
+export function findKeychainItem(account: string | null, withSecret: boolean): KeychainRunResult {
+  const args = keychainLookup(account, withSecret);
+  // The stamp is taken BEFORE the read: a change during it is seen by the next one.
+  const stamp = keychainStamp();
+  return keptLookup(args, stamp) ?? keepLookup(args, stamp, _runner("security", args));
+}
+
+async function findKeychainItemAsync(account: string | null, withSecret: boolean): Promise<KeychainRunResult> {
+  const args = keychainLookup(account, withSecret);
+  const stamp = keychainStamp();
+  return keptLookup(args, stamp) ?? keepLookup(args, stamp, await _runnerAsync("security", args));
 }
 
 /** The usable pair in one lookup's answer; `null` for no item, a blank one, or an unreadable one. */
@@ -282,6 +309,8 @@ function keychainAccount(): string {
  * `-U` updates the item in place instead of adding a duplicate.
  */
 export function writeKeychainCredentials(next: OAuthCredentials): void {
+  // The item is rewritten whole: its sibling keys are read now, not from memory.
+  forgetSecrets();
   const account = keychainAccount();
   const cur = findKeychainItem(account, true);
   let doc: Record<string, unknown> = {};
@@ -294,6 +323,7 @@ export function writeKeychainCredentials(next: OAuthCredentials): void {
     expiresAt: next.expiresAt,
   };
   const r = _runner("security", ["add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", account, "-w", JSON.stringify(doc)]);
+  forgetSecrets();
   if (r.status !== 0) throw new Error(`keychain write failed: ${r.stderr.trim() || `exit ${r.status}`}`);
 }
 
@@ -437,7 +467,7 @@ function fileCredentials(): Array<OAuthCredentials & { sourcePath: string }> {
   const candidates: Array<OAuthCredentials & { sourcePath: string }> = [];
   for (const path of credentialPaths()) {
     try {
-      const raw = JSON.parse(readFileSync(path, "utf-8"));
+      const raw = JSON.parse(readSecretFile(path));
       const parsed = parseAnyFormat(raw);
       if (parsed) candidates.push({ ...parsed, sourcePath: path });
     } catch {
@@ -684,7 +714,7 @@ export function unsavedCredentialsError(): string | null {
 /** The credentials stored at ONE source, whatever the other sources hold. */
 async function readSource(sourcePath: string): Promise<OAuthCredentials | null> {
   if (sourcePath === KEYCHAIN_SOURCE) return readKeychainCredentialsAsync();
-  try { return parseAnyFormat(JSON.parse(readFileSync(sourcePath, "utf-8"))); }
+  try { return parseAnyFormat(JSON.parse(readSecretFile(sourcePath))); }
   catch { return null; }
 }
 
@@ -873,6 +903,7 @@ function renewSerialized(
  * fixes it. The caller says so in the chat instead of retrying forever.
  */
 export async function recoverAfter401(staleToken: string): Promise<string | null> {
+  forgetSecrets();
   const onDisk = await currentCredentials();
   if (!onDisk) return null;
   if (onDisk.sourcePath) _sourcePath = onDisk.sourcePath;
