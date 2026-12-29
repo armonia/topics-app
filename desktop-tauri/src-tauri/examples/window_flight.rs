@@ -84,10 +84,23 @@ fn main() {
 
                 // The time it really takes.
                 let asked = Instant::now();
-                let (laid, page, window) = on_main(&app, move || unsafe {
-                    (picture::lay(torn as mac::id), picture::page_of(main as mac::id), picture::page_of(torn as mac::id))
-                });
+                let lay = {
+                    let app = app.clone();
+                    move || {
+                        let flight = window_flight::announce();
+                        let (number, level) = on_main(&app, move || unsafe { picture::keep_above(torn) }).expect("the window is on the screen");
+                        let photo = unsafe { picture::photo_of(number) };
+                        let laid = on_main(&app, move || unsafe {
+                            let laid = picture::lay(torn, photo, flight);
+                            picture::back_to_level(torn, level);
+                            laid
+                        });
+                        (flight, laid)
+                    }
+                };
+                let (flight, laid) = lay();
                 println!("the picture was on the screen after {} ms (laid: {laid})", asked.elapsed().as_millis());
+                let (page, window) = on_main(&app, move || unsafe { (picture::page_of(main as mac::id), picture::page_of(torn as mac::id)) });
                 if !laid {
                     println!("FAILED: no picture of our own window");
                     std::process::exit(1);
@@ -99,7 +112,7 @@ fn main() {
                 let place = landing_on_screen(page, Landing { x: TAB.0, y: TAB.1, w: TAB.2, h: TAB.3, view: page.2 }).expect("the tab is in the window");
                 let start = Instant::now();
                 on_main(&app, move || unsafe {
-                    let source = picture::fly(place, Motion { duration: 400.0, curve }).expect("it flies");
+                    let source = picture::fly(flight, place, Motion { duration: 400.0, curve }).expect("it flies");
                     picture::see_through(source, true);
                 });
                 let mut path = Vec::new();
@@ -123,12 +136,12 @@ fn main() {
                     on_main(&app, move || unsafe { picture::see_through(torn, false) });
                     std::thread::sleep(Duration::from_millis(500));
                     shoot("before.png".into());
-                    on_main(&app, move || unsafe { picture::lay(torn as mac::id) });
+                    let (flight, _) = lay();
                     std::thread::sleep(Duration::from_millis(300));
                     shoot("laid.png".into());
                     let start = Instant::now();
                     on_main(&app, move || unsafe {
-                        if let Some(source) = picture::fly(place, Motion { duration: 8000.0, curve }) { picture::see_through(source, true); }
+                        if let Some(source) = picture::fly(flight, place, Motion { duration: 8000.0, curve }) { picture::see_through(source, true); }
                     });
                     while start.elapsed() < Duration::from_millis(8300) {
                         shoot(format!("flight-{:05}.png", start.elapsed().as_millis()));

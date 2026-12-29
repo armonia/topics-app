@@ -9,6 +9,9 @@ without a bounce, as the system's Quick Look panel goes back to the icon of its 
 - the flight SHALL NOT delay the tab: the tab is asked back first, and its content SHALL
   be drawn, alive and in front under the picture. No picture, no answer from the shell or
   from the page, an app older than the flight: the tab comes back at once, without it;
+- taking the picture SHALL NOT hold up the main window, however busy the computer;
+- the tab in the strip SHALL be out of sight 600 ms at most, and SHALL be shown once it
+  is in its place, not at the start of its project's strip;
 - the picture SHALL wait for the tab 700 ms at most, then leave;
 - a window with other tabs SHALL stay where it is, and its picture SHALL go all the same;
 - a window that gave up its last tab SHALL go out of sight as its picture sets off;
@@ -25,4 +28,4 @@ without a bounce, as the system's Quick Look panel goes back to the icon of its 
 #### Scenario: a shell that does not answer
 - **GIVEN** a shell that never says whether the picture set off
 - **WHEN** the tab is brought back
-- **THEN** its content SHALL be in front at once, and its tab in sight within 400 ms
+- **THEN** its content SHALL be in front at once, and its tab in sight within 600 ms
