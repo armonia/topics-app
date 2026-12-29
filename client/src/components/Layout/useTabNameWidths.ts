@@ -125,6 +125,7 @@ export function useTabNameWidths(
       next.set(paneId, { textPx, chromePx });
       changed = true;
     }
+    if (changed) (window as any).__why?.push(['measures', Math.round(performance.now()), JSON.stringify([...measures]), JSON.stringify([...next])]);
     if (changed) setMeasures(next);
   };
 

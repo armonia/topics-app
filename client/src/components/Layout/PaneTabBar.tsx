@@ -566,6 +566,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   }, [renamesTitle]);
   // The phone keeps its fixed widths, the title tab its own rule.
   const byName = !isMobile && !asTitle;
+  useLayoutEffect(() => { (window as any).__why?.push(['commit', Math.round(performance.now()), groupId]); });
   const paneKey = panes.map((pane) => pane.id).join();
   const holdsWidth = (paneId: string) => holdsTitleWidth(panes.find((p) => p.id === paneId), terminalSessions);
   /** How many pane drags are open: their start and end events come in pairs. */
@@ -972,6 +973,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         namesReadAtPx.current = -1;
         if (plan.drawn !== stripPlan(densityMeasureRef.current, tabs, wantsRef.current, byName).drawn) {
           if (byName) setWeights(keepEqual(ranksOf(paneKey, recencyRef.current)));
+          (window as any).__why?.push(['step', Math.round(performance.now()), groupId, plan.drawn, stripPlan(densityMeasureRef.current, tabs, wantsRef.current, byName).drawn, next, densityMeasureRef.current, tabs.map((t) => t.naturalPx)]);
           setDensityMeasure(next);
         }
         return;
@@ -1007,6 +1009,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       resizeDepth.current -= 1;
       if (resizeDepth.current > 0) return;
       clearLiveWidths(strip);
+      (window as any).__why?.push(['END', Math.round(performance.now()), groupId]);
       // In the same commit as the new widths, not in one after it.
       if (byName) setWeights(keepEqual(ranksOf(paneKey, recencyRef.current)));
       measure();
