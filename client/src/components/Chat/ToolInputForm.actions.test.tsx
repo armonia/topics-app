@@ -15,6 +15,7 @@ import type { ToolCall, UserInputSchema } from '../../types';
 import { ToolCallRow } from './ToolCallRow';
 import { actionsAnswer } from '../../../../shared/plan-decision';
 import { ToolInputForm } from './ToolInputForm';
+import { ARIA_MOD_ENTER } from '../../lib/shortcutLabel';
 
 const QUESTION = 'Fase risparmio fino a dom 06/12 10:30: Giochi è un progetto non lavorativo. Procedo comunque?';
 const schema: UserInputSchema = {
@@ -69,6 +70,18 @@ describe('ToolInputForm, actions variant', () => {
     expect(html).toContain('>Fase risparmio<');
     expect(html).toContain('uppercase');
     expect(html).toContain(QUESTION);
+  });
+
+  test('an action that approves a card or switches a job on says it takes the modifier (ASK-16)', () => {
+    const shortcuts = (ids: Partial<{ approve_task_ids: string[]; enable_job_ids: string[] }>) => {
+      const item = schema.questions[0]!;
+      const releasing: UserInputSchema = { kind: 'questions', questions: [{ ...item, options: [{ ...item.options[0]!, ...ids }, item.options[1]!] }] };
+      const html = renderToStaticMarkup(createElement(ToolInputForm, { schema: releasing, toolCallId: 'saving-1', onSubmit: async () => {} }));
+      return [...html.matchAll(/aria-keyshortcuts="([^"]+)"/g)].map((m) => m[1]);
+    };
+    expect(shortcuts({})).toEqual(['1', '2']);
+    expect(shortcuts({ approve_task_ids: ['a1b2c3d4'] })).toEqual([ARIA_MOD_ENTER, ARIA_MOD_ENTER]);
+    expect(shortcuts({ enable_job_ids: ['e5f6a7b8'] })).toEqual([ARIA_MOD_ENTER, ARIA_MOD_ENTER]);
   });
 
   test('a click sends the label keyed by the question', () => {

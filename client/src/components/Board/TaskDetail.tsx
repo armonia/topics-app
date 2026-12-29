@@ -1442,7 +1442,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
                         options={pending ? replyOptions : []}
                         busy={sending || busy || uploading}
-                        consent={cardConsent(task, replyOptions)}
+                        consent={cardConsent(task, replyOptions, pending?.question)}
                         onAnswer={(opt) => void answerOption(opt)}
                       />
                     </div>
