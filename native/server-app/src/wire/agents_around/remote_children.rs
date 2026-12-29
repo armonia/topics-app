@@ -516,9 +516,10 @@ impl State {
             app.ctx.db.write(move |c| record_remote_child_spend(c, &id, usage, js::now_ms(), Some(&run))).await.map_err(|e| format!("its spend was not written: {e}"))?;
         }
         let Some(ending) = ending_of(&report) else { return Ok(()) };
+        // Settled, stopped or followed up while the node was being asked.
         let id = row.id.clone();
-        let state = app.ctx.db.read(move |c| Ok(rows::get_subagent(c, &id).map(|r| r.state))).await.map_err(|e| e.to_string())?;
-        if state.as_deref() != Some("running") {
+        let now = app.ctx.db.read(move |c| Ok(rows::get_subagent(c, &id).map(|r| (r.state, r.remote_run_id)))).await.map_err(|e| e.to_string())?;
+        if !now.is_some_and(|(state, run)| state == "running" && run.as_deref() == Some(run_id)) {
             return Ok(());
         }
         let text = child_answer_of(&report.comments);
@@ -534,7 +535,7 @@ impl State {
         let mut delivered_row = row.clone();
         if let Some(branch) = row.branch.as_deref().filter(|b| !b.is_empty()) {
             let publish = branch.starts_with(ISOLATED_CHILD_BRANCH_PREFIX);
-            match bring_branch_home(&app, &road, run, &row.cwd, branch, report.delivery_branch.as_deref(), publish).await {
+            match bring_branch_home(&app, &road, run, &row.cwd, branch, report.delivery_branch.as_deref(), publish, false).await {
                 Ok(true) => {}
                 // An isolated child that committed nothing: there is no branch to hand over.
                 Ok(false) => delivered_row.branch = None,
@@ -558,7 +559,8 @@ impl State {
         Ok(())
     }
 
-    /// Retires the row and tells the parent; `false` when it was over already.
+    /// Retires the row and tells the parent; `false` when the run of `row` (as it was when
+    /// the node was asked) is not the child's to end any more.
     async fn finish(&self, app: &Arc<App>, row: &SubagentRow, text: String, failure: Option<String>) -> Result<bool, String> {
         let subagents = app.services.find::<Subagents>().ok_or("not wired: server-subagents::Subagents")?;
         let failed = failure.is_some();
@@ -570,10 +572,10 @@ impl State {
             .read(move |c| Ok((rows::get_subagent(c, &id).map_or(0, |r| r.turns_reported), rows::remote_mandate_of(c, &id))))
             .await
             .map_err(|e| e.to_string())?;
-        if let (false, Some(mandate), false) = (failed, mandate, text.is_empty()) {
+        let carried = mandate.filter(|_| !failed && !text.is_empty()).map(|mandate| {
             let answer: String = text.chars().take(CARRIED_ANSWER_CHARS).collect();
-            remember(app, &row.id, format!("{mandate}\n\nYour answer to it:\n{answer}")).await;
-        }
+            format!("{mandate}\n\nYour answer to it:\n{answer}")
+        });
         let result = SubAgentResult {
             outcome: Outcome {
                 status: if failed { "failed" } else { "completed" }.into(),
@@ -591,15 +593,11 @@ impl State {
             branch: if failed { None } else { row.branch.clone() },
             ..Default::default()
         };
-        let ended = subagents.end_remote_child(&row.parent_session_key, if failed { "lost" } else { "retired" }, result).await?;
-        lock(&self.misses).remove(&row.id);
-        let id = row.id.clone();
-        app.ctx.db.write(move |c| {
-            rows::clear_remote_silent(c, &id);
-            Ok(())
-        })
-        .await
-        .map_err(|e| e.to_string())?;
+        let run_id = row.remote_run_id.as_deref().unwrap_or_default();
+        let ended = subagents.end_remote_child(&row.parent_session_key, if failed { "lost" } else { "retired" }, run_id, carried, result).await?;
+        if ended {
+            lock(&self.misses).remove(&row.id);
+        }
         Ok(ended)
     }
 
@@ -657,14 +655,15 @@ impl State {
     async fn stop(self: Arc<Self>, row: SubagentRow) {
         let (machine_id, run_id) = (row.remote_machine_id.as_deref().unwrap_or_default(), row.remote_run_id.as_deref().unwrap_or_default());
         let Ok((app, road)) = self.road() else { return };
-        // The person asked: it reads as stopped here even when the node could not be told.
+        // The person asked: it reads as stopped here even when the node could not be told,
+        // and before it is told, so a check that lands meanwhile finds no run to fail.
+        if let Some(subagents) = app.services.find::<Subagents>() {
+            subagents.mark_stopped(&row.id);
+        }
         if let Err(error) = self.cancel(&road, machine_id, run_id).await {
             eprintln!("[spawn] remote child {}: {error}", row.id);
         }
         lock(&self.logs).remove(&format!("{machine_id}:{run_id}"));
-        if let Some(subagents) = app.services.find::<Subagents>() {
-            subagents.mark_stopped(&row.id);
-        }
         lock(&self.misses).remove(&row.id);
     }
 }
@@ -692,11 +691,13 @@ fn ending_of(report: &NodeRunReport) -> Option<Ending> {
 /// `settleRemoteChildBranch`: the bundle of the run becomes an ordinary branch of
 /// the parent's checkout, published on origin for an isolated child. The node
 /// delivers under a name of its own. `false`: the child committed nothing.
-async fn bring_branch_home(app: &Arc<App>, road: &NodeRoad, run: Run<'_>, repo: &str, branch: &str, delivered: Option<&str>, publish: bool) -> Result<bool, String> {
+/// `empty_ok`: a run with no commit past its fork is nothing to bring, not a bundle that is missing.
+#[allow(clippy::too_many_arguments)]
+async fn bring_branch_home(app: &Arc<App>, road: &NodeRoad, run: Run<'_>, repo: &str, branch: &str, delivered: Option<&str>, publish: bool, empty_ok: bool) -> Result<bool, String> {
     let bytes = match road.client().fetch_bundle(run).await {
         Ok(BundleResult::Bytes(bytes)) => bytes,
         // The node knows the base it forked from and counts no commit past it.
-        Ok(BundleResult::Empty { base_sha: Some(_) }) if publish => return Ok(false),
+        Ok(BundleResult::Empty { base_sha: Some(_) }) if publish || empty_ok => return Ok(false),
         Ok(BundleResult::Empty { .. }) => return Err("the node answered with no branch bundle".into()),
         Err(error) => return Err(format!("the bundle did not arrive from the node: {error}")),
     };
@@ -766,7 +767,7 @@ impl RemoteChildren for Children {
     fn read(&self, row: SubagentRow, since: f64) -> Pending<'_, Result<Value, Refusal>> {
         Box::pin(async move { detached(self.0.clone().read(row, since)).await? })
     }
-    fn follow_up(&self, row: SubagentRow, input: String) -> Pending<'_, Result<String, Refusal>> {
+    fn follow_up(&self, row: SubagentRow, input: String) -> Pending<'_, Result<(String, Option<String>), Refusal>> {
         Box::pin(async move { detached(self.0.clone().follow_up(row, input)).await? })
     }
     fn stop(&self, row: SubagentRow) -> Pending<'_, ()> {

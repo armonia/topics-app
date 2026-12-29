@@ -37,6 +37,22 @@ struct Node {
     cancelled: Vec<String>,
     /// The node answers and does not know the run.
     forgot: bool,
+    /// Held answers: the next bundle or cancel tells `arrived` and waits for `release`.
+    bundle_gate: Option<Gate>,
+    cancel_gate: Option<Gate>,
+}
+
+#[derive(Default, Clone)]
+struct Gate {
+    arrived: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+}
+
+impl Gate {
+    async fn hold(&self) {
+        self.arrived.notify_one();
+        self.release.notified().await;
+    }
 }
 
 struct Json(Value);
@@ -82,10 +98,16 @@ async fn report(Shared(node): Shared<Fake>, Query(query): Query<HashMap<String, 
 }
 
 async fn bundle(Shared(node): Shared<Fake>) -> Response {
-    let mut node = lock(&node);
-    node.fetches += 1;
-    match &node.bundle {
-        Some(bytes) => ([(header::CONTENT_TYPE, "application/octet-stream")], bytes.clone()).into_response(),
+    let (bytes, gate) = {
+        let mut node = lock(&node);
+        node.fetches += 1;
+        (node.bundle.clone(), node.bundle_gate.take())
+    };
+    if let Some(gate) = gate {
+        gate.hold().await;
+    }
+    match bytes {
+        Some(bytes) => ([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response(),
         None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
@@ -94,7 +116,14 @@ async fn cancel(Shared(node): Shared<Fake>, Segments(id): Segments<String>, head
     if !paired(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    lock(&node).cancelled.push(id);
+    let gate = {
+        let mut node = lock(&node);
+        node.cancelled.push(id);
+        node.cancel_gate.take()
+    };
+    if let Some(gate) = gate {
+        gate.hold().await;
+    }
     Json(json!({ "ok": true })).into_response()
 }
 
@@ -670,104 +699,4 @@ async fn an_isolated_child_on_a_node_is_born_from_origin_and_publishes_its_branc
     assert_eq!(git(&w.base.join("origin.git"), &["show", &format!("{branch}:b.txt")]), "from the child");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_node_silent_for_seven_minutes_and_then_back_delivers_the_whole_turn_once() {
-    let w = world("silent").await;
-    let pc = w.pair("pc-silent", 2).await;
-    let id = w.child().await;
-    let said = |id: &str, kind: &str, text: &str, at: &str| json!({ "id": id, "author": "agent:x", "kind": kind, "content": text, "createdAt": at });
-    lock(&pc).comments = vec![said("a", "comment", "first half", "2026-01-01T00:00:00.000Z")];
-    let first = w.ask(Verb::Read, &id, &[], Value::Null).await;
-    assert_eq!(first.body["events"], json!([{ "type": "assistant", "text": "first half" }]));
-
-    let url: String = w.app.ctx.db.read(|c| c.query_row("SELECT base_url FROM machines WHERE id = 'pc-silent'", [], |r| r.get(0))).await.expect("url");
-    let at = |url: String| w.app.ctx.db.write(move |c| c.execute("UPDATE machines SET base_url = ?1 WHERE id = 'pc-silent'", [url]));
-    at("http://127.0.0.1:9".into()).await.expect("gone");
-    w.look().await;
-    // Seven minutes later, as the row records it.
-    w.app.ctx.db.write(|c| c.execute("UPDATE subagents SET remote_silent_since = remote_silent_since - 420000", [])).await.expect("aged");
-    w.look().await;
-    assert_eq!(w.row(&id).await.state, "running");
-    let since = [("since", first.body["nextOffset"].to_string())];
-    let waiting = w.ask(Verb::Read, &id, &since, Value::Null).await;
-    assert_eq!((waiting.status, waiting.body["events"].clone()), (200, json!([])));
-    assert!(waiting.body["waiting"].as_str().is_some_and(|w| w.contains("waiting for the node pc-silent: silent for 7 min")), "{}", waiting.body);
-    let listed = w.ask(Verb::List, "", &[], Value::Null).await;
-    assert!(listed.body["agents"][0]["waiting"].as_str().is_some_and(|w| w.starts_with("waiting for the node")), "{}", listed.body);
-
-    at(url).await.expect("back");
-    {
-        let mut pc = lock(&pc);
-        pc.status = "review";
-        pc.comments.push(said("b", "delivery", "second half", "2026-01-01T00:00:01.000Z"));
-        pc.bundle = None;
-    }
-    // The branch comes back as it was sent.
-    let sent = lock(&pc).runs[0].clone();
-    lock(&pc).bundle = Some(decoded(&sent));
-    lock(&pc).delivery_branch = sent["baseBranch"].as_str().map(str::to_string);
-    w.look().await;
-    w.look().await;
-    w.ask(Verb::Read, &id, &[], Value::Null).await;
-    let row = w.row(&id).await;
-    assert_eq!((row.state.as_str(), row.turns_reported), ("retired", 1));
-    let owed: String = w.app.ctx.db.read(|c| c.query_row("SELECT COALESCE(pending_results, (SELECT blocks FROM messages WHERE session_key = 'topic:parent')) FROM subagents", [], |r| r.get(0))).await.expect("owed");
-    assert!(owed.contains("first half") && owed.contains("second half"), "{owed}");
-    assert_eq!(lock(&pc).cancelled, ["run-1"]);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_node_that_does_not_know_the_run_fails_the_child_at_once() {
-    let w = world("forgot").await;
-    let pc = w.pair("pc-forgot", 2).await;
-    let id = w.child().await;
-    lock(&pc).forgot = true;
-    w.look().await;
-    assert_eq!(w.row(&id).await.state, "lost");
-    let owed: String = w.app.ctx.db.read(|c| c.query_row("SELECT COALESCE(pending_results, (SELECT blocks FROM messages WHERE session_key = 'topic:parent')) FROM subagents", [], |r| r.get(0))).await.expect("owed");
-    assert!(owed.contains("no longer has run run-1"), "{owed}");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_message_to_a_node_child_that_is_over_starts_its_next_run() {
-    for ending in ["finished", "lost"] {
-        let w = world(&format!("follow-{ending}")).await;
-        let pc = w.pair("pc-follow", 2).await;
-        let id = w.child().await;
-        if ending == "finished" {
-            w.work_on_the_node(&pc, "delivered-first");
-            lock(&pc).usage = json!({ "tokens": 100, "cacheReadTokens": 0, "costCents": 10 });
-        } else {
-            lock(&pc).forgot = true;
-        }
-        w.look().await;
-        assert_ne!(w.row(&id).await.state, "running", "{ending}");
-        {
-            let mut pc = lock(&pc);
-            (pc.forgot, pc.status, pc.bundle, pc.comments, pc.usage) = (false, "in_progress", None, Vec::new(), Value::Null);
-        }
-
-        let sent = w.ask(Verb::Send, &id, &[], json!({ "input": "now add a test" })).await;
-        assert_eq!((sent.status, sent.body["resumed"].clone()), (200, json!(true)), "{ending}: {}", sent.body);
-        let run = lock(&pc).runs[1].clone();
-        let text = run["text"].as_str().expect("text");
-        assert!(text.contains("refactor a.txt") && text.contains("now add a test"), "{text}");
-        assert_eq!(run["originTaskId"].as_str(), Some(id.as_str()));
-        let row = w.row(&id).await;
-        assert_eq!((row.state.as_str(), row.remote_run_id.as_deref()), ("running", Some("run-2")));
-        // Still at work: no second message into it.
-        assert_eq!(w.ask(Verb::Send, &id, &[], json!({ "input": "and another" })).await.status, 409);
-
-        w.work_on_the_node(&pc, "delivered-second");
-        {
-            let mut pc = lock(&pc);
-            pc.usage = json!({ "tokens": 40, "cacheReadTokens": 0, "costCents": 4 });
-            pc.comments = vec![json!({ "id": "d2", "author": "agent:x", "kind": "delivery", "content": "done twice", "createdAt": "2026-01-02T00:00:00.000Z" })];
-        }
-        w.look().await;
-        let row = w.row(&id).await;
-        assert_eq!((row.state.as_str(), row.turns_reported), ("retired", 2), "{ending}");
-        // Usage is per run: the second run is not swallowed by the first one.
-        assert_eq!(w.count("SELECT SUM(tokens) FROM subagent_remote_spend").await, if ending == "finished" { 140 } else { 40 });
-    }
-}
+mod runs;

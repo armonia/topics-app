@@ -61,7 +61,7 @@ pub trait RemoteChildren: Send + Sync {
     fn stop(&self, row: SubagentRow) -> Pending<'_, ()>;
     /// `send_to_agent` on a child whose run is over: a new run for the same child.
     /// Answers the node's name.
-    fn follow_up(&self, row: SubagentRow, input: String) -> Pending<'_, Result<String, Refusal>>;
+    fn follow_up(&self, row: SubagentRow, input: String) -> Pending<'_, Result<(String, Option<String>), Refusal>>;
 }
 
 /// What `read_agent` and `list_agents` say of a child whose node is silent.
@@ -201,15 +201,21 @@ impl Subagents {
     /// The end of a node child, told once: the row leaves `running` and owes the
     /// result to its parent chat in one write, so neither a restart nor a second
     /// reader of the same report loses or repeats it. `Ok(false)`: it was over already.
-    pub async fn end_remote_child(&self, parent_session_key: &str, state: &str, result: SubAgentResult) -> Result<bool, String> {
+    /// Closed only while the row is still `running` `run_id`: a stop, another check or a
+    /// follow-up may have got there while the node was being asked.
+    pub async fn end_remote_child(&self, parent_session_key: &str, state: &str, run_id: &str, mandate: Option<String>, result: SubAgentResult) -> Result<bool, String> {
         let owed = serde_json::to_value(&result).map_err(|e| e.to_string())?;
         let (id, state, chat) = (result.agent_id.clone(), state.to_string(), parent_session_key.starts_with("topic:"));
-        let turn = result.turn;
+        let (turn, run_id) = (result.turn, run_id.to_string());
         let ended = self.inner.db.write(move |c| {
             let tx = c.unchecked_transaction()?;
             let at = js::iso_time(js::now_ms());
-            let moved = tx.execute("UPDATE subagents SET state = ?, ended_at = ? WHERE id = ? AND state = 'running'", [&state, &at, &id])?;
+            let moved = tx.execute("UPDATE subagents SET state = ?, ended_at = ? WHERE id = ? AND state = 'running' AND remote_run_id = ?", [&state, &at, &id, &run_id])?;
             if moved > 0 {
+                if let Some(mandate) = &mandate {
+                    rows::set_remote_mandate(&tx, &id, mandate);
+                }
+                rows::clear_remote_silent(&tx, &id);
                 rows::mark_turn_reported(&tx, &id, turn, &at);
                 // A terminal parent gets no push: it reads with `read_agent`.
                 if chat {

@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import * as net from "net";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
@@ -84,6 +84,14 @@ function fakeNode() {
     status: "in_progress",
     comments: [] as Array<ReturnType<typeof said>>,
     usage: null as NodeRunReport["usage"],
+    /** The branch the node says it delivered under; undefined = the one it was sent, null = none. */
+    delivered: undefined as string | null | undefined,
+    bundle: null as Uint8Array | null,
+    bundleError: null as Error | null,
+    /** Held open by a test: the bundle leaves the node only when it resolves. */
+    bundleGate: null as Promise<void> | null,
+    onBundle: () => {},
+    onCancel: async () => {},
   };
   const road: RemoteRoad = {
     baseUrlOf: () => "http://node.test",
@@ -95,13 +103,19 @@ function fakeNode() {
       return {
         status: node.status, dispatchState: null, dispatchError: null,
         comments: node.comments.filter((c) => !since || c.createdAt >= since),
-        deliveryBranch: node.created.at(-1)!.baseBranch ?? null, deliveryCommit: null, baseSha: null, stat: null,
+        deliveryBranch: node.delivered === undefined ? node.created.at(-1)!.baseBranch ?? null : node.delivered, deliveryCommit: null, baseSha: null, stat: null,
         usage: node.usage,
       };
     },
     // The node "delivers" the very commit it was handed.
-    fetchBundle: async () => ({ empty: false, bytes: new Uint8Array(Buffer.from(node.created.at(-1)!.branchBundle!, "base64")) }),
-    cancelRun: async ({ runId }) => { node.cancelled.push(runId); },
+    fetchBundle: async () => {
+      if (node.bundleError) throw node.bundleError;
+      const bytes = node.bundle ?? new Uint8Array(Buffer.from(node.created.at(-1)!.branchBundle!, "base64"));
+      node.onBundle();
+      await node.bundleGate;
+      return { empty: false, bytes };
+    },
+    cancelRun: async ({ runId }) => { node.cancelled.push(runId); await node.onCancel(); },
   };
   return { node, road };
 }
@@ -157,7 +171,40 @@ function setup() {
     expect(res.status).toBe(200);
     return res.body.agentId as string;
   };
-  return { node, call, tick, spawn, results };
+  return { node, call, tick, spawn, results, wiring };
+}
+
+const gone = () => new NodeError("not_found", "read run answered 404: run not found", 404);
+const show = (ref: string) => Bun.spawnSync(["git", "-C", join(root, "repo"), "show", ref], { env: gitEnv }).stdout.toString();
+
+/** The node's own checkout: a commit on what the run was sent, delivered under the node's branch name. */
+function workOnTheNode(node: ReturnType<typeof fakeNode>["node"], branch: string): void {
+  const dir = join(root, "node-work");
+  git(root, "clone", "-q", join(root, "origin.git"), dir);
+  const sent = node.created.at(-1)!;
+  writeFileSync(join(dir, "sent.bundle"), Buffer.from(sent.branchBundle!, "base64"));
+  git(dir, "fetch", "-q", "sent.bundle", `refs/heads/${sent.baseBranch}:refs/heads/${branch}`);
+  git(dir, "checkout", "-q", branch);
+  writeFileSync(join(dir, "b.txt"), "from the child\n");
+  git(dir, "add", "b.txt");
+  git(dir, "commit", "-q", "-m", "child work");
+  git(dir, "bundle", "create", "-q", "out.bundle", `refs/heads/${branch}`);
+  node.bundle = new Uint8Array(readFileSync(join(dir, "out.bundle")));
+  node.delivered = branch;
+}
+
+/** A child given up after a day of silence, on a node that is back now. */
+async function lostAfterSilence(t: ReturnType<typeof setup>): Promise<string> {
+  const id = await t.spawn();
+  const t0 = Date.now();
+  t.node.error = silent();
+  await t.tick(id);
+  jumpTo(t0 + minutes(24 * 60 + 1));
+  await t.tick(id);
+  Date.now = realNow;
+  t.node.error = null;
+  expect(getSubagent(getDatabase(), id)!.state).toBe("lost");
+  return id;
 }
 
 const minutes = (n: number) => n * 60_000;
@@ -254,3 +301,92 @@ for (const ending of ["finished", "lost"] as const) {
     expect(spent.t).toBe(ending === "finished" ? 140 : 40);
   });
 }
+
+test("the close of a run that was replaced meanwhile leaves the new run alone", async () => {
+  const { node, call, tick, spawn, results } = setup();
+  const id = await spawn();
+  node.status = "review";
+  node.comments = [said("a", "old answer", "delivery")];
+  let release = () => {};
+  const fetching = new Promise<void>((ok) => { node.onBundle = ok; });
+  node.bundleGate = new Promise<void>((ok) => { release = ok; });
+  const old = tick(id);
+  await fetching;
+  node.bundleGate = null;
+  node.onBundle = () => {};
+
+  expect((await call("POST", `${id}/stop`, {})).status).toBe(200);
+  expect((await call("POST", `${id}/send`, { input: "do it again" })).status).toBe(200);
+  release();
+  await old;
+  expect(getSubagent(getDatabase(), id)).toMatchObject({ state: "running", remoteRunId: "run-2" });
+  expect(results).toEqual([]);
+
+  node.comments = [said("bb", "new answer", "delivery")];
+  await tick(id);
+  expect(results.length).toBe(1);
+  expect(results[0]).toMatchObject({ status: "completed", text: "new answer" });
+});
+
+test("two checks that both hear run not found tell the parent once", async () => {
+  const { node, spawn, results, wiring } = setup();
+  const id = await spawn();
+  node.error = gone();
+  // Both took their row while the child was running: a read and the watch's own tick.
+  const row = getSubagent(getDatabase(), id)!;
+  await wiring.settleIfDone(row);
+  await wiring.settleIfDone(row);
+  expect(results.length).toBe(1);
+});
+
+test("a stopped child is not reported failed by a check that runs while the node is being told", async () => {
+  const { node, call, tick, spawn, results } = setup();
+  const id = await spawn();
+  node.onCancel = async () => { node.error = gone(); await tick(id); };
+  await call("POST", `${id}/stop`, {});
+  expect(results).toEqual([]);
+  expect(getSubagent(getDatabase(), id)!.state).toBe("stopped");
+});
+
+test("a follow-up to a lost child starts from the work the node delivered under its own branch", async () => {
+  const t = setup();
+  const id = await lostAfterSilence(t);
+  workOnTheNode(t.node, "topics/calm-otter");
+  t.node.status = "review";
+  const sent = await t.call("POST", `${id}/send`, { input: "now add a test" });
+  expect(sent.status).toBe(200);
+  expect(sent.body.note).toBeUndefined();
+  const branch = getSubagent(getDatabase(), id)!.branch!;
+  expect(show(`${branch}:b.txt`)).toBe("from the child\n");
+  writeFileSync(join(root, "next.bundle"), Buffer.from(t.node.created[1]!.branchBundle!, "base64"));
+  git(join(root, "repo"), "fetch", "-q", join(root, "next.bundle"), `refs/heads/${t.node.created[1]!.baseBranch}:refs/checked/next`);
+  expect(show("refs/checked/next:b.txt")).toBe("from the child\n");
+});
+
+for (const failing of ["the bundle does not arrive", "the node does not answer"] as const) {
+  test(`a follow-up to a lost child is refused when ${failing}, and the old run is kept`, async () => {
+    const t = setup();
+    const id = await lostAfterSilence(t);
+    workOnTheNode(t.node, "topics/calm-otter");
+    t.node.status = "review";
+    if (failing === "the node does not answer") t.node.error = silent();
+    else t.node.bundleError = new Error("connection reset");
+    const sent = await t.call("POST", `${id}/send`, { input: "now add a test" });
+    expect(sent.status).toBe(502);
+    expect(String(sent.body.error)).toContain("run run-1");
+    expect(t.node.cancelled).toEqual([]);
+    expect(t.node.created.length).toBe(1);
+    expect(getSubagent(getDatabase(), id)).toMatchObject({ state: "lost", remoteRunId: "run-1" });
+  });
+}
+
+test("a follow-up to a child whose run is gone says its work was not recovered", async () => {
+  const { node, call, tick, spawn } = setup();
+  const id = await spawn();
+  node.error = gone();
+  await tick(id);
+  const sent = await call("POST", `${id}/send`, { input: "try again" });
+  expect(sent).toMatchObject({ status: 200 });
+  expect(String(sent.body.note)).toContain("not recovered");
+  expect(node.created[1]!.text).toContain("not recovered");
+});
