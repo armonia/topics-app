@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { tabDensity, type TabDensityTab } from './tabDensity';
+import { TAB_W_MAX, wantedWidth } from './tabWants';
 
 const mixedTabs: TabDensityTab[] = [
   { naturalPx: 150, active: true },
@@ -23,6 +24,25 @@ describe('tabDensity', () => {
       mode: 'full',
       widths: [150, 150, 200, 150, 150, 150],
     });
+  });
+
+  it('gives the spare room to the names that are cut, in equal parts and never past what they ask', () => {
+    const tabs = [
+      { naturalPx: 150, wantPx: 300, active: true },
+      { naturalPx: 150, wantPx: 170, active: false },
+      { naturalPx: 150, wantPx: 150, active: false },
+    ];
+    // 100 to spare: 20 is all the second asks, the rest goes to the first.
+    expect(tabDensity(562, gapPx, tabHeightPx, tabs)).toEqual({ mode: 'full', widths: [230, 170, 150] });
+    expect(tabDensity(2_000, gapPx, tabHeightPx, tabs).widths).toEqual([300, 170, 150]);
+    expect(tabDensity(2_000, gapPx, tabHeightPx, [tabs[0]!]).widths).toEqual([300]);
+    expect(tabDensity(240, gapPx, tabHeightPx, [tabs[0]!]).widths).toEqual([240]);
+  });
+
+  it('a want never makes a strip narrower than it was', () => {
+    expect(wantedWidth(20, { restPx: 150, extraPx: 0 })).toBe(150);
+    expect(wantedWidth(150, { restPx: 150, extraPx: 0 })).toBe(218);
+    expect(wantedWidth(900, { restPx: 150, extraPx: 0 })).toBe(TAB_W_MAX);
   });
 
   it('shrinks tabs evenly in compact mode without crossing their floors', () => {

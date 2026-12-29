@@ -1,7 +1,10 @@
 export type TabDensityMode = 'full' | 'compact' | 'square' | 'scroll';
 
 export interface TabDensityTab {
+  /** The width at rest, by type. */
   naturalPx: number;
+  /** The width that says the whole name (`tabWants.ts`); taken only from the room left over. */
+  wantPx?: number;
   active: boolean;
 }
 
@@ -32,9 +35,9 @@ export function tabDensity(
 
   if (totalNatural + gapsTotal <= available) {
     if (tabs.length === 1) {
-      return { mode: 'full', widths: [Math.min(available, Math.max(natural[0]!, height))] };
+      return { mode: 'full', widths: [Math.min(available, Math.max(natural[0]!, height, tabs[0]!.wantPx ?? 0))] };
     }
-    return { mode: 'full', widths: natural };
+    return { mode: 'full', widths: widened(natural, tabs.map((tab, i) => Math.max(natural[i]!, tab.wantPx ?? 0)), available - gapsTotal - totalNatural) };
   }
 
   // One tab has nowhere else to give up space: let its active width continue
@@ -90,6 +93,24 @@ export function tabDensity(
     squareWidths[activeIndex] = activeWidth;
   }
   return { mode: 'square', widths: squareWidths };
+}
+
+/** The room to spare, in equal parts among the tabs whose name asks for more, none past what it asks. */
+function widened(widths: readonly number[], wants: readonly number[], room: number): number[] {
+  const out = [...widths];
+  let open = out.map((_, i) => i).filter((i) => wants[i]! > out[i]!);
+  while (room > 0.01 && open.length > 0) {
+    const share = room / open.length;
+    for (const i of open) {
+      const more = Math.min(share, wants[i]! - out[i]!);
+      out[i] = roundWidth(out[i]! + more);
+      room -= more;
+    }
+    const next = open.filter((i) => wants[i]! > out[i]! + 0.01);
+    if (next.length === open.length) break;
+    open = next;
+  }
+  return out;
 }
 
 function roundWidth(width: number): number {

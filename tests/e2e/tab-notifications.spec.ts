@@ -197,10 +197,13 @@ test.describe("Tab Notification Badges", () => {
     const ws = await interceptWebSocket(page);
     await goWithTwoTabs(page);
 
+    const tabA = page.locator(`[data-pane-id="${topicA.id}"]`);
+    const widthOfTab = () => tabA.evaluate((el) => el.getBoundingClientRect().width);
+    const before = await widthOfTab();
+
     // Inject unread for topic A
     await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "finished", unread: 42 }));
 
-    const tabA = page.locator(`[data-pane-id="${topicA.id}"]`);
     const badge = tabA.locator("span").filter({ hasText: /^42$/ });
     await expect(badge).toBeVisible({ timeout: 5000 });
 
@@ -211,11 +214,9 @@ test.describe("Tab Notification Badges", () => {
     expect(bgColor).not.toBe("rgba(0, 0, 0, 0)");
     expect(bgColor).not.toBe("transparent");
 
-    // Tab should maintain fixed width (no layout shift)
-    const tabWidth = await tabA.evaluate(
-      (el) => el.getBoundingClientRect().width
-    );
-    expect(tabWidth).toBe(150);
+    // The number arrives inside the tab: its width does not move.
+    expect(before).toBeGreaterThanOrEqual(150);
+    expect(await widthOfTab()).toBe(before);
   });
 
   test("TAB-BADGE-08: multiple panes show independent badges", async ({
