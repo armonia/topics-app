@@ -146,8 +146,7 @@ export function EditCard({ filePath, oldString, newString, unifiedDiff, linesAbo
           ))}
         </pre>
       ) : (
-        // Due colonne solo quando ci sono davvero due lati: con uno solo, metà
-        // card restava bianca. `min-w-0` sulle celle o il codice lungo le allarga invece di scorrere dentro il proprio riquadro.
+        // Two columns only for two real sides. `min-w-0`, or long code widens its cell instead of scrolling inside it.
         <div className={`grid gap-1.5 [&>*]:min-w-0 ${oldString && newString ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {oldString && (
             <div>

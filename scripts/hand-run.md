@@ -18,6 +18,7 @@ Paths are from the repository root. The header of each program says how to run i
 | `scripts/bench/footprint-bounds.ts` | on the Mac with the app running, before quoting the footprint in the READMEs |
 | `scripts/bench/ide-footprint.sh` | on the Mac, whoever refreshes the IDE comparison of `bench/README.md` |
 | `scripts/bench/native-concurrency.sh` | whoever refreshes the Nth-session cost of `bench/README.md` (spends quota) |
+| `scripts/bench/review-list.ts` | whoever changes how the board reads its cards, to time the list on 500 of them |
 | `scripts/bench/session-memory.ts` | whoever refreshes the memory-per-session figures in `bench/results` (spends quota) |
 | `scripts/bench/stt-prompt-bench.ts` | whoever changes the prompt sent to the speech providers |
 | `scripts/bench/turn-time.ts` | whoever refreshes the turn-time figures in `bench/results` (spends quota) |
