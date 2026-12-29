@@ -1,6 +1,7 @@
 import { aboveChatRow } from '../../lib/selectionStyles';
 import { ArrowDown } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import '../../lib/i18n-surface-words';
 
 interface ScrollToBottomProps {
   show: boolean;
@@ -75,7 +76,7 @@ export function NewMessageBanner({ show, onClick }: NewMessageBannerProps) {
       onClick={onClick}
       className="absolute top-2 left-1/2 -translate-x-1/2 z-10 bg-primary text-white text-mini font-medium px-3 py-1 rounded-full shadow-md hover:bg-primary-hover transition-all duration-instant animate-bounce-once"
     >
-      {tr('surface.newMessages')} ↓
+      {tr('chat.newMessagesBelow')}
     </button>
   );
 }

@@ -4,6 +4,7 @@ import type { MenuWidth } from '@/lib/popoverStyles';
 import { useT } from '@/hooks/useT';
 import { Menu } from './Menu';
 import { Spinner } from './Spinner';
+import '../../lib/i18n-surface-words';
 
 /**
  * SuggestionMenu — the dropdown SHELL shared by every "type, see matches, pick
@@ -136,7 +137,7 @@ export function SuggestionMenu<T>({
         <span className="text-mini text-app-text-muted font-medium">{headerLabel}</span>
         {filterBadge && <span className="text-mini text-primary font-mono">{filterBadge}</span>}
         <div className="flex-1" />
-        <span className="text-mini text-app-text-muted">{hint ?? tr('surface.suggest.hint')}</span>
+        <span className="text-mini text-app-text-muted">{hint ?? tr('suggest.hint')}</span>
       </div>
 
       <div
@@ -149,11 +150,11 @@ export function SuggestionMenu<T>({
         {loading ? (
           <div className="px-3 py-4 text-center text-compact text-app-text-muted">
             <Spinner size="md" className="mx-auto mb-2" />
-            {loadingLabel ?? tr('surface.loading')}
+            {loadingLabel ?? tr('suggest.loading')}
           </div>
         ) : items.length === 0 ? (
           <div className="px-3 py-4 text-center text-compact text-app-text-muted">
-            {emptyLabel ?? tr('surface.suggest.empty')}
+            {emptyLabel ?? tr('suggest.empty')}
           </div>
         ) : groupOf ? (
           groupSegments(items, groupOf).map((seg) => (

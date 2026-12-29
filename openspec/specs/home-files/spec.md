@@ -148,7 +148,7 @@ what is in them and the links into them out of its results.
 #### Scenario: a key under another name
 - **GIVEN** a private key saved as `shopping.txt`
 - **WHEN** it is selected
-- **THEN** the preview SHALL say that the file may hold keys, and «Chiedi di questo file» SHALL NOT be offered
+- **THEN** the preview SHALL say that the file may hold keys, and «Chiedi» SHALL NOT be offered
 
 ### Requirement: HOME-FILE-07: The page of the files
 
@@ -161,7 +161,7 @@ sort, folders first. The selection SHALL be single, multiple and by range, with 
 pointer and with the keys of the system's own file manager. A folder SHALL be read
 one level at a time, never walked. The search SHALL ask the system's index on macOS,
 and SHALL walk for a bounded time elsewhere. A file SHALL open in a tab of its own,
-in the editor of the projects. «Chiedi di questo file» SHALL open a new chat with the
+in the editor of the projects. «Chiedi» SHALL open a new chat with the
 file attached and SHALL NOT send anything. On Windows and Linux the page SHALL be the
 same, with that system's folders, names and keys.
 

@@ -168,8 +168,7 @@ function ProjectCard({
   // the design system's floating-over-content token, plus the bar's blur. Open
   // it lives in the sidebar header, on the sidebar's own fill, and there the
   // row surface is right - a tab-weight fill would read as a card sitting on a
-  // card. Same component, same box, two materials because there are two
-  // grounds.
+  // card. Same component, same box, two materials because there are two grounds.
   const cardCls = `group edge-lit flex items-center gap-1.5 ${ROW_PX} h-9 md:h-7 ${TAB_LABEL} ${collapsed ? `tab-glass ${TAB_RESTING_SURFACE}` : RESTING_SURFACE} rounded-lg transition-colors select-none min-w-0`;
   if (trailing) {
     return (

@@ -60,6 +60,7 @@ import { buildShallowGridTree } from '../../state/layout/legacyAdapters';
 import { pxToWeightDelta, resizeWeights } from '../../state/layout/splitController';
 import type { SendMessageOptions } from '@/hooks/useChat';
 import { shortcut } from '../../lib/shortcutLabel';
+import '../../lib/i18n-surface-words';
 
 /**
  * The standalone grid, the way the zoom store names it. ONE surface per
@@ -1152,7 +1153,7 @@ export function PanelGrid({
       const prevHeightsSnap = gridRowHeightsRef.current;
       const prevSoloSnap = soloCellsRawRef.current;
       pushUndo({
-        description: 'Split pane',
+        description: tr('layout.undo.splitPane'),
         undo: () => {
           exitZoom();
           setSoloCells(prevSoloSnap);
@@ -1336,7 +1337,7 @@ export function PanelGrid({
 
     // Focus the split-out panel so the source group falls back to its first remaining tab
     onFocusPanel(topicId);
-  }, [onFocusPanel, openPanels, soloTopicIds, soloCells, onNewChat, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, naturalGridItemsRef, setGridRows, setGridRowHeights, setSoloCells, exitZoom, paneBelongsToZoomSet]);
+  }, [onFocusPanel, openPanels, soloTopicIds, soloCells, onNewChat, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, naturalGridItemsRef, setGridRows, setGridRowHeights, setSoloCells, exitZoom, paneBelongsToZoomSet, tr]);
   handleSplitPaneRef.current = handleSplitPane;
 
   /* ---- Unsolo: merge a solo topic back into the main standalone group ---- */
@@ -2143,7 +2144,7 @@ export function PanelGrid({
     // Collapse discards manual widths/heights/stacks AND the solo extraction, so
     // make it undoable — ⌘Z restores the exact prior geometry and solo cells.
     pushUndo({
-      description: 'Reimposta pannelli',
+      description: tr('layout.undo.resetPanels'),
       undo: () => {
         exitZoom();
         setSoloCells(prevSolo);
@@ -2153,7 +2154,7 @@ export function PanelGrid({
       redo: applyCollapsed,
     });
     applyCollapsed();
-  }, [isGridCollapsed, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, setSoloCells, setGridRows, setGridRowHeights, exitZoom]);
+  }, [isGridCollapsed, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, setSoloCells, setGridRows, setGridRowHeights, exitZoom, tr]);
 
   // Palette / Topics-menu path — same per-window CustomEvent GroupLayout listens
   // to. A focused PROJECT window owns the event (its GroupLayout flattens), so we
@@ -2209,7 +2210,7 @@ export function PanelGrid({
       setGridRowHeights(rowHeights);
     };
     pushUndo({
-      description: 'Disponi automaticamente',
+      description: tr('layout.undo.arrange'),
       undo: () => {
         exitZoom();
         setSoloCells(prevSolo);
@@ -2219,7 +2220,7 @@ export function PanelGrid({
       redo: apply,
     });
     apply();
-  }, [openPanels, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, setSoloCells, setGridRows, setGridRowHeights, exitZoom]);
+  }, [openPanels, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, setSoloCells, setGridRows, setGridRowHeights, exitZoom, tr]);
 
   useEffect(() => {
     const handler = () => handleAutoTileGrid();
@@ -2619,7 +2620,7 @@ export function PanelGrid({
           {emptyDragOver ? (
             <>
               <div className="text-display-lg mb-3 float-icon">{'\uD83D\uDCCC'}</div>
-              <h2 className="text-title font-semibold text-primary">{tr('surface.empty.dropToOpen')}</h2>
+              <h2 className="text-title font-semibold text-primary">{tr('layout.empty.dropHere')}</h2>
             </>
           ) : (
             <>
@@ -2628,11 +2629,11 @@ export function PanelGrid({
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
               </div>
-              <h2 className="text-title font-semibold text-app-text mb-2">{tr('surface.empty.welcome')}</h2>
+              <h2 className="text-title font-semibold text-app-text mb-2">{tr('layout.empty.welcome')}</h2>
               <p className="text-prose text-app-text-muted leading-relaxed mb-6">
                 {window.innerWidth < 768
-                  ? tr('surface.empty.phoneHint')
-                  : tr('surface.empty.hint')}
+                  ? tr('layout.empty.tapMenu')
+                  : tr('layout.empty.pickTopic')}
               </p>
               {window.innerWidth >= 768 && (
                 <div className="flex flex-wrap gap-3 justify-center text-compact text-app-text-muted">
@@ -2641,8 +2642,8 @@ export function PanelGrid({
                       screen anyone sees. The binding is unchanged — the handlers
                       accept `metaKey || ctrlKey` — only the caption follows the
                       system. */}
-                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('K')}</kbd> {tr('surface.empty.search')}</span>
-                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('B')}</kbd> {tr('surface.empty.sidebar')}</span>
+                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('K')}</kbd> {tr('layout.empty.search')}</span>
+                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('B')}</kbd> {tr('layout.empty.sidebar')}</span>
                 </div>
               )}
             </>

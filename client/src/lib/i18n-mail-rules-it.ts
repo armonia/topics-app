@@ -24,7 +24,7 @@ const MAIL_RULES_IT: Dict = {
   'mailRules.down': 'Sposta giù',
   'mailRules.enable': 'Accendi',
   'mailRules.disable': 'Spegni',
-  'mailRules.remove': 'Elimina',
+  'mailRules.remove': 'Togli',
   'mailRules.new': 'Nuova regola',
   'mailRules.field.mailbox': 'Casella',
   'mailRules.field.name': 'Nome',

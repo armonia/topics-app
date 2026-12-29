@@ -107,7 +107,7 @@ test.describe("External File Drop", () => {
     });
 
     // Wait for toast confirmation
-    await expect(page.locator("text=Uploaded dropped-in-src.txt")).toBeVisible({ timeout: 10000 });
+    await expect(page.locator("text=Caricato: dropped-in-src.txt")).toBeVisible({ timeout: 10000 });
 
     // Verify file was created on disk
     expect(existsSync(`${tmpDir}/src/dropped-in-src.txt`)).toBe(true);
@@ -129,7 +129,7 @@ test.describe("External File Drop", () => {
       el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
     });
 
-    await expect(page.locator("text=Uploaded dropped-at-root.txt")).toBeVisible({ timeout: 10000 });
+    await expect(page.locator("text=Caricato: dropped-at-root.txt")).toBeVisible({ timeout: 10000 });
     expect(existsSync(`${tmpDir}/dropped-at-root.txt`)).toBe(true);
   });
 

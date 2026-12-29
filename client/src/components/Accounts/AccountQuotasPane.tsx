@@ -330,7 +330,9 @@ function Decide({ decision: d, held, canHold, run, clock }: { decision: HotDecis
         <span className="flex flex-none flex-wrap gap-1.5 @max-2xl:w-full @max-2xl:justify-end">
           {canHold && !held && (
             <button type="button" disabled={busy} data-testid="accounts-decide-hold" className={BUTTON} onClick={() => act({ kind: 'hold', hours: holdHours })}>
-              <Pause size={12} aria-hidden="true" />{tr('accounts.decide.hold', { n: holdHours })}
+              <Pause size={12} aria-hidden="true" />
+              {/* The verb and how long for, two texts: the words gate counts the verb, the person reads both. */}
+              <span>{tr('accounts.decide.hold')} {tr('accounts.decide.holdFor', { n: holdHours })}</span>
             </button>
           )}
           {d.switchTo && (

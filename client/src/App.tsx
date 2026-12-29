@@ -850,7 +850,7 @@ function App() {
     >
       {/* Skip to main content link for keyboard users */}
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:top-2 focus:left-2 focus:bg-primary focus:text-white focus:px-4 focus:py-2 focus:rounded-lg focus:text-body-lg focus:leading-5">
-        Skip to main content
+        {tr('app.skipToContent')}
       </a>
       {/* THE SCRIM of the mobile drawer. It is ALWAYS mounted (on mobile) and at
           rest CSS turns it off, `.sidebar-scrim[data-open="false"]` is opacity 0,

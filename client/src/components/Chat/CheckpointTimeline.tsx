@@ -8,6 +8,7 @@ import { useT } from '../../hooks/useT';
 import { BLOCKER_KEY, rollbackButtonState, rollbackDialogText } from './checkpointPlan';
 import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
+import '../../lib/i18n-surface-words';
 
 interface CheckpointTimelineProps {
   /** Held by the chat, which counts them with the panel shut. */
@@ -90,7 +91,7 @@ export function CheckpointTimeline({ state, onRollback }: CheckpointTimelineProp
           {error && <p className="text-red-500 text-mini mb-2">{error}</p>}
 
           <div className="flex items-center justify-between mb-2">
-            <span className="text-mini font-medium text-app-text-secondary">{tr('surface.checkpoints')}</span>
+            <span className="text-mini font-medium text-app-text-secondary">{tr('chat.checkpoints.title')}</span>
             <button
               onClick={handleCreate}
               data-testid="checkpoint-save"
@@ -132,7 +133,7 @@ export function CheckpointTimeline({ state, onRollback }: CheckpointTimelineProp
                   <div className="flex-1 min-w-0">
                     <div className="text-app-text truncate">{cp.description}</div>
                     <div className="text-mini text-app-placeholder">
-                      {formatTimeAgo(cp.timestamp)} - {cp.messageCount} msgs
+                      {formatTimeAgo(cp.timestamp)} - {tr('chat.checkpoints.messages', { n: cp.messageCount })}
                       {cp.gitHash && <span className="ml-1 text-primary">{cp.gitHash.slice(0, 7)}</span>}
                     </div>
                   </div>
@@ -181,7 +182,7 @@ export function CheckpointTimeline({ state, onRollback }: CheckpointTimelineProp
             ))}
           </div>
         )}
-        <span className="ml-auto text-mini">{expanded ? 'Hide' : 'Show'}</span>
+        <span className="ml-auto text-mini">{expanded ? tr('chat.checkpoints.hide') : tr('chat.checkpoints.show')}</span>
       </button>
 
     </div>

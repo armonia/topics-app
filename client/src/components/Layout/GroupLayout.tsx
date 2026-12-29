@@ -46,6 +46,7 @@ const NO_PANE_TYPES: never[] = [];
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { getProjectPathFromPaneId } from '../../state/pane/adapters';
 import { usePaneZoomChord } from './usePaneZoomChord';
+import '../../lib/i18n-surface-words';
 
 /** No cell revealed: the resting state, and a stable ref so the memo downstream
  *  does not invalidate on every render while there is no zoom. */
@@ -1258,7 +1259,7 @@ export function GroupLayout({
     const prevRows = rows;
     const prevHeights = rowHeights;
     pushUndo({
-      description: 'Reimposta pannelli',
+      description: tr('layout.undo.resetPanels'),
       undo: () => {
         exitZoom();
         onUpdateRows(prevRows);
@@ -1272,7 +1273,7 @@ export function GroupLayout({
     });
     onUpdateRows(flat.rows);
     onUpdateRowHeights(flat.rowHeights);
-  }, [rows, rowHeights, groupMap, onUpdateRows, onUpdateRowHeights, exitZoom]);
+  }, [rows, rowHeights, groupMap, onUpdateRows, onUpdateRowHeights, exitZoom, tr]);
 
   // Global "Reimposta pannelli" ('topics:reset-split-layout') is fired ONLY by the
   // header Topics menu and the ⌘K palette — a broad "tidy my layout" action with no
@@ -1339,13 +1340,13 @@ export function GroupLayout({
         {/* Unknown is not absent: the chrome row stays, the claim waits. */}
         {emptyTrusted && groups.length === 0 && panes.length === 0 && (
         <div data-testid="group-layout-empty" className="flex-1 flex flex-col items-center justify-center gap-3 text-app-text-muted">
-          <div className="text-body-lg leading-5">{tr('surface.empty.noChats')}</div>
+          <div className="text-body-lg leading-5">{tr('layout.empty.noChats')}</div>
           {onNewChatInGroup && (
             <button
               onClick={() => onNewChatInGroup('')}
               className="px-3 py-1.5 text-compact leading-4 rounded-md bg-app-surface border border-app-border hover:bg-app-hover transition-colors text-app-text"
             >
-              {tr('surface.empty.newChat')}
+              {tr('layout.empty.newChat')}
             </button>
           )}
         </div>
@@ -1554,7 +1555,7 @@ export function GroupLayout({
             if (visiblePanes.length === 0) {
               return (
                 <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">
-                  {tr('surface.empty.noPane')}
+                  {tr('layout.empty.noPane')}
                 </div>
               );
             }
