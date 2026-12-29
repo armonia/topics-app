@@ -66,9 +66,53 @@ pub(crate) fn picture_size(from: Rect, width: f64) -> (f64, f64) {
     (width, if from.2 > 0.0 { from.3 * width / from.2 } else { 0.0 })
 }
 
-/// The name of the next flight. It retires the one in the air.
-pub(crate) fn announce() -> u64 {
-    CURRENT.fetch_add(1, Ordering::SeqCst) + 1
+/// The name of the next flight, asked for at `pressed` (ms since 1970). It retires
+/// the one in the air.
+pub(crate) fn announce(pressed: f64) -> u64 {
+    let flight = CURRENT.fetch_add(1, Ordering::SeqCst) + 1;
+    diary::open(flight, pressed);
+    flight
+}
+
+/// One line per flight in `topics-window.log`: how long after the click each step
+/// came, and why there was no flight. Kept in memory until the end: writing a file
+/// at every step would slow what it times.
+pub(crate) mod diary {
+    use std::sync::Mutex;
+
+    struct Page {
+        flight: u64,
+        pressed: f64,
+        steps: Vec<String>,
+    }
+    static PAGE: Mutex<Option<Page>> = Mutex::new(None);
+
+    pub(crate) fn now() -> f64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+    }
+    pub(crate) fn open(flight: u64, pressed: f64) {
+        *PAGE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Page { flight, pressed, steps: Vec::new() });
+        note(flight, "shell");
+    }
+    pub(crate) fn note(flight: u64, what: &str) {
+        note_at(flight, what, now());
+    }
+    pub(crate) fn note_at(flight: u64, what: &str, at: f64) {
+        if let Some(page) = PAGE.lock().unwrap_or_else(|e| e.into_inner()).as_mut().filter(|p| p.flight == flight) {
+            let after = at - page.pressed;
+            page.steps.push(format!("{what} {after:.0}"));
+        }
+    }
+    /// The last word on a flight; whatever comes after it is not written.
+    pub(crate) fn close(flight: u64, how: &str) {
+        let mut slot = PAGE.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.as_ref().is_some_and(|p| p.flight == flight) {
+            if let Some(page) = slot.take() {
+                drop(slot);
+                super::super::window_trace(&format!("[flight {flight}] {how} | ms after the click: {}", page.steps.join(", ")));
+            }
+        }
+    }
 }
 
 /// The flight whose picture is over its window, and the one that got none.
@@ -86,17 +130,26 @@ pub(crate) fn prepare(app: &tauri::AppHandle, from: &tauri::Window, flight: u64)
         let Ok(ns) = from.ns_window() else { return };
         let source = ns as usize;
         let kept = super::no_abort("window_flight_prepare", || Ok(unsafe { picture::keep_above(source) })).ok().flatten();
+        diary::note(flight, "above");
         let Some((number, level)) = kept else {
             GONE.store(flight, Ordering::SeqCst);
+            diary::close(flight, "no flight: the window is not on the screen, or fills it");
             return;
         };
         let app = app.clone();
         let asked = std::time::Instant::now();
         std::thread::spawn(move || {
+            diary::note(flight, "camera");
             let photo = unsafe { picture::photo_of(number) };
+            diary::note(flight, "photo");
             let _ = app.run_on_main_thread(move || {
+                diary::note(flight, "main thread");
                 let laid = super::no_abort("window_flight_lay", || Ok(unsafe { picture::lay(source, photo, flight) })).unwrap_or(false);
                 let in_time = asked.elapsed() < TOO_LATE;
+                diary::note(flight, "laid");
+                if !laid || !in_time {
+                    diary::close(flight, if laid { "no flight: the picture came too late" } else { "no flight: no picture" });
+                }
                 if laid && !in_time {
                     let _ = super::no_abort("window_flight_late", || {
                         unsafe { picture::remove_unflown(flight) };
@@ -112,7 +165,9 @@ pub(crate) fn prepare(app: &tauri::AppHandle, from: &tauri::Window, flight: u64)
             std::thread::sleep(LANDING_LIMIT);
             let _ = app.run_on_main_thread(move || {
                 let _ = super::no_abort("window_flight_limit", || {
-                    unsafe { picture::remove_unflown(flight) };
+                    if unsafe { picture::remove_unflown(flight) } {
+                        diary::close(flight, "no flight: the page did not say where the tab is");
+                    }
                     Ok(())
                 });
             });
@@ -144,7 +199,13 @@ fn wait_for_picture(flight: u64) -> bool {
 /// `empties`: it was the last tab of the window it came from. `false`: no flight,
 /// the page shows its tab as it is.
 #[tauri::command]
-pub(crate) async fn window_fly_home(window: tauri::Window, flight: u64, to: Landing, empties: bool, motion: Motion) -> bool {
+pub(crate) async fn window_fly_home(window: tauri::Window, flight: u64, to: Landing, empties: bool, motion: Motion, seen: std::collections::BTreeMap<String, f64>) -> bool {
+    let mut seen: Vec<_> = seen.into_iter().collect();
+    seen.sort_by(|a, b| a.1.total_cmp(&b.1));
+    diary::note(flight, "asked");
+    for (what, at) in seen {
+        diary::note_at(flight, &format!("page {what}"), at);
+    }
     #[cfg(target_os = "macos")]
     {
         let work = move || {
@@ -174,12 +235,14 @@ unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Lan
     let place = main.ns_window().ok().and_then(|ns| landing_on_screen(picture::page_of(ns as super::mac::id), to));
     let Some(place) = place.filter(|_| fair(motion)) else {
         picture::remove_unflown(flight);
+        diary::close(flight, "no flight: the tab is out of sight");
         return false;
     };
     if picture::bend(flight, place) {
         return true;
     }
     let Some(source) = picture::fly(flight, place, motion) else { return false };
+    diary::note(flight, "off");
     if empties {
         // See-through and not hidden: its page has still to let go of the tab and
         // close the window, and WebKit slows a hidden page down.
@@ -191,6 +254,8 @@ unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Lan
         let _ = app.run_on_main_thread(move || {
             let _ = super::no_abort("window_flight_end", || {
                 unsafe { picture::remove(flight) };
+                diary::note(flight, "over");
+                diary::close(flight, "flew");
                 Ok(())
             });
         });
@@ -609,11 +674,13 @@ pub(crate) mod picture {
     }
 
     /// Nobody said where the tab went: the picture leaves the window as it is.
-    pub unsafe fn remove_unflown(flight: u64) {
+    pub unsafe fn remove_unflown(flight: u64) -> bool {
         let mut slot = laid();
-        if slot.as_ref().is_some_and(|l| l.flight == flight && !l.flying) {
+        let waiting = slot.as_ref().is_some_and(|l| l.flight == flight && !l.flying);
+        if waiting {
             clear(&mut slot);
         }
+        waiting
     }
 
     #[allow(dead_code)]

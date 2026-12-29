@@ -49,6 +49,8 @@ const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 /** `empties`: it was the last tab of the window it comes from. */
 export async function landFlight(flight: number, paneId: string, empties: boolean): Promise<void> {
   const asked = performance.now();
+  /** For the shell's line about this flight: when each thing was seen, in ms since 1970. */
+  const seen: Record<string, number> = { told: Date.now() };
   // Out of sight until the picture is on it: each element that draws it, before it
   // is ever painted. The end of its time shows it again, whatever happened.
   const hidden = new Map<HTMLElement, Animation | null>();
@@ -65,6 +67,7 @@ export async function landFlight(flight: number, paneId: string, empties: boolea
     tab = look();
   }
   watcher.disconnect();
+  if (tab) seen.tab = Date.now();
   tab ??= tabInFront();
   let place = tab?.getBoundingClientRect();
   const goTo = (r: DOMRect | undefined) => tauriInvoke<boolean>('window_fly_home', {
@@ -72,6 +75,7 @@ export async function landFlight(flight: number, paneId: string, empties: boolea
     // No place: the shell takes its picture away.
     to: { x: r?.left ?? 0, y: r?.top ?? 0, w: r?.width ?? 0, h: r?.height ?? 0, view: window.innerWidth },
     empties,
+    seen,
     motion: { duration: MOTION.slow, curve: curveOf(EASE.spring) },
   }).catch(() => false);
   const flew = (await goTo(place)) === true;

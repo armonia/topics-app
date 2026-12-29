@@ -13,6 +13,10 @@ on:
         description: "Scenes, by comma"
         required: false
         default: ""
+      os:
+        description: "The Macs, as a JSON list"
+        required: false
+        default: '["macos-26-intel","macos-26"]'
 
 permissions:
   contents: read
@@ -24,7 +28,11 @@ concurrency:
 
 jobs:
   check:
-    runs-on: macos-26-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os || '["macos-26-intel","macos-26"]') }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
@@ -37,7 +45,7 @@ jobs:
         run: system_profiler SPDisplaysDataType || true
       - name: The app and the pages of an earlier run
         if: inputs.built_by != ''
-        run: gh run download "${{ inputs.built_by }}" -R "$GITHUB_REPOSITORY" -n film-app -D built
+        run: gh run download "${{ inputs.built_by }}" -R "$GITHUB_REPOSITORY" -n "film-app-${{ matrix.os }}" -D built
       - name: Server deps
         run: bun install --frozen-lockfile
       - name: Pages
@@ -51,6 +59,7 @@ jobs:
         if: inputs.built_by == ''
         with:
           workspaces: desktop-tauri/src-tauri
+          key: film-${{ matrix.os }}
           cache-on-failure: true
       - name: The app
         if: inputs.built_by == ''
@@ -64,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: inputs.built_by == ''
         with:
-          name: film-app
+          name: film-app-${{ matrix.os }}
           path: built
           retention-days: 2
       - name: A clean desk
@@ -84,7 +93,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: film
+          name: film-${{ matrix.os }}
           path: ${{ runner.temp }}/film
           retention-days: 3
           if-no-files-found: warn

@@ -174,7 +174,7 @@ const watch = (seconds) => new Promise((ok) => { let out = ''; const p = spawn(T
 const shot = (name) => quiet('screencapture', ['-x', join(OUT, `${name}.png`)]);
 const ours = () => tool('windows').split('\n').filter((l) => /^(topics|app) /i.test(l)).join('\n');
 
-async function scene(name, { tabs = 1, theme = 'light', flight = true }) {
+async function scene(name, { tabs = 1, theme = 'light', flight = true, quiet: still = false }) {
   say('──', name);
   askMotion(!flight);
   await layout();
@@ -201,13 +201,33 @@ async function scene(name, { tabs = 1, theme = 'light', flight = true }) {
   const px = at[0] + button.x;
   const py = at[1] + button.y;
   tool('move', px - 160, py + 170, 0.2);
-  const film = record(name, 12);
+  const film = still ? sleep(10000) : record(name, 12);
   await sleep(7000);
+  for (const who of ['main', 'torn']) {
+    await run(who, `
+      const out = (window.__probe = []); const start = performance.now(); let last = '';
+      const look = () => {
+        const sk = [...document.querySelectorAll('[data-testid="chat-skeleton"]')].some((e) => e.getBoundingClientRect().width > 0);
+        const list = [...document.querySelectorAll('[data-testid="chat-message-list"]')].find((e) => e.getBoundingClientRect().width > 0);
+        const tab = document.querySelector('[data-pane-id][data-focused="true"]');
+        const now = [sk ? 'grey' : 'text', list ? list.scrollHeight + '/' + Math.round(list.scrollTop) + ' rows ' + list.querySelectorAll('[data-item-index]').length : 'no list', document.querySelector('[data-testid="grid-welcome"]') ? 'WELCOME' : '', tab?.dataset.paneId.slice(0, 4) ?? 'none'].join(' ');
+        out.frames = (out.frames ?? 0) + 1;
+        if (now !== last) out.push(Date.now() + ' #' + out.frames + ' ' + now);
+        last = now;
+        if (performance.now() - start < 6000) requestAnimationFrame(look);
+      };
+      look();`);
+  }
   const seen = watch(5);
   const pressed = Number(tool('click', px, py, 0.5));
   await film;
   shot(`${name}-after`);
   const front = await run('main', `return [...document.querySelectorAll('[data-pane-id][data-focused="true"]')].map((e) => e.dataset.paneId)`);
+  for (const who of ['main', 'torn']) {
+    const probe = await run(who, `return { frames: window.__probe.frames, log: [...window.__probe] }`, 4000).catch(() => null);
+    say(who, 'drew', probe?.frames, 'frames in 6 s\n' + (probe?.log ?? ['closed']).map((l) => l.replace(/^\d+/, (t) => `${Number(t) - pressed}`)).join('\n'));
+  }
+  say('shell', quiet('tail', ['-2', join(homedir(), 'Library/Logs/topics-window.log')]));
   const [first, last] = (await seen).split(' ').map(Number);
   const flew = first > 0;
   say('picture on screen', flew ? `from ${first - pressed} to ${last - pressed} ms after the click` : 'never', '| in front', front.includes(ids[FLYING]), '\n' + ours());
@@ -250,6 +270,8 @@ try {
   if (want('one-dark')) await attempt('one-dark', () => scene('one-dark', { theme: 'dark' }));
   if (want('three-light')) await attempt('three-light', () => scene('three-light', { tabs: 3 }));
   if (want('three-dark')) await attempt('three-dark', () => scene('three-dark', { tabs: 3, theme: 'dark' }));
+  if (want('three-quiet')) await attempt('three-quiet', () => scene('three-quiet', { tabs: 3, quiet: true }));
+  if (want('one-quiet')) await attempt('one-quiet', () => scene('one-quiet', { quiet: true }));
   if (want('quicklook')) await attempt('quicklook', quickLook);
   if (want('reduced-light')) {
     await attempt('reduced-light', () => scene('reduced-light', { flight: false }));

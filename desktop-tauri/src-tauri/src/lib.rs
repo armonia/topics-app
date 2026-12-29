@@ -124,6 +124,7 @@ mod updater_background;
 mod refresh_rate;
 mod window_chrome;
 mod window_flight;
+use window_recompose::trace as window_trace;
 mod window_handoff;
 mod window_spaces;
 mod window_tear_off;
