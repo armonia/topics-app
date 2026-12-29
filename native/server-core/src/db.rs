@@ -13,7 +13,7 @@ use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 use crate::off_loop::off_the_loop_of;
-use crate::writer_watch::{inside_a_write, WriterHold};
+use crate::writer_watch::{held_here, inside_a_write, WriterHold};
 
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -32,6 +32,9 @@ pub enum DbError {
     NotOwned(String),
     Sqlite(rusqlite::Error),
     Stopped(String),
+    /// A write asked for from inside another one of the same [`Db`]: who holds the
+    /// writer, and who asked.
+    Nested(&'static Location<'static>, &'static Location<'static>),
 }
 
 impl std::fmt::Display for DbError {
@@ -41,6 +44,7 @@ impl std::fmt::Display for DbError {
             DbError::NotOwned(table) => write!(f, "table {table} is not owned by Rust: ask Bun to write it"),
             DbError::Sqlite(error) => write!(f, "database: {error}"),
             DbError::Stopped(why) => write!(f, "database task stopped: {why}"),
+            DbError::Nested(held, asked) => write!(f, "the write of {asked} was asked from inside the write of {held}, which would wait for it for ever"),
         }
     }
 }
@@ -186,6 +190,8 @@ impl Db {
     ) -> impl Future<Output = Result<T, DbError>> + Send {
         let (db, at) = (self.clone(), Location::caller());
         async move {
+            // Here too: the work runs on another thread, while this one waits inside its write.
+            db.not_inside_its_own_write(at)?;
             let work = move || off_the_loop_of(at, || db.write_here(at, change));
             tokio::task::spawn_blocking(work).await.map_err(|e| DbError::Stopped(e.to_string()))?
         }
@@ -198,11 +204,20 @@ impl Db {
         off_the_loop_of(at, || self.write_here(at, change))
     }
 
+    /// The writer is not handed over twice: whoever holds it and waits for it waits for ever.
+    fn not_inside_its_own_write(&self, at: &'static Location<'static>) -> Result<(), DbError> {
+        let Some(held) = held_here(Arc::as_ptr(&self.inner) as usize) else { return Ok(()) };
+        let refused = DbError::Nested(held, at);
+        eprintln!("[db] {refused}");
+        Err(refused)
+    }
+
     fn write_here<T>(&self, at: &'static Location<'static>, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
         let inner = &*self.inner;
         let path = inner.path.as_ref().ok_or(DbError::Unavailable)?;
+        self.not_inside_its_own_write(at)?;
         let mut writer = lock(&inner.writer);
-        let _hold = WriterHold::note(at);
+        let _hold = WriterHold::note(Arc::as_ptr(&self.inner) as usize, at);
         if writer.is_none() {
             *writer = Some(open_writer(path, inner.owned.clone(), inner.refused.clone())?);
         }
@@ -377,6 +392,37 @@ mod tests {
             let pool = lock(&pool.inner.readers);
             assert!(pool.0.len() <= READERS && pool.1 == pool.0.len(), "{} idle of {}", pool.0.len(), pool.1);
         }
+    }
+
+    /// A write asked from inside a write of the same `Db`, in both ways: refused at once with
+    /// both lines, while the outer one ends and the writer serves the next. Another
+    /// database is written as before.
+    ///
+    /// @covers RUSTSRV-10
+    #[test]
+    fn a_write_inside_a_write_of_the_same_database_is_refused() {
+        let db = Db::new(Some(fixture("nested")), ["mine".to_string()]);
+        let other = Db::new(Some(fixture("nested-other")), ["mine".to_string()]);
+        let (told, answer) = std::sync::mpsc::channel();
+        let outer = db.clone();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().unwrap();
+            let add = |c: &Connection| c.execute("INSERT INTO mine VALUES (1)", []);
+            let first = line!() + 1;
+            let wrote = outer.write_blocking(|c| {
+                add(c)?;
+                let inner = [outer.write_blocking(add), runtime.block_on(outer.write(add))];
+                Ok((inner, other.write_blocking(add).unwrap()))
+            });
+            told.send((first, wrote.unwrap())).unwrap();
+        });
+        let (first, (inner, elsewhere)) = answer.recv_timeout(Duration::from_secs(20)).expect("the inner write waits for the outer one");
+        for refused in inner {
+            assert!(matches!(refused, Err(DbError::Nested(held, asked)) if held.line() == first && asked.line() == first + 2), "{refused:?}");
+        }
+        assert_eq!(elsewhere, 1);
+        assert_eq!(db.write_blocking(|c| c.execute("INSERT INTO mine VALUES (2)", [])).unwrap(), 1);
+        assert_eq!(db.read_blocking(|c| c.query_row("SELECT COUNT(*) FROM mine", [], |r| r.get::<_, i64>(0))).unwrap(), 2);
     }
 
     /// Two async threads, both asked for a slow read: the rest of the server goes on.
