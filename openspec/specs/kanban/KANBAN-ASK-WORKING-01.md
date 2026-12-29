@@ -10,6 +10,8 @@ A card at work on a node SHALL show the questions of its agent there, with their
 
 The bell, the board, its sections, the phone's badge and `GET /api/needs-you` SHALL count one list: a thing for each question, one for a card that asks nothing else, never both for the same card.
 
+The recommended answer SHALL be first and green wherever a person answers: the card, the bell, the questions pinned over the composer and the panel of a stopped agent, all from one rule (`client/src/lib/recommendedAnswer.ts`).
+
 #### Scenario: asked and answered at work
 - **GIVEN** an agent at work that asks a question with a recommended answer
 - **WHEN** the person presses another answer on the card
@@ -30,4 +32,4 @@ The bell, the board, its sections, the phone's badge and `GET /api/needs-you` SH
 - **WHEN** the person looks at the bell, the board and the phone's badge
 - **THEN** each SHALL say 3
 
-> Tests: `server/services/card-questions.test.ts`, `server/routes/tasks.card-questions.test.ts`, `server/attention/needs-you.test.ts`, `client/src/lib/bellGroups.test.ts`, `tests/e2e/board-ask-while-working.spec.ts`.
+> Tests: `server/services/card-questions.test.ts`, `server/routes/tasks.card-questions.test.ts`, `server/attention/needs-you.test.ts`, `client/src/lib/bellGroups.test.ts`, `client/src/lib/recommendedAnswer.test.ts`, `tests/e2e/board-ask-while-working.spec.ts`.

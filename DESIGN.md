@@ -96,7 +96,9 @@ capire a colpo d'occhio cosa sta succedendo e perché, senza aprire un log.
 ## Colors
 
 Grigi neutri leggermente freddi (tinta 220) su tre piani: chrome della finestra, sfondo,
-superfici. Un accento solo, il blu; verde e ambra solo per stati (riuscito, attenzione). Il tema
+superfici. Un accento solo, il blu; verde e ambra solo per stati (riuscito, attenzione). Un'eccezione:
+la risposta consigliata è verde e viene per prima, ovunque si risponda a un agente (card, campanella,
+chat), da `lib/recommendedAnswer.ts` (29/12, chat «Design»). Il tema
 scuro ha gli stessi ruoli con valori suoi, mai il chiaro invertito.
 
 ## Typography

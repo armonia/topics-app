@@ -6,6 +6,7 @@
  * pictures by option, the class, one block per question) and `human_ask` (a sentence). Nothing here is guessed: what
  * the text does not say is not drawn.
  */
+import { recommendedFirst } from '../../lib/recommendedAnswer';
 import { isPreviewablePath } from '../../../../shared/media-kind';
 import { parseQuestionBlocks } from '../../../../shared/board';
 import type { OpenQuestion } from '../../../../shared/open-questions';
@@ -74,14 +75,12 @@ function readOption(words: string): AskOption {
   return { words, recommended: isRecommended, ...splitExplanation(label.trim()) };
 }
 
-/** The recommended answer first, the others in the order they were asked. */
-const recommendedFirst = (options: AskOption[]): AskOption[] =>
-  [...options.filter((o) => o.recommended), ...options.filter((o) => !o.recommended)];
+const inOrder = (options: AskOption[]): AskOption[] => recommendedFirst(options, (o) => o.recommended);
 
 /** What an agent asks while it goes on working: the row says each part, so nothing is read out of a text. */
 export const readOpenQuestions = (open: readonly OpenQuestion[]): AskStep[] => open.map((q) => ({
   question: q.question,
-  options: recommendedFirst(q.options.map((o) => ({
+  options: inOrder(q.options.map((o) => ({
     words: o.label, label: o.label, recommended: o.recommended === true,
     ...(o.description ? { why: o.description } : {}),
     ...(o.image && isPreviewablePath(o.image) ? { picture: o.image } : {}),
@@ -100,7 +99,7 @@ export function readAsk(comment: { content: string; media?: readonly string[] },
       const picture = media[pictureOf.get(o.label) ?? pictureOf.get(o.words) ?? -1];
       return picture && isPreviewablePath(picture) ? { ...o, picture } : o;
     });
-    return { question, options: recommendedFirst(options), consent: isConsentClass(askClass ?? humanAskClass), pictures: [] as string[] };
+    return { question, options: inOrder(options), consent: isConsentClass(askClass ?? humanAskClass), pictures: [] as string[] };
   });
   const taken = new Set(steps.flatMap((s) => s.options.map((o) => o.picture)));
   // A picture nobody claimed is about the question: it stands beside the first one.
