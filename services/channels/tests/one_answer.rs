@@ -1,6 +1,6 @@
 // Every question sent on a channel gets one answer, and only one. Four defects found reading card fa50f873, one test
 // each. Real queue, real engine and real outbox against a fake Topics; nothing leaves the process.
-use jarvis_channels::channel::{Channel, Inbound, SendResult};
+use jarvis_channels::channel::{Capabilities, Channel, Inbound, SendResult};
 use jarvis_channels::outbox::Outbox;
 use jarvis_channels::rules::Rules;
 use jarvis_channels::store::{self, Db};
@@ -8,7 +8,7 @@ use jarvis_channels::turn::{Meta, Submit, TurnConfig, TurnQueue};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,21 @@ enum Steer {
     Lost,
     /// Not taken: the message waits in the queue.
     Refused,
+    /// Run by Topics as a turn of its own, beside the turn in flight: its own answer, not joined to any.
+    Alone,
+    /// The first message is `Lost`, the ones after it are `Taken`.
+    LostThenTaken,
+}
+
+/// What the test opens and closes while the turns run.
+#[derive(Default)]
+struct Gates {
+    /// The first turn ends.
+    release: AtomicBool,
+    /// The first turn shows a draft of its answer.
+    draft: AtomicBool,
+    /// A turn of its own stays open, and so does a message read back by its key.
+    hold: AtomicBool,
 }
 
 #[derive(Default)]
@@ -32,7 +47,7 @@ struct Took {
 }
 
 /// The answers: the first is the turn in flight, the others one per new message after it (the last repeats).
-fn fake_topics(steer: Steer, answers: &[&str], release: Arc<AtomicBool>) -> (String, Arc<Mutex<Took>>) {
+fn fake_topics(steer: Steer, answers: &[&str], gates: Arc<Gates>) -> (String, Arc<Mutex<Took>>) {
     let answers: Vec<String> = answers.iter().map(|a| a.to_string()).collect();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -40,7 +55,7 @@ fn fake_topics(steer: Steer, answers: &[&str], release: Arc<AtomicBool>) -> (Str
     let shared = Arc::clone(&took);
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
-            let (took, release, answers) = (Arc::clone(&shared), Arc::clone(&release), answers.clone());
+            let (took, gates, answers) = (Arc::clone(&shared), Arc::clone(&gates), answers.clone());
             std::thread::spawn(move || {
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 8192];
@@ -76,12 +91,20 @@ fn fake_topics(steer: Steer, answers: &[&str], release: Arc<AtomicBool>) -> (Str
                             return reply(&mut stream, "409 Conflict", r#"{"code":"stream_in_flight"}"#.into());
                         }
                         t.keys.push(key);
+                        if steer == Steer::Alone {
+                            t.opened.push(v["messages"][0]["content"].as_str().unwrap_or("").to_string());
+                            let n = t.opened.len();
+                            drop(t);
+                            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {{\"turn\":{{\"messageId\":\"a{n}\"}}}}\n\n");
+                            return;
+                        }
                         let id = format!("s{}", t.steered);
                         drop(t);
                         return reply(&mut stream, "202 Accepted", json!({"steerId": id}).to_string());
                     }
                     if t.keys.contains(&key) {
                         drop(t);
+                        wait_open(&gates.hold);
                         return reply(&mut stream, "409 Conflict", json!({"code": "duplicate_message", "messageId": "u2"}).to_string());
                     }
                     t.keys.push(key);
@@ -91,26 +114,38 @@ fn fake_topics(steer: Steer, answers: &[&str], release: Arc<AtomicBool>) -> (Str
                     let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {{\"turn\":{{\"messageId\":\"a{n}\"}}}}\n\n");
                     let _ = stream.flush();
                     let t0 = Instant::now();
-                    while n == 1 && !release.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(30) {
+                    while n == 1 && !gates.release.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(30) {
                         std::thread::sleep(Duration::from_millis(50));
                     }
                     let _ = write!(stream, "data: [DONE]\n\n");
                     return;
                 }
                 if first.starts_with("GET /api/chat/steer") {
-                    return match steer {
+                    let state = match steer {
+                        Steer::LostThenTaken if !first.contains("id=s1 ") => Steer::Taken,
+                        other => other,
+                    };
+                    return match state {
                         Steer::Taken => reply(&mut stream, "200 OK", json!({"state": "taken"}).to_string()),
                         _ => reply(&mut stream, "404 Not Found", "{}".into()),
                     };
                 }
                 if first.starts_with("GET /api/topics/c1/messages?") {
-                    let rows = json!([{"id": "u1", "role": "user"}, {"id": "a1", "role": "assistant"}, {"id": "u2", "role": "user", "blocks": [{"kind": "steered", "into": "a1"}]}]);
+                    let rows = if steer == Steer::Alone {
+                        json!([{"id": "u2", "role": "user"}, {"id": "a2", "role": "assistant"}])
+                    } else {
+                        json!([{"id": "u1", "role": "user"}, {"id": "a1", "role": "assistant"}, {"id": "u2", "role": "user", "blocks": [{"kind": "steered", "into": "a1"}]}])
+                    };
                     return reply(&mut stream, "200 OK", json!({"messages": rows}).to_string());
                 }
                 if let Some(rest) = first.strip_prefix("GET /api/topics/c1/messages/a") {
                     let n: usize = rest.split(' ').next().and_then(|s| s.parse().ok()).unwrap_or(1);
-                    let m = if n == 1 && !release.load(Ordering::SeqCst) {
-                        json!({"id": "a1", "role": "assistant", "partial": true})
+                    if n > 1 && steer == Steer::Alone {
+                        wait_open(&gates.hold);
+                    }
+                    let m = if n == 1 && !gates.release.load(Ordering::SeqCst) {
+                        let draft = if gates.draft.load(Ordering::SeqCst) { "Controllo il sito" } else { "" };
+                        json!({"id": "a1", "role": "assistant", "partial": true, "blocks": [{"kind": "text", "text": draft}]})
                     } else {
                         let content = &answers[(n - 1).min(answers.len() - 1)];
                         json!({"id": format!("a{n}"), "role": "assistant", "partial": false, "endReason": "done", "content": content})
@@ -124,19 +159,47 @@ fn fake_topics(steer: Steer, answers: &[&str], release: Arc<AtomicBool>) -> (Str
     (url, took)
 }
 
-/// A WhatsApp that delivers everything to nowhere.
-struct Delivers;
+/// The gate is closed while it is true.
+fn wait_open(gate: &AtomicBool) {
+    let t0 = Instant::now();
+    while gate.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A WhatsApp that delivers everything to nowhere, edits its messages, and can refuse the first answer.
+#[derive(Default)]
+struct Delivers {
+    /// `Some(permanent)`: the first send that is not a «taken» note fails.
+    refuses: Option<bool>,
+    refused: AtomicUsize,
+    edited: AtomicUsize,
+}
 
 #[async_trait::async_trait]
 impl Channel for Delivers {
     fn name(&self) -> &str {
         "whatsapp"
     }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities { edits: true, ..Default::default() }
+    }
     async fn start(&self, _: tokio::sync::mpsc::UnboundedSender<Inbound>) -> Result<(), String> {
         Ok(())
     }
-    async fn send(&self, _: &str, _: &str, _: Option<&str>) -> SendResult {
-        SendResult::ok_id("w1".to_string())
+    async fn send(&self, _: &str, text: &str, _: Option<&str>) -> SendResult {
+        match self.refuses {
+            Some(permanent) if text != jarvis_channels::turn::JOINED_NOTE && self.refused.fetch_add(1, Ordering::SeqCst) == 0 => {
+                if permanent { SendResult::permanent("refused") } else { SendResult::err("offline".to_string()) }
+            }
+            _ => SendResult::ok_id("w1".to_string()),
+        }
+    }
+    async fn progress(&self, _: &str, _: Option<&str>, handle: Option<&str>, _: &str) -> Option<String> {
+        if handle.is_some() {
+            self.edited.fetch_add(1, Ordering::SeqCst);
+        }
+        Some("p1".into())
     }
     async fn stop(&self) {}
 }
@@ -153,7 +216,8 @@ struct Harness {
     db: Db,
     queue: Arc<TurnQueue>,
     took: Arc<Mutex<Took>>,
-    release: Arc<AtomicBool>,
+    gates: Arc<Gates>,
+    channel: Arc<Delivers>,
     dir: std::path::PathBuf,
 }
 
@@ -161,18 +225,30 @@ struct Harness {
 static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn harness(name: &str, steer: Steer, answers: &[&str], max_seconds: u64) -> Harness {
-    let release = Arc::new(AtomicBool::new(false));
-    let (url, took) = fake_topics(steer, answers, Arc::clone(&release));
+    harness_on(name, steer, answers, max_seconds, Delivers::default())
+}
+
+fn harness_on(name: &str, steer: Steer, answers: &[&str], max_seconds: u64, channel: Delivers) -> Harness {
+    let gates = Arc::new(Gates { release: AtomicBool::new(false), draft: AtomicBool::new(false), hold: AtomicBool::new(false) });
+    let (url, took) = fake_topics(steer, answers, Arc::clone(&gates));
+    let channel = Arc::new(channel);
     let dir = std::env::temp_dir().join(format!("jc-one-answer-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("engine.json"), json!({"agents": {"main": {"workspace": dir.display().to_string()}}, "topics": url}).to_string()).unwrap();
     unsafe { std::env::set_var("JARVIS_CHANNELS_HOME", &dir) };
     let db = store::open(dir.join("channels.sqlite").to_str().unwrap()).unwrap();
-    let channels: HashMap<String, Arc<dyn Channel>> = HashMap::from([("whatsapp".to_string(), Arc::new(Delivers) as Arc<dyn Channel>)]);
+    let channels: HashMap<String, Arc<dyn Channel>> = HashMap::from([("whatsapp".to_string(), Arc::clone(&channel) as Arc<dyn Channel>)]);
     let outbox = Arc::new(Outbox::new(db.clone(), channels, None));
-    let queue = TurnQueue::new(db.clone(), outbox, TurnConfig { cmd: vec![], max_seconds }, Rules::default());
-    Harness { db, queue, took, release, dir }
+    let queue = TurnQueue::new(db.clone(), Arc::clone(&outbox), TurnConfig { cmd: vec![], max_seconds }, Rules::default());
+    // the delivery loop of the service: an answer is out only once the channel has taken it
+    tokio::spawn(async move {
+        loop {
+            let _ = tokio::time::timeout(Duration::from_millis(200), outbox.wake.notified()).await;
+            outbox.tick().await;
+        }
+    });
+    Harness { db, queue, took, gates, channel, dir }
 }
 
 impl Harness {
@@ -202,7 +278,8 @@ impl Harness {
     }
 
     async fn finish(&self) {
-        self.release.store(true, Ordering::SeqCst);
+        self.gates.release.store(true, Ordering::SeqCst);
+        self.gates.hold.store(false, Ordering::SeqCst);
         self.queue.idle().await;
     }
 
@@ -224,7 +301,8 @@ impl Harness {
 
 impl Drop for Harness {
     fn drop(&mut self) {
-        self.release.store(true, Ordering::SeqCst);
+        self.gates.release.store(true, Ordering::SeqCst);
+        self.gates.hold.store(false, Ordering::SeqCst);
         std::fs::remove_dir_all(&self.dir).ok();
     }
 }
@@ -323,5 +401,88 @@ async fn a_merged_request_without_a_question_mark_is_not_left_in_silence() {
         h.finish().await;
         assert_eq!(h.opened().len(), 2 + rounds, "{name}: {:?}", h.opened());
         assert_eq!(h.out().len(), 1 + rounds, "{name}: {:?}", h.out());
+    }
+}
+
+/// 1, the loss: two messages, two real turns, both close with «Fatto.». The second ran on its own: it did not join the
+/// first, so the same words are its own answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_words_from_two_turns_are_two_answers() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let h = harness("alone", Steer::Alone, &["Fatto."], 60);
+    h.first_turn_starts().await;
+    h.gates.hold.store(true, Ordering::SeqCst);
+    h.owner("togli il banner");
+    wait_for("the second message runs on its own", || h.opened().len() == 2).await;
+    h.gates.release.store(true, Ordering::SeqCst);
+    wait_for("the first answer", || h.out().len() == 1).await;
+    h.gates.hold.store(false, Ordering::SeqCst);
+    h.queue.idle().await;
+    assert_eq!(h.out().len(), 2, "two answers: {:?}", h.out());
+}
+
+/// 2, the loss: the answer left as an edit of the draft, which rings for nobody. The copy that rings is not a repeat.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_written_as_an_edit_does_not_stop_the_message_that_rings() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let h = harness("edit", Steer::Lost, &["Sì, è online."], 60);
+    h.first_turn_starts().await;
+    h.joins("è già online?").await;
+    h.gates.draft.store(true, Ordering::SeqCst);
+    wait_for("the draft in the chat", || !h.texts("SELECT what FROM log WHERE what = 'avanzamento'").is_empty()).await;
+    h.finish().await;
+    assert!(h.channel.edited.load(Ordering::SeqCst) > 0, "the final text went into the draft");
+    assert_eq!(h.out().len(), 2, "the edit and a new message: {:?}", h.out());
+}
+
+/// 3, the loss: the first copy never reached the chat, so the second one has to be sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_whose_delivery_failed_is_sent_again() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    for (name, permanent) in [("refused", true), ("offline", false)] {
+        let h = harness_on(name, Steer::Lost, &["Sì, è online."], 60, Delivers { refuses: Some(permanent), ..Default::default() });
+        h.first_turn_starts().await;
+        h.joins("è già online?").await;
+        h.finish().await;
+        assert_eq!(h.out().len(), 2, "{name}: the failed copy and a new one: {:?}", h.out());
+    }
+}
+
+/// 4. A final text thrown away as a repeat answers nothing: a question that reached that run is still waiting.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repeated_final_text_does_not_close_a_question_that_came_after_it() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let h = harness("later", Steer::LostThenTaken, &["Sì, è online.", "La mail è partita."], 60);
+    h.first_turn_starts().await;
+    h.joins("è già online?").await;
+    h.gates.hold.store(true, Ordering::SeqCst);
+    h.gates.release.store(true, Ordering::SeqCst);
+    wait_for("the question is read back by its key", || !h.texts("SELECT what FROM log WHERE what = 'messaggio_nel_turno_esito'").is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    h.joins("la mail è partita?").await;
+    h.finish().await;
+    assert_eq!(h.opened().len(), 2, "one extra round: {:?}", h.opened());
+    assert!(h.opened()[1].contains("la mail è partita?"), "about the later question: {}", h.opened()[1]);
+    assert_eq!(h.out().len(), 2, "both questions answered: {:?}", h.out());
+}
+
+/// 5. A long question reaches the extra round whole, whether something left after it or not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_question_reaches_the_extra_round_whole() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let long = format!("{}e la mail è partita?", "controlla il sito e il titolo ".repeat(40));
+    for (name, sent_before) in [("long-before", true), ("long-after", false)] {
+        let h = harness(name, Steer::Taken, &["NO_REPLY", "Sì."], 60);
+        let first = h.first_turn_starts().await;
+        if sent_before {
+            h.says(first, "Ci lavoro.").await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            h.joins(&long).await;
+        } else {
+            h.joins(&long).await;
+            h.says(first, "Il sito è a posto.").await;
+        }
+        h.finish().await;
+        assert!(h.opened()[1].contains(&long), "{name}: {}", h.opened()[1]);
     }
 }
