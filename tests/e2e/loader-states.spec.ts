@@ -394,6 +394,8 @@ test("loader states in a project window: the process log at work beside a chat t
 
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });
+      // On a phone the bar has room for the name alone: the log's state is in the sheet of its commands.
+      if (width < 768) await page.getByTestId("process-log-commands-open").click();
       await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
       await shoot(page, width, height, `loader-states-process-${width}.jpg`);
     }
