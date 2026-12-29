@@ -37,12 +37,16 @@ project's folder or under another chat's working or context folder SHALL stay
 (a chat born as a sub-agent of this one too),
 named or not (a folder that holds every folder of the app, like the home, says
 nothing, and neither does the one that holds the evidence of every chat, or a
-pattern that spans them all). A file named by something the person's machine starts on its own, a
+pattern that spans them all, or a plain list of them; a pattern that holds a
+piece of the chat's id, or a variable beside that id, and a path that starts
+from the id, SHALL keep its evidence, under the name the folder had before the
+chat was archived too). A file named by something the person's machine starts on its own, a
 LaunchAgent or a scheduled job of the channel engine (paused too, and its last
-good copy), SHALL stay, listed with that reason; when one of these is there and
+good copy), itself or through a pattern that spans every chat's evidence, SHALL stay, listed with that reason; when one of these is there and
 cannot be read, nothing SHALL be removed, transcript and memory included: who
 else names the files SHALL be read before anything goes. Accepted limit: a file cited only by a note on disk or by a script is removed;
-it goes to the Trash, where there is one, and is recovered from there. A link to
+it goes to the Trash, where there is one, and is recovered from there. Known
+limit: the images inside an HTML page that stays are not followed. A link to
 nowhere SHALL be left, listed as such,
 and SHALL NOT stop the deletion. What is written while the deletion runs SHALL
 count too, and a watch left by a server that died SHALL be cleared at boot.
