@@ -1,3 +1,4 @@
+import '../../lib/i18n-board-words';
 /**
  * The message of a FAILED action on a card, in the reader's language.
  *

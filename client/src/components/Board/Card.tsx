@@ -697,7 +697,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // un secondo. NB: la board monta un `DndContext` con `TouchSensor` a 200ms
   // (KanbanBoardPane), quindi qui i due gesti convivono: vedi
   // `onCardTouchStart`, che e' il punto in cui si spartiscono il dito.
-  const { isTouch, isMobile } = useMobile();
+  const { isTouch, isMobile, hasHover } = useMobile();
   const cardLongPress = useLongPress((target) => {
     if (task.assignedTopicId) {
       releaseTouchDrag(target.touched);
@@ -770,8 +770,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : askedWhileWorking(task);
   // A card that asks is enough by itself, and the preview of its session would cover the answers of the card beside it.
   const peeks = !!task.assignedTopicId && asked === null;
-  // The session can reach the card while the pointer already rests on it (`sessionPeekIntent.ts`).
-  useEffect(() => { peekIntent.sessionChanged(peeks); }, [peekIntent, peeks]);
+  // The session can reach the card under the pointer (`sessionPeekIntent.ts`); an answer just given opens nothing over its receipt.
+  useEffect(() => { peekIntent.sessionChanged(!!task.assignedTopicId); }, [peekIntent, task.assignedTopicId]);
+  useEffect(() => { if (!peeks) closeSessionPeek(); }, [peeks, closeSessionPeek]);
   // A card that asks draws no steps: they are in its own page, so its children are not fetched.
   const fullNeed = cardDetailNeed(task);
   const need = asked !== null && fullNeed === 'children' ? 'none' : fullNeed;
@@ -1169,7 +1170,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
         onOpen(task.id);
       }}
       ref={setCardRef}
-      onMouseEnter={() => peekIntent.enter(peeks)}
+      onMouseEnter={() => { if (hasHover) peekIntent.enter(peeks); }}
       onMouseLeave={() => { peekIntent.leave(); setSessionPeekOpen(false); }}
       // Keyboard focus only: a mouse press focuses too, and the click that follows opens the session.
       onFocusCapture={(event) => { if (peeks && (event.target as HTMLElement).matches(':focus-visible')) setSessionPeekOpen(true); }}

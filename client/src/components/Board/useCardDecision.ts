@@ -1,3 +1,4 @@
+import '../../lib/i18n-board-words';
 /**
  * WHAT A CARD THAT ASKS OFFERS, and what each answer does. The face only draws it.
  *

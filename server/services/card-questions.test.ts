@@ -24,7 +24,7 @@ function withQuestions(db: Database): void {
   db.exec("ALTER TABLE topics ADD COLUMN session_key TEXT");
 }
 
-const COLOURS = [{ label: "Warm grey", recommended: true }, { label: "Cool grey" }];
+const COLORS = [{ label: "Warm grey", recommended: true }, { label: "Cool grey" }];
 
 /** A card at work here, whose turns end when the test says; each turn stores its message as the chat route does. */
 async function atWork() {
@@ -46,7 +46,7 @@ async function atWork() {
   await dispatch(h);
   const topic = h.task().assignedTopicId!;
   expect(h.task().status).toBe("in_progress");
-  const ask = (question: string): OpenQuestion => askOpenQuestion(h.db, { topicId: topic, taskId: openCardOfTopic(h.db, topic), question, class: "visual", options: COLOURS });
+  const ask = (question: string): OpenQuestion => askOpenQuestion(h.db, { topicId: topic, taskId: openCardOfTopic(h.db, topic), question, class: "visual", options: COLORS });
   const answer = (answers: unknown, dispatcher: TaskDispatcher = h.dispatcher): CardAnswerOutcome => answerCardQuestions(
     cardAnswerDeps({ db: h.db, machineStore: { get: () => null }, broadcastToAll: () => {} } as never, { svc: h.svc, dispatcher, requeue: () => {} }),
     { projectId: PID, taskId: TASK, signer: "user" }, answers,
