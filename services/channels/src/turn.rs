@@ -339,23 +339,71 @@ fn taken_steers(db: &Db, r: &TurnRow) -> Vec<(i64, Option<String>)> {
     .unwrap_or_default()
 }
 
-/// The message of this turn entered a turn in flight (`steer`), and a turn before it sent something to this chat after
-/// it arrived, other than a wait notice (`is_wait_notice`): that was its answer, under the id of the turn that wrote it. 28/12: the owner's question was answered
-/// «Sì, …» as `invio:1003394`, then its own row (1003402) went back to the queue, read that turn's NO_REPLY and was
-/// asked again, a second answer 21 minutes later. Returns (sending turn, when).
-fn answered_by_joined_turn(db: &Db, r: &TurnRow) -> Option<(i64, i64)> {
-    db.lock().unwrap()
-        .query_row(
-            "SELECT t.id, o.created FROM outbox o JOIN turns t ON o.origin IN ('invio:' || t.id, 'manda:' || t.id)
-              WHERE t.key = ?1 AND t.id < ?2 AND o.channel = ?3 AND o.chat = ?4 AND o.status NOT IN ('failed', 'cancelled')
-                AND o.created >= (SELECT created FROM turns WHERE id = ?2)
-                AND NOT EXISTS (SELECT 1 FROM log WHERE what = 'invio_di_attesa' AND detail = 'outbox:' || o.id)
-                AND EXISTS (SELECT 1 FROM log WHERE what IN ('messaggio_nel_turno', 'messaggio_nel_turno_tardi') AND detail LIKE 'turno:' || ?2 || ' %')
-              ORDER BY o.created DESC LIMIT 1",
-            (&r.key, r.id, &r.channel, &r.chat),
-            |x| Ok((x.get(0)?, x.get(1)?)),
-        )
-        .ok()
+/// A send that left while the message of this turn sat in a turn in flight (`steer`).
+struct JoinedSend {
+    turn: i64,
+    at: i64,
+    text: String,
+}
+
+/// What a turn before this one sent to this chat after the message of this turn arrived, when that message had joined a
+/// turn in flight. 28/12: the owner's question was answered «Sì, …» as `invio:1003394`, then its own row (1003402) went
+/// back to the queue, read that turn's NO_REPLY and was asked again, a second answer 21 minutes later.
+fn joined_sends(db: &Db, r: &TurnRow) -> Vec<JoinedSend> {
+    let c = db.lock().unwrap();
+    // the text is read from the log: delivery empties the outbox row
+    c.prepare(
+        "SELECT t.id, o.created, COALESCE(substr(l.detail, length('outbox:' || o.id) + 2), '(un file)')
+           FROM outbox o JOIN turns t ON o.origin IN ('invio:' || t.id, 'manda:' || t.id)
+           LEFT JOIN log l ON l.what = 'invio_testo' AND substr(l.detail, 1, length('outbox:' || o.id) + 1) = 'outbox:' || o.id || ' '
+          WHERE t.key = ?1 AND t.id < ?2 AND o.channel = ?3 AND o.chat = ?4 AND o.status NOT IN ('failed', 'cancelled')
+            AND o.created >= (SELECT created FROM turns WHERE id = ?2)
+            AND (l.detail IS NOT NULL OR o.media IS NOT NULL)
+            AND EXISTS (SELECT 1 FROM log WHERE what IN ('messaggio_nel_turno', 'messaggio_nel_turno_tardi') AND detail LIKE 'turno:' || ?2 || ' %')
+          ORDER BY o.id",
+    )
+    .and_then(|mut q| {
+        q.query_map((&r.key, r.id, &r.channel, &r.chat), |x| Ok(JoinedSend { turn: x.get(0)?, at: x.get(1)?, text: x.get(2)? })).map(|m| m.flatten().collect())
+    })
+    .unwrap_or_default()
+}
+
+/// `said` carries `question` as a quote: a block of `>` lines or a span in «…», “…” or "…". No outbound channel has a
+/// native reply, so this is the only way a send can point at one message. The whole question, or its first 40 characters
+/// or more for a long one cut with «…».
+fn quotes_question(said: &str, question: &str) -> bool {
+    static SPAN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r#"«([^»]+)»|“([^”]+)”|"([^"]+)""#).unwrap());
+    let words = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    // the message the owner replied to goes in front of theirs (`with_quote`): the question is what follows it
+    let own = question.strip_prefix("[In risposta a questo messaggio: ").and_then(|q| q.split_once("]\n")).map_or(question, |(_, own)| own);
+    let question = words(own);
+    let mut blocks = vec![String::new()];
+    for line in said.lines() {
+        match line.trim_start().strip_prefix('>') {
+            Some(quoted) => {
+                let block = blocks.last_mut().unwrap();
+                block.push_str(quoted);
+                block.push(' ');
+            }
+            None => blocks.push(String::new()),
+        }
+    }
+    blocks.extend(SPAN.captures_iter(said).filter_map(|c| c.iter().skip(1).flatten().next().map(|m| m.as_str().to_string())));
+    !question.is_empty() && blocks.iter().map(|b| words(b)).any(|q| q == question || (q.chars().count() >= 40 && question.starts_with(&q)))
+}
+
+/// The extra round for a joined question that no send quotes: whether what left answers it is the agent's call.
+const JOINED_REMINDER_DEFAULT: &str = "Il proprietario ti ha scritto mentre lavoravi e il suo messaggio è entrato in quel turno. Se ciò che è già uscito, qui sotto, risponde a quel messaggio, rispondi esattamente NO_REPLY. Altrimenti rispondigli ora, in breve.";
+
+fn joined_reminder(question: &str, sends: &[JoinedSend]) -> String {
+    let shown: Vec<String> = sends.iter().map(|s| format!("- {}", crate::tick::fit(s.text.trim(), 600))).collect();
+    format!("{}\n\nIl suo messaggio: «{}»\nGià uscito dopo:\n{}", crate::texts::rule("joined-reminder", JOINED_REMINDER_DEFAULT), crate::tick::fit(question.trim(), 600), shown.join("\n"))
+}
+
+/// The send that answered this turn's message under the id of another turn, for the reliability measure: the line ends
+/// with the time of that send.
+fn note_joined_answer(db: &Db, turn: i64, send: &JoinedSend) {
+    note(db, "risposta_dal_turno_in_volo", &format!("turno:{turn} invio:{} {}", send.turn, send.at));
 }
 
 /// The estimate this turn gave the chat (`send_explicit`) has run out and nothing was said since: (when it was given,
@@ -528,10 +576,8 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
             if let Some(n) = Outbox::writer(db.clone()).enqueue(Message { channel, chat, thread, text: "", origin: &origin, media: Some(&ogg) }) {
                 invite_from_text(db, turn, text);
                 note_estimate(db, Some(turn), channel, chat, text);
-                // the voice row carries no text for the outbox to classify
-                if crate::tick::is_wait_notice(text) {
-                    note(db, "invio_di_attesa", &format!("outbox:{n}"));
-                }
+                // the voice row carries no text: the round for a joined question reads it from here
+                note(db, "invio_testo", &format!("outbox:{n} {text}"));
                 out.push(format!("in coda ({n}), a voce"));
                 voiced = true;
             }
@@ -2267,7 +2313,7 @@ impl TurnQueue {
             if a.ask_again && noted(&self.db, "termine_privato_finale", r.id) {
                 let _ = self.follow_up(r, private_terms_reminder()).await;
             } else if let Some(why) = a.ask_again.then(|| held_reason(&self.db, r.id)).flatten() {
-                self.answer_or(r, &why, Some(&a.text)).await;
+                self.answer_or(r, &why, Some(&a.text), false).await;
             } else if a.ask_again && noted(&self.db, "proprietario_senza_risposta", r.id) {
                 self.ask_owner_again(r).await;
             } else if a.ask_again {
@@ -2519,18 +2565,30 @@ impl TurnQueue {
     /// Il proprietario ha avuto silenzio a un messaggio che aspettava risposta: un giro che la chiede, e il suo testo parte
     /// come la risposta del turno se l'agente non manda niente con `jc s`. Se tace ancora resta la nota per la salute.
     async fn ask_owner_again(&self, r: &TurnRow) {
-        self.answer_or(r, owner_reminder(), None).await;
+        let sends = joined_sends(&self.db, r);
+        let Some(last) = sends.last() else {
+            self.answer_or(r, owner_reminder(), None, false).await;
+            return;
+        };
+        // silence is a valid outcome here: the agent saw what left and says it was the answer
+        if self.answer_or(r, &joined_reminder(&r.text, &sends), None, true).await {
+            note_joined_answer(&self.db, r.id, last);
+        }
     }
 
     /// Un giro in più con `reminder`; se l'agente non manda niente parte il testo del giro, e se tace anche quello parte `held`,
     /// la risposta trattenuta: un controllo non può costare una risposta persa.
-    async fn answer_or(&self, r: &TurnRow, reminder: &str, held: Option<&str>) {
+    /// Returns true when the agent chose silence and `may_stay_silent` (a joined question): nothing left.
+    async fn answer_or(&self, r: &TurnRow, reminder: &str, held: Option<&str>, may_stay_silent: bool) -> bool {
         let answer = self.follow_up(r, reminder).await;
         let sent = self.db.lock().unwrap()
             .query_row("SELECT COUNT(*) FROM outbox WHERE origin = ?1 OR (origin = ?2 AND channel = ?3 AND chat = ?4)", (format!("invio:{}", r.id), format!("manda:{}", r.id), &r.channel, &r.chat), |x| x.get::<_, i64>(0))
             .unwrap_or(0) > 0;
         if sent {
-            return;
+            return false;
+        }
+        if may_stay_silent && answer.as_ref().is_ok_and(|a| matches!(crate::policy::decide(a), crate::policy::Verdict::Cancel("no_reply"))) {
+            return true;
         }
         match answer {
             Ok(a) if !matches!(crate::policy::decide(&a), crate::policy::Verdict::Cancel(_)) => {
@@ -2541,6 +2599,7 @@ impl TurnQueue {
             }
             _ => note(&self.db, "proprietario_ancora_senza_risposta", &format!("turno:{}", r.id)),
         }
+        false
     }
 
     /// Il turno di un gruppo a invio esplicito è finito con un testo che nessuno vede e senza un `jc s`: l'agente ha
@@ -3093,9 +3152,9 @@ impl TurnQueue {
             let sent = self.db.lock().unwrap()
                 .query_row("SELECT COUNT(*) FROM outbox WHERE origin = ?1 OR (origin = ?2 AND channel = ?3 AND chat = ?4)", (format!("invio:{}", r.id), format!("manda:{}", r.id), &r.channel, &r.chat), |x| x.get::<_, i64>(0))
                 .unwrap_or(0) > 0;
-            let joined = if sent { None } else { answered_by_joined_turn(&self.db, &r) };
-            if let Some((turn, at)) = joined {
-                note(&self.db, "risposta_dal_turno_in_volo", &format!("turno:{} invio:{turn} {at}", r.id));
+            let joined = if sent { None } else { joined_sends(&self.db, &r).into_iter().rev().find(|s| quotes_question(&s.text, &r.text)) };
+            if let Some(send) = &joined {
+                note_joined_answer(&self.db, r.id, send);
             }
             let sent = sent || joined.is_some();
             let stopped = match crate::policy::decide(&text) {
@@ -3115,7 +3174,8 @@ impl TurnQueue {
             } else if quiet && !sent && owner_awaits_reply(&self.db, &r, worked, &self.our_bot_ids(&r.channel)) && !failed {
                 // il proprietario ha chiesto qualcosa e il turno si è chiuso in silenzio, senza un invio: non è una scelta (11/11,
                 // Migrazione server Giuseppe: «che modello stai usando? pare che ti stai perdendo pezzi» rimasto senza
-                // risposta). Un giro, come per l'ospite, ma qui NO_REPLY non vale (vedi `ask_owner_again`)
+                // risposta). Un giro, come per l'ospite, ma qui NO_REPLY non vale, salvo per un messaggio entrato nel turno in
+                // volo dopo che qualcosa è già uscito (vedi `ask_owner_again`)
                 note(&self.db, "proprietario_senza_risposta", &format!("turno:{} {}", r.id, r.text.chars().take(120).collect::<String>()));
                 ask_again = true;
             } else {
@@ -4292,6 +4352,15 @@ mod voice_send_tests {
         assert!(claim_voice(&db, 2), "un altro turno ha il suo");
         release_voice(&db, 1);
         assert!(voice_due_for_send(&db, 1, "Riprovo"), "dopo un guasto della voce si può riprovare");
+    }
+
+    #[test]
+    fn a_long_or_replying_question_is_still_quoted() {
+        let long = "puoi controllare se il sito nuovo è già online e se la pagina dei prezzi carica?";
+        assert!(quotes_question("«puoi controllare se il sito nuovo è già online…» Sì.", long));
+        assert!(!quotes_question("«puoi controllare…» Sì.", long));
+        assert!(quotes_question("> è già online?\nSì", &with_quote("è già online?", Some("Mail da Dario"))));
+        assert!(!quotes_question("«Mail da Dario»", &with_quote("è già online?", Some("Mail da Dario"))));
     }
 
     #[test]

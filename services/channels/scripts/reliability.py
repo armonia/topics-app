@@ -117,9 +117,7 @@ def load(db_path, cfg_path):
             logs[int(m.group(1))].append((t, what, detail))
         elif what in ("attesa_detta", "fermato_dal_proprietario"):
             key_logs[detail].append((t, what))
-    # outbox rows that only say to wait (`is_wait_notice`)
-    notices = {int(d.rsplit(":", 1)[1]) for (d,) in db.execute("SELECT detail FROM log WHERE what = 'invio_di_attesa'")}
-    return turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans, notices
+    return turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans
 
 
 def classify(t, owner_discord):
@@ -141,7 +139,7 @@ def classify(t, owner_discord):
 def analyse(args):
     now = int(time.time() * 1000)
     since = now - args.days * 86_400_000
-    turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans, notices = load(args.db, args.config)
+    turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans = load(args.db, args.config)
 
     for t in turns.values():
         t["kind"], t["role"] = classify(t, owner_discord)
@@ -173,16 +171,15 @@ def analyse(args):
             before = [i for i in by_key.get(t["key"], []) if i < t["id"]]
             t["target"] = before[-1] if before else None
 
-    def sent_times(tid, after=None, answering=False):
+    def sent_times(tid, after=None):
         """Ore degli invii partiti per il turno; le risposte in streaming di prima della riga in coda (fino al 05/11)
         lasciano solo `risposta_in_streaming` nel registro."""
-        # `answering`: looked up for a message that joined this turn, where a wait notice is no answer
-        xs = [r["at"] for r in out.get(tid, []) if r["kind"] in REPLY_PREFIXES and r["delivered"] and not (answering and r["id"] in notices)]
+        xs = [r["at"] for r in out.get(tid, []) if r["kind"] in REPLY_PREFIXES and r["delivered"]]
         xs += [x for x, what, _ in logs.get(tid, []) if what == "risposta_in_streaming"]
         # answered by the turn its message had joined, under that turn's id: the line ends with the time of that send
         xs += [int(d.rsplit(" ", 1)[1]) for _, what, d in logs.get(tid, []) if what == "risposta_dal_turno_in_volo"]
         if after is not None:
-            xs = [x for x in xs if x >= after] or xs
+            xs = [x for x in xs if x >= after]
         return xs
 
     def sent_kinds(tid):
@@ -191,8 +188,7 @@ def analyse(args):
     def answer_of(t):
         """(primo invio, turno che ha risposto) oppure (None, turno che doveva rispondere)."""
         owner_id = t["target"] if t["status"] == "unito" and t["target"] in turns else t["id"]
-        joined = owner_id != t["id"]
-        xs = sent_times(owner_id, after=t["arrival"] if joined else None, answering=joined)
+        xs = sent_times(owner_id, after=t["arrival"] if owner_id != t["id"] else None)
         return (min(xs) if xs else None), owner_id
 
     def why_silent(tid, depth=0):

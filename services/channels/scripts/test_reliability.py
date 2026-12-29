@@ -60,7 +60,7 @@ def main():
     assert code == 1 and "risposta mancante al proprietario" in out, out
     test_delivery_checks(now)
     test_answer_from_the_joined_turn(now)
-    test_wait_notice_is_not_the_answer_of_a_joined_row(now)
+    test_a_send_before_a_joined_message_is_not_its_answer(now)
     test_background_registration_after_turn_closed(now)
     print("ok")
 
@@ -97,20 +97,17 @@ def test_answer_from_the_joined_turn(now):
     assert "risposta mancante al proprietario" not in out, out
 
 
-def test_wait_notice_is_not_the_answer_of_a_joined_row(now):
-    """A wait notice of the turn in flight is not the answer of the message that joined it."""
-    at = now - 300_000
+def test_a_send_before_a_joined_message_is_not_its_answer(now):
+    """A message that joined a turn in flight is not answered by what that turn sent before it arrived."""
     owner = json.dumps({"owner": True})
     turns = [(1, "discord:c", "discord", "c", "t", "group", "rifai il sito", "done", now - 600_000, owner, None),
              (2, "discord:c", "discord", "c", "t", "group", "è online?", "unito", now - 400_000, owner, "steer:x:preso")]
-    outbox = [(1, "discord", "c", "t", "invio:1", "sent", at, at)]
-    sql = [("INSERT INTO turns (id, key, channel, chat, thread, chat_type, text, status, created, meta, error) VALUES (?,?,?,?,?,?,?,?,?,?,?)", turns),
-           ("INSERT INTO outbox (id, channel, chat, thread, origin, status, created, sent_at) VALUES (?,?,?,?,?,?,?,?)", outbox)]
-    code, out = run_db(build(SCHEMA, sql))
-    assert "risposta mancante al proprietario" not in out, out
-    notice = [("INSERT INTO log VALUES (?,?,?)", [(at, "invio_di_attesa", "outbox:1")])]
-    code, out = run_db(build(SCHEMA, sql + notice))
-    assert "risposta mancante al proprietario" in out, out
+    for at, missing in ((now - 500_000, True), (now - 300_000, False)):
+        outbox = [(1, "discord", "c", "t", "invio:1", "sent", at, at)]
+        sql = [("INSERT INTO turns (id, key, channel, chat, thread, chat_type, text, status, created, meta, error) VALUES (?,?,?,?,?,?,?,?,?,?,?)", turns),
+               ("INSERT INTO outbox (id, channel, chat, thread, origin, status, created, sent_at) VALUES (?,?,?,?,?,?,?,?)", outbox)]
+        code, out = run_db(build(SCHEMA, sql))
+        assert ("risposta mancante al proprietario" in out) is missing, out
 
 
 def test_background_registration_after_turn_closed(now):
