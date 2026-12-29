@@ -631,7 +631,7 @@ mod tests {
         assert!(host.marks.lock().unwrap().is_empty());
     }
 
-    /// @covers TURN-CEILING-06
+    /// @covers TURN-CEILING-07
     #[test]
     fn a_chat_is_read_once_however_many_turns_ask() {
         let (once, reads) = (OncePerLook::default(), AtomicUsize::new(0));
