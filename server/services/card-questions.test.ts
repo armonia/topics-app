@@ -68,6 +68,16 @@ describe("a card at work here", () => {
     expect(h.said).toHaveLength(1);
   });
 
+  test("the card the answer sends to every board keeps its counts", async () => {
+    const h = await atWork();
+    h.svc.addComment({ taskId: TASK, author: "user", content: "Mind the contrast", projectId: PID });
+    const q = h.ask("Warm or cool?");
+    const out = h.answer([{ id: q.id, answer: "Cool grey" }]);
+    const listed = h.svc.list({ scope: "project", projectId: PID }).find((t) => t.id === TASK)!;
+    expect(listed.userCommentCount).toBeGreaterThan(0);
+    expect(out.ok && out.task.userCommentCount).toBe(listed.userCommentCount);
+  });
+
   test("the answer waits for the end of the turn, opens the next one and is marked received by the chat", async () => {
     const h = await atWork();
     const q = h.ask("Warm or cool?");

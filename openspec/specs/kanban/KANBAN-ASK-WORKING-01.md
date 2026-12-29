@@ -32,4 +32,4 @@ The recommended answer SHALL be first and green wherever a person answers: the c
 - **WHEN** the person looks at the bell, the board and the phone's badge
 - **THEN** each SHALL say 3
 
-> Tests: `server/services/card-questions.test.ts`, `server/routes/tasks.card-questions.test.ts`, `server/attention/needs-you.test.ts`, `client/src/lib/bellGroups.test.ts`, `client/src/lib/recommendedAnswer.test.ts`, `tests/e2e/board-ask-while-working.spec.ts`.
+> Tests: `server/services/card-questions.test.ts`, `server/routes/tasks.card-questions.test.ts`, `server/routes/needs-you.test.ts`, `client/src/lib/bellGroups.test.ts`, `client/src/lib/recommendedAnswer.test.ts`, `tests/e2e/board-ask-while-working.spec.ts`.
