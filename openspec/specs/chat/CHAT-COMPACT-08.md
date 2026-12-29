@@ -4,8 +4,9 @@ On the native engine, after a cut what the person wrote in the chat and is no
 longer in the history SHALL be quoted on the initial request, oldest first, with
 its date. The quoted list SHALL stay within 24,000 characters. The oldest
 messages are shortened first, to no less than 80 characters; past that they are
-left out, and one line SHALL count them. Past the ceiling, the newest messages
-that fit in half of it SHALL keep their whole text.
+left out, and one line SHALL count them. No message SHALL be left out while all
+of them fit shortened. When they do not, the newest messages that fit in half of
+the ceiling SHALL keep their whole text.
 
 A row the machine wrote SHALL NOT count as the person's: a sub-agent's report,
 the end of a command, a message of another chat or agent, a scheduled job, a
@@ -47,6 +48,11 @@ Both servers, the Rust engine and `turn-host` SHALL behave the same.
 - **THEN** the quoted list SHALL stay within 24,000 characters
 - **AND** a line SHALL count the oldest ones left out
 - **AND** the newest messages SHALL keep their whole text
+
+#### Scenario: everything fits shortened
+- **GIVEN** 200 messages of the person of 300 characters each
+- **WHEN** they are cut from the history
+- **THEN** all 200 SHALL be quoted, none left out
 
 #### Scenario: a person whose words open like an errand
 - **GIVEN** a relayed row with `byPerson` whose message opens like an errand, after the recent chat
