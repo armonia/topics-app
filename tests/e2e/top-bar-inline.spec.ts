@@ -379,8 +379,9 @@ test("CHROME-UNDER-01c: a pane that opens on a row of commands keeps it below th
 for (const dark of [true, false]) {
   test(`CHROME-UNDER-02-${dark ? "dark" : "light"}: the title stays readable over the worst that passes behind it`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
-    await page.setViewportSize({ width: 900, height: 700 });
     for (const pane of [{ id: ids.chat!, type: "chat", topicId: ids.chat! }, { id: "__dashboard__", type: "dashboard" }] as SeededPane[]) {
+      // Usage is three answers with the rest folded (USAGE-40): it scrolls past the bar only in a low window.
+      await page.setViewportSize({ width: 900, height: pane.type === "chat" ? 700 : 500 });
       await leave(page);
       await seed(request, [pane]);
       await page.goto("/");
@@ -389,8 +390,8 @@ for (const dark of [true, false]) {
       await setTheme(page, dark);
       const sweep = await sweepChromeLabels(page, {
         bar: bar(page), body: page.locator('[data-pane-shell][data-pane-visible="1"]').last(), dark,
-        // A chat opens at its end and is read upwards, a page downwards.
-        wheelStep: pane.type === "chat" ? 45 : -45,
+        // Both start scrolled and are read back upwards: a page this short has nothing left below.
+        wheelStep: 45,
         labels: '[data-testid="cell-title-tab"] [data-testid="pane-tab-label"]',
       });
       console.log(`[TITLE ${pane.type} ${dark ? "dark" : "light"}] worst ${sweep.worst!.ratio.toFixed(2)}:1, spread ${sweep.spread.toFixed(4)}, bar ${sweep.spreadBarra.toFixed(4)}, ${sweep.card}`);
