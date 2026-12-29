@@ -92,6 +92,10 @@ export function windowHolding(paneId: string, at: Whereabouts): string | null {
   return at.spaceWindows.get(space) ?? (at.ownSpace ? 'main' : null);
 }
 
+/** What the shell needs to show the way back: when the person asked (ms since
+ *  1970), and whether it was the last tab, so that its window goes with it. */
+export interface FlightAsked { pressed: number; last: boolean }
+
 export const SHOW_PANE_EVENT = 'topics:show-pane';
 const TEAR_OFF_EVENT = 'topics:tear-off';
 /** A row clicked in this window for a tab that can be in any. */
@@ -119,9 +123,8 @@ export function letGoOfRow(): void {
 }
 
 /** Bring `label` to the front with `paneId` in view. `false`: no such window here.
- *  `flight`: show the way there, and when it was asked; an app that cannot
- *  takes no notice. */
-export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | ProjectRequest | null = null, flight: number | null = null): Promise<boolean> {
+ *  `flight`: show the way there; an app that cannot takes no notice. */
+export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | ProjectRequest | null = null, flight: FlightAsked | null = null): Promise<boolean> {
   if (!isTauri || !label) return false;
   try {
     const knows = !!(await savedWindows());
@@ -155,8 +158,12 @@ export function onTearOffRequest(handle: (detail: TearOffDetail) => void): () =>
 
 /** A tab of a torn-off window goes back to the main one. */
 export function reattachPane(paneId: string): void {
+  const pressed = Date.now();
+  const { panes, spaces, groups } = usePaneStore.getState();
+  const here = resolvePaneSpace(panes[paneId], spaces);
+  const last = (groups['group:default']?.paneIds ?? []).every((id) => id === paneId || resolvePaneSpace(panes[id], spaces) !== here);
   beginNativeViewMovesToAnotherWindow();
-  void showPaneInWindow('main', paneId, true, null, prefersReducedMotion() ? null : Date.now()).then((shown) => {
+  void showPaneInWindow('main', paneId, true, null, prefersReducedMotion() ? null : { pressed, last }).then((shown) => {
     if (shown) return;
     // The main window cannot be asked: the tab goes back through the shared store.
     usePaneStore.getState().dispatch({ type: 'UPDATE_PANE', payload: { id: paneId, updates: { spaceId: undefined } } });
