@@ -23,6 +23,8 @@ test.describe.configure({ mode: "serial", timeout: 150_000 });
 
 const NAMES = ["Oscilloscopio3D", "topics-app", "katana-web", "darkroom", "pawmart-remake", "corso-ai-pontesempio", "armonia-site"];
 const SHORT = "aia";
+/** Longer than its row at 256: the name is cut, and the first sign still stands clear of it. */
+const LONG = "corso-ai-pontesempio-terza-edizione-serale";
 const ROOT = `${canonicalTmpRoot()}/e2e-name-wins-${Date.now().toString(36)}`;
 const pathOf = (name: string) => `${ROOT}/${name}`;
 const chats: Record<string, string> = {};
@@ -32,7 +34,7 @@ test.beforeAll(async ({ request }) => {
   await resetPaneStore(request, []);
   // The first one is the project in front, and the app reads the chat in front: one of the seven there would lose its
   // number, and with it the weight of its name, in the middle of a measure.
-  for (const name of [SHORT, ...NAMES]) {
+  for (const name of [SHORT, LONG, ...NAMES]) {
     mkdirSync(pathOf(name), { recursive: true });
     chats[name] = (await createTopic(request, `Chat ${name}`, { projectPath: pathOf(name) })).id;
     await seedProjectPane(request, pathOf(name));
@@ -96,6 +98,17 @@ for (const view of [
       }).toPass({ timeout: 40_000 });
       for (const name of [SHORT, ...NAMES]) await expect(row(name), "the share of the limit is in the menu alone").not.toContainText("%");
       await page.screenshot({ path: test.info().outputPath(`names-${view.width}.png`) });
+      // The words and the first sign after them never touch: seen at -8px on the live release of 29/12.
+      const air = await page.evaluate((names) => names.map((name) => {
+        const row = document.querySelector(`[data-testid="project-toggle-${name}"]`)!.closest(".row-card")!;
+        const label = row.querySelector('[data-row-name="project"]')!;
+        const words = document.createRange();
+        words.selectNodeContents(label);
+        const end = Math.min(words.getBoundingClientRect().right, label.getBoundingClientRect().right);
+        return { name, air: Math.round((row.querySelector('[data-testid^="project-board-"]')!.getBoundingClientRect().left - end) * 10) / 10 };
+      }), [LONG, ...NAMES]);
+      console.log(`row-air ${view.width} ${JSON.stringify(air)}`);
+      expect(air.filter((a) => a.air < 6), "names with no air before the first sign").toEqual([]);
       // Every row ends the same way: the sign, then the time at the right edge, both on the row. A time that left for the
       // name lies under the line: the sign takes the edge.
       const ends = await page.locator('[aria-label="Topics sidebar"] .row-card:has(> .row-end)').evaluateAll((rows) => rows.map((row) => {

@@ -2030,8 +2030,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             data-testid="card-measure"
             className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg bg-black/[0.12] px-2.5 py-1.5 text-compact leading-4 md:text-mini text-app-text-secondary dark:bg-white/[0.16] tabular-nums"
           ><span className="min-w-32 flex-1 break-words">{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
-              cost-weighted volume, this is what it came to. Right side: never wrapped, never cut. The
-              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{!metered && (task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ' · '}</>}{costo > 0 && fmtTok(costo)}{cardUsage && <span data-testid="card-spend"> · {cardUsage}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
+              cost-weighted volume, this is what it came to. Right side: never cut. The
+              last update closes the band too: «ora» on a line of its own under it was a second row. Where the figures and
+              a whole date are wider than the card, the date goes under them. */}<span className="flex min-w-0 flex-wrap items-center gap-x-2 whitespace-nowrap"><span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">{!metered && (task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ' · '}</>}{costo > 0 && fmtTok(costo)}{cardUsage && <span data-testid="card-spend"> · {cardUsage}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
         ) : null}
         {/* TIME AGAINST ESTIMATE: the one place the card says how long, so the band above keeps model and tokens. */}
         <CardWork task={task} />
