@@ -260,11 +260,11 @@ fn the_reconciler_is_switched_on_by_a_person_only() {
 }
 
 #[test]
-fn a_discarded_attempt_stops_what_its_chat_left_running() {
-    let stopped = Calls::default();
-    let seen = stopped.clone();
+fn a_discarded_attempt_archives_its_chat_like_a_single_one() {
+    let archived = Calls::default();
+    let seen = archived.clone();
     let call = move |name: &str, args: Vec<Value>| -> Answer {
-        if name == "stop_session_processes" {
+        if name == "archive_topic_fully" {
             seen.lock().unwrap().push(args[0].as_str().unwrap_or_default().to_string());
         }
         Ok(match name {
@@ -273,5 +273,5 @@ fn a_discarded_attempt_stops_what_its_chat_left_running() {
         })
     };
     reap_attempt_workspace(&Forward { call, db: Db::new(None, []) }, &json!({ "topicId": "t1" }));
-    assert_eq!(*stopped.lock().unwrap(), ["topic:t1"]);
+    assert_eq!(*archived.lock().unwrap(), ["t1"]);
 }

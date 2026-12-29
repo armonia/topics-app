@@ -191,9 +191,6 @@ ports! {
     /// `stopCardProcesses`, `teardownPreview`, `stopTopicProcesses`, `after_delivery` and
     /// `prepare_preview` of a fan-out pick are started by the port, which returns at once.
     fn stop_card_processes(card_id);
-    fn stop_topic_processes(topic_id);
-    /// `stopChatProcesses`: what a chat's commands left running. Started, not awaited.
-    fn stop_session_processes(session_key);
     fn teardown_task_browser_state(task_id);
     fn teardown_preview(task_id);
     /// `opts.stepTimeoutMs`, `null` for the default.
@@ -248,7 +245,9 @@ ports! {
     // ── Topics, streams, stores (`ctx`) ──
     fn topic_by_session_key(session_key);
     fn topic_by_id(topic_id);
-    fn archive_topic(topic);
+    /// `archiveTopicFully` for a discarded attempt, under the `attempt-reap` reason,
+    /// with its turn checkpoints: every step of an archive, never a list of its own.
+    fn archive_topic_fully(topic_id);
     fn stream_of(session_key);
     fn message_by_id(message_id);
     /// `ctx.isStreaming(sk)?.messageId ?? null`.
@@ -336,8 +335,6 @@ ports! {
     fn capture_delivery(task_id);
     /// `captureDelivery` bounded to `ms`: `false` while it is still running.
     fn capture_delivery_within(task_id, ms);
-    fn set_closed_topic(topic_id);
-    fn record_retirement(topic_id, at);
     fn clamp_leg_ms(raw);
     fn run_checks_gate(task_id, project_id, leg_ms);
     fn remember_delivery(task_id, pathname, body);

@@ -16,6 +16,8 @@ mod capacity;
 mod chat;
 mod chat_api;
 mod chat_around;
+#[cfg(all(test, unix))]
+mod archive_roads_tests;
 #[cfg(test)]
 mod chat_evidence_tests;
 pub(crate) mod chat_wakes;
