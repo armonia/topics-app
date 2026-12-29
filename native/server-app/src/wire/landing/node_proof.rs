@@ -12,6 +12,7 @@ use topics_server_landing::ports::{timeouts, Checkouts, Runner};
 use topics_server_review::api::preview as preview_api;
 use topics_server_review::ports::preview::PreviewHost;
 use topics_server_worktrees::api as trees;
+use topics_server_worktrees::ports::BranchPorts;
 
 use super::super::capacity::ResourceBlock;
 use super::super::review::{Previews, ReviewHost};
@@ -100,6 +101,10 @@ impl ProofPorts for Ports {
         let Ok(desk) = self.desk() else { return true };
         let changed = desk.runner().git(repo, &["diff", "--name-only", &format!("{base}...refs/heads/{branch}")], timeouts::QUERY);
         changed.code != 0 || changed.stdout.lines().any(|f| f.ends_with(".tsx"))
+    }
+
+    fn install_deps(&self, checkout: &Path) -> Result<(), String> {
+        BranchPorts::install_deps(&self.desk()?.host, checkout)
     }
 
     fn prepare(&self, task_id: &str, _abort: &Abort) -> Result<(), String> {
