@@ -51,9 +51,9 @@ pub const CARD_DELIVERED_RULE: &str = r#"DELIVERED is what the chat of MESSAGE a
 /// What a send-back says of a request the card was never about.
 pub const OUTSIDE_CARD_NOTE: &str = "Una richiesta del messaggio che non è di questa card si chiude nominando la card che la porta (l'id), o aprendone una, nella consegna o nel thread."; // allow-italian: the agent-facing wording is the data
 
-const OPEN_WORDS: [&str; 2] = ["non fatta", "missing"]; // allow-italian: the reviewer's vocabulary
-const LEADING_WORDS: [&str; 7] = ["non fatta", "fatta", "scartata", "non visto qui", "done", "covered by", "superseded by"]; // allow-italian: the reviewer's vocabulary
-const STATUS_WORDS: [&str; 8] = ["non fatta", "fatta", "scartata", "non visto qui", "done", "covered by", "superseded by", "missing"]; // allow-italian: the reviewer's vocabulary
+const OPEN_WORDS: [&str; 5] = ["non fatta", "non fatto", "parzialmente fatta", "parzialmente fatto", "partially done"]; // allow-italian: the reviewer's vocabulary
+const CLOSED_WORDS: [&str; 7] = ["fatta", "fatto", "scartata", "non visto qui", "done", "covered by", "superseded by"]; // allow-italian: the reviewer's vocabulary
+const MISSING: &str = "missing";
 
 /// What follows `word` when `text` opens with it as a whole word.
 fn after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
@@ -75,17 +75,22 @@ fn status_places(line: &str) -> (&str, Vec<&str>) {
 /// answers a request, and none that leaves one open (`readCardVerdict`).
 pub fn unread_card_ok(note: &str, requests: &[String]) -> Option<&'static str> {
     let lines: Vec<String> = note.split('\n').chain(requests.iter().map(String::as_str)).map(|l| l.trim().to_lowercase()).collect();
+    let is_open = |text: &str| OPEN_WORDS.iter().any(|w| after_word(text, w).is_some());
+    let answers = |text: &str| is_open(text) || CLOSED_WORDS.iter().any(|w| after_word(text, w).is_some());
     let outcome = |line: &String| {
         let (leading, after) = status_places(line);
-        LEADING_WORDS.iter().any(|w| after_word(leading, w).is_some()) || after.iter().any(|rest| STATUS_WORDS.iter().any(|w| after_word(rest, w).is_some()))
+        answers(leading) || after.iter().any(|rest| answers(rest) || after_word(rest, MISSING).is_some())
     };
     let open = |line: &String| {
         let (leading, after) = status_places(line);
+        // "missing" after a colon may name a thing ("missing data banner"): it needs a closer.
         let closes = |rest: &str| {
             let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '.'));
-            rest.is_empty() || rest.starts_with(['(', ',', '-', '\u{2013}', '\u{2014}'])
+            rest.is_empty()
+                || rest.starts_with(['(', ',', ':', '-', '\u{2013}', '\u{2014}'])
+                || ["because", "perch\u{e9}", "perche"].iter().any(|w| after_word(rest, w).is_some()) // allow-italian: the reviewer's vocabulary
         };
-        OPEN_WORDS.iter().any(|w| after_word(leading, w).is_some()) || after.iter().any(|rest| OPEN_WORDS.iter().any(|w| after_word(rest, w).is_some_and(closes)))
+        is_open(leading) || after_word(leading, MISSING).is_some() || after.iter().any(|rest| is_open(rest) || after_word(rest, MISSING).is_some_and(closes))
     };
     if !lines.iter().any(outcome) {
         return Some("an ok with no outcome line for the requests");
