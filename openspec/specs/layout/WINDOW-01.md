@@ -53,3 +53,8 @@ window cannot be opened, the tab SHALL go back to where it was.
 - **GIVEN** a drag during which the app does not answer the shell
 - **WHEN** the user releases the tab on another Topics window or on the desktop
 - **THEN** the place of the release SHALL decide, as soon as the app answers
+
+#### Scenario: a click in a project's chat that has its own window
+- **GIVEN** a project's chat open in a window of its own, dragged out or popped out
+- **WHEN** the user clicks in it, on the «+» of the message field for one
+- **THEN** the chat SHALL stay in front, with what the click opened, and its project SHALL NOT open beside it

@@ -300,6 +300,8 @@ test.describe("project defaults", () => {
     await expect(panel.getByTestId("session-profile-effort-low")).toHaveAttribute("data-default", "true");
     // In a registered project the delegate buttons are live.
     await expect(panel.getByTestId("session-profile-delegate-inherit")).toBeEnabled();
+    // The chat is the tab of this window: the clicks in it did not open its project beside it.
+    await expect(page.getByTestId("composer-add-menu")).toHaveCount(1);
   });
 });
 
