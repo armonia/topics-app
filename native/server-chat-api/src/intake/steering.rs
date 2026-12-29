@@ -1,5 +1,8 @@
 //! `chat-steer.ts`: messages that do not get a turn of their own right away.
 
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
@@ -185,6 +188,40 @@ pub fn steered_taken(port: &impl IntakePort, state: &IntakeState, session_key: &
 pub trait Route {
     /// `Err`: the route threw. A successful stream is drained by the route.
     async fn post(&self, request: ChatRequest) -> Result<Answer, String>;
+
+    /// Is a turn open on the chat (a stream, or the ledger)? Asked before a
+    /// held message is posted: a busy chat is not asked again and again.
+    fn busy(&self, _session_key: &str) -> bool {
+        false
+    }
+
+    /// Resolves at the next end of a turn of the chat; never, for a route that
+    /// hears none.
+    fn turn_ended(&self, _session_key: &str) -> impl Future<Output = ()> + Send {
+        std::future::pending()
+    }
+
+    /// Lists a held message in the chat's line, so whichever turn opens first
+    /// carries it with the others.
+    fn wait_in_line(&self, _session_key: &str, _payload: &str, _sender: Option<&Value>) {}
+
+    /// The listed message is not going to ride: the pause took it back, or the
+    /// route answered it for good.
+    fn leave_line(&self, _session_key: &str, _payload: &str) {}
+}
+
+/// One send of held messages at a time for a chat: the others wait here, and
+/// ask whether it is busy only when the one before them is done.
+pub fn chat_lane(session_key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    static LANES: LazyLock<Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>> = LazyLock::new(Mutex::default);
+    let mut lanes = LANES.lock().unwrap_or_else(PoisonError::into_inner);
+    lanes.retain(|_, lane| lane.strong_count() > 0);
+    if let Some(lane) = lanes.get(session_key).and_then(Weak::upgrade) {
+        return lane;
+    }
+    let lane = Arc::default();
+    lanes.insert(session_key.to_string(), Arc::downgrade(&lane));
+    lane
 }
 
 /// The end of a replay.
@@ -262,7 +299,19 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
         if wired && !state.room.get(session_key, &key).is_some_and(|w| w.restored) {
             return ReplayOutcome::Adopted;
         }
-        let busy = port.is_streaming(session_key).is_some() || (wired && port.turn_ledger(session_key, false).is_some_and(|l| l.open));
+        let open = || port.is_streaming(session_key).is_some() || port.turn_ledger(session_key, false).is_some_and(|l| l.open);
+        let lane = chat_lane(session_key);
+        let (mine, busy) = match open() {
+            true => (None, true),
+            // One send at a time for the chat: looked at again once it is ours.
+            false => {
+                let turn = lane.lock().await;
+                (Some(turn), open())
+            }
+        };
+        if wired && !state.room.get(session_key, &key).is_some_and(|w| w.restored) {
+            return ReplayOutcome::Adopted;
+        }
         let wait = if busy {
             5_000
         } else {
@@ -330,6 +379,7 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
                 }
             }
         };
+        drop(mine);
         tokio::select! {
             () = port.turn_ended(session_key) => {}
             () = tokio::time::sleep(Duration::from_millis(wait)) => {}
@@ -359,6 +409,9 @@ pub enum HeldSend {
 /// server's wakes when it came from outside, so the ones it still has are the
 /// server's; the credential that named its sender is not in it.
 pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &str, sender: Option<&Value>) -> HeldSend {
+    if route.busy(session_key) {
+        return HeldSend::Busy;
+    }
     let body = serde_json::from_str::<Value>(payload).ok().map(queued_if_busy);
     match route.post(ChatRequest { body, server_built: true, declared_sender: sender.cloned(), from_waiting: true, ..ChatRequest::default() }).await {
         Ok(Answer::Json { status: 409, body }) if body["code"] == "stream_in_flight" => HeldSend::Busy,
@@ -371,6 +424,7 @@ pub async fn resend_held_chat(route: &impl Route, session_key: &str, payload: &s
         Ok(Answer::Json { status, body }) => {
             if !(200..300).contains(&status) {
                 eprintln!("[chat] held turn of {session_key} refused on resume: HTTP {status} {}", body["code"]);
+                route.leave_line(session_key, payload);
             }
             HeldSend::Done
         }

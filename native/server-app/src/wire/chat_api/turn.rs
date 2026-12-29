@@ -35,13 +35,14 @@ use axum::Router;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
-use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnSteer};
+use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnEnded, TurnLedger, TurnSteer};
 use topics_server_chat_api::api::{
     self, drive_turn, ChatRequest, ChatStream, DriveEnd, IntakeState, Outcome, ProviderEvent, Route, SendMode, SendPlan, TurnMessage, TurnScope, Windows,
 };
 use topics_server_chat_api::intake::{finish_scope, restore_line, SteerMeta, Waiting, WaitingRoom};
-use topics_server_chat_api::ports::StreamPorts;
+use topics_server_chat_api::ports::{IntakePort, StreamPorts};
 use topics_server_core::{Caller, Ctx, Reply, Role};
+use topics_server_prompt::service::PromptService;
 use topics_server_prompt::{assemble_turn_context, ProviderChatMessage, TurnInput as ContextInput};
 use topics_server_providers::{Handler, Provider, SendOptions, StreamEvent};
 
@@ -272,6 +273,15 @@ async fn run_chat(app: Arc<App>, request: ChatRequest, asked: Asked) -> Response
 pub(crate) struct Again(pub(crate) Arc<App>);
 
 impl Route for Again {
+    fn busy(&self, session_key: &str) -> bool {
+        let streaming = self.0.services.find::<PromptService>().is_some_and(|p| p.streams().is_streaming(session_key).is_some());
+        streaming || self.0.services.find::<Mutex<TurnLedger>>().is_some_and(|ledger| lock(&ledger).is_open(session_key, &[]))
+    }
+
+    async fn turn_ended(&self, session_key: &str) {
+        next_turn_end(&self.0, session_key).await
+    }
+
     /// `Err` when nobody took the message. The HTTP answer of a failure is for a
     /// client; whoever sends a message again has to know that it still holds it.
     async fn post(&self, request: ChatRequest) -> Result<api::Answer, String> {
@@ -294,6 +304,38 @@ impl Route for Again {
             return Err(format!("HTTP {status} {}", body["error"].as_str().unwrap_or_default()));
         }
         Ok(api::Answer::Json { status, body })
+    }
+}
+
+/// The port of the chat route, for a test of what waits on it.
+#[cfg(test)]
+pub(crate) fn test_ports(app: &Arc<App>) -> impl IntakePort {
+    Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports")
+}
+
+/// Resolves at the next end of a turn of the chat. With none open it stays
+/// waiting: whoever asks has its own timer.
+pub(crate) async fn next_turn_end(app: &App, session_key: &str) {
+    let Some(ended) = app.services.find::<TurnEnded>() else { return std::future::pending().await };
+    let (heard, end) = oneshot::channel();
+    let (heard, key) = (Mutex::new(Some(heard)), session_key.to_string());
+    let listener = ended.on_turn_ended(move |session| {
+        if session == key {
+            if let Some(heard) = lock(&heard).take() {
+                let _ = heard.send(());
+            }
+        }
+    });
+    let _listening = Listening(ended, listener);
+    let _ = end.await;
+}
+
+/// Unsubscribed however the wait ends, a dropped one included.
+struct Listening(Arc<TurnEnded>, u64);
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.0.unsubscribe(self.1);
     }
 }
 
@@ -562,6 +604,28 @@ pub(crate) fn hold_in_line(app: &App, session_key: &str, payload: &str, sender: 
     }
     // The ceiling keeps it on disk: this entry is only in memory.
     let _ = router_state(app).intake.room.join(session_key, waiting);
+}
+
+/// A message the server holds is about to be sent: in line first, so a busy
+/// chat carries it with the others and nothing has to post it meanwhile. Not in
+/// a coordinator chat, whose turns take nobody along, nor while its project is
+/// paused, where the person's turn must not carry it.
+pub(crate) fn list_released(app: &Arc<App>, session_key: &str, payload: &str, sender: Option<&Value>) {
+    around::blocking(|| {
+        let Ok(ports) = Ports::new(app.clone(), HeaderMap::new(), None, false, false) else { return };
+        if let Some(topic) = ports.topic_by_session_key(session_key) {
+            if topic["id"].as_str().is_some_and(|id| ports.is_global_orchestrator_topic(id)) {
+                return;
+            }
+            let paused = ports.project_id_of_topic(topic["id"].as_str()).filter(|p| !p.is_empty()).is_some_and(|project| {
+                !ports.turn_gate_allowed(&json!({ "kind": "automation", "source": "agent-chat" }), &project)
+            });
+            if paused {
+                return;
+            }
+        }
+        hold_in_line(app, session_key, payload, sender);
+    });
 }
 
 /// A held message that is not going to be sent leaves the line too.

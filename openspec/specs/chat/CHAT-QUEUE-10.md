@@ -40,7 +40,10 @@ words and different keys are two messages.
 
 A message the project pause or the machine ceiling held SHALL be on disk until
 the chat has it. When it comes due while the chat is busy it SHALL join the
-chat's line, however long the turn lasts: no count of tries drops it. A goal
+chat's line, however long the turn lasts: no count of tries drops it. While a
+turn is open on the chat (a stream, or the turn ledger) it SHALL NOT be posted:
+the end of the turn is the signal, a timer only looks again, and the held
+messages of one chat are sent one at a time. A goal
 nudge, a command and an answer to a question, which no other turn may carry,
 SHALL wait for the chat with no limit. A message to a sub-agent held by the pause
 SHALL wait while the child is busy, and a refusal that will not end by itself
@@ -50,6 +53,16 @@ SHALL be told to the parent with the words.
 - **GIVEN** a message held by the project pause or by the machine ceiling
 - **WHEN** it comes due while its chat runs a turn longer than thirty seconds
 - **THEN** it is delivered at the turn's end, once, from whoever sent it
+
+#### Scenario: many held messages and a turn that lasts
+- **GIVEN** twenty-two held messages of one chat
+- **WHEN** they come due while a turn is open
+- **THEN** none is posted until the turn ends, and then one at a time
+
+#### Scenario: a steer the engine cannot take
+- **GIVEN** a steered message to send again and an engine that is not there
+- **WHEN** no turn is open on the chat
+- **THEN** the tries are spaced by the timer, a few in ten seconds
 
 #### Scenario: the server dies after a held answer
 - **GIVEN** a message answered `202` with `project_paused`

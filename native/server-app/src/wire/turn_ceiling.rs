@@ -4,10 +4,12 @@
 //! is not what its turns are about.
 
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use tokio::sync::OwnedMutexGuard;
 use topics_server_chat::resume::permission_bridge::{PermissionBridge, PERMISSION_TTL_MS};
 use topics_server_chat_around::waiting_ask::waiting_ask_started_at;
 use topics_server_core::rusqlite::types::Value as Sql;
@@ -15,7 +17,7 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_chat::api::{TurnLedger, TurnSource};
-use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, HeldSend, Route, HELD_CHAT_RETRY};
+use topics_server_chat_api::api::{chat_lane, resend_held_chat, Answer, ChatRequest, HeldSend, Route, HELD_CHAT_RETRY};
 use topics_server_chat_around::goals::get_active_goal;
 use topics_server_chat_around::hook_continuation::last_row_id_of;
 use topics_server_core::js::now_ms;
@@ -196,6 +198,28 @@ impl<R> StillCurrent<R> {
 }
 
 impl<R: Route + Sync> Route for StillCurrent<R> {
+    fn busy(&self, session_key: &str) -> bool {
+        self.route.busy(session_key)
+    }
+
+    async fn turn_ended(&self, session_key: &str) {
+        self.route.turn_ended(session_key).await
+    }
+
+    /// A goal nudge is not listed: it is asked again before it is sent.
+    fn wait_in_line(&self, session_key: &str, payload: &str, sender: Option<&Value>) {
+        let Some(app) = self.app.upgrade() else { return };
+        if serde_json::from_str::<Value>(payload).is_ok_and(|body| body["goalNudge"].is_null()) {
+            crate::wire::chat_api::turn::list_released(&app, session_key, payload, sender);
+        }
+    }
+
+    fn leave_line(&self, session_key: &str, payload: &str) {
+        if let Ok(body) = serde_json::from_str(payload) {
+            self.dropped(session_key, &body);
+        }
+    }
+
     async fn post(&self, request: ChatRequest) -> Result<Answer, String> {
         if let Some(body) = &request.body {
             if let (Some(session_key), Some(goal_id), false) = (body["sessionKey"].as_str(), body["goalId"].as_str(), body["goalNudge"].is_null()) {
@@ -227,31 +251,77 @@ const HELD_FAILURES: u32 = 12;
 const HELD_SLOW: u32 = 12;
 
 /// Sends a held message through the chat route until the chat takes it, however
-/// long the turn in flight lasts or the engine stays away. The wait is a timer
-/// outside the blocking pool: a thread is taken only while the route works, so a
-/// line of messages for a chat that answers for hours holds none. `Err`: the
-/// server is closing, and the copy stays on disk.
-pub(crate) async fn send_held<R: Route + Send + Sync + 'static>(route: R, every: Duration, session_key: String, payload: String, sender: Option<Value>) -> Result<HeldSend, String> {
+/// long the turn in flight lasts or the engine stays away. While the chat is
+/// busy it is listed in its line, so the turn that opens first carries it with
+/// the others, and it is not posted while a turn is open: the turn's end is the signal, the timer
+/// only looks again. One send of the chat at a time. The wait is outside the
+/// blocking pool: a thread is taken only while the route works, so a line of
+/// messages for a chat that answers for hours holds none. `Err`: the server is
+/// closing, and the copy stays on disk.
+pub(crate) fn send_held<R: Route + Send + Sync + 'static>(
+    route: R,
+    every: Duration,
+    session_key: String,
+    payload: String,
+    sender: Option<Value>,
+) -> impl Future<Output = Result<HeldSend, String>> + Send {
+    // Decided here, before the first wait, so held messages released together
+    // keep their order: one goes, the others are listed behind it.
+    let first = if route.busy(&session_key) { None } else { chat_lane(&session_key).try_lock_owned().ok() };
+    if first.is_none() {
+        route.wait_in_line(&session_key, &payload, sender.as_ref());
+    }
+    send_from(first, route, every, session_key, payload, sender)
+}
+
+async fn send_from<R: Route + Send + Sync + 'static>(
+    mut first: Option<OwnedMutexGuard<()>>,
+    route: R,
+    every: Duration,
+    session_key: String,
+    payload: String,
+    sender: Option<Value>,
+) -> Result<HeldSend, String> {
     let held = Arc::new((route, session_key, payload, sender));
     let runtime = tokio::runtime::Handle::current();
     let mut failures = 0;
     loop {
-        let (held, inner) = (held.clone(), runtime.clone());
+        let (route, session_key, payload, sender) = &*held;
+        let mine = match (route.busy(session_key), first.take()) {
+            (true, _) => None,
+            (false, Some(mine)) => Some(mine),
+            (false, None) => Some(chat_lane(session_key).lock_owned().await),
+        };
+        let (again, inner) = (held.clone(), runtime.clone());
         let attempt = runtime.spawn_blocking(move || {
-            let (route, session_key, payload, sender) = &*held;
+            let (route, session_key, payload, sender) = &*again;
             inner.block_on(resend_held_chat(route, session_key, payload, sender.as_ref()))
         });
-        match attempt.await.map_err(|e| e.to_string())? {
-            HeldSend::Busy => failures = 0,
+        let outcome = attempt.await.map_err(|e| e.to_string())?;
+        drop(mine);
+        match outcome {
+            HeldSend::Busy => {
+                failures = 0;
+                route.wait_in_line(session_key, payload, sender.as_ref());
+            }
             HeldSend::Failed(error) => {
                 if failures == 0 {
                     eprintln!("[chat] a held message was not taken, tried again: {error}");
                 }
                 failures = HELD_FAILURES.min(failures + 1);
             }
-            over => return Ok(over),
+            over => {
+                if over == HeldSend::Paused {
+                    route.leave_line(session_key, payload);
+                }
+                return Ok(over);
+            }
         }
-        tokio::time::sleep(if failures == HELD_FAILURES { every * HELD_SLOW } else { every }).await;
+        let wait = if failures == HELD_FAILURES { every * HELD_SLOW } else { every };
+        tokio::select! {
+            () = route.turn_ended(session_key) => {}
+            () = tokio::time::sleep(wait) => {}
+        }
     }
 }
 
@@ -273,15 +343,19 @@ pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
 
 /// Sends a message the project pause held. Its copy goes once the chat has it;
 /// a project paused again keeps it.
-pub(crate) async fn send_paused(app: Arc<App>, turn: HeldTurn) {
-    match send_held(still_current(&app), HELD_CHAT_RETRY, turn.session_key.clone(), turn.payload, turn.sender).await {
-        Ok(HeldSend::Done) => {
-            if let Some(door) = door(&app) {
-                door.forget(&turn.id);
+pub(crate) fn send_paused(app: Arc<App>, turn: HeldTurn) -> impl Future<Output = ()> + Send {
+    // In line, if it has to be, as soon as it is called (`send_held`).
+    let send = send_held(still_current(&app), HELD_CHAT_RETRY, turn.session_key.clone(), turn.payload, turn.sender);
+    async move {
+        match send.await {
+            Ok(HeldSend::Done) => {
+                if let Some(door) = door(&app) {
+                    door.forget(&turn.id);
+                }
             }
+            Ok(_) => {}
+            Err(error) => eprintln!("[chat] held turn of {}, sent again at the next start: {error}", turn.session_key),
         }
-        Ok(_) => {}
-        Err(error) => eprintln!("[chat] held turn of {}, sent again at the next start: {error}", turn.session_key),
     }
 }
 
@@ -302,9 +376,15 @@ pub(crate) fn restore_held(app: &Arc<App>) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use topics_server_chat::api::TurnEnded;
+    use topics_server_chat_api::api::{replay_returned_steer, IntakeState};
+    use topics_server_chat_api::intake::{SteerItem, SteerMeta};
     use topics_server_shared::server::turn_ceiling_door::HeldTurn;
 
     use crate::wire::chat::Stopping;
+    use crate::wire::chat_api::turn::test_ports;
 
     use topics_server_chat_around::goals::{close_goal, set_goal};
 
@@ -545,6 +625,87 @@ mod tests {
         let body = serde_json::from_str(&message()).ok();
         let answer = Again(app).post(ChatRequest { body, server_built: true, ..ChatRequest::default() }).await;
         assert!(answer.as_ref().is_err_and(|error| error.starts_with("HTTP 5")), "{answer:?}");
+    }
+
+    /// Counts the posts, on the busy chat and turn ends of the real route. A
+    /// post runs a turn of the chat to its end, as the route does.
+    #[derive(Clone)]
+    struct Counted {
+        app: Arc<App>,
+        posts: Arc<AtomicUsize>,
+        during_a_turn: Arc<AtomicUsize>,
+    }
+
+    impl Counted {
+        fn turn(&self, open: bool) {
+            let ledger = self.app.services.find::<Mutex<TurnLedger>>().expect("ledger");
+            ledger.lock().unwrap().set("s", TurnSource::Route, open);
+            if !open {
+                self.app.services.find::<TurnEnded>().expect("turn ends").announce("s");
+            }
+        }
+    }
+
+    impl Route for Counted {
+        fn busy(&self, session_key: &str) -> bool {
+            Again(self.app.clone()).busy(session_key)
+        }
+
+        async fn turn_ended(&self, session_key: &str) {
+            Again(self.app.clone()).turn_ended(session_key).await
+        }
+
+        async fn post(&self, _request: ChatRequest) -> Result<Answer, String> {
+            if self.busy("s") {
+                self.during_a_turn.fetch_add(1, Ordering::SeqCst);
+            }
+            self.posts.fetch_add(1, Ordering::SeqCst);
+            self.turn(true);
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            self.turn(false);
+            Ok(Answer::Json { status: 202, body: Value::Null })
+        }
+    }
+
+    /// Each held message asked by itself every five seconds: thirty thousand
+    /// refused requests in two and a half hours on 29/12.
+    ///
+    /// @covers TURN-CEILING-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn held_messages_post_nothing_while_a_turn_is_open() {
+        let app = crate::wire::nodes::test_app("held-no-storm");
+        let route = Counted { app, posts: Arc::default(), during_a_turn: Arc::default() };
+        route.turn(true);
+        let sends: Vec<_> = (0..22).map(|_| tokio::spawn(send_held(route.clone(), Duration::from_millis(2), "s".into(), message(), None))).collect();
+        // Hundreds of looks of the timer.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(route.posts.load(Ordering::SeqCst), 0);
+        route.turn(false);
+        for send in sends {
+            assert_eq!(send.await.expect("task"), Ok(HeldSend::Done));
+        }
+        assert_eq!(route.posts.load(Ordering::SeqCst), 22);
+        assert_eq!(route.during_a_turn.load(Ordering::SeqCst), 0);
+    }
+
+    /// An engine that is not there, and no stream to wait for: the port's wait
+    /// for a turn's end came back at once and won the race against the timer.
+    ///
+    /// @covers CHAT-QUEUE-10
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_steer_the_engine_cannot_take_waits_between_tries() {
+        let app = crate::wire::nodes::test_app("steer-engine-away");
+        add_goal(&app).await;
+        let ports = test_ports(&app);
+        let route = Posted::default();
+        *route.down.lock().unwrap() = usize::MAX;
+        let down = route.down.clone();
+        let item = SteerItem { id: "steer-1".into(), text: "read this".into(), meta: SteerMeta::default() };
+        let state = IntakeState::default();
+        let replay = replay_returned_steer(&ports, &state, &route, "s", &item);
+        assert!(tokio::time::timeout(Duration::from_secs(10), replay).await.is_err(), "still waiting for the engine");
+        // At 0 and 4 seconds; the third is due at 12.
+        assert_eq!(usize::MAX - *down.lock().unwrap(), 2);
     }
 
     /// As many messages as threads, all for a chat that never ends: a wait that

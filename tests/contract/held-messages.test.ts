@@ -107,7 +107,7 @@ describe("a message the project pause held", () => {
 
   beforeAll(async () => { target = await start(); }, 120_000);
   afterAll(async () => {
-    for (const tag of ["pause", "restart"]) writeFileSync(finish(tag), "");
+    for (const tag of ["pause", "five", "restart"]) writeFileSync(finish(tag), "");
     await target?.stop();
     if (target) killAgents(target);
   }, 60_000);
@@ -137,6 +137,25 @@ describe("a message the project pause held", () => {
     await until("the held message", () => requests().some((r) => r.includes(words)));
     await Bun.sleep(7_000);
     await arrivedOnce(await rows(sessionKey), words);
+  }, 120_000);
+
+  test("five held for one busy chat enter together, in the order held, each once", async () => {
+    const { sessionKey, words, projectId } = await heldThenBusy("five");
+    const all = [words, ...[2, 3, 4, 5].map((n) => `held words number ${n}.`)];
+    for (const [n, more] of all.slice(1).entries()) {
+      expect(await send(sessionKey, more, `five-held-${n}`, { sender })).toEqual({ status: 202, code: "project_paused" });
+    }
+    await api(`/api/projects/${projectId}/quota/continue`, {});
+    await Bun.sleep(7_000);
+    expect(requests().some((r) => r.includes(words))).toBe(false);
+    writeFileSync(finish("five"), "");
+    await until("the held messages", () => requests().some((r) => r.includes(all[4]!)));
+    await Bun.sleep(7_000);
+    const carrying = requests().filter((r) => all.some((w) => r.includes(w)));
+    expect(carrying.length, "one turn for all of them").toBe(1);
+    expect(all.map((w) => times(carrying[0]!, w))).toEqual([1, 1, 1, 1, 1]);
+    const written = (await rows(sessionKey)).filter((r) => r.role === "user" && all.includes(r.content));
+    expect(written.map((r) => r.content)).toEqual(all);
   }, 120_000);
 
   test("the server dies right after the 202: the message is still there", async () => {

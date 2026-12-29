@@ -18,6 +18,10 @@ import { declareSender, type DeclaredSender } from "../lib/message-route";
 import type { MessageRoute } from "../../shared/types";
 import type { IdempotencyCache } from "../lib/idempotency-cache";
 import { chatTakesTurns } from "../lib/wake-adoption";
+import { chatLane, freeChatLane } from "../lib/chat-lane";
+import { automation, projectIdOfTopic, turnGate } from "../services/turn-gate";
+import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
+import { listHeld } from "./chat-waiting";
 import type { AppContext, RouteHandler, Topic } from "../types";
 
 /** A held turn meets a chat that is still answering: looked at again at its turn's end, or after this long. */
@@ -228,68 +232,135 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
     });
   }
 
+  /** A turn is open on the chat: a stream, or one only the ledger knows. */
+  const chatBusy = (sessionKey: string) => isStreaming(sessionKey) || (ctx.turnLedger?.isOpen(sessionKey) ?? false);
+
+  /**
+   * A held message that cannot be posted yet goes in the chat's line, so the
+   * turn that opens first carries it with the others. Not
+   * in a coordinator chat, whose turns take nobody along, nor while its project
+   * is paused, where the person's turn must not carry it.
+   */
+  function listReleased(sessionKey: string, payload: string, sender?: DeclaredSender): void {
+    if ((JSON.parse(payload) as { goalNudge?: unknown }).goalNudge) return;
+    const topic = ctx.getTopicBySessionKey(sessionKey);
+    if (topic) {
+      if (isGlobalOrchestratorTopic(ctx.db, topic.id)) return;
+      const projectId = projectIdOfTopic(ctx.db as never, topic.id);
+      if (projectId && !turnGate(ctx.db as never, automation("agent-chat"), projectId).allowed) return;
+    }
+    try {
+      listHeld({ sessionKey, payload, sender });
+    } catch (err) {
+      console.warn(`[chat] ${sessionKey}: a held message was not listed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** The listed message is not going to ride: paused again, or answered for good. */
+  function leaveReleased(sessionKey: string, payload: string): void {
+    const key = (JSON.parse(payload) as { clientMessageId?: unknown }).clientMessageId;
+    if (typeof key === "string") settleLine(sessionKey, key);
+  }
+
+  /** One try at a held turn: what its keeper does next. */
+  type Tried = { over: "paused" | "done" } | { over: "busy" } | { over: "untaken"; why: string } | { over: "streaming"; body: ReadableStream<Uint8Array> };
+
+  async function tryHeldChat(sessionKey: string, payload: string, sender: DeclaredSender | undefined, internal: boolean): Promise<Tried> {
+    const url = new URL("http://localhost/api/chat");
+    const init = { method: "POST", headers: { "content-type": "application/json" }, body: queuedIfBusy(payload) };
+    // The server's own wake is still the server's when it is sent again (`dropServerFields`).
+    const held = internal ? internalRequest(url, init) : new Request(url, init);
+    // The credential that named the sender does not travel with the parked body.
+    if (sender) declareSender(held, sender);
+    waitingReplays.add(held);
+    let resp: Response | null;
+    try {
+      resp = await route(held, url, "/api/chat", "POST");
+    } catch (err) {
+      return { over: "untaken", why: `the chat route threw: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    if (!resp) return { over: "done" };
+    if (resp.status === 409) {
+      const answer = (await resp.json().catch(() => null)) as { code?: unknown } | null;
+      if (answer?.code === "topics_routing_incompatible") return { over: "untaken", why: "HTTP 409 topics_routing_incompatible" };
+      // Busy, and not for the line. Any other 409 (already taken) is an answer.
+      return { over: answer?.code === "stream_in_flight" ? "busy" : "done" };
+    }
+    if (resp.status >= 500) return { over: "untaken", why: `HTTP ${resp.status}` };
+    if (!resp.ok) {
+      console.warn(`[chat] held turn of ${sessionKey} refused on resume: HTTP ${resp.status}`);
+      leaveReleased(sessionKey, payload);
+      return { over: "done" };
+    }
+    // Parked once more, or in the chat's line: nothing to read.
+    if (resp.status === 202) {
+      const answer = (await resp.json().catch(() => null)) as { code?: unknown } | null;
+      return { over: answer?.code === "project_paused" ? "paused" : "done" };
+    }
+    return resp.body ? { over: "streaming", body: resp.body } : { over: "done" };
+  }
+
   /**
    * A turn the project pause or the machine ceiling held, sent again when it
    * may run. It goes through this same route (the gates ask again: a turn held
-   * once more parks again). A busy chat takes its words into its line, which is
-   * on disk. What cannot ride in another turn (a command, a goal nudge) waits
-   * for the chat, however long it stays busy. What nobody can take (a 5xx, no
-   * engine for its model) is tried again, slowly after a minute: the keeper's
-   * copy stays all along.
+   * once more parks again). While the chat is busy it is listed in its line, so
+   * the turn that opens first carries it with the others, and it is not posted
+   * while a turn is open: the turn's end is the signal, the timer only looks again. One send
+   * of the chat at a time. What cannot ride in another turn (a command, a goal
+   * nudge) waits for the chat, however long it stays busy. What nobody can take
+   * (a 5xx, no engine for its model) is tried again, slowly after a minute: the
+   * keeper's copy stays all along.
    */
   async function resendHeldChat(sessionKey: string, payload: string, sender?: DeclaredSender, internal = false): Promise<"paused" | void> {
     let failures = 0;
-    const untaken = async (why: string) => {
-      if (failures === 0) console.warn(`[chat] held turn of ${sessionKey} not taken yet: ${why}`);
-      failures = Math.min(HELD_FAILURES, failures + 1);
-      await turnEndOrDelay(sessionKey, failures === HELD_FAILURES ? retryMs * HELD_SLOW : retryMs);
-    };
+    // Decided before the first wait, so held messages released together keep
+    // their order: one goes, the others are listed behind it.
+    let first = chatBusy(sessionKey) ? null : freeChatLane(sessionKey);
+    if (!first) listReleased(sessionKey, payload, sender);
     for (;;) {
       if (goalNudgeIsStale(sessionKey, payload)) {
         console.log(`[chat] goal nudge of ${sessionKey} dropped: its goal is not running any more`);
-        const key = (JSON.parse(payload) as { clientMessageId?: unknown }).clientMessageId;
-        if (typeof key === "string") leaveLine(sessionKey, key);
+        leaveReleased(sessionKey, payload);
+        first?.();
         return;
       }
-      const url = new URL("http://localhost/api/chat");
-      const init = { method: "POST", headers: { "content-type": "application/json" }, body: queuedIfBusy(payload) };
-      // The server's own wake is still the server's when it is sent again (`dropServerFields`).
-      const held = internal ? internalRequest(url, init) : new Request(url, init);
-      // The credential that named the sender does not travel with the parked body.
-      if (sender) declareSender(held, sender);
-      waitingReplays.add(held);
-      let resp: Response | null;
-      try {
-        resp = await route(held, url, "/api/chat", "POST");
-      } catch (err) {
-        await untaken(`the chat route threw: ${err instanceof Error ? err.message : String(err)}`);
-        continue;
-      }
-      if (!resp) return;
-      if (resp.status === 409) {
-        const answer = (await resp.json().catch(() => null)) as { code?: unknown } | null;
-        if (answer?.code === "topics_routing_incompatible") {
-          await untaken("HTTP 409 topics_routing_incompatible");
-          continue;
-        }
-        // Busy, and not for the line: the turn in flight ends by itself. Any other 409 (already taken) is an answer.
-        if (answer?.code !== "stream_in_flight") return;
-        failures = 0;
+      if (chatBusy(sessionKey)) {
+        first?.();
+        first = null;
+        listReleased(sessionKey, payload, sender);
         await turnEndOrDelay(sessionKey, retryMs);
         continue;
       }
-      if (resp.status >= 500) {
-        await untaken(`HTTP ${resp.status}`);
+      const done = first ?? await chatLane(sessionKey);
+      first = null;
+      let tried: Tried;
+      try {
+        // Asked again once it is this send's turn.
+        if (chatBusy(sessionKey)) continue;
+        tried = await tryHeldChat(sessionKey, payload, sender, internal);
+      } finally {
+        done();
+      }
+      if (tried.over === "busy") {
+        failures = 0;
+        listReleased(sessionKey, payload, sender);
+        await turnEndOrDelay(sessionKey, retryMs);
         continue;
       }
-      if (!resp.ok) { console.warn(`[chat] held turn of ${sessionKey} refused on resume: HTTP ${resp.status}`); return; }
-      // Parked once more, or in the chat's line: nothing to read.
-      if (resp.status === 202) {
-        const answer = (await resp.json().catch(() => null)) as { code?: unknown } | null;
-        return answer?.code === "project_paused" ? "paused" : undefined;
+      if (tried.over === "untaken") {
+        if (failures === 0) console.warn(`[chat] held turn of ${sessionKey} not taken yet: ${tried.why}`);
+        failures = Math.min(HELD_FAILURES, failures + 1);
+        await turnEndOrDelay(sessionKey, failures === HELD_FAILURES ? retryMs * HELD_SLOW : retryMs);
+        continue;
       }
-      const reader = resp.body?.getReader();
-      if (reader) while (!(await reader.read()).done) { /* drain, so the turn runs to its end */ }
+      if (tried.over === "paused") {
+        leaveReleased(sessionKey, payload);
+        return "paused";
+      }
+      if (tried.over === "streaming") {
+        const reader = tried.body.getReader();
+        while (!(await reader.read()).done) { /* drain, so the turn runs to its end */ }
+      }
       return;
     }
   }
@@ -381,11 +452,14 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
       const kept = getWaiting(sessionKey, key);
       // Claimed by the turn that survived with the CLI, or already decided by it (read, stopped): not this try's.
       if (wired && !kept?.restored) { finish(); return; }
-      if (isStreaming(sessionKey) || (wired && ctx.turnLedger?.isOpen(sessionKey))) { later(5_000); return; }
+      if (chatBusy(sessionKey)) { later(5_000); return; }
       // Nobody adopted a turn for it: the CLI that had it is gone.
       if (wired) { wired = false; releaseLine(sessionKey, key); }
       sending = true;
+      // One send of the chat at a time: looked at again once it is this one's.
+      const free = await chatLane(sessionKey);
       try {
+        if (chatBusy(sessionKey)) { later(5_000); return; }
         // A chat archived or deleted meanwhile gets no turn from the machine, as in the resume sweep.
         const topic = ctx.getTopicBySessionKey(sessionKey);
         if (!topic || !chatTakesTurns(ctx.db, topic, sessionKey)) {
@@ -430,6 +504,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
         // append). Called with `void`, it would end the process.
         refused(`the chat route threw: ${err instanceof Error ? err.message : String(err)}`, true);
       } finally {
+        free();
         sending = false;
       }
     };
