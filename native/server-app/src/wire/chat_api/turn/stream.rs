@@ -38,7 +38,7 @@ use topics_server_shared::server::provider_hold::{HoldRequest, ProviderHolds};
 use topics_server_shared::server::{abort_cause, cancelled_notice};
 use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 
-use super::{around, background};
+use super::{around, background, browser_tools};
 use super::ports::{lock, skipped, Ports};
 use crate::wire::chat::TurnEnds;
 use crate::wire::chat_around::AskPictures;
@@ -727,8 +727,8 @@ impl StreamPorts for Ports {
         topics_server_chat_api::ports::IntakePort::turn_survives_restart(self, provider_reattaches, board_card)
     }
 
-    fn runs_browser_tools_itself(&self, _provider: &str) -> bool {
-        true
+    fn runs_browser_tools_itself(&self, provider: &str) -> bool {
+        !super::intake::passthrough(provider)
     }
 
     fn is_passthrough_provider(&self, provider: &str) -> bool {
@@ -739,8 +739,15 @@ impl StreamPorts for Ports {
         control_tools::is_control_tool(name)
     }
 
-    fn dispatch_browser_tool(&self, _tool_call_id: &str, name: &str, _args: &Value, _topic: &Value) {
-        eprintln!("[chat] not wired: server-browser::dispatch_browser_tool_call, {name} is not run");
+    fn dispatch_browser_tool(&self, tool_call_id: &str, name: &str, args: &Value, topic: &Value) {
+        let Some(inbox) = lock(&self.live).inbox.clone() else { return };
+        let (app, id, name, args) = (self.app.clone(), tool_call_id.to_string(), name.to_string(), args.clone());
+        let context = browser_tools::context_of_topic(topic);
+        tokio::spawn(async move {
+            let outcome = browser_tools::run(&app, &name, args.clone(), &context).await;
+            // A closed inbox is a turn that is over.
+            let _ = inbox.send(TurnMessage::BrowserToolDone { id, name, args, outcome });
+        });
     }
 
     fn dispatch_control_tool(&self, tool_call_id: &str, name: &str, args: &Value, topic: &Value) {
@@ -752,7 +759,7 @@ impl StreamPorts for Ports {
     }
 
     fn browser_context_id(&self, topic: &Value) -> String {
-        topic["id"].as_str().unwrap_or_default().to_string()
+        browser_tools::context_of_topic(topic)
     }
 
     fn mark_browser_navigated(&self, topic_id: &str) {

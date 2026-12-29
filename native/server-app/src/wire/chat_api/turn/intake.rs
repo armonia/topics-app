@@ -34,7 +34,7 @@ use topics_server_shared::server::{message_route, quiet_mode, resend_count};
 use topics_server_system_around::security::identities;
 use topics_server_system_around::security::ports::Orgs;
 
-use super::{around, background};
+use super::{around, background, browser_tools};
 use super::ports::{lock, skipped, Ports};
 use super::stream::Columns;
 use crate::wire::chat_api::approvals::relay;
@@ -55,6 +55,13 @@ pub(super) fn info(provider: &Arc<dyn Provider>) -> ProviderInfo {
 /// `isPassthroughProvider`: the SDK adapters, which run no tools of their own.
 pub(super) fn passthrough(provider: &str) -> bool {
     matches!(provider, "claude" | "openai")
+}
+
+/// `sendOptions.tools` of an SDK provider: the browser tools (`browser-tools.ts`)
+/// where there is a browser, then the control tools.
+pub(super) fn passthrough_tool_list(with_browser: bool) -> Vec<Value> {
+    let browser = with_browser.then(|| topics_server_mcp::catalog::catalog().passthrough_browser_tools.clone()).unwrap_or_default();
+    browser.into_iter().chain(control_tools::control_tools()).collect()
 }
 
 /// `provenSessionKey`: the session whose token the request carries.
@@ -910,14 +917,12 @@ impl IntakePort for Ports {
         passthrough(provider)
     }
 
-    /// The browser tools need a browser service this turn does not have.
-    fn passthrough_tools(&self, _with_browser: bool) -> Vec<Value> {
-        skipped("server-browser::dispatch_browser_tool_call (the SDK providers get no browser tools)");
-        control_tools::control_tools()
+    fn passthrough_tools(&self, with_browser: bool) -> Vec<Value> {
+        passthrough_tool_list(with_browser)
     }
 
     fn has_browser_service(&self) -> bool {
-        false
+        browser_tools::has_browser_service(&self.app)
     }
 
     fn record_turn_tools(&self, topic_id: &Value, tools: &[Value]) {

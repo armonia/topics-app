@@ -13,6 +13,9 @@ pub struct Catalog {
     /// Endpoint slug to tool name.
     pub bridged: HashMap<String, String>,
     pub read_only_endpoints: HashSet<String>,
+    /// `browserTools` (`server/browser-tools.ts`): the `Tool[]` handed to the
+    /// provider SDKs, which have no MCP bridge.
+    pub passthrough_browser_tools: Vec<Value>,
 }
 
 pub fn catalog() -> &'static Catalog {
@@ -26,6 +29,7 @@ pub fn catalog() -> &'static Catalog {
             tools: raw["tools"].take().as_array().cloned().unwrap_or_default(),
             run_command_board: raw["runCommandBoardDescription"].take(),
             run_script_no_shell: raw["runScriptNoShellDescription"].take(),
+            passthrough_browser_tools: raw["passthroughBrowserTools"].take().as_array().cloned().unwrap_or_default(),
             bridged: raw["bridgedBrowserEndpoints"]
                 .as_object()
                 .into_iter()

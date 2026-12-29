@@ -3,6 +3,7 @@
 // it; the parity test fails while it is stale.
 import { TOOLS, runScriptDescription } from "../../server/mcp/tool-catalog";
 import { RUN_COMMAND_BOARD_DESCRIPTION } from "../../server/mcp/command-tools";
+import { browserTools } from "../../server/browser-tools";
 import { BRIDGED_BROWSER_ENDPOINTS, READ_ONLY_BROWSER_ENDPOINTS } from "../../server/browser-tool-spec";
 
 export function catalogText(): string {
@@ -12,6 +13,7 @@ export function catalogText(): string {
     runScriptNoShellDescription: runScriptDescription(false),
     bridgedBrowserEndpoints: BRIDGED_BROWSER_ENDPOINTS,
     readOnlyBrowserEndpoints: [...READ_ONLY_BROWSER_ENDPOINTS],
+    passthroughBrowserTools: browserTools,
   }) + "\n";
 }
 
