@@ -16,6 +16,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { githubGate, isGithubCall } from "./github-gate";
+import { withGithubToken } from "./github-token";
 
 export const REVIEW_PR_MODEL = "claude-haiku-5-5";
 const REVIEW_TIMEOUT_MS = 20 * 60_000;
@@ -112,12 +113,15 @@ export interface PrReviewDeps {
 async function run(file: string, args: string[], opts: { cwd?: string; timeout?: number; env?: NodeJS.ProcessEnv }): Promise<string> {
   // `gh` and git's remote calls wait in the server's one GitHub queue (github-gate.ts).
   if (isGithubCall([file, ...args])) await githubGate().acquire();
-  return new Promise((resolve, reject) => {
-    execFile(file, args, { cwd: opts.cwd, timeout: opts.timeout, env: opts.env, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`${file} ${args[0]}: ${stderr.trim() || err.message}`));
-      else resolve(stdout);
+  const once = (extra: Record<string, string>) => new Promise<{ code: number; out: string; err: string }>((resolve) => {
+    const env = { ...(opts.env ?? process.env), ...extra };
+    execFile(file, args, { cwd: opts.cwd, timeout: opts.timeout, env, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+      resolve(err ? { code: 1, out: stdout, err: stderr.trim() || err.message } : { code: 0, out: stdout, err: "" });
     });
   });
+  const r = await withGithubToken([file, ...args], once, (why) => ({ code: 1, out: "", err: why }));
+  if (r.code !== 0) throw new Error(`${file} ${args[0]}: ${r.err}`);
+  return r.out;
 }
 
 /** `owner/name` out of an https or ssh git remote URL; null when it is not a recognisable one. */
