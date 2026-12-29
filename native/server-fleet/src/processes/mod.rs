@@ -16,6 +16,7 @@ pub mod spawn;
 mod sys;
 pub mod tree;
 pub mod wait;
+pub mod warm_lister;
 
 /// `\s` of a JavaScript regular expression, and what `String.trim` drops.
 pub(crate) use topics_server_core::js::is_space as js_space;

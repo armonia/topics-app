@@ -6,12 +6,12 @@
 //! readings of the processor seconds, so the first one has none: a null, never 0.
 
 use std::collections::HashMap;
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde_json::{json, Map, Value};
 
 use crate::commands::process::parse_iso_ms;
+use crate::processes::warm_lister::{WarmLister, WarmListerOptions};
 
 const TOP: usize = 12;
 /// A reading younger than this is served again.
@@ -238,24 +238,19 @@ pub fn machine_readout_dir() -> Option<std::path::PathBuf> {
     std::env::var("TOPICS_MACHINE_READOUT_DIR").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).map(Into::into)
 }
 
-/// The OS's listing. Bun keeps one PowerShell warm on Windows; here each
-/// reading starts its own, which costs more CPU there.
-fn list_processes() -> String {
+/// The OS's listing. On Windows one PowerShell is kept warm between readings
+/// ([`crate::processes::warm_lister`]).
+fn list_processes(warm: &mut Option<WarmLister>) -> String {
     if !cfg!(windows) {
         let mut ps = Command::new("ps");
         ps.args(["-axo", "pid=,rss=,%cpu=,comm="]);
         return crate::commands::persist::output_within(ps, std::time::Duration::from_secs(30)).unwrap_or_default();
     }
-    let script = windows_ps_loop();
-    let run = || -> std::io::Result<String> {
-        let mut child = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(b"\n")?;
-        }
-        let out = child.wait_with_output()?;
-        Ok(String::from_utf8_lossy(&out.stdout).replace(WINDOWS_PS_END, ""))
-    };
-    run().unwrap_or_default()
+    let lister = warm.get_or_insert_with(|| {
+        let argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"].map(String::from);
+        WarmLister::new(WarmListerOptions::new(argv.into_iter().chain([windows_ps_loop()]).collect(), WINDOWS_PS_END))
+    });
+    lister.read().unwrap_or_default()
 }
 
 /// The reader of this machine, with its cache.
@@ -263,6 +258,7 @@ fn list_processes() -> String {
 pub struct LocalReadout {
     cached: Option<(i64, Value)>,
     previous_cpu: Option<(i64, HashMap<u64, f64>)>,
+    lister: Option<WarmLister>,
 }
 
 impl LocalReadout {
@@ -274,7 +270,7 @@ impl LocalReadout {
             }
         }
         let windows = platform == "win32";
-        let listed = list_processes();
+        let listed = list_processes(&mut self.lister);
         let mut procs = if windows { parse_win_proc_lines(&listed) } else { parse_ps_lines(&listed) };
         if windows {
             let by_pid: HashMap<u64, f64> = procs.iter().filter_map(|p| Some((p.pid, p.cpu_seconds?))).collect();
