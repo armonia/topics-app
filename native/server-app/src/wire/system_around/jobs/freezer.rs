@@ -806,8 +806,8 @@ mod tests {
 
         let at = Scratch(std::env::temp_dir().join(format!("topics-swap-brake-{}", std::process::id())));
         std::fs::create_dir_all(&at.0).unwrap();
-        crate::wire::review::stage_sustained_swap(&at.0);
         let (_scratch, app) = built_in(at);
+        crate::wire::review::stage_sustained_swap(&app);
         let rows = topics_server_core::rusqlite::Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false)).unwrap();
         rows.execute_batch("PRAGMA foreign_keys = OFF; INSERT INTO tasks (id, project_id, text, created_at, updated_at) VALUES ('t1','p','x','x','x');").unwrap();
         let mut round = std::process::Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
