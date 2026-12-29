@@ -177,7 +177,7 @@ impl Link {
             "finishLateNote" => {
                 let note = self.late.lock().unwrap().remove(&a["ticket"].as_u64().unwrap());
                 if let Some(note) = note {
-                    records.finish_late_note(&note, &self.generations, &LocalRunner);
+                    note.finish(self, &self.generations, &LocalRunner);
                 }
                 on(Value::Null)
             }
