@@ -13,5 +13,12 @@
   [{ "note": "done (a.ts): il bottone" }, "ok"],
   [{ "requests": ["covered by c2: the export", "superseded by 'no export': the csv"] }, "ok"],
   [{ "requests": ["the button: done (a.ts)", "export: missing - no file"] }, "unmeasured"],
-  [{ "note": "fatta: the button\nexport: non fatta, manca il file" }, "unmeasured"]
+  [{ "note": "fatta: the button\nexport: non fatta, manca il file" }, "unmeasured"],
+  [{ "note": "fatto: il bottone" }, "ok"],
+  [{ "note": "done: the missing data banner" }, "ok"],
+  [{ "note": "fatta: the button\nnon fatto: the export" }, "unmeasured"],
+  [{ "requests": ["the button: done (a.ts)", "missing: the export"] }, "unmeasured"],
+  [{ "note": "fatta: the button\nexport: non fatta perché manca il file" }, "unmeasured"],
+  [{ "note": "fatta: the button\nexport: parzialmente fatta, solo il csv" }, "unmeasured"],
+  [{ "requests": ["the button: done (a.ts)", "export: missing because there is no file"] }, "unmeasured"]
 ]

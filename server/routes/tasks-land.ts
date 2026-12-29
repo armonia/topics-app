@@ -516,8 +516,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     };
     if (!scheduledReviewDue(card, Date.now(), minutes, { immediate, noDelivery: reviewerCovers(t.projectId).length > 0 })) return;
     // A commit that could not be measured MAX_UNMEASURED_PASSES times in a row is left alone until it changes.
-    const tries = unmeasuredPasses.get(t.id);
-    if (tries && tries.commit === (card.deliveryCommit ?? "") && tries.count >= MAX_UNMEASURED_PASSES) return;
+    const tries = unmeasuredTries(t.id, card.deliveryCommit ?? "");
+    if (tries >= MAX_UNMEASURED_PASSES) return;
     scheduledRunning.add(t.id);
     void runScheduledPass(t, card)
       .then((outcome) => {
@@ -527,11 +527,38 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           leftToPerson(t.id, card.deliveryCommit);
         }
         if (outcome !== "unmeasured") { unmeasuredPasses.delete(t.id); return; }
-        const count = tries && tries.commit === (card.deliveryCommit ?? "") ? tries.count + 1 : 1;
-        unmeasuredPasses.set(t.id, { commit: card.deliveryCommit ?? "", count });
+        unmeasuredPasses.set(t.id, { commit: card.deliveryCommit ?? "", count: tries + 1 });
+        if (tries + 1 === MAX_UNMEASURED_PASSES) giveUpOnReading(card);
       })
       .catch((err) => console.warn(`[scheduled-review] ${t.id.slice(0, 8)}:`, err))
       .finally(() => { scheduledRunning.delete(t.id); });
+  }
+
+  /** Passes in a row that could not measure this commit; after a restart, read back from the table of outcomes. */
+  function unmeasuredTries(taskId: string, commit: string): number {
+    const known = unmeasuredPasses.get(taskId);
+    if (known) return known.commit === commit ? known.count : 0;
+    const last = db.query("SELECT outcome FROM scheduled_review_outcomes WHERE task_id = ? AND commit_sha IS ? ORDER BY rowid DESC LIMIT ?")
+      .all(taskId, commit || null, MAX_UNMEASURED_PASSES) as { outcome: string }[];
+    const read = last.findIndex((r) => r.outcome !== "unmeasured");
+    return read === -1 ? last.length : read;
+  }
+
+  /** No pass will read this commit again: the card says why and becomes a person's. */
+  function giveUpOnReading(card: ScheduledReviewCard): void {
+    const fresh = svc.get(card.id, { projectId: card.projectId })?.task;
+    if (!fresh || fresh.status !== "review" || inCiPhase(fresh)) return;
+    const commit = card.deliveryCommit ?? "";
+    const row = db.query("SELECT reason FROM scheduled_review_outcomes WHERE task_id = ? AND commit_sha IS ? ORDER BY rowid DESC LIMIT 1").get(card.id, commit || null) as { reason: string } | null;
+    const head = `${REVIEW_CAPPED_NOTE} \`${commit.slice(0, 8)}\``;
+    const why = row?.reason || "il repository della card non si legge"; // allow-italian: note on the card
+    svc.addComment({ taskId: card.id, author: "system", kind: "service", content: `${head}: non è riuscito a leggere il lavoro in ${MAX_UNMEASURED_PASSES} tentativi, serve una persona. Ultimo motivo: ${why}`, replaces: head, once: true }); // allow-italian: note on the card
+    if (commit) {
+      db.run("UPDATE tasks SET ai_review_person_commit = ? WHERE id = ?", [commit, card.id]);
+      leftToPerson(card.id, commit);
+    }
+    const said = svc.get(card.id, { projectId: card.projectId })?.task;
+    if (said) broadcastToAll({ type: "task:updated", projectId: card.projectId, task: said });
   }
 
   /** A bar that just turned green: the pass starts now, not at the next sweep (a delegated landing keeps its own door). */
