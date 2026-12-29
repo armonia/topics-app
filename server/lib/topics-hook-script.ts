@@ -25,15 +25,14 @@ import { TOPICS_SECRET_CLI_RULE } from "./topics-secret-path";
 /**
  * The live checkout guard of a dispatched session, next to the other hooks
  * (`lib/live-checkout-branch-guard.ts`). Written at every dispatched spawn, not
- * at boot alone: a missing script exits 1, which lets the command through. A
+ * at boot alone: a missing script refuses every call of the session. A
  * disk error throws, and the spawn fails rather than start unguarded.
  */
-export function writeLiveCheckoutGuard(home: string = topicsHome()): string {
-  // runtime-dep-ok: the hook command runs it with the `bun` of the machine, as
-  // the inline `bun -e` did before it. Without one the hook exits 127, which the
-  // CLI reports and lets through: Bash keeps working, the guard does not run.
+export function writeLiveCheckoutGuard(home: string = topicsHome(), liveRoot?: string): string {
+  // runtime-dep-ok: the hook command runs it with the server's own `bun`, else
+  // the one of the machine. Without either the hook refuses the call (exit 2).
   const path = join(home, "claude-hooks", "live-checkout-guard.mjs");
-  const content = liveCheckoutGuardSource();
+  const content = liveCheckoutGuardSource(liveRoot);
   let same = false;
   try {
     same = readFileSync(path, "utf-8") === content;

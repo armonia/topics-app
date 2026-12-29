@@ -35,7 +35,8 @@ import { folderGuardReason } from "./folder-guard";
 import { killGuardReason } from "./kill-guard";
 import { missing } from "./moved-paths";
 import { createdByCommand, rmGuardRefusal } from "./rm-guard";
-import { liveCheckoutRefusal } from "../../lib/live-checkout-branch-guard";
+import { GUARD_KIT, liveCheckoutRefusal } from "../../lib/live-checkout-branch-guard";
+import { evaluateFileWrite } from "../../lib/live-folder";
 import { isAbsolute, resolve } from "path";
 import { tmpdir } from "os";
 import type { AutonomyLevel } from "../../../shared/types";
@@ -56,7 +57,7 @@ export type ToolDecision =
 export type TurnScope = {
   tempDir?: string;
   createdPaths?: ReadonlySet<string>;
-  /** The `bash` call's own cwd, to resolve a relative `rm` target against. */
+  /** The `bash` call's own cwd (the workspace for a file tool), to resolve a relative target against. */
   cwd?: string;
   /**
    * The checkout the production server runs from. A `bash` that would move its
@@ -165,6 +166,12 @@ export function decide(
         `Questa conversazione è in modalità «chiedi prima»: puoi leggere e cercare, ` +
         `ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'utente.`,
     };
+  }
+
+  // Nor a matter of autonomy: the file tools never write in the production checkout.
+  if ((tool === "write_file" || tool === "edit_file") && scope?.productionRoot) {
+    const liveReason = evaluateFileWrite({ path: input.path, cwd: scope.cwd ?? "", liveRoot: scope.productionRoot }, GUARD_KIT.place);
+    if (liveReason) return { allow: false, reason: liveReason };
   }
 
   // Not an autonomy matter: a mistyped option order kills processes that are not ours, at every level.
