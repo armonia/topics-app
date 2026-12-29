@@ -1,18 +1,26 @@
 name: Tauri macOS check
 
-# The desktop shell's keychain code (person_key.rs) only compiles for real on
-# macOS, and the full `tauri` job of ci.yml does not run on a pull request. This
-# is the cheap rehearsal: `cargo check` plus the person_key unit tests on a macOS
-# runner, only when the shell (or this file) changed.
+# THROWAWAY (branch topics/reattach-flight-film, never merged): films "Riporta" in the real
+# app on a Mac where Topics is not installed.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "desktop-tauri/**"
-      - ".github/workflows/tauri-macos-check.yml"
+    inputs:
+      built_by:
+        description: "A run of this branch whose app and pages are used again"
+        required: false
+        default: ""
+      only:
+        description: "Scenes, by comma"
+        required: false
+        default: ""
+      os:
+        description: "The Macs, as a JSON list"
+        required: false
+        default: '["macos-26-intel","macos-26"]'
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: tauri-macos-check-${{ github.ref }}
@@ -20,153 +28,72 @@ concurrency:
 
 jobs:
   check:
-    # Intel: nothing here is Apple Silicon specific (cargo check + person_key tests for the host
-    # triple), and hosted arm64 Macs often never take the job.
-    runs-on: macos-26-intel
-    # The refresh rate check compiles the dependencies a second time, for arm64.
-    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os || '["macos-26-intel","macos-26"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust build cache
-        uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Display of this runner
+        run: system_profiler SPDisplaysDataType || true
+      - name: The app and the pages of an earlier run
+        if: inputs.built_by != ''
+        run: gh run download "${{ inputs.built_by }}" -R "$GITHUB_REPOSITORY" -n "film-app-${{ matrix.os }}" -D built
+      - name: Server deps
+        run: bun install --frozen-lockfile
+      - name: Pages
+        if: inputs.built_by == ''
+        run: |
+          (cd client && bun install --frozen-lockfile)
+          bun run build:client
+      - uses: dtolnay/rust-toolchain@stable
+        if: inputs.built_by == ''
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.built_by == ''
         with:
           workspaces: desktop-tauri/src-tauri
-
-      # tauri::generate_context! embeds the client build and checks that the
-      # sidecars named in tauri.conf.json exist. A check needs the paths, not
-      # the contents: an empty `public/` and empty placeholders are enough.
-      - name: Placeholders for the embedded client and the sidecars
-        shell: bash
+          key: film-${{ matrix.os }}
+          cache-on-failure: true
+      - name: The app
+        if: inputs.built_by == ''
         run: |
-          mkdir -p public
-          cd desktop-tauri/src-tauri
           triple="$(rustc -vV | sed -n 's/host: //p')"
-          mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge turn-host; do
-            touch "binaries/$s-$triple"
-          done
-
-      - name: Cargo check
-        run: cargo check
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Cargo test (person_key)
-        run: cargo test --lib person_key
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Cargo test (the app's sleep while it hosts an agent's page)
-        run: cargo test --lib browser_background
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Cargo test (windows)
-        run: cargo test --lib window_
-        working-directory: desktop-tauri/src-tauri
-
-      # A real drag on real webviews, with posted mouse events: released
-      # outside, on another window, inside, and cancelled with Esc.
-      - name: Drag a tab out of a real window
+          mkdir -p desktop-tauri/src-tauri/binaries built
+          for s in topics-server pty-bridge webrtc-bridge turn-host; do touch "desktop-tauri/src-tauri/binaries/$s-$triple"; done
+          (cd desktop-tauri/src-tauri && cargo build --bin app)
+          cp desktop-tauri/src-tauri/target/debug/app built/app
+          tar -czf built/public.tgz public
+      - uses: actions/upload-artifact@v4
+        if: inputs.built_by == ''
+        with:
+          name: film-app-${{ matrix.os }}
+          path: built
+          retention-days: 2
+      - name: A clean desk
         run: |
-          mkdir -p "$RUNNER_TEMP/tear-off"
-          cargo build --example window_tear_off
-          TEAR_OFF_SHOTS="$RUNNER_TEMP/tear-off" ./target/debug/examples/window_tear_off
-        working-directory: desktop-tauri/src-tauri
-
-      # The picture of a torn-off window goes to its tab, on real windows, and is
-      # photographed on the way twenty times slower (WINDOW-10).
-      - name: Fly a window back to its tab
+          swiftc -O film/tool.swift -o "$RUNNER_TEMP/film-tool"
+          defaults write com.apple.dock autohide -bool true
+          defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
+          killall Dock NotificationCenter || true
+          osascript -e 'tell application "System Events" to tell every desktop to set picture to "/System/Library/Desktop Pictures/Solid Colors/Stone.png"' || true
+          ls "/System/Library/Desktop Pictures" | head -20
+      - name: Film
         run: |
-          mkdir -p "$RUNNER_TEMP/tear-off/flight"
-          cargo build --example window_flight
-          FLIGHT_SHOTS="$RUNNER_TEMP/tear-off/flight" ./target/debug/examples/window_flight
-        working-directory: desktop-tauri/src-tauri
-
-      # A page with a filled form and a running counter changes window, and its
-      # window closes: the same page must still be there.
-      - name: Move a browser page between real windows
-        run: cargo run --example pane_handoff
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Sign a browser pane like Safari, with no white before its page
-        run: cargo run --example pane_identity
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Cargo test (which store a browser pane uses)
-        run: |
-          cargo test --lib browser_profile
-          cargo test --lib browser_panes
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Share a sign-in between the person's tabs and not with the agents
-        run: cargo run --example pane_profile
-        working-directory: desktop-tauri/src-tauri
-
+          mkdir -p film-pages
+          tar -xzf built/public.tgz -C film-pages
+          chmod +x built/app
+          FILM_PAGES="$PWD/film-pages/public" FILM_APP="$PWD/built/app" FILM_TOOL="$RUNNER_TEMP/film-tool" FILM_OUT="$RUNNER_TEMP/film" FILM_ONLY="${{ inputs.only }}" node film/film.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tear-off-check
-          path: ${{ runner.temp }}/tear-off
-          retention-days: 7
-          if-no-files-found: ignore
-
-      # The theme and the time zone are read inside the app: only macOS says whether a change made
-      # by another process is seen.
-      - name: Cargo test (settings read in process)
-        run: cargo test --lib mac_settings
-        working-directory: desktop-tauri/src-tauri
-
-      # The menu is as wide as its cards (540 pt). Only a real NSMenu says so, and the pictures are
-      # drawn at the width it measures, so an empty strip on the right shows in them.
-      # The value AppKit reads as «align right» differs on Apple Silicon: on Intel alone the defect
-      # this came from (numbers centred on their stop) cannot show.
-      - name: Cargo test (tray menu width)
-        env:
-          TRAY_MENU_WIDTH_SNAPSHOT: ${{ runner.temp }}/tray-menu
-        run: |
-          mkdir -p "$TRAY_MENU_WIDTH_SNAPSHOT"
-          cargo test --lib tray_menu -- --nocapture
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Pictures of the tray menu
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tray-menu-pictures
-          path: ${{ runner.temp }}/tray-menu
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Cargo test (refresh_rate)
-        run: cargo test --lib refresh_rate
-        working-directory: desktop-tauri/src-tauri
-
-      # The runner has no 120 Hz display: the check is built here and kept, so
-      # it can be run on a Mac that has one without compiling the shell there.
-      # Built for Apple Silicon, which those Macs are: the x86_64 binary under
-      # translation stayed at 60 on one of them. It needs the sidecar
-      # placeholders of its own triple.
-      - name: Build the refresh rate check
-        shell: bash
-        run: |
-          rustup target add aarch64-apple-darwin
-          for s in topics-server pty-bridge webrtc-bridge turn-host; do
-            touch "binaries/$s-aarch64-apple-darwin"
-          done
-          cargo build --example refresh_rate --target aarch64-apple-darwin
-        working-directory: desktop-tauri/src-tauri
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: refresh-rate-check
-          path: desktop-tauri/src-tauri/target/aarch64-apple-darwin/debug/examples/refresh_rate
+          name: film-${{ matrix.os }}
+          path: ${{ runner.temp }}/film
           retention-days: 3
-
-      # A page's confirm, alert and prompt put a sheet on a real window, and
-      # the button pressed there is what the page reads. Last, so that its failure
-      # does not skip the other checks.
-      - name: Answer a page's dialogs on a real window
-        run: cargo run --example pane_dialogs
-        working-directory: desktop-tauri/src-tauri
+          if-no-files-found: warn
