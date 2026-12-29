@@ -22,6 +22,7 @@ use topics_server_core::Ctx;
 use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle;
 use topics_server_metering::schedule::agent::{AgentAction, Store};
+use topics_server_metering::schedule::attention_sync::sync_automation_attention;
 use topics_server_metering::schedule::card_action::CardAction;
 use topics_server_metering::schedule::cards::CardsService;
 use topics_server_metering::schedule::chat_door::ChatDoor;
@@ -35,6 +36,7 @@ use topics_server_metering::schedule::engine::{Engine, Executor, TickResult, DEF
 use topics_server_metering::schedule::jobs::JobsService;
 use topics_server_metering::schedule::ports::{Board, ScheduleHost};
 use topics_server_metering::schedule::store::Fail;
+use topics_server_metering::schedule::workflow::WorkflowAction;
 use topics_server_providers::registry::Registry;
 use topics_server_tasks::side::cards::wake::release_waking_tasks;
 use topics_server_tasks::TaskError;
@@ -48,11 +50,11 @@ struct Schedule {
     host: Arc<dyn ScheduleHost>,
     /// The instant a test pins the scheduler to, `NO_CLOCK` for the real one.
     test_now: Arc<AtomicI64>,
-    board: Arc<dyn Board>,
     engine: Arc<Engine>,
     jobs: Arc<JobsService>,
     agent: Arc<AgentAction>,
     command: Arc<CommandAction>,
+    bell: Arc<ports::Bell>,
     delivery: Arc<RunDelivery>,
     tick_queued: AtomicBool,
     /// How many syncs of the run history ended, and what the last one answered.
@@ -168,6 +170,13 @@ impl Schedule {
 
     /// The queued agent turns and the outcomes that leave the app (R22 to R24).
     fn after_tick(self: &Arc<Self>) {
+        // What waits for the person, or failed, reaches the bell.
+        let me = self.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Err(error) = me.db.run(|db| sync_automation_attention(db, me.bell.as_ref(), me.host.now_ms())) {
+                eprintln!("[schedule] bell sync failed: {error}");
+            }
+        });
         for pump in self.agent.take_pumps() {
             let me = self.clone();
             tokio::task::spawn_blocking(move || me.agent.pump(&me.db, &pump));
@@ -272,10 +281,13 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
     });
     let agent = Arc::new(agent);
 
+    let commands: Arc<dyn Executor> = Arc::new(ports::CommandExecutor { app: weak.clone(), action: command.clone() });
+    let workflow = WorkflowAction { host: host.clone(), command: commands.clone(), agent: Some(agent.clone()) };
     let executors: Vec<(&'static str, Arc<dyn Executor>)> = vec![
         ("card", Arc::new(CardAction { board: board.clone() })),
-        ("command", Arc::new(ports::CommandExecutor { app: weak.clone(), action: command.clone() })),
+        ("command", commands),
         ("agent", agent.clone()),
+        ("workflow", Arc::new(workflow)),
     ];
     let engine = Arc::new(
         Engine::new(host.clone(), executors)
@@ -287,7 +299,7 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
     );
     let jobs = Arc::new(JobsService {
         host: host.clone(),
-        hooks: Arc::new(ports::Hooks { app: weak.clone(), sender: sender.clone(), agent: agent.clone(), bell }),
+        hooks: Arc::new(ports::Hooks { app: weak.clone(), sender: sender.clone(), agent: agent.clone(), bell: bell.clone() }),
         engine: engine.clone(),
     });
 
@@ -301,10 +313,10 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
 
     Arc::new(Schedule {
         app: weak,
+        bell,
         db: SchedDb { ctx: app.ctx.clone(), connection: Mutex::new(None) },
         host,
         test_now,
-        board,
         engine,
         jobs,
         agent,

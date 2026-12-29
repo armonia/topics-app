@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { scheduledJobsApi, shownVersion, type JobInput, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
+import { scheduledCardsApi, type ScheduledCardInput } from '../../lib/scheduledCards';
 
 const REFRESH_MS = 4000;
 
@@ -21,8 +22,9 @@ export interface ScheduledJobsData {
   update(id: string, input: Partial<JobInput>): Promise<boolean>;
   remove(id: string): Promise<boolean>;
   runNow(id: string): Promise<boolean>;
-  /** An agent job becomes a recurring card on the board a person confirmed (SCHED-13). */
-  convertToCard(id: string, projectId: string): Promise<boolean>;
+  /** A recurring card is written through its board's door, which keeps what the form does not show. */
+  updateCard(job: ScheduledJob, card: ScheduledCardInput): Promise<boolean>;
+  answerStep(job: ScheduledJob, answer: 'approve' | 'reject'): Promise<boolean>;
   runs(id: string): Promise<JobRun[]>;
   clearError(): void;
   /** Reads the list again, after a write made elsewhere. */
@@ -74,7 +76,10 @@ export function useScheduledJobs(onScreen = true): ScheduledJobsData {
     update: (id, input) => write(() => scheduledJobsApi.update(id, input, seen(id))),
     remove: (id) => write(() => scheduledJobsApi.remove(id)),
     runNow: (id) => write(() => scheduledJobsApi.runNow(id, seen(id))),
-    convertToCard: (id, projectId) => write(() => scheduledJobsApi.convertToCard(id, projectId, seen(id))),
+    updateCard: (job, card) => write(() => scheduledCardsApi.update(job.projectId!, job.id, card)),
+    answerStep: (job, answer) => write(async () => {
+      if (job.asks) await scheduledJobsApi.answerStep(job.id, job.asks.runId, job.asks.step, answer);
+    }),
     runs,
     clearError,
     reload: read,

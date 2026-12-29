@@ -1,7 +1,9 @@
 /** @covers AGENTS-ONE-DOOR-02, PERSON-SIG-16 */
+import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
-import { automationList, groupItems, matchesItem, needsLook, saysJobError, upNext, type ListSources } from './automationList';
-import { blankRow } from './automations';
+import { createCronRouter } from '../../../server/routes/cron';
+import { automationList, groupItems, matchesItem, needsLook, saysJobError, upNext, waitsForJarvisList, type ListSources } from './automationList';
+import { blankRow, readCronJobs, withCronJobs } from './automations';
 import { jobAuthor, scheduledJobsApi, shownVersion, type ScheduledJob } from './scheduledJobs';
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z');
@@ -84,8 +86,58 @@ describe('one list of automations', () => {
   });
 });
 
+describe('AUTO-06: a job two engines know has the state of the one that runs it', () => {
+  // The shape of the real data: the importer's copy in Topics is off, the job in Jarvis is on.
+  const copy = (enabled: boolean, over: Partial<ScheduledJob> = {}) => job('sites', { enabled, createdBy: 'importer', schedule: { kind: 'every', minutes: 15 }, nextRunAt: enabled ? '2026-12-23T12:15:00.000Z' : null, ...over });
+
+  /** The answer of the real `/api/cron/jobs` route, for one Jarvis job that Topics holds a copy of. */
+  async function listedByRoute(jarvisOn: boolean, topics: ScheduledJob) {
+    const db = new Database(':memory:');
+    db.run('CREATE TABLE scheduled_jobs (id TEXT PRIMARY KEY, deleted_at TEXT, shadow INTEGER NOT NULL, enabled INTEGER NOT NULL)');
+    db.run('INSERT INTO scheduled_jobs VALUES (?, NULL, ?, ?)', [topics.id, topics.shadow ? 1 : 0, topics.enabled ? 1 : 0]);
+    const stdout = JSON.stringify({ jobs: [{ id: 'sites', name: 'Sites down alert', enabled: jarvisOn, schedule: { kind: 'cron', expr: '2-59/5 * * * *' }, state: jarvisOn ? { nextRunAtMs: NOW + 60_000 } : {} }] });
+    const router = createCronRouter({
+      db, json: (body: unknown, status = 200) => Response.json(body, { status }), matchRoute: () => null, readJSON: async () => ({}), broadcastToAll: () => {},
+    } as never, async () => ({ ok: true, stdout }));
+    const url = new URL('http://x/api/cron/jobs');
+    return readCronJobs(await (await router(new Request(url), url, url.pathname, 'GET'))!.json());
+  }
+  const only = async (jarvisOn: boolean, topics: ScheduledJob) => automationList(sources({ rows: withCronJobs([], await listedByRoute(jarvisOn, topics)), jobs: [topics] }))[0]!;
+
+  test('on in Jarvis and off in Topics: it is on, and the switch is Jarvis own', async () => {
+    const item = await only(true, copy(false));
+    expect([item.enabled, item.next, item.hub?.jobId]).toEqual([true, NOW + 60_000, 'sites']);
+    // No Topics job behind it: nothing here can switch the second engine on.
+    expect(item.job).toBeNull();
+  });
+
+  test('off in both, or only shadowed by Topics: the switch stays Jarvis own', async () => {
+    expect((await only(false, copy(false))).job).toBeNull();
+    expect((await only(true, copy(true, { shadow: true }))).job).toBeNull();
+  });
+
+  test('on in Topics and off in Jarvis: Topics runs it', async () => {
+    const item = await only(false, copy(true));
+    expect([item.enabled, item.job?.id, item.twice]).toEqual([true, 'sites', undefined]);
+  });
+
+  test('on in both: said as broken, so the person switches both off', async () => {
+    const item = await only(true, copy(true));
+    expect([item.enabled, item.twice, item.level]).toEqual([true, true, 'rotto']);
+  });
+
+  test('before Jarvis has listed its jobs, the off copy is held and nothing else is', () => {
+    expect(waitsForJarvisList(copy(false), false)).toBe(true);
+    expect(waitsForJarvisList(copy(false), true)).toBe(false);
+    // Switching an on copy off starts no second engine; a job born here has no other one.
+    expect(waitsForJarvisList(copy(true), false)).toBe(false);
+    expect(waitsForJarvisList(copy(false, { createdBy: 'user' }), false)).toBe(false);
+    expect(waitsForJarvisList(null, false)).toBe(false);
+  });
+});
+
 describe('what the person starts names the version on screen', () => {
-  test('switching on, running and converting send the digest the list holds', async () => {
+  test('switching on and running send the digest the list holds', async () => {
     const list = [{ id: 'j1', contentDigest: 'v1' }, { id: 'j2', contentDigest: 'v2' }];
     const seen = shownVersion(list, 'j2');
     const sent: Array<[string, unknown]> = [];
@@ -97,9 +149,8 @@ describe('what the person starts names the version on screen', () => {
     try {
       await scheduledJobsApi.update('j2', { enabled: true }, seen);
       await scheduledJobsApi.runNow('j2', seen);
-      await scheduledJobsApi.convertToCard('j2', 'board', seen);
     } finally { globalThis.fetch = original; }
-    expect(sent).toEqual([['j2', { enabled: true, seen: 'v2' }], ['run', { seen: 'v2' }], ['convert-to-card', { projectId: 'board', seen: 'v2' }]]);
+    expect(sent).toEqual([['j2', { enabled: true, seen: 'v2' }], ['run', { seen: 'v2' }]]);
     expect(shownVersion(null, 'j2')).toBeUndefined();
   });
 });
