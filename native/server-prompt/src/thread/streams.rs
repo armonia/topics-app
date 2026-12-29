@@ -158,15 +158,16 @@ impl StreamRegistry {
     }
 
     /// Ends a stream and returns the tool calls it interrupted. A question stays
-    /// open unless the person stopped it; a permission does not.
-    pub fn end_stream(&mut self, thread: &Thread<'_>, session_key: &str, opts: &EndStreamOpts) -> Vec<Value> {
+    /// open unless the person stopped it; a permission does not. The end is not
+    /// announced here: the caller holds the registry. See [`Ended::announce`].
+    pub fn end_stream(&mut self, thread: &Thread<'_>, session_key: &str, opts: &EndStreamOpts) -> Ended {
         let row_id = opts.row_id.as_deref().filter(|id| !id.is_empty());
         if let (Some(row_id), Some(top)) = (row_id, self.active.get_mut(session_key)) {
             if top.message_id != row_id {
                 if top.shadowed.as_ref().is_some_and(|s| s.message_id == row_id) {
                     top.shadowed = None;
                 }
-                return Vec::new();
+                return Ended { interrupted: Vec::new(), over: false };
             }
         }
         let stream = self.active.remove(session_key);
@@ -184,8 +185,27 @@ impl StreamRegistry {
         }
         thread.ports.set_route_turn(session_key, self.active.contains_key(session_key));
         thread.ports.close_watches_of_session(session_key);
-        thread.ports.announce_turn_ended(session_key);
-        interrupted
+        Ended { interrupted, over: true }
+    }
+}
+
+/// What [`StreamRegistry::end_stream`] leaves to do once the registry is free.
+#[must_use = "the end of the turn is still to be announced"]
+pub struct Ended {
+    interrupted: Vec<Value>,
+    /// False when the row was a shadowed one: the turn goes on.
+    over: bool,
+}
+
+impl Ended {
+    /// Says that the turn is over and returns the tool calls it interrupted.
+    /// Never with the registry held: a listener may ask for it, or for a lock
+    /// whose holder is asking for it.
+    pub fn announce(self, ports: &dyn crate::ports::ThreadPorts, session_key: &str) -> Vec<Value> {
+        if self.over {
+            ports.announce_turn_ended(session_key);
+        }
+        self.interrupted
     }
 }
 

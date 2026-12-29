@@ -47,7 +47,7 @@ function tailWithinBudget<T, W>(rows: readonly T[], budget: number, toWire: (row
 }
 
 export interface HistoryDeps {
-  matchHistoryRoute: (pathname: string) => string | null;
+  matchHistoryRoute: (pathname: string, method: string) => string | null;
   providerForSessionKey: (sessionKey: string) => AIProvider;
 }
 
@@ -83,7 +83,7 @@ export function createHistoryRouter(ctx: AppContext, deps: HistoryDeps): RouteHa
   }
 
   return async function historyRouter(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
-    const sessionKey = matchHistoryRoute(pathname);
+    const sessionKey = matchHistoryRoute(pathname, method);
     if (!sessionKey || (method !== "POST" && method !== "GET")) return null;
 
     const body = method === "POST" ? await readJSON(req) : {};

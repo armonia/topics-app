@@ -99,7 +99,7 @@ pub struct NativeCommand {
     pub command: String,
     pub started_at: i64,
     pub on_freeze: Box<dyn Fn() + Send + Sync>,
-    pub on_thaw: Box<dyn Fn(u64) + Send + Sync>,
+    pub on_thaw: Box<dyn Fn(u64, topics_server_shared::server::freeze_cause::FreezeCause) + Send + Sync>,
 }
 
 pub trait CommandRegistry: Send + Sync {
@@ -495,6 +495,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use serde_json::Value;
+use topics_server_agents_around::agents::subagent_births::ChildRoom;
 
 use crate::subagent::types::{ChildRef, ExitInfo, NewSubagent, Outcome, StoredMessage, SubAgentResult, SubagentRow, Topic, UsageRow};
 
@@ -630,9 +631,12 @@ pub trait RuntimeHost: Send + Sync {
     fn deliver_result(&self, info: ExitInfo) -> Result<(), String>;
     /// `subagent-wait-events.ts`: the parent's sub-agents changed.
     fn wait_changed(&self, _parent_session_key: &str) {}
-    /// The machine gate and `admitLocalChild`: why not, or `None` after taking
+    /// The machine's room for one more child; `None`: it cannot be measured. It
+    /// waits for the dispatcher: never call it while holding the turn.
+    fn machine_room(&self) -> Option<ChildRoom>;
+    /// `admitLocalChild` on the room just read: why not, or `None` after taking
     /// the reservation.
-    fn admit_local_child(&self, parent_session_key: &str, live_here: usize) -> Option<String>;
+    fn admit_local_child(&self, parent_session_key: &str, live_here: usize, room: Option<&ChildRoom>) -> Option<String>;
     /// The default model of a provider (the first registered when `None`).
     fn default_model(&self, _provider: Option<&str>) -> Option<String> {
         None

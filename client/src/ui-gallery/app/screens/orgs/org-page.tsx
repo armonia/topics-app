@@ -13,7 +13,7 @@ import { ORG_SUMMARY } from '../../../../ui/fixtures/board';
 import { liveFlowCount } from '../../sidebar';
 import { ORGS, PERSONAS, ROLES } from '../../../../ui/fixtures/org/people';
 import type { OrgKey } from '../../../../ui/fixtures/org/types';
-import { FOCUS_RING, pressable } from '../../../../ui/shell/pressable';
+import { pressable } from '../../../../ui/shell/pressable';
 import type { Tone } from '../../../../ui/types';
 import type { ScreenCtx } from '../../kit';
 import { P } from '../../paths';
@@ -65,7 +65,7 @@ export function renderOrgPage(org: 'armonia' | 'euro', ctx: ScreenCtx) {
             const count = liveFlowCount(c.id);
             return (
               <li key={c.id}>
-                <div {...pressable(() => ctx.go(c.to))} role="button" className={`flex cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-app-hover ${FOCUS_RING}`}>
+                <div {...pressable(() => ctx.go(c.to))} role="button" className={`flex cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-app-hover`}>
                   <span className="min-w-0 flex-1 truncate text-prose text-app-text">{orgName(c.id)}</span>
                   <span className="shrink-0 text-compact text-app-text-tertiary">{p.activeFlows(count)}</span>
                 </div>

@@ -15,7 +15,7 @@ pub use crate::intake::{
     intake, paint_panel, prepare_send, replay_returned_steer, resend_held_chat, resolve_turn_provider, run_http_fallback,
     end_request, setup_failed,
     settle_panel, start_turn_attention, steer_status, steered_taken, store_user_row, supersede_open_questions, take_turn_checkpoint,
-    Answer, ChatRequest, DriveEnd, GatewayTools, IntakeState, Outcome, Route, SendMode, SendPlan, SteerItem, TurnScope,
+    Answer, ChatRequest, DriveEnd, GatewayTools, IntakeState, Outcome, Route, SendMode, SendPlan, SteerItem, TurnScope, HELD_CHAT_RETRY,
 };
 
 pub use crate::topics::projects::{bind_topic_to_project, resolve_project_ref, workspace_projects};

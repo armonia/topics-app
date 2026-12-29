@@ -3443,7 +3443,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
- "hyper",
  "hyper-util",
  "indexmap",
  "libc",
@@ -3524,7 +3523,6 @@ dependencies = [
  "p256",
  "regex",
  "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "sha1",

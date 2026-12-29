@@ -700,7 +700,6 @@
     "desktop-tauri/src-tauri/src/sidecar_boot.rs": 94,
     "desktop-tauri/src-tauri/src/window_chrome.rs": 214,
     "scripts/ai-bridge-replay-bench.ts": 58,
-    "scripts/bench/cache-first-paint.ts": 37,
     "scripts/bench/concurrency.ts": 20,
     "scripts/bench/session-memory.ts": 22,
     "scripts/bench/turn-time.ts": 58,

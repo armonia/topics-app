@@ -584,6 +584,7 @@ test("the visual proof of a node delivery, on real worktrees", async () => {
         const s = new Script(script), lending = createWorktreeLending();
         const prover = createNodeProver({
           repoPathOf: () => repo, root: scratch, floorBlock: () => { s.calls.push(["floor"]); return s.next("floor"); }, touchesUi: () => script.touches, lend: lending.lend, abortSettled: async () => {},
+          install: async (path) => { s.calls.push(["install"]); mkdirSync(join(path, "node_modules"), { recursive: true }); },
           runGit: async (cwd, args) => { const r = Bun.spawnSync(["git", "-C", cwd, ...args], { env: gitEnv() }); return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() } as Json; },
           prepare: async (t) => {
             s.calls.push(["prepare"]);

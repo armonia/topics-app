@@ -11,7 +11,6 @@ import { ProgressBar, Spinner } from '../primitives/Progress';
 import { Table, type TableColumnModel } from '../primitives/Table';
 import { Tabs } from '../primitives/Tabs';
 import { EmptyState } from '../primitives/EmptyState';
-import { FOCUS_RING } from '../shell/pressable';
 import type { DiffRow, JobView, TestCaseRow, VersionRow } from './model';
 import { FactRow, StepRail } from './common';
 
@@ -31,7 +30,6 @@ export function VersionList({ copy, versions, onMenu }: { copy: UiCopy; versions
             className={clsx(
               'flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg border bg-surface px-3 py-2 text-left transition-colors',
               v.selected ? 'border-primary shadow-[0_0_0_3px_rgba(0,102,255,0.15)]' : 'border-app-border hover:border-primary/50',
-              FOCUS_RING,
             )}
           >
             <span className="flex flex-wrap items-center gap-2">

@@ -194,6 +194,9 @@ impl RemoteNodeHost for EngineHost {
     fn remember_attempt_branch(&self, task_id: &str, branch: &str) -> PortResult<()> {
         self.ports.remember_attempt_branch(task_id, branch)
     }
+    fn set_delivery_branch(&self, task_id: &str, branch: &str) -> PortResult<()> {
+        self.ports.set_delivery_branch(task_id, branch)
+    }
     fn record_delivery(&self, args: &Value) -> PortResult<()> {
         self.ports.record_delivery(args.clone())
     }
@@ -313,7 +316,7 @@ impl EmptyRunHost for EngineEmptyRun {
         self.ports.has_delivery_landed()
     }
     fn delivery_landed<'a>(&'a self, repo_path: &'a str, commit: &'a str) -> BoxFut<'a, Result<Option<bool>, String>> {
-        let answer = self.ports.delivery_landed(repo_path, commit);
+        let answer = self.ports.delivery_landed(repo_path, commit, None);
         Box::pin(async move {
             match answer {
                 Some(answer) => answer.await.map_err(message),

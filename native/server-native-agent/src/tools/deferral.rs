@@ -136,6 +136,7 @@ fn gone_tool_spec(name: &str) -> OfferedTool {
             name: name.to_string(),
             description: "No longer available: the MCP server that offered this tool does not list it any more. Do not call it.".into(),
             input_schema: json!({ "type": "object", "properties": {} }),
+            eager_input_streaming: false,
         },
         defer_loading: true,
     }
@@ -146,6 +147,7 @@ pub fn tool_search_spec(deferred: &[&ToolSpec]) -> ToolSpec {
     let names = deferred.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join("\n");
     ToolSpec {
         name: TOOL_SEARCH_NAME.into(),
+        eager_input_streaming: false,
         description: format!(
             "Load the schemas of deferred tools so you can call them. The tools below are available but their \
              parameters are not loaded: call this first, then call the tool. Query with `select:<name>[,<name>...]` \

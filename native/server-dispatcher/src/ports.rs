@@ -129,6 +129,9 @@ pub trait TaskStore: Send + Sync {
     fn remember_attempt_branch(&self, _task_id: &str, _branch: &str) -> PortResult<()> {
         Ok(())
     }
+    fn set_delivery_branch(&self, _task_id: &str, _branch: &str) -> PortResult<()> {
+        Ok(())
+    }
     fn record_delivery(&self, _args: Value) -> PortResult<()> {
         Ok(())
     }
@@ -271,7 +274,7 @@ pub trait HostPorts: Send + Sync {
     fn teardown_preview(&self, _task_id: &str) -> Option<PortFuture<PortResult<()>>> {
         None
     }
-    fn delivery_landed(&self, _repo_path: &str, _commit: &str) -> Option<PortFuture<PortResult<Option<bool>>>> {
+    fn delivery_landed(&self, _repo_path: &str, _commit: &str, _branch: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
         None
     }
     fn repo_path_of_task(&self, _task_id: &str) -> Option<String> {

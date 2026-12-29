@@ -47,8 +47,8 @@ export function addUsage(a: SessionUsage, b: SessionUsage): SessionUsage {
 
 export interface DispatchUsageDeps {
   db: Database;
-  /** Il lettore incrementale vero (`createTranscriptUsageReader().read`). */
-  read: (path: string) => SessionUsage;
+  /** The real incremental reader (`createTranscriptUsageReader().tryRead`): `null` when unknown. */
+  read: (path: string) => SessionUsage | null;
   /** Sovrascrivibile nei test: dove sta il .jsonl di una figlia. */
   transcriptPath?: (cwd: string, claudeSessionId: string) => string;
 }
@@ -56,6 +56,8 @@ export interface DispatchUsageDeps {
 export interface DispatchUsageReader {
   /** Consumo della sessione + di tutte le sue figlie, mai decrescente. */
   read(sessionKey: string): SessionUsage;
+  /** `read` for whoever takes a difference: `null` while a part cannot be read and was never counted. */
+  tryRead(sessionKey: string): SessionUsage | null;
   /** Solo le figlie: serve ai test e a chi vuole spaccare il conto in due. */
   readChildren(sessionKey: string): SessionUsage;
   /** Scorda un padre (fine turno / fine task): il ledger non è una perdita. */
@@ -74,7 +76,7 @@ export function createDispatchUsageReader(deps: DispatchUsageDeps): DispatchUsag
   /** parentSessionKey → (childId → ultimo consumo letto). */
   const ledger = new Map<string, Map<string, SessionUsage>>();
 
-  function ownUsage(sessionKey: string): SessionUsage {
+  function ownUsage(sessionKey: string): SessionUsage | null {
     try {
       const row = deps.db
         .prepare("SELECT jsonl_path FROM claude_code_sessions WHERE session_key = ?")
@@ -82,11 +84,12 @@ export function createDispatchUsageReader(deps: DispatchUsageDeps): DispatchUsag
       if (!row?.jsonl_path) return ZERO_USAGE;
       return deps.read(row.jsonl_path);
     } catch {
-      return ZERO_USAGE;
+      return null;
     }
   }
 
-  function readChildren(sessionKey: string): SessionUsage {
+  function children(sessionKey: string): { total: SessionUsage; known: boolean } {
+    let known = true;
     let seen = ledger.get(sessionKey);
     if (!seen) {
       seen = new Map();
@@ -100,9 +103,10 @@ export function createDispatchUsageReader(deps: DispatchUsageDeps): DispatchUsag
         .all(sessionKey) as Array<{ id: string; cwd: string; claude_session_id: string }>;
       for (const r of rows) {
         if (!r.cwd || !r.claude_session_id) continue;
-        let u: SessionUsage;
-        try { u = deps.read(pathOf(r.cwd, r.claude_session_id)); } catch { continue; }
+        let u: SessionUsage | null = null;
+        try { u = deps.read(pathOf(r.cwd, r.claude_session_id)); } catch { /* unknown, like `null` */ }
         const prev = seen.get(r.id);
+        if (!u) { if (!prev) known = false; continue; }
         // Non torna mai indietro: un transcript ruotato o illeggibile vale
         // «quanto sapevo prima», mai «zero». Uno zero qui diventerebbe un calo
         // della lettura del padre, e il dispatcher i cali li appiattisce.
@@ -111,13 +115,20 @@ export function createDispatchUsageReader(deps: DispatchUsageDeps): DispatchUsag
     } catch { /* il ledger risponde con quello che ha */ }
     let total = ZERO_USAGE;
     for (const u of seen.values()) total = addUsage(total, u);
-    return total;
+    return { total, known };
   }
+
+  const readChildren = (sessionKey: string) => children(sessionKey).total;
 
   return {
     readChildren,
     read(sessionKey: string): SessionUsage {
-      return addUsage(ownUsage(sessionKey), readChildren(sessionKey));
+      return addUsage(ownUsage(sessionKey) ?? ZERO_USAGE, readChildren(sessionKey));
+    },
+    tryRead(sessionKey: string): SessionUsage | null {
+      const own = ownUsage(sessionKey);
+      const { total, known } = children(sessionKey);
+      return own && known ? addUsage(own, total) : null;
     },
     forget(sessionKey: string): void {
       ledger.delete(sessionKey);

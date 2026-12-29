@@ -105,7 +105,7 @@ export function ReviewDetail({ review, copy, order = 'summary-first', withHeader
               <button
                 type="button"
                 onClick={onOpenRecord}
-                className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-mini font-medium text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-primary-dark"
+                className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-mini font-medium text-primary hover:bg-primary/10 dark:text-primary-dark"
               >
                 <FileText size={12} className="shrink-0" aria-hidden="true" />
                 {review.record.label}

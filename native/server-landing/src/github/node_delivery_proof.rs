@@ -3,8 +3,9 @@
 //! local card, moves the branch to the proof commit and removes the worktree.
 //!
 //! One proof at a time. The floor (memory, disk) is read before any checkout
-//! exists; the checkout is detached, so it never claims the branch; the repo's
-//! `node_modules` are linked, never installed; past the deadline the run is
+//! exists; the checkout is detached, so it never claims the branch; its
+//! `node_modules` are installed from the delivered branch, never linked to the
+//! repo's (those answer to main's manifest); past the deadline the run is
 //! aborted and only once it is dead the checkout goes.
 
 use std::collections::HashMap;
@@ -19,8 +20,6 @@ use topics_server_core::worktree_birth;
 
 use super::slots::Slots;
 use super::text::{head, trim};
-#[cfg(windows)]
-use crate::ports::Command;
 use crate::ports::{timeouts, Output, Runner};
 
 /// What the preview manager needs to know about a worktree.
@@ -40,9 +39,6 @@ impl Abort {
     pub fn is_aborted(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
-    pub fn is_same_run(&self, other: &Abort) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
 }
 
 /// The preview manager, the board and the worktree helpers: other cards.
@@ -53,6 +49,8 @@ pub trait ProofPorts: Send + Sync {
     fn floor_block(&self) -> Option<String>;
     /// Does the branch touch a file that needs a proof? Answered from the repo.
     fn touches_ui(&self, task_id: &str, repo: &str, branch: &str) -> bool;
+    /// `installWorktreeDeps` of `lib/worktree-install-deps.ts`, in the lent checkout.
+    fn install_deps(&self, checkout: &Path) -> Result<(), String>;
     /// Boots, photographs, writes and commits the proof. `abort` is set at the deadline.
     fn prepare(&self, task_id: &str, abort: &Abort) -> Result<(), String>;
     /// Returns once everything the aborted run started is dead.
@@ -146,7 +144,6 @@ struct Checkout<'a> {
     task_id: &'a str,
     repo: &'a str,
     path: PathBuf,
-    links: Vec<PathBuf>,
     loan: Option<Loan>,
 }
 
@@ -163,31 +160,10 @@ impl Drop for Checkout<'_> {
                 ports.log(&format!("[node-proof] close card {task_id}"), &error);
             }
         }
-        // A link is removed first: a recursive delete must never walk into the repo's `node_modules`.
-        for link in &self.links {
-            if let Err(error) = unlink(link) {
-                ports.log(&format!("[node-proof] unlink {}", link.display()), &error.to_string());
-            }
-        }
         if let Err(error) = ports.discard(self.repo, &self.path) {
             ports.log(&format!("[node-proof] discard {}", self.path.display()), &error);
         }
     }
-}
-
-#[cfg(windows)]
-fn unlink(link: &Path) -> std::io::Result<()> {
-    std::fs::remove_dir(link)
-}
-
-#[cfg(not(windows))]
-fn unlink(link: &Path) -> std::io::Result<()> {
-    std::fs::remove_file(link)
-}
-
-/// The dependency folders of the repo.
-fn dependency_folders() -> [PathBuf; 2] {
-    [PathBuf::from("node_modules"), Path::new("client").join("node_modules")]
 }
 
 impl NodeProver {
@@ -219,35 +195,6 @@ impl NodeProver {
         }
     }
 
-    #[cfg(not(windows))]
-    fn link(&self, source: &Path, target: &Path) -> Result<(), String> {
-        std::os::unix::fs::symlink(source, target).map_err(|e| e.to_string())
-    }
-
-    /// A junction: a symbolic link needs a privilege there.
-    #[cfg(windows)]
-    fn link(&self, source: &Path, target: &Path) -> Result<(), String> {
-        let (source, target) = (source.to_string_lossy(), target.to_string_lossy());
-        let argv = ["cmd", "/c", "mklink", "/J", target.as_ref(), source.as_ref()];
-        let out = self.runner.run(&Command { argv: &argv, timeout: timeouts::QUERY, ..Command::default() });
-        if out.code == 0 { Ok(()) } else { Err(out.stderr) }
-    }
-
-    fn link_dependencies(&self, repo: &Path, path: &Path) -> Vec<PathBuf> {
-        let mut links = Vec::new();
-        for folder in dependency_folders() {
-            let (source, target) = (repo.join(&folder), path.join(&folder));
-            if !source.exists() || target.exists() || !target.parent().is_some_and(Path::exists) {
-                continue;
-            }
-            match self.link(&source, &target) {
-                Ok(()) => links.push(target),
-                Err(error) => self.ports.log(&format!("[node-proof] link {}", folder.display()), &error),
-            }
-        }
-        links
-    }
-
     fn run(&self, request: ProofRequest<'_>) -> Option<String> {
         let ProofRequest { task_id, project_id, branch } = request;
         let repo = self.ports.repo_path(task_id).filter(|r| !r.is_empty())?;
@@ -263,19 +210,6 @@ impl NodeProver {
             return None;
         }
 
-        // Without them the preview would run a full install inside the scratch checkout.
-        let home = Path::new(&repo);
-        let missing = if !home.join("node_modules").exists() {
-            Some("node_modules")
-        } else if home.join("client").join("package.json").exists() && !home.join("client").join("node_modules").exists() {
-            Some("client/node_modules")
-        } else {
-            None
-        };
-        if let Some(missing) = missing {
-            note(format!("Dipendenze non installate nel checkout principale ({missing}): nessuna prova, nessun checkout creato. Installale e rimanda la card al nodo (todo).")); // allow-italian: note on the card
-            return None;
-        }
         if let Some(blocked) = self.wait_for_floor() {
             note(format!("{blocked} Nessun server di anteprima avviato, quindi nessuna prova: la card resta senza e il passo delle PR resta rosso. Per uscirne libera memoria o disco su questa macchina e rimanda la card al nodo (todo): la consegna rifà la prova.")); // allow-italian: note on the card
             return None;
@@ -284,9 +218,9 @@ impl NodeProver {
         let random = RandomState::new().hash_one(task_id) as u32;
         let path = self.root.join(format!("{}-{random:08x}", head(task_id, 8)));
         let folder = path.to_string_lossy().into_owned();
-        let mut checkout = Checkout { prover: self, task_id, repo: &repo, path, links: Vec::new(), loan: None };
+        let mut checkout = Checkout { prover: self, task_id, repo: &repo, path, loan: None };
         // Detached on the delivered COMMIT: never claims the branch.
-        let (code, stderr) = match worktree_birth::by_turn_host(home, &checkout.path, &["--detach", &folder, &delivered]) {
+        let (code, stderr) = match worktree_birth::by_turn_host(Path::new(&repo), &checkout.path, &["--detach", &folder, &delivered]) {
             Some(born) => (born.code, born.stderr),
             None => {
                 let added = self.git(&repo, &["worktree", "add", "--detach", &folder, &delivered], timeouts::LONG);
@@ -298,7 +232,9 @@ impl NodeProver {
             note(format!("Non riesco a creare il checkout del ramo `{branch}`: {}.", if why.is_empty() { "git non risponde" } else { why })); // allow-italian: note on the card
             return None;
         }
-        checkout.links = self.link_dependencies(home, &checkout.path);
+        if let Err(error) = self.ports.install_deps(&checkout.path) {
+            self.ports.log(&format!("[node-proof] install {task_id}"), &error);
+        }
         checkout.loan = Some(self.lending.lend(
             task_id,
             PreviewWorktree { id: format!("node-proof-{task_id}"), abs_path: checkout.path.clone(), branch_name: branch.into(), project_id: project_id.into() },

@@ -8,6 +8,7 @@ import { E2E_HOME } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { installReplayCli } from "./helpers/fake-claude-cli";
 import { VIDEO_ON } from "./video-evidence";
+import { clickModel } from "./helpers/chat-work";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -113,7 +114,7 @@ test.describe("the plan meter", () => {
     for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
     await expect(selector).toHaveCount(0);
 
-    await page.getByTestId("session-profile-pill").click();
+    await clickModel(page);
     // Revision 2026-10-04 §4.5: one short warning on the Anthropic heading, the
     // window over PLAN_USAGE_WARN_AT; the full reading is in the providers panel.
     await expect(page.getByTestId("session-profile-panel").getByTestId("model-section-anthropic").getByTestId("model-plan-warning")).toHaveText("sett. 78%", { timeout: 15_000 });

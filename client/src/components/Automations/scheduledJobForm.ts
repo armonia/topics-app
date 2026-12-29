@@ -3,16 +3,34 @@
  * the fields become the request. No React, so the rules are testable alone.
  */
 import { cronPreset, presetCron, type CronPreset } from '../../lib/schedulePresets';
-import { joinCommand, splitCommand, type JobAction, type JobInput, type JobSchedule, type ScheduledJob } from '../../lib/scheduledJobs';
+import { joinCommand, splitCommand, type JobAgentAction, type CommandAction, type JobAction, type JobInput, type JobSchedule, type ScheduledJob, type JobStep } from '../../lib/scheduledJobs';
 
 export type WhenKind = CronPreset | 'every' | 'once';
+/** What a new automation does. A `card` is never made here: it is a recurrence that already exists. */
+export type NewKind = 'agent' | 'command' | 'workflow';
+export type DraftKind = NewKind | 'card';
+
+export interface StepDraft {
+  title: string;
+  kind: 'agent' | 'command';
+  /** The prompt of an agent step, the command line of a script step. */
+  text: string;
+  ask: boolean;
+  /** The step as stored, so an edit keeps what the form does not show. */
+  base: JobStep['action'] | null;
+}
+
 export interface JobDraft {
+  kind: DraftKind;
   name: string;
+  /** The text an agent reads. */
+  prompt: string;
   commandLine: string;
-  /** Absolute directory the command runs in; empty when the project gives it. */
+  /** Absolute directory commands run in; empty when the project gives it. */
   cwd: string;
-  /** The action as stored, so an edit keeps what the form does not show (input, environment, time limit). */
-  base: Extract<JobAction, { kind: 'command' }> | null;
+  /** The action as stored, so an edit keeps what the form does not show (input, environment, time limit, model). */
+  base: JobAction | null;
+  steps: StepDraft[];
   whenKind: WhenKind;
   time: string;
   everyMinutes: string;
@@ -25,9 +43,11 @@ export interface JobDraft {
 
 export const browserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome'; // tz-fixed: last-resort fallback when the browser reports no zone
 
+export const emptyStep = (): StepDraft => ({ title: '', kind: 'agent', text: '', ask: false, base: null });
+
 export function emptyDraft(): JobDraft {
   return {
-    name: '', commandLine: '', cwd: '', base: null, whenKind: 'daily', time: '09:00',
+    kind: 'agent', name: '', prompt: '', commandLine: '', cwd: '', base: null, steps: [emptyStep(), emptyStep()], whenKind: 'daily', time: '09:00',
     everyMinutes: '15', onceAt: '', cron: '0 9 * * 1', timeZone: browserTimeZone(), projectId: '', deliver: 'app',
   };
 }
@@ -39,9 +59,21 @@ function localInput(iso: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+const stepDraft = (step: JobStep): StepDraft => ({
+  title: step.title, ask: step.ask, base: step.action, kind: step.action.kind,
+  text: step.action.kind === 'command' ? joinCommand(step.action.argv) : step.action.prompt ?? '',
+});
+
 export function draftOf(job: ScheduledJob): JobDraft {
-  const draft = { ...emptyDraft(), name: job.name, projectId: job.projectId ?? '', deliver: job.deliver ? 'owner' as const : 'app' as const };
-  if (job.action.kind === 'command') { draft.commandLine = joinCommand(job.action.argv); draft.cwd = job.action.cwd ?? ''; draft.base = job.action; }
+  const draft: JobDraft = { ...emptyDraft(), kind: job.action.kind, name: job.name, base: job.action, projectId: job.projectId ?? '', deliver: job.deliver ? 'owner' : 'app' };
+  const { action } = job;
+  if (action.kind === 'command') { draft.commandLine = joinCommand(action.argv); draft.cwd = action.cwd ?? ''; }
+  if (action.kind === 'agent') draft.prompt = action.prompt ?? '';
+  if (action.kind === 'card') draft.name = action.text;
+  if (action.kind === 'workflow') {
+    draft.steps = action.steps.map(stepDraft);
+    draft.cwd = action.steps.map((step) => (step.action.kind === 'command' ? step.action.cwd : null)).find(Boolean) ?? '';
+  }
   const schedule = job.schedule;
   if (schedule.kind === 'every') { draft.whenKind = 'every'; draft.everyMinutes = String(schedule.minutes); }
   else if (schedule.kind === 'at') { draft.whenKind = 'once'; draft.onceAt = localInput(schedule.at); }
@@ -60,17 +92,35 @@ export function scheduleOf(draft: JobDraft): JobSchedule {
   return { kind: 'cron', expr: rule, tz: draft.timeZone };
 }
 
+const commandOf = (line: string, cwd: string, base: JobAction | null): CommandAction =>
+  ({ ...(base?.kind === 'command' ? base : {}), kind: 'command', argv: splitCommand(line), cwd: cwd.trim() || null });
+
+const agentOf = (prompt: string, base: JobAction | null): JobAgentAction =>
+  ({ ...(base?.kind === 'agent' ? base : {}), kind: 'agent', prompt: prompt.trim() });
+
+function actionOf(draft: JobDraft): JobAction {
+  if (draft.kind === 'command') return commandOf(draft.commandLine, draft.cwd, draft.base);
+  if (draft.kind === 'agent') return agentOf(draft.prompt, draft.base);
+  return {
+    kind: 'workflow',
+    steps: draft.steps.map((step) => ({
+      title: step.title.trim(), ask: step.ask,
+      action: step.kind === 'command' ? commandOf(step.text, draft.cwd, step.base) : agentOf(step.text, step.base),
+    })),
+  };
+}
+
 export function inputOf(draft: JobDraft): JobInput {
   return {
     name: draft.name.trim(),
     projectId: draft.projectId || null,
     schedule: scheduleOf(draft),
-    action: { ...draft.base, kind: 'command', argv: splitCommand(draft.commandLine), cwd: draft.cwd.trim() || null },
+    action: actionOf(draft),
     deliver: draft.deliver === 'owner' ? { to: 'owner' } : null,
   };
 }
 
-/** Only a command job can be saved from the form: the server never changes the kind of an action. */
+/** A shadow job is another scheduler's on trial; a recurring card fires on a cron only. */
 export function isEditable(job: ScheduledJob): boolean {
-  return job.action.kind === 'command';
+  return !job.shadow && (job.action.kind !== 'card' || (job.schedule.kind === 'cron' && !!job.projectId));
 }

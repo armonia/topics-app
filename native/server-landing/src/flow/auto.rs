@@ -237,7 +237,14 @@ impl MeterPorts for Wired {
         if flow.ports.ci.bounce_red(project_id, task_id)? {
             return Ok(());
         }
-        flow.after_delivery(project_id, task_id)
+        flow.after_delivery(project_id, task_id).or_else(|why| {
+            // A land that cannot be made now is no failed measure: the sweep offers the card again.
+            if flow.ports.host.land_refusal(task_id).as_ref() != Some(&why) {
+                return Err(why);
+            }
+            flow.log(&format!("[auto-land] {task_id}: {why}"));
+            Ok(())
+        })
     }
     fn note(&self, task_id: &str, note: &str) {
         if let Some(flow) = self.0.upgrade() {

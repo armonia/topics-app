@@ -1,6 +1,7 @@
 /** Row shapes of `scheduled_jobs` and `scheduled_job_runs`, and their parsed form. */
 import type { JobSchedule } from "../../shared/schedule";
 import type { ScheduledStatus } from "../../shared/scheduled-cards";
+import type { WorkflowJobAction } from "./workflow-state";
 
 export type RunStatus = "pending" | "starting" | "running" | "ok" | "error" | "timeout" | "cancelled" | "skipped" | "missed" | "failed_to_start" | "interrupted";
 export type MissedCause = "down" | "stall" | "provider" | "cap" | "paused";
@@ -49,7 +50,8 @@ export interface CardJobAction {
 export type JobAction =
   | CardJobAction
   | CommandJobAction
-  | AgentJobAction;
+  | AgentJobAction
+  | WorkflowJobAction;
 
 export interface JobPolicy {
   /** Overrides the default catch-up window for this job. */
@@ -87,6 +89,8 @@ export interface RunRow {
   exit_code: number | null; stdout_tail: string | null; stderr_tail: string | null;
   /** What the run started with; null before it starts, and on runs older than the column. */
   action_json: string | null;
+  /** A workflow run's own steps and where it is (`workflow.ts`). */
+  workflow_json?: string | null;
 }
 
 export interface ScheduledJob {
