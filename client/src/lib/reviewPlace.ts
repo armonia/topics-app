@@ -24,8 +24,10 @@ export function reviewPlaceOf(card: Placed): CardReviewPlace | null {
 }
 
 /** What the place says, in the reader's language: the asker's own words when there are some, else the phrase of its key. */
-export function reviewPlaceText(place: CardReviewPlace, tr: (key: string) => string): string {
-  return place.section === 'you' ? place.reason.vars.question?.trim() || tr(place.reason.key) : tr(place.at.key);
+export function reviewPlaceText(place: CardReviewPlace, tr: (key: string, vars?: Record<string, string>) => string): string {
+  if (place.section === 'moving') return tr(place.at.key);
+  const { question, tries } = place.reason.vars;
+  return question?.trim() || (tries ? tr(place.reason.key, { tries }) : tr(place.reason.key));
 }
 
 /** The Review column's two parts, each in the column's own order. No card is in both, none is left out. */

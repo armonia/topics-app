@@ -3279,8 +3279,6 @@ const EN = {
   'board.filters.channelAny': 'All channels',
   'board.filters.channelNone': 'No channel',
   'board.filters.channelEmpty': 'No card comes from a channel.',
-  'board.review.correct': "Correct",
-  'board.review.reply': "Reply",
   'board.filters.needsMe': 'Needs you',
   'board.filters.needsMeTitle': 'Only the cards waiting for your answer or your look.',
   'board.filters.hideInProgress': 'Hide running',
