@@ -909,7 +909,7 @@ export function createTopicsRouter(
         }
         const id = crypto.randomUUID();
         const sessionKey = "topic:" + id.slice(0, 8);
-        const base = cwd.replace(/\/+$/, "").split("/").pop() || "sessione";
+        const base = basename(cwd) || "sessione";
         const name = (body?.name ? String(body.name).trim() : "") || `${base} (ripresa)`;
 
         // One transaction: create the topic, bind the CLI session id, import the
