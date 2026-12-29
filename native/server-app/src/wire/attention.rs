@@ -18,6 +18,7 @@ use digest::Questions;
 
 use crate::App;
 
+pub(crate) use boot::{external_wait_frame, external_waits_changed};
 pub(crate) use notices::{ingest_hub_waiting, refresh_waiting_cards};
 
 pub fn install(app: &Arc<App>) {

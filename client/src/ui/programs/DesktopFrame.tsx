@@ -69,7 +69,7 @@ function Field({ f }: { f: MaskFieldModel }) {
           onBlur={() => setFocused(false)}
           onChange={(e) => f.onChange?.(e.target.value)}
           aria-label={f.label}
-          className="h-7 w-full min-w-0 rounded-sm px-2 text-mini outline-none sm:w-auto sm:flex-1"
+          className="h-7 w-full min-w-0 rounded-sm px-2 text-mini sm:w-auto sm:flex-1"
           style={style}
         />
       ) : (

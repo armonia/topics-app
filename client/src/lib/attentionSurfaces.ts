@@ -22,7 +22,7 @@ import type { AttentionTier } from '../types';
 // Each surface sets its OWN base text colour — dark on amber, white on blue —
 // because white-on-amber is illegible (~2:1 contrast, the very grey-on-fill bug
 // we're fixing) while black-on-amber is ~10:1, and blue wants white. Labels on a
-// fill then just INHERIT this base (ON_FILL_TEXT = text-inherit), so the tier
+// fill then just INHERIT this base (`text-inherit`), so the tier
 // automatically gets the right text colour with no per-call-site branching.
 /**
  * The tier tints, in ONE place.
@@ -63,10 +63,8 @@ export function attentionSurface(tier: AttentionTier): string {
  * the fix for the "grey text on the fill" illegibility: a muted
  * `text-app-text-tertiary` timestamp / dark `text-app-text` name is swapped for
  * the surface's own high-contrast colour instead of a fixed tone that only
- * suited one tier. ON_FILL_TEXT for the primary label, ON_FILL_TEXT_SOFT
- * (dimmed) for secondary glyphs (timestamp, cloud, activity subline).
+ * suited one tier. ON_FILL_TEXT_SOFT (dimmed) is for the secondary glyphs.
  */
-export const ON_FILL_TEXT = 'text-inherit';
 export const ON_FILL_TEXT_SOFT = 'text-inherit opacity-70';
 /** A chip on a fill: the row's full ink on the fill's own plate. Never dimmed: its 11px strokes are mostly antialiasing, and the pulse whitens them too. */
 export const ON_FILL_CHIP = 'text-inherit bg-[var(--fill-plate)]';

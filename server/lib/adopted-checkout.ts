@@ -18,7 +18,7 @@
  *
  * Pure apart from the injected reader, so it is tested without a real repo.
  */
-import { dirname, isAbsolute, resolve } from "node:path";
+import { basename, dirname, isAbsolute, resolve } from "node:path";
 
 export interface CheckoutFs {
   /** File contents, or null when absent/unreadable/not a file. */
@@ -61,6 +61,6 @@ export function resolveAdoptedCheckout(cwd: string, fs: CheckoutFs): AdoptedChec
   const sharedGit = isAbsolute(common) ? resolve(common) : resolve(adminDir, common);
   const projectDir = dirname(sharedGit);
   if (!fs.isDir(projectDir) || projectDir === cwd) return plain;
-  const name = adminDir.split("/").pop() || null;
+  const name = basename(adminDir) || null;
   return { projectDir, worktreeDir: cwd, worktreeName: name };
 }

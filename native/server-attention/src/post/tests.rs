@@ -49,6 +49,7 @@ struct App {
     chats: Mutex<Vec<String>>,
     requeued: Mutex<Vec<String>>,
     busy_once: AtomicBool,
+    armed: bool,
 }
 
 impl CardWrites for App {
@@ -76,7 +77,8 @@ impl WaitWiringPorts for App {
         vec![WaitMailbox { name: "box".into(), trusted_authserv: "mx.test".into(), agents_may_wait: true, pec: false, readable: true }]
     }
     fn quiet(&self) -> bool {
-        true
+        // Quiet arms no round: the one test that runs them asks for them.
+        !self.armed
     }
     fn changed(&self, _wait_id: &str) {}
     fn broadcast(&self, _frame: Value) {}
@@ -85,6 +87,11 @@ impl WaitWiringPorts for App {
     }
     fn on_card_requeued(&self, _card: &CardRequeued) {}
     fn wake_chat<'a>(&'a self, wait: &'a super::waits::store::MailWait) -> BoxFuture<'a, Wake> {
+        // A turn that does not end within the test.
+        if wait.owner_id == "topic:long" {
+            lock(&self.chats).push(wait.owner_id.clone());
+            return Box::pin(std::future::pending());
+        }
         let verdict = if self.busy_once.swap(false, Ordering::SeqCst) {
             Wake::Retry
         } else {
@@ -112,7 +119,7 @@ fn a_matched_wait_wakes_once_and_a_card_is_requeued_through_its_owner() {
     lock(&db)
         .execute_batch("INSERT INTO tasks (id, status, wait_reason, project_id) VALUES ('c1', 'todo', 'mail-wait:w2', 'p'), ('gone', 'done', NULL, 'p')")
         .unwrap();
-    let app = Arc::new(App { db: db.clone(), comments: Mutex::default(), chats: Mutex::default(), requeued: Mutex::default(), busy_once: AtomicBool::new(true) });
+    let app = Arc::new(App { db: db.clone(), comments: Mutex::default(), chats: Mutex::default(), requeued: Mutex::default(), busy_once: AtomicBool::new(true), armed: false });
     let waits = mail_waits(db.clone(), app.clone());
     waits.create(wait(WaitOwnerKind::Chat, "topic:1")).unwrap();
     waits.create(wait(WaitOwnerKind::Card, "c1")).unwrap();
@@ -144,7 +151,7 @@ fn a_matched_wait_wakes_once_and_a_card_is_requeued_through_its_owner() {
 #[test]
 fn the_screens_list_and_withdraw() {
     let db = database();
-    let app = Arc::new(App { db: db.clone(), comments: Mutex::default(), chats: Mutex::default(), requeued: Mutex::default(), busy_once: AtomicBool::new(false) });
+    let app = Arc::new(App { db: db.clone(), comments: Mutex::default(), chats: Mutex::default(), requeued: Mutex::default(), busy_once: AtomicBool::new(false), armed: false });
     let waits = mail_waits(db.clone(), app);
     waits.create(wait(WaitOwnerKind::Chat, "topic:1")).unwrap();
     let ask = |method: &str, path: &str, query: &[(&str, &str)]| {
@@ -347,4 +354,28 @@ fn dates_are_read_as_date_parse_reads_them() {
     let noon = js::date_parse("2026-11-28T10:00:00.000Z", 0);
     assert_eq!(js::date_parse("Sat, 28 Nov 2026 12:00:00 +0200", 0), noon);
     assert_eq!(js::date_parse("28 November 2026 10:00:00 GMT", 0), noon);
+}
+
+/// The round of the server used to await each chat wake: one long turn kept the
+/// wakes of every other chat waiting for its end.
+#[tokio::test]
+async fn a_long_turn_does_not_hold_the_wake_of_another_chat() {
+    let db = database();
+    let app = Arc::new(App { db: db.clone(), comments: Mutex::default(), chats: Mutex::default(), requeued: Mutex::default(), busy_once: AtomicBool::new(false), armed: true });
+    let waits = mail_waits(db.clone(), app.clone());
+    for chat in ["topic:long", "topic:other"] {
+        let id = waits.create(wait(WaitOwnerKind::Chat, chat)).unwrap().wait.id;
+        lock(&db).execute("UPDATE mail_waits SET status = 'matched', wake_state = 'pending', wake_text = 't' WHERE id = ?", [id]).unwrap();
+    }
+    let rounds = tokio::spawn(async move { waits.run().await });
+    for _ in 0..80 {
+        if lock(&app.chats).len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    rounds.abort();
+    let mut woken = lock(&app.chats).clone();
+    woken.sort();
+    assert_eq!(woken, ["topic:long", "topic:other"]);
 }

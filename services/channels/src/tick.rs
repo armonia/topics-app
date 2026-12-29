@@ -1987,6 +1987,18 @@ pub fn eta_from_text(text: &str) -> Option<i64> {
     .max()
 }
 
+/// The estimate `text` gives of the sender's own work, in minutes: a time counts only in a sentence that speaks of the
+/// work or opens on the estimate itself. «la riunione è tra 10 minuti» is not one.
+pub fn work_estimate(text: &str) -> Option<i64> {
+    static WORK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)^\W*(?:circa|stima|ancora|manca(?:no)?|servono|altri|altre)\b|\b(?:lavoro|lavorando|ci\s+vogliono|ci\s+vorr(?:à|anno)|ci\s+metto|ci\s+metterò|mi\s+serv(?:e|ono)|mi\s+ci\s+vogliono|stima|finisco|finirò|pronto|pronta)\b",
+        )
+        .unwrap()
+    });
+    text.split(['.', '!', '?', ';', '\n']).filter(|s| WORK.is_match(s)).filter_map(eta_from_text).max()
+}
+
 /// Una stima letta in un testo dell'agente diventa quella del lavoro, contata dal via del lavoro (`Work::started`): l'ultima
 /// detta vale più di quella data al via, che invecchia con il lavoro. It is the work's: every running job of it takes it,
 /// or a sibling's next line would go back to the older one.

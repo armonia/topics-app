@@ -16,15 +16,22 @@
  * transcript draws one service line and never the person saying it.
  *
  * ── The brakes ───────────────────────────────────────────────────────────────
- * THE COUNTER IS THE DATABASE: the `hook-nudge` rows written since the last
- * row the person typed (`hookChainLength`). Not the request body: a machine
- * turn in between (the goal loop, a wake, the tool-budget or boot resume)
- * carries no hook attempt, and a counter read from the body restarted at zero
- * on each of them and looped forever (review of PR 1623). Read from the rows,
- * machine rows and resumes are skipped, only the person's words reset it, and
- * it survives a restart. Past
+ * THE COUNTER IS THE DATABASE: the `hook-nudge` rows of the current round
+ * (`hookChainLength`). A round opens with the last row the person typed or the
+ * last event from outside the chat (another chat's message, a wake, a
+ * sub-agent's result): without the second, `stop_hook_active` stayed true for
+ * hours in chats driven by events, with the guards that read it switched off.
+ * Not the request body: a machine turn in between (the goal loop, the
+ * tool-budget or boot resume) carries no hook attempt, and a counter read from
+ * the body restarted at zero on each of them and looped forever (review of PR
+ * 1623). Those turns continue the round, and the count survives a restart. Past
  * `HOOK_CONTINUATION_LIMIT` the request is ignored and logged; a chain already
  * started is what the hook reads as `stop_hook_active`.
+ *
+ * A round alone is no ceiling: the continued turn may start a command or a
+ * sub-agent whose result opens the next round, with nobody watching. So past
+ * `HOOK_CONTINUATION_TOTAL_LIMIT` continuations since the person's last row,
+ * outside events open no round any more; only the person does.
  *
  * Not continued either, each with a line in the log:
  * - a turn that did not end on its own (stopped, failed, discarded) or left a
@@ -62,41 +69,77 @@ interface QueryDb {
   query(sql: string): { get(...args: string[]): unknown; all(...args: string[]): unknown[] };
 }
 
-/** How far back the chain is looked for: past the ceiling there is nothing to decide. */
+/** Hook continuations a session may run since the person's last row, whatever rounds opened in between. */
+export const HOOK_CONTINUATION_TOTAL_LIMIT = 10;
+
+/** Rows read at a time when looking back. */
 const CHAIN_SCAN_ROWS = 50;
 
+type Marks = Array<{ kind?: unknown; wake?: unknown; route?: unknown; byPerson?: unknown; byAgent?: unknown }>;
+
 /**
- * The `hook-nudge` rows written since the last row the person typed in the
- * session (a `user` row without any machine mark). Machine rows in between
- * (goal nudges, wakes, envelopes) neither count nor reset it.
+ * The `hook-nudge` rows of the session's current round: those written since the
+ * last row the person typed or the last event from outside. Continuations in
+ * between (goal nudges, resumes, the board's own envelopes) neither count nor
+ * reset it. Once the rows since the PERSON's last one reach
+ * `HOOK_CONTINUATION_TOTAL_LIMIT`, that total is the answer: at a ceiling,
+ * whatever arrived from outside.
  */
 export function hookChainLength(db: QueryDb, sessionKey: string): number {
-  const parse = (raw: unknown): Array<{ kind?: unknown }> | null => {
+  const parse = (raw: unknown): Marks | null => {
     try { const v = JSON.parse(decodeCol(raw as never) ?? "null"); return Array.isArray(v) ? v : null; } catch { return null; }
   };
   try {
-    const rows = db.query(
-      `SELECT id, blocks FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT ${CHAIN_SCAN_ROWS}`,
-    ).all(sessionKey) as Array<{ id: string; blocks: unknown }>;
-    let n = 0;
-    for (const r of rows) {
-      const blocks = parse(r.blocks);
-      if (blocks?.some((b) => b?.kind === "hook-nudge")) { n++; continue; }
-      if (hasMachineMark(blocks)) continue;
-      // A resume's row (the tool-budget resume of the goal loop, the boot's
-      // resend) carries no mark of its own: its answer carries `ripreso`
-      // (`chat-stream-setup.ts`). It is the machine's doing, not the person's.
-      if (resumedRow(db, r.id, parse)) continue;
-      break; // the person's own words: the chain starts after them
+    const page = db.query(
+      `SELECT id, blocks FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT ${CHAIN_SCAN_ROWS} OFFSET CAST(? AS INTEGER)`,
+    );
+    let round = 0;
+    let total = 0;
+    let roundOpen = true;
+    // Page by page, never a fixed window: events between two continuations must
+    // not push the older ones out of the total.
+    for (let offset = 0; ; offset += CHAIN_SCAN_ROWS) {
+      const rows = page.all(sessionKey, String(offset)) as Array<{ id: string; blocks: unknown }>;
+      for (const r of rows) {
+        const blocks = parse(r.blocks);
+        if (blocks?.some((b) => b?.kind === "hook-nudge")) {
+          if (roundOpen) round++;
+          if (++total >= HOOK_CONTINUATION_TOTAL_LIMIT) return total;
+          continue;
+        }
+        // `wake` is written from the wake's own fields and stripped from every
+        // resent copy, so it is a new event even if its turn was resumed later.
+        if (blocks?.some((b) => b?.wake === true)) { roundOpen = false; continue; }
+        // Outside events whose copies can keep the mark: a resume is told below.
+        if (hasMachineMark(blocks) && !blocks?.some(isOutsideEvent)) continue;
+        // A resume's row (the tool-budget resume of the goal loop, the boot's
+        // resend) carries no mark of its own: its answer carries `ripreso`
+        // (`chat-stream-setup.ts`). It is the machine's doing, not the person's.
+        if (resumedRow(db, r.id, parse)) continue;
+        if (isPersonRow(blocks)) return round; // the person's words: both counts start here
+        roundOpen = false; // an outside event: a new round, the same total
+      }
+      if (rows.length < CHAIN_SCAN_ROWS) return round;
     }
-    return n;
   } catch {
     // Unreadable: count as at the ceiling. A brake that fails open is no brake.
     return HOOK_CONTINUATION_LIMIT;
   }
 }
 
-function resumedRow(db: QueryDb, userRowId: string, parse: (raw: unknown) => Array<{ kind?: unknown }> | null): boolean {
+/** A row that opens a round: did the person write it, or did it come from elsewhere? */
+function isPersonRow(blocks: Marks | null): boolean {
+  if (blocks?.some((b) => b?.kind === "dispatched-envelope" && b.byPerson === true)) return true;
+  if (hasMachineMark(blocks)) return false;
+  return !blocks?.some((b) => b?.kind === "agent-message" || b?.kind === "tool-budget-resume" || (b?.kind === "steered" && (b.byAgent === true || !!b.route)));
+}
+
+/** A machine row that brings something new from outside the chat: a scheduled job, or words relayed from elsewhere. */
+function isOutsideEvent(b: Marks[number]): boolean {
+  return b?.kind === "scheduled-job" || (b?.kind === "dispatched-envelope" && (!!b.route || b.byPerson === true));
+}
+
+function resumedRow(db: QueryDb, userRowId: string, parse: (raw: unknown) => Marks | null): boolean {
   const answers = db.query(`SELECT blocks FROM messages WHERE parent_id = ? AND role = 'assistant'`).all(userRowId) as Array<{ blocks: unknown }>;
   return answers.some((a) => parse(a.blocks)?.some((b) => b?.kind === "ripreso") ?? false);
 }
@@ -164,6 +207,10 @@ export async function continueAfterTurnEndHook(
     if (input.pendingAsk) { log(`${tag}, but a question waits on the person: not sent`); return "waiting-human"; }
     if (input.subagentChat) { log(`${tag}, but this is a sub-agent's chat (its parent drives it): not sent`); return "subagent"; }
     if (input.goalOwnsTurn) { log(`${tag}, but the goal loop already bought a turn for this turn end: not sent`); return "goal-owns"; }
+    if (input.chainLength >= HOOK_CONTINUATION_TOTAL_LIMIT) {
+      log(`${tag}, but ${input.chainLength} ran since the person last wrote: total ceiling of ${HOOK_CONTINUATION_TOTAL_LIMIT} reached, ignored`);
+      return "capped";
+    }
     if (input.chainLength >= HOOK_CONTINUATION_LIMIT) {
       log(`${tag} again after ${input.chainLength} in a row: ceiling of ${HOOK_CONTINUATION_LIMIT} reached, ignored`);
       return "capped";

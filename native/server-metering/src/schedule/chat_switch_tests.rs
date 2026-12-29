@@ -10,11 +10,11 @@ use topics_server_core::rusqlite::Connection;
 use crate::schedule::chat_switch::{look, switch_on};
 use crate::schedule::engine::Engine;
 use crate::schedule::jobs::{JobsService, NoHooks};
-use crate::schedule::ports::{Board, NewCard, ScheduleHost, ScheduleRouteHost};
+use crate::schedule::ports::{NewCard, ScheduleHost, ScheduleRouteHost};
 use crate::schedule::routes::{RouteRequest, ScheduledJobsRouter};
 use crate::schedule::time::parse_date;
 
-const SCHEMA: [&str; 12] = [
+const SCHEMA: [&str; 13] = [
     include_str!("../../../../server/db/migrations/20261014225051-scheduled-cards.sql"),
     include_str!("../../../../server/db/migrations/20261121105631-scheduled-jobs.sql"),
     include_str!("../../../../server/db/migrations/20261121160000-scheduled-job-command-output.sql"),
@@ -27,6 +27,7 @@ const SCHEMA: [&str; 12] = [
     include_str!("../../../../server/db/migrations/20261225160721-scheduled-run-history-indexes.sql"),
     include_str!("../../../../server/db/migrations/20261224000304-scheduled-job-unsigned-start.sql"),
     include_str!("../../../../server/db/migrations/20261224163314-scheduled-job-switched-off-by.sql"),
+    include_str!("../../../../server/db/migrations/20261228130000-automation-workflows.sql"),
 ];
 
 struct Clock(AtomicI64);
@@ -42,17 +43,6 @@ impl ScheduleHost for Clock {
         "job-1".into()
     }
     fn warn(&self, _line: &str) {}
-}
-
-struct NoBoard;
-
-impl Board for NoBoard {
-    fn create_scheduled_card(&self, _db: &Connection, _card: &NewCard) -> Result<String, String> {
-        Err("no board".into())
-    }
-    fn project_id_for_path(&self, path: &str) -> String {
-        path.into()
-    }
 }
 
 /// Who asks: the person or not, and whether the request came signed.
@@ -113,7 +103,7 @@ impl World {
         self.db.query_row("SELECT enabled, next_run_at, unsigned_start FROM scheduled_jobs", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
     }
     fn route(&self, who: &Asking, method: &str, path: &str, body: Value) -> (u16, Value) {
-        let router = ScheduledJobsRouter { jobs: &self.jobs, starts: &self.engine, host: who, board: &NoBoard };
+        let router = ScheduledJobsRouter { jobs: &self.jobs, starts: &self.engine, host: who };
         let body = body.to_string();
         router.handle(&self.db, &RouteRequest { method, path, query: &[], body: body.as_bytes() }).unwrap().unwrap()
     }
@@ -194,7 +184,6 @@ fn what_the_person_read_is_what_they_switch_on() {
         assert_eq!((status, answer["code"].as_str()), (409, Some("job_changed")));
     }
     assert_eq!(w.route(&PERSON, "POST", &format!("{path}/run"), json!({ "seen": read })).0, 409);
-    assert_eq!(w.route(&PERSON, "POST", &format!("{path}/convert-to-card"), json!({ "projectId": "p", "seen": read })).0, 409);
     assert_eq!(w.row().0, 0);
 
     let now = w.route(&PERSON, "GET", path, Value::Null).1["contentDigest"].clone();

@@ -58,6 +58,11 @@ import { useActiveTabInView } from '../../hooks/useActiveTabInView';
 import { chatApi } from '../../lib/apiChat';
 import { isResident } from '../../state/pane/residency/registry';
 import { tabDensity, type TabDensityMode } from './tabDensity';
+import { clearLiveWidths, leftoverPx, liveTabWidth, stripPlan, writeLiveWidths, type StripTab } from './tabDragWidths';
+import { holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
+import { ProjectTabNumbers } from './ProjectTabNumbers';
+import { shareLeftover } from './projectTabFit';
+import { useProjectTabWants } from './useProjectTabWants';
 
 /** Start the first page of a chat's history while the pointer or the focus is
  *  still on its way to the tab: the click then adopts a read already in flight.
@@ -71,8 +76,10 @@ function prefetchChatTail(pane: { type: string; id: string; stableKey?: string }
   if (key) chatApi.prefetchHistory(key);
 }
 
-/** The width of a tab, in px. Fixed on purpose: tabs that resize with their
- *  own content make the tab under the pointer move while you are aiming at it. */
+/** The width of a tab before its name is measured, and on the phone, in px.
+ *  On a wider screen the name decides (LAYOUT-TABS-01), and the browser and
+ *  board figures below become the least those tabs take. Never the pointer or
+ *  the tab in front: a tab must not move while you are aiming at it. */
 const TAB_W = 150;
 /** ...and the width of a BROWSER tab at rest, which carries a page title plus
  *  a favicon and a menu. See the note at the call site for why it is wider. */
@@ -531,7 +538,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const dragStartPtRef = useRef<{ paneId: string; x: number; y: number } | null>(null);
   const dropConsumedRef = useRef(false);
 
-  const { isTouch } = useMobile();
+  const { isTouch, isMobile } = useMobile();
   // «Un comando compare dove ha effetto» (no splits under 768px) is applied
   // by the tab sheet, which reads the same gate (`TabSheetBody`).
 
@@ -546,15 +553,48 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     const tab = renamesTitle ? bar?.querySelector<HTMLElement>('[role="tab"]') : null;
     return bar && tab ? holdTitleRange(tab, bar) : undefined;
   }, [renamesTitle]);
-  const naturalTabs = useMemo(() => panes.map((pane) => ({
-    naturalPx: pane.type === 'browser'
+  // The phone keeps its fixed widths, the title tab its own rule.
+  const byName = !isMobile && !asTitle;
+  const paneKey = panes.map((pane) => pane.id).join();
+  const holdsWidth = (paneId: string) => holdsTitleWidth(panes.find((p) => p.id === paneId), terminalSessions);
+  const { widthOf: nameWidth, isCut: nameIsCut, remeasure: remeasureNames } = useTabNameWidths(scrollContainerRef, byName, paneKey, holdsWidth);
+  const naturalTabs = useMemo(() => panes.map((pane) => {
+    const fallback = pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
-      : tabWidthOf(pane.type),
-    active: pane.id === activePaneId,
-  })), [panes, activePaneId]);
-  const naturalTabsRef = useRef(naturalTabs);
-  useLayoutEffect(() => { naturalTabsRef.current = naturalTabs; }, [naturalTabs]);
+      : tabWidthOf(pane.type);
+    // A browser carries its commands over the label, a board up to three numbers.
+    const floor = pane.type === 'browser' ? TAB_W_BROWSER : isBoardTab(pane.type) ? TAB_W_BOARD : undefined;
+    return { paneId: pane.id, naturalPx: nameWidth(pane.id, fallback, floor), active: pane.id === activePaneId };
+  }), [panes, activePaneId, nameWidth]);
+  // Most recently used first. Read only when the strip's layout changes, never
+  // on a change of tab: who gives up most room cannot move under a click.
+  const recencyRef = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    if (activePaneId) recencyRef.current = [activePaneId, ...recencyRef.current.filter((id) => id !== activePaneId)];
+  }, [activePaneId]);
+  const [weights, setWeights] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const naturalKey = naturalTabs.map((tab) => tab.naturalPx).join();
+  const densityTabs = useMemo<StripTab[]>(
+    () => naturalTabs.map((tab, index) => ({ ...tab, weight: byName ? weights.get(panes[index]!.id) : undefined })),
+    [naturalTabs, weights, panes, byName],
+  );
+  const naturalTabsRef = useRef<StripTab[]>(densityTabs);
+  useLayoutEffect(() => { naturalTabsRef.current = densityTabs; }, [densityTabs]);
+  // What each project tab would add beside its name (LAYOUT-TABS-02).
+  const [wants, onWant] = useProjectTabWants();
+  // A name cut even at the widest tab takes no numbers: they come after it.
+  const orderedWants = useMemo(
+    () => new Map(panes.flatMap((pane) => (wants.has(pane.id) && !nameIsCut(pane.id) ? [[pane.id, wants.get(pane.id)!] as const] : []))),
+    [panes, wants, nameIsCut],
+  );
+  const wantsRef = useRef(orderedWants);
+  useLayoutEffect(() => { wantsRef.current = orderedWants; }, [orderedWants]);
+  const wantsKey = JSON.stringify([...orderedWants]);
   const [densityMeasure, setDensityMeasure] = useState({ availablePx: 1_000_000, gapPx: 0, tabHeightPx: 28 });
+  const densityMeasureRef = useRef(densityMeasure);
+  useLayoutEffect(() => { densityMeasureRef.current = densityMeasure; }, [densityMeasure]);
+  /** How many pane drags are open: their start and end events come in pairs. */
+  const resizeDepth = useRef(0);
   const [frozenDensity, setFrozenDensity] = useState<{
     mode: TabDensityMode;
     widthsByPaneId: Map<string, number>;
@@ -563,12 +603,31 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     closedPaneId: string;
   } | null>(null);
   const pointerClosePaneRef = useRef<string | null>(null);
+  const namesReadAtPx = useRef<number | null>(null);
   const densityPlan = useMemo(
-    () => tabDensity(densityMeasure.availablePx, densityMeasure.gapPx, densityMeasure.tabHeightPx, naturalTabs),
-    [densityMeasure, naturalTabs],
+    () => tabDensity(densityMeasure.availablePx, densityMeasure.gapPx, densityMeasure.tabHeightPx, densityTabs, byName),
+    [densityMeasure, densityTabs, byName],
   );
+  useLayoutEffect(() => {
+    if (!byName) return;
+    const order = recencyRef.current;
+    const next = new Map(paneKey.split(',').map((id) => {
+      const at = order.indexOf(id);
+      return [id, 1 + (at < 0 ? order.length : at)] as const;
+    }));
+    setWeights((current) => (current.size === next.size && [...next].every(([id, weight]) => current.get(id) === weight) ? current : next));
+  }, [byName, paneKey, naturalKey, densityMeasure.availablePx]);
   // A title is one tab with the whole row: always full, never squeezed.
   const densityMode = asTitle ? 'full' : (frozenDensity?.mode ?? densityPlan.mode);
+  // Numbers take only what is left once every name is whole, and never on the
+  // phone or while the strip is squeezed or frozen.
+  const numberRoom = useMemo(
+    () => (byName && !frozenDensity && densityPlan.mode === 'full'
+      ? shareLeftover(leftoverPx(densityMeasure, naturalTabs), orderedWants)
+      : new Map<string, number>()),
+    [byName, frozenDensity, densityPlan.mode, densityMeasure, naturalTabs, orderedWants],
+  );
+  const plannedWidths = densityPlan.widths.map((width, index) => width + (numberRoom.get(panes[index]!.id) ?? 0));
   useActiveTabInView(scrollContainerRef, activePaneId ? `[data-pane-id="${CSS.escape(activePaneId)}"]` : null);
 
   // A RIGHT CLICK, A LONG PRESS AND SHIFT+F10 OPEN THE TAB'S SHEET, from the
@@ -896,18 +955,48 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         gapPx: px(style.columnGap) || px(style.gap),
         tabHeightPx: firstTab?.getBoundingClientRect().height || 28,
       };
+      // While a divider moves the widths skip React, which is asked only when a
+      // tab has to draw something else (another density, a number more or less).
+      if (resizeDepth.current > 0) {
+        const tabs = naturalTabsRef.current;
+        const plan = stripPlan(next, tabs, wantsRef.current, byName);
+        writeLiveWidths(strip, tabs, plan.widths);
+        namesReadAtPx.current = -1;
+        if (plan.drawn !== stripPlan(densityMeasureRef.current, tabs, wantsRef.current, byName).drawn) setDensityMeasure(next);
+        return;
+      }
+      // A new width of the bar is when a title that changed meanwhile is read again.
+      const readAt = namesReadAtPx.current;
+      if (readAt === null || Math.abs(next.availablePx - readAt) >= 1) {
+        namesReadAtPx.current = next.availablePx;
+        if (readAt !== null) remeasureNames();
+      }
       // A new measure re-renders the bar only when it changes the PLAN: a
       // divider drag moves the width every frame, and a commit per pixel broke
       // the split budget (split-reorg-budget: 41 commits for 40 moves).
       setDensityMeasure((current) => {
         const tabs = naturalTabsRef.current;
-        const was = tabDensity(current.availablePx, current.gapPx, current.tabHeightPx, tabs);
-        const now = tabDensity(next.availablePx, next.gapPx, next.tabHeightPx, tabs);
+        const was = tabDensity(current.availablePx, current.gapPx, current.tabHeightPx, tabs, byName);
+        const now = tabDensity(next.availablePx, next.gapPx, next.tabHeightPx, tabs, byName);
+        // The numbers beside a project's name move with the leftover alone.
+        const numbers = (measure: typeof next) => JSON.stringify([...shareLeftover(leftoverPx(measure, tabs), wantsRef.current)]);
         return was.mode === now.mode && was.widths.every((w, i) => Math.abs(w - (now.widths[i] ?? -1)) < 0.5)
+          && numbers(current) === numbers(next)
           ? current
           : next;
       });
     };
+
+    const onResizeStart = () => { resizeDepth.current += 1; };
+    const onResizeEnd = () => {
+      if (resizeDepth.current === 0) return;
+      resizeDepth.current -= 1;
+      if (resizeDepth.current > 0) return;
+      clearLiveWidths(strip);
+      measure();
+    };
+    window.addEventListener('topics:pane-resize-start', onResizeStart);
+    window.addEventListener('topics:pane-resize-end', onResizeEnd);
 
     measure();
     const observer = new ResizeObserver(measure);
@@ -915,8 +1004,12 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     for (const child of Array.from(parent.children)) {
       if (child !== bar && getComputedStyle(child).position !== 'absolute') observer.observe(child);
     }
-    return () => observer.disconnect();
-  }, [className, hasLeftOverlay, hasLeadingBlock, hasMenuItems, panes.length]);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('topics:pane-resize-start', onResizeStart);
+      window.removeEventListener('topics:pane-resize-end', onResizeEnd);
+    };
+  }, [className, hasLeftOverlay, hasLeadingBlock, hasMenuItems, panes.length, byName, naturalKey, wantsKey, remeasureNames]);
 
   const handleTabClose = (paneId: string) => {
     if (pointerClosePaneRef.current === paneId) {
@@ -926,11 +1019,11 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         if (pane.id === paneId) return;
         widthsByPaneId.set(
           pane.id,
-          frozenDensity?.widthsByPaneId.get(pane.id) ?? densityPlan.widths[index] ?? naturalTabs[index]!.naturalPx,
+          frozenDensity?.widthsByPaneId.get(pane.id) ?? plannedWidths[index] ?? naturalTabs[index]!.naturalPx,
         );
       });
       const closedWidth = frozenDensity?.widthsByPaneId.get(paneId)
-        ?? densityPlan.widths[closedIndex]
+        ?? plannedWidths[closedIndex]
         ?? naturalTabs[closedIndex]?.naturalPx
         ?? 0;
       const nextPane = panes[closedIndex + 1];
@@ -954,7 +1047,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     ? panes.findIndex((pane) => pane.id === activePaneId)
     : -1;
   const frozenActiveWidth = frozenActiveIndex >= 0
-    ? frozenDensity!.widthsByPaneId.get(activePaneId!) ?? densityPlan.widths[frozenActiveIndex] ?? naturalTabs[frozenActiveIndex]!.naturalPx
+    ? frozenDensity!.widthsByPaneId.get(activePaneId!) ?? plannedWidths[frozenActiveIndex] ?? naturalTabs[frozenActiveIndex]!.naturalPx
     : 0;
   const frozenActiveMinimum = frozenDensity?.mode === 'compact'
     ? 120
@@ -1207,10 +1300,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // a tier too when the server lights them (a hook-less finished turn).
         //
         // A PROJECT has no subject of its own: its tier is the rollup of its
-        // lit children (`projectAttention`), and it keeps one local valve, as
-        // before: the project tab you are looking at does not pulse a blue or
-        // red at you (`attentionFillFor` with "selected"), while an amber
-        // child is never hidden.
+        // lit children (`projectAttention`). The one in front is neutral with
+        // its number, like the open project in the column: the colour is on the
+        // rows under it, and the fill stays for the tabs you are not looking at.
         const rawTier: AttentionTier | null =
           pane.type === 'chat'
             ? (pane.topicId ? litTierOf(attention, topicSubject(pane.topicId)) : null)
@@ -1219,7 +1311,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               : pane.type === 'project'
                 ? (pane.projectPath ? projectAttention(attention, pane.projectPath, topics, terminalSessions).tier : null)
                 : null;
-        const attentionTier = pane.type === 'project' ? attentionFillFor(rawTier, isFullyActive) : rawTier;
+        const attentionTier = pane.type === 'project' ? (isSelected ? null : attentionFillFor(rawTier, false)) : rawTier;
         const onFill = attentionTier !== null;
         // Le utility (`__board__`, `__dashboard__`, `__cron__`) non si
         // rinominano: il loro `title` è solo una COPIA dell'etichetta congelata
@@ -1356,7 +1448,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // Density follows available strip space, never pointer hover. The
         // transition is disabled by the reduced-motion variant below.
         const tabWidth = frozenDensity?.widthsByPaneId.get(pane.id)
-          ?? densityPlan.widths[paneIdx]
+          ?? plannedWidths[paneIdx]
           ?? naturalTabs[paneIdx]!.naturalPx;
         const promotedMinWidth = frozenDensity && isSelected
           ? frozenDensity.mode === 'compact'
@@ -1367,6 +1459,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
           : 0;
         const inRename = renameId === tabRenameKey(pane.id);
         const frozenTabWidth = Math.max(tabWidth, promotedMinWidth, inRename ? RENAME_MIN_W : 0);
+        const cssWidth = frozenDensity || inRename ? frozenTabWidth : liveTabWidth(frozenTabWidth);
         const isSquareInactive = panes.length > 1
           && !inRename
           && !isSelected
@@ -1438,7 +1531,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             data-tab-extras={pane.type === 'browser' ? '' : undefined}
             // A title is as wide as an active tab at least, as its name when
             // longer, up to the row it has.
-            style={asTitle ? { ...titleTabStyle(pane.type, inRename) } : { width: frozenTabWidth, minWidth: frozenTabWidth, maxWidth: frozenTabWidth, flexShrink: 0 }}
+            style={asTitle ? { ...titleTabStyle(pane.type, inRename) } : { width: cssWidth, minWidth: cssWidth, maxWidth: cssWidth, flexShrink: 0 }}
             // overflow-hidden clips the command box, which is larger than the
             // slot it sits on, at the tab's own edge.
             // L'attenzione PRECEDE la selezione, come nella sidebar: `attentionTier`
@@ -1666,6 +1759,16 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 pane.type === 'project',
               )}${pane.type === 'project' ? formatProjectUsageLine(pane.projectPath) : ''}`}
             >{label}</TabLabel></TabRename>
+            {!isMobile && !crumb && !isSquareInactive && pane.type === 'project' && pane.projectPath && (
+              <ProjectTabNumbers
+                paneId={pane.id}
+                projectPath={pane.projectPath}
+                roomPx={asTitle ? Infinity : inRename ? 0 : frozenTabWidth - naturalTabs[paneIdx]!.naturalPx}
+                onWant={onWant}
+                onActivate={onActivate}
+                onFill={onFill}
+              />
+            )}
             {/* The address beside the name on the title tab, which has the
                 room for it: the line the strip shows only on hover. */}
             {titleAddress && (

@@ -96,6 +96,8 @@ export interface AutomationRow {
   jobId: string | null;
   /** As jarvis-channels says; null where Topics has no word on it. */
   enabled: boolean | null;
+  /** Whether Jarvis runs it itself, whatever the copy in Topics does; null when its list does not say. */
+  engineOn?: boolean | null;
   /** A row the hub keeps a feedback log for (not a workflow). */
   votable: boolean;
   workflowRuns: WorkflowRun[];
@@ -140,7 +142,12 @@ export interface AutomationsModel extends AutomationsHead {
 export interface CronJob {
   id: string;
   name: string;
+  /** On in either engine. */
   enabled: boolean;
+  /** Whether Jarvis runs it itself; null when the list does not say (an older jarvis-channels). */
+  engineOn: boolean | null;
+  lastRunAt: number | null;
+  lastStatus: string | null;
   schedule: { kind: string; everyMs?: number; expr?: string; at?: string } | null;
   nextRunAt: number | null;
 }
@@ -394,15 +401,25 @@ export function readCronJobs(raw: unknown): CronJob[] | null {
     if (!o || !id) return [];
     const s = asRecord(o.schedule);
     const next = str(o.nextRunAt);
+    const last = str(o.lastRunAt);
+    const enabled = o.enabled !== false;
+    // With a copy in Topics `enabled` is the copy's: Jarvis's own state is never guessed from it.
+    const engineOn = o.source === 'topics' ? false : o.source !== 'clock' ? enabled : typeof o.engineEnabled === 'boolean' ? o.engineEnabled : null;
     return [{
       id,
       name: str(o.name) ?? id,
-      enabled: o.enabled !== false,
+      enabled: enabled || engineOn === true,
+      engineOn,
+      lastRunAt: last ? Date.parse(last) : null,
+      lastStatus: str(o.lastStatus),
       schedule: s && typeof s.kind === 'string' ? { kind: s.kind, everyMs: num(s.everyMs) ?? undefined, expr: str(s.expr) ?? undefined, at: str(s.at) ?? undefined } : null,
       nextRunAt: next ? Date.parse(next) : null,
     }];
   });
 }
+
+/** On or off, or null while nobody says whether Jarvis runs it. */
+const stateOf = (job: CronJob): boolean | null => (job.engineOn === null ? null : job.enabled);
 
 /** A job that fires once (`at`) and never repeats. */
 function isOneShot(job: CronJob): boolean {
@@ -425,11 +442,15 @@ export function withCronJobs(rows: AutomationRow[], jobs: CronJob[] | null, desc
     seen.add(j.id);
     // A one-shot job is an ordinary task, not an automation: it stays out of the list.
     if (isOneShot(j)) return [];
-    return [{ ...r, enabled: j.enabled }];
+    return [{ ...r, enabled: stateOf(j), engineOn: j.engineOn }];
   });
   for (const j of jobs) {
     if (seen.has(j.id) || isOneShot(j)) continue;
-    out.push({ ...blankRow(`cron:${j.id}`, 'jarvis', j.name), when: describe?.(j) ?? null, next: j.enabled ? j.nextRunAt : null, jobId: j.id, enabled: j.enabled });
+    const enabled = stateOf(j);
+    out.push({
+      ...blankRow(`cron:${j.id}`, 'jarvis', j.name), when: describe?.(j) ?? null, next: enabled ? j.nextRunAt : null, jobId: j.id, enabled, engineOn: j.engineOn,
+      last: { at: j.lastRunAt, outcome: j.lastStatus === 'ok' || j.lastStatus === 'error' || j.lastStatus === 'skipped' ? j.lastStatus : null, exit: null, error: null },
+    });
   }
   return out;
 }

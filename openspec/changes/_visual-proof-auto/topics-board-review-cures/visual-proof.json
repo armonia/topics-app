@@ -1,0 +1,192 @@
+[
+  {
+    "component": "client/src/components/Board/BoardFiltersSheet.tsx",
+    "widths": {
+      "375": "sheet-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/BoardSkeleton.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/FilterTokenField.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/IncompleteChipView.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/InlineFilters.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/BoardViewControls.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/OriginFilterBar.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ProjectFilterPicker.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ScheduledCardsControl.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/FloatingTaskComposer.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/BoardTable.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/CardMenu.tsx",
+    "widths": {
+      "375": "all-375.jpg",
+      "768": "all-768.jpg",
+      "1440": "all-1440.jpg",
+      "3440": "all-3440.jpg"
+    },
+    "reference": "all-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/Card.tsx",
+    "widths": {
+      "375": "for-you-375.jpg",
+      "768": "for-you-768.jpg",
+      "1440": "for-you-1440.jpg",
+      "3440": "for-you-3440.jpg"
+    },
+    "reference": "for-you-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/KanbanBoardPane.tsx",
+    "widths": {
+      "375": "for-you-375.jpg",
+      "768": "for-you-768.jpg",
+      "1440": "for-you-1440.jpg",
+      "3440": "for-you-3440.jpg"
+    },
+    "reference": "for-you-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskMandate.tsx",
+    "widths": {
+      "375": "drawer-todo-375.jpg",
+      "768": "drawer-todo-768.jpg",
+      "1440": "drawer-todo-1440.jpg",
+      "3440": "drawer-todo-3440.jpg"
+    },
+    "reference": "drawer-todo-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskMetadata.tsx",
+    "widths": {
+      "375": "drawer-todo-375.jpg",
+      "768": "drawer-todo-768.jpg",
+      "1440": "drawer-todo-1440.jpg",
+      "3440": "drawer-todo-3440.jpg"
+    },
+    "reference": "drawer-todo-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskHeadStrip.tsx",
+    "widths": {
+      "375": "drawer-todo-375.jpg",
+      "768": "drawer-todo-768.jpg",
+      "1440": "drawer-todo-1440.jpg",
+      "3440": "drawer-todo-3440.jpg"
+    },
+    "reference": "drawer-todo-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskDetail.tsx",
+    "widths": {
+      "375": "drawer-todo-375.jpg",
+      "768": "drawer-todo-768.jpg",
+      "1440": "drawer-todo-1440.jpg",
+      "3440": "drawer-todo-3440.jpg"
+    },
+    "reference": "drawer-todo-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskThread.tsx",
+    "widths": {
+      "375": "drawer-todo-375.jpg",
+      "768": "drawer-todo-768.jpg",
+      "1440": "drawer-todo-1440.jpg",
+      "3440": "drawer-todo-3440.jpg"
+    },
+    "reference": "drawer-todo-before-1440.jpg"
+  }
+]

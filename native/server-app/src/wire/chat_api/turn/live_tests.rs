@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use topics_server_providers::registry::ports::{ProviderFactory, ProviderHolds, RegistrySettings};
-use topics_server_chat_api::ports::AbortPorts;
+use topics_server_chat_api::ports::{AbortPorts, StreamPorts};
 use topics_server_providers::{AbortReason, Capability, ChatMessage, CompletionOptions, CompletionResult, ProviderError, SendOutcome};
 
 use super::*;
@@ -304,4 +304,29 @@ async fn the_tools_of_a_long_turn_do_not_rewrite_its_row_at_every_event() {
     assert!(app.services.get::<topics_server_chat::api::TurnBodyFlushers>().flush(key));
     let body = StreamPorts::read_row_body(&ports, &row).expect("body");
     assert_eq!((tools(&row), &body["content"]), (62, &json!("said")));
+}
+
+/// The final write of an answer is refused while another holds the database: it
+/// is owed, not lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_final_write_the_database_refused_lands_once_it_is_free() {
+    let (app, _) = with_fake("live-busy-final").await;
+    let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
+    ports.db("short wait", |db| db.busy_timeout(Duration::from_millis(50)));
+    let row = "INSERT INTO messages (id, session_key, role, content, timestamp, partial) VALUES ('r1', 'topic:b', 'assistant', '', '2026-01-01', 1)";
+    app.ctx.db.write(move |db| db.execute_batch(row)).await.expect("row");
+    let path = app.ctx.db.read_blocking(|db| Ok(db.path().expect("file").to_string())).expect("path");
+    let holder = topics_server_core::rusqlite::Connection::open(path).expect("second connection");
+    holder.execute_batch("BEGIN IMMEDIATE").expect("held");
+
+    let patch = json!({ "content": "the answer", "clearsPartial": true });
+    assert!(StreamPorts::update_message(&ports, "topic:b", patch, Some("r1")).is_none());
+    holder.execute_batch("COMMIT").expect("released");
+    for _ in 0..200 {
+        if answer(&app) == ("the answer".to_string(), false) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("never written: {:?}", answer(&app));
 }

@@ -106,6 +106,7 @@ bridged! {
         fn is_archived(task_id: &str) -> bool;
         fn raise_agent_usage(args: &Value) -> PortResult<Value>;
         fn remember_attempt_branch(task_id: &str, branch: &str) -> PortResult<()>;
+        fn set_delivery_branch(task_id: &str, branch: &str) -> PortResult<()>;
         fn record_delivery(args: &Value) -> PortResult<()>;
         fn deliver_to_review_by_system(args: &Value) -> PortResult<Value>;
         fn claim_interruption(args: &Value) -> PortResult<()>;

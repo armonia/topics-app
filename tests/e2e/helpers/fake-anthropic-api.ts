@@ -21,7 +21,13 @@ import { join } from "node:path";
 export interface FakeTool {
   name: string;
   input: Record<string, unknown>;
-  /** Spread the input JSON over this many ms, in 30 pieces: a model writing a long call. */
+  /**
+   * Spread the input JSON over this many ms, in 30 pieces: a model writing a long
+   * call. Only for a tool sent with `eager_input_streaming`: without it the API
+   * holds the argument back until it is complete, and so does this one (an empty
+   * fragment, the wait, then everything at once). This double used to stream
+   * anyway, so the tests were green on a row that stayed empty for real.
+   */
   argStreamMs?: number;
 }
 export interface FakeRound {
@@ -192,7 +198,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
         res.end(JSON.stringify((await pages[req.url ?? ""]?.(String(req.headers.authorization ?? ""))) ?? {}));
         return;
       }
-      let body: { model?: string; messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ name: string }>; [k: string]: unknown } = {};
+      let body: { model?: string; messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ name: string; eager_input_streaming?: boolean }>; [k: string]: unknown } = {};
       try { body = JSON.parse(raw); } catch { /* an empty body answers like an unknown scenario */ }
       const { scen, round } = scenarioOf(body.messages ?? []);
       const authorization = String(req.headers.authorization ?? "");
@@ -261,11 +267,16 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
         write(sse("content_block_start", { index, content_block: { type: "tool_use", id, name: t.name, input: {} } }));
         const whole = JSON.stringify(t.input);
         const json = cut ? whole.slice(0, Math.floor(whole.length / 2)) : whole;
-        const pieces = t.argStreamMs ? 30 : 1;
+        const eager = body.tools?.find((o) => o.name === t.name)?.eager_input_streaming === true;
+        const pieces = t.argStreamMs && eager ? 30 : 1;
+        if (t.argStreamMs && !eager) {
+          write(sse("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: "" } }));
+          await sleep(t.argStreamMs);
+        }
         const size = Math.ceil(json.length / pieces);
         for (let p = 0; p < pieces; p++) {
           write(sse("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: json.slice(p * size, (p + 1) * size) } }));
-          if (t.argStreamMs) await sleep(t.argStreamMs / pieces);
+          if (t.argStreamMs && eager) await sleep(t.argStreamMs / pieces);
         }
         inputDoneAt.set(`${scen}:${t.name}:${index}`, Date.now());
         write(sse("content_block_stop", { index }));

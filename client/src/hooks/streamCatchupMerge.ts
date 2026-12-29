@@ -32,6 +32,7 @@
 
 import type { ChatMessage, ContentBlock, ToolCall } from '../types';
 import { isActiveTool } from '../components/Chat/toolGrouping';
+import { splitHeldLine } from '../../../shared/held-command';
 
 /**
  * Il prefisso degli id CONIATI DAL CLIENT.
@@ -101,7 +102,7 @@ export interface CatchupPayload {
 }
 
 const hasLiveOutput = (tc: ToolCall | undefined): boolean =>
-  !!tc && isActiveTool(tc) && typeof tc.result === 'string' && tc.result !== '';
+  !!tc && isActiveTool(tc) && typeof tc.result === 'string' && splitHeldLine(tc.result).output !== '';
 
 /**
  * A call still running keeps the live output this window already shows when

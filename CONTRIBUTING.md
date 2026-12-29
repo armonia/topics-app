@@ -18,7 +18,7 @@ extra worktrees, uncommitted files. Stashes are the ones that bite: `git status`
 calls a repo with nine of them perfectly clean, which is how nine survived from
 August to 19/09 across three separate rounds of "everything is cleaned up".
 
-Run the count on its own with `bun run check:repo-pulito`. To find out which
+Run the count on its own with `bun run check repo-pulito`. To find out which
 branches are genuinely already in `main` (delivery lands as a squash, so
 `git branch --merged` calls them alive forever), use `bun run report:branches`.
 

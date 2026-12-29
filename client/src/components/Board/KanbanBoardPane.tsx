@@ -16,7 +16,11 @@ import { useCreatedFlash } from './useCreatedFlash';
 import { useWorktreeStatus } from './useWorktreeStatus';
 import { EMPTY_WRITES, useBoardDrag, useDragPreview } from './useBoardDrag';
 import { DeliveryControl, LoadAdviceChip, MissionsMenu, WorktreeControl } from './BoardToolbarControls';
-import { InlineFilters } from './InlineFilters';
+import { FilterReset, InlineFilters } from './InlineFilters';
+import { useTabletBar } from './useTabletBar';
+import { BoardFiltersSheet } from './BoardFiltersSheet';
+import { ProjectFilterPicker } from './ProjectFilterPicker';
+import { useLayoutMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -34,7 +38,6 @@ import { usePaneStore } from '../../state/pane/store';
 import { parseUtilityPanelType } from '../Layout/UtilityPanel';
 import { useTaskSessionResolver } from '../../hooks/useTaskSession';
 import { useBoardFeed } from '../../hooks/useBoardFeed';
-import { canAbsorbBoardTaskFrame } from '../../lib/boardTasksStore';
 import {
   boardApi, boardIdForPath, showsLandingDebt, TASK_STATUSES,
   STAGE_CI, STATUS_LABEL, taskDetailBump, WORKFLOW_COLUMNS, columnOfTask,
@@ -49,7 +52,7 @@ import { scrollEdgesRef, trackScrollEdges } from './useScrollEdges';
 import { BoardSkeleton } from './BoardSkeleton';
 import { DropNotice } from './DropNotice';
 import {
-  BOARD_SHOW_DONE_STORAGE_KEY, COLUMNS_LANE_ROW, COLUMNS_ROW_GRID, COLUMNS_ROW_LIST,
+  BOARD_FRAME, BOARD_SHOW_DONE_STORAGE_KEY, COLUMNS_LANE_ROW, COLUMNS_ROW_GRID, COLUMNS_ROW_LIST,
   readBoardShowDone, writeBoardPreference, type BoardLayout,
 } from './boardGeometry';
 import { laneDropId } from './boardLanes';
@@ -80,7 +83,7 @@ import { projectNamesForBoard, useBoardFamilies, useBoardProjectLabels } from '.
 import { mergedParentMap } from '../../../../shared/project-family';
 import { MergedBoardsContext } from './mergedBoards';
 import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
-import { CREATED_FLASH_MS, PRIORITY_DOT, PRIORITY_LABEL, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, type BoardFilters, type LiveUsage, type OpenTask } from './constants';
+import { CREATED_FLASH_MS, PRIORITY_DOT, PRIORITY_LABEL, TOOLBAR_CONTROL_H, sheetFilterCount, toolbarGlyphClass, type BoardFilters, type LiveUsage, type OpenTask } from './constants';
 import { BOARD_PRESET_STORAGE_KEY, initialBoardFilters, presetFilters, taskMatchesFilters } from './taskFilter';
 import { boardCollision } from './boardCollision';
 import { FloatingTaskComposer } from './FloatingTaskComposer';
@@ -89,7 +92,6 @@ import { taskActionWord } from './taskActionWords';
 import { TaskDetail } from './TaskDetail';
 import { OrchestratorDrawer } from './OrchestratorDrawer';
 import { BoardSettingsPanel } from './BoardSettingsPanel';
-import { ScheduledCardsControl } from './ScheduledCardsControl';
 import { GlobalOnlySettingsPanel } from './BoardSettingsSections';
 import type { Mission } from '../../lib/missions';
 import { useDevInstall } from '../../hooks/useDevInstall';
@@ -203,6 +205,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   const devInstall = useDevInstall();
   const canRunMissions = hasProject && devInstall && !!onStartMission;
   // 'project' = this project only · 'all' = the global cross-project board.
+  /** The app is one column: the bar folds into a button and a column is a whole slide. */
+  const narrow = useLayoutMobile();
   const [mode, setMode] = useState<'project' | 'all'>(canToggle ? 'project' : 'all');
   const [error, setError] = useState<string | null>(null);
   // L'errore di UNA card sta sulla card, non nella barra qui sopra: quella vive
@@ -292,6 +296,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // edge are only discoverable by swiping blind. Tracks live scroll position
   // to fade out once the strip reaches its end.
   const toolbarScrollRef = useRef<HTMLDivElement>(null);
+  const sheetBtnRef = useRef<HTMLButtonElement>(null);
   const [toolbarOverflowRight, setToolbarOverflowRight] = useState(false);
   // Provider model list for the board-default picker (settings panel). Same
   // hook the composer and the task drawer read, so the three cannot disagree.
@@ -327,6 +332,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   const toggleSettings = useCallback(() => setShowSettings((s) => !s), []);
   /** The ⚙, which the settings dropdown anchors to (KANBAN-75). */
   const settingsBtnRef = useRef<HTMLButtonElement>(null);
+  // The gear is in the sheet on a tablet: opened from a column's menu, the settings hang from the sheet's button.
+  const [settingsAnchor] = useState(() => ({ get current() { return settingsBtnRef.current ?? sheetBtnRef.current; } }));
   // Per-board dispatch settings, owned HERE (not by the settings panel) so the
   // header can always answer "does moving a task to Todo start an agent?" —
   // the exact feedback that was missing when a task sat in Todo doing nothing.
@@ -424,12 +431,16 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // modalità 'all' NON fetcha affatto (il feed globale ha già un proprietario,
   // `useGlobalBoard`) e in modalità progetto raffredda la raffica e scarta le
   // risposte superate. Vedi l'intestazione dell'hook per i numeri.
+  // The projects merged into this board, for the feed's frames: known further down.
+  const mergedRef = useRef<ReadonlySet<string>>(new Set());
+  const onMergedBoard = useCallback((id: string) => mergedRef.current.has(id), []);
   const {
-    tasks: feedTasks, loading, refetch, patchTask, beginDrag, endDrag, flushDeferredRead, olderDone,
-  } = useBoardFeed({ mode, projectId, showArchived, onError: setError, allDone: showDone || detail === 'workflow' });
+    tasks: feedTasks, loading, refetch, patchTask, beginDrag, endDrag, flushDeferredRead, olderDone, loadOlderDone, requireAllDone,
+  } = useBoardFeed({ mode, projectId, showArchived, onError: setError, allDone: detail === 'workflow', onMessage, onBoard: onMergedBoard });
   // The room under the last card, measured against the composer that floats
   // over the columns (KANBAN-MOBILE-04, see `columnClearance.ts`).
   useColumnClearance(columnsScrollRef, boardLayout, !loading);
+  const { tablet, viewsFit, projectsFit } = useTabletBar(toolbarScrollRef, !loading);
 
   // LE SCRITTURE ANCORA IN VOLO, sopra qualunque lista atterri.
   //
@@ -450,6 +461,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     () => new Set(families.filter((l) => l.mode === 'accorpa' && l.parentProjectId === projectId).map((l) => l.projectId)),
     [families, projectId],
   );
+  useEffect(() => { mergedRef.current = mergedChildren; }, [mergedChildren]);
 
   // Ghost card of what the composer is about to create (card 058ea722), held until the real one arrives.
   const { draft, setDraft, holdCreated } = useHeldDraft(tasks);
@@ -480,14 +492,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         taskId?: string; turnStartedAt?: number; baseMs?: number; liveTokens?: number; model?: string | null;
         triage?: boolean; held?: boolean; waiting?: boolean; ended?: boolean;
         lastTool?: LiveUsage['lastTool']; retry?: LiveUsage['retry'] };
+      // The rows of a `task:*` frame are written by the feed (`useBoardFeed`,
+      // `useGlobalBoard`): nothing is read here.
       if (m.type === 'task:created' || m.type === 'task:updated' || m.type === 'task:deleted') {
-        // In 'all' mode the rows come from `boardTasksStore`, and a
-        // `task:updated` the store can absorb is already the whole answer:
-        // `useGlobalBoard` writes the frame's row in and wakes this pane with
-        // it. Asking for a read here would land in the same coalescer and pay
-        // the feed anyway, which is the traffic this skips.
-        const absorbed = mode === 'all' && m.type === 'task:updated' && canAbsorbBoardTaskFrame(m.task);
-        if (!absorbed && (mode === 'all' || m.projectId === undefined || m.projectId === projectId || mergedChildren.has(m.projectId))) refetch();
         // Il lampo è il segnale «è nato un task», e non ha un autore
         // privilegiato: qui passano anche le creazioni remote (agent, MCP, un
         // altro device), che sono proprio quelle che altrimenti comparirebbero
@@ -914,6 +921,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   );
   const groupSource = useMemo(() => shownColumns.flatMap((c) => byColumn.get(c.id) ?? []), [shownColumns, byColumn]);
   const doneUnloaded = unloadedInDoneColumn({ olderDone, doneShown: showDone, detail, grouped, single, filtersNarrow: filtersNarrowDone(filters), doneColumns: shownColumns.filter((c) => c.base === 'done').length });
+  // Done on screen where no column can ask for the next page: the view needs them all.
+  const needAllDone = showDone && olderDone > 0 && doneUnloaded === 0;
+  useEffect(() => { if (needAllDone) requireAllDone(true); }, [needAllDone, requireAllDone]);
+  useEffect(() => { if (!showDone) requireAllDone(false); }, [showDone, requireAllDone]);
   // The family label needs the PARENT's name too, and a parent with no task
   // of its own in this view never shows up in `tasks` — so the id set to
   // resolve is every known project (the index), not just the visible ones.
@@ -1018,6 +1029,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       (card ?? document.querySelector<HTMLElement>('[data-testid="board-new-goal"]'))?.focus();
     });
   };
+  // «For you» leaves most columns empty and Review is where one approves: the empty ones fold to their head and
+  // Review gets the room. With every column empty there is nobody to give it to, and the words stay.
+  const foldEmpty = !narrow && !!filters.forYou && !showArchived && shownColumns.some((c) => (byColumn.get(c.id)?.length ?? 0) > 0);
   // One workflow column, on the flat board or inside a project lane.
   const renderColumn = (
     { id: columnKey, base: status, label: columnLabel }: (typeof boardColumns)[number],
@@ -1049,7 +1063,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       onRefetch={refetch}
       onOpenTopic={onOpenTopic}
       onShowAll={filters.forYou ? showAll : undefined}
+      foldEmpty={foldEmpty}
       unloaded={status === 'done' && !merged ? doneUnloaded : 0}
+      onLoadMore={status === 'done' && !merged ? loadOlderDone : undefined}
       paneBoardId={projectId}
       paneSettings={settings}
       resolveSession={resolveSession}
@@ -1269,6 +1285,126 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     return <BoardSkeleton layout={boardLayout} />;
   }
 
+  // The bar's controls, drawn in a row on a wide window and in one sheet on a phone (`BoardFiltersSheet`): one list, two places.
+  // `named` spells out the ones the row draws as a bare glyph.
+  //
+  // Inside a project the two scope buttons are a CHOICE, so they stay. The general board carries no label saying which board
+  // it is (its tab already does), and no spend reading: the figure and the caps live in the gear panel (`SpendCapControl`).
+  const scopeControls = canToggle && (
+    <>
+    <button
+      onClick={() => setMode('project')}
+      className={`flex ${TOOLBAR_CONTROL_H} items-center rounded px-2 text-compact leading-4 ${mode === 'project' ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
+    >{tr('board.toolbar.thisProject')}</button>
+    <button
+      onClick={() => setMode('all')}
+      className={`flex ${TOOLBAR_CONTROL_H} items-center rounded px-2 text-compact leading-4 ${mode === 'all' ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
+    >{tr('board.toolbar.allProjects')}</button>
+    </>
+  );
+  const loadControls = <>
+    <LoadAdviceChip />
+    <WorktreeControl
+      count={worktreeCount}
+      branches={branchInv}
+      gcRunning={gcRunning}
+      gcResult={gcResult}
+      onGc={runGc}
+    />
+  </>;
+  const viewControls = (named: boolean, views = true) => <>
+    {/* THE ALTERNATIVE TO THE CLASSIC KANBAN, next to the search: one
+        button that swaps side-by-side columns for stacked sections (see
+        `boardLayout` above and `layout` on `Column`). Same spot, same
+        style as the archive toggle below — not a second menu. */}
+    {views && <ViewSelector value={detail} onChange={setDetail} named={named} />}
+    {detail !== 'workflow' && <>
+      {detail !== 'table' && <DensitySlider value={cardDensity} onChange={setDensity} />}
+      {viewHasColumns(detail) && <ColumnsToggle value={columnsPref} onChange={setColumns} named={named} />}
+      <GroupSelectors
+        view={detail} hasProjects={mode === 'all'}
+        groupBy={firstLevelFor(detail, groupByPref)} thenBy={thenByPref} onGroupBy={setGroupBy} onThenBy={setThenBy}
+        commands={goalCommands && ((close) => <GoalMenuCommands {...goalCommands} close={close} />)}
+      />
+    </>}
+    <DoneToggle showDone={showDone} onShowDone={setShowDone} named={named} />
+  </>;
+  const moreControls = (named: boolean) => <>
+    {/* THE COUNT IS GONE (asked on 29/08): in "all" mode the toggle two
+        controls to the left already says which scope you are in, and the
+        readout restated it in words next to a number nobody acts on. A
+        board that has to tell you what it is showing is a board whose
+        controls are not reading. */}
+    {/* (Qui stava il chip delle sessioni Claude avviate a mano in un
+        terminale, col suo «Continua qui» che le adottava in una topic.
+        Tolto su richiesta di Attilio il 13/08: in barra era un numero che
+        non chiedeva niente a chi lo leggeva, e il gesto che valeva era
+        nascosto dentro il popover. Il censimento resta lato server: lo
+        legge il dispatcher per avvertire quando si sta per landare su un
+        repo dove qualcun altro sta lavorando.) */}
+    {/* L'auto-dispatch (e il tetto) stanno nel pannello del ⚙: una sola porta. */}
+    {canRunMissions && (
+      <MissionsMenu onStart={(m) => setError(onStartMission!(m))} />
+    )}
+    {global && orchestrator && (
+      <button
+        type="button"
+        data-testid="board-open-orchestrator"
+        aria-pressed={!!orchestratorTopic}
+        onClick={() => { if (orchestratorTopic) closeOrchestrator(); else void openOrchestrator(); }}
+        disabled={openingOrchestrator}
+        title={tr('board.orchestrator.openTitle')}
+        aria-label={tr('board.orchestrator.open')}
+        // The row's height like every other control (KANBAN-12): with
+        // `py-0.5` it was 21px tall, and under a finger the 44px band its
+        // `.tap-expand-y` projected ran over the layout toggle beside it.
+        className={`flex ${TOOLBAR_CONTROL_H} items-center gap-1 rounded px-2 text-mini disabled:cursor-wait disabled:opacity-60 ${
+          orchestratorTopic ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text'
+        }`}
+      >
+        {/* THE NOTES, not the speech bubble. The bubble said "you can
+            type here", which in this app is true of every surface; the
+            notes say this is the one that CONDUCTS the others.
+            This button and the drawer header are the two places the glyph
+            is actually drawn: measured 2026-09-10, `Topic.icon` reaches no
+            other chrome in this app — the sidebar row and the tab strip
+            draw no per-topic glyph for a chat — so the coordinator's own
+            identity lives here, not in that field. */}
+        <Music4 className="h-3 w-3 shrink-0" />
+        <span className="group-data-[fold=all]/bar:hidden">{openingOrchestrator ? tr('board.orchestrator.opening') : tr('board.orchestrator.open')}</span>
+      </button>
+    )}
+    {/* UN controllo per i due gradini della consegna: «non su main» e «su
+        main ma non pubblicato». Erano due bottoni adiacenti, e da fuori si
+        leggevano come lo stesso allarme scritto due volte. */}
+    <DeliveryControl unlanded={unlandedTasks} onOpen={setSelectedId} />
+    {/* L'archivio, accanto alle impostazioni: un interruttore, come la
+        lente degli archiviati in sidebar. Acceso = la board mostra ciò che
+        è stato archiviato, e da lì lo si può riportare indietro. */}
+    {hasProject && mode === 'project' && (
+      <button
+        data-testid="board-archived-toggle"
+        aria-pressed={showArchived}
+        onClick={() => setShowArchived((v) => !v)}
+        className={`${toolbarGlyphClass(named)} ${showArchived ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
+        title={showArchived ? tr('board.archive.hide') : tr('board.archive.show')}
+      ><Archive className="h-3.5 w-3.5" />{named && tr('board.archive.show')}</button>
+    )}
+    {/* Beside the cap's gear: the providers whose cards wait in Todo (HUBBR-20). */}
+    {!tablet && <span className="hidden sm:contents"><BrakeChip /></span>}
+    {/* On EVERY board, project or not. Without a project there are no
+        per-board rows, but the machine-wide cap still applies here — and
+        gating this button on `hasProject` is what left the general board
+        with the ▾ as its only way to see the limit. */}
+    <button
+      ref={settingsBtnRef}
+      onClick={toggleSettings}
+      aria-expanded={showSettings}
+      aria-haspopup="menu"
+      className={`${toolbarGlyphClass(named)} ${showSettings ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
+      title={tr('board.toolbar.dispatchSettings')}
+    ><Settings className="h-3.5 w-3.5" />{named && tr('board.toolbar.dispatchSettings')}</button>
+  </>;
   return (
     // `reveal-in`: la board non compare di scatto al posto dell'anello. Il
     // nodo nasce quando `loading` si spegne, quindi la dissolvenza parte una
@@ -1278,7 +1414,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     <MergedBoardsContext.Provider value={mergedChildren}>
     <VersionContext.Provider value={versionOf}>
     <ChainChangedContext.Provider value={refetch}>
-    <div className="reveal-in relative flex h-full flex-col overflow-hidden" data-testid="kanban-board">
+    <div className={`reveal-in ${BOARD_FRAME}`} data-testid="kanban-board">
       {/* Header: a project/all toggle inside a project, a static label globally.
           On phone the toolbar is too dense to fit — it becomes a single
           horizontally-scrollable strip (no wrap, hidden scrollbar) so nothing is
@@ -1300,38 +1436,31 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           `auto` as well (CSS Overflow 3), so any child reaching past the 36px
           row - the 44px area `.tap-expand` projected around a 24px glyph under
           a finger - made the bar scroll up and down by 4px on a phone. */}
-      <div ref={toolbarScrollRef} data-testid="board-toolbar" className="flex items-center gap-1 overflow-x-auto overflow-y-hidden px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 coarse:py-1 sm:px-3">
-        {/* Inside a project the two buttons are a CHOICE, so they stay. On the
-            general board there used to be a static label here saying which board
-            this is: the tab that carries the pane already says it, in the same
-            window, a centimetre away. A title that repeats its own tab is not
-            information, it is width taken from the filters.
-
-            The spend chip ($x.xx / 24h) stood next to it and is gone for the
-            same reason it was easy to remove: it was a READING, not a control.
-            The figure, the total, the unpriced share and the caps live together
-            in the gear panel (`SpendCapControl`), which is also the only place
-            where the number can be acted upon. */}
-        {canToggle && (
-          <>
-            <button
-              onClick={() => setMode('project')}
-              className={`flex ${TOOLBAR_CONTROL_H} items-center rounded px-2 text-compact leading-4 ${mode === 'project' ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
-            >{tr('board.toolbar.thisProject')}</button>
-            <button
-              onClick={() => setMode('all')}
-              className={`flex ${TOOLBAR_CONTROL_H} items-center rounded px-2 text-compact leading-4 ${mode === 'all' ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
-            >{tr('board.toolbar.allProjects')}</button>
-          </>
-        )}
-        <LoadAdviceChip />
-        <WorktreeControl
-          count={worktreeCount}
-          branches={branchInv}
-          gcRunning={gcRunning}
-          gcResult={gcResult}
-          onGc={runGc}
-        />
+      <div ref={toolbarScrollRef} data-testid="board-toolbar" className="group/bar flex items-center gap-1 overflow-x-auto overflow-y-hidden px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 coarse:py-1">
+        {narrow || tablet ? <>
+          {tablet
+            ? <div className="flex min-w-0 flex-1"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly={!projectsFit} tablet /></div>
+            : <InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly />}
+          {viewsFit && <ViewSelector value={detail} onChange={setDetail} />}
+          <BoardFiltersSheet
+            anchorRef={sheetBtnRef}
+            panel={JSON.stringify([selectedId, openGoal, proposalsOpen])}
+            // A tablet's count adds «For you», which there is in sight nowhere else, and leaves out the projects its bar shows.
+            active={sheetFilterCount(projectsFit ? { ...filters, projectId: [] } : filters) + (tablet && filters.forYou ? 1 : 0)}
+            show={<>
+              {scopeControls}
+              {detail !== 'workflow' && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName} wrap
+                unversioned={goals.length > 0 ? { count: unversioned.size, on: unversionedOnly, onToggle: () => setUnversionedOnly((on) => !on) } : undefined}
+                proposals={triage.modes || triage.items.length > 0 ? { count: triage.items.filter((d) => d.state === 'proposed').length, onOpen: () => { setSelectedId(null); setOpenGoal(null); setProposalsOpen(true); } } : undefined} />}
+              {!projectsFit && <div className="flex w-full empty:hidden"><ProjectFilterPicker tasks={tasks} mode={mode} selectedIds={filters.projectId} onChange={(ids) => setFilters({ ...filters, projectId: ids })} /></div>}
+              {tablet && <FilterReset filters={filters} onFiltersChange={setFilters} named />}
+            </>}
+            view={viewControls(true, !viewsFit)}
+            more={<>{loadControls}{moreControls(true)}</>}
+          />
+        </> : <>
+        {scopeControls}
+        {loadControls}
         {/* `grow`: la barra dei filtri è anche il posto in cui vive lo spazio
             libero della riga. Quando ce n'è, i progetti ci diventano chip; se
             manca, la striscia resta a zero e restano nel menu — senza che i
@@ -1339,99 +1468,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         <div className="ml-2 flex min-w-0 grow items-center">
           <InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} />
         </div>
-        {/* THE ALTERNATIVE TO THE CLASSIC KANBAN, next to the search: one
-            button that swaps side-by-side columns for stacked sections (see
-            `boardLayout` above and `layout` on `Column`). Same spot, same
-            style as the archive toggle below — not a second menu. */}
-        <ViewSelector value={detail} onChange={setDetail} />
-        {detail !== 'workflow' && <>
-          {detail !== 'table' && <DensitySlider value={cardDensity} onChange={setDensity} />}
-          {viewHasColumns(detail) && <ColumnsToggle value={columnsPref} onChange={setColumns} />}
-          <GroupSelectors
-            view={detail} hasProjects={mode === 'all'}
-            groupBy={firstLevelFor(detail, groupByPref)} thenBy={thenByPref} onGroupBy={setGroupBy} onThenBy={setThenBy}
-            commands={goalCommands && ((close) => <GoalMenuCommands {...goalCommands} close={close} />)}
-          />
-        </>}
-        <DoneToggle showDone={showDone} onShowDone={setShowDone} />
+        {viewControls(false)}
         {goalCommands && <GoalToolbar {...goalCommands} />}
-        <div className="ml-auto flex items-center gap-2">
-          {hasProject && mode === 'project' && <ScheduledCardsControl projectId={projectId} />}
-          {/* THE COUNT IS GONE (asked on 29/08): in "all" mode the toggle two
-              controls to the left already says which scope you are in, and the
-              readout restated it in words next to a number nobody acts on. A
-              board that has to tell you what it is showing is a board whose
-              controls are not reading. */}
-          {/* (Qui stava il chip delle sessioni Claude avviate a mano in un
-              terminale, col suo «Continua qui» che le adottava in una topic.
-              Tolto su richiesta di Attilio il 13/08: in barra era un numero che
-              non chiedeva niente a chi lo leggeva, e il gesto che valeva era
-              nascosto dentro il popover. Il censimento resta lato server: lo
-              legge il dispatcher per avvertire quando si sta per landare su un
-              repo dove qualcun altro sta lavorando.) */}
-          {/* L'auto-dispatch (e il tetto) stanno nel pannello del ⚙: una sola porta. */}
-          {canRunMissions && (
-            <MissionsMenu onStart={(m) => setError(onStartMission!(m))} />
-          )}
-          {global && orchestrator && (
-            <button
-              type="button"
-              data-testid="board-open-orchestrator"
-              aria-pressed={!!orchestratorTopic}
-              onClick={() => { if (orchestratorTopic) closeOrchestrator(); else void openOrchestrator(); }}
-              disabled={openingOrchestrator}
-              title={tr('board.orchestrator.openTitle')}
-              aria-label={tr('board.orchestrator.open')}
-              // The row's height like every other control (KANBAN-12): with
-              // `py-0.5` it was 21px tall, and under a finger the 44px band its
-              // `.tap-expand-y` projected ran over the layout toggle beside it.
-              className={`flex ${TOOLBAR_CONTROL_H} items-center gap-1 rounded px-2 text-mini disabled:cursor-wait disabled:opacity-60 ${
-                orchestratorTopic ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text'
-              }`}
-            >
-              {/* THE NOTES, not the speech bubble. The bubble said "you can
-                  type here", which in this app is true of every surface; the
-                  notes say this is the one that CONDUCTS the others.
-                  This button and the drawer header are the two places the glyph
-                  is actually drawn: measured 2026-09-10, `Topic.icon` reaches no
-                  other chrome in this app — the sidebar row and the tab strip
-                  draw no per-topic glyph for a chat — so the coordinator's own
-                  identity lives here, not in that field. */}
-              <Music4 className="h-3 w-3 shrink-0" />
-              <span>{openingOrchestrator ? tr('board.orchestrator.opening') : tr('board.orchestrator.open')}</span>
-            </button>
-          )}
-          {/* UN controllo per i due gradini della consegna: «non su main» e «su
-              main ma non pubblicato». Erano due bottoni adiacenti, e da fuori si
-              leggevano come lo stesso allarme scritto due volte. */}
-          <DeliveryControl unlanded={unlandedTasks} onOpen={setSelectedId} />
-          {/* L'archivio, accanto alle impostazioni: un interruttore, come la
-              lente degli archiviati in sidebar. Acceso = la board mostra ciò che
-              è stato archiviato, e da lì lo si può riportare indietro. */}
-          {hasProject && mode === 'project' && (
-            <button
-              data-testid="board-archived-toggle"
-              aria-pressed={showArchived}
-              onClick={() => setShowArchived((v) => !v)}
-              className={`grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} place-items-center rounded ${showArchived ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
-              title={showArchived ? tr('board.archive.hide') : tr('board.archive.show')}
-            ><Archive className="h-3.5 w-3.5" /></button>
-          )}
-          {/* Beside the cap's gear: the providers whose cards wait in Todo (HUBBR-20). */}
-          <span className="hidden sm:contents"><BrakeChip /></span>
-          {/* On EVERY board, project or not. Without a project there are no
-              per-board rows, but the machine-wide cap still applies here — and
-              gating this button on `hasProject` is what left the general board
-              with the ▾ as its only way to see the limit. */}
-          <button
-            ref={settingsBtnRef}
-            onClick={toggleSettings}
-            aria-expanded={showSettings}
-            aria-haspopup="menu"
-            className={`grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} place-items-center rounded ${showSettings ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
-            title={tr('board.toolbar.dispatchSettings')}
-          ><Settings className="h-3.5 w-3.5" /></button>
-        </div>
+        <div className="ml-auto flex items-center gap-1">{moreControls(false)}</div>
+        </>}
       </div>
       {toolbarOverflowRight && (
         <div
@@ -1442,7 +1482,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         </div>
       )}
       </div>
-      <div className="shrink-0 px-2 pb-1.5 empty:hidden sm:hidden"><BrakeChip band /></div>
+      <div className={`shrink-0 px-2 pb-1.5 empty:hidden ${tablet ? '' : 'sm:hidden'}`}><BrakeChip band /></div>
       {error && <div className="shrink-0 bg-rose-500/10 px-3 py-1.5 text-compact leading-4 text-rose-800 dark:text-rose-300">{error}</div>}
       {/* La striscia dice DUE cose, e la seconda è quella che mancava: dove sta
           il gesto. Un archivio in cui si guarda soltanto è il punto da cui
@@ -1468,7 +1508,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           opens, on every board, project or not. */}
       <Menu
         open={showSettings}
-        anchorRef={settingsBtnRef}
+        anchorRef={settingsAnchor}
         onClose={() => setShowSettings(false)}
         align="right"
         width="table"
@@ -1508,7 +1548,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           (the drawer positions itself; out of flow, the board re-expands). */}
       <div ref={drawerHostRef} className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {detail !== 'workflow' && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName}
+          {detail !== 'workflow' && !narrow && !tablet && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName}
             unversioned={goals.length > 0 ? { count: unversioned.size, on: unversionedOnly, onToggle: () => setUnversionedOnly((on) => !on) } : undefined}
             proposals={triage.modes || triage.items.length > 0 ? { count: triage.items.filter((d) => d.state === 'proposed').length, onOpen: () => { setSelectedId(null); setOpenGoal(null); setProposalsOpen(true); } } : undefined} />}
           {detail === 'workflow' ? (
@@ -1519,7 +1559,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
               collapsed={collapsedProjects} onToggle={toggleProjectCollapsed}
               nameById={projectNameById} pathById={projectPathById} parentOf={projectParent} labelOf={groupLabel}
               draftAbove={draftAbove} showProject={mode === 'all' && !groupLevels.includes('project')}
-              personName={personName} onOpen={openTask}
+              personName={personName} onOpen={openTask} onOpenTopic={onOpenTopic} onRefetch={refetch} resolveSession={resolveSession}
             />
           ) : planVisible ? (
             /* A DndContext with no sensors: the board's card is a sortable, and
@@ -1690,7 +1730,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         )}
         {shownGoal && (
           <GoalPanel
-            key={shownGoal.key} goal={shownGoal} versions={goals} tasksById={tasksById} forecast={forecasts.get(shownGoal.key)} tree={planTree} actions={goalActions}
+            key={shownGoal.key} goal={shownGoal} versions={goals} forecast={forecasts.get(shownGoal.key)} tree={planTree} actions={goalActions}
             hidden={!!drawerTask} onClose={closeGoal} onOpenTask={openTask}
             onRenamed={(key) => setOpenGoal({ key })} onRetry={() => void readForecasts()}
           />

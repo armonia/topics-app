@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useT } from '../../hooks/useT';
-import { PenLine, Palette, Archive, ArchiveRestore, Pin, PinOff, ExternalLink, Link2, Square, X, PanelRight, PanelLeft, PanelBottom, PanelTop, LayoutPanelLeft, FolderInput, CornerDownRight, Unlink, MessageSquare, Folder, type LucideIcon } from 'lucide-react';
+import { PenLine, Palette, Archive, ArchiveRestore, Trash2, Pin, PinOff, ExternalLink, Link2, Square, X, PanelRight, PanelLeft, PanelBottom, PanelTop, LayoutPanelLeft, FolderInput, CornerDownRight, Unlink, MessageSquare, Folder, type LucideIcon } from 'lucide-react';
 import type { SplitSide } from '@/lib/splitCommands';
 import { useTopicLoading } from '@/state/signals';
 import type { Topic, UpdateTopicRequest } from '@/types';
@@ -21,6 +21,7 @@ import { useToast } from '@/components/Shared/Toast';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { Switch } from '@/components/Shared/Switch';
 import { isInProject, projectRootOf } from '../../state/projectRoots';
+import { useDeleteChatAsk } from '@/state/deleteChat';
 import { MoveToFolderEntries } from '@/components/Sidebar/MoveToFolderEntries';
 
 interface ContextMenuProps {
@@ -53,6 +54,8 @@ interface ContextMenuProps {
    *  command revealed by hover is a command that does not exist. This menu
    *  opens on a long press, so this is where the finger finds it. */
   onStopStreaming?: () => void;
+  /** Closes the chat's tab, the row's circle: with a finger this menu is where it is. Absent on a closed row. */
+  onCloseTab?: () => void;
   /** Opens the chat beside what is on screen, on that side (lib/splitCommands).
    *  Absent where no split is drawn (the phone). */
   onSplit?: (side: SplitSide) => void;
@@ -71,7 +74,7 @@ const OPEN_SIDES: Array<{ side: SplitSide; icon: LucideIcon; key: string }> = [
   { side: 'up', icon: PanelTop, key: 'tab.menu.openUp' },
 ];
 
-export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned, onTogglePin, unpinAlsoArchives, onPopOut, onStopStreaming, onSplit, moveTargets }: ContextMenuProps) {
+export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned, onTogglePin, unpinAlsoArchives, onPopOut, onStopStreaming, onCloseTab, onSplit, moveTargets }: ContextMenuProps) {
   const tr = useT();
   const streaming = useTopicLoading(topic.id);
   const confirm = useConfirm();
@@ -125,6 +128,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
           onClick={() => { onStopStreaming(); onClose(); }}
         />
       )}
+      {onCloseTab && <MenuItem icon={X} label={tr('tab.menu.close')} onClick={() => { onClose(); onCloseTab(); }} />}
       <MenuItem icon={PenLine} label={tr('tab.menu.rename')} onClick={rename} />
       <SubmenuItem icon={Palette} label={tr('ctx.changeColour')} testId="topic-menu-colour">
         <ColorLevel topic={topic} onPick={(color) => { onClose(); void onUpdate(topic.id, { color }); }} />
@@ -190,16 +194,22 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
           label={topic.archived ? 'Ripristina' : tr('ctx.archive.confirm')}
           onClick={() => { void toggleArchived(); }}
         />
+        <MenuItem
+          icon={Trash2}
+          label={tr('deleteChat.menu')}
+          danger
+          onClick={() => { onClose(); useDeleteChatAsk.getState().ask(topic); }}
+        />
       </>}
     </ContextMenuPortal>
   );
 }
 
 /** The row of the levels beside it (`SubmenuItem`): one list, one column of labels. */
-function MenuItem({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+function MenuItem({ icon: Icon, label, onClick, danger }: { icon: LucideIcon; label: string; onClick: () => void; danger?: boolean }) {
   const { isMobile } = useMobile();
   return (
-    <button type="button" role="menuitem" onClick={onClick} className={menuRowClass(isMobile)}>
+    <button type="button" role="menuitem" onClick={onClick} className={`${menuRowClass(isMobile)}${danger ? ' text-red-500' : ''}`}>
       <Icon size={14} className="flex-shrink-0" />
       <span className="min-w-0 flex-1 truncate text-left" title={label}>{label}</span>
     </button>

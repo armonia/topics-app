@@ -20,8 +20,8 @@ export function NewTabButton({ onNewTab, onNewChat, triggerTitle, triggerVariant
   /** The phone's pencil: the press opens a chat at once, the hold the field. */
   onNewChat?: () => void;
   triggerTitle?: string;
-  /** Its box, after its neighbours: the tab strip, the header, the phone's bar, the title row. */
-  triggerVariant?: 'pill' | 'header' | 'bar' | 'tab';
+  /** Its box, after its neighbours: the tab strip, the header, the phone's bar. */
+  triggerVariant?: 'pill' | 'header' | 'bar';
   triggerKbd?: string;
   /** Inside the window's drag region a press must not drag the window. */
   noElectronDrag?: boolean;
@@ -35,8 +35,6 @@ export function NewTabButton({ onNewTab, onNewChat, triggerTitle, triggerVariant
       ? `edge-lit relative flex flex-1 min-w-0 h-full items-center justify-center rounded-xl px-1 ${RAISED_CONTROL} text-app-text transition-colors`
       : triggerVariant === 'header'
       ? `${TAB_BUTTON} ${isMobile ? TAB_BUTTON_SQUARE : ''} gap-1.5 ${tabButton(false)}`
-      : triggerVariant === 'tab'
-      ? `${TAB_BUTTON} ${TAB_BUTTON_SQUARE} edge-lit ${RAISED_CONTROL} text-app-text`
       : TRIGGER_CLASS_PILL;
   const style: CSSProperties | undefined = noElectronDrag ? ({ WebkitAppRegion: 'no-drag' } as CSSProperties) : undefined;
   return (

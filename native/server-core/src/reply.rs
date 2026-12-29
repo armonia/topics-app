@@ -29,6 +29,24 @@ impl Reply {
         response
     }
 
+    /// `conditionalJson` (`server/lib/conditional-json.ts`): a 200 carries the
+    /// `ETag` of its body, and a caller that sends it back gets an empty 304.
+    pub fn conditional(value: &Value, if_none_match: Option<&str>) -> Response {
+        let body = crate::js::stringify(value);
+        let tag = crate::etag::tag(body.as_bytes());
+        let unchanged = if_none_match == Some(tag.as_str());
+        let mut response = Response::new(Body::from(if unchanged { String::new() } else { body }));
+        *response.status_mut() = if unchanged { StatusCode::NOT_MODIFIED } else { StatusCode::OK };
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(header::ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static("ETag"));
+        if let Ok(tag) = HeaderValue::from_str(&tag) {
+            headers.insert(header::ETAG, tag);
+        }
+        response
+    }
+
     /// `ctx.errorResponse(status, message)`: `{"error": message}`.
     pub fn error(status: u16, message: &str) -> Response {
         build(status, &json!({ "error": message }))

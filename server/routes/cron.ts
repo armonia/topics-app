@@ -1,7 +1,7 @@
 import type { AppContext, RouteHandler } from "../types";
 import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { augmentPath } from "../utils/path-env";
-import { ownedByTopics, ownedByTopicsMessage } from "../schedule/ownership";
+import { ownedByTopicsMessage, runningInTopics } from "../schedule/ownership";
 import { listCronRuns, syncCronRuns } from "../lib/cron-runs";
 
 export type CronCliResult =
@@ -43,6 +43,10 @@ export interface CronJobView {
   id: string;
   name: string;
   enabled: boolean;
+  /** `clock`: Topics holds a copy, and `enabled` is the copy's. `topics`: the job lives in Topics only. */
+  source: string | null;
+  /** Whether Jarvis runs a `clock` job itself; null when the binary in service does not say. */
+  engineEnabled: boolean | null;
   schedule: Record<string, unknown> | null;
   nextRunAt: string | null;
   lastRunAt: string | null;
@@ -69,6 +73,8 @@ export function readJobList(stdout: string): CronJobView[] | null {
       id: j.id,
       name: typeof j.name === "string" && j.name ? j.name : j.id,
       enabled: j.enabled !== false,
+      source: typeof j.source === "string" ? j.source : null,
+      engineEnabled: typeof j.engineEnabled === "boolean" ? j.engineEnabled : null,
       schedule: j.schedule && typeof j.schedule === "object" ? j.schedule : null,
       nextRunAt: isoOf(state.nextRunAtMs),
       lastRunAt: isoOf(state.lastRunAtMs),
@@ -94,8 +100,8 @@ export function createCronRouter(ctx: AppContext, cli: CronCli = (args) => jarvi
     const r = await cli(LIST_ARGS);
     if (!r.ok) return r;
     const jobs = readJobList(r.stdout);
-    // R33: an id that lives in Topics is shown once, by Topics: the old list leaves it out.
-    return jobs ? { ok: true, jobs: jobs.filter((j) => !ownedByTopics(db, j.id)) } : { ok: false, status: 502, message: "jarvis-channels cron list: the answer is not a job list" };
+    // Ids that Topics knows too are listed: the panel shows the state of whoever runs each, and one row per id (AUTO-06).
+    return jobs ? { ok: true, jobs } : { ok: false, status: 502, message: "jarvis-channels cron list: the answer is not a job list" };
   }
 
   // Re-fetch the job list and broadcast it to all clients (best-effort).
@@ -132,7 +138,8 @@ export function createCronRouter(ctx: AppContext, cli: CronCli = (args) => jarvi
       const patch = await readJSON(req);
       // The panel only toggles enabled/disabled; nothing else has a command here.
       if (typeof patch?.enabled !== "boolean") return json({ error: "Only `enabled` can be changed" }, 400);
-      if (ownedByTopics(db, cronJobMatch.jobId)) return json({ error: ownedByTopicsMessage(cronJobMatch.jobId) }, 409);
+      // Switching the Jarvis copy off is always allowed: it is how a job on in both engines is stopped.
+      if (patch.enabled && runningInTopics(db, cronJobMatch.jobId)) return json({ error: ownedByTopicsMessage(cronJobMatch.jobId) }, 409);
       const r = await cli([patch.enabled ? "enable" : "disable", "--id", cronJobMatch.jobId]);
       if (!r.ok) return json({ error: `Scheduler error: ${r.message}` }, r.status);
       await broadcastCronList();
@@ -142,7 +149,7 @@ export function createCronRouter(ctx: AppContext, cli: CronCli = (args) => jarvi
     const runMatch = matchRoute(pathname, "/api/cron/jobs/:jobId/run");
     const cronRunMatch = runMatch?.jobId ? runMatch : null;
     if (cronRunMatch && method === "POST") {
-      if (ownedByTopics(db, cronRunMatch.jobId)) return json({ error: ownedByTopicsMessage(cronRunMatch.jobId) }, 409);
+      if (runningInTopics(db, cronRunMatch.jobId)) return json({ error: ownedByTopicsMessage(cronRunMatch.jobId) }, 409);
       // `cron run` starts at once, due or not, and returns as soon as started: the run is recorded in the log.
       const r = await cli(["run", "--id", cronRunMatch.jobId, "--json"]);
       if (!r.ok) return json({ error: `Scheduler error: ${r.message}` }, r.status);
@@ -155,7 +162,7 @@ export function createCronRouter(ctx: AppContext, cli: CronCli = (args) => jarvi
     }
 
     if (cronJobMatch && method === "DELETE") {
-      if (ownedByTopics(db, cronJobMatch.jobId)) return json({ error: ownedByTopicsMessage(cronJobMatch.jobId) }, 409);
+      if (runningInTopics(db, cronJobMatch.jobId)) return json({ error: ownedByTopicsMessage(cronJobMatch.jobId) }, 409);
       const r = await cli(["rm", "--id", cronJobMatch.jobId]);
       if (!r.ok) return json({ error: `Scheduler error: ${r.message}` }, r.status);
       await broadcastCronList();

@@ -897,7 +897,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        topic_id: { type: "string", description: "Chat topic id to read." },
+        topic_id: { type: "string", description: "Chat topic id to read (its first 8 characters work)." },
         limit: { type: "number", description: "Max messages to return from the end (default 30, max 200)." },
       },
       required: ["topic_id"],

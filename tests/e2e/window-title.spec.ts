@@ -105,9 +105,15 @@ test.describe("the window's title", () => {
           } else {
             await expect(titleLabel(page)).toHaveText(NAMES[key], { timeout: 20_000 });
             expect(Math.round((await titleTab(page).boundingBox())!.height), "the tab's height never changes").toBe(34);
-            const free = await page.getByTestId("cell-title-row").evaluate((row) =>
-              row.lastElementChild!.getBoundingClientRect().left
-                - row.querySelector('[data-testid="cell-title-tab"] [role="tab"]')!.getBoundingClientRect().right);
+            // The commands follow the title only where the row has some: outside a
+            // project and a split it has none (PLUS-01), and the title stops one
+            // step (6) before the window's edge.
+            const free = await page.getByTestId("cell-title-row").evaluate((row) => {
+              const tab = row.querySelector('[data-testid="cell-title-tab"] [role="tab"]')!;
+              const last = row.lastElementChild!;
+              const end = last.contains(tab) ? row.getBoundingClientRect().right - 6 : last.getBoundingClientRect().left;
+              return end - tab.getBoundingClientRect().right;
+            });
             expect(free, "the title stops before the commands").toBeGreaterThanOrEqual(-0.5);
             // Either the whole name is on screen or there was no room left for it.
             if ((await cut(titleLabel(page))) > 1) expect(free, `${width}: cut with room to spare`).toBeLessThan(8);
