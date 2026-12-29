@@ -156,8 +156,7 @@ export function naturalHeight(
   cut: number | null,
   whole: { height: number; max: number },
 ): number {
-  if (cut === null || seen.height < cut - 1) return seen.height;
-  return Math.min(whole.max, Math.max(whole.height, seen.scroll));
+  return cut === null ? seen.height : Math.min(whole.max, seen.scroll);
 }
 
 /**
