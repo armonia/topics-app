@@ -335,7 +335,10 @@ pub(crate) mod picture {
         let visible: bool = msg_send![window, isVisible];
         let away: bool = msg_send![window, isMiniaturized];
         let number: isize = msg_send![window, windowNumber];
-        if !visible || away || number <= 0 {
+        let style: usize = msg_send![window, styleMask];
+        // In full screen (1 << 14) the system slides the whole display away: that is
+        // the movement, and a second one over it would fight it.
+        if !visible || away || number <= 0 || style & (1 << 14) != 0 {
             return None;
         }
         let level: isize = msg_send![window, level];
