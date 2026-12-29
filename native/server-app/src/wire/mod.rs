@@ -43,6 +43,7 @@ mod relay;
 mod remote_agents;
 mod request_log;
 pub mod restart;
+pub use fleet::machines::handover;
 mod review;
 mod review_ci;
 pub(crate) mod shared;

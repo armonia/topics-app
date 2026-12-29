@@ -87,6 +87,29 @@ impl Server {
         self.start();
     }
 
+    #[allow(dead_code)]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Waits for a server that is stopping by itself.
+    #[allow(dead_code)]
+    pub fn wait_exit(&mut self) {
+        let mut child = self.child.take().unwrap();
+        let deadline = Instant::now() + WAIT;
+        while child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "the server did not stop:\n{}", self.log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// A stop asked from outside, waited for.
+    #[allow(dead_code)]
+    pub fn stop(&mut self) {
+        assert!(Command::new("kill").args(["-TERM", &self.child.as_ref().unwrap().id().to_string()]).status().unwrap().success());
+        self.wait_exit();
+    }
+
     pub fn log(&self) -> String {
         std::fs::read_to_string(self.root.join("server.log")).unwrap_or_default()
     }

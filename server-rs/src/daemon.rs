@@ -17,15 +17,13 @@ use axum::Router;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use serde_json::{json, Value};
-use topics_server_app::wire::restart;
+use topics_server_app::wire::{handover, restart};
 use topics_server_app::App;
 use topics_server_browser::socket::ShellLink;
 use topics_server_chat_around::api::SharedWait;
 use topics_server_core::js;
 use topics_server_fleet::machine::inputs::query_value;
 use topics_server_fleet::primary::boot_hold::BootHold;
-use topics_server_fleet::primary::fence::Fence;
-use topics_server_fleet::primary::store::{lease_refusal, process_env};
 use topics_server_shared::services::daemon_state::{self, DaemonState};
 use topics_server_system_around::housekeeping::bundle::{bundle_breakage_reason, BundleProbe};
 use topics_server_worktrees::cleanup::GcRunner;
@@ -121,13 +119,10 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
         (&Method::GET, "/__daemon/background-browser") => background_browser(&control.app),
         (&Method::GET, "/__daemon/idle") => idle(&control).await,
         (&Method::POST, "/__daemon/restart-when-idle") => restart_when_idle(&control).await,
-        (&Method::POST, "/__daemon/primary-reclaim") => primary_reclaim(&control).await,
+        (&Method::POST, "/__daemon/primary-reclaim") => answered(handover::reclaim(&control.app).await),
         (&Method::POST, "/__daemon/primary-release") => primary_release(&control.app),
-        // NOT WIRED: `server-fleet` has the lease and the switch pieces, but not the
-        // orchestrations (`claimPrimary`, `runPrimarySwitch`); the switch also needs
-        // the dispatcher to drain.
-        (&Method::POST, "/__daemon/primary-claim") => not_wired("server-fleet::primary::claim_primary"),
-        (&Method::POST, "/__daemon/primary-switch") => not_wired("server-fleet::primary::run_primary_switch"),
+        (&Method::POST, "/__daemon/primary-claim") => answered(handover::claim(&control.app, &body_of(req).await).await),
+        (&Method::POST, "/__daemon/primary-switch") => answered(handover::switch(&control.app, &body_of(req).await).await),
         (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,
         _ => next.run(req).await,
     }
@@ -175,31 +170,16 @@ async fn restart_when_idle(control: &Control) -> Response<Body> {
     reply(StatusCode::ACCEPTED, body)
 }
 
-/// `handlePrimaryReclaim`: the way out of an uncertain switch.
-async fn primary_reclaim(control: &Control) -> Response<Body> {
-    if let Some((code, error)) = lease_refusal(&process_env()) {
-        return reply(StatusCode::CONFLICT, json!({ "ok": false, "code": code, "error": error }));
-    }
-    let Some(fence) = control.app.services.find::<Fence>() else {
-        return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "the primary role is not wired on this server", "code": "unavailable" }));
-    };
-    match tokio::task::spawn_blocking(move || fence.reclaim()).await {
-        Ok(Ok(epoch)) => {
-            // `restartThisServerSoon`: the answer leaves first, the supervisor starts it again.
-            let stop = control.stop.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                eprintln!("[primary] taken back at epoch {epoch}: stopping now, for the supervisor to start again");
-                stop.send_replace(true);
-            });
-            reply(StatusCode::OK, json!({ "ok": true, "epoch": epoch }))
-        }
-        Ok(Err((code, error))) => {
-            let status = if code == "error" { StatusCode::INTERNAL_SERVER_ERROR } else { StatusCode::CONFLICT };
-            reply(status, json!({ "ok": false, "code": code, "error": error }))
-        }
-        Err(error) => reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "ok": false, "code": "error", "error": error.to_string() })),
-    }
+/// A command's JSON body; unreadable or huge reads as none.
+async fn body_of(req: Request<Body>) -> Vec<u8> {
+    axum::body::to_bytes(req.into_body(), 64 * 1024).await.map(|b| b.to_vec()).unwrap_or_default()
+}
+
+/// An answer of the primary handover.
+fn answered((status, body): handover::Answer) -> Response<Body> {
+    let mut res = reply(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), body);
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
 }
 
 /// `handlePrimaryRelease`: ends the boot wait for the nodes by hand.

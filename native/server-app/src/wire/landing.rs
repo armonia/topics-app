@@ -84,7 +84,7 @@ mod checks;
 mod doors;
 mod flow;
 mod github;
-mod live;
+pub(crate) mod live;
 pub(crate) use live::{live, Live};
 mod node_delivery;
 mod release;

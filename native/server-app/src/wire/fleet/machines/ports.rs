@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -454,23 +455,54 @@ impl AlertBoard for Alerts {
 }
 
 /// What the primary area asks of the rest of the server.
-pub struct Server;
+pub struct Server {
+    app: Weak<App>,
+    database: PathBuf,
+    /// The write lock of the database, held while this server is fenced.
+    lock: Mutex<Option<rusqlite::Connection>>,
+    booted: AtomicBool,
+}
+
+impl Server {
+    pub fn new(app: Weak<App>, database: PathBuf) -> Self {
+        Self { app, database, lock: Mutex::default(), booted: AtomicBool::new(false) }
+    }
+
+    /// The boot's own writes are done by others: the lock is only taken after it
+    /// (a fenced boot owns no table and its role refuses its own writers).
+    pub fn booted(&self) {
+        self.booted.store(true, Ordering::SeqCst);
+    }
+
+    pub fn database_locked(&self) -> bool {
+        self.lock.lock().unwrap_or_else(|p| p.into_inner()).is_some()
+    }
+}
+
+/// An open write transaction: every other connection, of any process, can read
+/// and cannot write. Dropping it rolls back.
+fn write_lock(database: &Path) -> rusqlite::Result<rusqlite::Connection> {
+    let db = rusqlite::Connection::open_with_flags(database, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    db.busy_timeout(Duration::from_secs(10))?;
+    db.execute_batch("BEGIN IMMEDIATE")?;
+    Ok(db)
+}
 
 impl Host for Server {
     fn set_database_read_only(&self, on: bool) {
-        if on {
-            not_wired("server-core::Db::set_read_only (the database stays writable)");
+        let mut lock = self.lock.lock().unwrap_or_else(|p| p.into_inner());
+        if !on {
+            *lock = None;
+        } else if lock.is_none() && self.booted.load(Ordering::SeqCst) {
+            *lock = write_lock(&self.database).map_err(|e| eprintln!("[primary] the database could not be locked: {e}")).ok();
         }
     }
 
-    fn select_retired_database_file(&self, on: bool) {
-        if on {
-            not_wired("server-rs::open_database (the retired database file is not selected)");
-        }
-    }
+    /// The boot opens the retired file itself (`server-rs::solo::open_database`).
+    fn select_retired_database_file(&self, _on: bool) {}
 
     fn restart_server(&self) {
-        not_wired("server-rs::restart (restart this server by hand)");
+        crate::wire::restart::restart_soon(&self.app);
     }
 
     fn primary_acquired(&self) {

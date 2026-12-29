@@ -25,6 +25,7 @@ use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response};
 use serde_json::Value;
 use topics_server_core::{dirs, settings, Bun, Caller as Asker, Ctx, Db, Events, Slice};
+use topics_server_fleet::primary::fence::Fence;
 
 use crate::channel::{Caller, Via};
 use crate::config::Config;
@@ -173,9 +174,30 @@ pub fn router(app: Arc<App>) -> Router {
         });
     // The gate is outside the routers: it judges, and may rewrite the path, before any of them matches.
     let routes = Router::new().fallback_service(routes);
+    // Behind the gate, in front of every route: a server handing the primary over writes nothing.
+    let routes = match &app.solo {
+        Some(solo) => routes.layer(axum::middleware::from_fn_with_state(solo.clone(), primary_fence)),
+        None => routes,
+    };
     // Between the gate and every route, as in Bun: a route that takes any method never sees a preflight.
     let routes = if app.solo.is_some() { routes.layer(axum::middleware::from_fn(solo::preflight)) } else { routes };
     routes.layer(axum::middleware::from_fn_with_state(app, gate::layer))
+}
+
+/// `gatedRefusal` of `primary-fence.ts`, after the access gate: the retired
+/// fence, then the boot wait.
+async fn primary_fence(State(app): State<Arc<topics_server_app::App>>, req: Request<Body>, next: Next) -> Response<Body> {
+    let refusal = app.services.find::<Fence>().and_then(|fence| {
+        let (path, method) = (req.uri().path(), req.method().as_str());
+        fence.retired_refusal(path, method).or_else(|| fence.boot_hold_refusal(path, method))
+    });
+    let Some(refusal) = refusal else { return next.run(req).await };
+    let mut res = Response::new(Body::from(refusal.body));
+    *res.status_mut() = hyper::StatusCode::from_u16(refusal.status).unwrap_or(hyper::StatusCode::CONFLICT);
+    for (name, value) in refusal.headers {
+        res.headers_mut().insert(name, HeaderValue::from_static(value));
+    }
+    res
 }
 
 async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>) -> Response<Body> {
