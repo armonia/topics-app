@@ -89,7 +89,7 @@ import { subagentWakeState } from "../lib/subagent-runtime";
 import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
 import { steerState, waitingInLine } from "../lib/turn-steer";
 import { createChatSteering } from "./chat-steer";
-import { holdSend, keptBody, listHeld, releaseAtTurnEnd, storeWaiting, takeForTurn } from "./chat-waiting";
+import { holdSend, keptBody, listHeld, readOf, releaseAtTurnEnd, storeWaiting, takeForTurn } from "./chat-waiting";
 import { attachWaitingStore, findWaiting, getWaiting, joinLine, type Batch } from "../lib/waiting-messages";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
 import { ARCHIVED_WORKTREE_ERROR_CODE } from "../services/archived-worktree";
@@ -123,6 +123,8 @@ export interface ChatDeps {
   autoBindProject: (topic: Topic) => void;
   watchSessionForSubagents: (topicId: string, sessionKey: string) => void;
   updateUnreadCount: (topicId: string) => void;
+  /** How long a held message waits before its next try; shortened by a test. */
+  heldRetryMs?: number;
   browserNavigatedTopics: Set<string>;
   WORKSPACE_DIR: string;
   /** The SSE ping's interval (`lib/sse-ping.ts`); tests only, the real one is 20 s. */
@@ -378,7 +380,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
   setStrayAnswerSink((answer) => { writeStrayAnswer(ctx, answer); }); // an adopted native turn's answer, on its own row (card b0fb391e)
   const {
     authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, steerIntoRunningTurn, queueUntilIdle, resendHeldChat, sendStoredLine,
-  } = createChatSteering({ ctx, takenKeys: chatIdempotency, bumpTopicActivity, route: chatRouter });
+  } = createChatSteering({ ctx, takenKeys: chatIdempotency, bumpTopicActivity, route: chatRouter, retryMs: deps.heldRetryMs });
 
   /**
    * The owed answers a request took (`lib/answer-relay.ts`), by request. A
@@ -774,12 +776,20 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         const waiting = findWaiting(sessionKey, idempotencyKey, words, authorFor(req), messageSender);
         if (waiting) return json({ queued: true, steerId: waiting.id, duplicate: true, code: "queued_until_idle" }, 202);
       }
-      const kept = () => keptBody(body, sentByAgent);
-      const inLine = (id: string, key: string, text: string, volatile = false): void => {
+      // What the model reads of a message is worked out with its own writer, when it
+      // arrives: a turn that carries several never reads one with another's rights.
+      const kept = (text: string) => ({ ...keptBody(body, sentByAgent), modelText: told(text) });
+      /** An answer when the disk did not take it: 202 says the message is written. */
+      const inLine = (id: string, key: string, text: string, volatile = false, taken = false): Response | null => {
         // A row written before the turn (the saving phase) is not written again.
         const row = typeof body.savingStoredRow === "string" ? { row: body.savingStoredRow } : {};
-        joinLine(sessionKey, { id, key, text, author: authorFor(req), sender: messageSender, body: kept(), volatile, ...row });
+        try {
+          joinLine(sessionKey, { id, key, text, author: authorFor(req), sender: messageSender, body: kept(text), volatile, taken, ...row });
+        } catch (err) {
+          return json({ error: `the message was not saved, send it again: ${err instanceof Error ? err.message : String(err)}`, code: "waiting_not_saved" }, 503);
+        }
         waitingInLine(sessionKey, id);
+        return null;
       };
 
       // PROJECT QUOTA BRAKE: a turn that is not a person's message does not start
@@ -792,13 +802,15 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         // Only a turn that is not a person's needs the project: a person always passes.
         const projectId = origin.kind === "person" ? null : projectIdOfTopic(ctx.db as never, matchedTopic?.id);
         if (projectId && !turnGate(ctx.db as never, origin, projectId).allowed) {
-          const last = messages[messages.length - 1];
+          // A key of its own before the copy reaches the disk, so a copy sent again is never a second row.
+          const ownKey = idempotencyKey ?? `held-${crypto.randomUUID()}`;
           const replayBody = JSON.stringify({
             ...body,
+            clientMessageId: ownKey,
             ...(sentByAgent ? { fromAgent: true } : {}),
             ...(origin.kind === "automation" ? { origin: "automation", originSource: origin.source } : {}),
           });
-          holdForProject(projectId, `chat:${sessionKey}:${idempotencyKey ?? (typeof last?.content === "string" ? last.content : "")}`, {
+          holdForProject(projectId, `chat:${sessionKey}:${ownKey}`, {
             sessionKey, payload: replayBody, sender: messageSender, ...(isInternalRequest(req) ? { internal: true as const } : {}),
           }, resendHeldChat);
           console.log(`[HTTP] POST /api/chat 202 — ${origin.kind === "automation" ? origin.source : "turn"} held on ${sessionKey}: the project is paused`);
@@ -914,6 +926,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           if (body.steer === true) {
             const steered = steerIntoRunningTurn(req, body, sessionKey, {
               key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent, route: messageSender.route, byPerson: messageSender.byPerson, told,
+              ...(words !== null ? { line: inLine } : {}),
             });
             if (steered) { registerRecall(); return steered; }
           }
@@ -955,7 +968,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       /** The owed answers this message took: settled when its turn reaches the model (`carries`). */
       turn.carry = null;
       /** The rows of the answers this message carries, and their text, oldest first. */
-      const carried: Array<{ rowId: string; content: string }> = [];
+      const carried: Array<{ rowId: string; content: string; read: string }> = [];
       turn.carried = carried;
       if (deps.answerRelay && lastUserMsg?.role === "user" && typeof lastUserMsg.content === "string" && lastUserMsg.content) {
         const claimedId = (body.questionAnswer as { toolCallId?: unknown } | undefined)?.toolCallId;
@@ -978,7 +991,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
                 ...(stored.blocks?.length ? { blocks: stored.blocks } : {}),
               });
             }
-            carried.push({ rowId: stored.id, content: answer.content });
+            carried.push({ rowId: stored.id, content: answer.content, read: told(answer.content) });
           }
         }
       }
@@ -989,9 +1002,10 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       );
       // What the model reads for this turn: the carried messages first. Under
       // them, what a `@` mention refers to and how to reach it: read, never stored.
-      const turnUserContent: string = told(carried.length > 0 || line.after.length > 0
-        ? [...carried.map((c) => c.content), lastUserMsg.content, ...line.after.map((w) => w.text)].join("\n\n")
-        : lastUserMsg?.content ?? "");
+      const ownRead = (): string => line.ownRead ?? told(lastUserMsg?.content ?? "");
+      const turnUserContent: string = carried.length > 0 || line.after.length > 0
+        ? [...carried.map((c) => c.read), ownRead(), ...line.after.map(readOf)].join("\n\n")
+        : ownRead();
       turn.turnUserContent = turnUserContent;
       const earlyPersist = prepareTurnMessages(turn);
       if (earlyPersist) {
@@ -999,7 +1013,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         return earlyPersist;
       }
       const lead = turn.leadRow && lastUserMsg?.role === "user" && typeof lastUserMsg.content === "string"
-        ? { rowId: turn.leadRow, key: idempotencyKey, text: lastUserMsg.content, author: authorFor(req), sender: messageSender, body: kept() }
+        ? { rowId: turn.leadRow, key: idempotencyKey, text: lastUserMsg.content, author: authorFor(req), sender: messageSender, body: kept(lastUserMsg.content) }
         : null;
       turn.batch = line.hold(lead);
       if (turn.batch) batches.set(req, turn.batch);

@@ -18,28 +18,30 @@ impl std::fmt::Debug for DbLine {
 }
 
 impl DbLine {
-    fn write(&self, what: &str, change: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<usize>) {
-        let Some(app) = self.0.upgrade() else { return };
-        if let Err(error) = app.ctx.db.write_blocking(change) {
+    fn write(&self, what: &str, change: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<usize>) -> Result<(), String> {
+        let Some(app) = self.0.upgrade() else { return Err("the server is closing".to_string()) };
+        app.ctx.db.write_blocking(change).map(drop).map_err(|error| {
             eprintln!("[chat] waiting line, {what}: {error}");
-        }
+            error.to_string()
+        })
     }
 }
 
 impl WaitingStore for DbLine {
-    fn save(&self, session_key: &str, w: &Waiting) {
+    fn save(&self, session_key: &str, w: &Waiting) -> Result<(), String> {
         let author = w.author.as_ref().map(Value::to_string);
         self.write("save", |db| {
             db.execute(
                 "INSERT INTO waiting_messages (session_key, message_key, id, text, author, sender, body, row_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                 ON CONFLICT(session_key, message_key) DO UPDATE SET row_id = excluded.row_id",
+                 ON CONFLICT(session_key, message_key) DO UPDATE SET row_id = excluded.row_id, id = excluded.id",
                 params![session_key, w.key, w.id, w.text, author, w.sender.to_string(), w.body.to_string(), w.row],
             )
-        });
+        })
     }
 
     fn delete(&self, session_key: &str, key: &str) {
-        self.write("delete", |db| db.execute("DELETE FROM waiting_messages WHERE session_key = ?1 AND message_key = ?2", [session_key, key]));
+        // A copy left behind is sent again and found already stored.
+        let _ = self.write("delete", |db| db.execute("DELETE FROM waiting_messages WHERE session_key = ?1 AND message_key = ?2", [session_key, key]));
     }
 }
 

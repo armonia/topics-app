@@ -171,10 +171,18 @@ impl SteerSink for SteeredRows {
         Ok(())
     }
 
+    fn held(&self, session_key: &str, item: &QueuedSteer) -> Result<(), String> {
+        let app = self.0.upgrade().ok_or("the server is stopping")?;
+        router_state(&app).intake.room.leave(session_key, steer_item(item).key());
+        Ok(())
+    }
+
     fn returned(&self, session_key: &str, item: &QueuedSteer) -> Result<(), String> {
         let ports = self.ports()?;
         let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
         let _inside = runtime.enter();
+        // The turn that held it is over: it waits again.
+        router_state(&ports.app).intake.room.release(session_key, &[steer_item(item).key().to_string()]);
         replay(ports.app.clone(), ports, session_key.to_string(), steer_item(item));
         Ok(())
     }
@@ -515,12 +523,14 @@ pub(crate) fn hold_in_line(app: &App, session_key: &str, payload: &str, sender: 
     }
     if let Some(body) = body.as_object_mut() {
         body.remove("messages");
+        body.remove("modelText");
     }
     let waiting = Waiting { id: key.clone(), key, text, author: None, sender: sender.cloned().unwrap_or_else(|| json!({})), body, volatile: true, ..Waiting::default() };
     if let Some(steer) = app.services.find::<TurnSteer>() {
         steer.in_line(session_key, &waiting.id);
     }
-    router_state(app).intake.room.join(session_key, waiting);
+    // The ceiling keeps it on disk: this entry is only in memory.
+    let _ = router_state(app).intake.room.join(session_key, waiting);
 }
 
 /// A held message that is not going to be sent leaves the line too.

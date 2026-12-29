@@ -42,7 +42,7 @@ pub struct Waiting {
 
 /// Where the line is written.
 pub trait WaitingStore: Send + Sync + std::fmt::Debug {
-    fn save(&self, session_key: &str, waiting: &Waiting);
+    fn save(&self, session_key: &str, waiting: &Waiting) -> Result<(), String>;
     fn delete(&self, session_key: &str, key: &str);
 }
 
@@ -65,6 +65,9 @@ impl Waiting {
 struct Inner {
     lines: HashMap<String, Vec<Waiting>>,
     opening: HashSet<String>,
+    /// One writer at a time for a chat, so the disk says what memory says. A
+    /// write can wait on the database: it never holds the lock of every chat.
+    writers: HashMap<String, Arc<Mutex<()>>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -97,10 +100,12 @@ impl WaitingRoom {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn save(&self, session_key: &str, waiting: &Waiting) {
-        if let Some(store) = &self.store {
-            store.save(session_key, waiting);
-        }
+    fn writer(&self, session_key: &str) -> Arc<Mutex<()>> {
+        self.lock().writers.entry(session_key.to_string()).or_default().clone()
+    }
+
+    fn save(&self, session_key: &str, waiting: &Waiting) -> Result<(), String> {
+        self.store.as_ref().map_or(Ok(()), |store| store.save(session_key, waiting))
     }
 
     fn delete(&self, session_key: &str, key: &str) {
@@ -128,22 +133,42 @@ impl WaitingRoom {
 
     /// At the back of the line. A key already there keeps its place, and is
     /// written now if only memory held it: whoever joins says it is taken.
-    pub fn join(&self, session_key: &str, waiting: Waiting) {
-        let mut inner = self.lock();
-        let line = inner.lines.entry(session_key.to_string()).or_default();
-        if let Some(listed) = line.iter_mut().find(|w| w.key == waiting.key) {
+    /// `Err`: the disk did not take it, and nothing may answer that it did.
+    pub fn join(&self, session_key: &str, waiting: Waiting) -> Result<(), String> {
+        let writer = self.writer(session_key);
+        let _one = writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let listed = self.get(session_key, &waiting.key);
+        if let Some(listed) = listed {
             if listed.volatile && !waiting.volatile {
-                listed.volatile = false;
-                self.save(session_key, listed);
+                self.save(session_key, &listed)?;
+                self.change(session_key, &listed.key, |w| w.volatile = false);
             }
-            return;
+            return Ok(());
         }
         if !waiting.volatile {
-            self.save(session_key, &waiting);
+            self.save(session_key, &waiting)?;
         }
-        line.push(waiting);
+        self.lock().lines.entry(session_key.to_string()).or_default().push(waiting);
+        Ok(())
     }
 
+    fn change(&self, session_key: &str, key: &str, change: impl FnOnce(&mut Waiting)) -> Option<Waiting> {
+        let mut inner = self.lock();
+        let waiting = inner.lines.get_mut(session_key)?.iter_mut().find(|w| w.key == key)?;
+        change(waiting);
+        Some(waiting.clone())
+    }
+
+    /// The sender of a listed message asks about it by `id` from now on.
+    pub fn rename(&self, session_key: &str, key: &str, id: &str) {
+        let writer = self.writer(session_key);
+        let _one = writer.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(waiting) = self.change(session_key, key, |w| w.id = id.to_string()) {
+            if let Err(error) = self.save(session_key, &waiting) {
+                eprintln!("[chat] waiting line, {session_key} {key}: {error}");
+            }
+        }
+    }
     /// Back in line as the store held it: nothing to write.
     pub fn restore(&self, session_key: &str, waiting: Waiting) {
         let mut inner = self.lock();
@@ -158,12 +183,16 @@ impl WaitingRoom {
     }
 
     fn remove(&self, session_key: &str, key: &str, keep: impl Fn(&Waiting) -> bool) {
-        let mut inner = self.lock();
-        let Some(line) = inner.lines.get_mut(session_key) else { return };
-        let Some(at) = line.iter().position(|w| w.key == key && !keep(w)) else { return };
-        line.remove(at);
-        if line.is_empty() {
-            inner.lines.remove(session_key);
+        let writer = self.writer(session_key);
+        let _one = writer.lock().unwrap_or_else(PoisonError::into_inner);
+        {
+            let mut inner = self.lock();
+            let Some(line) = inner.lines.get_mut(session_key) else { return };
+            let Some(at) = line.iter().position(|w| w.key == key && !keep(w)) else { return };
+            line.remove(at);
+            if line.is_empty() {
+                inner.lines.remove(session_key);
+            }
         }
         self.delete(session_key, key);
     }
@@ -202,9 +231,14 @@ impl WaitingRoom {
     /// before the message `before` when it was not there yet.
     pub fn bind(&self, session_key: &str, mut waiting: Waiting, before: Option<&str>) {
         waiting.taken = true;
+        let writer = self.writer(session_key);
+        let _one = writer.lock().unwrap_or_else(PoisonError::into_inner);
+        // Its row is written already: a copy the disk refuses changes nothing for the sender.
+        if let Err(error) = self.save(session_key, &waiting) {
+            eprintln!("[chat] waiting line, {session_key} {}: {error}", waiting.key);
+        }
         let mut inner = self.lock();
         let line = inner.lines.entry(session_key.to_string()).or_default();
-        self.save(session_key, &waiting);
         match line.iter().position(|w| w.key == waiting.key) {
             Some(at) => line[at] = waiting,
             None => {
@@ -226,7 +260,7 @@ impl WaitingRoom {
     }
 
     /// The turn never reached the model: its messages wait again, rows and all.
-    fn release(&self, session_key: &str, keys: &[String]) {
+    pub fn release(&self, session_key: &str, keys: &[String]) {
         let mut inner = self.lock();
         for waiting in inner.lines.get_mut(session_key).into_iter().flatten() {
             if keys.contains(&waiting.key) {
@@ -290,7 +324,7 @@ mod tests {
     fn the_turn_that_opens_takes_the_whole_line_in_order_around_its_own_message() {
         let room = WaitingRoom::default();
         for key in ["a", "b", "c"] {
-            room.join("s", waiting(key, key, "x"));
+            room.join("s", waiting(key, key, "x")).unwrap();
         }
         let Taken { before, after, .. } = room.take("s", Some("b"), None, &json!({}));
         let keys = |list: &[Waiting]| list.iter().map(|w| w.key.clone()).collect::<Vec<_>>();
@@ -301,7 +335,7 @@ mod tests {
     #[test]
     fn a_resend_is_recognised_by_key_or_by_sender_and_text() {
         let room = WaitingRoom::default();
-        room.join("s", waiting("a", "hello", "x"));
+        room.join("s", waiting("a", "hello", "x")).unwrap();
         let sender = |from: &str| json!({ "route": { "from": from } });
         assert!(room.find("s", Some("a"), "other", &None, &sender("y")).is_some());
         assert!(room.find("s", None, "hello", &None, &sender("x")).is_some());
@@ -312,7 +346,7 @@ mod tests {
     #[test]
     fn a_message_that_asked_for_another_model_waits_for_its_own_turn() {
         let room = WaitingRoom::default();
-        room.join("s", Waiting { body: json!({ "model": "m2" }), ..waiting("a", "a", "x") });
+        room.join("s", Waiting { body: json!({ "model": "m2" }), ..waiting("a", "a", "x") }).unwrap();
         assert_eq!(room.take("s", None, None, &json!({})).before.len(), 0);
         assert_eq!(room.take("s", None, None, &json!({ "model": "m2" })).before.len(), 1);
     }

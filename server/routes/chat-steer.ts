@@ -9,7 +9,7 @@ import { userRowMarks } from "../lib/user-row-marks";
 import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
 import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, waitingCarried, waitingInLine, type SteerItem, type SteerMeta } from "../lib/turn-steer";
-import { getWaiting, joinLine, leaveLine, restoreLine, settleLine, storedLine } from "../lib/waiting-messages";
+import { getWaiting, joinLine, leaveLine, releaseLine, renameWaiting, restoreLine, settleLine, storedLine } from "../lib/waiting-messages";
 import { internalRequest, isInternalRequest } from "../lib/abort-cause";
 import { onTurnEnded } from "../lib/turn-ended";
 import { getActiveGoal } from "../services/goals";
@@ -22,6 +22,9 @@ import type { AppContext, RouteHandler, Topic } from "../types";
 
 /** A held turn meets a chat that is still answering: looked at again at its turn's end, or after this long. */
 const HELD_CHAT_RETRY_MS = 5_000;
+/** After this many tries nobody could take, the next ones are spaced `HELD_SLOW` times further apart. */
+const HELD_FAILURES = 12;
+const HELD_SLOW = 12;
 
 export interface ChatSteeringDeps {
   ctx: AppContext;
@@ -30,9 +33,11 @@ export interface ChatSteeringDeps {
   bumpTopicActivity: (topic: Topic) => void;
   /** The chat route: a message sent on someone's behalf goes through it again. */
   route: RouteHandler;
+  /** Shortened by a test, which cannot wait a minute for the engine to come back. */
+  retryMs?: number;
 }
 
-export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }: ChatSteeringDeps) {
+export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, retryMs = HELD_CHAT_RETRY_MS }: ChatSteeringDeps) {
   const { broadcastToAll, json, appendLocalMessage, isStreaming } = ctx;
 
   /**
@@ -81,10 +86,14 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
         stored = appendLocalMessage(sessionKey, "user", item.text, item.meta.author ?? undefined, marks, key);
       } catch (err) {
         const taken = keyTakenBy(err, ctx.db, sessionKey, key);
-        if (taken) noteSteerMessage(sessionKey, item.id, taken);
-        else console.warn(`[steer] ${sessionKey} ${item.id}: taken by the turn, row not written: ${err instanceof Error ? err.message : String(err)}`);
+        if (taken) {
+          leaveLine(sessionKey, key);
+          noteSteerMessage(sessionKey, item.id, taken);
+        } else console.warn(`[steer] ${sessionKey} ${item.id}: taken by the turn, row not written: ${err instanceof Error ? err.message : String(err)}`);
         return;
       }
+      // The row is its copy now.
+      leaveLine(sessionKey, key);
       takenKeys.remember(`${sessionKey} ${key}`, stored.id);
       noteSteerMessage(sessionKey, item.id, stored.id);
       attendedBySteer(ctx.activeStreams.get(sessionKey), item.meta);
@@ -102,6 +111,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     },
     returned(sessionKey, item) {
       pendingSteerBySlot.delete(`${sessionKey} ${steerKey(item)}`);
+      // The turn that held it is over: it waits again.
+      releaseLine(sessionKey, steerKey(item));
       replayReturnedSteer(sessionKey, item);
     },
   });
@@ -124,6 +135,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       dispatchedFor: string[]; liveMessageId?: string; sentByAgent: boolean; route?: MessageRoute; byPerson?: boolean;
       /** The text with what its mentions refer to, for this writer. */
       told: (words: string) => string;
+      /** Writes the message in the chat's line; an answer when the disk did not take it. */
+      line?: (id: string, key: string, text: string, volatile: boolean, taken: boolean) => Response | null;
     },
   ): Response | null {
     const messages = body.messages as Array<{ role?: unknown; content?: unknown }> | undefined;
@@ -131,8 +144,16 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     const text = last?.role === "user" && typeof last.content === "string" ? last.content : "";
     // A slash command is a command to the route, not words for the model.
     if (!text.trim() || text.trim().startsWith("/")) return null;
+    // Until the turn says it read it, the message is on disk and held by that
+    // turn: a server killed meanwhile sends it at the next start.
+    const key = m.key ?? (m.line ? `steer-${crypto.randomUUID()}` : null);
+    const listed = key !== null && m.line !== undefined && !getWaiting(sessionKey, key);
+    if (listed) {
+      const failed = m.line!(key, key, text, false, true);
+      if (failed) return failed;
+    }
     const offered = offerSteer(sessionKey, text, {
-      key: m.key,
+      key,
       dispatched: m.dispatched,
       dispatchedFor: m.dispatchedFor,
       author: authorFor(req) ?? null,
@@ -141,8 +162,14 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       route: m.route,
       prompt: m.told(text),
     });
-    if (!offered) return null;
-    if (m.key) leaveLine(sessionKey, m.key);
+    if (!offered) {
+      if (listed) leaveLine(sessionKey, key);
+      return null;
+    }
+    if (key !== null) {
+      renameWaiting(sessionKey, key, offered.id);
+      waitingInLine(sessionKey, offered.id);
+    }
     if (m.slot) pendingSteerBySlot.set(m.slot, offered.id);
     console.log(`[HTTP] POST /api/chat 202 — steer ${offered.id} into the turn running on ${sessionKey}`);
     return json({ steered: true, steerId: offered.id, messageId: m.liveMessageId ?? null }, 202);
@@ -154,14 +181,15 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     m: {
       key: string | null; dispatched: boolean; dispatchedFor: string[]; sentByAgent: boolean; recallTrusted: boolean;
       sender: { route?: MessageRoute; byPerson?: boolean };
-      join: (id: string, key: string, text: string) => void;
+      join: (id: string, key: string, text: string) => Response | null;
     },
   ): Response {
     const fresh = `idle-${crypto.randomUUID()}`;
     const key = m.key ?? fresh;
     // Already listed (held, and now due): its sender asks about that id.
     const id = getWaiting(sessionKey, key)?.id ?? fresh;
-    m.join(id, key, words);
+    const failed = m.join(id, key, words);
+    if (failed) return failed;
     replayReturnedSteer(sessionKey, {
       id, text: words,
       meta: {
@@ -175,11 +203,11 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
   }
 
   /** The end of the session's turn, or the retry delay when no end is announced. */
-  function turnEndOrDelay(sessionKey: string): Promise<void> {
+  function turnEndOrDelay(sessionKey: string, ms: number): Promise<void> {
     return new Promise((done) => {
       const finish = () => { off(); clearTimeout(timer); done(); };
       const off = onTurnEnded((sk) => { if (sk === sessionKey) finish(); });
-      const timer = setTimeout(finish, HELD_CHAT_RETRY_MS);
+      const timer = setTimeout(finish, ms);
       timer.unref?.();
     });
   }
@@ -189,9 +217,17 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
    * may run. It goes through this same route (the gates ask again: a turn held
    * once more parks again). A busy chat takes its words into its line, which is
    * on disk. What cannot ride in another turn (a command, a goal nudge) waits
-   * for the chat, however long it stays busy. A throw leaves the keeper's copy.
+   * for the chat, however long it stays busy. What nobody can take (a 5xx, no
+   * engine for its model) is tried again, slowly after a minute: the keeper's
+   * copy stays all along.
    */
   async function resendHeldChat(sessionKey: string, payload: string, sender?: DeclaredSender, internal = false): Promise<"paused" | void> {
+    let failures = 0;
+    const untaken = async (why: string) => {
+      if (failures === 0) console.warn(`[chat] held turn of ${sessionKey} not taken yet: ${why}`);
+      failures = Math.min(HELD_FAILURES, failures + 1);
+      await turnEndOrDelay(sessionKey, failures === HELD_FAILURES ? retryMs * HELD_SLOW : retryMs);
+    };
     for (;;) {
       if (goalNudgeIsStale(sessionKey, payload)) {
         console.log(`[chat] goal nudge of ${sessionKey} dropped: its goal is not running any more`);
@@ -206,16 +242,30 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       // The credential that named the sender does not travel with the parked body.
       if (sender) declareSender(held, sender);
       waitingReplays.add(held);
-      const resp = await route(held, url, "/api/chat", "POST");
+      let resp: Response | null;
+      try {
+        resp = await route(held, url, "/api/chat", "POST");
+      } catch (err) {
+        await untaken(`the chat route threw: ${err instanceof Error ? err.message : String(err)}`);
+        continue;
+      }
       if (!resp) return;
       if (resp.status === 409) {
         const answer = (await resp.json().catch(() => null)) as { code?: unknown } | null;
+        if (answer?.code === "topics_routing_incompatible") {
+          await untaken("HTTP 409 topics_routing_incompatible");
+          continue;
+        }
         // Busy, and not for the line: the turn in flight ends by itself. Any other 409 (already taken) is an answer.
         if (answer?.code !== "stream_in_flight") return;
-        await turnEndOrDelay(sessionKey);
+        failures = 0;
+        await turnEndOrDelay(sessionKey, retryMs);
         continue;
       }
-      if (resp.status >= 500) throw new Error(`the chat route answered ${resp.status}`);
+      if (resp.status >= 500) {
+        await untaken(`HTTP ${resp.status}`);
+        continue;
+      }
       if (!resp.ok) { console.warn(`[chat] held turn of ${sessionKey} refused on resume: HTTP ${resp.status}`); return; }
       // Parked once more, or in the chat's line: nothing to read.
       if (resp.status === 202) {
@@ -269,11 +319,17 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     const sent = listed ? JSON.stringify({ ...whole, ...(JSON.parse(payload) as Record<string, unknown>) }) : payload;
     const listedSender = listed && Object.keys(listed.sender).length > 0 ? listed.sender as DeclaredSender : null;
     // In line until a turn has it: whoever opens one first takes it along.
-    joinLine(sessionKey, {
-      id: item.id, key, text: item.text, author: item.meta.author,
-      sender: item.meta.route ? { route: item.meta.route } : {}, body: JSON.parse(payload) as Record<string, unknown>,
-    });
+    try {
+      joinLine(sessionKey, {
+        id: item.id, key, text: item.text, author: item.meta.author,
+        sender: item.meta.route ? { route: item.meta.route } : {}, body: JSON.parse(payload) as Record<string, unknown>,
+      });
+    } catch (err) {
+      // Whoever said 202 for it wrote it already; this try still sends it.
+      console.warn(`[steer] ${sessionKey} ${item.id}: not written while it waits: ${err instanceof Error ? err.message : String(err)}`);
+    }
     let failures = 0;
+    let unreachable = 0;
     let sending = false;
     let done = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -284,14 +340,20 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       timer = setTimeout(() => { void attempt(); }, ms);
       timer.unref?.();
     };
-    const refused = (why: string) => {
-      failures++;
+    /** `passing`: nobody could take it (a 5xx, no engine, a throw), which says nothing about the message. */
+    const refused = (why: string, passing: boolean) => {
       console.warn(`[steer] ${sessionKey} ${item.id}: ${why}`);
+      if (passing) {
+        unreachable = Math.min(5, unreachable + 1);
+        later(Math.min(60_000, 2_000 * 2 ** unreachable));
+        return;
+      }
+      failures++;
+      // Said on its status, and the copy stays: the chat's next turn or the next start carries it.
       if (failures >= 5) {
         finish();
-        leaveLine(sessionKey, key);
         noteSteerFailed(sessionKey, item.id);
-        console.warn(`[steer] ${sessionKey} ${item.id}: given up after ${failures} refusals`);
+        console.warn(`[steer] ${sessionKey} ${item.id}: not sent after ${failures} refusals, kept in the chat's line`);
         return;
       }
       later(Math.min(60_000, 2_000 * 2 ** failures));
@@ -338,11 +400,12 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
           return;
         }
         if (resp?.status === 409 && answer?.code === "stream_in_flight") { later(5_000); return; }
-        refused(`the chat route answered ${resp?.status ?? "nothing"} ${String(answer?.code ?? "")}`);
+        const passing = !resp || resp.status >= 500 || answer?.code === "topics_routing_incompatible";
+        refused(`the chat route answered ${resp?.status ?? "nothing"} ${String(answer?.code ?? "")}`, passing);
       } catch (err) {
         // Not a refusal the route wrote: a throw (a busy database on the row's
         // append). Called with `void`, it would end the process.
-        refused(`the chat route threw: ${err instanceof Error ? err.message : String(err)}`);
+        refused(`the chat route threw: ${err instanceof Error ? err.message : String(err)}`, true);
       } finally {
         sending = false;
       }

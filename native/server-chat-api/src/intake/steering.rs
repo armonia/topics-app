@@ -60,7 +60,7 @@ pub struct SteerItem {
 
 impl SteerItem {
     /// Every steered row carries a key, so writing it twice stores it once.
-    fn key(&self) -> &str {
+    pub fn key(&self) -> &str {
         self.meta.key.as_deref().unwrap_or(&self.id)
     }
 }
@@ -154,12 +154,17 @@ pub fn steered_taken(port: &impl IntakePort, state: &IntakeState, session_key: &
         Ok(stored) => stored,
         Err(error) => {
             match port.key_taken_by(&error, session_key, Some(key)) {
-                Some(taken) => port.note_steer_message(session_key, &item.id, &taken),
+                Some(taken) => {
+                    state.room.leave(session_key, key);
+                    port.note_steer_message(session_key, &item.id, &taken)
+                }
                 None => eprintln!("[steer] {session_key} {}: taken by the turn, row not written: {error}", item.id),
             }
             return;
         }
     };
+    // The row is its copy now.
+    state.room.leave(session_key, key);
     let row = js::display_opt(stored.get("id"));
     port.idempotency_remember(&slot, &row);
     port.note_steer_message(session_key, &item.id, &row);
@@ -191,9 +196,17 @@ pub enum ReplayOutcome {
     GaveUp,
 }
 
+/// Why a try did not get the message a turn.
+enum Refused {
+    Busy,
+    Unreachable,
+    Refusal,
+}
+
 /// The ordinary turn of a steered message the running turn did not take: sent
 /// when the session is free, a turn end being the signal and a timer the
-/// backup. Somebody else's turn waits; five other refusals give up.
+/// backup. Somebody else's turn waits, as does a route nobody can serve; five
+/// refusals stop the tries and say so.
 pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, route: &impl Route, session_key: &str, item: &SteerItem) -> ReplayOutcome {
     let key = item.key().to_string();
     state.pending().remove(&format!("{session_key} {key}"));
@@ -212,11 +225,15 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
     if let Some(kept) = kept.as_object_mut() {
         kept.remove("messages");
     }
-    state.room.join(session_key, Waiting {
+    let joined = state.room.join(session_key, Waiting {
         id: item.id.clone(), key: key.clone(), text: item.text.clone(), author: item.meta.author.clone(),
         sender: item.meta.route.as_ref().map_or_else(|| json!({}), |route| json!({ "route": route })), body: kept,
         ..Waiting::default()
     });
+    // Whoever said 202 for it wrote it already; this try still sends it.
+    if let Err(error) = joined {
+        eprintln!("[steer] {session_key} {}: not written while it waits: {error}", item.id);
+    }
     // What the line keeps is the request as it arrived, with the marks of its row
     // and its sender: sent by itself it is the same message.
     let listed = state.room.get(session_key, &key);
@@ -231,6 +248,7 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
     }
     let sender = listed.map(|w| w.sender).filter(|s| s.as_object().is_some_and(|s| !s.is_empty()));
     let mut failures = 0u32;
+    let mut unreachable = 0u32;
     loop {
         let wait = if port.is_streaming(session_key).is_some() {
             5_000
@@ -263,8 +281,11 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
                     }
                     return ReplayOutcome::AlreadyStored;
                 }
-                Ok(Answer::Json { status: 409, body }) if body["code"] == "stream_in_flight" => Some(false),
-                Ok(Answer::Json { .. }) | Ok(Answer::Thrown(_)) | Err(_) => Some(true),
+                Ok(Answer::Json { status: 409, body }) if body["code"] == "stream_in_flight" => Some(Refused::Busy),
+                // Nobody could take it (a 5xx, no engine for its model, a throw): not a verdict on the message.
+                Ok(Answer::Json { status, body }) if status >= 500 || body["code"] == "topics_routing_incompatible" => Some(Refused::Unreachable),
+                Ok(Answer::Thrown(_)) | Err(_) => Some(Refused::Unreachable),
+                Ok(Answer::Json { .. }) => Some(Refused::Refusal),
             };
             match refused {
                 None => {
@@ -275,11 +296,15 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
                     state.room.settle(session_key, &key);
                     return ReplayOutcome::Sent;
                 }
-                Some(false) => 5_000,
-                Some(true) => {
+                Some(Refused::Busy) => 5_000,
+                Some(Refused::Unreachable) => {
+                    unreachable = 5.min(unreachable + 1);
+                    60_000.min(2_000 * 2u64.pow(unreachable))
+                }
+                Some(Refused::Refusal) => {
                     failures += 1;
+                    // Said on its status, and the copy stays: the chat's next turn or the next start carries it.
                     if failures >= 5 {
-                        state.room.leave(session_key, &key);
                         port.note_steer_failed(session_key, &item.id);
                         return ReplayOutcome::GaveUp;
                     }

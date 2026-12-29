@@ -55,3 +55,31 @@ SHALL be told to the parent with the words.
 - **GIVEN** a message answered `202` with `project_paused`
 - **WHEN** the server is killed and started again, and the project goes on
 - **THEN** the chat holds the message once
+
+A message answered with 202 SHALL be on disk before the answer, a message
+steered into the running turn until the model reads it: when the disk does not
+take it the answer is a 503 (`waiting_not_saved`) and nothing is said to be
+taken. A message that gets no key from its sender SHALL get one before its copy
+is written. A 5xx, an engine that is not there or a route that throws say nothing
+about the message: it SHALL be tried again, at a slower pace, with no limit.
+After five other refusals its status SHALL say it failed and the copy SHALL stay
+for the chat's next turn. The note on what a message mentions SHALL be worked
+out for each message with its own author, before messages are merged.
+
+#### Scenario: a paused message with no key and a killed server
+- **GIVEN** a message with no `clientMessageId` held by the project pause
+- **WHEN** the server is killed after its turn has started, and started again
+- **THEN** the chat holds the message once
+
+#### Scenario: a steered message and a killed server
+- **GIVEN** a message answered `202` as steered and not read yet
+- **WHEN** the server is killed and started again
+- **THEN** it is sent in a turn of its own, once
+
+#### Scenario: the engine is away for more than a minute
+- **WHEN** a held message cannot be taken for longer than the quick tries last
+- **THEN** it is delivered when the engine is back
+
+#### Scenario: the disk refuses the line
+- **WHEN** a message for a busy chat cannot be written
+- **THEN** the answer is 503 and not 202

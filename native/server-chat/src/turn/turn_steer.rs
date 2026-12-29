@@ -45,6 +45,10 @@ impl SteerState {
 pub trait SteerSink: Send + Sync {
     fn taken(&self, session_key: &str, item: &SteerItem) -> Result<(), String>;
     fn returned(&self, session_key: &str, item: &SteerItem) -> Result<(), String>;
+    /// The person pressed Stop before the turn read it: it is not sent.
+    fn held(&self, _session_key: &str, _item: &SteerItem) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// The control channel of a detached turn.
@@ -157,7 +161,8 @@ impl TurnSteer {
             let done = match outcome {
                 SteerOutcome::Taken => sink.taken(session_key, item),
                 SteerOutcome::Returned => sink.returned(session_key, item),
-                SteerOutcome::Held | SteerOutcome::Unknown => Ok(()),
+                SteerOutcome::Held => sink.held(session_key, item),
+                SteerOutcome::Unknown => Ok(()),
             };
             if let Err(error) = done {
                 eprintln!("[steer] {session_key} {}: the sink failed on {}: {error}", item.id, outcome.word());

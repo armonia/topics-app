@@ -48,7 +48,7 @@ A goal or turn-end hook nudge held for the machine SHALL be on disk too, and a g
 
 #### Scenario: nobody can take a held message
 - **WHEN** a held message is sent while the server closes, the chat's engine is not there or the route fails
-- **THEN** it SHALL stay on disk, SHALL be tried again for a minute, and SHALL be sent after the next restart at the latest
+- **THEN** it SHALL stay on disk and SHALL be tried again, at a slow pace after the first minute, until the chat takes it
 
 #### Scenario: a person writes in a chat that is in line
 - **WHEN** a person's turn starts in a chat that is waiting, wherever it stands in the line

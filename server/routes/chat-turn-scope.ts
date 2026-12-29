@@ -54,7 +54,7 @@ export interface ChatTurnScope {
   cacheCreationTokens: number | undefined;
   cacheReadTokens: number | undefined;
   captureProviderUsage: (message: ProviderDoneMessage | undefined) => void;
-  carried: { rowId: string; content: string; }[];
+  carried: { rowId: string; content: string; read: string; }[];
   carry: Carry | null;
   chatIdempotency: IdempotencyCache;
   chunkCount: number;

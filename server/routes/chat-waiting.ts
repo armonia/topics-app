@@ -46,6 +46,14 @@ export function storeWaiting(
   return { rowId: stored.id, content: waiting.text };
 }
 
+/**
+ * What the model reads of a waiting message: with the note worked out for its
+ * own writer when it arrived, or the bare words when there is none.
+ */
+export function readOf(waiting: WaitingMessage): string {
+  return typeof waiting.body.modelText === "string" ? waiting.body.modelText : waiting.text;
+}
+
 /** The fields of a request that wait with its message. */
 export function keptBody(body: Record<string, unknown>, sentByAgent: boolean): Record<string, unknown> {
   const { messages: _, steer: _s, deliverWhenIdle: _d, savingStoredRow: _r, resumeRow: _u, ...kept } = body;
@@ -62,10 +70,12 @@ export function takeForTurn(
   store: (waiting: WaitingMessage) => { rowId: string; content: string } | null,
   turn: {
     sessionKey: string; body: Record<string, unknown>; words: string | null;
-    ownKey: string | null; adopted: boolean; carried: Array<{ rowId: string; content: string }>;
+    ownKey: string | null; adopted: boolean; carried: Array<{ rowId: string; content: string; read: string }>;
   },
 ): {
   after: WaitingMessage[];
+  /** What the model reads of the turn's own message, when it waited in line. */
+  ownRead: string | undefined;
   /** Nothing starts: what was taken waits again. */
   abandon(): void;
   hold(lead: { rowId: string; key: string | null; text: string; author: unknown; sender: WaitingMessage["sender"]; body: Record<string, unknown> } | null): Batch | undefined;
@@ -77,13 +87,14 @@ export function takeForTurn(
   const write = (waiting: WaitingMessage) => {
     const row = store(waiting);
     if (row) {
-      carried.push(row);
+      carried.push({ ...row, read: readOf(waiting) });
       held.push(waiting.key);
     } else holdBatch(sessionKey, [waiting.key])?.release();
   };
   line.before.forEach(write);
   return {
     after: line.after,
+    ownRead: typeof line.own?.body.modelText === "string" ? line.own.body.modelText : undefined,
     abandon() {
       holdBatch(sessionKey, [...held, ...line.after.map((w) => w.key), ...(line.own ? [line.own.key] : [])])?.release();
     },
@@ -125,7 +136,8 @@ export function listHeld(held: { sessionKey: string; payload: string; sender?: W
   const key = body.clientMessageId;
   const text = last?.role === "user" && typeof last.content === "string" ? last.content : "";
   if (typeof key !== "string" || !text.trim() || text.trim().startsWith("/") || body.questionAnswer || body.scheduledJob || body.hookNudge) return;
-  const { messages: _, ...kept } = body;
+  // The note for the model is the server's to write, never the request's.
+  const { messages: _, modelText: _m, ...kept } = body;
   joinLine(held.sessionKey, { id: key, key, text, author: null, sender: held.sender ?? {}, body: kept, volatile: true });
   waitingInLine(held.sessionKey, key);
 }

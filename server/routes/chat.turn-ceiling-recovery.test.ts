@@ -286,6 +286,26 @@ describe("the ceiling turned off after a restart", () => {
   });
 });
 
+describe("a steer message held for the machine", () => {
+  // Two such messages were answered 202 and gone after a restart, with no row.
+  test("is on disk, survives a restart and is sent once", async () => {
+    const store = heldTurnFile(`${ROOT}/held-steer.json`);
+    setHeldTurnStore(store);
+    const { sessionKey } = newChat("held-steer");
+    const resp = await post(sessionKey, "STEER-HELD", { fromAgent: true, steer: true, clientMessageId: "verdicts-1" });
+    expect(resp.status).toBe(202);
+    expect(((await resp.json()) as { code: string }).code).toBe("machine_busy");
+    freshCeiling();
+    _forgetHeldTurns();
+    restoreHeldTurns();
+    room();
+    await sentOnce(sessionKey, "STEER-HELD");
+    end(sessionKey);
+    await until(() => store.all().length === 0);
+    expect(said(sessionKey, "STEER-HELD")).toBe(1);
+  });
+});
+
 describe("an agent's message held for the machine", () => {
   test("is on disk, survives a restart and a busy chat, and is sent once", async () => {
     const file = `${ROOT}/held.json`;

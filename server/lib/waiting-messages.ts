@@ -42,21 +42,20 @@ export function attachWaitingStore(store: Database | null): void {
   db = store;
 }
 
-/** A busy or closing database must not fail the request: the line still holds in memory. */
-function write(sql: string, params: Array<string | null>): void {
+/** Where a failed write changes nothing for the sender: said, and the line holds in memory. */
+function tryWrite(change: () => void): void {
   try {
-    db?.prepare(sql).run(...params);
+    change();
   } catch (err) {
     console.warn(`[chat] waiting line not written: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
 function save(sessionKey: string, w: WaitingMessage): void {
-  write(
+  db?.prepare(
     `INSERT INTO waiting_messages (session_key, message_key, id, text, author, sender, body, row_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(session_key, message_key) DO UPDATE SET row_id = excluded.row_id`,
-    [sessionKey, w.key, w.id, w.text, w.author == null ? null : JSON.stringify(w.author), JSON.stringify(w.sender), JSON.stringify(w.body), w.row ?? null],
-  );
+       ON CONFLICT(session_key, message_key) DO UPDATE SET row_id = excluded.row_id, id = excluded.id`,
+  ).run(sessionKey, w.key, w.id, w.text, w.author == null ? null : JSON.stringify(w.author), JSON.stringify(w.sender), JSON.stringify(w.body), w.row ?? null);
 }
 
 /** Every message the store holds, by chat, in the order their rows stand, the ones without a row last and in order of arrival. */
@@ -94,19 +93,34 @@ export function getWaiting(sessionKey: string, key: string): WaitingMessage | un
 
 /**
  * At the back of the line. A key already there keeps its place, and is written
- * now if only memory held it: whoever joins says it is taken.
+ * now if only memory held it: whoever joins says it is taken. Throws when the
+ * disk refuses it: nothing may then answer that it is taken.
  */
 export function joinLine(sessionKey: string, waiting: WaitingMessage): void {
   const listed = getWaiting(sessionKey, waiting.key);
   if (listed) {
     if (listed.volatile && !waiting.volatile) {
-      listed.volatile = false;
       save(sessionKey, listed);
+      listed.volatile = false;
     }
     return;
   }
   if (!waiting.volatile) save(sessionKey, waiting);
   lines.set(sessionKey, [...(lines.get(sessionKey) ?? []), waiting]);
+}
+
+/** The sender of a listed message asks about it by `id` from now on. */
+export function renameWaiting(sessionKey: string, key: string, id: string): void {
+  const listed = getWaiting(sessionKey, key);
+  if (!listed) return;
+  listed.id = id;
+  tryWrite(() => save(sessionKey, listed));
+}
+
+/** The turn that held it is over without reading it: it waits again. */
+export function releaseLine(sessionKey: string, key: string): void {
+  const listed = getWaiting(sessionKey, key);
+  if (listed) listed.taken = false;
 }
 
 /** Back in line as the store held it: nothing to write. */
@@ -118,7 +132,8 @@ export function leaveLine(sessionKey: string, key: string): void {
   if (!getWaiting(sessionKey, key)) return;
   const left = lines.get(sessionKey)!.filter((w) => w.key !== key);
   if (left.length > 0) lines.set(sessionKey, left); else lines.delete(sessionKey);
-  write(`DELETE FROM waiting_messages WHERE session_key = ? AND message_key = ?`, [sessionKey, key]);
+  // A copy left behind is sent again and found already stored.
+  tryWrite(() => db?.prepare(`DELETE FROM waiting_messages WHERE session_key = ? AND message_key = ?`).run(sessionKey, key));
 }
 
 /** Its sender is done with it. A message with a row stays until a turn hears the model. */
@@ -161,7 +176,8 @@ export function takeLine(sessionKey: string, ownKey: string | null, ownRow: stri
 /** The turn wrote the row of `waiting`, or sends it again: listed as taken, before the message `beforeKey` when it was not there yet. */
 export function bindWaiting(sessionKey: string, waiting: WaitingMessage, beforeKey?: string): void {
   const bound = { ...waiting, taken: true };
-  save(sessionKey, bound);
+  // Its row is written already: a copy the disk refuses changes nothing for the sender.
+  tryWrite(() => save(sessionKey, bound));
   const line = [...(lines.get(sessionKey) ?? [])];
   const at = line.findIndex((w) => w.key === bound.key);
   if (at >= 0) line[at] = bound;
