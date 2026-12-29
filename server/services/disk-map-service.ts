@@ -167,12 +167,16 @@ export function createDiskMapService(deps: DiskMapDeps) {
   const hot = deps.hot ?? (() => false);
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => { setTimeout(done, ms).unref?.(); }));
   let saved: Saved = { roots: {}, folders: {}, volumes: {}, growth: [], disks: [], startedAt: null, measuredAt: null };
+  /** When the round a restart cut began: the next one goes on from there. */
+  let cut: string | null = null;
   try {
     const read = JSON.parse(readFileSync(file, "utf8")) as Partial<Saved>;
     saved = {
       roots: read.roots ?? {}, folders: read.folders ?? {}, volumes: read.volumes ?? {}, growth: read.growth ?? [],
       disks: read.disks ?? [], startedAt: (!read.underWay && read.startedAt) || null, measuredAt: read.measuredAt ?? null,
     };
+    // What was read more than a day ago is read again.
+    if (read.underWay && read.startedAt && now() - Date.parse(read.startedAt) < DAY_MS) cut = read.startedAt;
   } catch { /* first run, or an unreadable file: everything is measured again */ }
   let busy = false;
   let paused = false;
@@ -257,7 +261,9 @@ export function createDiskMapService(deps: DiskMapDeps) {
     busy = true;
     stopping = false;
     try {
-      saved.startedAt = new Date(now()).toISOString();
+      const since = cut;
+      cut = null;
+      saved.startedAt = since ?? new Date(now()).toISOString();
       saved.underWay = true;
       save();
       await readDisks();
@@ -276,7 +282,9 @@ export function createDiskMapService(deps: DiskMapDeps) {
       watch?.take(marks);
 
       const record = (root: CatalogRoot, node: ScannedNode | null) => {
-        const measuredAt = new Date(now()).toISOString();
+        // Read before the cut: it keeps the time of that reading.
+        const before = since ? saved.roots[root.path]?.folder.measuredAt : undefined;
+        const measuredAt = node && since && before && before >= since ? before : new Date(now()).toISOString();
         const folder: DiskFolder = node
           ? { ...toFolder(root.path, node, measuredAt), name: root.path }
           : { path: root.path, name: root.path, bytes: null, reclaimBytes: null, unreadable: 1, measuredAt, children: [] };
@@ -296,11 +304,13 @@ export function createDiskMapService(deps: DiskMapDeps) {
         depth: DEPTH,
         top: TOP,
         state: join(dataDir, "disk-round"),
-        ...(watch ? { marks } : {}),
+        ...(watch && !since ? { marks } : {}),
+        ...(since ? { since: Date.parse(since) } : {}),
       }, { root: (index, node) => record(open[index]!, node), between: goOn });
       if (!finished) return;
       watch?.done();
-      if (whole) wholeAt = now();
+      // What changed before this server was watching is not known: the next one reads everything.
+      if (whole && !since) wholeAt = now();
       saved.measuredAt = new Date(now()).toISOString();
       await remember(now());
     } finally {
@@ -384,8 +394,10 @@ export function createDiskMapService(deps: DiskMapDeps) {
     return { scanner: scanner !== null, measuring: busy, paused, measuredAt: saved.measuredAt, volumes: out, growth: saved.growth };
   }
 
-  /** A round by itself: a day after the last one began, and never on a hot computer. */
+  /** A round by itself: a day after the last one began, and never on a hot computer.
+   *  One that was cut goes on at once: it slows down by itself. */
   function due(): boolean {
+    if (cut) return !busy;
     const last = saved.startedAt ?? saved.measuredAt;
     return !busy && !hot() && (!last || now() - Date.parse(last) >= DAY_MS);
   }
