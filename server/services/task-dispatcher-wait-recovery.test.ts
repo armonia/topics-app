@@ -4,8 +4,11 @@
  *
  * @covers LOOP-SPAWN-01
  * @covers KANBAN-07
+ * @covers KANBAN-RECON-04
  */
 import { expect, test } from "bun:test";
+import { STEP_OWNERS_DDL } from "../db/test-schema";
+import { setCardChoice } from "./step-owners";
 import { harness, PID } from "./task-dispatcher-overflow.harness";
 
 function waitingInProgress() {
@@ -46,4 +49,26 @@ test("a card stopped while git answered stays stopped", async () => {
   };
   await h.poll();
   expect(h.task("held")).toMatchObject({ status: "backlog", dispatchState: "stopped" });
+});
+
+test("a card archived while git answered is left alone", async () => {
+  const h = waitingInProgress();
+  h.svc.branchToKeep = async () => {
+    h.db.run("UPDATE tasks SET archived = 1 WHERE id = 'held'");
+    return "topics/own-work";
+  };
+  await h.poll();
+  expect(h.task("held")).toMatchObject({ status: "in_progress", assignedTopicId: "topic-held" });
+});
+
+test("a card whose work goes to a person while git answered is left alone", async () => {
+  const h = waitingInProgress();
+  for (const statement of STEP_OWNERS_DDL.split(";")) h.db.run(statement);
+  h.svc.branchToKeep = async () => {
+    setCardChoice(h.db, "held", "work", "person", { actor: "user" });
+    return "topics/own-work";
+  };
+  await h.poll();
+  expect(h.svc.agentBarred("held")).toBe(true);
+  expect(h.task("held")).toMatchObject({ status: "in_progress", dispatchState: "waiting", assignedTopicId: "topic-held" });
 });

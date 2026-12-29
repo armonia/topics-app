@@ -7,6 +7,7 @@
  * @covers LOOP-SPAWN-01
  * @covers KANBAN-07
  * @covers MAIL-04
+ * @covers KANBAN-RECON-04
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -18,6 +19,7 @@ import { MAIL_SQL, mailbox, message } from "../mail/inbox/inbox-test-support";
 import { commitRound } from "../mail/inbox/store";
 import { wakeCardFromWait } from "../mail/waits/card-wake";
 import { createMailWaits } from "../mail/waits/service";
+import { isHeld } from "../services/step-owners";
 import { createTaskService } from "../services/tasks";
 import { createTasksRouter } from "./tasks";
 import { call, freshDb, makeCtx } from "./tasks-test-support";
@@ -62,6 +64,9 @@ async function setup() {
   return {
     db, waits, hook,
     row: () => db.prepare("SELECT status, dispatch_state, wait_reason, prior_branch, assigned_topic_id FROM tasks WHERE id = ?").get(card.id) as Record<string, string | null>,
+    held: () => isHeld(db, card.id),
+    // "I'll take it", through the person's own route.
+    take: async () => (await call(router, "POST", `/api/boards/${card.projectId}/tasks/${card.id}/take`, {}, { "X-Topics-Action-Origin": "interface" }))!.status,
     stop: () => { db.prepare("UPDATE tasks SET status = 'backlog', dispatch_state = 'stopped', assigned_topic_id = NULL WHERE id = ?").run(card.id); },
     defer: async () => (await call(router, "POST", `/api/sessions/s1/tasks/${card.id}/defer`, { reason: "the CI is running", minutes: 15 }))!,
     waitForMail: async () => (await call(router, "POST", "/api/sessions/s1/mail-waits", {
@@ -115,3 +120,18 @@ test("a card stopped while git answers gets no wait for a mail", async () => {
   expect(answer.status).toBe(409);
   expect(s.db.query("SELECT COUNT(*) AS n FROM mail_waits").get()).toEqual({ n: 0 });
 });
+
+for (const [name, ask] of [["a declared wait", "defer"], ["a wait for a mail", "waitForMail"]] as const) {
+  test(`a card a person takes while git answers stays theirs, with its conversation: ${name}`, async () => {
+    const s = await setup();
+    let taken: Promise<number> | undefined;
+    s.hook.whileGitAnswers = () => { taken = s.take(); };
+    const answer = await s[ask]();
+    expect(await taken).toBe(200);
+    expect(s.held()).toBe(true);
+    expect(s.row()).toMatchObject({ status: "in_progress", assigned_topic_id: "top-wait", wait_reason: null });
+    expect(answer.status).toBe(409);
+    expect((await answer.json()).code).toBe("card_changed");
+    expect(s.db.query("SELECT COUNT(*) AS n FROM mail_waits").get()).toEqual({ n: 0 });
+  });
+}
