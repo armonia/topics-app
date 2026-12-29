@@ -133,7 +133,12 @@ test("a chat opened by hand: dragged under another, it reports to it, detaches w
     const projectBox = (await project.boundingBox())!;
     const handBox = (await row(page, hand.name).boundingBox())!;
     expect(handBox.y, "the chat is not listed under its new project").toBeGreaterThan(projectBox.y);
-    expect(handBox.x, "the chat is not indented under its new project").toBeGreaterThan(projectBox.x);
+    // Names share one column (LAYOUT-47): what says «inside» is the project's card, drawn around its rows.
+    const card = page.locator("[data-project-folder]").filter({ has: project });
+    await expect(card.getByRole("treeitem", { name: hand.name, exact: true }), "the chat is not in its project's card").toBeVisible();
+    const cardBox = (await card.boundingBox())!;
+    expect(handBox.x, "the chat sticks out of its project's card").toBeGreaterThan(cardBox.x);
+    expect(handBox.y + handBox.height, "the chat hangs below its project's card").toBeLessThanOrEqual(cardBox.y + cardBox.height);
     await page.screenshot({ path: test.info().outputPath("in-project-1440.png") });
   } finally {
     await deleteTopic(request, hand.id).catch(() => {});
