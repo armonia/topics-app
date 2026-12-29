@@ -38,6 +38,12 @@ pub struct Waiting {
     /// Not written to the store: nobody was told it is taken, or another store
     /// keeps it. It is written once a turn binds it to a row.
     pub volatile: bool,
+    /// Written to the agent CLI's stdin: `{ uuid, meta }`, the uuid its
+    /// `command_lifecycle` names and what its row needs.
+    pub wire: Option<Value>,
+    /// Read back with a `wire` and not yet claimed by the turn that survived
+    /// with the CLI.
+    pub restored: bool,
 }
 
 /// Where the line is written.
@@ -121,13 +127,13 @@ impl WaitingRoom {
 
     /// The same message already in line: the same key, or the same sender and
     /// text. One a turn already took is not in line: the same words again are
-    /// a new message.
+    /// a new message. One the CLI holds is still found by its key.
     pub fn find(&self, session_key: &str, key: Option<&str>, text: &str, author: &Option<Value>, sender: &Value) -> Option<Waiting> {
         let probe = Waiting { author: author.clone(), sender: sender.clone(), ..Waiting::default() };
         let inner = self.lock();
-        inner.lines.get(session_key)?.iter().filter(|w| !w.taken).find(|w| match key {
-            Some(key) => w.key == key,
-            None => w.text == text && w.from() == probe.from(),
+        inner.lines.get(session_key)?.iter().find(|w| match key {
+            Some(key) => w.key == key && (!w.taken || w.wire.is_some()),
+            None => !w.taken && w.text == text && w.from() == probe.from(),
         }).cloned()
     }
 
@@ -169,13 +175,39 @@ impl WaitingRoom {
             }
         }
     }
-    /// Back in line as the store held it: nothing to write.
-    pub fn restore(&self, session_key: &str, waiting: Waiting) {
+    /// Back in line as the store held it: nothing to write. One the CLI was
+    /// given stays taken, so no turn carries it while the CLI may still read it.
+    pub fn restore(&self, session_key: &str, mut waiting: Waiting) {
+        if waiting.wire.is_some() {
+            (waiting.taken, waiting.restored) = (true, true);
+        }
         let mut inner = self.lock();
         let line = inner.lines.entry(session_key.to_string()).or_default();
         if !line.iter().any(|w| w.key == waiting.key) {
             line.push(waiting);
         }
+    }
+
+    /// The listed message is about to be written to the CLI's stdin.
+    pub fn bind_wire(&self, session_key: &str, key: &str, wire: Value) {
+        let writer = self.writer(session_key);
+        let _one = writer.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(waiting) = self.change(session_key, key, |w| w.wire = Some(wire)) {
+            if let Err(error) = self.save(session_key, &waiting) {
+                eprintln!("[chat] waiting line, {session_key} {key}: {error}");
+            }
+        }
+    }
+
+    /// What the last server wrote to a CLI that lived on, handed once to
+    /// whoever adopts its turn.
+    pub fn claim_wired(&self, session_key: &str) -> Vec<Waiting> {
+        let mut inner = self.lock();
+        let line = inner.lines.get_mut(session_key).into_iter().flatten();
+        line.filter(|w| w.restored && w.wire.is_some()).map(|w| {
+            w.restored = false;
+            w.clone()
+        }).collect()
     }
 
     pub fn get(&self, session_key: &str, key: &str) -> Option<Waiting> {
@@ -261,10 +293,20 @@ impl WaitingRoom {
 
     /// The turn never reached the model: its messages wait again, rows and all.
     pub fn release(&self, session_key: &str, keys: &[String]) {
-        let mut inner = self.lock();
-        for waiting in inner.lines.get_mut(session_key).into_iter().flatten() {
+        let writer = self.writer(session_key);
+        let _one = writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut unwired = Vec::new();
+        for waiting in self.lock().lines.get_mut(session_key).into_iter().flatten() {
             if keys.contains(&waiting.key) {
-                waiting.taken = false;
+                (waiting.taken, waiting.restored) = (false, false);
+                if waiting.wire.take().is_some() {
+                    unwired.push(waiting.clone());
+                }
+            }
+        }
+        for waiting in unwired {
+            if let Err(error) = self.save(session_key, &waiting) {
+                eprintln!("[chat] waiting line, {session_key} {}: {error}", waiting.key);
             }
         }
     }

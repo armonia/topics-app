@@ -422,7 +422,7 @@ mod tests {
         }
 
         fn park(&self, payload: String) {
-            assert!(self.door.hold("s", "go on", payload, None, sender(self.app.ctx.db.clone(), self.posted.clone())));
+            assert_eq!(self.door.hold("s", "go on", payload, None, sender(self.app.ctx.db.clone(), self.posted.clone())), Ok(true));
         }
 
         /// Frees the machine and waits for the line to empty.
@@ -528,7 +528,7 @@ mod tests {
         let body = serde_json::from_str(&message()).ok();
         let answer = Again(rig.app.clone()).post(ChatRequest { body, server_built: true, ..ChatRequest::default() }).await;
         assert_eq!(answer.err().as_deref(), Some("the server is closing"));
-        assert!(rig.door.hold("s", "k", message(), None, held_sender(&rig.app)));
+        assert_eq!(rig.door.hold("s", "k", message(), None, held_sender(&rig.app)), Ok(true));
         rig.busy.0.lock().unwrap().clear();
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(rig.door.held().len(), 1, "on disk for the next boot");

@@ -30,6 +30,10 @@ export interface WaitingMessage {
   row?: string;
   /** A turn has it and the model has not spoken yet. */
   taken?: boolean;
+  /** Written to the agent CLI's stdin: the uuid its `command_lifecycle` names, and what its row needs. */
+  wire?: { uuid: string; meta: unknown };
+  /** Read back with a `wire` and not yet claimed by the turn that survived with the CLI. */
+  restored?: boolean;
   /** Not written to the store: nobody was told it is taken, or another store keeps it. It is written once a turn binds it. */
   volatile?: boolean;
 }
@@ -53,16 +57,16 @@ function tryWrite(change: () => void): void {
 
 function save(sessionKey: string, w: WaitingMessage): void {
   db?.prepare(
-    `INSERT INTO waiting_messages (session_key, message_key, id, text, author, sender, body, row_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(session_key, message_key) DO UPDATE SET row_id = excluded.row_id, id = excluded.id`,
-  ).run(sessionKey, w.key, w.id, w.text, w.author == null ? null : JSON.stringify(w.author), JSON.stringify(w.sender), JSON.stringify(w.body), w.row ?? null);
+    `INSERT INTO waiting_messages (session_key, message_key, id, text, author, sender, body, row_id, wire) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(session_key, message_key) DO UPDATE SET row_id = COALESCE(excluded.row_id, row_id), id = excluded.id, wire = excluded.wire`,
+  ).run(sessionKey, w.key, w.id, w.text, w.author == null ? null : JSON.stringify(w.author), JSON.stringify(w.sender), JSON.stringify(w.body), w.row ?? null, w.wire ? JSON.stringify(w.wire) : null);
 }
 
 /** Every message the store holds, by chat, in the order their rows stand, the ones without a row last and in order of arrival. */
 export function storedLine(): Array<{ sessionKey: string; waiting: WaitingMessage }> {
   if (!db) return [];
   const rows = db.query(
-    `SELECT w.session_key, w.message_key, w.id, w.text, w.author, w.sender, w.body, w.row_id FROM waiting_messages w
+    `SELECT w.session_key, w.message_key, w.id, w.text, w.author, w.sender, w.body, w.row_id, w.wire FROM waiting_messages w
        LEFT JOIN messages m ON m.id = w.row_id ORDER BY w.session_key, m.sort_order IS NULL, m.sort_order, w.rowid`,
   ).all() as Array<Record<string, string | null>>;
   return rows.map((r) => ({
@@ -72,6 +76,7 @@ export function storedLine(): Array<{ sessionKey: string; waiting: WaitingMessag
       author: r.author ? JSON.parse(r.author) : null,
       sender: JSON.parse(r.sender!), body: JSON.parse(r.body!),
       ...(r.row_id ? { row: r.row_id } : {}),
+      ...(r.wire ? { wire: JSON.parse(r.wire) as WaitingMessage["wire"] } : {}),
     },
   }));
 }
@@ -82,9 +87,12 @@ const from = (author: unknown, sender: WaitingMessage["sender"]) => JSON.stringi
 /**
  * The same message already in line: the same key, or the same sender and text.
  * One a turn already took is not in line: the same words again are a new message.
+ * One the CLI holds is still found by its key.
  */
 export function findWaiting(sessionKey: string, key: string | null, text: string, author: unknown, sender: WaitingMessage["sender"]): WaitingMessage | undefined {
-  return lines.get(sessionKey)?.find((w) => !w.taken && (key !== null ? w.key === key : w.text === text && from(w.author, w.sender) === from(author, sender)));
+  return lines.get(sessionKey)?.find((w) => (key !== null
+    ? w.key === key && (!w.taken || w.wire !== undefined)
+    : !w.taken && w.text === text && from(w.author, w.sender) === from(author, sender)));
 }
 
 export function getWaiting(sessionKey: string, key: string): WaitingMessage | undefined {
@@ -120,12 +128,37 @@ export function renameWaiting(sessionKey: string, key: string, id: string): void
 /** The turn that held it is over without reading it: it waits again. */
 export function releaseLine(sessionKey: string, key: string): void {
   const listed = getWaiting(sessionKey, key);
-  if (listed) listed.taken = false;
+  if (!listed) return;
+  listed.taken = false;
+  listed.restored = false;
+  if (!listed.wire) return;
+  delete listed.wire;
+  tryWrite(() => save(sessionKey, listed));
 }
 
-/** Back in line as the store held it: nothing to write. */
+/**
+ * Back in line as the store held it: nothing to write. One the CLI was given
+ * stays taken, so no turn carries it while the CLI may still read it.
+ */
 export function restoreLine(sessionKey: string, waiting: WaitingMessage): void {
-  if (!getWaiting(sessionKey, waiting.key)) lines.set(sessionKey, [...(lines.get(sessionKey) ?? []), waiting]);
+  if (getWaiting(sessionKey, waiting.key)) return;
+  const back = waiting.wire ? { ...waiting, taken: true, restored: true } : waiting;
+  lines.set(sessionKey, [...(lines.get(sessionKey) ?? []), back]);
+}
+
+/** The listed message is about to be written to the CLI's stdin. */
+export function bindWire(sessionKey: string, key: string, wire: NonNullable<WaitingMessage["wire"]>): void {
+  const listed = getWaiting(sessionKey, key);
+  if (!listed) return;
+  listed.wire = wire;
+  tryWrite(() => save(sessionKey, listed));
+}
+
+/** What the last server wrote to a CLI that lived on, handed once to whoever adopts its turn. */
+export function claimWired(sessionKey: string): WaitingMessage[] {
+  const wired = (lines.get(sessionKey) ?? []).filter((w) => w.wire && w.restored);
+  for (const waiting of wired) waiting.restored = false;
+  return wired;
 }
 
 export function leaveLine(sessionKey: string, key: string): void {

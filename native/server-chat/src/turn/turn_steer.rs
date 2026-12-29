@@ -49,6 +49,12 @@ pub trait SteerSink: Send + Sync {
     fn held(&self, _session_key: &str, _item: &SteerItem) -> Result<(), String> {
         Ok(())
     }
+    /// About to be written to the agent CLI's stdin under `uuid`.
+    fn written(&self, _session_key: &str, _item: &SteerItem, _uuid: &str) {}
+    /// What a previous server wrote to the CLI of this session, still unaccounted for.
+    fn claim(&self, _session_key: &str) -> Vec<(String, SteerItem)> {
+        Vec::new()
+    }
 }
 
 /// The control channel of a detached turn.
@@ -168,6 +174,23 @@ impl TurnSteer {
                 eprintln!("[steer] {session_key} {}: the sink failed on {}: {error}", item.id, outcome.word());
             }
         }
+    }
+
+    pub fn written(&self, session_key: &str, item: &SteerItem, uuid: &str) {
+        let sink = self.lock().sink.clone();
+        if let Some(sink) = sink {
+            sink.written(session_key, item, uuid);
+        }
+    }
+
+    pub fn claim(&self, session_key: &str) -> Vec<(String, SteerItem)> {
+        let sink = self.lock().sink.clone();
+        sink.map_or_else(Vec::new, |sink| sink.claim(session_key))
+    }
+
+    /// What became of messages no queue of this process holds.
+    pub fn settled(&self, session_key: &str, items: &[SteerItem], outcome: SteerOutcome) {
+        self.settle(session_key, items, outcome);
     }
 
     fn drain(inner: &mut Inner, session_key: &str) -> Vec<Pending> {

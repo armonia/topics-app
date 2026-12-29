@@ -26,6 +26,8 @@ export function storeWaiting(
   } as never);
   let stored: ReturnType<AppContext["appendLocalMessage"]>;
   try {
+    // Listed on disk before its row: the insert links the two in one write.
+    if (waiting.volatile) joinLine(sessionKey, { ...waiting, volatile: false });
     stored = ctx.appendLocalMessage(sessionKey, "user", waiting.text, (waiting.author ?? undefined) as never, marks, waiting.key);
   } catch (err) {
     console.warn(`[chat] ${sessionKey}: a waiting message was not stored: ${err instanceof Error ? err.message : String(err)}`);

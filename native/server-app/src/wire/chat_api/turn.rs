@@ -23,7 +23,7 @@ pub(crate) use stream::Columns;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -79,6 +79,8 @@ struct RouterState {
     navigated: Mutex<HashSet<String>>,
     /// The turns in flight, to tell them the server is stopping.
     turns: Mutex<Vec<(String, UnboundedSender<TurnMessage>)>>,
+    /// What was in line when the process stopped, and is still to send.
+    to_send: Mutex<Vec<(String, api::SteerItem)>>,
 }
 
 fn router_state(app: &App) -> Arc<RouterState> {
@@ -125,23 +127,30 @@ pub(super) fn start(app: &Arc<App>) {
     if let Some(steer) = app.services.find::<TurnSteer>() {
         steer.set_sink(Some(Arc::new(SteeredRows(Arc::downgrade(app)))));
     }
-    send_stored_line(app);
+    restore_stored_line(app);
 }
 
-/// What was in line when the process stopped goes back in line and is sent.
-fn send_stored_line(app: &Arc<App>) {
-    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+/// What was in line when the process stopped goes back in line, before any request.
+fn restore_stored_line(app: &Arc<App>) {
     let state = router_state(app);
     let restored = restore_line(&state.intake, line::stored(app));
+    if let Some(steer) = app.services.find::<TurnSteer>() {
+        for (session_key, item) in &restored {
+            steer.in_line(session_key, &item.id);
+        }
+    }
+    state.to_send.lock().unwrap_or_else(PoisonError::into_inner).extend(restored);
+}
+
+/// And is sent, once the server knows which turns survived the restart.
+pub(crate) fn send_stored_line(app: &Arc<App>) {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    let restored = std::mem::take(&mut *router_state(app).to_send.lock().unwrap_or_else(PoisonError::into_inner));
     if restored.is_empty() {
         return;
     }
     eprintln!("[chat] {} message(s) were waiting for a turn, sending them", restored.len());
-    let steer = app.services.find::<TurnSteer>();
     for (session_key, item) in restored {
-        if let Some(steer) = &steer {
-            steer.in_line(&session_key, &item.id);
-        }
         match Ports::new(app.clone(), HeaderMap::new(), None, false, false) {
             Ok(ports) => {
                 let _inside = runtime.enter();
@@ -185,6 +194,23 @@ impl SteerSink for SteeredRows {
         router_state(&ports.app).intake.room.release(session_key, &[steer_item(item).key().to_string()]);
         replay(ports.app.clone(), ports, session_key.to_string(), steer_item(item));
         Ok(())
+    }
+
+    fn written(&self, session_key: &str, item: &QueuedSteer, uuid: &str) {
+        let Some(app) = self.0.upgrade() else { return };
+        router_state(&app).intake.room.bind_wire(session_key, steer_item(item).key(), json!({ "uuid": uuid, "meta": item.meta }));
+    }
+
+    fn claim(&self, session_key: &str) -> Vec<(String, QueuedSteer)> {
+        let Some(app) = self.0.upgrade() else { return Vec::new() };
+        let wired = router_state(&app).intake.room.claim_wired(session_key);
+        wired
+            .into_iter()
+            .filter_map(|w| {
+                let wire = w.wire?;
+                Some((wire["uuid"].as_str()?.to_owned(), QueuedSteer { id: w.id, text: w.text, meta: wire["meta"].clone() }))
+            })
+            .collect()
     }
 }
 

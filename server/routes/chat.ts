@@ -49,7 +49,7 @@ import { chatTurnOrigin, isMachineBody, isPersonSender } from "../lib/chat-turn-
 import { quietSkip } from "../lib/quiet-mode";
 import { projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { sharedTurnCeiling } from "../services/turn-ceiling";
-import { holdAtCeiling, holdForProject, onHeldTurnRestored, registerHeldSender } from "../lib/turn-ceiling-door";
+import { holdAtCeiling, holdForProject, onHeldTurnRestored, registerHeldSender, registerStoredLineSender } from "../lib/turn-ceiling-door";
 import { agentAuthOk } from "../lib/agent-auth"; import { provenSessionKey, senderOfRequest } from "../lib/message-route";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
@@ -380,7 +380,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
 
   setStrayAnswerSink((answer) => { writeStrayAnswer(ctx, answer); }); // an adopted native turn's answer, on its own row (card b0fb391e)
   const {
-    authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, steerIntoRunningTurn, queueUntilIdle, resendHeldChat, sendStoredLine,
+    authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, steerIntoRunningTurn, queueUntilIdle, resendHeldChat, restoreStoredLine, sendStoredLine, steerStatus,
   } = createChatSteering({ ctx, takenKeys: chatIdempotency, bumpTopicActivity, route: chatRouter, retryMs: deps.heldRetryMs });
 
   /**
@@ -408,23 +408,16 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
   const savingHold = wireSavingHold(ctx, resendHeldChat);
   registerHeldSender(resendHeldChat);
   onHeldTurnRestored(listHeld);
-  // After the boot has wired the providers this route sends through.
-  setImmediate(sendStoredLine);
+  // In line now; sent by the boot once it knows which turns survived.
+  restoreStoredLine();
+  registerStoredLineSender(sendStoredLine);
 
   return chatRouter;
 
   async function routeChat(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // The goal loop resends through this very route: see `goalLoop`.
     goalLoop.useRoute(chatRouter);
-    // What became of a steered message: `taken` (it joined the running turn),
-    // `returned` (it went as a turn of its own), `pending`, or 404 when this
-    // process does not know it (a restart).
-    if (method === "GET" && pathname === "/api/chat/steer") {
-      const sk = _url.searchParams.get("sessionKey") ?? "";
-      const id = _url.searchParams.get("id") ?? "";
-      const st = steerState(sk, id);
-      return st ? json(st) : json({ error: "unknown steer id", code: "steer_unknown" }, 404);
-    }
+    if (method === "GET" && pathname === "/api/chat/steer") return steerStatus(_url);
     if (method === "POST" && pathname === "/api/chat") {
       // The cast gives up the definite-assignment check: the scope starts with
       // the route's dependencies only, and every other field is written later,

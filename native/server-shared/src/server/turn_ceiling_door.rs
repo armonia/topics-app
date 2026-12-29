@@ -56,11 +56,11 @@ impl HeldFile {
         raw.into_iter().filter_map(|row| serde_json::from_value(row).ok()).collect()
     }
 
-    fn rewrite(&self, edit: impl FnOnce(&mut Vec<Row>) -> bool) {
+    fn rewrite(&self, edit: impl FnOnce(&mut Vec<Row>) -> bool) -> Result<(), String> {
         let _held = lock(&FILE);
         let mut rows = self.rows();
         if !edit(&mut rows) {
-            return;
+            return Ok(());
         }
         let written = serde_json::to_vec(&rows).map_err(|e| e.to_string()).and_then(|body| {
             if let Some(dir) = self.0.parent() {
@@ -68,29 +68,28 @@ impl HeldFile {
             }
             write_file_atomic(&self.0, &body, None).map_err(|e| e.to_string())
         });
-        if let Err(error) = written {
-            eprintln!("[turn-ceiling] held turns not written: {error}");
-        }
+        written.inspect_err(|error| eprintln!("[turn-ceiling] held turns not written: {error}"))
     }
 
     pub fn turns(&self) -> Vec<HeldTurn> {
         self.rows().into_iter().filter_map(|row| if let Row::Turn(turn) = row { Some(turn) } else { None }).collect()
     }
 
-    fn change(&self, id: &str, add: Option<&HeldTurn>) {
+    fn change(&self, id: &str, add: Option<&HeldTurn>) -> Result<(), String> {
         self.rewrite(|rows| {
             rows.retain(|row| !matches!(row, Row::Turn(turn) if turn.id == id));
             rows.extend(add.cloned().map(Row::Turn));
             true
-        });
+        })
     }
 
     pub fn marks(&self) -> Vec<(String, i64)> {
         self.rows().into_iter().filter_map(|row| if let Row::Mark { session_key, since } = row { Some((session_key, since)) } else { None }).collect()
     }
 
+    /// A mark that is not written costs a session its place after a restart, no message.
     pub fn mark(&self, session: &str, since: i64) {
-        self.rewrite(|rows| {
+        let _ = self.rewrite(|rows| {
             rows.retain(|row| !matches!(row, Row::Mark { session_key, .. } if session_key == session));
             rows.push(Row::Mark { session_key: session.to_string(), since });
             true
@@ -98,7 +97,7 @@ impl HeldFile {
     }
 
     pub fn forget(&self, session: &str) {
-        self.rewrite(|rows| {
+        let _ = self.rewrite(|rows| {
             let before = rows.len();
             rows.retain(|row| !matches!(row, Row::Mark { session_key, .. } if session_key == session));
             rows.len() != before
@@ -139,14 +138,16 @@ impl TurnDoor {
         self.file.turns()
     }
 
-    /// Writes a message somebody else will send: the project pause.
-    pub fn keep(&self, turn: &HeldTurn) {
-        self.file.change(&turn.id, Some(turn));
+    /// Writes a message somebody else will send: the project pause. `Err`: the
+    /// disk did not take it, and nothing may answer that it is held.
+    pub fn keep(&self, turn: &HeldTurn) -> Result<(), String> {
+        self.file.change(&turn.id, Some(turn))
     }
 
     /// The message was taken by the chat: its copy goes.
     pub fn forget(&self, id: &str) {
-        self.file.change(id, None);
+        // A copy left behind is sent again and found already stored.
+        let _ = self.file.change(id, None);
     }
 
     fn park(self: &Arc<Self>, ceiling: &Arc<TurnCeiling>, turn: HeldTurn, send: SendHeld) {
@@ -168,7 +169,7 @@ impl TurnDoor {
         match send(turn.session_key.clone(), turn.payload, turn.sender).await {
             Ok(()) => {
                 if !lock(&self.waiting).contains(&turn.id) {
-                    self.file.change(&turn.id, None);
+                    self.forget(&turn.id);
                 }
             }
             // Still on disk: the next boot sends it.
@@ -177,16 +178,17 @@ impl TurnDoor {
     }
 
     /// True when the message was parked: the route answers 202 and starts
-    /// nothing. `key` identifies it, so a repeated send is parked once.
-    pub fn hold(self: &Arc<Self>, session_key: &str, key: &str, payload: String, sender: Option<Value>, send: SendHeld) -> bool {
-        let Some(ceiling) = self.ceiling.clone() else { return false };
+    /// nothing. `key` identifies it, so a repeated send is parked once. `Err`:
+    /// it could not be written, and is not parked.
+    pub fn hold(self: &Arc<Self>, session_key: &str, key: &str, payload: String, sender: Option<Value>, send: SendHeld) -> Result<bool, String> {
+        let Some(ceiling) = self.ceiling.clone() else { return Ok(false) };
         if ceiling.try_admit(session_key) {
-            return false;
+            return Ok(false);
         }
         let turn = HeldTurn { id: format!("{session_key}\u{0}{key}"), session_key: session_key.to_string(), payload, sender };
-        self.file.change(&turn.id, Some(&turn));
+        self.file.change(&turn.id, Some(&turn))?;
         self.park(&ceiling, turn, send);
-        true
+        Ok(true)
     }
 
     /// The messages a restart found still in line.
@@ -255,8 +257,8 @@ mod tests {
         // The name of the chat that sent it: the credential that proved it is gone.
         let from = Some(serde_json::json!({ "sessionKey": "topic:from" }));
         let before = Arc::new(TurnDoor::new(Some(Arc::new(TurnCeiling::new(host.clone(), config))), file.clone()));
-        assert!(before.hold("topic:a", "k1", "body".into(), from.clone(), sender(sent.clone())));
-        assert!(before.hold("topic:a", "k1", "body".into(), from.clone(), sender(sent.clone())));
+        assert_eq!(before.hold("topic:a", "k1", "body".into(), from.clone(), sender(sent.clone())), Ok(true));
+        assert_eq!(before.hold("topic:a", "k1", "body".into(), from.clone(), sender(sent.clone())), Ok(true));
         assert_eq!(before.held().len(), 1);
         before.ceiling().unwrap().stop();
 
@@ -275,6 +277,20 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A file where the folder should be: nothing can be written.
+    #[tokio::test]
+    async fn a_message_the_disk_does_not_take_is_not_parked() {
+        let dir = std::env::temp_dir().join(format!("turn-unwritable-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&dir, "in the way").unwrap();
+        let mut config = turn_ceiling_defaults(1, Some("1"));
+        config.poll_ms = 5;
+        let ceiling = TurnCeiling::new(Arc::new(Full(Mutex::new(vec!["busy".into()]))), config);
+        let door = Arc::new(TurnDoor::new(Some(Arc::new(ceiling)), dir.join("held-turns.json")));
+        assert!(door.hold("topic:a", "k1", "body".into(), None, sender(Sent::default())).is_err());
+        assert!(door.keep(&HeldTurn { id: format!("{PAUSED}k"), session_key: "topic:a".into(), payload: "body".into(), sender: None }).is_err());
+        std::fs::remove_file(dir).unwrap();
+    }
+
     /// Bun writes the line marks in the same file: they are not messages, and
     /// they never cost the messages beside them.
     #[test]
@@ -285,7 +301,7 @@ mod tests {
         std::fs::write(dir.join("held-turns.json"), r#"[{"id":"m","sessionKey":"a","payload":"{}"},{"sessionKey":"a","since":1},{"odd":true}]"#).unwrap();
         assert_eq!(file.turns().iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["m"]);
         assert_eq!(file.marks(), [("a".to_string(), 1)]);
-        file.change("m", None);
+        file.change("m", None).unwrap();
         assert_eq!(file.marks(), [("a".to_string(), 1)]);
         file.mark("b", 2);
         file.forget("a");

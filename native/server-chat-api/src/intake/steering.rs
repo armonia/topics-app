@@ -194,6 +194,8 @@ pub enum ReplayOutcome {
     ChatGone,
     AlreadyStored,
     GaveUp,
+    /// The turn that survived with the CLI that was given it decides.
+    Adopted,
 }
 
 /// Why a try did not get the message a turn.
@@ -247,10 +249,21 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
         payload = whole;
     }
     let sender = listed.map(|w| w.sender).filter(|s| s.as_object().is_some_and(|s| !s.is_empty()));
+    // Read back from the store, and written to the CLI by the last server: the
+    // adoption of its turn gets a moment to claim it.
+    let mut wired = state.room.get(session_key, &key).is_some_and(|w| w.restored);
+    if wired {
+        tokio::time::sleep(HELD_CHAT_RETRY).await;
+    }
     let mut failures = 0u32;
     let mut unreachable = 0u32;
     loop {
-        let wait = if port.is_streaming(session_key).is_some() {
+        // Claimed by that turn, or already decided by it (read, stopped): not this try's.
+        if wired && !state.room.get(session_key, &key).is_some_and(|w| w.restored) {
+            return ReplayOutcome::Adopted;
+        }
+        let busy = port.is_streaming(session_key).is_some() || (wired && port.turn_ledger(session_key, false).is_some_and(|l| l.open));
+        let wait = if busy {
             5_000
         } else {
             // A chat archived or deleted meanwhile gets no turn from the machine.
@@ -261,6 +274,11 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
                     port.note_steer_failed(session_key, &item.id);
                     return ReplayOutcome::ChatGone;
                 }
+            }
+            // Nobody adopted a turn for it: the CLI that had it is gone.
+            if wired {
+                wired = false;
+                state.room.release(session_key, std::slice::from_ref(&key));
             }
             let request = ChatRequest {
                 body: Some(payload.clone()),

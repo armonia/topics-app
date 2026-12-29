@@ -112,8 +112,13 @@ export function onHeldTurnRestored(hear: (turn: HeldTurn) => void): void {
   restored = hear;
 }
 
+let storedLineSender: (() => void) | null = null;
+/** The chat router's way to send what its own line held: sent with the held turns, once the survivors are adopted. */
+export function registerStoredLineSender(send: () => void): void { storedLineSender = send; }
+
 /** The messages a restart found still in line. */
 export function restoreHeldTurns(): void {
+  storedLineSender?.();
   const ceiling = sharedTurnCeiling();
   const send = sender;
   if (!send) return;

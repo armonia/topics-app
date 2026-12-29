@@ -8,8 +8,8 @@
 import { userRowMarks } from "../lib/user-row-marks";
 import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
-import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, waitingCarried, waitingInLine, type SteerItem, type SteerMeta } from "../lib/turn-steer";
-import { getWaiting, joinLine, leaveLine, releaseLine, renameWaiting, restoreLine, settleLine, storedLine } from "../lib/waiting-messages";
+import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, steerState, waitingCarried, waitingInLine, type SteerItem, type SteerMeta } from "../lib/turn-steer";
+import { bindWire, claimWired, getWaiting, joinLine, leaveLine, releaseLine, renameWaiting, restoreLine, settleLine, storedLine } from "../lib/waiting-messages";
 import { internalRequest, isInternalRequest } from "../lib/abort-cause";
 import { onTurnEnded } from "../lib/turn-ended";
 import { getActiveGoal } from "../services/goals";
@@ -115,6 +115,12 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
       releaseLine(sessionKey, steerKey(item));
       replayReturnedSteer(sessionKey, item);
     },
+    written(sessionKey, item, uuid) {
+      bindWire(sessionKey, steerKey(item), { uuid, meta: item.meta });
+    },
+    claim(sessionKey) {
+      return claimWired(sessionKey).map((w) => ({ uuid: w.wire!.uuid, item: { id: w.id, text: w.text, meta: w.wire!.meta as SteerMeta } }));
+    },
   });
 
   /**
@@ -200,6 +206,16 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
       },
     });
     return json({ queued: true, steerId: id, code: "queued_until_idle" }, 202);
+  }
+
+  /**
+   * What became of a steered message: `taken` (it joined the running turn),
+   * `returned` (it went as a turn of its own), `pending`, or 404 when this
+   * process does not know it (a restart).
+   */
+  function steerStatus(url: URL): Response {
+    const state = steerState(url.searchParams.get("sessionKey") ?? "", url.searchParams.get("id") ?? "");
+    return state ? json(state) : json({ error: "unknown steer id", code: "steer_unknown" }, 404);
   }
 
   /** The end of the session's turn, or the retry delay when no end is announced. */
@@ -328,6 +344,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
       // Whoever said 202 for it wrote it already; this try still sends it.
       console.warn(`[steer] ${sessionKey} ${item.id}: not written while it waits: ${err instanceof Error ? err.message : String(err)}`);
     }
+    /** Read back from the store, and written to the CLI by the last server. */
+    let wired = getWaiting(sessionKey, key)?.restored === true;
     let failures = 0;
     let unreachable = 0;
     let sending = false;
@@ -360,7 +378,12 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
     };
     const attempt = async (): Promise<void> => {
       if (done || sending) return;
-      if (isStreaming(sessionKey)) { later(5_000); return; }
+      const kept = getWaiting(sessionKey, key);
+      // Claimed by the turn that survived with the CLI, or already decided by it (read, stopped): not this try's.
+      if (wired && !kept?.restored) { finish(); return; }
+      if (isStreaming(sessionKey) || (wired && ctx.turnLedger?.isOpen(sessionKey))) { later(5_000); return; }
+      // Nobody adopted a turn for it: the CLI that had it is gone.
+      if (wired) { wired = false; releaseLine(sessionKey, key); }
       sending = true;
       try {
         // A chat archived or deleted meanwhile gets no turn from the machine, as in the resume sweep.
@@ -410,24 +433,26 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
         sending = false;
       }
     };
-    void attempt();
+    // One the CLI was given waits a moment: the adoption of its turn claims it.
+    if (wired) later(5_000); else void attempt();
   }
 
-  /** What was in line when the process stopped goes back in line and is sent. */
-  function sendStoredLine(): void {
+  /** What was in line when the process stopped, and is still to send. */
+  const toSend: Array<{ sessionKey: string; item: SteerItem }> = [];
+
+  /** What was in line when the process stopped goes back in line, before any request. */
+  function restoreStoredLine(): void {
     let stored: ReturnType<typeof storedLine>;
     try { stored = storedLine(); } catch (err) {
       console.warn(`[chat] the waiting line cannot be read: ${err instanceof Error ? err.message : String(err)}`);
       return;
     }
-    if (stored.length === 0) return;
-    console.log(`[chat] ${stored.length} message(s) were waiting for a turn, sending them`);
     for (const { sessionKey, waiting } of stored) {
       if (getWaiting(sessionKey, waiting.key)) continue;
       restoreLine(sessionKey, waiting);
       waitingInLine(sessionKey, waiting.id);
       const body = waiting.body;
-      replayReturnedSteer(sessionKey, {
+      toSend.push({ sessionKey, item: {
         id: waiting.id,
         text: waiting.text,
         meta: {
@@ -437,9 +462,16 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
           replay: { ...body, ...(waiting.sender.byPerson ? { byPerson: true } : {}) },
           route: waiting.sender.route as MessageRoute | undefined, restored: true,
         },
-      });
+      } });
     }
   }
 
-  return { sendStoredLine, authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, queueUntilIdle, resendHeldChat, replayReturnedSteer };
+  function sendStoredLine(): void {
+    const stored = toSend.splice(0);
+    if (stored.length === 0) return;
+    console.log(`[chat] ${stored.length} message(s) were waiting for a turn, sending them`);
+    for (const { sessionKey, item } of stored) replayReturnedSteer(sessionKey, item);
+  }
+
+  return { steerStatus, restoreStoredLine, sendStoredLine, authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, queueUntilIdle, resendHeldChat, replayReturnedSteer };
 }

@@ -83,3 +83,26 @@ out for each message with its own author, before messages are merged.
 #### Scenario: the disk refuses the line
 - **WHEN** a message for a busy chat cannot be written
 - **THEN** the answer is 503 and not 202
+
+A restart of the server alone leaves the agent CLI alive with what it was given.
+A message written to its stdin SHALL be kept with the uuid it was written under:
+the server that adopts the turn SHALL read `command_lifecycle` under it, in the
+replayed stretch too, and on `started` SHALL write its row and drop the copy. At
+the turn's end it SHALL take back what is left (`cancel_async_message`) and only
+then send it. The saved line SHALL be sent once the server knows which turns
+survived, never over one of them. The row of a waiting message and its link with
+the line SHALL be one write.
+
+#### Scenario: the CLI reads a steered message after the server is back
+- **GIVEN** a message steered into a turn and lying in the CLI's queue
+- **WHEN** the server alone is killed, started again, and the CLI then reads it
+- **THEN** it reaches the model once and the chat holds one row
+
+#### Scenario: the CLI never reads it
+- **GIVEN** the same message, not read when the adopted turn ends
+- **THEN** it is taken back from the CLI and sent in a turn of its own, once
+
+#### Scenario: a saved message behind a surviving turn
+- **GIVEN** a message waiting for a chat whose turn survives the restart
+- **WHEN** the server is back, its bridge slow to answer
+- **THEN** no turn starts for it until the surviving one ends

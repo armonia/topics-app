@@ -71,6 +71,19 @@ fn a_paused_project_keeps_the_body_to_send_again() {
     assert_eq!((&replay["fromAgent"], &replay["originSource"]), (&json!(true), &json!("cron")));
 }
 
+/// @covers TURN-CEILING-01
+#[test]
+fn a_held_message_the_disk_did_not_take_is_not_answered_as_held() {
+    let paused = json!({ "origin": { "kind": "automation", "source": "cron" }, "projectId": "p", "projectPaused": true, "diskFull": true });
+    let mut wake = say("a child ended");
+    wake["subagentResults"] = json!([{}]);
+    for (extra, request) in [(paused, request(say("hello"))), (json!({ "machineFull": true, "diskFull": true }), ChatRequest { server_built: true, ..request(wake) })] {
+        let port = FakePort::new(world(extra));
+        let (status, answer) = answered(intake(&port, &IntakeState::default(), request));
+        assert_eq!((status, answer["code"].as_str()), (503, Some("waiting_not_saved")));
+    }
+}
+
 #[test]
 fn a_sub_agents_chat_refuses_other_agents() {
     let extra = json!({ "agentAuth": true, "subagent": { "id": "a1", "runtime": "topics" } });

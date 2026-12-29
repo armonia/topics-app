@@ -344,7 +344,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
     let in_line = |req: &ChatRequest, body: &Value, id: String, key: String, text: &str, volatile: bool, taken: bool| -> Result<(), String> {
         // A row written before the turn (the saving phase) is not written again.
         let row = body["savingStoredRow"].as_str().map(str::to_string);
-        state.room.join(&session_key, Waiting { id: id.clone(), key, text: text.to_string(), author: req.author(port), sender: message_sender.clone(), body: kept_body(body, text), row, volatile, taken })?;
+        state.room.join(&session_key, Waiting { id: id.clone(), key, text: text.to_string(), author: req.author(port), sender: message_sender.clone(), body: kept_body(body, text), row, volatile, taken, ..Waiting::default() })?;
         port.waiting_in_line(&session_key, &id);
         Ok(())
     };
@@ -378,7 +378,9 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
                     if replay.is_object() {
                         replay["clientMessageId"] = own_key.clone().into();
                     }
-                    port.hold_until_resumed(&project, &format!("chat:{session_key}:{own_key}"), &session_key, stringify(&replay), &message_sender);
+                    if let Err(error) = port.hold_until_resumed(&project, &format!("chat:{session_key}:{own_key}"), &session_key, stringify(&replay), &message_sender) {
+                        return refuse(not_saved(error));
+                    }
                     return refuse(Answer::json(202, json!({ "held": true, "code": "project_paused", "projectId": project })));
                 }
             }
@@ -429,7 +431,11 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             }
         }
         let own_key = replay["clientMessageId"].as_str().unwrap_or_default().to_string();
-        if port.hold_at_ceiling(&session_key, &own_key, stringify(&replay), &message_sender) {
+        let held = match port.hold_at_ceiling(&session_key, &own_key, stringify(&replay), &message_sender) {
+            Ok(held) => held,
+            Err(error) => return refuse(not_saved(error)),
+        };
+        if held {
             let Some(text) = words else { return refuse(Answer::json(202, json!({ "held": true, "code": "machine_busy" }))) };
             // The ceiling keeps it on disk and sends it again.
             let _ = in_line(req, &body, own_key.clone(), own_key.clone(), text, true, false);
@@ -682,6 +688,8 @@ fn store_waiting(port: &impl IntakePort, state: &IntakeState, session_key: &str,
         ("byPerson", waiting.sender.get("byPerson").cloned()),
     ]));
     let content = Value::from(waiting.text.as_str());
+    // Listed on disk before its row: the insert links the two in one write.
+    state.room.join(session_key, Waiting { volatile: false, ..waiting.clone() })?;
     let stored = port.append_local_message(session_key, "user", &content, waiting.author.as_ref(), marks.as_ref(), Some(&waiting.key))?;
     let row = js::display_opt(stored.get("id"));
     state.room.bind(session_key, Waiting { row: Some(row.clone()), ..waiting.clone() }, None);

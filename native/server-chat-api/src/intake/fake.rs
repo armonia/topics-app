@@ -32,6 +32,11 @@ impl FakePort {
         self.lock().push(json!([name, args]));
     }
 
+    /// `diskFull`: nothing that has to be written is.
+    fn disk(&self) -> Result<(), String> {
+        if self.flag("diskFull") { Err("no space left".to_string()) } else { Ok(()) }
+    }
+
     fn flag(&self, name: &str) -> bool {
         self.world[name] == Value::Bool(true)
     }
@@ -169,17 +174,19 @@ impl IntakePort for FakePort {
     fn new_uuid(&self) -> String { "uuid".into() }
     fn chat_turn_origin(&self, input: Value) -> Value { self.some("origin").unwrap_or_else(|| json!({ "kind": "person" })) }
     fn turn_gate_allowed(&self, origin: &Value, project_id: &str) -> bool { !self.flag("projectPaused") }
-    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
-        self.record("hold", json!({ "projectId": project_id, "key": hold_key, "payload": payload }))
+    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) -> Result<(), String> {
+        self.record("hold", json!({ "projectId": project_id, "key": hold_key, "payload": payload }));
+        self.disk()
     }
     fn quiet_skip(&self) -> bool { self.flag("quiet") }
     fn machine_has_room(&self, key: &str) -> bool { !self.flag("machineFull") }
-    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> bool {
+    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> Result<bool, String> {
         let full = self.flag("machineFull");
         if full {
             self.record("park", json!({ "sessionKey": session_key, "key": key, "payload": payload }));
+            self.disk()?;
         }
-        full
+        Ok(full)
     }
     fn saving_intercept(&self, key: &str, text: &str, body: &Value, author: Option<&Value>) -> Option<Value> { self.some("saving") }
     fn has_answer_relay(&self) -> bool { self.flag("relay") }

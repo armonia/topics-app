@@ -539,17 +539,17 @@ impl IntakePort for Ports {
         around::gate_allows(self, origin, project_id)
     }
 
-    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
-        around::hold(&self.app, project_id, hold_key, session_key, payload, sender);
+    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) -> Result<(), String> {
+        around::hold(&self.app, project_id, hold_key, session_key, payload, sender)
     }
 
     fn machine_has_room(&self, session_key: &str) -> bool {
         crate::wire::turn_ceiling::has_place(&self.app, session_key)
     }
 
-    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> bool {
+    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> Result<bool, String> {
         crate::wire::turn_ceiling::door(&self.app)
-            .is_some_and(|door| door.hold(session_key, key, payload, Some(sender.clone()), crate::wire::turn_ceiling::held_sender(&self.app)))
+            .map_or(Ok(false), |door| door.hold(session_key, key, payload, Some(sender.clone()), crate::wire::turn_ceiling::held_sender(&self.app)))
     }
 
     fn gated_turn_opens(&self, session_key: &str) {

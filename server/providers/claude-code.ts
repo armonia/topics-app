@@ -31,7 +31,7 @@ import { agentWorkspaceForSession } from "../lib/agent-workspace";
 import { demoteAgentCli } from "./agent-cli-priority";
 import { SidechainTracker, isSubAgentToolName } from "./claude/sidechain-tracker";
 import { parseCompactBoundary } from "./claude/compaction";
-import { steerIntoCli } from "./claude/steering";
+import { resumeCliSteering, steerIntoCli } from "./claude/steering";
 import { foldRowTurns, isDeliveryMark, isNotificationTurnEnd, isWakeMark, rowTurn, wakeMark } from "./claude/row-turn";
 import { autonomousCompactWindow, buildClaudeArgs, resolveToolTrim } from "./claude/args";
 import { delegationHookPath, hookScriptPath, sessionWorktreeHookPath, writeLiveCheckoutGuard } from "../lib/topics-hook-script";
@@ -2488,12 +2488,18 @@ export class ClaudeCodeProvider implements AIProvider {
     // essere riusata e la rifusione dello snapshot vive dentro `finalizeStream`,
     // che quel `.catch` non chiama mai. Vedi `finalizeFailedReattach`.
     pp.readopting = true;
+    // What the last server wrote on this child's stdin: heard in the replay, taken back at the turn's end.
+    const carried = resumeCliSteering(sessionKey, (line) => pp.io.writeStdin(line));
+    if (carried) pp.steering = carried;
+    let stopped: string | null = null;
     try {
       return await this.reattachDrive(sessionKey, handler, pp, parked !== null, opts.rowId);
     } catch (err) {
+      stopped = pp.abortReason ?? "watchdog";
       return this.finalizeFailedReattach(sessionKey, pp, handler, err);
     } finally {
       pp.readopting = false;
+      if (carried) await carried.close(stopped, () => pp.alive).finally(() => { if (pp.steering === carried) pp.steering = undefined; });
     }
   }
 

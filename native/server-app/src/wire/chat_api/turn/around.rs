@@ -220,15 +220,15 @@ pub(super) fn gate_allows(ports: &Ports, origin: &Value, project_id: &str) -> bo
 }
 
 /// Parks a turn until the project goes on: then it goes through the route again.
-/// On disk before the answer says it is held.
-pub(super) fn hold(app: &Arc<App>, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
+/// On disk before the answer says it is held: `Err` when the disk did not take it.
+pub(super) fn hold(app: &Arc<App>, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) -> Result<(), String> {
     let Some(held) = app.services.find::<HeldTurns>() else {
         eprintln!("[solo] not wired: server-chat::HeldTurns, the turn of {session_key} (project {project_id}) is not held");
-        return;
+        return Ok(());
     };
     let turn = HeldTurn { id: format!("{PAUSED}{hold_key}"), session_key: session_key.to_string(), payload, sender: Some(sender.clone()) };
     if let Some(door) = crate::wire::turn_ceiling::door(app) {
-        door.keep(&turn);
+        door.keep(&turn)?;
     }
     let (app, runtime) = (Arc::downgrade(app), tokio::runtime::Handle::current());
     held.hold_until_resumed(project_id, hold_key, move || {
@@ -236,6 +236,7 @@ pub(super) fn hold(app: &Arc<App>, project_id: &str, hold_key: &str, session_key
         runtime.spawn(crate::wire::turn_ceiling::send_paused(app, turn));
         Ok(())
     });
+    Ok(())
 }
 
 /// The door of the saving phase (`server-chat-around`).

@@ -62,6 +62,10 @@ export type SteerState =
 export interface SteerSink {
   taken: (sessionKey: string, item: SteerItem) => void;
   returned: (sessionKey: string, item: SteerItem) => void;
+  /** About to be written to the agent CLI's stdin under `uuid`. */
+  written?: (sessionKey: string, item: SteerItem, uuid: string) => void;
+  /** What a previous server wrote to the CLI of this session, still unaccounted for. */
+  claim?: (sessionKey: string) => Array<{ uuid: string; item: SteerItem }>;
 }
 
 interface Pending extends SteerItem {
@@ -121,6 +125,19 @@ function settle(sessionKey: string, items: SteerItem[], outcome: SteerOutcome): 
       console.warn(`[steer] ${sessionKey} ${it.id}: the sink failed on ${outcome}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+}
+
+export function steerWritten(sessionKey: string, item: SteerItem, uuid: string): void {
+  sink?.written?.(sessionKey, item, uuid);
+}
+
+export function claimWritten(sessionKey: string): Array<{ uuid: string; item: SteerItem }> {
+  return sink?.claim?.(sessionKey) ?? [];
+}
+
+/** What became of messages no queue of this process holds. */
+export function steerSettled(sessionKey: string, items: SteerItem[], outcome: "returned" | "held"): void {
+  settle(sessionKey, items, outcome);
 }
 
 /**

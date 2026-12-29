@@ -4,7 +4,8 @@
 //! saying so with `command_lifecycle` under the uuid the line carried:
 //! `started` is the only proof the model has it. One still waiting when the
 //! turn ends is taken back with `cancel_async_message`, so that it is read once:
-//! by this turn, or by the one the chat route opens for it.
+//! by this turn, or by the one the chat route opens for it. The uuid is kept
+//! with the waiting message, so a server that restarts asks the CLI.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -12,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
-use topics_server_chat::api::{SteerItem, SteerTarget, TurnSteer};
+use topics_server_chat::api::{SteerItem, SteerOutcome, SteerTarget, TurnSteer};
 use topics_server_core::js;
 
 use super::Inner;
@@ -31,35 +32,65 @@ fn lock(written: &Written) -> MutexGuard<'_, HashMap<String, SteerItem>> {
     written.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Where a message goes once the CLI is done with it.
+enum Fate {
+    /// The turn of this server: its queue in the chat.
+    Live(SteerTarget),
+    /// A turn adopted after a restart: no queue of this process holds it.
+    Adopted,
+}
+
 /// The steering of one send, from its line on stdin to the end of its turn.
 pub(super) struct Steering {
     steer: TurnSteer,
-    target: SteerTarget,
+    fate: Fate,
     session_key: String,
     written: Written,
     said: UnboundedReceiver<Lifecycle>,
 }
 
 impl Steering {
+    fn listen(inner: &Arc<Inner>, id: u64) -> Option<UnboundedReceiver<Lifecycle>> {
+        let (tx, said) = unbounded_channel();
+        inner.with(id, |_, rec| rec.lifecycle = Some(tx))?;
+        Some(said)
+    }
+
     /// Opens the chat to messages for the turn just written on `id`.
     pub(super) fn open(inner: &Arc<Inner>, key: &str, id: u64) -> Option<Self> {
         let steer = inner.deps.host.turn_steer()?;
-        let (tx, said) = unbounded_channel();
-        inner.with(id, |_, rec| rec.lifecycle = Some(tx))?;
+        let said = Self::listen(inner, id)?;
         let target = steer.open(key);
         let written = Written::default();
         let (engine, sent) = (Arc::downgrade(inner), written.clone());
+        let (chat, session) = (steer.clone(), key.to_owned());
         steer.forward_to(
             &target,
             Arc::new(move |item: SteerItem| {
                 let Some(engine) = engine.upgrade() else { return };
                 let uuid = uuid::Uuid::new_v4().to_string();
                 let line = json!({ "type": "user", "uuid": uuid, "message": { "role": "user", "content": item.text } });
+                // Kept with the message before the CLI has it: a server that dies from here on asks the CLI.
+                chat.written(&session, &item, &uuid);
                 lock(&sent).insert(uuid, item);
                 engine.with(id, |_, rec| rec.pp.io.write_stdin(&format!("{}\n", js::stringify(&line)), None));
             }),
         );
-        Some(Self { steer, target, session_key: key.to_owned(), written, said })
+        Some(Self { steer, fate: Fate::Live(target), session_key: key.to_owned(), written, said })
+    }
+
+    /// The turn adopted after a restart: what the last server wrote on stdin is
+    /// still the CLI's, and its journal says what it did with it. `None` when it
+    /// left nothing.
+    pub(super) fn resume(inner: &Arc<Inner>, key: &str, id: u64) -> Option<Self> {
+        let steer = inner.deps.host.turn_steer()?;
+        let carried = steer.claim(key);
+        if carried.is_empty() {
+            return None;
+        }
+        let said = Self::listen(inner, id)?;
+        let written = Arc::new(Mutex::new(carried.into_iter().collect()));
+        Some(Self { steer, fate: Fate::Adopted, session_key: key.to_owned(), written, said })
     }
 
     /// The next thing the CLI said of one of the lines. Pends once the record is gone.
@@ -70,17 +101,27 @@ impl Steering {
         }
     }
 
+    /// The CLI does not have it: the chat sends it.
+    fn take_back(&self, item: SteerItem) {
+        match &self.fate {
+            Fate::Live(target) => self.steer.take_back(target, &item.id),
+            Fate::Adopted => self.steer.settled(&self.session_key, &[item], SteerOutcome::Returned),
+        }
+    }
+
     pub(super) fn heard(&mut self, (uuid, state): Lifecycle) {
         match state.as_str() {
             "started" | "completed" => {
-                if let Some(item) = lock(&self.written).remove(&uuid) {
+                let item = lock(&self.written).remove(&uuid);
+                if let Some(item) = item {
                     self.steer.taken(&self.session_key, &[item]);
                 }
             }
             // Out of the CLI's queue unread: the queue of the chat has it again.
             "cancelled" | "discarded" => {
-                if let Some(item) = lock(&self.written).remove(&uuid) {
-                    self.steer.take_back(&self.target, &item.id);
+                let item = lock(&self.written).remove(&uuid);
+                if let Some(item) = item {
+                    self.take_back(item);
                 }
             }
             _ => {}
@@ -95,7 +136,8 @@ impl Steering {
         let by_person = stopped == Some(AbortReason::User);
         // A child that outlives this server still holds its queue.
         let cut = stopped == Some(AbortReason::ServerShutdown);
-        if stopped.is_none() {
+        let is_alive = || inner.with(id, |_, rec| rec.pp.alive) == Some(true);
+        if stopped.is_none() && is_alive() {
             let asked: Vec<String> = lock(&self.written).keys().cloned().collect();
             for uuid in &asked {
                 let line = json!({ "type": "control_request", "request_id": format!("take-back-{uuid}"), "request": { "subtype": "cancel_async_message", "message_uuid": uuid } });
@@ -111,15 +153,23 @@ impl Steering {
         }
         // Still unanswered: a child that died never read it (`started` says so
         // before the model is called); a live one that says nothing may have.
-        let alive = inner.with(id, |_, rec| rec.pp.alive) == Some(true);
+        let alive = is_alive();
         let unanswered = !lock(&self.written).is_empty();
         if unanswered && !by_person && !cut && !alive {
-            for item in lock(&self.written).values() {
-                self.steer.take_back(&self.target, &item.id);
-            }
+            let left: Vec<SteerItem> = lock(&self.written).drain().map(|(_, item)| item).collect();
+            left.into_iter().for_each(|item| self.take_back(item));
         }
-        let may_have_it = unanswered && (cut || (stopped.is_none() && alive));
-        self.steer.close(&self.target, by_person, may_have_it);
+        match &self.fate {
+            Fate::Live(target) => {
+                let may_have_it = unanswered && (cut || (stopped.is_none() && alive));
+                self.steer.close(target, by_person, may_have_it);
+            }
+            Fate::Adopted if by_person => {
+                let left: Vec<SteerItem> = lock(&self.written).values().cloned().collect();
+                self.steer.settled(&self.session_key, &left, SteerOutcome::Held);
+            }
+            Fate::Adopted => {}
+        }
     }
 }
 
