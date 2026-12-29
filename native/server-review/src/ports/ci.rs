@@ -339,6 +339,15 @@ pub struct StalledCard {
     pub cause: String,
 }
 
+/// A stall question already on a card, with its words.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StallAsk {
+    pub project_id: String,
+    pub task_id: String,
+    pub ask: String,
+}
+
 /// `landing-path.ts`.
 #[async_trait]
 pub trait LandingPath: Send + Sync {
@@ -346,7 +355,13 @@ pub trait LandingPath: Send + Sync {
     /// Best-effort by contract.
     async fn record(&self, task_id: &str, event: &str);
     /// `queued`: the `(project, card)` pairs the CI queue still holds.
+    /// GitHub's merge queue is asked first: a card it holds is not stalled.
     async fn stalled(&self, now_ms: i64, queued: &[(String, String)]) -> Got<Vec<StalledCard>>;
+    /// The stall questions of the cards GitHub's merge queue holds.
+    async fn queued_stall_asks(&self) -> Got<Vec<StallAsk>>;
+    /// Writes `to` only while the card's question is still `from` (`None`: no
+    /// question): GitHub took a while, and a person may have moved it. `None`: it changed.
+    async fn swap_ask(&self, project_id: &str, task_id: &str, from: Option<&str>, to: &str) -> Got<Option<Task>>;
 }
 
 // ── the integration queue ───────────────────────────────────────────────────

@@ -162,9 +162,27 @@ pub struct StalledCard {
     pub cause: String,
 }
 
-/// Cards in the CI phase with a land asked, silent for `limit_minutes`. `queued`:
-/// does the server's own queue still hold the card (project, card).
-pub fn find_stalled_cards(db: &Connection, now: i64, queued: &dyn Fn(&str, &str) -> bool, limit_minutes: i64) -> rusqlite::Result<Vec<StalledCard>> {
+/// The card's pull request against GitHub's merge queue. `Out`: GitHub answered
+/// and it is not there, or there is none to ask about. `Unknown`: no answer,
+/// which proves nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GithubQueue {
+    Queued,
+    Out,
+    Unknown,
+}
+
+/// How the stall question starts: the mark that tells it from every other one.
+pub const STALL_ASK_PREFIX: &str = "Fase CI ferma da "; // allow-italian: read by a person on the card
+
+struct Silent {
+    task_id: String,
+    project_id: String,
+    minutes: i64,
+    last_word: Option<String>,
+}
+
+fn silent_rows(db: &Connection, now: i64, limit_minutes: i64) -> rusqlite::Result<Vec<Silent>> {
     type Waiting = (String, String, Option<String>, Option<String>);
     let waiting = db
         .prepare("SELECT id, project_id, land_intent_at, human_ask FROM tasks WHERE archived = 0 AND stage = 'ci' AND land_intent IS NOT NULL")?
@@ -182,13 +200,50 @@ pub fn find_stalled_cards(db: &Connection, now: i64, queued: &dyn Fn(&str, &str)
         if last_at == 0 {
             continue;
         }
-        let silent_minutes = (now - last_at).div_euclid(MIN);
-        if silent_minutes < limit_minutes {
-            continue;
+        let minutes = (now - last_at).div_euclid(MIN);
+        if minutes >= limit_minutes {
+            out.push(Silent { task_id, project_id, minutes, last_word: last.map(|l| l.0) });
         }
-        let place = if queued(&project_id, &task_id) { "è in coda e non avanza" } else { "non è più in coda sul server (coda persa o card tolta)" }; // allow-italian: read by a person on the card
-        let word = last.map_or("nessuna".to_string(), |l| format!("«{}»", first_line(&l.0))); // allow-italian: read by a person on the card
-        out.push(StalledCard { task_id, project_id, silent_minutes, cause: format!("{place}; ultima parola sulla card: {word}") }); // allow-italian: read by a person on the card
     }
     Ok(out)
+}
+
+/// The `(project, card)` pairs GitHub is asked about before any alarm: cards in
+/// the CI phase with a land asked, silent for `limit_minutes`.
+pub fn silent_cards(db: &Connection, now: i64, limit_minutes: i64) -> rusqlite::Result<Vec<(String, String)>> {
+    Ok(silent_rows(db, now, limit_minutes)?.into_iter().map(|c| (c.project_id, c.task_id)).collect())
+}
+
+/// The silent cards that are a fault, read again after GitHub answered: nothing
+/// that moved meanwhile is written over. `queued`: does the server's own queue
+/// still hold the card (project, card). `github`: what GitHub said of it, `None`
+/// for a card it was not asked about, which waits for the next sweep.
+pub fn find_stalled_cards(
+    db: &Connection, now: i64, queued: &dyn Fn(&str, &str) -> bool, github: &dyn Fn(&str, &str) -> Option<GithubQueue>, limit_minutes: i64,
+) -> rusqlite::Result<Vec<StalledCard>> {
+    let mut out = Vec::new();
+    for Silent { task_id, project_id, minutes, last_word } in silent_rows(db, now, limit_minutes)? {
+        let on_server = match github(&project_id, &task_id) {
+            None | Some(GithubQueue::Queued) => continue,
+            Some(GithubQueue::Out) => queued(&project_id, &task_id),
+            Some(GithubQueue::Unknown) if queued(&project_id, &task_id) => true,
+            Some(GithubQueue::Unknown) => {
+                eprintln!("[landing-path] {} silent for {minutes} min, GitHub did not answer: asked again at the next sweep", utf16_prefix(&task_id, 8));
+                continue;
+            }
+        };
+        let place = if on_server { "è in coda e non avanza" } else { "non è più in coda sul server (coda persa o card tolta)" }; // allow-italian: read by a person on the card
+        let word = last_word.map_or("nessuna".to_string(), |l| format!("«{}»", first_line(&l))); // allow-italian: read by a person on the card
+        out.push(StalledCard { task_id, project_id, silent_minutes: minutes, cause: format!("{place}; ultima parola sulla card: {word}") }); // allow-italian: read by a person on the card
+    }
+    Ok(out)
+}
+
+/// The cards still carrying a stall question, `(project, card, question)`. It comes down
+/// once their pull request is in GitHub's queue. The stage is not asked: a card
+/// the server queue dropped because of the question has left the `ci` column.
+pub fn stall_asks(db: &Connection) -> rusqlite::Result<Vec<(String, String, String)>> {
+    db.prepare("SELECT project_id, id, human_ask FROM tasks WHERE archived = 0 AND land_intent IS NOT NULL AND human_ask LIKE ?")?
+        .query_map([format!("{STALL_ASK_PREFIX}%")], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect()
 }
