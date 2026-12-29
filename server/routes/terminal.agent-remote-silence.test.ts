@@ -275,11 +275,13 @@ for (const ending of ["finished", "lost"] as const) {
     await tick(id);
     expect(results.length).toBe(1);
 
-    node.error = null;
+    // A lost child's run stays unknown to the node while the follow-up reads it.
+    node.error = ending === "lost" ? gone() : null;
     node.status = "in_progress";
     node.comments = [];
     node.usage = null;
     const sent = await call("POST", `${id}/send`, { input: "now add a test" });
+    node.error = null;
     expect(sent).toMatchObject({ status: 200, body: { ok: true, resumed: true } });
     expect(node.created.length).toBe(2);
     expect(node.created[1]!.originTaskId).toBe(id);
@@ -389,4 +391,68 @@ test("a follow-up to a child whose run is gone says its work was not recovered",
   expect(sent).toMatchObject({ status: 200 });
   expect(String(sent.body.note)).toContain("not recovered");
   expect(node.created[1]!.text).toContain("not recovered");
+});
+
+/** The node's next run commits its own file on what it was sent, and delivers it under its own name. */
+function secondRunWorks(node: ReturnType<typeof fakeNode>["node"]): void {
+  workOnTheNode(node, "topics/second-run");
+  node.status = "review";
+  node.comments = [said("cc", "second answer", "delivery")];
+}
+
+test("the branch of a run replaced meanwhile is not planted where the next run has to land", async () => {
+  const { node, call, tick, spawn, results } = setup();
+  const id = await spawn();
+  // The old run has work of its own: planted under the child's branch it would refuse the next one.
+  workOnTheNode(node, "topics/first-run");
+  node.status = "review";
+  node.comments = [said("a", "old answer", "delivery")];
+  let release = () => {};
+  const fetching = new Promise<void>((ok) => { node.onBundle = ok; });
+  node.bundleGate = new Promise<void>((ok) => { release = ok; });
+  const old = tick(id);
+  await fetching;
+  node.bundleGate = null;
+  node.onBundle = () => {};
+  expect((await call("POST", `${id}/stop`, {})).status).toBe(200);
+  node.status = "in_progress";
+  expect((await call("POST", `${id}/send`, { input: "do it again" })).status).toBe(200);
+  release();
+  await old;
+  const branch = getSubagent(getDatabase(), id)!.branch!;
+  expect(show(`${branch}:b.txt`)).toBe("");
+
+  rmSync(join(root, "node-work"), { recursive: true, force: true });
+  secondRunWorks(node);
+  for (let i = 0; i < 12; i++) await tick(id);
+  expect(results.length).toBe(1);
+  expect(results[0]).toMatchObject({ status: "completed", text: "second answer" });
+  expect(show(`${branch}:b.txt`)).toBe("from the child\n");
+});
+
+test("a follow-up to a lost child whose run is still going waits for that run again", async () => {
+  const t = setup();
+  const id = await lostAfterSilence(t);
+  const sent = await t.call("POST", `${id}/send`, { input: "now add a test" });
+  expect(sent.status).toBe(409);
+  expect(String(sent.body.error)).toContain("still going");
+  expect(t.node.cancelled).toEqual([]);
+  expect(t.node.created.length).toBe(1);
+  expect(getSubagent(getDatabase(), id)).toMatchObject({ state: "running", remoteRunId: "run-1" });
+  t.node.status = "review";
+  t.node.comments = [said("a", "late but whole", "delivery")];
+  await t.tick(id);
+  expect(t.results.at(-1)).toMatchObject({ status: "completed", text: "late but whole", turn: 2 });
+});
+
+test("a follow-up to a lost child hands on the answer its delivered run had written", async () => {
+  const t = setup();
+  const id = await lostAfterSilence(t);
+  workOnTheNode(t.node, "topics/calm-otter");
+  t.node.status = "review";
+  t.node.comments = [said("a", "the table is 42", "delivery")];
+  const sent = await t.call("POST", `${id}/send`, { input: "now add a test" });
+  expect(sent.status).toBe(200);
+  expect(String(sent.body.note)).toContain("the table is 42");
+  expect(t.node.created[1]!.text).toContain("Your answer to it:\nthe table is 42");
 });

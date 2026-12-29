@@ -77,11 +77,13 @@ async fn a_message_to_a_node_child_that_is_over_starts_its_next_run() {
         assert_ne!(w.row(&id).await.state, "running", "{ending}");
         {
             let mut pc = lock(&pc);
-            (pc.forgot, pc.status, pc.bundle, pc.comments, pc.usage) = (false, "in_progress", None, Vec::new(), Value::Null);
+            // A lost child's run stays unknown to the node while the follow-up reads it.
+            (pc.status, pc.bundle, pc.comments, pc.usage) = ("in_progress", None, Vec::new(), Value::Null);
         }
 
         let sent = w.ask(Verb::Send, &id, &[], json!({ "input": "now add a test" })).await;
         assert_eq!((sent.status, sent.body["resumed"].clone()), (200, json!(true)), "{ending}: {}", sent.body);
+        lock(&pc).forgot = false;
         let run = lock(&pc).runs[1].clone();
         let text = run["text"].as_str().expect("text");
         assert!(text.contains("refactor a.txt") && text.contains("now add a test"), "{text}");
@@ -182,7 +184,8 @@ async fn a_follow_up_to_a_lost_child_starts_from_the_work_delivered_under_the_no
     let id = w.lost_after_silence("pc-recovers").await;
     w.work_on_the_node(&pc, "calm-otter");
     let sent = w.ask(Verb::Send, &id, &[], json!({ "input": "now add a test" })).await;
-    assert_eq!((sent.status, sent.body.get("note")), (200, None), "{}", sent.body);
+    assert_eq!(sent.status, 200, "{}", sent.body);
+    assert!(!sent.body["note"].as_str().unwrap_or_default().contains("not recovered"), "{}", sent.body);
     let branch = w.row(&id).await.branch.expect("branch");
     assert_eq!(git(&w.repo, &["show", &format!("{branch}:b.txt")]), "from the child");
     let run = lock(&pc).runs[1].clone();
@@ -225,4 +228,70 @@ async fn a_follow_up_to_a_child_whose_run_is_gone_says_its_work_was_not_recovere
     assert_eq!(sent.status, 200, "{}", sent.body);
     assert!(sent.body["note"].as_str().is_some_and(|n| n.contains("not recovered")), "{}", sent.body);
     assert!(lock(&pc).runs[1]["text"].as_str().is_some_and(|t| t.contains("not recovered")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_branch_of_a_run_replaced_meanwhile_is_not_planted_where_the_next_run_lands() {
+    let w = world("replaced").await;
+    let pc = w.pair("pc-replaced", 2).await;
+    let id = w.child().await;
+    // The old run has work of its own: planted under the child's branch it would refuse the next one.
+    w.work_on_the_node(&pc, "first-run");
+    let gate = Gate::default();
+    lock(&pc).bundle_gate = Some(gate.clone());
+    let old = look(&w.app.services.get::<Children>().0).await;
+    gate.arrived.notified().await;
+
+    assert_eq!(w.ask(Verb::Stop, &id, &[], json!({})).await.status, 200);
+    lock(&pc).status = "in_progress";
+    let following = w.ask(Verb::Send, &id, &[], json!({ "input": "do it again" })).await;
+    assert_eq!(following.status, 200, "{}", following.body);
+    gate.release.notify_one();
+    for settled in old {
+        settled.await.expect("settle");
+    }
+    let branch = w.row(&id).await.branch.expect("branch");
+    assert_eq!(git(&w.repo, &["branch", "--list", &branch]), "");
+
+    w.work_on_the_node(&pc, "second-run");
+    for _ in 0..SETTLE_TRIES {
+        w.look().await;
+    }
+    let row = w.row(&id).await;
+    assert_eq!((row.state.as_str(), row.turns_reported), ("retired", 1));
+    assert!(told(&w).await.contains("the table"));
+    assert_eq!(git(&w.repo, &["show", &format!("{branch}:b.txt")]), "from the child");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_follow_up_to_a_lost_child_whose_run_is_still_going_waits_for_that_run_again() {
+    let w = world("still-going").await;
+    let pc = w.pair("pc-still-going", 2).await;
+    let id = w.lost_after_silence("pc-still-going").await;
+    let sent = w.ask(Verb::Send, &id, &[], json!({ "input": "now add a test" })).await;
+    assert!(sent.status == 409 && said(&sent).contains("still going"), "{} {}", sent.status, sent.body);
+    {
+        let pc = lock(&pc);
+        assert_eq!((pc.runs.len(), pc.cancelled.len()), (1, 0));
+    }
+    let row = w.row(&id).await;
+    assert_eq!((row.state.as_str(), row.remote_run_id.as_deref()), ("running", Some("run-1")));
+    w.work_on_the_node(&pc, "late");
+    w.look().await;
+    let row = w.row(&id).await;
+    assert_eq!((row.state.as_str(), row.turns_reported), ("retired", 2));
+    assert!(told(&w).await.contains("the table"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_follow_up_to_a_lost_child_hands_on_the_answer_its_delivered_run_had_written() {
+    let w = world("answer").await;
+    let pc = w.pair("pc-answer", 2).await;
+    let id = w.lost_after_silence("pc-answer").await;
+    w.work_on_the_node(&pc, "calm-otter");
+    let sent = w.ask(Verb::Send, &id, &[], json!({ "input": "now add a test" })).await;
+    assert_eq!(sent.status, 200, "{}", sent.body);
+    assert!(sent.body["note"].as_str().is_some_and(|n| n.contains("the table")), "{}", sent.body);
+    let text = lock(&pc).runs[1]["text"].as_str().expect("text").to_string();
+    assert!(text.contains("Your answer to it:\nat work") || text.contains("Your answer to it:\nstarted"), "{text}");
 }

@@ -198,6 +198,20 @@ impl Subagents {
         Ok(())
     }
 
+    /// A child given up while its run was still going on the node: the same run is waited for again.
+    pub async fn resume_remote_child(&self, row: &SubagentRow, run_id: &str) -> Result<(), String> {
+        let (id, parent, run) = (row.id.clone(), row.parent_session_key.clone(), run_id.to_string());
+        self.inner.db.write(move |c| {
+            rows::resume_remote_run(c, &Quiet, &id, &run);
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        self.inner.server.wait_changed(&parent);
+        self.inner.terminals.broadcast_sessions();
+        Ok(())
+    }
+
     /// The end of a node child, told once: the row leaves `running` and owes the
     /// result to its parent chat in one write, so neither a restart nor a second
     /// reader of the same report loses or repeats it. `Ok(false)`: it was over already.

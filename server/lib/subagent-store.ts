@@ -280,6 +280,14 @@ export function reviveRemoteChild(db: Db, id: string, to: { machineId: string; r
   announceChildChange(db, id);
 }
 
+/** A child given up while its run was still going on the node: the same run is waited for again. */
+export function resumeRemoteRun(db: Db, id: string, runId: string): void {
+  attempt(undefined, () => {
+    db.run("UPDATE subagents SET state = 'running', ended_at = NULL, remote_silent_since = NULL WHERE id = ? AND state = 'lost' AND remote_run_id = ?", [id, runId]);
+  });
+  announceChildChange(db, id);
+}
+
 /** Children whose run already sits on this node, right now: the seat `pickNodeForChild` fills next (SUBAGENT-27). */
 /** Children working on THIS machine: what the memory gate counts as our own work (SUBAGENT-15). */
 export function countRunningLocalChildren(db: Db): number {

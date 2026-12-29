@@ -998,11 +998,23 @@ A child that may go remote SHALL take the first online paired node with a free s
 
 A silent node SHALL NOT fail its child: while the node does not answer about the run, the row SHALL stay `running`, waiting for the node (the first silent moment kept on the row, so a restart does not reset it), `read_agent` SHALL answer what it already read and `list_agents` SHALL show the child, both saying it waits for the node. When the node answers again, the run SHALL be read by the same id and its result delivered whole, once. The child SHALL fail only when the node answers that it does not know the run (404 `run not found`) or has archived it before it ended, or after 24 hours of silence.
 
-An end SHALL close only the run it was read from: the row is closed, the parent told and the mandate extended only while the row is still `running` that same run id. A check that returns after a stop, after another check or after a follow-up started a new run SHALL change nothing and tell nothing. `stop_agent` SHALL mark the child stopped before it tells the node.
+An end SHALL close only the run it was read from: the row is closed, the parent told and the mandate extended only while the row is still `running` that same run id. A check that returns after a stop, after another check or after a follow-up started a new run SHALL change nothing and tell nothing. `stop_agent` SHALL mark the child stopped before it tells the node. The branch of a replaced run SHALL NOT be planted either: the row SHALL be checked again after the bundle has arrived and before the first git write, since the next run of the same child lands under the same name, and a follow-up SHALL wait for a branch that is being landed.
 
 A node run takes no input mid-run, so `send_to_agent` SHALL answer 409 while the child is running. On a child whose run is over (finished, stopped or lost, ended less than 24 hours ago) it SHALL start a NEW run for the same child: the earlier mandate and answer are told again with the follow-up, the run starts from the branch the child brought home when there is one, the same node is asked first, the result is the child's next turn, and its usage is counted from zero. Its seat is the node's: this machine's memory SHALL NOT refuse it.
 
+A follow-up to a lost child SHALL read its run first. A run the node reports as not over (not delivered, parked, archived or done) SHALL NOT be cancelled or replaced: the row SHALL go back to `running` on the same run, and the follow-up SHALL answer 409 saying that nothing was sent and the result will arrive by itself. What the run had written SHALL be told again to the new run and handed to the parent with the follow-up's answer (`note`).
+
 Replacing the run of a lost child cancels it on the node, so its work SHALL come home first, from the branch the node delivered it under (`deliveryBranch`). When there is delivered work and it does not come home (the node does not answer, the bundle does not arrive or does not apply), or the node holds work it will not deliver as it is, the follow-up SHALL be refused and the old run kept. When there is nothing that can be brought (the node no longer knows the run, delivered no branch, or is no longer paired), the follow-up goes on, and both the parent (`note`) and the new run SHALL be told the earlier work was not recovered. A node SHALL count the new run of a child, whose snapshot is `topics-child-<id>-next-<ms>`, as a child run.
+
+#### Scenario: A run replaced while its bundle was coming
+- **GIVEN** a child whose delivered run is being brought home, stopped and followed up before the bundle arrives
+- **WHEN** the bundle arrives
+- **THEN** no branch is written, and the new run's branch lands and completes the child
+
+#### Scenario: A follow-up to a child given up while its run was still going
+- **GIVEN** a child lost after 24 hours of silence, on a node that answers again with the run in progress
+- **WHEN** `send_to_agent` is called on it
+- **THEN** it answers 409, the run is not cancelled, and the child waits for that same run again
 
 #### Scenario: Every node is full
 - **GIVEN** two online nodes whose children already fill their slots
