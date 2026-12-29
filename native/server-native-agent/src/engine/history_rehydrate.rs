@@ -12,6 +12,7 @@ use super::compaction::{clip_tool_result, compact_with_words, CompactOptions, RE
 use super::deps::ImageNotes;
 use super::text::{byte_at, len16};
 use super::wire::text_block;
+use crate::image_views;
 use crate::api::{is_blank_for_api, AgentMessage, Block, ChatRole, Content};
 use crate::ports::{EngineHost, ThreadStore};
 
@@ -304,7 +305,7 @@ fn result_block(call: &Value, host: &dyn EngineHost, notes: &dyn ImageNotes) -> 
     let body = match &text {
         // The image is not stored: the caption alone would claim it is there.
         Some(text) => match notes.image_caption_path(text).filter(|p| !p.is_empty()) {
-            Some(path) => format!("[immagine non più nel contesto: {path}; rileggila con read_file]"), // allow-italian: text the model reads
+            Some(path) => image_views::placeholder_text(Some(&path), Some(text), true),
             None => text.clone(),
         },
         None => error.unwrap_or_default().to_string(),
