@@ -382,6 +382,16 @@ export function usableQuestionOptions(
 }
 
 /**
+ * The card's own action an asker's option is another name of («Landa su main» beside a real question), when the card
+ * can do it. Such an option is still one of the answers: it runs the action, because as words it would send the card back.
+ */
+export function choiceOfOption(task: ChoiceTask, option: string, t?: Translate): TaskChoice | null {
+  const spoken = taskChoices(task, { t: fallbackTranslate });
+  return taskChoices(task, { t }).find((c) => VERDICT_CHOICES.includes(c.id)
+    && [c.label, spoken.find((s) => s.id === c.id)?.label, reservedActionLabel(c.id)].some((l) => l && sameLabel(l, option))) ?? null;
+}
+
+/**
  * WHICH CHOICE A TYPED SENTENCE BELONGS TO.
  *
  * Enter in the card's free field used to run the FIRST choice, whatever it

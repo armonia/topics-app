@@ -206,7 +206,7 @@ test("a finished card with no question: approve filled, correct beside it, the o
   await openSceneBoard(page, "all");
   const card = cardIn(page, yours, "export");
   await expect(filled(card)).toHaveText(["Approva"]);
-  await expect(card.getByTestId("review-correct")).toHaveText("Correggi");
+  await expect(card.getByTestId("review-correct")).toHaveText("Rimanda");
   await card.getByTestId("card-more").focus();
   await expect(card.getByTestId("card-more")).toHaveCSS("opacity", "1");
   await page.keyboard.press("Enter");

@@ -1,16 +1,13 @@
 import '../../lib/i18n-board-words';
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import { ChevronRight, MoreHorizontal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { reviewPlaceOf, reviewPlaceText } from '../../lib/reviewPlace';
 import type { DecideWhen } from '../../../../shared/review-place';
-import { Button } from '../../ui/primitives/Button';
+import { Button, RowButton } from '../../ui/primitives/Button';
 import type { ObjectMenuTarget } from '../Shared/ObjectMenu';
 import { Menu } from '../Shared/Menu';
-
-/** One answer to a question. The recommended one is filled; it does what it says. */
-export interface ReviewAnswer { id: string; label: string; title?: string; recommended?: boolean; testId?: string; onPick: () => void }
 
 type Entry = Pick<BoardTask, 'id' | 'text' | 'status' | 'reviewPlace'>;
 
@@ -21,7 +18,7 @@ export interface DecideWhenControl { value: DecideWhen; onChange: (next: DecideW
  * REVIEW, IN TWO PARTS: what is up to you, then what goes on without you. The place says it, so there is no sentence about
  * the rule. The first part is always there, and says so when there is nothing to decide; an empty second one is not drawn.
  */
-export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, renderCard, renderMenu, onOpen, decideWhen, yoursFoot }: {
+export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, renderCard, renderMenu, onOpen, decideWhen, yoursFoot, elsewhere }: {
   /** The cards that ask, as many as are drawn; `yoursTotal` counts the ones still to page in too. */
   yours: readonly T[];
   yoursTotal: number;
@@ -34,6 +31,7 @@ export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, ren
   decideWhen?: DecideWhenControl;
   /** Under the cards that ask: the way to the next page of them. */
   yoursFoot?: ReactNode;
+  elsewhere?: ElsewhereRowProps;
 }) {
   const tr = useT();
   // More than one column can be on screen (a lane per project): the headings' ids are each one's own.
@@ -44,10 +42,11 @@ export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, ren
         <SectionHead id={`${uid}-yours`} title={tr('board.review.yours')} count={yoursTotal} countTestId="review-yours-count">
           {decideWhen && <DecideWhenMenu {...decideWhen} />}
         </SectionHead>
-        {yoursTotal === 0
+        {yours.length === 0 && yoursTotal === 0
           ? <p data-testid="review-yours-empty" className="px-1 text-compact leading-4 text-app-text-secondary">{tr('board.review.nothing')}</p>
           : yours.map(renderCard)}
         {yoursFoot}
+        {elsewhere && elsewhere.count > 0 && <ElsewhereRow {...elsewhere} />}
       </section>
       {moving.length > 0 && (
         <section aria-labelledby={`${uid}-moving`} data-testid="review-moving" className="space-y-2">
@@ -77,31 +76,30 @@ export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, ren
   );
 }
 
+export interface ElsewhereRowProps {
+  count: number;
+  /** The column they are in, by its name. */
+  column: string;
+  onGo: () => void;
+}
+
+/** «1 more in In Progress»: an agent that asks while it works is not in this column, and nothing here would say so. */
+function ElsewhereRow({ count, column, onGo }: ElsewhereRowProps) {
+  const tr = useT();
+  return (
+    <RowButton data-testid="review-elsewhere" onClick={onGo} className="flex items-center gap-1 rounded-md px-1 py-1 text-compact leading-4 text-app-text-secondary">
+      <span className="min-w-0 flex-1"><span className="font-medium text-app-text">{tr(count === 1 ? 'board.review.elsewhere.one' : 'board.review.elsewhere.many', { n: count })}</span> {tr('board.review.elsewhere.in', { column })}</span>
+      <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+    </RowButton>
+  );
+}
+
 function SectionHead({ id, title, count, countTestId, children }: { id: string; title: string; count: number; countTestId: string; children?: ReactNode }) {
   return (
     <div className="flex min-h-6 items-center gap-2 px-1">
       <h3 id={id} className="text-body-lg font-semibold leading-5 text-app-text">{title}</h3>
       <span data-testid={countTestId} className="text-compact tabular-nums leading-4 text-app-text-secondary">{count}</span>
       {children && <span className="ml-auto">{children}</span>}
-    </div>
-  );
-}
-
-/** What the card asks, and the answers. A press on an answer is not a press on the card, which opens it. */
-export function ReviewAsk({ question, answers, busy = false }: { question: string; answers: readonly ReviewAnswer[]; busy?: boolean }) {
-  return (
-    <div className="mt-1.5 space-y-2.5">
-      <p data-testid="review-ask" className="break-words text-body-lg leading-5 text-app-text">{question}</p>
-      {answers.length > 0 && (
-        <div className="flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
-          {answers.map((a) => (
-            <Button
-              key={a.id} testId={a.testId ?? `review-answer-${a.id}`} title={a.title} variant={a.recommended ? 'confirm' : 'outline'}
-              onClick={busy ? false : a.onPick} className="coarse:h-11 coarse:px-4"
-            >{a.label}</Button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

@@ -114,3 +114,6 @@ export function shortcut(
   parts.push(key);
   return parts.join(SEP);
 }
+
+/** Cmd+Enter as this system writes it. */
+export const MOD_ENTER = shortcut(ENTER);
