@@ -155,6 +155,8 @@ pub fn card_outcome_text(f: &CardFrame, outcome: Outcome) -> String {
 #[derive(Debug, Clone, Copy)]
 pub struct WakeTimes {
     pub poll_ms: i64,
+    /// After the chat route answered it is busy (`BUSY_RETRY_MS`).
+    pub busy_retry_ms: i64,
     pub debounce_ms: i64,
     pub quiet_ms: i64,
     pub max_wait_ms: i64,
@@ -164,7 +166,7 @@ pub struct WakeTimes {
 impl Default for WakeTimes {
     /// The calm windows of `server/lib/wake-window.ts`.
     fn default() -> Self {
-        WakeTimes { poll_ms: 500, debounce_ms: 1_500, quiet_ms: 5 * 60_000, max_wait_ms: 10 * 60_000, fresh_ms: 60_000 }
+        WakeTimes { poll_ms: 500, busy_retry_ms: 30_000, debounce_ms: 1_500, quiet_ms: 5 * 60_000, max_wait_ms: 10 * 60_000, fresh_ms: 60_000 }
     }
 }
 
@@ -429,7 +431,7 @@ impl CardOutcomeWake {
             // Somebody took the session first: the batch goes back, in front.
             batch.extend(self.pending.remove(session_key).unwrap_or_default());
             self.pending.insert(session_key.into(), batch);
-            return Ok(Step::Sleep(self.times.poll_ms));
+            return Ok(Step::Sleep(self.times.busy_retry_ms));
         }
         if !status.is_some_and(|s| (200..300).contains(&s)) {
             for b in &batch {

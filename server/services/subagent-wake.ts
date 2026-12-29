@@ -34,7 +34,7 @@ import { subagentWakeText } from "../lib/subagent-wake-text";
 import { resultKey, type SubAgentResult } from "../lib/subagent-result";
 import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
-import { sleep } from "../lib/unref-sleep";
+import { BUSY_RETRY_MS, sleep } from "../lib/unref-sleep";
 import { calmWakeMaxMs, calmWakeQuietMs, wakeDeadline } from "../lib/wake-window";
 import { textNamesNotedCard } from "../lib/card-outcome-registry";
 
@@ -78,6 +78,8 @@ export interface SubagentWakeDeps {
   /** Calm results never wait longer than this after the first. */
   maxWaitMs?: number;
   pollMs?: number;
+  /** After the chat route answered it is busy (ms, default `BUSY_RETRY_MS`). */
+  busyRetryMs?: number;
   /** How long a free session's silent stream is still trusted to close (ms). */
   endGraceMs?: number;
 }
@@ -306,7 +308,7 @@ export function createSubagentWake(deps: SubagentWakeDeps) {
         if (code === "stream_in_flight") {
           // Somebody took the session first: the batch goes back, in front.
           pending.set(sessionKey, [...batch, ...(pending.get(sessionKey) ?? [])]);
-          await sleep(pollMs);
+          await sleep(deps.busyRetryMs ?? BUSY_RETRY_MS);
           continue;
         }
       }

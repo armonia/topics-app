@@ -126,10 +126,11 @@ mod tests {
     async fn the_answer_of_the_chat_route_decides_the_wake() {
         assert_eq!(wake((StatusCode::OK, "data"), true).await, Wake::Done);
         assert_eq!(wake((StatusCode::CONFLICT, r#"{"code":"duplicate_message"}"#), true).await, Wake::Done);
-        assert_eq!(wake((StatusCode::CONFLICT, r#"{"code":"stream_in_flight"}"#), true).await, Wake::Retry);
         // A route nobody serves yet leaves the wake owed.
         assert_eq!(wake((StatusCode::NOT_IMPLEMENTED, ""), true).await, Wake::Retry);
         assert_eq!(wake((StatusCode::OK, ""), false).await, Wake::Gone);
+        // Last: the wake is then not posted again for a while.
+        assert_eq!(wake((StatusCode::CONFLICT, r#"{"code":"stream_in_flight"}"#), true).await, Wake::Retry);
     }
 
     /// The route here would answer `Done`: `Retry` says it was not asked.
