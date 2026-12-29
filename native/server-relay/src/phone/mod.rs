@@ -108,6 +108,8 @@ pub trait PhoneEnv {
     /// `None`: no Web Inspector here, the system log only.
     fn inspect_console(&self, udid: &str, options: &CaptureOptions) -> Option<Result<ConsoleCapture, String>>;
     fn sleep(&self, seconds: f64);
+    /// 1-minute load divided by the cores, `None` when not measured.
+    fn load_per_core(&self) -> Option<f64>;
     fn now(&self) -> u64;
 }
 
@@ -123,6 +125,11 @@ pub struct Params {
 pub const DEVICE_NAME: &str = "topics-phone-iphone";
 pub const MAX_RECORD_SECONDS: f64 = 120.0;
 const MAX_SESSION_SECONDS: u64 = 1800;
+/// The load over which self-started turns wait (`turn_ceiling_defaults`).
+const BUSY_LOAD_PER_CORE: f64 = 1.5;
+/// How long a simulator asked by name waits for the load to drop.
+const MAX_LOAD_WAIT_SECONDS: u64 = 120;
+const LOAD_POLL_SECONDS: u64 = 5;
 
 type Failure = String;
 
@@ -285,6 +292,35 @@ fn ensure_booted<E: PhoneEnv + ?Sized>(env: &E) -> Result<String, Failure> {
     Ok(udid)
 }
 
+/// Booting the simulator took a loaded Mac from 100 to 487 of load. So on a
+/// busy machine `auto` answers with WebKit, and a simulator asked by name (or
+/// with no WebKit to fall back on) waits for room, up to a cap. Gives the
+/// backend to use and what to say first.
+fn make_room<E: PhoneEnv + ?Sized>(
+    env: &E,
+    action: Action,
+    wanted: Option<&str>,
+) -> Result<Result<(Backend, String), String>, Failure> {
+    let go = || Ok(Ok((Backend::IosSimulator, String::new())));
+    let busy = || env.load_per_core().unwrap_or(0.0) > BUSY_LOAD_PER_CORE;
+    let boots = matches!(action, Action::Open | Action::Screenshot | Action::Console | Action::RecordStart);
+    if !boots || !busy() || find_device(env)?.is_some_and(|(_, state)| state == "Booted") {
+        return go();
+    }
+    let load = || format!("load {:.1} per core, limit {BUSY_LOAD_PER_CORE}", env.load_per_core().unwrap_or(0.0));
+    if wanted.is_none_or(|w| w.is_empty() || w == "auto") && env.has_playwright_webkit() {
+        let note = format!("The Mac is busy ({}): the iOS Simulator was not started, WebKit was used instead. Ask backend ios-simulator to wait for it.\n", load());
+        return Ok(Ok((Backend::WebkitPlaywright, note)));
+    }
+    for _ in 0..MAX_LOAD_WAIT_SECONDS / LOAD_POLL_SECONDS {
+        env.sleep(LOAD_POLL_SECONDS as f64);
+        if !busy() {
+            return go();
+        }
+    }
+    Ok(Err(format!("the Mac is still busy after {MAX_LOAD_WAIT_SECONDS}s ({}), so the iOS Simulator was not started. Retry later, or use backend webkit-playwright.", load())))
+}
+
 fn timer_file<E: PhoneEnv + ?Sized>(env: &E) -> PathBuf {
     env.state_dir().join("phone-session-timer.json")
 }
@@ -424,6 +460,10 @@ fn ios_action<E: PhoneEnv + ?Sized>(
         }
         return said("Simulator shut down.");
     }
+    // Stopping a recording needs no device: never boot one for it.
+    if action == Action::RecordStop {
+        return stop_recording(env, "ios");
+    }
     let udid = ensure_booted(env)?;
     let shot = || -> Result<String, Failure> {
         let file = path_string(env.media_dir().join(format!("phone-ios-{}.png", env.now())));
@@ -465,7 +505,7 @@ fn ios_action<E: PhoneEnv + ?Sized>(
             write(recording_file(env, "ios"), json!({"pid": pid, "file": file}).to_string())?;
             said(format!("Recording started (stops by itself after {cap}s, cap {MAX_RECORD_SECONDS}s: a heavy game heats the machine)."))
         }
-        _ => stop_recording(env, "ios"),
+        Action::Status | Action::Close | Action::RecordStop => Err("unknown action".into()),
     }
 }
 
@@ -617,6 +657,15 @@ pub fn phone_test<E: PhoneEnv + ?Sized>(env: &E, p: &Params) -> io::Result<Strin
         Err(why) => return Ok(format!("phone_test: {why}")),
     };
     let url = p.url.as_deref().filter(|u| !u.is_empty());
+    let (picked, first) = if picked == Backend::IosSimulator {
+        match make_room(env, action, p.backend.as_deref()) {
+            Ok(Ok(room)) => room,
+            Ok(Err(why)) => return Ok(format!("phone_test: {why}")),
+            Err(why) => return Ok(format!("phone_test ({}) failed: {why}", picked.as_str())),
+        }
+    } else {
+        (picked, String::new())
+    };
     let done = match picked {
         Backend::Cloud => {
             return Ok(format!(
@@ -649,7 +698,7 @@ pub fn phone_test<E: PhoneEnv + ?Sized>(env: &E, p: &Params) -> io::Result<Strin
             }
             None => String::new(),
         };
-        Ok(format!("{}\n{}{media}", r.text, picked.note()))
+        Ok(format!("{first}{}\n{}{media}", r.text, picked.note()))
     };
     Ok(done.and_then(finish).unwrap_or_else(|why| format!("phone_test ({}) failed: {why}", picked.as_str())))
 }

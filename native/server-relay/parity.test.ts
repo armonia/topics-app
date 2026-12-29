@@ -1028,6 +1028,7 @@ describe("phone: the tool", () => {
     rules?: Rule[];
     webkit?: boolean;
     playwright?: string;
+    load?: number;
     inspector?: { error?: string; page?: string; lines?: string[] };
     calls: Array<Record<string, unknown>>;
   }
@@ -1047,6 +1048,7 @@ describe("phone: the tool", () => {
       hasPlaywrightWebkit: async () => q.webkit ?? false,
       playwrightModule: () => q.playwright ?? null,
       sleep: async (s) => { journal.push(["sleep", s]); },
+      loadPerCore: () => q.load ?? null,
       ...(q.inspector ? {
         inspectConsole: async (udid, o) => {
           journal.push(["inspect", udid, o.url ?? null, o.seconds, o.reload]);
@@ -1088,6 +1090,11 @@ describe("phone: the tool", () => {
     "ios, commands fail": { platform: "darwin", rules: [{ match: "openurl", code: 1, stderr: "bad url" }, { match: "screenshot", code: 1, stderr: "black" }, ...booted], calls: [{ action: "open", url: "http://x" }, { action: "screenshot" }, { action: "open" }, { action: "open", url: "" }] },
     "ios, run throws": { platform: "darwin", rules: [{ match: "list devices", throws: "spawn failed" }, ...booted], calls: [{ action: "status" }] },
     "ios, asked but missing": { platform: "darwin", rules: [{ match: "list runtimes", code: 1 }], calls: [{ action: "open", url: "u", backend: "ios-simulator" }] },
+    "ios, busy, auto falls back to WebKit": { platform: "darwin", load: 8, webkit: true, playwright: "/pw/index.js", rules: [{ match: "node ", stdout: "[]" }, ...fresh(["iPhone 17"])], calls: everyAction() },
+    "ios, busy, asked by name": { platform: "darwin", load: 8.04, webkit: true, rules: fresh(["iPhone 17"]), calls: [{ action: "open", url: "u", backend: "ios-simulator" }, { action: "record_stop", backend: "ios-simulator" }] },
+    "ios, busy, no WebKit": { platform: "darwin", load: 2, rules: fresh(["iPhone 17"]), calls: [{ action: "screenshot" }] },
+    "ios, busy, already booted": { platform: "darwin", load: 8, webkit: true, rules: booted, calls: everyAction() },
+    "ios, under the limit": { platform: "darwin", load: 1.5, webkit: true, rules: fresh(["iPhone 17"]), calls: [{ action: "open", url: "u" }] },
     "ios off macOS": { platform: "linux", webkit: true, calls: [{ action: "open", url: "u", backend: "ios-simulator" }] },
     "android, every action": { platform: "win32", rules: adb, calls: everyAction({ device: "android" }) },
     "android, nothing running": { platform: "linux", rules: [{ match: "adb devices", stdout: "List\n" }], calls: [{ action: "status", backend: "android-emulator" }] },
