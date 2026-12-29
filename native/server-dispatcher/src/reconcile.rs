@@ -18,7 +18,7 @@ use crate::ports_reconcile::StuckCallbacks;
 use crate::remote::{AfterRestart, SweepVerdict};
 use crate::resume::{start_now, topic_session_key};
 use crate::state::RECONCILE_GRACE_MS;
-use crate::support::{is_mirror_card, rotate_from, BOOT_QUEUED_NOTE, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES};
+use crate::support::{is_mirror_card, rotate_from, BOOT_QUEUED_NOTE, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, NO_LIVE_TURN_NOTE, RECOVERABLE_DISPATCH_STATES, REJECTION_RESUME_NOTE};
 use crate::types::{text, ResumeOpts, TaskExt};
 
 /// The stuck-card sweep reads every open card: once in a while is enough.
@@ -428,18 +428,26 @@ impl Engine {
         }
         let queued = t.dispatch_state() == Some(CHIP_QUEUED);
         let note = if rejection.is_some() {
-            "Riprendo la stessa sessione con la tua bocciatura, che il turno precedente non aveva ancora ricevuto: nessun tentativo consumato.".to_string() // allow-italian: note on the card
+            REJECTION_RESUME_NOTE.to_string()
         } else if boot && queued {
             format!("{BOOT_QUEUED_NOTE}: riprendo la stessa sessione appena c'è posto, nessun tentativo consumato.") // allow-italian: note on the card
         } else if boot {
             "Server ripartito a metà turno: riprendo la stessa sessione, nessun tentativo consumato.".to_string() // allow-italian: note on the card
         } else {
-            "Nessun turno vivo su questa card (riciclato o finito senza consegna): riprendo la stessa sessione, nessun tentativo consumato.".to_string() // allow-italian: note on the card
+            NO_LIVE_TURN_NOTE.to_string()
+        };
+        // One row per card for each note a waiting card gets again and again.
+        // The mid-turn one stays a row per cut: it reports a turn that ran.
+        let slot = if rejection.is_none() && boot && queued {
+            Some(BOOT_QUEUED_NOTE)
+        } else if rejection.is_some() {
+            Some(REJECTION_RESUME_NOTE)
+        } else {
+            (!boot).then_some(NO_LIVE_TURN_NOTE)
         };
         let mut claim = json!({ "taskId": task_id, "note": note });
-        // One row per card for the queued boot note.
-        if let (true, Some(map)) = (rejection.is_none() && boot && queued, claim.as_object_mut()) {
-            map.insert("slot".into(), BOOT_QUEUED_NOTE.into());
+        if let (Some(slot), Some(map)) = (slot, claim.as_object_mut()) {
+            map.insert("slot".into(), slot.into());
         }
         let _ = self.ports.claim_interruption(claim);
         self.clear_no_check_reservation(&task_id);

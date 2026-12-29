@@ -65,6 +65,8 @@ export function useTabNameWidths(
   enabled: boolean,
   order: string,
   isHeld: (paneId: string) => boolean = () => true,
+  /** Above zero while a divider moves: nothing is read until its release calls `remeasure`. */
+  dragDepth?: RefObject<number>,
 ) {
   const [measures, setMeasures] = useState<ReadonlyMap<string, Measure>>(() => new Map());
   const [, setFontsReady] = useState(false);
@@ -87,7 +89,7 @@ export function useTabNameWidths(
 
   const read = () => {
     const strip = stripRef.current;
-    if (!enabled || !strip) return;
+    if (!enabled || !strip || (dragDepth && dragDepth.current > 0)) return;
     const next = new Map(measures);
     let changed = false;
     for (const tab of strip.querySelectorAll<HTMLElement>('[role="tab"][data-pane-id]')) {
