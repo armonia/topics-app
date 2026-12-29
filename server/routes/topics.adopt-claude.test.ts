@@ -31,10 +31,16 @@ import { writeOwnerMarker } from "../services/worktree-owner";
 const FAKE_HOME_MARK = "adopt-claude-home-";
 const inFakeHome = homedir().includes(FAKE_HOME_MARK);
 
-if (!inFakeHome) {
+// Windows' `homedir()` reads USERPROFILE, not HOME. A child whose home did not
+// move must fail: spawning again recurses until the memory is full.
+if (!inFakeHome && process.env.ADOPT_CLAUDE_CHILD) {
+  test("adopt-claude suite: the child did not get the temporary home", () => {
+    throw new Error(`homedir() is ${homedir()}, not the temporary ${FAKE_HOME_MARK}* folder: not spawning again`);
+  });
+} else if (!inFakeHome) {
   test("adopt-claude suite (in a child with a temporary HOME)", () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), FAKE_HOME_MARK)));
-    const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: home };
+    const env: Record<string, string> = { ...(process.env as Record<string, string>), HOME: home, USERPROFILE: home, ADOPT_CLAUDE_CHILD: "1" };
     delete env.DATA_DIR;
     const out = Bun.spawnSync(["bun", "test", import.meta.path], { env, stdout: "pipe", stderr: "pipe" });
     const log = out.stdout.toString() + out.stderr.toString();

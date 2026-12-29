@@ -154,6 +154,21 @@ export function resolvePinnedBrowserOrigin(
 }
 
 /**
+ * The browser panes born in one of these folders, their tab closed or not: what
+ * archiving an entry with no `projects` row has to unpin.
+ */
+export function browserPaneIdsOfFolders(folders: ReadonlySet<string>, closedTabs: ClosedTabRecord[]): string[] {
+  const ids = new Set<string>();
+  for (const [contextId, origin] of Object.entries(read())) {
+    if (folders.has(origin.projectPath)) ids.add(`browser:${contextId}`);
+  }
+  for (const rec of closedTabs) {
+    if (rec.pane.type === 'browser' && rec.projectPath && folders.has(rec.projectPath)) ids.add(rec.pane.id);
+  }
+  return [...ids];
+}
+
+/**
  * Session-scoped bridge for the PROJECT-NOT-OPEN case: when a pinned browser is
  * reopened but no ProjectWindow is mounted to claim the `reopen-closed-tab`
  * event, `openBrowserPane` opens the project AND parks the synthetic record here.

@@ -114,6 +114,9 @@
   "client/src/components/PersonKeyNotice.tsx": {
     "code": "secret code: never saved"
   },
+  "client/src/components/Settings/PasteConnections.tsx": {
+    "source": "commands: never saved in the browser"
+  },
   "client/src/components/Settings/ConnectionsSection.tsx": {
     "name": "short name or identifier, not a sentence",
     "site": "short name or identifier, not a sentence",
@@ -194,6 +197,10 @@
     "value": "short name of a goal or of a group, not a sentence",
     "title": "short name of a goal or of a group, not a sentence",
     "group": "short name of a goal or of a group, not a sentence"
+  },
+  "client/src/components/Sidebar/FolderDialogHost.tsx": {
+    "icon": "short name or identifier, not a sentence",
+    "name": "short name or identifier, not a sentence"
   },
   "client/src/components/Board/ChainEditor.tsx": {
     "query": "search box: retyped in a second, never sent anywhere"

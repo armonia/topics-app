@@ -23,6 +23,7 @@
  */
 import { causeKindOf, type HeatProcess } from "../lib/heat-jobs";
 import type { HeatJobRef, HeatLevel, HeatSnapshot } from "../../shared/machine-heat";
+import { FREEZE_MAX_MS } from "../../shared/swap-freeze";
 
 export interface HeatSample {
   /** Whole-machine CPU, 0-100. */
@@ -63,7 +64,7 @@ export const HEAT_LIMITS = {
   /** Jobs resumed per reading. */
   resumePerTick: 2,
   /** No job stays paused longer than this; after it, it is left alone. */
-  maxPauseMs: 15 * 60_000,
+  maxPauseMs: FREEZE_MAX_MS,
   /** Remedies not enough for this long: tell the owner, once. */
   stuckAfterMs: 10 * 60_000,
 } as const;

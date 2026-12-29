@@ -1,5 +1,6 @@
 //! The session ports of `native/server-chat-api` over the running neighbours.
 
+use topics_server_shared::server::mention_facts::{self, MentionChat, MentionWriter};
 use super::child_weight::ChildWeights;
 use crate::wire::review::ChatWiring;
 use crate::wire::chat_api::topics::refresh_and_say_change;
@@ -1030,6 +1031,14 @@ impl EditPorts for Ports<'_> {
     }
     fn load_active_thread(&self, session_key: &str) -> Vec<Value> {
         CommandPorts::load_local_messages(self, session_key)
+    }
+    fn told_with_mentions(&self, text: &str, topic: Option<&Value>) -> String {
+        let chat = MentionChat::of(topic);
+        self.host.read(|db| Ok(mention_facts::told_with_mentions(db, text, &MentionWriter::Person, &chat))).unwrap_or_else(|| text.to_string())
+    }
+    fn cited_files(&self, thread: &[Value]) -> String {
+        let asked: Vec<&str> = thread.iter().filter(|m| m["role"] == "user").filter_map(|m| m["content"].as_str()).collect();
+        mention_facts::cited_files_block(&asked, |path| crate::wire::browser_api::allowed_project_path(&self.host.app, path))
     }
     fn regeneration_prompt_block(&self, evidence: &Value) -> String {
         let calls = evidence.as_array().map_or(&[][..], Vec::as_slice);

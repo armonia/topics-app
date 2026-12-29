@@ -39,11 +39,22 @@ export function sessionKeyInEnv(block: string): string | null {
   return null;
 }
 
-/** `TOPICS_SESSION_KEY` of a live process of ours: `/proc` on Linux, `KERN_PROCARGS2` on macOS, null elsewhere. */
-export const readEnvSessionKey: (pid: number) => string | null = (() => {
+/** Who started a process, when it was Topics: an agent's chat, or a delivery check. */
+export type TopicsOrigin = "agent" | "check";
+
+/** The env variable every check run of the server carries (`services/review-checks.ts`). */
+export const CHECK_RUN_ENV = "TOPICS_CHECK_RUN";
+
+export function originInEnv(block: string): TopicsOrigin | null {
+  if (block.split("\0").some((entry) => entry.startsWith(`${CHECK_RUN_ENV}=`))) return "check";
+  return sessionKeyInEnv(block) ? "agent" : null;
+}
+
+/** The environment block of a live process of ours: `/proc` on Linux, `KERN_PROCARGS2` on macOS, null elsewhere. */
+const readEnvBlock: (pid: number) => string | null = (() => {
   if (process.platform === "linux") {
     return (pid: number): string | null => {
-      try { return sessionKeyInEnv(readFileSync(`/proc/${pid}/environ`, "utf8")); } catch { return null; }
+      try { return readFileSync(`/proc/${pid}/environ`, "utf8"); } catch { return null; }
     };
   }
   if (process.platform !== "darwin") return () => null;
@@ -61,13 +72,19 @@ export const readEnvSessionKey: (pid: number) => string | null = (() => {
         const size = new BigUint64Array([BigInt(buffer.length)]);
         if (lib.symbols.sysctl(ptr(mib), 3, ptr(buffer), ptr(size), null, 0n) !== 0) return null;
         // argc, executable path, argv and environment: all NUL separated, and only the environment has the marker.
-        return sessionKeyInEnv(new TextDecoder().decode(buffer.subarray(4, Number(size[0]))));
+        return new TextDecoder().decode(buffer.subarray(4, Number(size[0])));
       } catch { return null; }
     };
   } catch {
     return () => null;
   }
 })();
+
+/** `TOPICS_SESSION_KEY` of a live process of ours, or null. */
+export const readEnvSessionKey = (pid: number): string | null => sessionKeyInEnv(readEnvBlock(pid) ?? "");
+
+/** Who started a live process, as far as its own environment says. */
+export const readEnvOrigin = (pid: number): TopicsOrigin | null => originInEnv(readEnvBlock(pid) ?? "");
 
 export function createDetachedLineage(readEnv: (pid: number) => string | null = readEnvSessionKey): DetachedLineage {
   /** Whose each live pid is. The command guards against a recycled pid. */

@@ -106,8 +106,8 @@ describe('the editors that can write a file', () => {
 
   test('save through `fileEdits`, which keeps the text not saved', () => {
     // The new-tab page only fills the note it has just created: no file it could go over.
-    expect(filesWith(/filesApi\s*\.\s*save\b(?!`)/)).toEqual(['components/Browser/NewTabPage.tsx', 'lib/fileEdits.ts']);
-    expect(sources.find((s) => s.file === 'components/Browser/NewTabPage.tsx')!.text).toMatch(/filesApi\.create\([\s\S]*filesApi\.save\(/);
+    expect(filesWith(/filesApi\s*\.\s*save\b(?!`)/)).toEqual(['components/Browser/newTabMakeFile.ts', 'lib/fileEdits.ts']);
+    expect(sources.find((s) => s.file === 'components/Browser/newTabMakeFile.ts')!.text).toMatch(/filesApi\.create\([\s\S]*filesApi\.save\(/);
     expect(filesWith(/['"`]\S*\/files\/save/)).toEqual(['lib/apiWorkspace.ts']);
   });
 
