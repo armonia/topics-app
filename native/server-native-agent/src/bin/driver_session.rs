@@ -115,6 +115,9 @@ impl SecurityCli for Outside {
     fn run_sync(&self, _: &[String]) -> SecurityOutput {
         SecurityOutput::default()
     }
+    fn run_sync_with_input(&self, _: &[String], _: &str) -> SecurityOutput {
+        SecurityOutput::default()
+    }
     async fn run(&self, _: &[String]) -> SecurityOutput {
         SecurityOutput::default()
     }

@@ -75,6 +75,7 @@ import { cardTag, reusablePullRequest, supersedePreviousDelivery } from "./ci-su
 import { CI_PUSH_TIMEOUT_MS, type CiStep, pushRejectedAsNonFastForward, reportStepFault } from "./ci-evidence-fault";
 import { reviewChecksStopping } from "./review-checks-brakes";
 import { GITHUB_QUEUE_FULL_CODE, cancelRunsInBulk, githubGate, githubLane, isGithubCall } from "./github-gate";
+import { GITHUB_LOCKED_CODE, withGithubToken } from "./github-token";
 import { slimBody, splitIncluded } from "./github-etag";
 export { slimBody, splitIncluded };
 import type { QueueMode } from "./merge-queue";
@@ -743,6 +744,10 @@ export async function spawnCapped(argv: string[], cwd: string, capMs = CI_CALL_T
     try { await githubGate().acquire(githubLane(argv)); }
     catch (e) { return { code: GITHUB_QUEUE_FULL_CODE, out: "", err: e instanceof Error ? e.message : String(e) }; }
   }
+  return withGithubToken(argv, (env) => spawnOnce(argv, cwd, capMs, env), (err) => ({ code: GITHUB_LOCKED_CODE, out: "", err }));
+}
+
+function spawnOnce(argv: string[], cwd: string, capMs: number, extra: Record<string, string>): Promise<Spawned> {
   return new Promise((resolve) => {
     const ownGroup = process.platform !== "win32";
     let out = "";
@@ -760,7 +765,7 @@ export async function spawnCapped(argv: string[], cwd: string, capMs = CI_CALL_T
     try {
       child = spawn(bin!, args, {
         cwd, detached: ownGroup, stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" },
+        env: { ...process.env, ...extra, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" },
       });
     } catch (e) {
       settle({ code: 127, out: "", err: e instanceof Error ? e.message : String(e) });

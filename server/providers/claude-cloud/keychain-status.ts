@@ -1,46 +1,9 @@
 import { cloudConfigDirs, pickDirLoginAsync } from "./creds";
 import { runBounded } from "../../lib/bounded-spawn";
-import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
+import { createSecretCache, isLastingAnswer, keychainStamp } from "../../lib/secret-cache";
+import { defaultKeychainUnlocked } from "../../lib/keychain-unlocked";
 
-// Opened once: a dlopen per read leaks a few MB a day while the cloud stays off.
-type Sec = { SecKeychainCopyDefault: (out: Pointer) => number; SecKeychainGetStatus: (k: bigint, out: Pointer) => number; CFRelease: (k: bigint) => void };
-let sec: Sec | null | undefined;
-function security(): Sec | null {
-  if (sec !== undefined) return sec;
-  try {
-    const s = dlopen("/System/Library/Frameworks/Security.framework/Security", {
-      SecKeychainCopyDefault: { args: [FFIType.ptr], returns: FFIType.i32 },
-      SecKeychainGetStatus: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
-    });
-    const c = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", {
-      CFRelease: { args: [FFIType.u64], returns: FFIType.void },
-    });
-    sec = { ...s.symbols, ...c.symbols } as Sec;
-  } catch {
-    sec = null;
-  }
-  return sec;
-}
-
-/**
- * Is the default Keychain unlocked? Asked to the Security framework, which answers without any
- * dialog (the `security` tool opens the password prompt on a locked Keychain, even to search).
- * `null` = could not tell (not macOS, framework call failed).
- */
-export function defaultKeychainUnlocked(): boolean | null {
-  if (process.platform !== "darwin") return null;
-  const lib = security();
-  if (!lib) return null;
-  const ref = new BigUint64Array(1);
-  if (lib.SecKeychainCopyDefault(ptr(ref)) !== 0 || ref[0] === 0n) return null;
-  try {
-    const status = new Uint32Array(1);
-    if (lib.SecKeychainGetStatus(ref[0], ptr(status)) !== 0) return null;
-    return (status[0] & 1) === 1; // kSecUnlockStateStatus
-  } finally {
-    lib.CFRelease(ref[0]);
-  }
-}
+export { defaultKeychainUnlocked };
 
 export interface CloudProbeResult {
   present: boolean;
@@ -48,6 +11,9 @@ export interface CloudProbeResult {
   /** The command did not answer in time: the beat skipped this reading (and the gate says so in the log). */
   skipped?: "timeout";
 }
+
+// The item is looked for again only when the Keychain changed (secret-cache.ts).
+const presence = createSecretCache<CloudProbeResult>();
 
 /** Deadline of the heartbeat's Keychain question. */
 export const CLOUD_PROBE_TIMEOUT_MS = 5_000;
@@ -74,7 +40,11 @@ export async function cloudCredentialsProbeAsync(deps: CloudProbeDeps = {}): Pro
   // A locked Keychain is seen without `security`, which would open the password dialog: no call, retry next beat.
   if ((deps.unlocked ?? defaultKeychainUnlocked)() === false) return no;
   const run = deps.run ?? runBounded;
+  const stamp = keychainStamp();
+  const hit = presence.get("login", stamp);
+  if (hit) return hit;
   const r = await run(["security", "find-generic-password", "-s", "Claude Code-credentials"], { stdout: "ignore", stderr: "ignore", timeoutMs: deps.timeoutMs ?? CLOUD_PROBE_TIMEOUT_MS });
   if (r.timedOut) return { present: false, locked: false, skipped: "timeout" };
+  if (isLastingAnswer(r.exitCode)) presence.set("login", stamp, { present: r.exitCode === 0, locked: false });
   return { present: r.exitCode === 0, locked: r.exitCode !== 0 && r.exitCode !== 44 };
 }
