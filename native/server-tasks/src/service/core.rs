@@ -572,6 +572,11 @@ pub(crate) struct ParkedChild {
 
 /// `parkedChildren`: the open steps no dispatcher takes by itself.
 pub(crate) fn parked_children(svc: &TaskService, task_id: &str) -> Result<Vec<ParkedChild>> {
+    parked_children_in(svc.db, task_id)
+}
+
+/// `parkedChildren` read from the connection: the board action checks them before the service writes.
+pub(crate) fn parked_children_in(db: &Connection, task_id: &str) -> Result<Vec<ParkedChild>> {
     let sql = format!(
         "SELECT t.id, t.text, t.status, (CASE WHEN t.assigned_topic_id IS NOT NULL OR t.dispatch_attempts > 0 OR t.agent_ms > 0 \
          OR COALESCE(t.delivery_commit, '') <> '' \
@@ -580,7 +585,7 @@ pub(crate) fn parked_children(svc: &TaskService, task_id: &str) -> Result<Vec<Pa
          AND t.status IN ('backlog','todo') AND COALESCE(t.dispatch_state, '') NOT IN ({}) ORDER BY t.created_at",
         child_agent_coming()
     );
-    Ok(rows(svc.db, &sql, &[&task_id])?
+    Ok(rows(db, &sql, &[&task_id])?
         .iter()
         .map(|r| ParkedChild {
             id: text(r, "id").unwrap_or_default(),

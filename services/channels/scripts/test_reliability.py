@@ -60,6 +60,7 @@ def main():
     assert code == 1 and "risposta mancante al proprietario" in out, out
     test_delivery_checks(now)
     test_background_registration_after_turn_closed(now)
+    test_board_entry_follows_threshold_text()
     print("ok")
 
 
@@ -155,6 +156,34 @@ def test_delivery_checks(now):
     assert got["promessa_senza_seguito"] == [] and got["lavoro_non_seguito"] == [], got
     code, out = run_db(old)
     assert "Traceback" not in out, out
+
+
+def test_board_entry_follows_threshold_text():
+    """An open entry whose threshold text changes gets one new question, with the card status left alone."""
+    calls = []
+
+    def api(method, path, body=None):
+        calls.append((method, path, body))
+        return {"id": "card1", "status": "review"}
+
+    state = os.path.join(tempfile.mkdtemp(), "state.json")
+    sync = lambda text: reliability.sync_board([("promessa_senza_seguito", text)], "p", state, api)
+    sync("2 promessa_senza_seguito (3193, 3201)")
+    since = calls[0][2]["human_ask"].split("Rosso dal ")[1]
+    calls.clear()
+    four = "4 promessa_senza_seguito (3193, 3201, 3293, 3295)"
+    sync(four)
+    assert calls == [("PATCH", "/api/boards/p/tasks/card1",
+                      {"human_ask": f"{four}. Rosso dal {since}", "human_ask_class": "decision"})], calls
+    calls.clear()
+    sync(four)
+    assert calls == [], calls
+    # a state file written before the text was stored: one update, then silence
+    with open(state, "w", encoding="utf-8") as f:
+        json.dump({"promessa_senza_seguito": "card1"}, f)
+    sync(four)
+    sync(four)
+    assert len(calls) == 1 and calls[0][0] == "PATCH" and set(calls[0][2]) == {"human_ask", "human_ask_class"}, calls
 
 
 def run_db(db):

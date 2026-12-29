@@ -60,24 +60,53 @@ fn pragma(db: &Connection, name: &str) -> rusqlite::Result<i64> {
     db.query_row(&format!("PRAGMA {name}"), [], |r| r.get(0))
 }
 
+/// What a round asks of the database, one thing at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VacuumStep {
+    /// The `auto_vacuum` of the file.
+    Mode,
+    /// How many pages are free.
+    Free,
+    /// Gives back up to this many pages; answers how many are still free.
+    Release(i64),
+}
+
+/// `Release` needs a connection allowed to write; no table is touched.
+pub fn vacuum_step(db: &Connection, step: VacuumStep) -> rusqlite::Result<i64> {
+    let pages = match step {
+        VacuumStep::Mode => return pragma(db, "auto_vacuum"),
+        VacuumStep::Free => return pragma(db, "freelist_count"),
+        VacuumStep::Release(pages) => pages,
+    };
+    // Every row of the pragma is one page: it must be stepped to the end.
+    let mut statement = db.prepare(&format!("PRAGMA incremental_vacuum({pages})"))?;
+    let mut rows = statement.query([])?;
+    while rows.next()?.is_some() {}
+    drop(rows);
+    drop(statement);
+    pragma(db, "freelist_count")
+}
+
 /// One round: free pages go back to the disk in steps, while nobody works.
-/// `db` is a connection allowed to write; no table is touched.
-pub fn run_incremental_vacuum(
-    db: &Connection,
+///
+/// `ask` runs one step and lets the database go before it returns: whoever `busy`
+/// asks may be waiting to write, and would never answer.
+pub fn run_incremental_vacuum<E>(
+    mut ask: impl FnMut(VacuumStep) -> Result<i64, E>,
     limits: &VacuumLimits,
     load: f64,
     mut busy: impl FnMut() -> Option<String>,
     clock: impl Fn() -> f64,
     log: impl Fn(&str),
-) -> rusqlite::Result<VacuumOutcome> {
+) -> Result<VacuumOutcome, E> {
     if load > limits.max_load {
         return Ok(VacuumOutcome::Skipped { reason: format!("load {} per core > {}", to_fixed2(load), topics_server_core::js::number(limits.max_load)) });
     }
-    let mode = pragma(db, "auto_vacuum")?;
+    let mode = ask(VacuumStep::Mode)?;
     if mode != AUTO_VACUUM_INCREMENTAL {
         return Ok(VacuumOutcome::Skipped { reason: format!("auto_vacuum is {mode}, not INCREMENTAL") });
     }
-    let mut free = pragma(db, "freelist_count")?;
+    let mut free = ask(VacuumStep::Free)?;
     if free == 0 {
         return Ok(VacuumOutcome::Skipped { reason: "no free pages".into() });
     }
@@ -88,14 +117,8 @@ pub fn run_incremental_vacuum(
             break;
         }
         let started = clock();
-        // Every row of the pragma is one page: it must be stepped to the end.
-        let mut statement = db.prepare(&format!("PRAGMA incremental_vacuum({})", limits.step_pages.min(limits.max_pages - released)))?;
-        let mut rows = statement.query([])?;
-        while rows.next()?.is_some() {}
-        drop(rows);
-        drop(statement);
+        let after = ask(VacuumStep::Release(limits.step_pages.min(limits.max_pages - released)))?;
         let step_ms = clock() - started;
-        let after = pragma(db, "freelist_count")?;
         if after >= free {
             break;
         }

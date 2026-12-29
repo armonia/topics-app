@@ -92,12 +92,14 @@ fn text(row: &Row, at: usize) -> rusqlite::Result<Option<String>> {
     Ok(row.get_ref(at)?.as_str().ok().map(str::to_string))
 }
 
+/// `INDEXED BY`: by `session_key` alone SQLite reads and sorts the whole chat for its last
+/// three rows. The index is as old as the table (001-initial.sql).
 fn rows_back_sql() -> String {
     format!(
         "SELECT rowid, role, content, timestamp, sort_order, COALESCE(partial, 0), end_reason,
          CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END,
          CASE WHEN role = 'assistant' THEN {CARD_NOTICE_SQL} END
-    FROM messages WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?"
+    FROM messages INDEXED BY idx_messages_session_order WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?"
     )
 }
 
@@ -280,4 +282,28 @@ pub fn person_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusql
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_end_of_a_chat_is_read_from_its_order() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, timestamp TEXT, sort_order INTEGER, partial INTEGER, end_reason TEXT);
+             CREATE INDEX idx_messages_session ON messages(session_key);
+             CREATE INDEX idx_messages_session_order ON messages(session_key, sort_order);
+             INSERT INTO messages (session_key, role, content, timestamp, sort_order) VALUES
+               ('sk', 'user', 'first', '10:00', 0), ('sk', 'assistant', 'late', '10:05', 1), ('sk', 'assistant', 'tie-1', '10:04', 1),
+               ('sk', 'assistant', 'tie-2', '10:04', 1), ('other', 'user', 'elsewhere', '11:00', 9);",
+        )
+        .unwrap();
+        let said: Vec<_> = rows_back(&db, "sk", 60, 0).unwrap().into_iter().filter_map(|r| r.content).collect();
+        assert_eq!(said, ["late", "tie-2", "tie-1", "first"]);
+        let mut explain = db.prepare(&format!("EXPLAIN QUERY PLAN {}", rows_back_sql())).unwrap();
+        let plan: Vec<String> = explain.query_map(params!["sk", 3, 0], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+        assert!(plan.join(" | ").contains("idx_messages_session_order (session_key=?)"), "{plan:?}");
+    }
 }
