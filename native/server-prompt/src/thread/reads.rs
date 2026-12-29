@@ -283,6 +283,13 @@ impl Thread<'_> {
             .collect())
     }
 
+    /// The id of the last message of the active thread, from the columns that place the rows.
+    pub fn last_active_id(&self, session_key: &str) -> Result<Option<String>, ThreadError> {
+        let rows = row::all(self.db, sql::GET_MESSAGE_SKELETON, &[row::text(session_key)])?;
+        let last = active_path(self.db, session_key, &rows)?.last().map(|&(i, _)| rows[i].string("id"));
+        Ok(last.filter(|id| !id.is_empty()))
+    }
+
     /// `loadThreadSkeleton`: nodes `{id, partial, siblingCount, activeBranchIndex[, role, ctxPrefix]}`.
     pub fn load_thread_skeleton(&self, session_key: &str, for_prompts: bool) -> Result<Vec<Message>, ThreadError> {
         self.skeleton(session_key, for_prompts, None)

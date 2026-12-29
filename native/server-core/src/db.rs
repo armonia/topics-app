@@ -10,7 +10,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::off_loop::off_the_loop_of;
 use crate::writer_watch::{held_here, inside_a_write, WriterHold};
@@ -236,6 +236,31 @@ impl Db {
         match (answer, lock(&inner.refused).take()) {
             (_, Some(table)) => Err(DbError::NotOwned(table)),
             (answer, None) => Ok(answer?),
+        }
+    }
+}
+
+/// Runs `work` with the write lock taken before its first read, so that what it reads is still
+/// true when it writes. Inside an open transaction it is a savepoint of that one.
+///
+/// Every other writer waits meanwhile: `work` only touches `db`.
+pub fn write_transaction<T, E: From<rusqlite::Error>>(db: &Connection, work: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+    if db.is_autocommit() {
+        // Rolled back when dropped: a panic must not keep the lock for ever.
+        let transaction = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+        let value = work()?;
+        transaction.commit()?;
+        return Ok(value);
+    }
+    db.execute_batch("SAVEPOINT write_transaction")?;
+    match work() {
+        Ok(value) => {
+            db.execute_batch("RELEASE write_transaction")?;
+            Ok(value)
+        }
+        Err(error) => {
+            let _ = db.execute_batch("ROLLBACK TO write_transaction; RELEASE write_transaction");
+            Err(error)
         }
     }
 }
