@@ -70,6 +70,8 @@ struct Plain {
     /// The project of every folder is paused.
     paused: Mutex<bool>,
     parked: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// What the machine's meter does while it is asked for its room.
+    on_room: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 const CHECKOUT: &str = "/worktrees/p/calm-fjord";
@@ -113,6 +115,10 @@ impl Server for Plain {
         Ok(None)
     }
     fn machine_room(&self) -> Option<topics_server_agents_around::agents::subagent_births::ChildRoom> {
+        let on_room = lock(&self.on_room).take();
+        if let Some(on_room) = on_room {
+            on_room();
+        }
         None
     }
     fn natives(&self) -> Option<Arc<NativeSubagents>> {
@@ -164,6 +170,23 @@ impl World {
         assert_eq!(answer.status, 200, "{}", answer.body);
         answer.body["agentId"].as_str().expect("id").to_string()
     }
+}
+
+/// The dispatcher prices a child, and to finish what it is doing it may first ask
+/// whether a chat is owed a wake: a spawn that asks it while holding the turn
+/// waits for a thread that waits for the turn. The question gives up after five
+/// seconds, so the old cycle fails here instead of hanging.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spawn_asks_for_the_machine_room_without_holding_the_turn() {
+    let w = world("subagents-room");
+    let (runtime, (said, heard)) = (w.subagents.runtime(), std::sync::mpsc::channel());
+    *lock(&w.server.on_room) = Some(Box::new(move || {
+        let (answer, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || answer.send(runtime.wake_owed(PARENT)));
+        let _ = said.send(wait.recv_timeout(std::time::Duration::from_secs(5)));
+    }));
+    w.spawn().await;
+    assert_eq!(heard.recv().expect("the room was asked"), Ok(false), "whoever measures the machine waited for the turn");
 }
 
 /// A message to a child of a paused project waits, whoever sends it, and goes

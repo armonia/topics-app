@@ -26,6 +26,7 @@ use super::origin::{cloud_model_for, companion_sources, resolve_github_slug, Mod
 use super::permission_policy::decide_cloud_permission;
 use super::push_refusal::{watch_push, PushWatch};
 use super::repo_refusals::{RepoRefusal, RepoRefusals};
+use super::declared_wait::declared_wait;
 use super::session_prompt::{session_prompt, CreateRunBody};
 use super::slots::{is_quota_refusal, measure_cloud_slots, CloudSlots, Measure, SlotProbe, CLOUD_SLOTS_CEILING};
 use super::{js, lock, Clock};
@@ -153,12 +154,15 @@ pub struct RunReport {
     pub delivery_commit: Option<String>,
     pub base_sha: Option<String>,
     pub stat: Option<Value>,
-    /// Why a run in review brings no branch, in words for the card.
+    /// Why a run in review brings no branch, or what a `waiting` one waits for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// The login that launched this session: a weekly limit belongs to it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// How long the declared wait asks for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait_minutes: Option<i64>,
     /// Time of the last cloud event.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alive_at: Option<i64>,
@@ -178,6 +182,7 @@ impl RunReport {
             reason: None,
             account: None,
             alive_at: None,
+            wait_minutes: None,
         }
     }
 
@@ -1011,8 +1016,23 @@ impl Shared {
         }
         lock(&self.runs).remove(sid);
         self.settle(sid)?;
-        let said = if result.is_empty() { "Sessione cloud finita." } else { &result };
-        comments.push(self.delivery(&lock(run), sid, format!("{said}\n\nSessione: {link}")));
+        let wait = declared_wait(&result);
+        let said = wait.as_ref().map_or(result.as_str(), |w| w.rest.as_str());
+        let said = if said.is_empty() { "Sessione cloud finita." } else { said };
+        let mut closing = self.delivery(&lock(run), sid, format!("{said}\n\nSessione: {link}"));
+        if wait.is_some() {
+            closing.kind = "comment";
+        }
+        comments.push(closing);
+        // A wait is not a delivery: the card waits and keeps the branch. Work that did not reach origin is still an error.
+        if let Some(wait) = wait.filter(|_| found.is_some() || (!unreachable && ambiguous.is_empty() && !denied)) {
+            return Ok(RunReport {
+                reason: Some(wait.reason),
+                wait_minutes: Some(wait.minutes),
+                delivery_branch: found.map(|(branch, _)| branch),
+                ..RunReport::new("todo", "waiting", comments)
+            });
+        }
         let Some((branch, commit)) = found else {
             if unreachable {
                 let why = format!("origin non risponde, e il ramo `{}` non si è potuto cercare", base.branch);

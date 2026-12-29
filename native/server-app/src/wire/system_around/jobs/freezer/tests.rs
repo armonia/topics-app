@@ -148,6 +148,44 @@ async fn swap_stops_the_command_of_a_card_until_it_is_released() {
     assert!(lock(&freezer.views).is_empty());
 }
 
+/// A beat holds the freezer's state, and a sub-agent being parked waits for it
+/// with the turn the dispatcher may be waiting for: the beat tells the
+/// dispatcher what it stopped and ends, however busy the dispatcher is.
+///
+/// @covers RUSTSRV-10
+#[tokio::test(flavor = "multi_thread")]
+async fn a_beat_does_not_wait_for_a_busy_dispatcher() {
+    let (_at, app) = built("busy-dispatcher");
+    let dispatcher = Arc::new(Dispatcher::spawn(Arc::new(crate::wire::dispatcher::DispatcherHost { app: app.clone() })).unwrap());
+    app.services.put(dispatcher.clone());
+    let (go_on, wait) = std::sync::mpsc::channel::<()>();
+    // Gives up by itself: the old wait fails here instead of hanging.
+    let busy = dispatcher.run(move |_| async move { wait.recv_timeout(Duration::from_secs(5)).is_ok() });
+    let root = ToolRoot {
+        kind: ToolRootKind::Native,
+        pid: -1,
+        pgid: -1,
+        session_key: "topic:t".into(),
+        command: "x".into(),
+        topic_id: None,
+        terminal_id: None,
+        task_id: Some("c".into()),
+        recorded_at: None,
+    };
+    let freezer = Arc::new(Freezer::new(&app, probes()));
+    let beat = freezer.clone();
+    let ended = tokio::task::spawn_blocking(move || {
+        beat.with(|_, world| {
+            world.on_freeze_tree(&root);
+            world.on_thaw_tree(&root, 1);
+        })
+    });
+    assert!(ended.await.unwrap().is_some());
+    assert!(freezer.state.try_lock().is_ok(), "the beat still holds the state");
+    let _ = go_on.send(());
+    assert_eq!(busy.await, Some(true), "the beat waited for the dispatcher");
+}
+
 /// Under sustained swap the beat interrupts the heavy round of checks: the
 /// tree is killed, the delivery counts one interruption, the card says why.
 #[tokio::test(flavor = "multi_thread")]
@@ -156,8 +194,8 @@ async fn the_beat_interrupts_a_heavy_round_of_checks_under_sustained_swap() {
 
     let at = Scratch(std::env::temp_dir().join(format!("topics-swap-brake-{}", std::process::id())));
     std::fs::create_dir_all(&at.0).unwrap();
-    crate::wire::review::stage_sustained_swap(&at.0);
     let (_scratch, app) = built_in(at);
+    crate::wire::review::stage_sustained_swap(&app);
     let rows = topics_server_core::rusqlite::Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false)).unwrap();
     rows.execute_batch("PRAGMA foreign_keys = OFF; INSERT INTO tasks (id, project_id, text, created_at, updated_at) VALUES ('t1','p','x','x','x');").unwrap();
     let mut round = std::process::Command::new("sleep").arg("60").process_group(0).spawn().unwrap();

@@ -5,6 +5,7 @@ use serde::Deserialize;
 use topics_server_shared::services::cloud_visual_proof::proof_instructions;
 use topics_server_shared::services::visual_proof_ask::{asks_visual_proof, card_words};
 
+use super::declared_wait::WAIT_INSTRUCTIONS;
 use super::js;
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -75,6 +76,7 @@ pub fn session_prompt(body: &CreateRunBody, branch: &str, revision: &str, bridge
             ));
         }
     }
+    lines.push(WAIT_INSTRUCTIONS.into());
     lines.push("Chiudi con un riassunto breve: cosa hai cambiato e come l'hai verificato.".into());
     lines.join("\n")
 }

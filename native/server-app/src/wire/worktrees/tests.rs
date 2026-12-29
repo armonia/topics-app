@@ -326,6 +326,57 @@ async fn with_a_dispatcher_the_turns_in_flight_are_asked_to_it() {
     assert!(!body.to_string().contains(NO_DISPATCHER), "{body}");
 }
 
+/// The dispatcher may be waiting for a sub-agent that waits for this very cleanup: a
+/// closed card's folder stays when nobody says in time that its agent is still.
+///
+/// @covers RUSTSRV-10
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cleanup_of_a_closed_card_does_not_wait_for_a_busy_dispatcher() {
+    use std::time::Duration;
+    let at = Scratch::new("busy-dispatcher");
+    let app = app(&at);
+    card_in_a_past_root(&at, &app);
+    crate::wire::dispatcher::start(&app);
+    let (took, taken) = std::sync::mpsc::channel();
+    let (go_on, wait) = std::sync::mpsc::channel::<()>();
+    // Gives up by itself: the old wait fails here instead of hanging.
+    let busy = app.services.get::<Handle>().run(move |_| async move {
+        let _ = took.send(());
+        wait.recv_timeout(4 * collector::ANSWER_WITHIN).is_ok()
+    });
+    tokio::task::spawn_blocking(move || taken.recv_timeout(Duration::from_secs(20))).await.unwrap().expect("the dispatcher took the job");
+
+    let neighbours = host::Neighbours::new(&app);
+    let waits = wt::CloseWaits { attempts: vec![Duration::ZERO], ..wt::CloseWaits::default() };
+    let collector = Arc::new(collector::Collector(neighbours.clone()));
+    // The removal asks in the queue of its project, where a sub-agent may be behind it.
+    let remove = || {
+        let collector = collector.clone();
+        let held = move |c: &collector::Collector| c.is_in_flight("t1").then(|| "a turn may be running".to_owned());
+        tokio::task::spawn_blocking(move || collector.delete_worktree("w", false, false, &|| held(&collector), None))
+    };
+    let removal = remove();
+    wt::CardCloser::new(collector.clone(), Arc::new(host::Checkouts(neighbours)), app.ctx.db.clone(), at.0.join("app-data"), waits).close("t1");
+    let said = || {
+        let db = Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false)).unwrap();
+        db.query_row("SELECT content FROM task_comments WHERE task_id = 't1'", [], |r| r.get::<_, String>(0)).ok()
+    };
+    let until = std::time::Instant::now() + 6 * collector::ANSWER_WITHIN;
+    while said().is_none() && std::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let removed = removal.await.unwrap();
+    let _ = go_on.send(());
+    assert_eq!(busy.await, Some(true), "the cleanup waited for the dispatcher; it said {:?}", said());
+    assert!(said().is_some_and(|note| note.contains("un turno dell'agente è ancora in corso")), "{:?}", said());
+    let tree = at.0.join("root/demo/tree");
+    assert_eq!(removed, Ok(false));
+    assert!(tree.join(".git").exists(), "the folder went without an answer");
+    // The dispatcher answers again: the same removal goes through.
+    assert_eq!(remove().await.unwrap(), Ok(true));
+    assert!(!tree.exists());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_quiet_copy_arms_no_cleanup_and_any_other_server_does() {
     let at = Scratch::new("arm");

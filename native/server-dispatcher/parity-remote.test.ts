@@ -146,6 +146,7 @@ function world(s: Scenario) {
     is_archived: quiet("is_archived", false),
     raise_agent_usage: traced("raise_agent_usage", (a) => clone(task(a.taskId))),
     remember_attempt_branch: traced("remember_attempt_branch"),
+    set_delivery_branch: traced("set_delivery_branch"),
     record_delivery: traced("record_delivery", (a) => { patchCard(a.taskId, { deliveryBranch: a.branch, deliveryCommit: a.commit }); return null; }),
     deliver_to_review_by_system: traced("deliver_to_review_by_system", (a) => patchCard(a.taskId, { status: "review", dispatchState: "delivered" })),
     claim_interruption: traced("claim_interruption"),
@@ -260,7 +261,7 @@ function bunLane(w: ReturnType<typeof world>) {
     setNodeRun: (id: string, runId: string | null, briefedAt?: string) => p.set_node_run(id, runId, briefedAt),
     nodeRunBriefedAt: p.node_run_briefed_at, nodeRunIsOpen: p.node_run_is_open, closeNodeRun: p.close_node_run,
     setDispatchState: p.set_dispatch_state, addComment: p.add_comment, update: p.update, projectPaused: p.project_paused, isArchived: p.is_archived,
-    raiseAgentUsage: p.raise_agent_usage, rememberAttemptBranch: p.remember_attempt_branch, recordDelivery: p.record_delivery,
+    raiseAgentUsage: p.raise_agent_usage, rememberAttemptBranch: p.remember_attempt_branch, setDeliveryBranch: p.set_delivery_branch, recordDelivery: p.record_delivery,
     deliverToReviewBySystem: p.deliver_to_review_by_system, claimInterruption: p.claim_interruption, retiredNodeRuns: p.retired_node_runs,
     settleLanded: p.settle_landed, release: p.release_and_emit,
     // No card here is held by a person.
@@ -441,6 +442,7 @@ polled("card back to todo", "p6", {}, 1, { status: "todo" });
 polled("card moved", "p7", {}, 1, { machineId: "m2" });
 polled("declared wait", "p8", { read_run: [report({ status: "todo", dispatchState: "waiting", comments: [comment("n1", "  In attesa: the CI ")] })] }, 1);
 polled("declared wait, node unfit", "p9", { read_run: [report({ status: "todo", dispatchState: "waiting", comments: [comment("n1", "In attesa: serve il Mac")] })] }, 1);
+polled("cloud declared wait keeps the branch", "p31", { read_run: [report({ status: "todo", dispatchState: "waiting", reason: "the CI", waitMinutes: 40, deliveryBranch: "claude/card-x" })] }, 1, {}, {}, { baseUrl: "claude-cloud://" });
 polled("node parked", "p10", { read_run: [report({ status: "backlog", dispatchState: "failed", reason: "no road" })] }, 1);
 polled("node has no model", "p11", { read_run: [report({ status: "backlog", dispatchState: "blocked", dispatchError: "model not available" })] }, 1);
 polled("stalled", "p12", { read_run: [report({})] }, 1, { inProgressAt: "2026-01-14T00:00:00.000Z" }, {}, { stall: { fingerprint: "in_progress|working|0|||", since: NOW - 3_600_000, moved: false } });

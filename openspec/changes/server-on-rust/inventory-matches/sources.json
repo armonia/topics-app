@@ -27,7 +27,7 @@
     "rust": "native/server-browser/src/context.rs#struct NetworkEntry"
   },
   "source files: server/browser-page-limit.ts": {
-    "rust": "native/server-browser/src/service.rs#fn evict_one"
+    "rust": "native/server-browser/src/service/room.rs#fn evict_one"
   },
   "source files: server/browser-shared-sessions.ts": {
     "rust": "native/server-browser/src/state.rs#fn merge_shared"
@@ -378,5 +378,8 @@
   },
   "source files: server/lib/browser-qos.ts": {
     "rust": "native/server-browser/src/qos.rs#pub struct QosGovernor"
+  },
+  "source files: server/providers/claude-cloud/origin.ts": {
+    "rust": "native/server-remote-agents/src/cloud/origin.rs#fn resolve_github_slug"
   }
 }

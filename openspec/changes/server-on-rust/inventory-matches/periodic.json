@@ -207,7 +207,7 @@
   "rust": "native/server-app/src/wire/system_around/jobs/timers.rs#every(temp_hygiene::FIRST_ROUND",
   "proof": "native/server-system-around/parity_housekeeping.test.ts#rules, listing and removal of old, prefixed, closed folders"
  },
- "periodic work: server/services/topics-check.ts:593": {
+ "periodic work: server/services/topics-check.ts:605": {
   "rust": "native/server-app/src/wire/machine/self_check.rs#repeat(app, \"round\"",
   "proof": "native/server-app/src/wire/machine/self_check/tests.rs#fn the_round_runs_every_five_minutes_with_cures_and_ping_and_the_reading_once"
  },
