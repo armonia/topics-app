@@ -11,7 +11,7 @@ import { formatClientTraceLines } from '../../../server/routes/client-trace';
 import type { OpenQuestion } from '../types';
 import { describeChatView, traceViewAfterAnswer } from './answerViewTrace';
 import { answerOpenQuestion } from './openQuestionAnswer';
-import * as trace from './paneAttachTrace';
+import { __queuedPaneAttachTraceForTests, __setPaneAttachTraceSendForTests, type TraceEvent } from './paneAttachTrace';
 import { forgetNativeView, noteNativeViewAsk } from './shell/nativeBrowserViews';
 
 const TOPIC = '1f3c9a52-7d1e-4b60-9f0e-2a5d8c417b36';
@@ -56,13 +56,15 @@ const chat = (): Part[] => [
 const windowAt = (box: Box, mode = 'min'): Part => ({ testid: 'topic-browser-window', attrs: { 'data-mode': mode }, box });
 
 const at = (x: number, y: number) => page.findLast((p) => { const r = rect(p.box); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; });
-const written: Record<string, unknown>[] = [];
-let spy: ReturnType<typeof spyOn>;
+const sent: TraceEvent[] = [];
+/** Every line written, sent already or still waiting to leave. */
+const written = () => [...sent, ...__queuedPaneAttachTraceForTests()].map((e) => e.fields ?? {});
+let quiet: ReturnType<typeof spyOn>;
 
 beforeEach(() => {
   page = chat();
   reopen = false;
-  written.length = 0;
+  sent.length = 0;
   Object.assign(globalThis, {
     window: { innerWidth: 1440, innerHeight: 900 },
     getComputedStyle: () => ({ visibility: 'visible' }),
@@ -74,12 +76,14 @@ beforeEach(() => {
         .filter((p) => selector === `[data-testid="${p.testid}"]` || selector === `[data-chat-topic-id="${p.attrs?.['data-chat-topic-id']}"]`).map(element),
     },
   });
-  spy = spyOn(trace, 'tracePaneAttach').mockImplementation((_event, fields = {}) => { written.push(fields); });
+  quiet = spyOn(console, 'info').mockImplementation(() => {});
   jest.useFakeTimers();
+  __setPaneAttachTraceSendForTests(async (events) => { sent.push(...events); return true; });
 });
 afterEach(() => {
+  __setPaneAttachTraceSendForTests(null);
   jest.useRealTimers();
-  spy.mockRestore();
+  quiet.mockRestore();
   forgetNativeView('b1');
   Object.assign(globalThis, real);
 });
@@ -151,32 +155,32 @@ describe('when it looks', () => {
   test('twice, and the second time only if the person is still in that chat', () => {
     traceViewAfterAnswer(TOPIC);
     jest.advanceTimersByTime(6_000);
-    expect(written.map((f) => f.ms)).toEqual([1_500, 6_000]);
+    expect(written().map((f) => f.ms)).toEqual([1_500, 6_000]);
 
     traceViewAfterAnswer(TOPIC);
     jest.advanceTimersByTime(1_500);
     page = [{ ...PANE, box: [0, 0, 0, 0] }];
     jest.advanceTimersByTime(4_500);
-    expect(written.map((f) => f.ms)).toEqual([1_500, 6_000, 1_500]);
+    expect(written().map((f) => f.ms)).toEqual([1_500, 6_000, 1_500]);
   });
 
   test('a pane that went away after the answer is said', () => {
     traceViewAfterAnswer(TOPIC);
     page = [];
     jest.advanceTimersByTime(6_000);
-    expect(written).toEqual([{ contextId: TOPIC, ms: 1_500, pane: 'gone', root: 1 }]);
+    expect(written()).toEqual([{ contextId: TOPIC, ms: 1_500, pane: 'gone', root: 1 }]);
   });
 
   test('an answer from the bell is followed when its chat is on screen, and only then', async () => {
     const question: OpenQuestion = { id: 'q1', topicId: TOPIC, question: 'Which?', options: [], createdAt: '' };
     expect(await answerOpenQuestion(question, 'sk', 'this', async () => true)).toBe(true);
     jest.advanceTimersByTime(1_500);
-    expect(written).toHaveLength(1);
-    expect(JSON.stringify(written)).not.toContain('Which');
+    expect(written()).toHaveLength(1);
+    expect(JSON.stringify(written())).not.toContain('Which');
 
     page = [];
     await answerOpenQuestion(question, 'sk', 'this', async () => true);
     jest.advanceTimersByTime(6_000);
-    expect(written).toHaveLength(1);
+    expect(written()).toHaveLength(1);
   });
 });
