@@ -37,3 +37,21 @@ words and different keys are two messages.
 - **GIVEN** a message with a key whose answer was cut by the restart
 - **WHEN** the server resumes it
 - **THEN** the chat holds one row of the person
+
+A message the project pause or the machine ceiling held SHALL be on disk until
+the chat has it. When it comes due while the chat is busy it SHALL join the
+chat's line, however long the turn lasts: no count of tries drops it. A goal
+nudge, a command and an answer to a question, which no other turn may carry,
+SHALL wait for the chat with no limit. A message to a sub-agent held by the pause
+SHALL wait while the child is busy, and a refusal that will not end by itself
+SHALL be told to the parent with the words.
+
+#### Scenario: a held message meets a chat busy for long
+- **GIVEN** a message held by the project pause or by the machine ceiling
+- **WHEN** it comes due while its chat runs a turn longer than thirty seconds
+- **THEN** it is delivered at the turn's end, once, from whoever sent it
+
+#### Scenario: the server dies after a held answer
+- **GIVEN** a message answered `202` with `project_paused`
+- **WHEN** the server is killed and started again, and the project goes on
+- **THEN** the chat holds the message once

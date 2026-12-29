@@ -11,7 +11,6 @@ use topics_server_chat::api::{turn_gate, GateScope, HeldTurns, TurnOrigin};
 use topics_server_chat::checks::permission_policy;
 use topics_server_chat::checks::session_control_core::{self, SwitchTopicResult};
 use topics_server_chat::ports::{QuotaBrake, SessionControlHost, TurnMedia};
-use topics_server_chat_api::api::resend_held_chat;
 use topics_server_chat_api::ports::TopicsPorts;
 use topics_server_chat_api::topics::projects;
 use topics_server_chat_around::control_tools::{self, ControlToolError};
@@ -25,6 +24,8 @@ use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::dirs;
 use topics_server_shared::ports::BoardIds;
+use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
+use topics_server_shared::server::turn_ceiling_door::{HeldTurn, PAUSED};
 
 use super::ports::{lock, skipped, Ports};
 use crate::App;
@@ -219,18 +220,40 @@ pub(super) fn gate_allows(ports: &Ports, origin: &Value, project_id: &str) -> bo
 }
 
 /// Parks a turn until the project goes on: then it goes through the route again.
+/// On disk before the answer says it is held.
 pub(super) fn hold(app: &Arc<App>, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
     let Some(held) = app.services.find::<HeldTurns>() else {
         eprintln!("[solo] not wired: server-chat::HeldTurns, the turn of {session_key} (project {project_id}) is not held");
         return;
     };
-    let (app, session_key, runtime, sender) = (Arc::downgrade(app), session_key.to_string(), tokio::runtime::Handle::current(), sender.clone());
+    let turn = HeldTurn { id: format!("{PAUSED}{hold_key}"), session_key: session_key.to_string(), payload, sender: Some(sender.clone()) };
+    if let Some(door) = crate::wire::turn_ceiling::door(app) {
+        door.keep(&turn);
+    }
+    let (app, runtime) = (Arc::downgrade(app), tokio::runtime::Handle::current());
     held.hold_until_resumed(project_id, hold_key, move || {
         let app = app.upgrade().ok_or("the server is closing")?;
-        let inner = runtime.clone();
-        runtime.spawn_blocking(move || inner.block_on(resend_held_chat(&super::Again(app), &session_key, &payload, Some(&sender))));
+        runtime.spawn(crate::wire::turn_ceiling::send_paused(app, turn));
         Ok(())
     });
+}
+
+/// The door of the saving phase (`server-chat-around`).
+pub(super) fn saving_intercept(app: &App, key: &str, text: &str, body: &Value, author: Option<&Value>) -> Option<Value> {
+    let Some(hold) = app.services.find::<SavingHold>() else {
+        skipped("server-chat-around::SavingHold (no message is held in a saving phase)");
+        return None;
+    };
+    let (verdict, release) = blocking(|| hold.intercept(key, text, body, author));
+    if let Some(release) = release {
+        tokio::spawn(async move { hold.deliver(release).await });
+    }
+    match verdict {
+        Intercept::Nothing => None,
+        Intercept::Held { until } => Some(json!({ "held": true, "until": until })),
+        Intercept::Pass { stored_row } => Some(json!({ "pass": true, "storedRow": stored_row })),
+        Intercept::Released => Some(json!({ "released": true })),
+    }
 }
 
 // ---- checkpoints ----

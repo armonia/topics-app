@@ -14,7 +14,7 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_chat::api::{TurnLedger, TurnSource};
-use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route};
+use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, HeldSend, Route};
 use topics_server_chat_around::goals::get_active_goal;
 use topics_server_chat_around::hook_continuation::last_row_id_of;
 use topics_server_core::js::now_ms;
@@ -23,7 +23,7 @@ use topics_server_fleet::machine::cpu::machine_cores;
 use topics_server_fleet::machine::host::load_average;
 use topics_server_prompt::service::PromptService;
 use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
-use topics_server_shared::server::turn_ceiling_door::{HeldFile, SendHeld, TurnDoor};
+use topics_server_shared::server::turn_ceiling_door::{HeldFile, HeldTurn, SendHeld, TurnDoor, PAUSED};
 
 use crate::wire::chat_api::turn::{Again, Columns};
 use crate::App;
@@ -218,30 +218,59 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
     }
 }
 
-async fn send_held<R: Route + Send + Sync + 'static>(route: StillCurrent<R>, session_key: String, payload: String, sender: Option<Value>) -> Result<(), String> {
+async fn send_held<R: Route + Send + Sync + 'static>(route: StillCurrent<R>, session_key: String, payload: String, sender: Option<Value>) -> Result<HeldSend, String> {
     let runtime = tokio::runtime::Handle::current();
     let sending = runtime.clone().spawn_blocking(move || runtime.block_on(resend_held_chat(&route, &session_key, &payload, sender.as_ref())));
     sending.await.map_err(|e| e.to_string())
 }
 
-/// Sends a held message through the chat route again, waiting out a busy chat.
+/// What a keeper of the file hears: `Err` leaves the copy on disk.
+fn kept_unless_taken(sent: Result<HeldSend, String>) -> Result<(), String> {
+    match sent? {
+        HeldSend::Failed(error) => Err(error),
+        HeldSend::Done | HeldSend::Paused => Ok(()),
+    }
+}
+
+fn still_current(app: &Arc<App>) -> StillCurrent<Again> {
+    StillCurrent { route: Again(app.clone()), db: app.ctx.db.clone(), app: Arc::downgrade(app) }
+}
+
+/// Sends a held message through the chat route again.
 pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
     let app = Arc::downgrade(app);
     Arc::new(move |session_key, payload, sender| {
         let app = app.clone();
         Box::pin(async move {
             let app = app.upgrade().ok_or("the server is closing")?;
-            let db = app.ctx.db.clone();
-            let weak = Arc::downgrade(&app);
-            send_held(StillCurrent { route: Again(app), db, app: weak }, session_key, payload, sender).await
+            kept_unless_taken(send_held(still_current(&app), session_key, payload, sender).await)
         })
     })
 }
 
-/// The messages a restart found still in line.
+/// Sends a message the project pause held. Its copy goes once the chat has it;
+/// a project paused again keeps it.
+pub(crate) async fn send_paused(app: Arc<App>, turn: HeldTurn) {
+    match send_held(still_current(&app), turn.session_key.clone(), turn.payload, turn.sender).await {
+        Ok(HeldSend::Done) => {
+            if let Some(door) = door(&app) {
+                door.forget(&turn.id);
+            }
+        }
+        Ok(HeldSend::Paused) => {}
+        Ok(HeldSend::Failed(error)) | Err(error) => eprintln!("[chat] held turn of {}, sent again at the next start: {error}", turn.session_key),
+    }
+}
+
+/// The messages a restart found still held.
 pub(crate) fn restore_held(app: &Arc<App>) {
     if let Some(door) = door(app) {
         for turn in door.held() {
+            // Its project decides again: still paused, it is held as before.
+            if turn.id.starts_with(PAUSED) {
+                tokio::spawn(send_paused(app.clone(), turn));
+                continue;
+            }
             crate::wire::chat_api::turn::hold_in_line(app, &turn.session_key, &turn.payload, turn.sender.as_ref());
         }
         door.restore(held_sender(app));
@@ -285,7 +314,10 @@ mod tests {
     }
 
     fn sender(db: Db, route: Posted) -> SendHeld {
-        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone(), app: Weak::new() }, session_key, payload, from)))
+        Arc::new(move |session_key, payload, from| {
+            let route = StillCurrent { route: route.clone(), db: db.clone(), app: Weak::new() };
+            Box::pin(async move { kept_unless_taken(send_held(route, session_key, payload, from).await) })
+        })
     }
 
     async fn add_row(app: &App, id: &'static str, order: i64) {

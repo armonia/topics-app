@@ -92,9 +92,19 @@ export function getWaiting(sessionKey: string, key: string): WaitingMessage | un
   return lines.get(sessionKey)?.find((w) => w.key === key);
 }
 
-/** At the back of the line. A key already there keeps its place. */
+/**
+ * At the back of the line. A key already there keeps its place, and is written
+ * now if only memory held it: whoever joins says it is taken.
+ */
 export function joinLine(sessionKey: string, waiting: WaitingMessage): void {
-  if (getWaiting(sessionKey, waiting.key)) return;
+  const listed = getWaiting(sessionKey, waiting.key);
+  if (listed) {
+    if (listed.volatile && !waiting.volatile) {
+      listed.volatile = false;
+      save(sessionKey, listed);
+    }
+    return;
+  }
   if (!waiting.volatile) save(sessionKey, waiting);
   lines.set(sessionKey, [...(lines.get(sessionKey) ?? []), waiting]);
 }

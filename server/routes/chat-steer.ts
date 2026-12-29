@@ -10,7 +10,7 @@ import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
 import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, waitingCarried, waitingInLine, type SteerItem, type SteerMeta } from "../lib/turn-steer";
 import { getWaiting, joinLine, leaveLine, restoreLine, settleLine, storedLine } from "../lib/waiting-messages";
-import { internalRequest } from "../lib/abort-cause";
+import { internalRequest, isInternalRequest } from "../lib/abort-cause";
 import { onTurnEnded } from "../lib/turn-ended";
 import { getActiveGoal } from "../services/goals";
 import { autoreDaIdentita } from "../lib/message-author";
@@ -148,6 +148,32 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     return json({ steered: true, steerId: offered.id, messageId: m.liveMessageId ?? null }, 202);
   }
 
+  /** A message for a chat that is working: listed, and sent when the chat is free. */
+  function queueUntilIdle(
+    req: Request, body: Record<string, unknown>, sessionKey: string, words: string,
+    m: {
+      key: string | null; dispatched: boolean; dispatchedFor: string[]; sentByAgent: boolean; recallTrusted: boolean;
+      sender: { route?: MessageRoute; byPerson?: boolean };
+      join: (id: string, key: string, text: string) => void;
+    },
+  ): Response {
+    const fresh = `idle-${crypto.randomUUID()}`;
+    const key = m.key ?? fresh;
+    // Already listed (held, and now due): its sender asks about that id.
+    const id = getWaiting(sessionKey, key)?.id ?? fresh;
+    m.join(id, key, words);
+    replayReturnedSteer(sessionKey, {
+      id, text: words,
+      meta: {
+        key, dispatched: m.dispatched, dispatchedFor: m.dispatchedFor, author: authorFor(req) ?? null, into: null,
+        replay: replayFieldsOf(body, m.sentByAgent, m.recallTrusted || isInternalRequest(req), m.sender.byPerson), route: m.sender.route,
+        // The server's own request keeps the marks of its row when sent again.
+        restored: isInternalRequest(req),
+      },
+    });
+    return json({ queued: true, steerId: id, code: "queued_until_idle" }, 202);
+  }
+
   /** The end of the session's turn, or the retry delay when no end is announced. */
   function turnEndOrDelay(sessionKey: string): Promise<void> {
     return new Promise((done) => {
@@ -161,10 +187,11 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
   /**
    * A turn the project pause or the machine ceiling held, sent again when it
    * may run. It goes through this same route (the gates ask again: a turn held
-   * once more parks again). A turn already in flight on the chat is waited for,
-   * however long it lasts: giving up would lose the message.
+   * once more parks again). A busy chat takes its words into its line, which is
+   * on disk. What cannot ride in another turn (a command, a goal nudge) waits
+   * for the chat, however long it stays busy. A throw leaves the keeper's copy.
    */
-  async function resendHeldChat(sessionKey: string, payload: string, sender?: DeclaredSender, internal = false): Promise<void> {
+  async function resendHeldChat(sessionKey: string, payload: string, sender?: DeclaredSender, internal = false): Promise<"paused" | void> {
     for (;;) {
       if (goalNudgeIsStale(sessionKey, payload)) {
         console.log(`[chat] goal nudge of ${sessionKey} dropped: its goal is not running any more`);
@@ -173,7 +200,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
         return;
       }
       const url = new URL("http://localhost/api/chat");
-      const init = { method: "POST", headers: { "content-type": "application/json" }, body: payload };
+      const init = { method: "POST", headers: { "content-type": "application/json" }, body: queuedIfBusy(payload) };
       // The server's own wake is still the server's when it is sent again (`dropServerFields`).
       const held = internal ? internalRequest(url, init) : new Request(url, init);
       // The credential that named the sender does not travel with the parked body.
@@ -183,18 +210,32 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       if (!resp) return;
       if (resp.status === 409) {
         const answer = (await resp.json().catch(() => null)) as { code?: unknown } | null;
-        // Busy: the turn in flight ends by itself. Any other 409 (the message was already taken) is an answer.
+        // Busy, and not for the line: the turn in flight ends by itself. Any other 409 (already taken) is an answer.
         if (answer?.code !== "stream_in_flight") return;
         await turnEndOrDelay(sessionKey);
         continue;
       }
+      if (resp.status >= 500) throw new Error(`the chat route answered ${resp.status}`);
       if (!resp.ok) { console.warn(`[chat] held turn of ${sessionKey} refused on resume: HTTP ${resp.status}`); return; }
-      // Parked once more: nothing runs, nothing to read.
-      if (resp.status === 202) return;
+      // Parked once more, or in the chat's line: nothing to read.
+      if (resp.status === 202) {
+        const answer = (await resp.json().catch(() => null)) as { code?: unknown } | null;
+        return answer?.code === "project_paused" ? "paused" : undefined;
+      }
       const reader = resp.body?.getReader();
       if (reader) while (!(await reader.read()).done) { /* drain, so the turn runs to its end */ }
       return;
     }
+  }
+
+  /**
+   * A held message never steers (a steered one is kept in memory until the turn
+   * reads it) and asks for the line instead of a refusal. A goal nudge does not:
+   * whether it still holds is asked again before each try.
+   */
+  function queuedIfBusy(payload: string): string {
+    const { steer: _, ...body } = JSON.parse(payload) as Record<string, unknown>;
+    return JSON.stringify(body.goalNudge ? body : { ...body, deliverWhenIdle: true });
   }
 
   /** A goal nudge that waited: the person may have stopped or replaced the goal meanwhile. */
@@ -221,6 +262,12 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       ...(item.meta.dispatched ? { dispatched: true } : {}),
       ...(item.meta.dispatchedFor.length ? { dispatchedFor: item.meta.dispatchedFor } : {}),
     });
+    // What the line keeps is the request as it arrived, with the marks of its row
+    // and its sender: sent by itself it is the same message.
+    const listed = getWaiting(sessionKey, key);
+    const { recall: _, ...whole } = listed?.body ?? {};
+    const sent = listed ? JSON.stringify({ ...whole, ...(JSON.parse(payload) as Record<string, unknown>) }) : payload;
+    const listedSender = listed && Object.keys(listed.sender).length > 0 ? listed.sender as DeclaredSender : null;
     // In line until a turn has it: whoever opens one first takes it along.
     joinLine(sessionKey, {
       id: item.id, key, text: item.text, author: item.meta.author,
@@ -264,12 +311,13 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
           return;
         }
         const url = new URL("http://localhost/api/chat");
-        const init = { method: "POST", headers: { "content-type": "application/json" }, body: payload };
+        const init = { method: "POST", headers: { "content-type": "application/json" }, body: sent };
         const req = item.meta.restored ? internalRequest(url, init) : new Request(url, init);
         replayAuthors.set(req, item.meta.author);
         const byPerson = item.meta.replay?.byPerson === true;
         waitingReplays.add(req);
-        if (item.meta.route || byPerson) declareSender(req, { ...(item.meta.route ? { route: item.meta.route } : {}), ...(byPerson ? { byPerson } : {}) });
+        if (listedSender) declareSender(req, listedSender);
+        else if (item.meta.route || byPerson) declareSender(req, { ...(item.meta.route ? { route: item.meta.route } : {}), ...(byPerson ? { byPerson } : {}) });
         if (item.meta.replay?.recallTrusted === true) trustedRecallReplays.add(req);
         const resp = await route(req, url, "/api/chat", "POST");
         if (resp?.ok) {
@@ -330,5 +378,5 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     }
   }
 
-  return { sendStoredLine, authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, resendHeldChat, replayReturnedSteer };
+  return { sendStoredLine, authorFor, senderAuthors, trustedRecallReplays, waitingReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, queueUntilIdle, resendHeldChat, replayReturnedSteer };
 }
