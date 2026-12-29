@@ -8,7 +8,7 @@ import { getMinuteClockSnapshot, subscribeMinuteClock } from '../../lib/minuteCl
 import { isComposingKey } from '../../lib/isComposingKey';
 import { ENTER, MOD_ENTER } from '../../lib/shortcutLabel';
 import { useAnswerKeys } from '../../hooks/useAnswerKeys';
-import { changeDecision, dropDecision, useDecision, type Decision } from '../../state/cardDecisions';
+import { changeDecision, dropDecision, useDecision, type CardDecision } from '../../state/cardDecisions';
 import { Button, TextButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { AnswerButtons, Thumb } from './AnswerButtons';
@@ -35,7 +35,7 @@ function useCountdown(until: number, running: boolean): number {
 }
 
 /** What was chosen, and the way back: «Undo» while it has not left, «Change» after, when it can still be changed. */
-function Receipt({ decision, onChange }: { decision: Decision; onChange: () => void }) {
+function Receipt({ decision, onChange }: { decision: CardDecision; onChange: () => void }) {
   const tr = useT();
   const { phase, said, next, until, changeable, task } = decision;
   const left = useCountdown(until, phase === 'held');

@@ -36,7 +36,7 @@ import { LandingNotice } from './LandingNotice';
 import { CardTurnLine } from './StepOwners';
 import { ReviewFace } from './ReviewFace';
 import { ReviewSections, type DecideWhenControl, type ElsewhereRowProps } from './ReviewSections';
-import { useDecision, useStillAsking } from '../../state/cardDecisions';
+import { useStillAsking } from '../../state/cardDecisions';
 import { reviewPlaceOf, reviewPlaceText, splitReview } from '../../lib/reviewPlace';
 import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
 import { landingBand } from './landingBand';
@@ -689,8 +689,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // anchored at the point the menu itself opened at.
   const [snoozeAt, setSnoozeAt] = useState<CardSnoozeDraft | null>(null);
   const [sessionPeekOpen, setSessionPeekOpen] = useState(false);
-  // Just answered: the preview of its session would cover the question of the card below.
-  const decided = !!useDecision(task.id);
   const [peekIntent] = useState(() => createSessionPeekIntent(() => setSessionPeekOpen(true)));
   const cardElementRef = useRef<HTMLDivElement | null>(null);
   const touchMenuPeekRef = useRef(false);
@@ -712,8 +710,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
     peekIntent.cancel();
     setSessionPeekOpen(false);
   }, [peekIntent]);
-  // The session can reach the card while the pointer already rests on it (`sessionPeekIntent.ts`).
-  useEffect(() => { peekIntent.sessionChanged(!!task.assignedTopicId); }, [peekIntent, task.assignedTopicId]);
   useEffect(() => () => peekIntent.leave(), [peekIntent]);
   // Stable, so dnd-kit does not see the node unregistered and registered again on every render.
   const setCardRef = useCallback((node: HTMLDivElement | null) => { cardElementRef.current = node; setNodeRef(node); }, [setNodeRef]);
@@ -772,6 +768,10 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const place = reviewPlaceOf(task);
   const goesOn = place?.section === 'moving';
   const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : null;
+  // A card that asks is enough by itself, and the preview of its session would cover the answers of the card beside it.
+  const peeks = !!task.assignedTopicId && asked === null;
+  // The session can reach the card while the pointer already rests on it (`sessionPeekIntent.ts`).
+  useEffect(() => { peekIntent.sessionChanged(peeks); }, [peekIntent, peeks]);
   // A card that asks draws no steps: they are in its own page, so its children are not fetched.
   const fullNeed = cardDetailNeed(task);
   const need = asked !== null && fullNeed === 'children' ? 'none' : fullNeed;
@@ -1169,10 +1169,10 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
         onOpen(task.id);
       }}
       ref={setCardRef}
-      onMouseEnter={() => peekIntent.enter(!!task.assignedTopicId)}
+      onMouseEnter={() => peekIntent.enter(peeks)}
       onMouseLeave={() => { peekIntent.leave(); setSessionPeekOpen(false); }}
       // Keyboard focus only: a mouse press focuses too, and the click that follows opens the session.
-      onFocusCapture={(event) => { if (task.assignedTopicId && (event.target as HTMLElement).matches(':focus-visible')) setSessionPeekOpen(true); }}
+      onFocusCapture={(event) => { if (peeks && (event.target as HTMLElement).matches(':focus-visible')) setSessionPeekOpen(true); }}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeSessionPeek();
       }}
@@ -1222,7 +1222,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           lifts every other child one layer, so the text stays above it and
           readable (and the texture grows no crystals over its boxes: SwapIce). */}
       <SwapIce freeze={swapFreeze} size="card" />
-      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen && !decided} live={live} anchor={cardElementRef.current} />}
+      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen && peeks} live={live} anchor={cardElementRef.current} />}
 
       {/* Eyebrow: WHICH project this card belongs to, and the door to its
           session. Nothing else.

@@ -20,7 +20,7 @@ export const LEFT_MS = 1_500;
 /** A timer this late slept with the machine: nobody is looking at the card any more. */
 const SLEPT_MS = 5_000;
 
-export interface Decision {
+export interface CardDecision {
   /** The card as it was when it was decided: what is drawn in its place. */
   task: BoardTask;
   question: string;
@@ -40,7 +40,7 @@ export interface Decision {
   height?: number;
 }
 
-export interface NewDecision extends Pick<Decision, 'task' | 'question' | 'said' | 'next' | 'words' | 'changeable' | 'height'> {
+export interface NewDecision extends Pick<CardDecision, 'task' | 'question' | 'said' | 'next' | 'words' | 'changeable' | 'height'> {
   /** It cannot be undone: it leaves after `HOLD_MS`. */
   hold: boolean;
   /** Sends it. `false`: it was refused, and the card already says why. */
@@ -49,7 +49,7 @@ export interface NewDecision extends Pick<Decision, 'task' | 'question' | 'said'
 
 type Order = ReadonlyMap<string, string>;
 
-let decisions: ReadonlyMap<string, Decision> = new Map();
+let decisions: ReadonlyMap<string, CardDecision> = new Map();
 /** The rows each open board was given last. */
 const feeds = new Map<string, readonly BoardTask[]>();
 /**
@@ -62,7 +62,7 @@ const listeners = new Set<() => void>();
 
 export const orderOf = (tasks: readonly BoardTask[]): Order => new Map(tasks.filter((t) => t.status === 'review').map((t) => [t.id, t.updatedAt]));
 
-function write(id: string, next: Decision | null): void {
+function write(id: string, next: CardDecision | null): void {
   const map = new Map(decisions);
   if (next && map.size === 0) order = orderOf([...feeds.values()].flat());
   if (next) map.set(id, next); else map.delete(id);
@@ -82,7 +82,7 @@ export function dropDecision(id: string): void {
   if (decisions.has(id)) write(id, null);
 }
 
-async function leave(id: string, d: Decision, send: NewDecision['send']): Promise<void> {
+async function leave(id: string, d: CardDecision, send: NewDecision['send']): Promise<void> {
   write(id, { ...d, phase: 'sending' });
   let ok = false;
   try { ok = await send(); } finally {
@@ -99,7 +99,7 @@ async function leave(id: string, d: Decision, send: NewDecision['send']): Promis
 export function decide({ hold, send, ...said }: NewDecision): void {
   const id = said.task.id;
   if (['held', 'sending'].includes(decisions.get(id)?.phase ?? '')) return;
-  const d: Decision = { ...said, phase: 'held', until: Date.now() + HOLD_MS };
+  const d: CardDecision = { ...said, phase: 'held', until: Date.now() + HOLD_MS };
   if (!hold) { void leave(id, d, send); return; }
   write(id, d);
   later(id, HOLD_MS, () => {
@@ -136,7 +136,7 @@ export function giveUpChanged(live: ReadonlyMap<string, BoardTask>): string[] {
 }
 
 /** The board's rows, with every decided card still where it was decided, and Review in the order it had then. */
-export function withDecisions(tasks: readonly BoardTask[], decided: ReadonlyMap<string, Decision>, was: Order): readonly BoardTask[] {
+export function withDecisions(tasks: readonly BoardTask[], decided: ReadonlyMap<string, CardDecision>, was: Order): readonly BoardTask[] {
   if (decided.size === 0) return tasks;
   const here = new Set(tasks.map((t) => t.id));
   // One that arrived since waits its turn at the foot.
@@ -153,9 +153,9 @@ export function withDecisions(tasks: readonly BoardTask[], decided: ReadonlyMap<
 }
 
 const subscribe = (l: () => void): (() => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
-const all = (): ReadonlyMap<string, Decision> => decisions;
+const all = (): ReadonlyMap<string, CardDecision> => decisions;
 
-export const useDecision = (id: string): Decision | undefined => useSyncExternalStore(subscribe, () => decisions.get(id), () => undefined);
+export const useDecision = (id: string): CardDecision | undefined => useSyncExternalStore(subscribe, () => decisions.get(id), () => undefined);
 
 /** How many of these cards still wait: an answered one keeps its place, not its number. */
 export function useStillAsking(tasks: readonly { id: string }[]): number {
