@@ -46,9 +46,9 @@ export async function registryPolls(page: Page, n: number): Promise<void> {
 }
 
 /**
- * Runs the page's clock until the page takes for over a turn the registry does not list: two misses in a row. The
- * reads are the page's own, and the second can fall in the same step (the one that follows a socket just opened), so
- * the rounds are not counted: each one must be answered, and the Stop must be gone within a minute of the page's time.
+ * Runs the page's clock until the page takes for over a turn the registry does not list. How many misses that takes is
+ * `reconcileOrphanStreams.test.ts`'s to say, and two reads can fall in one step (the one that follows a socket just
+ * opened), so they are not counted here: each round must be answered, and the Stop gone within a minute of the page's time.
  */
 export async function registrySettles(page: Page): Promise<void> {
   const stop = page.locator(STOP);
