@@ -73,6 +73,7 @@ import { startCloseStates } from "../close-state/service";
 import { noteExternalWaitChanged } from "../attention/external-waits";
 import { getAttention } from "../attention/store";
 import { isExternalWaitKind } from "../../shared/attention";
+import { cardWaitsOnPerson } from "../../shared/review-place-field";
 import { createTaskService } from "../services/tasks";
 import { DEFAULT_CLOSE_PHRASES } from "../../shared/close-phrase";
 import { createPlanRouter } from "../routes/plan";
@@ -315,7 +316,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
   const cardLookup = (taskId: string): { status: string; waits: boolean } | null => {
     try {
       const t = createTaskService(ctx.db).get(taskId)?.task;
-      return t ? { status: t.status, waits: Boolean(t.waitOnPerson) } : null;
+      return t ? { status: t.status, waits: cardWaitsOnPerson(t) } : null;
     } catch { return null; }
   };
   const waiting = createWaitingStore({ file: instanceEntryPath(WAITING_ITEMS, { appDataDir: ctx.APP_DATA_DIR }), cardOf: cardLookup });
@@ -343,7 +344,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
     const cards: NeedsYouCard[] = [];
     for (const status of ["review", "backlog", "todo", "in_progress"] as const) {
       for (const t of service.list({ scope: "all", status })) {
-        if (t.waitOnPerson) cards.push({ id: t.id, text: t.text, waitOnPerson: t.waitOnPerson, humanAskClass: t.humanAskClass ?? null, since: t.reviewAt ?? t.updatedAt });
+        if (cardWaitsOnPerson(t)) cards.push({ id: t.id, text: t.text, waitOnPerson: t.waitOnPerson, reviewPlace: t.reviewPlace, humanAskClass: t.humanAskClass ?? null, since: t.reviewAt ?? t.updatedAt });
       }
     }
     return collectNeedsYou({

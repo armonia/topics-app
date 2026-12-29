@@ -120,7 +120,7 @@ const task = {
   id: 'route-chip-card',
   projectId: 'board-1',
   text: 'Check the Topics routing chip',
-  status: 'review',
+  status: 'in_progress',
   priority: 0,
   kanbanOrder: 0,
   assignedTo: null,
@@ -159,7 +159,7 @@ const task = {
 
 const settings = { dispatchTopicsRouting: false } as BoardSettings;
 const props = {
-  status: 'review',
+  status: 'in_progress',
   tasks: [task],
   onOpen: () => {},
   onCreate: () => {},

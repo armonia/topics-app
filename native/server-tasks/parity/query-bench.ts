@@ -24,6 +24,15 @@ export interface Answers {
   elsewhere?: Record<string, unknown>;
   reviewMinutes?: number;
   freshAgentComment?: boolean;
+  /** The parsers and the words a review card's place is decided on are the real ones, not echoes. */
+  realReview?: boolean;
+  /** What the running process says of the review cards (`ReviewSignals`): session keys, card ids, card ids, boards. */
+  liveSessions?: string[];
+  queuedChecks?: string[];
+  fallenLands?: string[];
+  redMains?: string[];
+  /** Titles of the cards whose sight a reviewer already took. */
+  sights?: string[];
 }
 
 let answers: Answers = {};
@@ -42,6 +51,7 @@ async function stub(path: string, replace: (real: Record<string, unknown>) => Re
 }
 
 const S = "../../../server/";
+type Fn = (...args: unknown[]) => unknown;
 
 async function install() {
   await stub(`${S}services/app-settings`, () => ({ resolveOwnerNames: () => answers.ownerNames ?? [] }));
@@ -50,7 +60,12 @@ async function install() {
       answers.waitOnPerson ? { input, comments, owners: opts.ownerNames } : null,
     waitsLineAsk: () => answers.waitsLine ?? null,
   }));
-  await stub("../../../shared/workflow", () => ({ agentAskInThread: () => answers.agentAsk ?? null }));
+  await stub("../../../shared/workflow", (real) => ({
+    agentAskInThread: (...a: unknown[]) => (answers.realReview ? (real.agentAskInThread as Fn)(...a) : answers.agentAsk ?? null),
+  }));
+  await stub(`${S}services/visual-ok-gate`, () => ({
+    delegatedSightOfCard: (got: { task: { text: string } }) => (answers.sights?.includes(got.task.text) ? {} : null),
+  }));
   await stub("../../../shared/board-queue-reason", () => ({
     deriveQueueReason: (card: unknown, context: unknown) => (answers.queueReason ? { card, context } : null),
   }));
@@ -71,15 +86,20 @@ async function install() {
     readElsewhere: (_db: unknown, rows: Array<{ id: string }>) =>
       new Map(rows.filter((r) => answers.elsewhere?.[r.id]).map((r) => [r.id, answers.elsewhere![r.id]])),
   }));
-  await stub(`${S}services/board-workflow`, () => ({
-    readWorkflowRules: () => ({ scheduledReviewMinutes: answers.reviewMinutes ?? 0, columns: [] }),
+  await stub(`${S}services/board-workflow`, (real) => ({
+    readWorkflowRules: (...a: unknown[]) => ({
+      ...(answers.realReview ? (real.readWorkflowRules as Fn)(...a) as object : { columns: [] }),
+      scheduledReviewMinutes: answers.reviewMinutes ?? 0,
+    }),
   }));
-  await stub(`${S}services/tasks-checks`, () => ({
-    parseChecksJson: (raw: string | null) => (raw ? { raw } : null),
+  await stub(`${S}services/tasks-checks`, (real) => ({
+    parseChecksJson: (raw: string | null) => (answers.realReview ? (real.parseChecksJson as Fn)(raw) : raw ? { raw } : null),
     parseChecksProgress: (raw: string | null) => (raw === null || raw === undefined ? null : { progress: raw }),
     parseChecksCi: () => null,
   }));
-  await stub(`${S}services/review-checks`, () => ({ parseReviewChecks: (raw: string | null) => (raw ? [{ name: "raw", cmd: raw }] : []) }));
+  await stub(`${S}services/review-checks`, (real) => ({
+    parseReviewChecks: (raw: string | null) => (answers.realReview ? (real.parseReviewChecks as Fn)(raw) : raw ? [{ name: "raw", cmd: raw }] : []),
+  }));
   await stub(`${S}services/nudge-gate`, () => ({
     gateNudge: (a: { text: string; now: string; claim: { repeats: number } }) => {
       const repeats = a.claim.repeats + 1;
@@ -191,19 +211,26 @@ const clockless = (s: string) => s.replace(/"now":"[^"]+"/g, '"now":""');
 export async function bench(seed: (db: Database) => void) {
   await install();
   const { createTaskService } = await import("../../../server/services/tasks");
+  const { registerReviewSignals } = await import("../../../server/services/tasks/review-signals");
   const rust = startRust();
   return {
     stop() {
       rust.stop();
       for (const undo of restore.splice(0).reverse()) undo();
     },
-    /** A fresh pair of databases for one scenario. */
-    open(opts: Answers = {}, extra?: (db: Database) => void) {
-      const db = seedDb();
+    /** A fresh pair of databases for one scenario; `seeded` replaces the common one. */
+    open(opts: Answers = {}, extra?: (db: Database) => void, seeded?: Database) {
+      const db = seeded ?? seedDb();
       commentSeq = 0;
-      seed(db);
+      if (!seeded) seed(db);
       extra?.(db);
       const pair = twins(db);
+      registerReviewSignals(pair.bun, {
+        sessionLive: (key) => !!opts.liveSessions?.includes(key),
+        checksQueued: (c) => !!opts.queuedChecks?.includes(c.id),
+        landFell: (c) => !!opts.fallenLands?.includes(c.id),
+        mainRed: (projectId) => !!opts.redMains?.includes(projectId),
+      });
       let ids = 0;
       let now = NOW;
       let svc: TaskService | null = null;

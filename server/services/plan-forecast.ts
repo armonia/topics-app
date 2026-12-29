@@ -7,6 +7,7 @@
 import type { Database } from "bun:sqlite";
 import { isAgentWorking, parseStatusEvent } from "../../shared/board";
 import { waitOnPerson } from "../../shared/waits-on-person";
+import { reviewWaits } from "./tasks/review-waits";
 import {
   TREND_DAYS, enoughForFirstEta, eta90Of,
   type BrakeQueue, type ForecastBrake, type ForecastTrends, type PlanForecast,
@@ -181,15 +182,16 @@ export function createPlanForecaster(db: Database, opts: {
       if (list) list.push(c); else members.set(at, [c]);
     }
 
+    const waitOf = reviewWaits(db);
     /** The queue an open card sits in and since when; `working` cards are in none. */
     const queueOf = (c: Card): { working: boolean; waiting: boolean; queue: BrakeQueue | null; since: string } => {
       const thread = history.get(c.id) ?? [];
       const moved = thread.findLast((h) => h.kind === "status")?.created_at ?? c.created_at;
-      const waits = waitOnPerson({
+      const waits = waitOf(c.id, () => waitOnPerson({
         ...c, reviewAt: c.review_at, lastPassAt: c.ai_review_reminded_at,
         reviewIntervalMinutes: c.status === "review" ? reviewMinutesOf(c.project_id) : 0,
         reviewVerdictPerson: !!c.ai_review_person_commit && c.ai_review_person_commit === c.delivery_commit,
-      }, thread.map((h) => ({ content: h.content, kind: h.kind, author: h.author, messageId: h.message_id, quiet: !!h.quiet })), { ownerNames, now: nowMs });
+      }, thread.map((h) => ({ content: h.content, kind: h.kind, author: h.author, messageId: h.message_id, quiet: !!h.quiet })), { ownerNames, now: nowMs }));
       const at = (queue: BrakeQueue, sinceIso = moved) => ({ working: false, waiting: queue === "waiting_person", queue, since: sinceIso });
       if (waits) return at("waiting_person", (c.status === "review" && c.review_at) || moved);
       if (isAgentWorking(c.dispatch_state)) return { working: true, waiting: false, queue: null, since: moved };

@@ -522,8 +522,9 @@ avere regole piu' vecchie.
      intero (`checksState === 'pass'`: tutti i comandi della board, non alcuni)
      la chiude il **conduttore**. `visibile` e `decisione` restano all'umano
      anche con la barra verde. «Nessun check» (`null`) non è un verde e non
-     autorizza nessuno. Il predicato è `whoCloses`, e la board lo disegna sulla
-     card in review.
+     autorizza nessuno. Il predicato è `whoCloses`, letto dall'atterraggio
+     automatico (`shared/land-stops.ts`): la board non lo rilegge, disegna il
+     campo `reviewPlace` che il server mette sulla card in review.
    - **Il conduttore adesso esegue (`server/services/auto-land.ts`).** Fino al
      08/11/2026 `conductor` era solo il disegno di un chip: 27 card in review, 2
      con la barra verde, e l'unica uscita era un gesto di Attilio. Dopo una

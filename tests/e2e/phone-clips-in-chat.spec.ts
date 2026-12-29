@@ -189,9 +189,9 @@ for (const [name, how] of [["odd.mp4", "the player reports it"], ["vp9.webm", "t
 
 test("the clip of a card shows its first frame on a phone that refuses to play by itself", async ({ page, request, browserName }) => {
   await ensureBoardProject(request, PROJECT_ID);
-  const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text: "Delivery with a clip", status: "review" } });
+  const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text: "Delivery with a clip", status: "backlog" } });
   taskId = ((await res.json()) as { id: string }).id;
-  const patch = await request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${taskId}`, { data: { previewImage: file("recording.webm"), status: "review" } });
+  const patch = await request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${taskId}`, { data: { previewImage: file("recording.webm"), status: "backlog" } });
   expect(patch.ok()).toBe(true);
   // An iPhone saving battery, word for word.
   await page.addInitScript(() => {

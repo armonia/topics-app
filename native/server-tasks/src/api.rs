@@ -243,6 +243,9 @@ pub struct Task {
     pub subtask_work: Option<Value>,
     pub waiting_on_count: i64,
     pub awaiting_answer: bool,
+    /// Whose turn a card in review is (`CardReviewPlace`), decided once by the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_place: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait_on_person: Option<Value>,
     pub queue_reason: Option<Value>,

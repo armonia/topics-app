@@ -21,7 +21,7 @@ import { test, expect, describe, beforeAll } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { freshDb, svc } from "../services/tasks-test-db";
 import { migrationIndexStatements } from "../db/migration-indexes-test-support";
 import { refreshPlannerStats } from "../db";
@@ -397,9 +397,13 @@ describe("project board list: card facts read without walking every comment", ()
   let steps: Array<{ sql: string; params: unknown[] }> = [];
   const OTHER = "other-3";
   beforeAll(() => {
-    steps = statementsOf(built.db, () => {
-      boardListBody(built.s, query(DONE_LIMIT));
-      boardListBody(built.s, { ...query(DONE_LIMIT), projectId: OTHER });
+    // A connection nobody has read: the board's statements are kept once compiled (`keptStatement`), and a kept one no
+    // longer passes through `query`, where they are caught here.
+    const unread = Database.deserialize(built.db.serialize());
+    const s = svc(unread);
+    steps = statementsOf(unread, () => {
+      boardListBody(s, query(DONE_LIMIT));
+      boardListBody(s, { ...query(DONE_LIMIT), projectId: OTHER });
     });
   });
   const planOf = (needle: string, nth = 0): string[] => {
@@ -414,7 +418,7 @@ describe("project board list: card facts read without walking every comment", ()
   });
 
   test("the last guest writer is found on the author index, not by loading each comment", () => {
-    const p = planOf("author LIKE 'guest:%'");
+    const p = planOf("WITH guest AS MATERIALIZED");
     expect(p).toContain("SEARCH task_comments USING COVERING INDEX idx_task_comments_task_author_kind (task_id=?)");
     expect(p.filter((d) => d.includes("idx_task_comments_task (task_id=?)"))).toEqual([]);
   });

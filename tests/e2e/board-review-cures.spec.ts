@@ -248,7 +248,8 @@ test.describe("at 1440", () => {
       test.info().annotations.push({ type: "spec", description: "KANBAN-REPLY-CONTRAST-01" });
       await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
       await openSceneBoard(page, "forYou");
-      const field = card(page, "form").locator("input").last();
+      await card(page, "form").getByTestId("review-correct").click();
+      const field = card(page, "form").getByTestId("review-reply-field");
       await expect(field).toBeVisible();
       expect(await contrast(field, "::placeholder")).toBeGreaterThanOrEqual(4.5);
     });

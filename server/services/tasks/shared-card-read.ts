@@ -2,6 +2,8 @@
  * What a card carries when it is read: thread excerpts, labels, queue rank and the topic columns.
  */
 
+import { keptStatement } from "../../db/kept-statement";
+import { commentColumns, threadRowOf, type ThreadRow } from "./review-facts";
 import type { Database } from "bun:sqlite";
 import { type SubtaskWork, deriveSubtaskWork, isUnattributedSubtask, type CardComment } from "../../../shared/board";
 import { type LabelSource, type TaskLabel, type TaskLabelRow, isTaskLabel } from "../../../shared/task-labels";
@@ -275,7 +277,7 @@ function cardCommentContent(content: string, max: number): string {
 
 
 function rankQueue(nowIso: string): QueueRank {
-    const rows = db.query(RANK_QUEUE_SQL).all(UNASSIGNED_PROJECT_ID, nowIso) as Array<{ priority: number; created_at: string }>;
+    const rows = keptStatement(db,RANK_QUEUE_SQL).all(UNASSIGNED_PROJECT_ID, nowIso) as Array<{ priority: number; created_at: string }>;
     // Il confronto in JS è lo stesso di SQLite: `created_at` è ISO-8601 ASCII e
     // la collazione di default è BINARY, quindi `<` sulle stringhe ordina come
     // l'`ORDER BY` che ha appena prodotto queste lines.
@@ -300,7 +302,7 @@ function rankQueue(nowIso: string): QueueRank {
 /** Quali colonne ha davvero lo `topics` di questo database (vedi `buildBatch`). */
   const topicsColumns = (): Set<string> => {
     try {
-      return new Set((db.query("PRAGMA table_info(topics)").all() as Array<{ name: string }>).map((c) => c.name));
+      return new Set((keptStatement(db,"PRAGMA table_info(topics)").all() as Array<{ name: string }>).map((c) => c.name));
     } catch { return new Set<string>(); }
   };
 
@@ -316,7 +318,7 @@ const topicsHasEffort = (): boolean => (topicsCols ??= topicsColumns()).has("eff
 
 function labelsFor(ids: readonly string[]): Map<string, TaskLabelRow[]> {
     const out = new Map<string, TaskLabelRow[]>();
-    const rows = db.query(
+    const rows = keptStatement(db,
       `SELECT task_id, label, source FROM task_labels
         WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY label ASC`,
     ).all(idParam(ids)) as Array<{ task_id: string; label: string; source: string }>;
@@ -333,7 +335,7 @@ function labelsFor(ids: readonly string[]): Map<string, TaskLabelRow[]> {
 /** Where each card's work was taken up again after its agent had stopped. A wait inside a turn is not a cut: the turn never ended. */
 function workCutsFor(ids: readonly string[]): Map<string, number[]> {
     const out = new Map<string, number[]>();
-    const rows = db.query(
+    const rows = keptStatement(db,
       `SELECT task_id, worked_ms FROM task_work_marks
         WHERE task_id IN (SELECT value FROM json_each(?)) AND kind = 'resume' AND reason = 'next-turn' ORDER BY id`,
     ).all(idParam(ids)) as Array<{ task_id: string; worked_ms: number }>;
@@ -394,7 +396,7 @@ function workCutsFor(ids: readonly string[]): Map<string, number[]> {
     const out = new Set<string>();
     if (ids.length === 0) return out;
     try {
-      const rows = db.query(
+      const rows = keptStatement(db,
         `SELECT task_id, content FROM (
            SELECT c.task_id AS task_id, c.content AS content, c.created_at AS asked_at,
                   t.in_progress_at AS turn_started,
@@ -425,9 +427,18 @@ function workCutsFor(ids: readonly string[]): Map<string, number[]> {
   }
 
 
-function cardCommentsFor(ids: readonly string[]): Map<string, CardComment[]> {
+/**
+ * `lastWords`, when given, is filled from the same scan with what decides a review card's place (`review-facts.ts`),
+ * in full and oldest first: the thread's last words, back to the first row that ends both searches for a question
+ * (`agentAskInThread`, `pendingQuestionComment`: not the board's, not a quiet note, not a delivery), and the newest
+ * word of a person. Nothing older can change that answer. A second scan for it doubled the cost of the list.
+ */
+function cardCommentsFor(ids: readonly string[], lastWords?: Map<string, ThreadRow[]>): Map<string, CardComment[]> {
     const out = new Map<string, CardComment[]>();
     if (ids.length === 0) return out;
+    const loud = commentColumns(db).has("quiet") ? "COALESCE(c.quiet, 0) = 0" : "1";
+    const SQL_ENDS_SEARCH = `CASE WHEN c.author COLLATE NOCASE IN ('system', 'dispatcher', 'verifier') OR COALESCE(c.kind, 'comment') = 'delivery' THEN 0 ELSE ${loud} END`;
+    const SQL_PERSON = `CASE WHEN (c.author = 'user' COLLATE NOCASE OR c.author LIKE 'guest:%') THEN ${loud} ELSE 0 END`;
     let rows: any[];
     try {
       // LA FINESTRA NON BASTA: SERVE UNA GARANZIA.
@@ -462,8 +473,10 @@ function cardCommentsFor(ids: readonly string[]): Map<string, CardComment[]> {
       // of its kind exactly when it carries the flag and the count is 1, which
       // is what `rn_<flag> = 1` said. Only the rows that pass go back to the
       // table for their columns. Same rows, same order (`rn` is unique per card).
-      rows = db.query(
-        `SELECT c.*, w.rn AS rn
+      rows = keptStatement(db,
+        `SELECT c.*, w.rn AS rn, w.ends_so_far - w.ends AS ended, w.person = 1 AND w.persons_so_far = 1 AS last_person,
+                w.rn <= ${CARD_COMMENTS_DEPTH} OR (w.parola = 1 AND w.parole_so_far = 1) OR (w.mia = 1 AND w.mie_so_far = 1)
+                  OR (w.delivery = 1 AND w.deliveries_so_far = 1) AS drawn
            FROM (
            SELECT c.rowid AS rid, c.task_id AS task_id,
                   row_number() OVER card_order AS rn,
@@ -476,7 +489,11 @@ function cardCommentsFor(ids: readonly string[]): Map<string, CardComment[]> {
                   -- AND THE DECLARED DELIVERY, the row the card exists for:
                   -- the machine's notes pile up right underneath it.
                   ${SQL_IS_DELIVERY} AS delivery,
-                  SUM(${SQL_IS_DELIVERY}) OVER card_order AS deliveries_so_far
+                  SUM(${SQL_IS_DELIVERY}) OVER card_order AS deliveries_so_far,
+                  ${SQL_ENDS_SEARCH} AS ends,
+                  SUM(${SQL_ENDS_SEARCH}) OVER card_order AS ends_so_far,
+                  ${SQL_PERSON} AS person,
+                  SUM(${SQL_PERSON}) OVER card_order AS persons_so_far
              FROM task_comments c
             WHERE c.task_id IN (SELECT value FROM json_each(?))
               AND COALESCE(c.kind, 'comment') NOT IN ('status', 'service')
@@ -489,6 +506,8 @@ function cardCommentsFor(ids: readonly string[]): Map<string, CardComment[]> {
               OR (w.parola = 1 AND w.parole_so_far = 1)
               OR (w.mia = 1 AND w.mie_so_far = 1)
               OR (w.delivery = 1 AND w.deliveries_so_far = 1)
+              OR w.ends_so_far - w.ends = 0
+              OR (w.person = 1 AND w.persons_so_far = 1)
          ORDER BY w.task_id ASC, w.rn DESC`,
       ).all(idParam(ids)) as any[];
     } catch { return out; }
@@ -511,6 +530,11 @@ function cardCommentsFor(ids: readonly string[]): Map<string, CardComment[]> {
     // cricchetto degli `any` conta ogni occorrenza scritta a mano.
     const perTask = new Map<string, typeof rows>();
     for (const r of rows) {
+      if (lastWords && (r.ended === 0 || r.last_person === 1)) {
+        const words = lastWords.get(r.task_id);
+        if (words) words.push(threadRowOf(r)); else lastWords.set(r.task_id, [threadRowOf(r)]);
+      }
+      if (r.drawn !== 1) continue;
       const l = perTask.get(r.task_id);
       if (l) l.push(r); else perTask.set(r.task_id, [r]);
     }

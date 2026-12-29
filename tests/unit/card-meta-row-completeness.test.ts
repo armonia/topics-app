@@ -87,7 +87,6 @@ describe("la fascia dei chip conosce tutti i suoi chip", () => {
       // nessuna consegna, e il land si rifiutera'. Va detto dalla colonna.
       "card-uncommitted": "senzaCommit",
       "card-not-landed": "notLanded",
-      "card-conductor-closes": "conductorCloses",
       "card-review-age": "attesa",
       "card-checks-green": "checksGreen",
       "card-checks-running": "checksRunning",

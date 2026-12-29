@@ -16,6 +16,7 @@ import { liveTopicsOfProject } from './projectAttentionIndex';
 import { attentionOf, rollupAttention, type AttentionRows, type AttentionTier, type SubjectAttention } from './attention';
 import { TASK_SUBJECT_PREFIX, terminalSubject, topicSubject } from '../../../shared/attention';
 import { trayLitReason, type TrayLitReason } from '../../../shared/tray-board';
+import { cardWaitsOnPerson, type CardReviewPlace } from '../../../shared/review-place-field';
 import { projectFolderOf } from './projectRoots';
 
 function terminalBelongsToProject(cwd: string, projectPath: string): boolean {
@@ -131,6 +132,10 @@ export interface BoardCardRef {
   id: string;
   projectId?: string | null;
   text?: string | null;
+  status?: string;
+  reviewAt?: string | null;
+  reviewPlace?: CardReviewPlace;
+  archived?: boolean;
 }
 
 /** One lit card of a board, with where it lives and why it waits. */
@@ -150,6 +155,10 @@ export interface BoardLitCard {
  * for a row that does not carry it. Steps are not in the feed (it holds roots
  * only), so before the row carried the project a lit step lit the general
  * board and never its project's.
+ *
+ * A card in review that the feed holds is decided by the field it carries
+ * (`cardWaitsOnPerson`), as the bell and the board do: its row may be a frame
+ * behind, and two answers would be two numbers.
  */
 export function boardLitCards(
   rows: AttentionRows,
@@ -158,13 +167,29 @@ export function boardLitCards(
   projectId: string | readonly string[] | null,
 ): BoardLitCard[] {
   const out: BoardLitCard[] = [];
+  const onBoard = (project: string | null) => projectId === null || (typeof projectId === 'string' ? project === projectId : project !== null && projectId.includes(project));
+  const inReview = new Set<string>();
+  for (const card of cards ?? []) {
+    // A payload without the field leaves the card to its row.
+    if (card.status !== 'review' || !card.reviewPlace) continue;
+    const row = rows.get(`${TASK_SUBJECT_PREFIX}${card.id}`);
+    // Stopped mid-turn on a permission or a question: its row says so, whatever the review says.
+    if (card.archived || (row?.lit && trayLitReason(row.reason) === 'question')) continue;
+    inReview.add(card.id);
+    const project = row?.projectId ?? card.projectId ?? null;
+    if (!onBoard(project) || !cardWaitsOnPerson(card)) continue;
+    const known = attentionOf(rows, `${TASK_SUBJECT_PREFIX}${card.id}`);
+    const attention: SubjectAttention = known.lit ? known : { ...known, tier: 'needs-you', lit: true, count: 1, reason: 'review', since: Date.parse(card.reviewAt ?? '') || known.since };
+    out.push({ id: card.id, projectId: project, title: row?.cardTitle ?? card.text ?? card.id, reason: trayLitReason('review'), attention });
+  }
   for (const [subject, row] of rows) {
     if (!subject.startsWith(TASK_SUBJECT_PREFIX)) continue;
     const id = subject.slice(TASK_SUBJECT_PREFIX.length);
+    if (inReview.has(id)) continue;
     // The server writes both on every card's row: the feed is asked only for one that lacks them.
     const known = cards && (row.projectId == null || row.cardTitle == null) ? cardsById(cards).get(id) : undefined;
     const project = row.projectId ?? known?.projectId ?? null;
-    if (projectId !== null && !(typeof projectId === 'string' ? project === projectId : project !== null && projectId.includes(project))) continue;
+    if (!onBoard(project)) continue;
     const attention = attentionOf(rows, subject);
     if (!attention.lit) continue;
     out.push({ id, projectId: project, title: row.cardTitle ?? known?.text ?? id, reason: trayLitReason(row.reason), attention });

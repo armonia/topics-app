@@ -52,7 +52,7 @@ export function sqliteRemeasureStore(db: Database): RemeasureStore {
 }
 
 /** No verdict about the commit this card delivers: never measured on it, or measured with no outcome. */
-export function unmeasuredInReview(t: Task): boolean {
+export function unmeasuredInReview(t: Pick<Task, "deliveryBranch" | "deliveryCommit" | "checksState" | "checksCommit"> & { humanAsk?: string | null }): boolean {
   if (!t.deliveryCommit || !t.deliveryBranch || (t.humanAsk ?? "").trim()) return false;
   // `null` is the state a node delivery enters review with (never measured once): a card stuck there
   // read as "no verdict yet, nothing to do" forever (11 cards, 26/11) because this only matched the
@@ -244,5 +244,11 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
     return reviewMeasuring.has(taskId);
   }
 
-  return { unmeasuredInReview, remeasureInReview, probeConflict, hasFreeSlot, isMeasuring };
+  /** Will the sweep still measure this commit by itself, or are its tries spent? */
+  function willMeasure(taskId: string, commit: string): boolean {
+    const past = reviewRemeasures.get(taskId);
+    return past?.commit !== commit || past.tries < REVIEW_REMEASURE_TRIES;
+  }
+
+  return { unmeasuredInReview, remeasureInReview, probeConflict, hasFreeSlot, isMeasuring, willMeasure };
 }

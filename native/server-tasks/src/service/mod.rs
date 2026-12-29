@@ -6,9 +6,13 @@ pub(crate) mod deps;
 #[cfg(test)]
 mod deps_tests;
 mod family;
+mod review_card;
+mod review_facts;
+mod review_words;
 pub(crate) mod land;
 mod list_json;
 pub(crate) mod mapping;
+pub(crate) mod thread_text;
 pub(crate) mod query;
 pub(crate) mod status;
 pub(crate) mod triage;
