@@ -28,6 +28,12 @@ fn has_kind(blocks: Option<&[Value]>, kind: &str) -> bool {
     blocks.into_iter().flatten().any(|b| b["kind"] == kind)
 }
 
+/// A machine row that brings something new from outside the chat: a scheduled
+/// job, or words relayed from elsewhere.
+fn is_outside_event(block: &Value) -> bool {
+    block["kind"] == "scheduled-job" || (block["kind"] == "dispatched-envelope" && (block["route"].is_object() || block["byPerson"] == true))
+}
+
 fn rows(db: &Connection, sql: &str, key: &str) -> topics_server_core::rusqlite::Result<Vec<(Sql, Sql)>> {
     let mut statement = db.prepare(sql)?;
     let rows = statement.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?.collect();
@@ -40,8 +46,9 @@ fn resumed_row(db: &Connection, codec: &dyn RowCodec, user_row: &Sql) -> topics_
     Ok(answers.iter().any(|a| has_kind(parse(codec, a).as_deref(), "ripreso")))
 }
 
-/// The `hook-nudge` rows written since the last row the person typed. An
-/// unreadable database counts as the ceiling: a brake must not fail open.
+/// The `hook-nudge` rows of the current round: those since the last row the
+/// person typed or the last event from outside. An unreadable database counts
+/// as the ceiling: a brake must not fail open.
 pub fn hook_chain_length(db: &Connection, codec: &dyn RowCodec, session_key: &str) -> usize {
     let count = || -> topics_server_core::rusqlite::Result<usize> {
         let sql = format!("SELECT id, blocks FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT {CHAIN_SCAN_ROWS}");
@@ -52,7 +59,14 @@ pub fn hook_chain_length(db: &Connection, codec: &dyn RowCodec, session_key: &st
                 chain += 1;
                 continue;
             }
-            if machine_mark(codec, blocks.as_deref()) || resumed_row(db, codec, &id)? {
+            // `wake` is stripped from every resent copy: it is a new event even
+            // if its turn was resumed later.
+            if blocks.iter().flatten().any(|b| b["wake"] == true) {
+                break;
+            }
+            // Outside events whose copies can keep the mark: a resume is told below.
+            let outside = blocks.iter().flatten().any(is_outside_event);
+            if (machine_mark(codec, blocks.as_deref()) && !outside) || resumed_row(db, codec, &id)? {
                 continue;
             }
             break;

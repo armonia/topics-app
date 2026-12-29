@@ -245,6 +245,22 @@ const THREADS: Array<{ rows: Row[]; resends?: Array<[string, string]> }> = [
   { rows: [["u1", "user", "exit", wakeMark], ["s", "user", "steer", [{ kind: "steered", byAgent: true }]]] },
   { rows: [["w", "user", "exit", wakeMark], ["c", "user", "exit", null], ["cc", "user", "exit", null]], resends: [["w", "c"], ["c", "cc"]] },
   { rows: [["u1", "user", "retry", [{ kind: "goal-nudge", byPerson: true }]], ["a1", "assistant", "x", [{ kind: "goal-stop" }]]] },
+  // An outside event opens a new round of the hook chain (HOOKS-04); a continuation does not.
+  ...[
+    [{ kind: "subagent-result", results: [], wake: true }],
+    [{ kind: "subagent-result", results: [] }],
+    [{ kind: "process-exit", processId: "p", wake: true }],
+    [{ kind: "dispatched-envelope", wake: true }],
+    [{ kind: "dispatched-envelope" }],
+    [{ kind: "dispatched-envelope", route: { from: { kind: "chat" } } }],
+    [{ kind: "dispatched-envelope", byPerson: true }],
+    [{ kind: "scheduled-job", jobId: "j", runId: "r" }],
+    [{ kind: "agent-message", route: { from: { kind: "chat" } } }],
+    [{ kind: "goal-nudge", attempt: 1 }],
+    [{ kind: "tool-budget-resume" }],
+  ].flatMap((mark) => [null, [{ kind: "ripreso" }]].map((answer) => (
+    { rows: [["u1", "user", "h", hook], ["u2", "user", "event", mark], ["a2", "assistant", "x", answer, "u2"]] as Row[] }
+  ))),
   { rows: [["u1", "user", "bad", "not json"], ["a1", "assistant", "x", "also not json"]] },
 ];
 

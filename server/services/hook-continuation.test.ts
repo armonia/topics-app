@@ -22,7 +22,7 @@ function db() {
 }
 const HOOK = [{ kind: "hook-nudge", attempt: 1 }];
 
-describe("hookChainLength: counted on the rows, reset only by the person", () => {
+describe("hookChainLength: counted on the rows, reset by the person and by an outside event", () => {
   test("machine rows in between neither count nor reset the chain (review of PR 1623, defect 1)", () => {
     const { d, add } = db();
     add("user"); add("assistant");
@@ -41,6 +41,68 @@ describe("hookChainLength: counted on the rows, reset only by the person", () =>
     add("user"); add("assistant", [{ kind: "ripreso", attempt: 1 }]);
     add("user", HOOK); add("assistant");
     expect(hookChainLength(d, "s")).toBe(2);
+  });
+
+  const RESULT = [{ kind: "subagent-result", results: [], wake: true }];
+  const GOAL = [{ kind: "goal-nudge", attempt: 1 }];
+  const route = { from: { kind: "chat", id: "t2", name: "other" } };
+
+  test("a nudge, then a sub-agent's result: the count goes back to 0", () => {
+    const { d, add } = db();
+    add("user"); add("assistant");
+    add("user", HOOK); add("assistant");
+    add("user", RESULT); add("assistant");
+    expect(hookChainLength(d, "s")).toBe(0);
+    add("user", HOOK); add("assistant");
+    expect(hookChainLength(d, "s")).toBe(1);
+  });
+
+  test("a nudge, then a goal nudge: the count stays", () => {
+    const { d, add } = db();
+    add("user"); add("assistant");
+    add("user", HOOK); add("assistant");
+    add("user", GOAL); add("assistant");
+    expect(hookChainLength(d, "s")).toBe(1);
+  });
+
+  const EVENTS: Array<[string, unknown[]]> = [
+    ["a command's end", [{ kind: "process-exit", processId: "p", exitCode: 0, label: "x", wake: true }]],
+    ["a card's outcome or a mail wait", [{ kind: "dispatched-envelope", wake: true }]],
+    ["a scheduled job", [{ kind: "scheduled-job", jobId: "j", runId: "r" }]],
+    ["another chat's message", [{ kind: "agent-message", route }]],
+    ["another chat's dispatch", [{ kind: "dispatched-envelope", route }]],
+    ["a person's words relayed by a channel", [{ kind: "dispatched-envelope", byPerson: true }]],
+  ];
+  for (const [name, mark] of EVENTS) {
+    test(`${name} opens a new round`, () => {
+      const { d, add } = db();
+      add("user", HOOK); add("assistant");
+      add("user", mark); add("assistant");
+      expect(hookChainLength(d, "s")).toBe(0);
+    });
+  }
+
+  const CONTINUATIONS: Array<[string, unknown[]]> = [
+    ["the board's own envelope", [{ kind: "dispatched-envelope" }]],
+    ["a resent copy of a wake (no `wake`)", [{ kind: "subagent-result", results: [] }]],
+    ["the resume after the tool budget", [{ kind: "tool-budget-resume" }]],
+  ];
+  for (const [name, mark] of CONTINUATIONS) {
+    test(`${name} does not open a new round`, () => {
+      const { d, add } = db();
+      add("user", HOOK); add("assistant");
+      add("user", mark); add("assistant", mark[0] && (mark[0] as { kind: string }).kind === "tool-budget-resume" ? [{ kind: "ripreso" }] : undefined);
+      expect(hookChainLength(d, "s")).toBe(1);
+    });
+  }
+
+  test("a resume of a scheduled job's turn does not open a new round, a wake resumed later still did", () => {
+    const { d, add } = db();
+    add("user", HOOK); add("assistant");
+    add("user", [{ kind: "scheduled-job", jobId: "j", runId: "r" }]); add("assistant", [{ kind: "ripreso" }]);
+    expect(hookChainLength(d, "s")).toBe(1);
+    add("user", RESULT); add("assistant", [{ kind: "ripreso" }]);
+    expect(hookChainLength(d, "s")).toBe(0);
   });
 
   test("the person's words reset it", () => {
