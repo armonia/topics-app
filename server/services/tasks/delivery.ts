@@ -6,6 +6,7 @@ import { SAME_TIP_BOUNCE_CAP, TaskServiceError, VISIBLE_PREVIEW_BOUNCE_CAP } fro
 import { type Task } from "../task-shapes";
 import { isDeliverySheetPath, isAutoCapturedPreview } from "../../../shared/media-kind";
 import { statSync } from "node:fs";
+import { judgedCommitTag, NEW_COMMIT_HEAD, NOTHING_TO_LAND_HEAD } from "../visual-ok-gate";
 
 /**
  * SQL for `past_delivery_branches` when `delivery_branch` is about to be
@@ -460,7 +461,17 @@ sweepReviewPreviews(): number {
       } catch { return 0; }
     },
 
-recordDelivery({ taskId, branch, commit, stat }): void {
+recordDelivery(this: TaskService, { taskId, branch, commit, stat }): void {
+      // A commit replacing one a reviewer or an empty land already spoke of, in the same review
+      // round: that word was about the old commit, and the thread says where it stops.
+      const replaced = db.query(
+        "SELECT 1 FROM tasks t JOIN task_comments c ON c.task_id = t.id AND c.created_at >= t.review_at " +
+        "WHERE t.id = ? AND t.status = 'review' AND t.delivery_commit IS NOT NULL AND t.delivery_commit IS NOT ? " +
+        "AND (c.content LIKE '%verdetto%' OR c.content LIKE '%verdict%' OR c.content LIKE ? || '%') LIMIT 1",
+      ).get(taskId, commit || null, NOTHING_TO_LAND_HEAD);
+      if (commit && replaced) {
+        this.addComment({ taskId, author: "system", kind: "service", content: `${NEW_COMMIT_HEAD}${judgedCommitTag(commit)}. I verdetti scritti prima non valgono per questo commit.` });
+      }
       // A new delivery invalidates any previous verdict: re-audit from scratch
       // rather than leave a stale "landed" on top of fresh, unlanded commits.
       // La TESTIMONIANZA cade con lui: era su un'altra consegna.

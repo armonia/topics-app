@@ -50,6 +50,7 @@ pub fn land_fallout(code: Option<Code>, context: &FalloutContext) -> LandFallout
     };
     match code {
         Code::NoBranch => closed,
+        Code::WorkUnclear => review("git non riesce a leggere se il lavoro consegnato è ancora su main"), // allow-italian: the card's history
         Code::BranchMissing => match (filled(context.prior_branch.as_deref()), &context.delivery_commit) {
             (Some(prior), _) => review(&format!("il ramo `{prior}` portato su un'altra macchina non si trova né qui né su origin")), // allow-italian: the card's history
             // No branch and nothing ever delivered as code: said, not assumed.

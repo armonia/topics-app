@@ -132,7 +132,8 @@ export interface ScheduledReviewDeps {
   /** Shas the card's last words call "already on main" that origin/main does not have; `null` = could not check. */
   falseMainClaims(card: ScheduledReviewCard): Promise<string[] | null>;
   /** Is the delivered commit already contained in origin/main? `null` = could not check. */
-  onMain(card: ScheduledReviewCard): Promise<boolean | null>;
+  /** `undone` / `unclear`: main's history holds the commit, but its work was taken back or cannot be read. */
+  onMain(card: ScheduledReviewCard): Promise<boolean | "undone" | "unclear" | null>;
   /** Why this very commit was already sent back by a pass (an agent redelivering it unchanged), or `null`. */
   bouncedBefore(card: ScheduledReviewCard): string | null;
   /** The sense review: one model session for this one card. */
@@ -327,6 +328,9 @@ async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, 
 
   // `null` is "could not tell", never "no": the card then goes through the ordinary review below.
   const onMain = await deps.onMain(card).catch(() => null);
+  // Neither a green row nor a close on work main may not have any more.
+  if (onMain === "undone") return pass("person", "the delivered work was taken back from main");
+  if (onMain === "unclear") return pass("unmeasured", "git could not say whether the delivered work is still on main");
   // A card sent back on this very commit asked for more work than the commit holds: being on main does not close it.
   if (onMain === true && !card.sentBackOnCommit) {
     const ask = (card.humanAsk ?? "").trim();

@@ -26,6 +26,7 @@ async function setup(proof: string | null, answer: Answer) {
   const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
     autoMerge,
     alreadyLandedProof: async () => proof,
+    workOnMain: async () => "there",
     releaseMain: async (repo, commit) => { releases.push([repo, commit]); return answer; },
     stampLanding: async (taskId, verdict) => {
       createTaskService(db).recordLandingState({ taskId, state: verdict as any, checkedAt: new Date().toISOString() });

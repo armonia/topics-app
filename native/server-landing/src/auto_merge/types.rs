@@ -32,6 +32,8 @@ pub struct DeliverySnapshot {
 pub enum LandSkipCode {
     /// Nothing to land, ever: the only one that leaves the card closed.
     NoBranch,
+    /// Git cannot say whether the delivered work is still on main: nothing is closed, the decision stays.
+    WorkUnclear,
     BranchMissing,
     RepoUnresolved,
     /// Which commits are the card's cannot be told.
@@ -124,6 +126,12 @@ pub enum AutoMergeResult {
         delivery_drift: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on_main: Option<OnMainProof>,
+        /// The delivered commit, read on the repository, holds nothing main does not.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        empty_against_main: bool,
+        /// The delivered commit reached main and its change was taken back.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        undone_on_main: bool,
     },
     Skipped(Skipped),
 }
