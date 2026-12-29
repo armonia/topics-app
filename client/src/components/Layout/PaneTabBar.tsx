@@ -913,9 +913,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         const tabs = naturalTabsRef.current;
         const was = planOf(current, tabs);
         if (dragging) {
-          // Under a divider the tabs stay while they fit, then go to their width at rest, once: exact again when it is let go.
-          if (was.widths.reduce((sum, w) => sum + w + next.gapPx, -next.gapPx) <= next.availablePx) return current;
+          // Under a divider a long name gives way in the layout alone (the tab's `minWidth`): exact again when it is let go.
           next.atRest = true;
+          if (was.mode === 'full' && planOf(next, tabs).mode === 'full') return current;
         }
         const now = planOf(next, tabs);
         return was.mode === now.mode && was.widths.every((w, i) => Math.abs(w - (now.widths[i] ?? -1)) < 0.5)
@@ -1393,6 +1393,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               : naturalTabs[paneIdx]!.naturalPx
           : 0;
         const frozenTabWidth = Math.max(tabWidth, promotedMinWidth, inRename ? RENAME_MIN_W : 0);
+        // Whole, a tab may shrink to its width at rest by itself, before the next plan.
+        const canGive = densityMode === 'full' && !frozenDensity && !inRename;
         const isSquareInactive = panes.length > 1
           && !inRename
           && !isSelected
@@ -1477,7 +1479,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             data-tab-extras={pane.type === 'browser' ? '' : undefined}
             // A title is as wide as an active tab at least, as its name when
             // longer, up to the row it has.
-            style={asTitle ? { ...titleTabStyle(inRename) } : { width: frozenTabWidth, minWidth: frozenTabWidth, maxWidth: frozenTabWidth, flexShrink: 0 }}
+            style={asTitle ? { ...titleTabStyle(inRename) } : { width: frozenTabWidth, minWidth: canGive ? Math.min(frozenTabWidth, naturalTabs[paneIdx]!.naturalPx) : frozenTabWidth, maxWidth: frozenTabWidth, flexShrink: canGive ? 1 : 0 }}
             // overflow-hidden clips the command box, which is larger than the
             // slot it sits on, at the tab's own edge.
             // L'attenzione PRECEDE la selezione, come nella sidebar: `attentionTier`
