@@ -60,7 +60,8 @@ import { isResident } from '../../state/pane/residency/registry';
 import { tabDensity, type TabDensityMode, type TabDensityTab } from './tabDensity';
 import { holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
 import { ProjectTabNumbers } from './ProjectTabNumbers';
-import { shareLeftover, type ProjectTabWant } from './projectTabFit';
+import { shareLeftover } from './projectTabFit';
+import { useProjectTabWants } from './useProjectTabWants';
 
 /** Start the first page of a chat's history while the pointer or the focus is
  *  still on its way to the tab: the click then adopts a read already in flight.
@@ -584,15 +585,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const naturalTabsRef = useRef<TabDensityTab[]>(densityTabs);
   useLayoutEffect(() => { naturalTabsRef.current = densityTabs; }, [densityTabs]);
   // What each project tab would add beside its name (LAYOUT-TABS-02).
-  const [wants, setWants] = useState<ReadonlyMap<string, readonly ProjectTabWant[]>>(() => new Map());
-  const onWant = useCallback((paneId: string, list: readonly ProjectTabWant[]) => {
-    setWants((current) => {
-      const next = new Map(current);
-      if (list.length > 0) next.set(paneId, list);
-      else next.delete(paneId);
-      return next;
-    });
-  }, []);
+  const [wants, onWant] = useProjectTabWants();
   // A name cut even at the widest tab takes no numbers: they come after it.
   const orderedWants = useMemo(
     () => new Map(panes.flatMap((pane) => (wants.has(pane.id) && !nameIsCut(pane.id) ? [[pane.id, wants.get(pane.id)!] as const] : []))),
