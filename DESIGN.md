@@ -507,3 +507,10 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
 - 23/12 «sparisce la tab dalla sidebar», «ho perso la sessione» → una chat aperta non si perde con un
   ricarico: la tab di un sotto-agente si chiude da sola solo se la riga di chi l'ha lanciato si vede
   comunque, senza di lei (TOPIC-LISTED-02).
+- 29/12 «le cartelle aperte dovevano wrappare e si è perso» → una cartella aperta è un riquadro solo attorno a
+  tutto ciò che contiene, a ogni livello: la sottocartella ha il suo dentro quello della madre. Chiusa, nessun fondo
+  (TOPIC-FOLDER-03).
+- 29/12 «vedo le tab che sono diverse in altezza, mi sa che è un bug» → una sola altezza per ogni riga della colonna, 32
+  col mouse e 40 col dito: le due righe di testo di chi chiede o ha una novità stanno dentro la stessa (LAYOUT-47).
+- 29/12 «mettiamo anche colori autosuggeriti magari dal sistema» → una cartella nuova parte già con un colore, quello che
+  le sue vicine usano meno; ambra e rosso, che sono stati, non si propongono mai ma si possono scegliere (TOPIC-FOLDER-03).
