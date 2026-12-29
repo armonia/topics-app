@@ -537,7 +537,7 @@ test.describe("Durabilita' al ricaricamento: board, drawer, colonna, editor", ()
     await expect(page.locator(".cm-line:visible").first()).toContainText("export const riga", { timeout: 20000 });
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(openFile, "il file su cui si stava lavorando non e' tornato aperto dopo il ricaricamento").toHaveAttribute("aria-selected", "true", { timeout: 25000 });
+    await expect(openFile, "il file su cui si stava lavorando non e' tornato aperto dopo il ricaricamento").toHaveAttribute("data-active", "true", { timeout: 25000 });
     await expect(page.locator(".cm-line:visible").first()).toContainText("export const riga", { timeout: 20000 });
   });
 });
