@@ -3,7 +3,9 @@
 
 pub(crate) mod pages;
 
-use std::sync::{Arc, Weak};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, Weak};
 
 use axum::Router;
 use serde_json::{json, Value};
@@ -14,7 +16,8 @@ use topics_server_browser::state::StateStore;
 use topics_server_browser::{slice, BrowserEngine, CreateOptions, EngineHooks, Viewport};
 use topics_server_browser_api::{EngineSupport, PanesHandle};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
-use topics_server_core::Ctx;
+use topics_server_core::{Ctx, Db};
+use topics_server_shared::server::low_priority::{browser_should_be_background, is_agent_workspace, BrowserContextOwner};
 
 use crate::App;
 
@@ -59,6 +62,58 @@ fn persist_navigation(ctx: &Ctx, context: &str, url: &str, viewport: Viewport) {
     });
 }
 
+/// The session and the working directory of the topic that owns a context.
+fn context_owner(db: &Connection, context: &str) -> rusqlite::Result<Option<(String, Option<String>)>> {
+    let Some(topic) = context_topic(db, context)? else { return Ok(None) };
+    db.query_row("SELECT session_key, project_path FROM topics WHERE id = ?", [topic], |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get(1)?)))
+        .optional()
+        .map(|found| found.filter(|(session, _)| !session.is_empty()))
+}
+
+/// `readDispatchBinding(...).dispatched`: the session works for a card.
+fn is_dispatched(db: &Connection, session_key: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM topics t JOIN tasks k ON k.assigned_topic_id = t.id WHERE t.session_key = ?1)
+             OR EXISTS(SELECT 1 FROM topics t JOIN task_attempts a ON a.topic_id = t.id JOIN tasks k ON k.id = a.task_id WHERE t.session_key = ?1)",
+        [session_key],
+        |r| r.get(0),
+    )
+}
+
+/// Whose browser context is this (`resolveBrowserContextOwner`, `boot/browser.ts`):
+/// one of a dispatched card, or of a session working in an agent worktree, is an
+/// agent's; anything else, a context nobody can name included, is a person's.
+/// `watched` is read live: somebody looking at the screen right now.
+fn background_rule(db: Db, home: PathBuf, hub: Arc<PaneHub>) -> Arc<dyn Fn(&[String]) -> bool + Send + Sync> {
+    // Only a resolved owner is remembered: a context created before its topic row
+    // exists is asked again, not written off as anonymous for ever.
+    let known: Mutex<HashMap<String, (String, Option<String>)>> = Mutex::default();
+    Arc::new(move |contexts| {
+        let owners: Vec<BrowserContextOwner> = contexts
+            .iter()
+            .map(|context| {
+                let mut known = known.lock().unwrap_or_else(|p| p.into_inner());
+                let mut owner = known.get(context).cloned();
+                if owner.is_none() {
+                    // An owner that cannot be read is an owner nobody claims.
+                    owner = db.read_blocking(|c| context_owner(c, context)).unwrap_or(None);
+                    if let Some(found) = &owner {
+                        known.insert(context.clone(), found.clone());
+                    }
+                }
+                let (session_key, workspace) = owner.map_or((None, None), |(session, workspace)| (Some(session), workspace));
+                BrowserContextOwner { context_id: context.clone(), session_key, workspace, watchers: hub.is_watched(context).then_some(1.0) }
+            })
+            .collect();
+        let home = home.to_string_lossy();
+        browser_should_be_background(
+            &owners,
+            |session| db.read_blocking(|c| is_dispatched(c, session)).unwrap_or(false),
+            |cwd| is_agent_workspace(cwd, None, &home),
+        )
+    })
+}
+
 fn hooks(app: &Arc<App>, hub: &Arc<PaneHub>) -> EngineHooks {
     let (viewers, before, watched, rebuilt) = (hub.clone(), hub.clone(), hub.clone(), hub.clone());
     let ctx: Ctx = app.ctx.clone();
@@ -82,6 +137,7 @@ fn hooks(app: &Arc<App>, hub: &Arc<PaneHub>) -> EngineHooks {
         }),
         rewrite_dom_event: Arc::new(topics_server_agents_around::api::rewrite_dom_event_resources),
         is_watched: Arc::new(move |context| watched.is_watched(context)),
+        background_wanted: background_rule(app.ctx.db.clone(), app.ctx.home.clone(), hub.clone()),
         on_rebuilt: Arc::new(move |context| rebuilt.reattach_viewers(context)),
         before_open: Arc::new(move |context| {
             let hub = before.clone();
@@ -144,5 +200,36 @@ async fn warm_pages(app: Arc<App>, cap: usize) {
             Ok(()) => println!("[BrowserService] Restored context {context}"),
             Err(error) => eprintln!("[BrowserService] Failed to restore context {context}: {}", error.0),
         }
+    }
+}
+
+#[cfg(test)]
+mod qos_tests {
+    use super::*;
+
+    /// Whose context it is, read from the real tables: the shared Chromium goes
+    /// to the background only while every context is an agent's.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_browser_yields_only_while_every_context_is_an_agents() {
+        let app = crate::wire::nodes::test_app("browser-qos");
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    r#"INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('card-chat','c','c','topic:card-chat','x','x');
+                    INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES ('wt-chat','w','w','topic:wt-chat','/repo/.claude/worktrees/a','x','x');
+                    INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES ('mine','m','m','topic:mine','/repo','x','x');
+                    INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('card','p','t','in_progress','card-chat','x','x');"#,
+                )
+            })
+            .await
+            .expect("rows");
+        let hub = PaneHub::new(StateStore::new(app.ctx.data_dir.clone()), webrtc_sidecar(&app.root));
+        let wanted = background_rule(app.ctx.db.clone(), app.ctx.home.clone(), hub);
+        let ask = |contexts: &[&str]| wanted(&contexts.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+        assert!(ask(&[]));
+        assert!(ask(&["card-chat", "wt-chat"]));
+        assert!(!ask(&["card-chat", "mine"]));
+        assert!(!ask(&["nobody-knows"]));
     }
 }

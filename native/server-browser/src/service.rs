@@ -18,6 +18,7 @@ use crate::launch::Launched;
 use crate::remote_pc::RemotePc;
 use crate::nav::{NavFlights, Publish};
 use crate::page::{utf16_cut, NavSignal, Page};
+use crate::qos::{QosDeps, QosGovernor};
 use crate::sidecar;
 use crate::state::{self, StateStore};
 use crate::sweep;
@@ -85,6 +86,23 @@ impl EngineConfig {
     }
 }
 
+fn qos_governor(me: Weak<ChromiumEngine>) -> QosGovernor {
+    let asked = me.clone();
+    QosGovernor::new(QosDeps {
+        wanted: Box::new(move || {
+            let Some(engine) = asked.upgrade() else { return false };
+            let contexts: Vec<String> = lock(&engine.inner).contexts.keys().cloned().collect();
+            (engine.hooks.background_wanted)(&contexts)
+        }),
+        browser_pid: Box::new(move || {
+            let me = me.clone();
+            Box::pin(async move { me.upgrade()?.browser.lock().await.as_ref()?.pid() })
+        }),
+        apply: Arc::new(|pid, on| Ok(topics_server_shared::server::low_priority::set_background_tree(pid, on))),
+        log: Box::new(|line| println!("{line}")),
+    })
+}
+
 /// How many of the pages used lately boot re-opens (`restoreAllContexts`):
 /// `TOPICS_BROWSER_RESTORE_MAX`, none unless asked, since every page otherwise
 /// comes back on its first use and a warm one keeps Chromium up.
@@ -149,6 +167,9 @@ pub struct EngineHooks {
     pub on_rebuilt: Arc<dyn Fn(&str) + Send + Sync>,
     /// Is any viewer attached to this context? Such a page is never closed for room.
     pub is_watched: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    /// May the shared Chromium go to the background, given these live contexts?
+    /// One person on any of them is enough to say no.
+    pub background_wanted: Arc<dyn Fn(&[String]) -> bool + Send + Sync>,
 }
 
 impl Default for EngineHooks {
@@ -169,6 +190,9 @@ impl Default for EngineHooks {
             before_open: Arc::new(|_| Box::pin(async {})),
             on_rebuilt: Arc::new(|_| {}),
             is_watched: Arc::new(|_| false),
+            // Without a criterion no context is an agent's: only an empty
+            // browser has nobody waiting on it.
+            background_wanted: Arc::new(|contexts| contexts.is_empty()),
         }
     }
 }
@@ -200,6 +224,8 @@ pub struct ChromiumEngine {
     next_viewer: AtomicU64,
     closed: AtomicBool,
     me: Weak<ChromiumEngine>,
+    /// The scheduling band of the shared Chromium ([`crate::qos`]).
+    qos: QosGovernor,
 }
 
 /// Retina at most: three would quadruple the frames.
@@ -479,6 +505,7 @@ impl ChromiumEngine {
             next_viewer: AtomicU64::new(1),
             closed: AtomicBool::new(false),
             me: me.clone(),
+            qos: qos_governor(me.clone()),
         });
         engine.start_reaper();
         engine
@@ -608,6 +635,7 @@ impl ChromiumEngine {
             inner.last_activity = now_ms();
             inner.contexts.insert(id.to_owned(), ctx.clone());
         }
+        self.refresh_background_priority(&format!("context created: {id}"));
         if !ctx.is_sidecar() {
             self.restore_last_url(&ctx).await;
             if ctx.persist_cookies {
@@ -1028,6 +1056,14 @@ impl ChromiumEngine {
         }
         self.flights.forget(id);
         (self.hooks.on_destroy)(id);
+        self.refresh_background_priority(&format!("context gone: {id}"));
+    }
+
+    /// Ask the band again after something that changed who is using the browser.
+    pub fn refresh_background_priority(&self, reason: &str) {
+        if self.launched.load(Ordering::SeqCst) {
+            self.qos.refresh(reason);
+        }
     }
 
     async fn save_state(&self, ctx: &Context) -> EngineResult<()> {
@@ -1167,6 +1203,7 @@ impl ChromiumEngine {
             eprintln!("[browser] auto-closing inactive context: {id}");
             self.destroy(&id).await;
         }
+        self.refresh_background_priority("sweep");
         let mut slot = self.browser.lock().await;
         let mut second = self.local_browser.lock().await;
         if slot.is_none() && second.is_none() {
@@ -1181,6 +1218,7 @@ impl ChromiumEngine {
         if idle {
             for browser in [slot.take(), second.take()].into_iter().flatten() {
                 self.launched.store(false, Ordering::SeqCst);
+                self.qos.reset();
                 eprintln!("[browser] reaping idle Chromium, relaunches on demand");
                 browser.close().await;
             }

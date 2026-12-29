@@ -31,6 +31,8 @@ pub trait PaneBrowser: Send + Sync + 'static {
     async fn set_dom_emit(&self, id: &str, on: bool);
     async fn target_id(&self, id: &str) -> Option<String>;
     async fn switch_engine(&self, id: &str, chromium: bool) -> PaneResult<()>;
+    /// A viewer came or went: who is using the shared browser may have changed.
+    fn refresh_priority(&self, _reason: &str) {}
     /// For the toolbar badge of a pane on the sidecar.
     fn extensions_count(&self) -> u64;
 }
@@ -50,6 +52,9 @@ impl ChromiumPane {
 
 #[async_trait]
 impl PaneBrowser for ChromiumPane {
+    fn refresh_priority(&self, reason: &str) {
+        self.engine.refresh_background_priority(reason);
+    }
     fn nav_replay(&self, id: &str) -> Option<Value> {
         self.engine.nav_replay(id)
     }

@@ -334,6 +334,12 @@ impl PaneHub {
 
     // ── Open and close ──
 
+    fn refresh_priority(&self, event: &str, context: &str) {
+        if let Some(browser) = self.browser() {
+            browser.refresh_priority(&format!("{event}: {context}"));
+        }
+    }
+
     pub fn open(&self, info: Upgrade, tx: mpsc::UnboundedSender<Out>) -> Option<Arc<Socket>> {
         let hub = self.me()?;
         let (cast_tx, cast_rx) = mpsc::unbounded_channel();
@@ -372,6 +378,7 @@ impl PaneHub {
         lock(&self.clients).entry(context.clone()).or_default().push(socket.clone());
         if !self.watch_standing(&socket) {
             drop(state);
+            self.refresh_priority("viewer joined", &context);
             return Some(socket);
         }
         // The newcomer is never in its own number: a native pane would flip to
@@ -387,6 +394,7 @@ impl PaneHub {
         let timer = timer::after(&hub, SCREENCAST_START_GRACE, move |hub, state| hub.deferred_start(state, &waiting));
         state.starting.insert(socket.n, timer);
         drop(state);
+        self.refresh_priority("viewer joined", &context);
         Some(socket)
     }
 
@@ -565,6 +573,8 @@ impl PaneHub {
             }
         }
         self.cleanup(&mut state, socket);
+        drop(state);
+        self.refresh_priority("viewer left", &context);
     }
 
     /// True when the context has no socket left.

@@ -38,6 +38,12 @@ impl ChromiumEngine {
         lock(&self.inner).last_activity = now_ms();
         self.launched.store(true, Ordering::SeqCst);
         *slot = Some(browser.clone());
+        drop(slot);
+        // A fresh process starts in the normal band whatever the previous one was.
+        if !second {
+            self.qos.reset();
+            self.refresh_background_priority("launch");
+        }
         Ok(browser)
     }
 
