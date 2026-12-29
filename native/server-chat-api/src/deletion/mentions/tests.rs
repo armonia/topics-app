@@ -34,6 +34,7 @@ fn a_text_that_means_one_chat_keeps_its_files() {
         format!("cd ~/.topics/media/chat-evidence && open {A}/*.png"),
         "ls ~/.topics/media/chat-evidence/*824e*/".to_string(),
         "ls ~/.topics/media/chat-evidence/f41d*/".to_string(),
+        "ls ~/.topics/media/chat-evidence/f4*/".to_string(),
     ] {
         assert!(keeps(&text), "{text}");
         assert!(keeps(&json!([{ "input": { "command": text } }]).to_string()), "stored: {text}");
@@ -54,6 +55,10 @@ fn a_text_about_every_chat_or_another_one_keeps_nothing() {
         "ls ~/.topics/media/chat-evidence/*/*.png".to_string(),
         format!("ls ~/.topics/media/chat-evidence/{{{B},notes}}/ ~/.topics/media/chat-evidence/*9b1e*/"),
         "open ~/.topics/media/chat-evidence/$ID/x.png".to_string(),
+        "f'~/.topics/media/chat-evidence/{d}/x.png'".to_string(),
+        "ls ~/.topics/media/chat-evidence/*a*/".to_string(),
+        "ls ~/.topics/media/chat-evidence/*-*/".to_string(),
+        "ls ~/.topics/media/chat-evidence/85*/".to_string(),
     ] {
         assert!(!keeps(&text), "{text}");
     }
