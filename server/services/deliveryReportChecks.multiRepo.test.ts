@@ -468,4 +468,49 @@ describe("delivery SHA claims span the repositories named by the reports", () =>
     expect(finding?.detail).toContain("~/Projects/topics-app");
     expect(finding?.detail).toContain("~/Projects/jarvis-delegate-router");
   });
+
+  // A board whose folder is not a git repository: git says so for certain, so
+  // the folder can hold no commit and must not make any sha "unverifiable".
+  test.serial("a card folder that is no repository leaves a commit found elsewhere unaccused", async () => {
+    const cardRoot = join(home, "plain-card-found");
+    const harness = join(home, "plain-card-harness");
+    mkdirSync(join(cardRoot, "notes"), { recursive: true });
+    writeFileSync(join(cardRoot, "notes", "todo.md"), "plain\n");
+    initializeRepo(harness);
+    const sha = commitFixture(harness, "proof.txt");
+    // The card folder is a registered project and the report cites files in it.
+    const report = `Commit ${sha} in ${harness}. Appunti in ${join(cardRoot, "notes", "todo.md")}.`;
+    const probe = await probeForRoot(cardRoot).prepare!([report], {
+      homeDirectory: home,
+      knownRoots: [cardRoot],
+    });
+
+    expect(checkReport(report, probe).filter((finding) => finding.code.startsWith("sha-"))).toEqual([]);
+  });
+
+  test.serial("on a card folder that is no repository an invented sha is still accused", async () => {
+    const cardRoot = join(home, "plain-card-invented");
+    const harness = join(home, "plain-card-other");
+    mkdirSync(cardRoot, { recursive: true });
+    initializeRepo(harness);
+    const report = "Fatto (commit 0000000deadbee1).";
+    const probe = await probeForRoot(cardRoot).prepare!([report], {
+      homeDirectory: home,
+      knownRoots: [cardRoot, harness],
+    });
+
+    const findings = checkReport(report, probe).filter((finding) => finding.code.startsWith("sha-"));
+    expect(findings.map((finding) => finding.code)).toEqual(["sha-missing"]);
+    expect(findings[0]!.detail).not.toContain("plain-card-invented");
+  });
+
+  test.serial("on a card folder that is no repository, with nothing to search, a sha stays unverifiable", async () => {
+    const cardRoot = join(home, "plain-card-alone");
+    mkdirSync(cardRoot, { recursive: true });
+    const report = "Fatto (commit 0000000deadbee1).";
+    const probe = await probeForRoot(cardRoot).prepare!([report], { homeDirectory: home });
+
+    // Recently seen repositories are remembered per probe, and this one is new.
+    expect(checkReport(report, probe).map((finding) => finding.code)).toContain("sha-unverifiable");
+  });
 });

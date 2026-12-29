@@ -753,11 +753,23 @@ describe("pictures of a card", () => {
     await pick(shots, ["client/src/components/Settings/ProvidersLevel.tsx"], [health]);
     await pick(shots.slice(0, 1), ["client/src/components/Settings/ProvidersLevel.tsx"], [{ ...health, text: "nothing here" }]);
     await pick(lines("e2e-screens-files.txt"), lines("touched-files.txt"));
+    // Composed names, and the card's own spec ahead of one it did not touch.
+    const hover = { file: "tests/e2e/chat-file-hover.spec.ts", text: "shoot(page, `file-hover-${name}-${theme}`)", rank: 1 };
+    const label = { file: "tests/e2e/permission-policy.spec.ts", text: 'proofShots(page, "composer-label")', rank: 3 };
+    const named = ["v/composer-label-1440.png", "v/file-hover-text-light-375.png", "v/file-hover-text-light-1440.png", "v/native-first-page-1440-dark.png"];
+    const card = ["client/src/components/Chat/Message.tsx"];
+    await pick(named, card, [hover, label]);
+    await pick(named, card, [{ ...hover, text: "`x/native-first-page-${width}-${scheme}.png`" }]);
+    await pick(named, card, [{ ...hover, text: "`${name}-${theme}` `tab-${id}` `è-file-${x}`" }]);
+    await pick(named, [...card, hover.file], [{ ...hover, text: "nothing" }, label]);
     const stems = ["board-card", "after", "sidebar-row", "machine-health-checks", "tab", "chat-message", "Trail", "hidden", "noext", "X-1440", "abc"];
     for (let i = 0; i < 1500; i++) {
       const paths = r.some(7, () => `${r.pick(["", "e2e-screens/", "card-evidence-1/1440/"])}${r.pick(stems)}${r.pick(["", "-1440", "-375", "-99", "-12345", "-٣٣٣"])}${r.pick([".png", ".png", ".PNG", ".webm", ".jpg", ""])}`);
-      const specs = r.chance(0.4) ? r.some(3, () => ({ file: `tests/e2e/${r.pick(stems)}.spec.ts`, text: r.some(3, () => r.pick(stems)).join(" "), rank: r.pick([-1, 0, 1, 2, 3, 0.5]) })) : [];
-      await pick(paths, r.some(5, () => r.pick(TOUCHED)), specs);
+      const written = () => { const s = r.pick(stems); return r.pick([s, s, `\`${s.slice(0, 5)}\${x}\``, `\`v/\${a}-${s}-\${b}.png\``, `\`${s}-\${w}\``]); };
+      const specs = r.chance(0.4) ? r.some(3, () => ({ file: `tests/e2e/${r.pick(stems)}.spec.ts`, text: r.some(3, written).join(" "), rank: r.pick([-1, 0, 1, 2, 3, 0.5]) })) : [];
+      const touched = r.some(5, () => r.pick(TOUCHED));
+      if (specs.length && r.chance(0.3)) touched.push(r.pick(specs).file);
+      await pick(paths, touched, specs);
     }
     count("ci-card-evidence, pickEvidencePreview", tally.count);
     expect(tally.report()).toEqual(clean);
