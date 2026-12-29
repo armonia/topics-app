@@ -316,14 +316,8 @@ mod backlog_tests {
         fn add_comment(&self, comment: &Value) -> Result<(), String> {
             self.0.add_comment(comment)
         }
-        fn owner_asked(&self, task_id: &str) -> Result<bool, String> {
-            self.0.owner_asked(task_id)
-        }
         fn archive(&self, task_id: &str) -> Result<(), String> {
             self.0.archive(task_id)
-        }
-        fn owner_asked(&self, task_id: &str) -> Result<bool, String> {
-            self.0.owner_asked(task_id)
         }
     }
 
