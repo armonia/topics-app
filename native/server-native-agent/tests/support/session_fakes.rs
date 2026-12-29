@@ -97,6 +97,8 @@ struct Table {
     lose_next: bool,
     /// The spawn is acknowledged late, and the session unknown until then.
     slow_spawn: bool,
+    /// The store cannot be read back: an attach replays nothing.
+    unreadable: bool,
     unreachable: Option<String>,
 }
 
@@ -125,6 +127,9 @@ impl MemoryBroker {
     }
     pub fn slow_spawn(&self) {
         self.0.lock().unwrap().slow_spawn = true;
+    }
+    pub fn unreadable(&self) {
+        self.0.lock().unwrap().unreadable = true;
     }
     pub fn unreachable(&self, why: &str) {
         self.0.lock().unwrap().unreachable = Some(why.into());
@@ -259,7 +264,7 @@ impl Broker for MemoryBroker {
     async fn attach_whole(&self, id: &str, offset: u64, _tries: Option<u32>) -> Result<Attached, String> {
         let (sink, bytes, attached) = {
             let mut t = self.0.lock().unwrap();
-            let sink = t.sinks.get(id).cloned();
+            let sink = t.sinks.get(id).filter(|_| !t.unreadable).cloned();
             let Some(s) = t.sessions.get_mut(id) else { return Ok(Attached { alive: false, missing: true, exit_code: None }) };
             s.attached = true;
             let bytes = s.store.get(offset as usize..).unwrap_or_default().to_vec();

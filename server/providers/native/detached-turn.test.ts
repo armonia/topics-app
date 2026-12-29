@@ -11,7 +11,7 @@
  * is a fresh client that reattaches.
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
@@ -473,12 +473,12 @@ describe("detached native turn", () => {
  */
 describe("a turn whose spec never reached its host", () => {
   type Client = { socket: { destroy: () => void } | null; write: (id: string, data: string) => void };
-  /** The client takes the next write and its socket dies before the daemon reads it. */
-  const loseNextWrite = () => {
+  /** The client takes the next write and its socket dies before the daemon reads it: resolved then. */
+  const loseNextWrite = () => new Promise<void>((lost) => {
     const client = getAiBridgeClient() as unknown as Client;
     const write = client.write;
-    client.write = () => { client.write = write; client.socket?.destroy(); };
-  };
+    client.write = () => { client.write = write; client.socket?.destroy(); lost(); };
+  });
   /** A host that notes the lines it gets, and says `start` only when asked to. */
   const scriptedHost = (name: string, answer: string) => {
     const path = join(dataDir, name);
@@ -494,7 +494,7 @@ describe("a turn whose spec never reached its host", () => {
   test("the socket dies with the spec in it: the turn gets it on the new one and answers by itself", async () => {
     const r = recorder();
     await getAiBridgeClient().ensureConnected();
-    loseNextWrite();
+    void loseNextWrite();
     const run = runDetachedTurn(spec("topic:mute0001", "short"), r.handler, {});
     expect(await within(run, 10_000)).not.toBe(never);
     expect(r.text()).toBe("subito");
@@ -506,8 +506,8 @@ describe("a turn whose spec never reached its host", () => {
     const stop = new AbortController();
     const before = fake.requests.filter((q) => q.scen === "short").length;
     await getAiBridgeClient().ensureConnected();
-    loseNextWrite();
-    const run = runDetachedTurn(spec("topic:mute0002", "short"), r.handler, { signal: stop.signal, onStarted: () => stop.abort("user") });
+    void loseNextWrite().then(() => stop.abort("user"));
+    const run = runDetachedTurn(spec("topic:mute0002", "short"), r.handler, { signal: stop.signal });
     expect(await within(run, 10_000)).not.toBe(never);
     expect(r.events).toEqual(["aborted"]);
     expect(fake.requests.filter((q) => q.scen === "short")).toHaveLength(before);
@@ -562,14 +562,63 @@ describe("a turn whose spec never reached its host", () => {
   test("the spec is lost and the server restarts: the chat reads that the message has to be sent again", async () => {
     const sk = "topic:mute0008";
     await getAiBridgeClient().ensureConnected();
-    loseNextWrite();
-    await new Promise<void>((started) => { void runDetachedTurn(spec(sk, "restarted"), recorder().handler, { onStarted: started }); });
+    const lost = loseNextWrite();
+    void runDetachedTurn(spec(sk, "restarted"), recorder().handler, {});
+    await lost;
     __resetAiBridgeClientForTests();
     const r = recorder();
     expect((await reattachDetachedTurn(sk, r.handler, {})).outcome).toBe("live");
     await resyncDetachedTurn(sk, Date.now() + 60_000);
     expect(r.events).toEqual([`error:${NEVER_STARTED_MESSAGE}`]);
     expect(fake.requests.filter((q) => q.scen === "restarted")).toHaveLength(0);
+  }, 30_000);
+
+  test.skipIf(process.platform === "win32")("a message written during a turn that never starts is handed back, not left unknown", async () => {
+    const sk = "topic:mute0009";
+    const host = scriptedHost("turn-host-deaf-steer", ":");
+    const returned: string[] = [];
+    setSteerSink({ taken: () => {}, returned: (_sk, item) => { returned.push(item.text); } });
+    try {
+      const target = openSteerTarget(sk);
+      const run = runDetachedTurn(spec(sk, "short"), recorder().handler, {
+        env: host.env, onStarted: () => target.forwardTo((item) => steerDetachedTurn(sk, item)),
+      });
+      await until(() => host.got() === 1);
+      const item = offerSteer(sk, "e avvisa il cliente", { key: null, dispatched: false, dispatchedFor: [], author: null, into: null })!;
+      for (let minute = 1; minute <= 3; minute++) await resyncDetachedTurn(sk, Date.now() + minute * 60_000);
+      expect((await run).terminal).toEqual({ e: "error", msg: NEVER_STARTED_MESSAGE });
+      // What the provider does with a turn that brought no `end` back.
+      target.close({ journalLost: true });
+      expect(steerState(sk, item.id)?.state).toBe("returned");
+      expect(returned).toEqual(["e avvisa il cliente"]);
+    } finally {
+      setSteerSink(null);
+    }
+  }, 30_000);
+
+  test.skipIf(process.platform === "win32")("a journal the broker cannot read back is not an empty one: the turn is left alone", async () => {
+    const sk = "topic:mute0010";
+    const id = brokerIdFor(sk);
+    const go = join(dataDir, "unread.go");
+    const host = scriptedHost("turn-host-unread", `for _ in $(seq 400); do [ -e '${go}' ] && break; sleep 0.05; done; printf '%s\\t{"e":"start","v":1}\\n' "$tag"`);
+    const r = recorder();
+    const run = runDetachedTurn(spec(sk, "short"), r.handler, { env: host.env });
+    await until(() => host.got() === 1);
+    const client = getAiBridgeClient();
+    // `start` is written while nobody listens, and the store is gone when it is asked for again.
+    client.detach(id);
+    await client.list();
+    writeFileSync(go, "");
+    await until(async () => (await client.list()).some((s) => s.id === id && s.endOffset > 0));
+    const store = join((client as unknown as { storeDir: string }).storeDir, `${id.replaceAll(":", "_")}.ndjson`);
+    renameSync(store, `${store}.away`);
+    for (let hour = 1; hour <= 4; hour++) expect(await resyncDetachedTurn(sk, Date.now() + hour * 3_600_000)).toBe(true);
+    expect(host.got()).toBe(1);
+    expect(r.events).toEqual([]);
+    expect((await liveDetachedSessions()).has(sk)).toBe(true);
+    renameSync(`${store}.away`, store);
+    client.kill(id);
+    void run;
   }, 30_000);
 
   test("a probe while the host is being started does not end the turn", async () => {
