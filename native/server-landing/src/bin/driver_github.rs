@@ -347,6 +347,10 @@ impl ProofPorts for ProofWorld {
     fn touches_ui(&self, _: &str, _: &str, _: &str) -> bool {
         read(&self.script.answers, "touches")
     }
+    fn install_deps(&self, checkout: &Path) -> Result<(), String> {
+        self.script.say(json!(["install"]));
+        std::fs::create_dir_all(checkout.join("node_modules")).map_err(|e| e.to_string())
+    }
     fn prepare(&self, task_id: &str, _: &Abort) -> Result<(), String> {
         self.script.say(json!(["prepare"]));
         let place = self.lending.resolve(task_id, None).ok_or("no worktree")?.abs_path;

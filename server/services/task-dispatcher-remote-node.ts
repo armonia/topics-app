@@ -2081,6 +2081,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         await retireDoneRun(taskId, node);
         continue;
       }
+      // A cloud wait keeps the pushed branch: recorded before anything can requeue the card, so the next run starts from it.
+      if (report.status === "todo" && report.dispatchState === CHIP_WAITING && report.deliveryBranch && isCloudRun(node.baseUrl)) {
+        try { svc.setDeliveryBranch(taskId, report.deliveryBranch); }
+        catch (err) { log(`node: waiting branch ${report.deliveryBranch} not kept on ${taskId}`, err); }
+      }
       if (report.status !== "review" && await lateComment.requeue(taskId, node)) continue;
       node.fails = 0;
       node.setupFails = 0;
@@ -2111,14 +2116,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         && report.status === "todo" && report.dispatchState === CHIP_WAITING
       ) {
         const declared = [...report.comments].reverse().find((c) => /^\s*in attesa/i.test(c.content));
-        const why = declared?.content.replace(/^\s*in attesa:?\s*/i, "").trim().slice(0, 300) || "attesa dichiarata dall'agente sul nodo";
+        const why = report.reason?.trim().slice(0, 300) || declared?.content.replace(/^\s*in attesa:?\s*/i, "").trim().slice(0, 300) || "attesa dichiarata dall'agente sul nodo";
         inFlight.delete(taskId);
         lastNodeRun.delete(taskId);
         try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
         // A wait for another machine is not a wait: deferred with its pin, the card went back to this same node.
         const fresh = svc.get(taskId)?.task ?? task;
         if (leaveUnfitNode({ svc, releaseAndEmit, emit, log }, fresh, nodeName(node.machineId), nodeNeeds(node, report))) continue;
-        try { host.deferWait(taskId, why, undefined, "agent"); }
+        try { host.deferWait(taskId, why, report.waitMinutes ?? undefined, "agent"); }
         catch (err) { log(`nodo: attesa dichiarata di ${taskId} non applicata`, err); }
         continue;
       }
