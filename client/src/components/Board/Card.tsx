@@ -761,8 +761,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       })
       .catch(() => { if (alive) { setThread(null); setChildren([]); } });
     return () => { alive = false; };
-    // Re-check when the task changes (a re-kick bumps updatedAt).
-  }, [need, task.projectId, task.id, task.updatedAt]);
+    // Re-check when the task changes (a re-kick bumps updatedAt). A step that is
+    // born or closes does not touch its parent's updatedAt: the counts say it.
+  }, [need, task.projectId, task.id, task.updatedAt, task.subtaskCount, task.subtaskDoneCount]);
   // Il testo del corpo: l'anteprima della lista, o la descrizione intera quando
   // a rispondere è un server che l'anteprima non la manda.
   const descriptionText = task.descriptionPreview ?? task.description;
