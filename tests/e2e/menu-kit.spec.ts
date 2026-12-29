@@ -106,8 +106,8 @@ test("MENU-04c: the welcome is in the app's language", async ({ page, request })
   await page.setViewportSize({ width: 1440, height: 900 });
   await goToApp(page);
   const welcome = page.getByTestId("grid-welcome");
-  await expect(welcome).toContainText("Benvenuto in Topics", { timeout: 15_000 });
-  await expect(welcome).toContainText("Scegli una chat per iniziare");
+  await expect(welcome).toContainText("Ti diamo il benvenuto in Topics", { timeout: 15_000 });
+  await expect(welcome).toContainText("Scegli un topic per iniziare");
   await shot(page, "benvenuto-1440");
 });
 
@@ -121,7 +121,7 @@ test("MENU-04d: whose device it is, picked from the house's select", async ({ pa
   await goToApp(page);
   const card = page.getByTestId("pair-request-card");
   await expect(card).toBeVisible({ timeout: 15_000 });
-  await card.getByRole("button", { name: "È di un'altra persona" }).click();
+  await card.getByRole("button", { name: "Altra persona" }).click();
   const pick = card.getByRole("combobox", { name: "Scegli una persona esistente" });
   await expect(pick).toBeFocused();
   await pick.click();
@@ -234,7 +234,7 @@ test.describe("MENU-04f: git's branches", () => {
         if (!(await menu.isVisible())) await openBranches(page);
         await expect(menu).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 40_000 });
-      await expect(menu).toContainText("Rami locali");
+      await expect(menu).toContainText(/Locali \(\d+\)/);
       expect(await insideWindow(menu)).toBe(true);
       await page.keyboard.press("Escape");
       await expect(menu).toHaveCount(0);
