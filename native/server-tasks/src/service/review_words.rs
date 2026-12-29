@@ -103,7 +103,7 @@ pub(super) fn reviewer_comes(r: &Row, own: &Value, pace: &ReviewPace) -> bool {
 /// The older field, said from the same decision: which door the question came through.
 pub(super) fn wait_of(code: &str, question: Option<&str>, human_ask: Option<&str>, thread_ask: Option<&str>) -> Value {
     let human_ask = human_ask.map(js_text::trim);
-    if code == "asks_to_look" {
+    if matches!(code, "asks_to_look" | "spent") {
         return json!({ "reason": "human_ask", "detail": human_ask });
     }
     let Some(question) = question.filter(|q| code == "question" && !q.is_empty()) else { return json!({ "reason": "review" }) };

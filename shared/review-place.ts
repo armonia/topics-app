@@ -45,8 +45,17 @@ export interface ReviewFacts extends AutoLandCard {
   question?: string | null;
 }
 
+/** Opening words of the note the card's ceiling leaves (`card-spend-cap.ts`), in the thread and in `human_ask`. */
+export const CARD_CAP_NOTE_PREFIX = "Tetto della card:"; // allow-italian: user-facing board comment
+
+/** How many launches a card used up before the ceiling stopped it, read off its `human_ask`; null when that is not why it waits. */
+export function launchesSpent(humanAsk: string | null | undefined): string | null {
+  const text = (humanAsk ?? "").trim();
+  return text.startsWith(CARD_CAP_NOTE_PREFIX) ? /^\s*(\d+)/.exec(text.slice(CARD_CAP_NOTE_PREFIX.length))?.[1] ?? null : null;
+}
+
 export type ReviewAskCode =
-  | "question" | "asks_to_look" | "approve" | "taken" | "bounce_cap" | "you_wrote" | "conflict_resolved"
+  | "question" | "spent" | "asks_to_look" | "approve" | "taken" | "bounce_cap" | "you_wrote" | "conflict_resolved"
   | "conflict_stuck" | "reserved" | "land_failed" | "run_error" | "open_steps" | "checks_red" | "checks_missing"
   | "look" | "review_yours" | "no_reviewer";
 
@@ -59,7 +68,7 @@ export type ReviewDecision = {
   lands: boolean;
 } & (
   /** `question` is the asker's own words when there are some, to show instead of the code's sentence. */
-  | { section: "you"; code: ReviewAskCode; question: string | null }
+  | { section: "you"; code: ReviewAskCode; question: string | null; tries?: string }
   | { section: "moving"; code: ReviewAtCode }
 );
 
@@ -81,6 +90,10 @@ export function decideReview(card: ReviewFacts, board: AutoLandBoard, thread: Re
     if (redBar) return card.redGoesBack ? moving("checks_red_back") : you("checks_red");
     return you("checks_missing");
   };
+
+  // 0. Out of launches: nobody starts it again by itself. Asked as a choice, never with the ceiling's own accounts.
+  const tries = launchesSpent(card.humanAsk);
+  if (tries !== null) return { section: "you", code: "spent", question: null, lands, tries };
 
   // 1. A question a person owns. A `system` ask is the server's wording: it can hold the card, never be quoted as the question.
   const asked = agentAskInThread(thread) ?? card.question?.trim();

@@ -10,6 +10,7 @@
 // arrivare al rendez-vous DELLA FIGLIA. Il test guarda entrambe le sponde: se la
 // risposta tornasse al coordinatore invece che alla figlia, il thread sarebbe
 // giusto e la sessione resterebbe ferma per sempre.
+import { answersText, parseQuestionBlocks } from "../../shared/board";
 import { join } from "node:path";
 import { test, expect, describe, beforeEach } from "bun:test";
 import { AskWaitError, beginAsk, cancelAsk, endAsk, waitForAnswer } from "../lib/ask-user-bridge";
@@ -73,7 +74,7 @@ function harness(db: Database, svc: TaskService) {
 describe("normalizeAsk", () => {
   test("prende testo, chiave e opzioni, sia stringhe che oggetti con label", () => {
     expect(normalizeAsk([{ key: "scelta", question: "A o B?", options: ["A", { label: "B" }] }]))
-      .toEqual({ key: "scelta", text: "A o B?", options: ["A", "B"], images: [], optionImages: [] });
+      .toEqual({ key: "scelta", text: "A o B?", options: ["A", "B"], words: ["A", "B"], images: [], optionImages: [] });
   });
   // @covers OPENQ-12
   test("the declared class travels with the question", () => {
@@ -140,6 +141,35 @@ describe("la domanda di una figlia esce nel thread del task", () => {
     expect(last.media).toEqual([overview, calm]);
     expect(last.content).toContain("Calma = n. 2");
     expect(last.content).toContain("Netta = n. 1");
+  });
+
+  test("two questions write a block each, and each answer goes back under its own key", () => {
+    routeAskToTaskThread(h.deps, {
+      sessionKey: KID,
+      questions: [
+        { header: "ora", question: "A che ora parte?", options: [{ label: "Alle 18", description: "la sera prima", recommended: true }, "Alle 9"] },
+        { header: "chi", question: "Anche a chi prenota oggi?", class: "people", options: ["Sì", "No"] },
+      ],
+    });
+    const last = svc.get(taskId)!.comments.at(-1)!;
+    expect(parseQuestionBlocks(last.content)).toEqual([
+      { question: "Una sessione di lavoro di questo task chiede: A che ora parte?", options: ["Alle 18 (la sera prima) (consigliata)", "Alle 9"] },
+      { question: "Anche a chi prenota oggi?  Classe: persone", options: ["Sì", "No"] },
+    ]);
+    const said = answersText([{ question: "A che ora parte?", answer: "Alle 18 (la sera prima) (consigliata)" }, { question: "Anche a chi prenota oggi?", answer: "Solo ai nuovi\n\ne ai clienti" }]);
+    expect(answerRoutedAsk(h.deps, taskId, said).delivered).toBe(true);
+    // The asker reads the label it wrote, not the explanation beside it.
+    expect(h.delivered).toEqual([{ sessionKey: KID, answers: { ora: "Alle 18", chi: "Solo ai nuovi\n\ne ai clienti" } }]);
+  });
+
+  test("two questions without a key do not share one, and a loose reply is the answer to the first", () => {
+    const questions = [{ question: "A o B?", options: ["A", "B"] }, { question: "C o D?", options: ["C", "D"] }];
+    routeAskToTaskThread(h.deps, { sessionKey: KID, questions });
+    answerRoutedAsk(h.deps, taskId, answersText([{ question: "A o B?", answer: "A" }, { question: "C o D?", answer: "D" }]));
+    expect(h.delivered.at(-1)!.answers).toEqual({ answer: "A", "C o D?": "D" });
+    routeAskToTaskThread(h.deps, { sessionKey: KID, questions });
+    answerRoutedAsk(h.deps, taskId, "fai tu");
+    expect(h.delivered.at(-1)!.answers).toEqual({ answer: "fai tu" });
   });
 
   test("la risposta dal thread torna ALLA FIGLIA, non al coordinatore", () => {

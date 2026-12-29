@@ -38,8 +38,8 @@ pub struct ReviewFacts {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
-    /// `code` of `board.review.ask.*`, and the asker's own words when there are some.
-    You { code: &'static str, question: Option<String> },
+    /// `code` of `board.review.ask.*`, and the asker's own words when there are some. `tries`: the launches a stopped card used up.
+    You { code: &'static str, question: Option<String>, tries: Option<String> },
     /// `code` of `board.review.at.*`.
     Moving { code: &'static str },
 }
@@ -52,7 +52,7 @@ pub struct ReviewDecision {
 }
 
 fn you(code: &'static str) -> Place {
-    Place::You { code, question: None }
+    Place::You { code, question: None, tries: None }
 }
 
 fn moving(code: &'static str) -> Place {
@@ -60,7 +60,17 @@ fn moving(code: &'static str) -> Place {
 }
 
 fn asking(question: &str) -> Place {
-    Place::You { code: "question", question: Some(question.to_string()) }
+    Place::You { code: "question", question: Some(question.to_string()), tries: None }
+}
+
+/// Opening words of the note the card's ceiling leaves, in the thread and in `human_ask`.
+pub const CARD_CAP_NOTE_PREFIX: &str = "Tetto della card:"; // allow-italian: user-facing board comment
+
+/// `launchesSpent`: how many launches a card used up before the ceiling stopped it.
+fn launches_spent(human_ask: Option<&str>) -> Option<String> {
+    let rest = human_ask?.trim().strip_prefix(CARD_CAP_NOTE_PREFIX)?.trim_start();
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    (!digits.is_empty()).then_some(digits)
 }
 
 /// `decideReview`; `None` for a card that is not in review.
@@ -76,6 +86,10 @@ pub fn decide_review(facts: &ReviewFacts, board: &AutoLandBoard, read: &LandRead
 
 /// A question a person owns.
 fn asks(facts: &ReviewFacts, read: &LandReadings) -> Option<Place> {
+    // Out of launches: nobody starts it again by itself. Asked as a choice, never with the ceiling's own accounts.
+    if let Some(tries) = launches_spent(facts.card.human_ask.as_deref()) {
+        return Some(Place::You { code: "spent", question: None, tries: Some(tries) });
+    }
     if let Some(asked) = filled(facts.question.as_deref()) {
         return Some(asking(asked));
     }
@@ -225,5 +239,11 @@ mod tests {
             f.approved = true;
         });
         assert_eq!(asked, Some(asking("which?")));
+    }
+
+    #[test]
+    fn a_card_out_of_launches_asks_whether_to_go_on() {
+        let spent = place(|f, _| f.card.human_ask = Some("Tetto della card: 17 tentativi, $4.32 spesi.".into())); // allow-italian: the server's note
+        assert_eq!(spent, Some(Place::You { code: "spent", question: None, tries: Some("17".into()) }));
     }
 }

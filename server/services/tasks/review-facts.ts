@@ -232,7 +232,7 @@ export function readReviewPlaces(db: Database, rows: readonly ReviewRow[], batch
       out.set(r.id, { place: { section: "moving", at: { key: `board.review.at.${d.code}` }, lands: d.lands }, wait: null });
       continue;
     }
-    const place: CardReviewPlace = { section: "you", reason: { key: `board.review.ask.${d.code}`, vars: d.question ? { question: d.question } : {} }, lands: d.lands };
+    const place: CardReviewPlace = { section: "you", reason: { key: `board.review.ask.${d.code}`, vars: { ...(d.question ? { question: d.question } : {}), ...(d.tries ? { tries: d.tries } : {}) } }, lands: d.lands };
     out.set(r.id, { place, wait: waitOf(d.code, d.question, facts, blockAsk ?? agentAskInThread(thread)) });
   }
   return out;
@@ -240,7 +240,7 @@ export function readReviewPlaces(db: Database, rows: readonly ReviewRow[], batch
 
 /** The older field, said from the same decision: which door the question came through. */
 function waitOf(code: string, question: string | null, facts: ReviewFacts, threadAsk: string | null | undefined): WaitOnPerson {
-  if (code === "asks_to_look") return { reason: "human_ask", detail: facts.humanAsk!.trim() };
+  if (code === "asks_to_look" || code === "spent") return { reason: "human_ask", detail: facts.humanAsk!.trim() };
   if (code !== "question" || !question) return { reason: "review" };
   if (question === threadAsk?.trim()) return { reason: "question", detail: question };
   return { reason: question === facts.humanAsk?.trim() ? "human_ask" : "waits", detail: question };

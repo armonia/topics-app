@@ -4,8 +4,8 @@
  */
 
 export type CardReviewPlace =
-  /** A person's turn. `vars.question`, when there, is the asker's own words: show it instead of the key's sentence. */
-  | { section: "you"; reason: { key: string; vars: { question?: string } }; lands: boolean }
+  /** A person's turn. `vars.question`, when there, is the asker's own words: show it instead of the key's sentence. `vars.tries`: the launches a stopped card used up. */
+  | { section: "you"; reason: { key: string; vars: { question?: string; tries?: string } }; lands: boolean }
   /** It goes on by itself. */
   | { section: "moving"; at: { key: string }; lands: boolean };
 

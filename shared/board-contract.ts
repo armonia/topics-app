@@ -130,7 +130,9 @@ export interface TaskComment {
  * quello del thread, o `kind` diventa una `string` da una parte e un'unione
  * dall'altra senza che niente lo dica.
  */
-export type CardComment = Pick<TaskComment, 'author' | 'content' | 'kind' | 'messageId' | 'origin' | 'actorPersonName' | 'actorDeviceName'>;
+export type CardComment = Pick<TaskComment, 'author' | 'content' | 'kind' | 'messageId' | 'origin' | 'actorPersonName' | 'actorDeviceName'>
+  // Only on a question that carries pictures.
+  & Partial<Pick<TaskComment, 'media'>>;
 
 /**
  * Il bloccante di un task, RISOLTO dal server leggendolo dal DB.
