@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Board/GoalSections.tsx",
+    "widths": {
+      "375": "proof/version-375.jpg",
+      "768": "proof/version-768.jpg",
+      "1440": "proof/version-1440.jpg",
+      "3440": "proof/version-3440.jpg"
+    },
+    "reference": "The task drawer: same slot, same two widths, same section headings and rows."
+  }
+]

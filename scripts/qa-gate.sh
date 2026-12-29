@@ -51,6 +51,10 @@
 #                        verdict the board reads for each delivery
 #                        (`github-ci:e2e`). Here only `--list`: on a Mac it
 #                        refuses to run specs.
+#   `check:rust-twin`    judges a range of commits (changed files and `Bun-only:`
+#                        lines) against a base branch, not the checkout: it runs
+#                        in `gates` for pull requests and merge groups. Here by
+#                        hand: `bun run check:rust-twin -- origin/main`.
 #   `check:bundle`       pretende `public/` gia' costruito (`bun run build:client`,
 #                        minuti): in CI viene dopo una build che qui non c'e'.
 #                        Dal 26/08 non puo' piu' mentire su una build vecchia:

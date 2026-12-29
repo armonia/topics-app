@@ -1180,3 +1180,14 @@ describe("buildSidebarItems — a chat created for the person (card 25abd7b7)", 
     expect(archived.find((i) => i.type === "project")).toBeUndefined();
   });
 });
+/** @covers PROJECT-16 */
+describe("buildSidebarItems: a project over archived chats is archived only when its row says so", () => {
+  const old = (id: string) => topic(id, id, { projectPath: PP, archived: true }), reg = new Set([PP]);
+  test.each<[string, Partial<Parameters<typeof buildSidebarItems>[0]>, boolean]>([
+    ["registered, tab open", { openPanels: [projectPaneId], registeredProjects: reg }, false], ["registered, listed with archived rows shown", { showArchived: true, registeredProjects: reg }, false],
+    ["no row, tab open", { openPanels: [projectPaneId] }, false], ["no row, pinned", { pinnedIds: new Set([`project:${PP}`]) }, false], ["no row, held by a browser pane alone", { projectOpenPanes: { [PP]: ["browser:left"] } }, false], ["no row, listed only with archived rows shown", { showArchived: true }, true], ["archived row, with archived rows shown", { showArchived: true, archivedProjects: reg, registeredProjects: reg }, true],
+  ])("%s", (_name, over, archived) => {
+    const items = buildSidebarItems({ ...base, workspaceProjects: [], topics: { t1: old("t1"), t2: old("t2") }, terminalSessions: [], openPanels: [], projectOpenPanes: {}, ...over });
+    expect(items.find((i) => i.id === `project:${PP}`)!.archived).toBe(archived);
+  });
+});

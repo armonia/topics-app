@@ -649,6 +649,9 @@ impl TaskService<'_> {
     pub fn archive(&self, task_id:&str, project_id:Option<&str>, exclude_dependent_ids:&[String]) -> Result<Task> {
         crate::service::write::archive(self, task_id, project_id, exclude_dependent_ids)
     }
+    pub fn check_archive_owner_quote(&self, task_id:&str, with_children:bool, note:&str) -> Result<()> {
+        crate::service::owner_request::check_archive_owner_quote(self.db, task_id, with_children, note)
+    }
     pub fn detach_open_children(&self, task_id:&str, project_id:Option<&str>) -> Result<Vec<String>> {
         crate::service::write::detach_open_children(self, task_id, project_id)
     }
@@ -811,6 +814,11 @@ impl TaskService<'_> {
     /// `decision` is `requeue`, `promote` or `archive`.
     pub fn resolve_parked_children(&self, task_id: &str, decision: &str, by: Option<&str>) -> Result<Option<ParkedResolution>> {
         crate::service::status::resolve_parked_children(self, task_id, decision, by)
+    }
+
+    /// As [`Self::resolve_parked_children`], with the request's note for the owner's-words gate (`None` = exempt).
+    pub fn resolve_parked_children_quoted(&self, task_id: &str, decision: &str, by: Option<&str>, archive_note: Option<&str>) -> Result<Option<ParkedResolution>> {
+        crate::service::status::resolve_parked_children_quoted(self, task_id, decision, by, archive_note)
     }
     pub fn get_spend_caps(&self) -> Result<Value> {
         crate::service::status::get_spend_caps(self)

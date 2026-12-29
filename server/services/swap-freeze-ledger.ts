@@ -23,6 +23,7 @@
  */
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync, existsSync } from "fs";
 import { dirname } from "path";
+import { createThawGuard, type ThawGuard } from "../lib/thaw-guard";
 
 export interface LedgerPidRef {
   pid: number;
@@ -65,6 +66,8 @@ export interface LedgerIo {
   /** Atomic: tmp, fsync, rename. */
   write: (text: string) => void;
   log: (line: string) => void;
+  /** Continues a tree whose owner died or overran the cap (`lib/thaw-guard.ts`). */
+  guard?: ThawGuard;
 }
 
 export interface SwapFreezeLedger {
@@ -100,16 +103,19 @@ export function createSwapFreezeLedger(io: LedgerIo): SwapFreezeLedger {
       state.active = state.active.filter((t) => t.treeId !== tree.treeId);
       state.active.push({ ...tree, batches: [] });
       flush();
+      io.guard?.watch(tree.treeId, [tree.root]);
     },
     addBatch(treeId, batch) {
       const tree = state.active.find((t) => t.treeId === treeId);
       if (!tree) throw new Error(`[freeze] batch for an unopened tree ${treeId}`);
       tree.batches.push(batch);
       flush();
+      io.guard?.add(treeId, [...batch.pids, ...batch.groups.map((g) => ({ pid: g.pgid, lstart: g.leaderLstart }))]);
     },
     release(treeId) {
       state.active = state.active.filter((t) => t.treeId !== treeId);
       flush();
+      io.guard?.drop(treeId);
     },
     freezeCount: (root) => state.counts.find((c) => sameRef(c.root, root))?.n ?? 0,
     bumpCount(root, at) {
@@ -127,8 +133,10 @@ export function createSwapFreezeLedger(io: LedgerIo): SwapFreezeLedger {
     },
     clearActive() {
       if (state.active.length === 0) return;
+      const cleared = state.active;
       state.active = [];
       flush();
+      for (const tree of cleared) io.guard?.drop(tree.treeId);
     },
     slow(ref) {
       state.slowed = [...(state.slowed ?? []).filter((p) => p.pid !== ref.pid), ref];
@@ -243,5 +251,6 @@ export function fileLedgerIo(path: string, log: (line: string) => void): LedgerI
       renameSync(tmp, path);
     },
     log,
+    guard: createThawGuard(`${path}.guard`, { log }),
   };
 }
