@@ -408,6 +408,14 @@ impl RemoteNodeLane {
             return self.retire_done_run(task_id, node).await;
         }
         let status = string(&report, "status").to_owned();
+        // A cloud wait keeps the pushed branch: recorded before anything can requeue the card.
+        if status == "todo" && string(&report, "dispatchState") == CHIP_WAITING && node.base_url.starts_with("claude-cloud://") {
+            if let Some(branch) = text(&report, "deliveryBranch") {
+                if let Err(err) = self.host.set_delivery_branch(task_id, branch) {
+                    self.log_error(&format!("node: waiting branch {branch} not kept on {task_id}"), &err);
+                }
+            }
+        }
         if status != "review" && self.requeue_for_late_comment(task_id, node).await {
             return;
         }
@@ -437,12 +445,17 @@ impl RemoteNodeLane {
         // The agent on the node declared a wait: apply it here as a local turn would.
         if let Some(task) = running {
             if !self.host.is_archived(task_id) && status == "todo" && chip == CHIP_WAITING {
-                let why = array(&report, "comments")
-                    .iter()
-                    .rev()
-                    .find_map(|c| declared_wait(string(c, "content")))
-                    .map(|rest| utf16_prefix(js_trim(rest), 300))
+                let why = text(&report, "reason")
+                    .map(|reason| utf16_prefix(js_trim(reason), 300))
                     .filter(|why| !why.is_empty())
+                    .or_else(|| {
+                        array(&report, "comments")
+                            .iter()
+                            .rev()
+                            .find_map(|c| declared_wait(string(c, "content")))
+                            .map(|rest| utf16_prefix(js_trim(rest), 300))
+                            .filter(|why| !why.is_empty())
+                    })
                     .unwrap_or_else(|| "attesa dichiarata dall'agente sul nodo".to_owned()); // allow-italian: card chip text
                 self.host.delete_slot(task_id);
                 self.forget_node_run(task_id);
@@ -456,7 +469,7 @@ impl RemoteNodeLane {
                 match leave_unfit_node(self.host.empty_run_host().as_ref(), &fresh, &name, needs.as_ref()) {
                     Ok(Some(_)) => {}
                     Ok(None) => {
-                        if let Err(err) = self.host.defer_wait(task_id, &why, None, "agent") {
+                        if let Err(err) = self.host.defer_wait(task_id, &why, report["waitMinutes"].as_i64(), "agent") {
                             self.log_error(&format!("nodo: attesa dichiarata di {task_id} non applicata"), &err); // allow-italian: dispatcher log
                         }
                     }
