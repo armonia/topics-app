@@ -146,8 +146,7 @@ impl HttpBuilder {
         let application_id = AtomicU64::new(self.application_id.map_or(0, ApplicationId::get));
 
         let client = self.client.unwrap_or_else(|| {
-            let builder = configure_client_backend(Client::builder());
-            builder.build().expect("Cannot build reqwest::Client")
+            discord_client_builder().build().expect("Cannot build reqwest::Client")
         });
 
         let ratelimiter = (!self.ratelimiter_disabled).then(|| {
@@ -5254,6 +5253,23 @@ impl Http {
             ErrorResponse::from_response(response, method).await,
         )))
     }
+}
+
+/// Ceiling on opening a connection (name lookup, TCP and TLS together), never on the answer.
+///
+/// hyper splits it evenly among the addresses of a host and tries them in order: five addresses
+/// get 1.6 s each, enough for one lost SYN to be sent again. Without it a silent address holds
+/// every new connection for the wait of the system, 75 s on macOS.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// The builder behind every HTTP client that talks to Discord.
+///
+/// It has no overall timeout on purpose: a request cut while waiting for its answer may already
+/// have been carried out, and sending it again would post the same message twice.
+#[doc(hidden)]
+#[must_use]
+pub fn discord_client_builder() -> ClientBuilder {
+    configure_client_backend(Client::builder()).connect_timeout(CONNECT_TIMEOUT)
 }
 
 #[cfg(not(feature = "native_tls_backend"))]
