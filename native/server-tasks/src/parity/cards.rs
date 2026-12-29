@@ -174,7 +174,7 @@ fn registry(args: &Value) -> Value {
 fn wake(svc: &TaskService, ports: &FakePorts, args: &Value) -> Result<Value> {
     let mut registry = CardOutcomeRegistry::default();
     let mut wake = CardOutcomeWake::default();
-    wake.times = WakeTimes { poll_ms: 5, debounce_ms: 10, quiet_ms: 10, max_wait_ms: 600_000, fresh_ms: 60_000 };
+    wake.times = WakeTimes { poll_ms: 5, busy_retry_ms: 5, debounce_ms: 10, quiet_ms: 10, max_wait_ms: 600_000, fresh_ms: 60_000 };
     let mut clock = topics_server_core::js::now_ms();
     for step in args["steps"].as_array().into_iter().flatten() {
         let mut cx = WakeContext { db: svc.db, ports, registry: &mut registry, now: clock };

@@ -14,6 +14,12 @@ use crate::post::js;
 pub const MAIL_WAIT_REASON_PREFIX: &str = "mail-wait:";
 pub const MAIL_WAKE_KEY_PREFIX: &str = "mail-wait:";
 pub const END_GRACE_MS: u64 = 20_000;
+/// A chat the route says is busy is asked again at most this often (`lib/busy-retry.ts`).
+pub const BUSY_RETRY_MS: u64 = 30_000;
+
+/// Wakes the route turned away as busy: until when they are not posted again
+/// (the sweeps beat every few seconds).
+static NOT_BEFORE: std::sync::Mutex<std::collections::BTreeMap<String, Instant>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -87,6 +93,13 @@ pub async fn chat_wake(ports: &dyn ChatWakePorts, timing: &ChatWakeTiming, wait:
     if ports.is_busy(session) || ports.provider_held(session) {
         return Wake::Retry;
     }
+    {
+        let mut held = NOT_BEFORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        held.retain(|_, until| *until > Instant::now());
+        if held.contains_key(&wait.id) {
+            return Wake::Retry;
+        }
+    }
     let key = format!("{MAIL_WAKE_KEY_PREFIX}{}", wait.id);
     let body = json!({ "sessionKey": session, "messages": [{ "role": "user", "content": wait.wake_text.as_deref().unwrap_or("") }], "cardOutcome": true });
     let reply = ports.post_chat(key, body).await;
@@ -97,7 +110,11 @@ pub async fn chat_wake(ports: &dyn ChatWakePorts, timing: &ChatWakeTiming, wait:
     if reply.status == 409 {
         return match reply.code.as_ref().and_then(Value::as_str) {
             Some("duplicate_message") => Wake::Done,
-            Some("stream_in_flight") => Wake::Retry,
+            Some("stream_in_flight") => {
+                let until = Instant::now() + Duration::from_millis(BUSY_RETRY_MS);
+                NOT_BEFORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(wait.id.clone(), until);
+                Wake::Retry
+            }
             code => {
                 ports.log(&format!("{}: the chat route answered 409 {}", wait.id, code.unwrap_or("without a code")));
                 Wake::Retry

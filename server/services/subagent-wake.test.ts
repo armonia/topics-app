@@ -23,6 +23,7 @@ function harness(over: Partial<SubagentWakeDeps> & { answers?: number[] } = {}) 
   const answers = [...(over.answers ?? [])];
   let busy = false;
   const wake = createSubagentWake({
+    busyRetryMs: 5,
     debounceMs: 40, pollMs: 10, endGraceMs: 30,
     isBusy: () => busy,
     canWake: () => "wake",

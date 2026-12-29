@@ -235,7 +235,7 @@ describe("card outcomes", () => {
         return ((typeof v === "string" ? v : v?.[launch?.taskId ?? ""]) ?? "wake") as "wake" | "wait" | "row";
       };
       const wake = createCardOutcomeWake({
-        pollMs: 5, debounceMs: 10, told: createToldStore(db.bun), now: () => NOW_MS,
+        pollMs: 5, busyRetryMs: 5, debounceMs: 10, told: createToldStore(db.bun), now: () => NOW_MS,
         isBusy: () => false, sessionKeyOfTopic: (id) => `session:${id}`, canWake,
         route: async (req) => { posted.push(await req.json()); return new Response("data: [DONE]\n\n", { status: (answers.post_chat as number) ?? 200 }); },
       });

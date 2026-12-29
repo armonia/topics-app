@@ -134,6 +134,12 @@ describe("state read from the chat, not kept locally (R18)", () => {
     expect(chat.sent).toHaveLength(0);
     expect(runsOf(db, "j1")[0].status).toBe("running");
     expect(runsOf(db, "j1")[0].reason).toBeNull();
+    // Refused as busy: a sweep 15 s later does not ask again, one past 30 s does.
+    advance(0.25);
+    engine.tick();
+    await action.idle();
+    expect(chat.sent).toHaveLength(0);
+    advance(0.3);
     engine.tick();
     await action.idle();
     expect(chat.sent).toHaveLength(1);

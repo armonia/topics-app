@@ -40,6 +40,7 @@ import { sleep } from "../lib/unref-sleep";
 import { calmWakeMaxMs, calmWakeQuietMs, wakeDeadline } from "../lib/wake-window";
 import { dropStale, factsOf, landProblem, mergeFacts, newsIn, owedMark, type ToldStore } from "../lib/card-outcome-news";
 import { noteCardClosed, noteCardOpen, forgetCardOutcome, noteCardOutcomeDelivered, noteCardOutcomeQueued } from "../lib/card-outcome-registry";
+import { BUSY_RETRY_MS } from "../lib/busy-retry";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -126,6 +127,8 @@ export function cardOutcomeText(f: CardFrame, outcome: CardOutcome): string {
 export interface CardOutcomeWakeDeps {
   route: ChatRoute;
   isBusy(sessionKey: string): boolean;
+  /** Between two asks of a chat the route says is busy (ms): `BUSY_RETRY_MS`. */
+  busyRetryMs?: number;
   sessionKeyOfTopic(topicId: string): string | null;
   /** `wake`: send now. `wait`: not now. `row`: this chat cannot take a turn. */
   canWake(sessionKey: string, launch?: WakeLaunch): "wake" | "wait" | "row";
@@ -247,7 +250,7 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
       if (resp?.status === 409) {
         // Somebody took the session first: the batch goes back, in front.
         pending.set(sessionKey, [...batch, ...(pending.get(sessionKey) ?? [])]);
-        await sleep(pollMs);
+        await sleep(deps.busyRetryMs ?? BUSY_RETRY_MS);
         continue;
       }
       if (!resp?.ok) {

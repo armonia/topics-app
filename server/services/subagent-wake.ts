@@ -37,6 +37,7 @@ import { holdUntilResumed } from "./turn-gate";
 import { sleep } from "../lib/unref-sleep";
 import { calmWakeMaxMs, calmWakeQuietMs, wakeDeadline } from "../lib/wake-window";
 import { textNamesNotedCard } from "../lib/card-outcome-registry";
+import { BUSY_RETRY_MS } from "../lib/busy-retry";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -57,6 +58,8 @@ export interface SubagentWakeDeps {
   route: ChatRoute;
   /** A turn in flight on the session: the entry in `activeStreams`. */
   isBusy(sessionKey: string): boolean;
+  /** Between two asks of a chat the route says is busy (ms): `BUSY_RETRY_MS`. */
+  busyRetryMs?: number;
   /**
    * `wake`: send the turn. `wait`: not now (the topic's provider is held).
    * `row`: never wake this one, write the row (an archived chat no card owns).
@@ -306,7 +309,7 @@ export function createSubagentWake(deps: SubagentWakeDeps) {
         if (code === "stream_in_flight") {
           // Somebody took the session first: the batch goes back, in front.
           pending.set(sessionKey, [...batch, ...(pending.get(sessionKey) ?? [])]);
-          await sleep(pollMs);
+          await sleep(deps.busyRetryMs ?? BUSY_RETRY_MS);
           continue;
         }
       }

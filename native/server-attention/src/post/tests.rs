@@ -191,20 +191,26 @@ impl ChatWakePorts for Chat {
 #[test]
 fn a_chat_wake_is_keyed_and_reads_the_turn_to_its_end() {
     let chat = |status, code, busy, leave_open| Chat { status, code, busy, leave_open, held: Mutex::default(), sent: Mutex::default() };
-    let target = |owner: &str| ChatWakeTarget { id: "w1".into(), owner_id: owner.into(), wake_text: Some("hi".into()) };
+    let target = |owner: &str| ChatWakeTarget { id: "keyed-1".into(), owner_id: owner.into(), wake_text: Some("hi".into()) };
     let timing = ChatWakeTiming { poll_ms: 5, end_grace_ms: 20 };
     let wake = |c: &Chat, owner: &str| block(chat_wake(c, &timing, &target(owner)));
     assert_eq!(wake(&chat(200, None, false, false), "closed"), Wake::Gone);
     assert_eq!(wake(&chat(200, None, true, false), "s"), Wake::Retry);
     assert_eq!(wake(&chat(409, Some("duplicate_message"), false, false), "s"), Wake::Done);
     assert_eq!(wake(&chat(409, Some("stream_in_flight"), false, false), "s"), Wake::Retry);
+    // Turned away as busy: not posted again before the busy wait, however free the chat reads.
+    let again = chat(200, None, false, false);
+    assert_eq!(wake(&again, "s"), Wake::Retry);
+    assert!(lock(&again.sent).is_empty());
+    let target = |owner: &str| ChatWakeTarget { id: "keyed-2".into(), owner_id: owner.into(), wake_text: Some("hi".into()) };
+    let wake = |c: &Chat, owner: &str| block(chat_wake(c, &timing, &target(owner)));
     assert_eq!(wake(&chat(409, None, false, false), "s"), Wake::Retry);
     assert_eq!(wake(&chat(500, None, false, false), "s"), Wake::Retry);
     assert_eq!(wake(&chat(0, None, false, false), "s"), Wake::Retry);
     let open = chat(200, None, false, true);
     assert_eq!(wake(&open, "s"), Wake::Done);
     let sent = lock(&open.sent);
-    assert_eq!(sent[0].0, "mail-wait:w1");
+    assert_eq!(sent[0].0, "mail-wait:keyed-2");
     assert_eq!(sent[0].1["cardOutcome"], true);
 }
 

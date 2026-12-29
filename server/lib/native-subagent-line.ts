@@ -6,6 +6,7 @@
 import { sleep } from "./unref-sleep";
 import { waitPlace } from "./turn-ceiling-door";
 import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { BUSY_RETRY_MS } from "./busy-retry";
 
 export async function sendInLine(o: {
   sessionKey: string;
@@ -18,6 +19,8 @@ export async function sendInLine(o: {
   /** The task left for a paired node while it waited: resolves once that is settled. */
   movedAway?: () => Promise<boolean>;
   isBusy: (sessionKey: string) => boolean;
+  /** Between two asks of a chat the route says is busy (ms): `BUSY_RETRY_MS`. */
+  busyRetryMs?: number;
   pollMs?: number;
   /** Sent again after a restart: a turn already open on the chat is waited out, queued or not. */
   retryBusy?: boolean;
@@ -37,7 +40,8 @@ export async function sendInLine(o: {
     if (resp?.status !== 409 || !(waited || o.retryBusy)) return resp;
     const code = ((await resp.clone().json().catch(() => null)) as { code?: unknown } | null)?.code;
     if (code !== "stream_in_flight") return resp;
-    do { await sleep(o.pollMs ?? 1_000); } while (o.isBusy(o.sessionKey));
+    await sleep(o.busyRetryMs ?? BUSY_RETRY_MS);
+    while (o.isBusy(o.sessionKey)) await sleep(o.pollMs ?? 1_000);
     if (o.stopped()) throw new Error("stopped while waiting for the chat to be free");
   }
 }
