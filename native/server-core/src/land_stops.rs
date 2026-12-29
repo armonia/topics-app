@@ -47,6 +47,8 @@ pub struct AutoLandCard {
     pub delivery_branch: Option<String>,
     pub delivery_commit: Option<String>,
     pub human_ask: Option<String>,
+    /// What its agent asked while it worked and nobody answered yet: the answer can change the work.
+    pub open_questions: Option<Vec<serde_json::Value>>,
     pub description: Option<String>,
     pub human_ask_class: Option<String>,
     pub dispatch_error: Option<String>,
@@ -246,7 +248,7 @@ pub fn land_stops(card: &AutoLandCard, board: &AutoLandBoard, read: &LandReading
     stop(read.bounce_cap, BounceCap);
     stop(filled(card.dispatch_error.as_deref()).is_some(), RunError);
     stop(read.person_spoke, PersonSpoke);
-    stop(read.agent_asks, AgentAsks);
+    stop(read.agent_asks || card.open_questions.as_ref().is_some_and(|q| !q.is_empty()), AgentAsks);
     stop(card.subtask_count.unwrap_or(0) > card.subtask_done_count.unwrap_or(0), OpenSteps);
     out
 }

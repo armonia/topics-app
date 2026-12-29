@@ -382,12 +382,14 @@ export function createReconcile(ctx: DispatcherCtx) {
           let rejection: { text: string; commentIds: string[] } | null = null;
           try { rejection = deps.svc.pendingReopen({ taskId: t.id }); }
           catch { rejection = null; }
+          // An answer given on the card is news too: the turn that waited for a slot to bring it died with the process.
+          const answered = !!deps.svc.owedAnswers(t.id);
           // A card cut on a question its person has not answered is waiting, not
           // interrupted: the nudge would tell the agent to carry on without the
           // answer. The answer reaches the session through the chat route. A human
           // rejection above still resumes: it is news the agent has not read.
           let onQuestion = false;
-          try { onQuestion = !rejection && !!deps.hasOpenQuestion?.("topic:" + topicId.slice(0, 8)); }
+          try { onQuestion = !rejection && !answered && !!deps.hasOpenQuestion?.("topic:" + topicId.slice(0, 8)); }
           catch { onQuestion = false; }
           if (onQuestion) {
             try {

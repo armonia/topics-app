@@ -44,6 +44,7 @@ import { BRANCH_NOWHERE_REASON, carriedBranch, UNPLANTED_DELIVERY_COMMIT } from 
 import type { BundleReach } from "./branch-on-origin";
 import { defaultLifecycleHooks, type HookOutcome, type LifecycleHookRunner } from "./lifecycle-hooks";
 import { createLateCommentGate } from "./node-late-comment";
+import { createNodeQuestions, type NodeAnswerOutcome } from "./node-questions";
 import { lastRoundAt, nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
@@ -83,6 +84,8 @@ export interface NodeDeps {
   /** One attachment's bytes, by the exact path the node's own comment declared. Absent on an older node: media never mirrors. */
   fetchMedia?: (input: { baseUrl: string; token: string; runId: string; path: string; delegation?: NodeRunBinding }) => Promise<Uint8Array | null>;
   cancelRun: (input: { baseUrl: string; token: string; runId: string; delegation?: NodeRunBinding }) => Promise<void>;
+  /** Absent: this road takes no answer into a live run. */
+  answerRun?: (input: { baseUrl: string; token: string; runId: string; answers: { id: string; answer: string }[] }) => Promise<NodeAnswerOutcome>;
   /** Where that machine answers, `null` when it is not a paired node. */
   baseUrlOf: (machineId: string) => string | null;
   /** The device token this machine holds for it, `null` when never paired. */
@@ -391,6 +394,8 @@ export interface RemoteNodeHost {
 }
 
 export interface RemoteNodeLane {
+  /** Answers given on a card at work on a node leave now, instead of at the next round. */
+  sendAnswers(taskId: string): Promise<void>;
   /**
    * The card names another machine: this lane takes it over and `launch` must
    * await what comes back and return. `null` = a local card, nothing happened.
@@ -472,6 +477,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     delete: (taskId: string): void => svc.setNodeRun(taskId, null),
   };
   const lateComment = createLateCommentGate(host, lastNodeRun);
+  const questions = createNodeQuestions(host, mirroredMedia);
   /**
    * One `node-run` hook at a time per machine. The hook wakes the machine and
    * syncs the repo over one tunnel: on 10/11 five cards for the PC ran it
@@ -913,6 +919,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         lastNodeRun.delete(task.id);
       }
       const briefedAt = new Date();
+      const owed = policy ? null : svc.owedAnswers(task.id);
       const roundAt = lastRoundAt(svc.get(task.id)?.comments ?? []);
       const runInput: Parameters<typeof node.createRun>[0] = {
         baseUrl,
@@ -931,7 +938,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           // confined guest device: the owner's discussion is not part of what it was granted.
           // The board's language rides last: the node has no role prompt and no envelope of ours.
           description: withNodeRunLanguage(
-            nodeRunDescription(task.description, policy ? [] : svc.get(task.id)?.comments ?? [], task.bar),
+            [nodeRunDescription(task.description, policy ? [] : svc.get(task.id)?.comments ?? [], task.bar), owed?.text].filter(Boolean).join("\n\n"),
             host.languageOf?.(task.projectId),
           ),
           model: policy?.model ?? task.model ?? settings.model ?? null,
@@ -965,6 +972,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         created = bundled;
       }
       const { runId } = created;
+      if (owed) svc.answersHandedOver(task.id, owed.ids);
       startSetupFails.delete(task.id);
       const cancelCreated = async (): Promise<boolean> => {
         try {
@@ -1350,7 +1358,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * first place retried it forever and its delivery never reached review).
    */
   async function mirroredMedia(
-    taskId: string, node: NodeSlot, c: NodeRunComment,
+    taskId: string, node: NodeSlot, c: Pick<NodeRunComment, "id" | "media">,
   ): Promise<{ media: string[] | undefined; missingPaths: string[]; retryPaths: string[] }> {
     const client = host.client;
     if (!c.media?.length || !client?.fetchMedia || !host.saveNodeMedia) {
@@ -2089,7 +2097,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         try { svc.setDeliveryBranch(taskId, report.deliveryBranch); }
         catch (err) { log(`node: waiting branch ${report.deliveryBranch} not kept on ${taskId}`, err); }
       }
-      if (report.status !== "review" && await lateComment.requeue(taskId, node)) continue;
+      const startsOver = report.status !== "review" && await questions.handOver(taskId, node) === "no_road";
+      if (report.status !== "review" && await lateComment.requeue(taskId, node, startsOver)) continue;
       node.fails = 0;
       node.setupFails = 0;
       // The node just answered a poll: whatever closed the breaker before, it
@@ -2109,6 +2118,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       }
       keepRemoteClock(taskId, report);
       await mirrorNodeReport(taskId, node, report);
+      await questions.mirror(taskId, node, report);
       // The agent on the node DECLARED a wait (`wait_for_condition`): there the card went back to
       // `todo` with the chip `waiting`, but here the mirror only ever received the chip and the
       // comment, so the card sat `in_progress` with an open run and no deferral for hours, out of
@@ -2693,5 +2703,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
 
   const parkDeps: ParkDeps = { host, launching, lastNodeRun };
 
-  return { remoteLaunch, sweepVerdict, buryRun, poll, queueAfterRestart, cancelTask, retirePreviousRun, runsOn: (machineId) => runsOn(parkDeps, machineId), launchesInFlight: () => launchesInFlight(parkDeps), measuringIds: () => [...measuringBeforeReview], parkRun: (taskId, note) => parkRun(parkDeps, taskId, note) };
+  /** Answers given on a card at work on a node leave now, instead of at the next round. */
+  async function sendAnswers(taskId: string): Promise<void> {
+    const node = inFlight.get(taskId)?.node;
+    if (node) await questions.handOver(taskId, node);
+  }
+
+  return { remoteLaunch, sendAnswers, sweepVerdict, buryRun, poll, queueAfterRestart, cancelTask, retirePreviousRun, runsOn: (machineId) => runsOn(parkDeps, machineId), launchesInFlight: () => launchesInFlight(parkDeps), measuringIds: () => [...measuringBeforeReview], parkRun: (taskId, note) => parkRun(parkDeps, taskId, note) };
 }

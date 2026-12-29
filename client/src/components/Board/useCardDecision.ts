@@ -1,3 +1,4 @@
+import '../../lib/i18n-board-words';
 /**
  * WHAT A CARD THAT ASKS OFFERS, and what each answer does. The face only draws it.
  *
@@ -17,8 +18,10 @@ import { stripMarkdown } from '../../lib/stripMarkdown';
 import { decide, dropDecision, type CardDecision } from '../../state/cardDecisions';
 import { answersText } from '../../../../shared/board';
 import { isDeliverySheetPath, isPreviewablePath } from '../../../../shared/media-kind';
+import { isAgentWorking } from '../../../../shared/board-base';
+import type { OpenQuestion } from '../../../../shared/open-questions';
 import type { CardAnswer } from './AnswerButtons';
-import { readAsk, readRoutedQuestion, type AskOption } from './cardAsk';
+import { readAsk, readOpenQuestions, readRoutedQuestion, type AskOption } from './cardAsk';
 import { choiceOfOption, reviewDecisions, type TaskChoice } from './taskChoices';
 import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord } from './taskActionWords';
@@ -40,6 +43,8 @@ interface Around {
   height: () => number | undefined;
 }
 
+const NOTHING_ASKED: readonly OpenQuestion[] = [];
+
 /** The places that only ask for a yes on finished work: what it changes says more than the sentence of the place. */
 const PLAIN_APPROVAL = new Set(['approve', 'look', 'asks_to_look', 'no_reviewer', 'reserved', 'review_yours'].map((c) => `board.review.ask.${c}`));
 
@@ -57,8 +62,11 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const place = reviewPlaceOf(task);
   const reason = place?.section === 'you' ? place.reason : null;
   const spent = reason?.key === 'board.review.ask.spent';
-  const openQuestion = !!reason?.vars.question;
-  const steps = useMemo(() => (comment && usable.length > 0 && !spent ? readAsk(comment, task.humanAskClass) : []), [comment, usable, spent, task.humanAskClass]);
+  // Who is stopped goes first: a question in the thread holds its agent, the ones of the card do not.
+  const fromThread = !!comment && usable.length > 0 && !spent;
+  const open = fromThread || spent ? NOTHING_ASKED : task.openQuestions ?? NOTHING_ASKED;
+  const openQuestion = !!reason?.vars.question || open.length > 0;
+  const steps = useMemo(() => (fromThread ? readAsk(comment!, task.humanAskClass) : readOpenQuestions(open)), [fromThread, comment, open, task.humanAskClass]);
 
   // ── The step on screen ──
   const first = steps[0]?.question ?? '';
@@ -78,15 +86,17 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const { run } = useTaskChoiceRunner(task, { onDone, onError: (m) => onError(taskActionErrorMessage(m, tr)), onLanding });
 
   const changing = decision?.phase === 'changing';
-  const question = step > 0 ? now!.question
+  const question = step > 0 || open.length > 0 ? now!.question
     : steps.length > 0 || openQuestion || !change || !reason || !PLAIN_APPROVAL.has(reason.key) ? readRoutedQuestion(asked).question
     : stripMarkdown(change);
 
   /** The words of an answer to the agent. Once one has left, another is a correction, and says both. */
-  const send = async (words: string): Promise<boolean> => {
+  const send = async (words: string, each: readonly string[]): Promise<boolean> => {
     onError(null);
     try {
       if (changing) await boardApi.comment(task.projectId, task.id, tr('board.review.changed', { from: decision.words ?? decision.said, to: words }));
+      else if (steps.length > 0 && open.length > 0) await boardApi.answer(task.projectId, task.id, open.map((q, i) => ({ id: q.id, answer: each[i]! })));
+      else if (task.status !== 'review') await boardApi.comment(task.projectId, task.id, words);
       else await boardApi.review(task.projectId, task.id, 'reject', words);
       clearRaw();
       onDone();
@@ -101,10 +111,10 @@ export function useCardDecision(task: BoardTask, around: Around) {
     // The correction to an answer already given leaves at once: that one could be changed, so this one can too.
     if (changing) dropDecision(task.id);
     decide({
-      task, question, hold: consent, changeable: !consent, height: height(), words: whole, next: tr('board.review.agentResumes'),
+      task, question, hold: consent, changeable: !consent, height: height(), words: whole, next: tr(open.length > 0 && isAgentWorking(task.dispatchState) ? 'board.review.agentReads' : 'board.review.agentResumes'),
       said: steps.length > 1 ? tr('board.review.allAnswered', { n: steps.length }) : said,
       send: async () => {
-        const ok = await send(whole);
+        const ok = await send(whole, each);
         // What was typed is dropped only once it has arrived; words typed and not sent stay.
         if (ok) each.forEach((sent, i) => { if (peekReplyDraft(draftOf(i)).trim() === sent) setReplyDraft(draftOf(i), ''); });
         return ok;
@@ -128,8 +138,8 @@ export function useCardDecision(task: BoardTask, around: Around) {
     if (now) {
       const option = (o: AskOption, i: number): CardAnswer | null => {
         // Another name of one of the card's own actions does what that action does; as words it would do the opposite.
-        const own = usable.includes(o.words) || step > 0 ? null : choiceOfOption(task, o.words, tr);
-        if (!own && step === 0 && !usable.includes(o.words)) return null;
+        const own = usable.includes(o.words) || step > 0 || !fromThread ? null : choiceOfOption(task, o.words, tr);
+        if (!own && fromThread && step === 0 && !usable.includes(o.words)) return null;
         return {
           id: String(i), label: o.label, why: o.why, picture: o.picture, recommended: o.recommended,
           onPick: () => (own ? act(own, o.label, goesIn, true) : answer(o.words, o.label, commits)),

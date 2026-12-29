@@ -7,6 +7,7 @@ import { useT } from '../../hooks/useT';
 import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { NotificationBadge } from '../Shared/NotificationBadge';
+import { useBoardTasks } from '../../lib/boardTasksStore';
 import { useDispatchBrakes } from '../../state/dispatchBrakes';
 import { brakeHeldText, holdingBrakes } from '../Board/brakeText';
 import { BoardBrakeTag } from './BoardBrakeTag';
@@ -14,10 +15,11 @@ import { DoorRow } from './DoorRow';
 import { TileCount } from './TileCount';
 import { workCountText } from './workCountText';
 
-/** The tile's three numbers (`boardWorkCounts`), the lit cards (ATTN-16) on the needs-you one. */
+/** The tile's three numbers (`boardWorkCounts`), what the cards ask (ATTN-16) on the needs-you one. */
 function useTileCounts() {
   const rows = useAttentionRows();
-  const lit = useMemo(() => boardAttention(rows, null, null).count, [rows]);
+  const tasks = useBoardTasks();
+  const lit = useMemo(() => boardAttention(rows, tasks, null).count, [rows, tasks]);
   return useBoardWorkCounts(undefined, lit);
 }
 

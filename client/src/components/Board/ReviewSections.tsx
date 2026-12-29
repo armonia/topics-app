@@ -91,11 +91,12 @@ function ElsewhereRow({ count, column, onGo }: ElsewhereRowProps) {
   );
 }
 
-function SectionHead({ id, title, count, countTestId, children }: { id: string; title: string; count: number; countTestId: string; children?: ReactNode }) {
+export function SectionHead({ id, title, count, countTestId, children }: { id: string; title: string; count: number; countTestId: string; children?: ReactNode }) {
   return (
     <div className="flex min-h-6 items-center gap-2 px-1">
       <h3 id={id} className="text-body-lg font-semibold leading-5 text-app-text">{title}</h3>
-      <span data-testid={countTestId} className="text-compact tabular-nums leading-4 text-app-text-secondary">{count}</span>
+      {/* The card just answered stays a moment with its receipt: a zero over it would read as a mistake. */}
+      <span data-testid={countTestId} className={`text-compact tabular-nums leading-4 text-app-text-secondary ${count === 0 ? 'sr-only' : ''}`}>{count}</span>
       {children && <span className="ml-auto">{children}</span>}
     </div>
   );

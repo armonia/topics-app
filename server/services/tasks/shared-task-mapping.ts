@@ -13,6 +13,7 @@ import { machineNoun } from "../turn-ceiling";
 import { cloudPaceHoldOf, cloudRefusalHoldOf, MACHINE_HOT, MACHINE_TURNS_FULL, type DispatchBlock, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
 import { type Task } from "../task-shapes";
 import { waitOnPerson, type WaitOnPerson } from "../../../shared/waits-on-person";
+import { cardQuestionsFor, type CardQuestions } from "../card-questions";
 import { readWorkflowRules } from "../board-workflow";
 import { resolveOwnerNames } from "../app-settings";
 import { awaitsHumanSql } from "../../../shared/workflow";
@@ -77,6 +78,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       previewImages: light ? new Map() : previewImagesFor(ids),
       queue: null,
       ownership: new Map(),
+      questions: light ? new Map() : cardQuestionsFor(db, rows.filter((r) => r.status !== "done").map((r) => r.id as string)),
       reviewPlaces: new Map(),
       nodeNames: new Map(),
       // Only the In-progress cards no agent is in: the `no_agent` branch.
@@ -202,7 +204,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
     }
     if (!light) {
       try {
-        b.reviewPlaces = readReviewPlaces(db, rows as ReviewRow[], { labels: b.labels, ownership, openChildren: b.openChildren, ownerNames: b.owners, lastWords, autoMergeBoards });
+        b.reviewPlaces = readReviewPlaces(db, rows as ReviewRow[], { labels: b.labels, ownership, openChildren: b.openChildren, ownerNames: b.owners, lastWords, autoMergeBoards, questions: b.questions });
       } catch (err) {
         // The card keeps `waitOnPerson` from its own columns: it can ask once too often, never vanish from the count.
         if (tasksHaveStage()) console.warn("[review-place] not readable:", err);
@@ -330,12 +332,18 @@ function waitFieldsOf(r: Record<string, any>, // allow-any: a raw SQL row
       dispatch_state: r.dispatch_state,
       dispatch_error: r.dispatch_error,
       awaitingAnswer: b.awaiting.has(r.id),
+      openQuestion: b.questions.get(r.id)?.open[0]?.question,
       reviewAt: r.review_at,
       lastPassAt: r.ai_review_reminded_at,
       reviewIntervalMinutes: b.reviewMinutes.get(r.project_id) ?? 0,
       reviewVerdictPerson: !!r.ai_review_person_commit && r.ai_review_person_commit === r.delivery_commit,
     }, (b.comments.get(r.id) ?? []).map((c) => ({ content: c.content, kind: c.kind, author: c.author, messageId: c.messageId })), { ownerNames: b.owners });
     return w ? { waitOnPerson: w } : {};
+  }
+
+/** Only what there is: most cards ask nothing, and the list travels whole. */
+function questionFieldsOf(q: CardQuestions | undefined): Pick<Task, "openQuestions" | "owedAnswers"> {
+    return { ...(q?.open.length ? { openQuestions: q.open } : {}), ...(q?.owed.length ? { owedAnswers: q.owed } : {}) };
   }
 
 function mapRow(r: any, b: TaskBatch): Task {
@@ -516,6 +524,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       waitingOnCount: b.waitingOn.get(r.id) ?? 0,
       awaitingAnswer: b.awaiting.has(r.id),
       ...waitFieldsOf(r, b, description),
+      ...questionFieldsOf(b.questions.get(r.id)),
       queueReason: queueReasonOf(r, b),
       deliveryBranch: r.delivery_branch ?? null,
       deliveryCommit: r.delivery_commit ?? null,

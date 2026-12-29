@@ -668,6 +668,19 @@ impl<T: Transport, W: NodeWiring> NodeClient<T, W> {
         Ok(())
     }
 
+    /// The person's answers to what the run's agent asked, without stopping it. `closed`: it withdrew the question.
+    /// `no_road`: a node built before this route.
+    pub async fn answer_run(&self, run: Run<'_>, answers: &Value) -> Result<&'static str, NodeCallError> {
+        let headers = self.headers(Some(run.token), vec![("Content-Type".into(), "application/json".into())]);
+        let body = Some(jsval::stringify(&serde_json::json!({ "answers": answers })).into_bytes());
+        match self.call("POST", format!("{}/answers", Self::run_url(run)), headers, body, "answer run", self.options.timeout).await {
+            Ok(_) => Ok("taken"),
+            Err(NodeCallError::Node(e)) if e.status == Some(409) => Ok("closed"),
+            Err(NodeCallError::Node(e)) if matches!(e.status, Some(403 | 404)) => Ok("no_road"),
+            Err(error) => Err(error),
+        }
+    }
+
     pub async fn read_version(&self, base_url: &str, token: &str) -> Result<NodeVersion, NodeCallError> {
         let out = self.get_json(format!("{base_url}/api/version"), Some(token), "read version").await?;
         let amount = |k: &str| out[k].as_f64().filter(|v| v.is_finite() && *v >= 0.0);

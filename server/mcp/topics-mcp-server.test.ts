@@ -867,7 +867,8 @@ describe("handleMessage", () => {
     // `resolve_tab` stays ON PURPOSE: a dispatched board agent also gets links
     // pasted by the human in the task thread, and must be able to say what they
     // point at instead of guessing.
-    for (const kept of ["list_tasks", "create_task", "update_task", "comment_task", "get_task", "run_script", "browser_observe", "browser_read_screen", "open_browser_pane", "resolve_tab"]) {
+    // The card's brief names `ask_open_question`: without it here the agent of a card could never ask.
+    for (const kept of ["ask_open_question", "withdraw_open_question", "list_tasks", "create_task", "update_task", "comment_task", "get_task", "run_script", "browser_observe", "browser_read_screen", "open_browser_pane", "resolve_tab"]) {
       expect(names).toContain(kept);
     }
   });

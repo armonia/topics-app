@@ -88,6 +88,8 @@ pub trait Dispatch: Send + Sync {
     /// A card an agent's PATCH moved to review.
     fn on_enter_review(&self, task_id: &str);
     fn resume(&self, task_id: &str, message: &str, options: Resume) -> impl std::future::Future<Output = ()> + Send;
+    /// Hands the card's agent the answers a person gave on the card; safe to call twice.
+    fn deliver_answers(&self, task_id: &str) -> impl std::future::Future<Output = ()> + Send;
     fn reconcile(&self, boot: bool) -> impl std::future::Future<Output = ()> + Send;
     fn mark_interrupted(&self, by: &str) -> u32;
     fn admission_preview(&self, project_id: Option<&str>) -> Option<Value>;

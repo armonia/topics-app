@@ -83,6 +83,28 @@ pub(super) fn cancel_run(lane: &RemoteNodes, input: &Value) -> PortFuture<NodeRe
     })
 }
 
+/// `remoteNodeRoad.answerRun`: a cloud session has no road for an answer into its live run.
+pub(super) fn answer_run(lane: &RemoteNodes, input: &Value) -> PortFuture<NodeResult<String>> {
+    let app = lane.app.clone();
+    let text = |key: &str| input[key].as_str().unwrap_or_default().to_string();
+    let (base_url, token, run_id, answers) = (text("baseUrl"), text("token"), text("runId"), input["answers"].clone());
+    let runtime = app.services.get::<EngineState>().runtime.get().cloned();
+    Box::pin(async move {
+        if is_cloud_base_url(Some(&base_url)) {
+            return Ok("no_road".to_string());
+        }
+        let call = async move {
+            let client = crate::wire::fleet::node_client(&app).ok_or_else(|| unsent("no node client on this server"))?;
+            let run = Run { base_url: &base_url, token: &token, run_id: &run_id, capability: None };
+            client.answer_run(run, &answers).await.map(str::to_string).map_err(paired_error)
+        };
+        match runtime {
+            Some(runtime) => runtime.spawn(call).await.unwrap_or_else(|e| Err(unsent(e.to_string()))),
+            None => call.await,
+        }
+    })
+}
+
 /// True = another login can still launch.
 pub(super) fn block_cloud_account(lane: &RemoteNodes, account: &str, why: &str, until_ms: i64) -> PortResult<bool> {
     let cloud = lane.app.services.find::<CloudLane>();

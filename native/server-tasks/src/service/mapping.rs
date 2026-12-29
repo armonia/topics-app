@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Value};
 use topics_server_core::step_owners;
 
+use super::asking::{awaiting_answer_for, questions_of};
 use super::core::*;
 use super::deps;
 use super::review_card::Reading;
@@ -14,6 +15,7 @@ use crate::api::{Result, Task, TaskComment, TaskService};
 use crate::pure::board::{self, parse_question_block, question_asks_human, SubtaskWork, DISPATCH_CHIP_QUEUED};
 use crate::pure::board_parking::{derive_subtask_work, is_unattributed_subtask, WorkRow};
 use crate::pure::js_text;
+use topics_server_core::card_questions::CardQuestions;
 use crate::pure::task_labels::is_task_label;
 
 const MAX_ANCESTOR_DEPTH: i64 = 32;
@@ -21,13 +23,13 @@ const CARD_COMMENTS_DEPTH: i64 = 3;
 const CARD_COMMENT_CHARS: usize = 1200;
 const CARD_CONTEXT_CHARS: usize = 620;
 const FENCE: &str = "```";
-const QUESTION_FENCE: &str = "```question";
+pub(super) const QUESTION_FENCE: &str = "```question";
 const WAITING_MEMORY_REASON: &str = "waiting-memory";
 /// The chats a card can name, the one linked on purpose first.
 const CHANNEL_COLUMNS: [&str; 3] = ["channel_topic_id", "origin_topic_id", "created_by_topic_id"];
 
 /// 1 for a row that says something, 0 for the machine's bookkeeping.
-const SQL_PAROLA: &str = "CASE WHEN COALESCE(c.kind, 'comment') = 'review-note' THEN 0 \
+pub(super) const SQL_PAROLA: &str = "CASE WHEN COALESCE(c.kind, 'comment') = 'review-note' THEN 0 \
      WHEN c.author = 'system' AND c.content NOT LIKE '%```question%' THEN 0 ELSE 1 END";
 
 const RANK_QUEUE_SQL: &str = "SELECT t.priority AS priority, t.created_at AS created_at FROM tasks t \
@@ -38,14 +40,6 @@ const RANK_QUEUE_SQL: &str = "SELECT t.priority AS priority, t.created_at AS cre
      AND NOT EXISTS (SELECT 1 FROM task_dependencies dep JOIN tasks bk ON bk.id = dep.blocker_id WHERE dep.task_id = t.id \
      AND bk.archived = 0 AND bk.status != 'done' AND NOT (bk.status = 'review' AND COALESCE(bk.landing_state, '') = 'landed')) \
      ORDER BY t.priority DESC, t.created_at ASC";
-
-/// `commentAsksHuman`.
-pub(crate) fn comment_asks_human(content: &str) -> bool {
-    match parse_question_block(content) {
-        Some(parsed) => question_asks_human(Some(&parsed.options)),
-        None => content.contains(QUESTION_FENCE),
-    }
-}
 
 /// `rowToComment`.
 pub(crate) fn row_to_comment(svc: &TaskService, row: &Row) -> TaskComment {
@@ -122,26 +116,6 @@ fn resolve_subtask_work(svc: &TaskService, row: &Row) -> Result<Option<SubtaskWo
         &[&task.id, &MAX_ANCESTOR_DEPTH],
     )?;
     Ok(derive_subtask_work(&task, &ancestors.iter().map(work_row).collect::<Vec<_>>()))
-}
-
-/// Cards whose last word, in the current turn, asks a person.
-fn awaiting_answer_for(svc: &TaskService, ids: &[String]) -> HashSet<String> {
-    if ids.is_empty() {
-        return HashSet::new();
-    }
-    let sql = format!(
-        "SELECT task_id, content FROM (SELECT c.task_id AS task_id, c.content AS content, c.created_at AS asked_at, \
-         t.in_progress_at AS turn_started, row_number() OVER (PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid DESC) AS rn \
-         FROM task_comments c JOIN tasks t ON t.id = c.task_id WHERE c.task_id IN (SELECT value FROM json_each(?)) \
-         AND COALESCE(c.kind, 'comment') NOT IN ('status', 'service') AND {SQL_PAROLA} = 1) \
-         WHERE rn = 1 AND (turn_started IS NULL OR asked_at > turn_started)"
-    );
-    let Ok(found) = rows(svc.db, &sql, &[&id_param(ids)]) else { return HashSet::new() };
-    found
-        .iter()
-        .filter(|r| comment_asks_human(&text(r, "content").unwrap_or_default()))
-        .filter_map(|r| text(r, "task_id"))
-        .collect()
 }
 
 fn card_comment_content(content: &str, max: usize) -> String {
@@ -289,6 +263,8 @@ struct Batch {
     queue_readable: bool,
     /// Every open card's owners, and whether somebody chose something.
     ownership: HashMap<String, (Value, bool)>,
+    /// What each card asks while it goes on, and the answers its agent has not read yet.
+    questions: HashMap<String, CardQuestions>,
     review_places: HashMap<String, Reading>,
     briefs: HashMap<String, TopicBrief>,
 }
@@ -416,6 +392,7 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
         heavy: false,
         queue_readable: true,
         ownership: read_ownership(svc, found, &auto_merge)?,
+        questions: questions_of(svc, found),
         review_places: HashMap::new(),
         briefs: topic_briefs(svc, found),
     };
@@ -457,6 +434,7 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
         owner_names: &b.owners,
         last_words: &last_words,
         auto_merge: &auto_merge,
+        questions: &b.questions,
     };
     match read_review_places(svc, found, &around, topics_server_core::js::now_ms()) {
         Ok(places) => b.review_places = places,
@@ -572,6 +550,9 @@ fn wait_on_person_of(svc: &TaskService, r: &Row, b: &Batch, description: Option<
         }
     }
     input.insert("awaitingAnswer".into(), json!(b.awaiting.contains(&id)));
+    if let Some(q) = b.questions.get(&id).and_then(|q| q.open.first()) {
+        input.insert("openQuestion".into(), q["question"].clone());
+    }
     if let Some(v) = r.get("review_at") {
         input.insert("reviewAt".into(), v.clone());
     }
@@ -804,6 +785,8 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         subtask_work: resolve_subtask_work(svc, r)?.and_then(|w| serde_json::to_value(w).ok()),
         waiting_on_count: b.waiting_on.get(&id).copied().unwrap_or(0),
         awaiting_answer: b.awaiting.contains(&id),
+        open_questions: b.questions.get(&id).map(|q| q.open.clone()).unwrap_or_default(),
+        owed_answers: b.questions.get(&id).map(|q| q.owed.clone()).unwrap_or_default(),
         review_place: reading.map(|p| p.place.clone()),
         wait_on_person: match reading {
             Some(p) => p.wait.clone(),

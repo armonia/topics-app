@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use topics_server_core::step_owners;
 use topics_server_dispatcher::ports::{PortError, PortResult, TaskStore};
 use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, Task, TaskComment, TaskError, TaskService, UpdateArgs};
@@ -210,6 +210,24 @@ impl TaskStore for DispatcherHost {
     fn pending_reopen(&self, args: Value) -> PortResult<Option<Value>> {
         let task = needed(&args, "taskId")?;
         self.read_card(|svc| svc.pending_reopen(task))
+    }
+
+    fn owed_answers(&self, task_id: &str) -> Option<Value> {
+        let owed = self.read_card(|svc| Ok(svc.owed_answers(task_id))).unwrap_or_else(|e| {
+            eprintln!("[dispatcher] answers owed to {task_id} not read: {}", e.message);
+            None
+        })?;
+        Some(json!({ "text": owed.text, "commentIds": owed.comment_ids, "ids": owed.ids }))
+    }
+
+    fn answers_handed_over(&self, task_id: &str, ids: &[String]) -> PortResult<Option<Value>> {
+        let (task_id, ids) = (task_id.to_string(), ids.to_vec());
+        self.changed_opt(move |svc| svc.answers_handed_over(&task_id, &ids))
+    }
+
+    fn mirror_questions(&self, task_id: &str, listed: &[Value]) -> PortResult<Option<Value>> {
+        let (task_id, listed) = (task_id.to_string(), listed.to_vec());
+        self.changed_opt(move |svc| svc.mirror_questions(&task_id, &listed))
     }
 
     fn raise_agent_usage(&self, args: Value) -> PortResult<Value> {

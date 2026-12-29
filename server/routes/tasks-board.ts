@@ -59,6 +59,7 @@ import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
 import { isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { createPersonOkLand } from "../services/person-ok-land";
 import { STAGE_CI } from "../../shared/workflow";
+import { answerCardQuestions, cardAnswerDeps } from "../services/card-answers";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
 import { parseRequires } from "../services/machine-capabilities";
 import { recordPathEvent } from "../services/landing-path";
@@ -1247,6 +1248,21 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         ).get(taskId);
       } catch { return false; }
     };
+
+    // The answers to what the card asks while its agent works (KANBAN-ASK-WORKING-01), all of them in one call.
+    const bAnswers = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId/answers");
+    if (bAnswers && method === "POST") {
+      // Only the interface signs as a person: an agent cannot answer in their place.
+      if (signer !== PERSON_SIGNER) return json({ error: "only a person answers a question asked to them", code: "agent_answer_refused" }, 403);
+      try {
+        const body = (await readJSON(req)) as { answers?: unknown } | null;
+        const outcome = answerCardQuestions(
+          cardAnswerDeps(ctx, { svc, dispatcher, requeue: (taskId, projectId) => { requeueUnboundReject(taskId, projectId); } }),
+          { projectId: bAnswers.projectId, taskId: bAnswers.taskId, signer, origin: actionOrigin }, body?.answers,
+        );
+        return outcome.ok ? json(outcome.task) : json({ error: outcome.error, code: outcome.code }, outcome.status);
+      } catch (e) { return fail(e); }
+    }
 
     const bComments = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId/comments");
     if (bComments && method === "POST") {

@@ -12,6 +12,7 @@ import { changeDecision, dropDecision, useDecision, type CardDecision } from '..
 import { Button, TextButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { AnswerButtons, Thumb } from './AnswerButtons';
+import { AgentNow } from './AgentNow';
 import { AnswerViewer, type AnswerSlide } from './AnswerViewer';
 import { useCardDecision } from './useCardDecision';
 import { fmtWaited } from './format';
@@ -39,14 +40,16 @@ function Receipt({ decision, onChange }: { decision: CardDecision; onChange: () 
   const tr = useT();
   const { phase, said, next, until, changeable, task } = decision;
   const left = useCountdown(until, phase === 'held');
+  // An agent at work reads it later, and saying so takes a second line; there the answers it replaces were as tall.
+  const wraps = phase === 'sent' && task.status === 'in_progress';
   return (
-    // One line, as tall as a row of answers: the card below must not move.
+    // As tall as a row of answers: the card below must not move.
     <div className="mt-1.5 flex min-h-7 items-center gap-2 coarse:min-h-11">
       <Check className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-      <p data-testid="review-said" data-phase={phase} role="status" title={said} className="flex min-w-0 flex-1 text-body-lg leading-5 text-app-text">
+      <p data-testid="review-said" data-phase={phase} role="status" title={said} className={`flex min-w-0 flex-1 gap-x-1 text-body-lg leading-5 text-app-text ${wraps ? 'flex-wrap' : ''}`}>
         {/* Long words give way; what happens next, and in how long, is always whole. */}
-        <span className="min-w-0 truncate font-medium">{said}</span>
-        <span className="shrink-0 whitespace-pre text-app-text-secondary">, {phase === 'held' ? <span aria-hidden="true" className="tabular-nums">{tr('board.review.leavesIn', { n: left })}</span> : next}</span>
+        <span className="min-w-0 max-w-full truncate font-medium">{said},</span>{' '}
+        <span className={`text-app-text-secondary ${wraps ? 'min-w-0' : 'shrink-0 whitespace-nowrap'}`}>{phase === 'held' ? <span aria-hidden="true" className="tabular-nums">{tr('board.review.leavesIn', { n: left })}</span> : next}</span>
       </p>
       {phase === 'held' && <Button testId="review-undo" variant="outline" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.undo')}</Button>}
       {phase === 'sent' && changeable && <Button testId="review-change" variant="ghost" onClick={onChange} className="coarse:h-11">{tr('board.review.change')}</Button>}
@@ -129,7 +132,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
   // With a pointer the menu takes the age's place while the card is under it; with a finger both are always there.
   const age = (
     <WaitAge
-      iso={task.reviewAt ?? task.updatedAt} locale={locale}
+      iso={task.openQuestions?.[0]?.createdAt ?? task.reviewAt ?? task.updatedAt} locale={locale}
       className={`shrink-0 text-app-text-secondary group-focus-within:opacity-0 group-hover:opacity-0 coarse:mr-7 coarse:opacity-100! ${menuOpen ? 'opacity-0' : ''}`}
     />
   );
@@ -174,6 +177,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
           </span>
         )}
       </div>
+      {!settled && <AgentNow task={task} stopped={usable.length > 0} />}
       {decision?.phase === 'changing' && !replying && (
         <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
           <Button testId="review-keep" variant="ghost" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.keep', { said: decision.said })}</Button>
