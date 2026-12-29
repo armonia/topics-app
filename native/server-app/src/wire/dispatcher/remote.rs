@@ -17,6 +17,8 @@ pub(super) mod machines;
 mod report;
 #[cfg(test)]
 mod e2e_tests;
+#[cfg(test)]
+mod cloud_pictures_tests;
 
 #[derive(Clone)]
 pub(super) struct RemoteNodes {
@@ -119,6 +121,9 @@ impl RemoteNodePorts for RemoteNodes {
     }
     fn node_pre_review_bounces(&self, comments: &[Value]) -> i64 {
         delivery::node_pre_review_bounces(self, comments)
+    }
+    fn pictureless_rounds(&self, comments: &[Value]) -> i64 {
+        delivery::pictureless_rounds(&self.app, comments)
     }
     fn node_pre_review_red_message(&self, round: i64, red: &str) -> String {
         delivery::node_pre_review_red_message(self, round, red)

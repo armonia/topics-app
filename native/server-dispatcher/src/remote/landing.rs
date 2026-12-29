@@ -5,6 +5,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use topics_server_core::js;
+use topics_server_shared::services::{cloud_visual_proof, visual_proof_ask};
+
+use crate::ports::PortError;
 use tokio::sync::oneshot;
 
 use super::*;
@@ -39,6 +43,8 @@ pub(super) struct Landing {
     pub dispatch_error: Option<String>,
     pub report_commit: Option<String>,
     pub delegated: bool,
+    /// The delivery of a cloud session: it owes the pictures its card asks for.
+    pub cloud: bool,
     /// For the `task-deliver` hook.
     pub machine_id: String,
     pub node_comments: Vec<Value>,
@@ -181,6 +187,7 @@ impl RemoteNodeLane {
             dispatch_error: owned(report, "dispatchError"),
             report_commit: owned(report, "deliveryCommit"),
             delegated: node.delegation.is_some(),
+            cloud: is_cloud_run(Some(&node.base_url)),
             machine_id: node.machine_id.clone(),
             node_comments: array(report, "comments").to_vec(),
         })
@@ -238,6 +245,52 @@ impl RemoteNodeLane {
         }
     }
 
+    /// A cloud delivery that owes pictures and brought none does not enter review.
+    /// First round: back to the session with the reason. Second: off the cloud, to a
+    /// machine with a browser, or parked when there is none. `true` = handled.
+    fn send_back_for_pictures(&self, task_id: &str, name: &str) -> bool {
+        let Some(got) = self.host.get_task(task_id) else { return false };
+        let Some(task) = got.get("task").filter(|t| !t.is_null()) else { return false };
+        let comments = array(&got, "comments");
+        let words = visual_proof_ask::card_words(text(task, "text"), text(task, "description"), text(task, "bar"));
+        if !visual_proof_ask::asks_visual_proof(&words) || cloud_visual_proof::returned_pictures(comments) {
+            return false;
+        }
+        let again = self.ports.pictureless_rounds(comments) > 0;
+        match self.send_back_round(task_id, name, task, again) {
+            Ok(()) => true,
+            Err(err) => {
+                self.log_error(&format!("node: card {task_id} without pictures not sent back"), &err);
+                false
+            }
+        }
+    }
+
+    fn send_back_round(&self, task_id: &str, name: &str, task: &Value, again: bool) -> Result<(), PortError> {
+        if !again {
+            self.host.release_and_emit(&requeue_args(task_id))?;
+            return self.host.add_comment(&json!({ "taskId": task_id, "author": "system", "content": cloud_visual_proof::no_pictures_message() }));
+        }
+        let mut skipped = strings(task, "overflowSkipMachines");
+        skipped.extend(text(task, "machineId").map(str::to_owned));
+        let note = cloud_visual_proof::no_pictures_move_note(name);
+        if self.host.picture_machine_exists(task, &skipped) == Some(false) {
+            self.host.add_comment(&json!({ "taskId": task_id, "author": "system", "content": note }))?;
+            self.park_node_card(task, &cloud_visual_proof::no_pictures_park_reason());
+            return Ok(());
+        }
+        self.host.release_and_emit(&requeue_args(task_id))?;
+        // Written here and not through `requeue_off_machine`: its sole-machine branch would keep the card on the cloud.
+        let mut patch = json!({ "machineId": null });
+        if let (false, Some(map)) = (skipped.is_empty(), patch.as_object_mut()) {
+            let joined = skipped.into_iter().collect::<IndexSet<_>>().into_iter().collect::<Vec<_>>().join(",");
+            map.insert("overflowSkip".into(), json!({ "machineId": joined, "until": js::iso_time(self.host.wall_ms() + cloud_visual_proof::NO_PICTURES_SKIP_MS) }));
+        }
+        let left = self.host.update(&json!({ "taskId": task_id, "actor": "agent", "by": "dispatcher", "patch": patch }))?;
+        self.host.emit(&left);
+        self.host.add_comment(&json!({ "taskId": task_id, "author": "system", "kind": "service", "content": note }))
+    }
+
     /// The move to review (or back to the agent on a red). `park_when_spent`: a red
     /// that CI will certainly repeat never enters review once the refusals ran out.
     async fn conclude(self: &Rc<Self>, l: &Landing, red: Option<String>, park_when_spent: bool) {
@@ -271,6 +324,9 @@ impl RemoteNodeLane {
             if let Some(card) = self.card(task_id) {
                 return self.park_node_card(&card, &self.ports.node_pre_review_exhausted_reason(name, red));
             }
+        }
+        if l.cloud && planted.planted && dispatch_error.is_none() && self.send_back_for_pictures(task_id, name) {
+            return;
         }
         let commit = planted.commit.as_deref().filter(|c| !c.is_empty());
         let report_commit = l.report_commit.as_deref();
@@ -356,19 +412,38 @@ impl RemoteNodeLane {
         }
     }
 
+    fn record_declared_tip(&self, task_id: &str, branch: &str, tip: &str) {
+        let card = self.card(task_id).unwrap_or(Value::Null);
+        let count = |key: &str| card.get(key).and_then(Value::as_i64);
+        let stat = count("deliveryFilesChanged").map(|files| {
+            json!({ "filesChanged": files, "insertions": count("deliveryInsertions").unwrap_or(0), "deletions": count("deliveryDeletions").unwrap_or(0) })
+        });
+        if let Err(err) = self.host.record_delivery(&json!({ "taskId": task_id, "branch": branch, "commit": tip, "stat": stat })) {
+            self.log_error(&format!("nodo: consegna non registrata su {task_id}"), &err); // allow-italian: dispatcher log
+        }
+    }
+
     /// The checks before review and the move to it: the end of every landing.
-    pub(super) async fn finish_landing(self: &Rc<Self>, l: Landing) {
+    pub(super) async fn finish_landing(self: &Rc<Self>, mut l: Landing) {
         let task_id = l.task_id.clone();
         let checked = l.fresh && l.planted.planted && l.dispatch_error.as_deref().is_none_or(str::is_empty);
         // A planted branch with no `Req:`/`Change:` goes back to the agent. A check that cannot run lets it through.
         let branch = l.branch.clone().filter(|b| !b.is_empty());
         if let Some(branch) = branch.filter(|_| checked && self.host.has_work_ref_check()) {
-            let missing = self.host.work_ref_before_review(&task_id, &branch).await.unwrap_or_else(|err| {
+            let answer = self.host.work_ref_before_review(&task_id, &branch).await.unwrap_or_else(|err| {
                 self.log_error(&format!("nodo: controllo work-ref di {task_id} fallito"), &err); // allow-italian: dispatcher log
                 None
             });
-            if let Some(missing) = missing.filter(|m| !m.is_empty()) {
-                return self.conclude(&l, Some(missing), true).await;
+            match answer {
+                Some(Value::String(missing)) if !missing.is_empty() => return self.conclude(&l, Some(missing), true).await,
+                // The board added the trailer commit: the delivery is that tip, with the same numbers (it is empty).
+                Some(declared) => {
+                    if let Some(tip) = text(&declared, "tip") {
+                        self.record_declared_tip(&task_id, &branch, tip);
+                        l.planted.commit = Some(tip.to_owned());
+                    }
+                }
+                None => {}
             }
         }
         if !(checked && self.host.has_measure_red()) {

@@ -13,6 +13,8 @@ use regex::Regex;
 use sha2::Sha256;
 use url::Url;
 
+use topics_server_shared::services::visual_proof_ask::{asks_visual_proof, card_words, one_shot_covers};
+
 use super::js;
 
 #[derive(Debug, Clone)]
@@ -323,13 +325,18 @@ fn mac_only_work(text: &str) -> bool {
     re.is_match(&text.to_ascii_lowercase())
 }
 
-/// Does the bridge cover everything that keeps this card on this machine?
-pub fn bridge_covers(cfg: &BridgeConfig, text: Option<&str>, description: Option<&str>, extra_roots: &[String]) -> bool {
+/// Does the bridge cover everything that keeps this card on this machine? A visual
+/// proof it asks for must be one the screenshot action can give; the bar counts for that.
+pub fn bridge_covers(cfg: &BridgeConfig, text: Option<&str>, description: Option<&str>, bar: Option<&str>, extra_roots: &[String]) -> bool {
     if !cfg.enabled {
         return false;
     }
     let all = format!("{}\n{}", text.unwrap_or_default(), description.unwrap_or_default());
     if mac_only_work(&all) || cited_card_attachments(&all).is_some() {
+        return false;
+    }
+    let words = card_words(text, description, bar);
+    if asks_visual_proof(&words) && !one_shot_covers(&words, &is_private_host) {
         return false;
     }
     cited_mac_paths(&all).iter().all(|p| check_bridge_path(cfg, p, extra_roots).is_ok())
@@ -628,9 +635,28 @@ pub(crate) mod tests {
         assert_eq!(cited_card_attachments("see the attachments of 1a2b3c4d").as_deref(), Some("attachments of 1a2b3c4d"));
         assert_eq!(cited_card_attachments("the defaced attachments"), None);
         let cfg = config("/h", true);
-        assert!(bridge_covers(&cfg, Some("fix the css"), None, &[]));
-        assert!(!bridge_covers(&cfg, Some("open XCode"), None, &[]));
-        assert!(!bridge_covers(&config("/h", false), Some("x"), None, &[]));
+        assert!(bridge_covers(&cfg, Some("fix the css"), None, None, &[]));
+        assert!(!bridge_covers(&cfg, Some("open XCode"), None, None, &[]));
+        assert!(!bridge_covers(&config("/h", false), Some("x"), None, None, &[]));
+    }
+
+    #[test]
+    fn a_picture_the_one_shot_cannot_give_stays_here() {
+        let cfg = config("/h", true);
+        let covers = |description: &str| bridge_covers(&cfg, None, Some(description), None, &[]);
+        for description in [
+            "Allega le immagini di confronto della pagina sul ramo.", // allow-italian: card words
+            "Foto di confronto di un ramo.",                          // allow-italian: card words
+            "Screenshot prima e dopo di https://example.com/page",    // allow-italian: card words
+            "Screenshot di https://example.com/page a 375 e a 1440",  // allow-italian: card words
+            "Screenshot della pagina nuova",                          // allow-italian: card words
+        ] {
+            assert!(!covers(description), "{description}");
+        }
+        assert!(covers("Screenshot di https://example.com/page")); // allow-italian: card words
+        assert!(!covers("Screenshot di https://localhost:3000/")); // allow-italian: card words
+        let bar = Some("immagini di confronto"); // allow-italian: card words
+        assert!(!bridge_covers(&cfg, Some("Header"), None, bar, &[]));
     }
 
     struct Shot;

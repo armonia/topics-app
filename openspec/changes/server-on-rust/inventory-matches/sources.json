@@ -221,6 +221,10 @@
   "source files: server/providers/claude-cloud/creds.ts": {
     "rust": "native/server-remote-agents/src/cloud/creds.rs#fn resolve_cloud_account"
   },
+  "source files: server/providers/claude-cloud/delivery-bundle.ts": {
+    "rust": "native/server-remote-agents/src/cloud/delivery_bundle.rs#pub async fn delivery_bundle",
+    "proof": "native/server-remote-agents/tests/delivery_bundle.rs#fn pictures_are_read_from_the_history_byte_for_byte_though_the_tip_no_longer_has_them"
+  },
   "source files: server/providers/claude-cloud/gate.ts": {
     "rust": "native/server-remote-agents/src/cloud/gate.rs#struct CloudGate"
   },
@@ -235,6 +239,10 @@
   },
   "source files: server/providers/claude-cloud/run-store.ts": {
     "rust": "native/server-remote-agents/src/cloud/node.rs#fn load_persisted"
+  },
+  "source files: server/providers/claude-cloud/session-prompt.ts": {
+    "rust": "native/server-remote-agents/src/cloud/session_prompt.rs#pub fn session_prompt",
+    "proof": "native/server-remote-agents/tests/session_prompt.rs#fn a_session_is_told_how_to_send_the_pictures_back"
   },
   "source files: server/providers/claude-cloud/session.ts": {
     "rust": "native/server-remote-agents/src/cloud/session.rs#struct CloudSessionRunner"
@@ -271,6 +279,10 @@
   },
   "source files: server/services/card-autonomy-worker.ts": {
     "rust": "native/server-app/src/wire/tasks_api/board/autonomy.rs#fn board_autonomy"
+  },
+  "source files: server/services/cloud-visual-proof.ts": {
+    "rust": "native/server-shared/src/services/cloud_visual_proof.rs#pub fn pictureless_rounds",
+    "proof": "native/server-app/src/wire/dispatcher/remote/cloud_pictures_tests.rs#fn without_pictures_it_goes_back_to_the_session_and_the_second_time_leaves_the_cloud"
   },
   "source files: server/services/delivery-facts.ts": {
     "rust": "native/server-nodes/src/repo.rs#fn delivery_facts"
@@ -319,6 +331,14 @@
   },
   "source files: server/services/ui-state-purge.ts": {
     "rust": "native/server-app/src/wire/worktrees.rs#fn purge_ui_state"
+  },
+  "source files: server/services/visual-proof-ask.ts": {
+    "rust": "native/server-shared/src/services/visual_proof_ask.rs#pub fn asks_visual_proof",
+    "proof": "native/server-shared/tests/visual_proof_ask.rs#fn a_comparison_a_branch_page_two_widths_or_a_before_after_is_not_one_shot"
+  },
+  "source files: server/services/work-ref-declare.ts": {
+    "rust": "native/server-agents-around/src/services/work_ref_declare.rs#pub fn work_ref_or_declare",
+    "proof": "native/server-agents-around/tests/work_ref_declare.rs#fn a_changed_requirement_section_is_declared_by_the_board"
   },
   "source files: server/services/worktree-add.ts": {
     "rust": "native/server-worktrees/src/lifecycle/manager.rs#fn add_worktree"

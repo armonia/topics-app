@@ -21,7 +21,7 @@ pub use crate::queues::slot_acquired::{
 
 // --- overflow ---
 pub use crate::overflow::board_machine::{check_dispatch_machine, DispatchMachineCheck, DispatchMachineRefusal};
-pub use crate::overflow::card_rules::{effective_requires, BridgeCovers, OverflowBoard, OverflowCard, RepoPlace};
+pub use crate::overflow::card_rules::{effective_requires, requires_without_pictures, BridgeCovers, OverflowBoard, OverflowCard, RepoPlace};
 pub use crate::overflow::format_clock;
 pub use crate::overflow::machines::{
     cpu_gate_closed, default_slots, machine_forbidden, machine_mute, DiskUnderFloor, MachineInputs, MachineKind, OverflowMachine, OverflowMachineRow,

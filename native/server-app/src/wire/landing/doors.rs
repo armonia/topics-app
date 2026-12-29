@@ -3,7 +3,8 @@
 
 use topics_server_landing::ports::flow::FlowCiPhase;
 
-use topics_server_agents_around::services::work_ref_gate;
+use serde_json::{json, Value};
+use topics_server_agents_around::services::work_ref_declare::{self, WorkRefVerdict};
 use topics_server_landing::history::delivery_branch_ref::DeliveryBranchDeps;
 
 use super::LandingDesk;
@@ -32,17 +33,21 @@ impl LandingDesk {
         self.flow().conflict_before_review(&self.host, task_id, repo, branch)
     }
     /// `workRefBeforeReview`: what a planted branch must have before its card enters
-    /// review: the work it is about, and a merge into main.
-    pub(crate) fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Result<Option<String>, String> {
+    /// review: the work it is about, and a merge into main. A string is the message
+    /// for the run; `{ tip }` says the board declared the trailer itself.
+    pub(crate) fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Result<Option<Value>, String> {
         let task = topics_server_landing::ports::flow::FlowCards::get(&self.flow_host(), task_id, None);
         let project = task.and_then(|b| b.task["projectId"].as_str().map(str::to_string));
         let Some(repo) = project.and_then(|p| self.host.board_repo_path(&p)) else { return Ok(None) };
         let root = self.host.app.upgrade().ok_or("the server is closing")?.root.clone();
-        let missing = work_ref_gate::work_ref_refusal_for_branch(&WorkRef { root }, std::path::Path::new(&repo), branch).map_err(|e| e.to_string())?;
-        match missing {
-            Some(missing) => Ok(Some(missing)),
-            None => self.conflict_before_review(task_id, &repo, branch),
-        }
+        let declared = work_ref_declare::work_ref_or_declare(&WorkRef { root }, std::path::Path::new(&repo), branch).map_err(|e| e.to_string())?;
+        let tip = match declared {
+            Some(WorkRefVerdict::Refused(why)) => return Ok(Some(Value::String(why))),
+            Some(WorkRefVerdict::Declared { tip }) => Some(tip),
+            None => None,
+        };
+        let conflict = self.conflict_before_review(task_id, &repo, branch)?;
+        Ok(conflict.map(Value::String).or_else(|| tip.map(|tip| json!({ "tip": tip }))))
     }
     /// `reviewBounce`: the card goes back to its author with these words; `false` = the board kept it.
     pub(crate) fn review_bounce(&self, project_id: &str, task_id: &str, why: &str) -> bool {

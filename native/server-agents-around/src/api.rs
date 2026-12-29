@@ -90,4 +90,5 @@ pub use crate::services::sight_ok_delegation::{
 };
 pub use crate::services::url_probe_cache::{HeadProbe, ProbeFetch, UrlProbeCache, UrlProbeResult, UrlProbeStatus};
 pub use crate::services::wide_rows::all_wide_rows;
+pub use crate::services::work_ref_declare::{work_ref_or_declare, WorkRefVerdict};
 pub use crate::services::work_ref_gate::{work_ref_refusal, work_ref_refusal_for_branch};
