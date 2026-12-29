@@ -11,7 +11,7 @@ import { tauriInvoke } from './shell/tauri';
 
 /** Past this the picture goes to the tab in front, whichever it is: a project that
  *  has still to load can take longer to draw its own. */
-const TAB_WAIT_MS = 300;
+const TAB_WAIT_MS = 500;
 const LOOK_EVERY_MS = 15;
 /** The picture waits this long for the conversation to take the place of the grey
  *  rows of an opening chat: it must come down on what is really there. */
@@ -20,7 +20,7 @@ const CONTENT_WAIT_MS = 350;
  *  it along by 200 px: the picture is told, and bends. */
 const FOLLOW_EVERY_MS = 40;
 /** The tab stays out of sight for this long at most, whatever the shell does. */
-const HIDDEN_MAX_MS = 900;
+const HIDDEN_MAX_MS = 1200;
 /** The picture starts to fade here, on the tab already (`FADE_FROM` in window_flight.rs). */
 export const TAB_SHOWS_AT = 0.55;
 
