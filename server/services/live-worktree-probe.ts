@@ -13,10 +13,10 @@ export interface LiveWorktreeReading { dirty: boolean | null; branch: string | n
 export async function probeLiveWorktreeAt(
   absPath: string,
   dirtProbe: typeof worktreeDirtProbe = worktreeDirtProbe,
-  branchOf: (root: string) => string | null = branchAheadOfMain,
+  branchOf: (root: string) => Promise<string | null> = branchAheadOfMain,
 ): Promise<LiveWorktreeReading> {
   let probe: Awaited<ReturnType<typeof worktreeDirtProbe>> | null = null;
   try { probe = await dirtProbe(absPath); } catch { /* unmeasurable */ }
   if (!probe?.ok) return { dirty: null, branch: null };
-  return { dirty: probe.paths.length > 0, branch: branchOf(absPath) };
+  return { dirty: probe.paths.length > 0, branch: await branchOf(absPath) };
 }

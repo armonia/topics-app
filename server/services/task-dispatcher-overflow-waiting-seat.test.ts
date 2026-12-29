@@ -212,16 +212,46 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
     expect(h.db.query(`SELECT ${cols} FROM tasks WHERE id = ?`).get("ripresa-corsa")).toEqual(before);
   });
 
+  // @covers LOOP-SPAWN-01
+  it("a resume held for long reads its worktree once a minute, not at every retry, and never leaves on an old reading", async () => {
+    let probes = 0;
+    let dirty = false;
+    const o = { pcSlots: 0, cloudOnline: false, liveWorktree: () => { probes += 1; return { dirty, branch: "topics/prior-lavoro" }; } };
+    const h = harness(o);
+    await h.tick();
+    seedResume(h, "ripresa-lunga");
+    await resumeTwice(h, "ripresa-lunga");
+    probes = 0;
+    // Two minutes of retries every five seconds, with no seat anywhere.
+    for (let n = 0; n < 24; n++) {
+      h.advance(5_000);
+      await h.dispatcher.resume("ripresa-lunga", "continua");
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    }
+    expect(probes).toBeGreaterThan(0);
+    expect(probes).toBeLessThanOrEqual(3);
+    expect(h.task("ripresa-lunga").machineId).toBeNull();
+    // A file is written after the last clean reading, then a seat appears.
+    dirty = true;
+    o.pcSlots = 4;
+    for (let n = 0; n < 4; n++) {
+      h.advance(5_000);
+      await h.dispatcher.resume("ripresa-lunga", "continua");
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    }
+    expect(h.task("ripresa-lunga").machineId).toBeNull();
+  });
+
   it("a second resume starts the local turn while the first probes the worktree: the first does not move the card", async () => {
     let h: ReturnType<typeof harness> | null = null;
     let probes = 0;
     const o: NonNullable<Parameters<typeof harness>[0]> = {
       pcSlots: 4,
-      // The window is the probe of the attempt that moves the card (its branch is on origin by then):
+      // The window is the second probe, the one of the attempt that moves the card (its branch is on origin by then):
       // the hold clears and a second resume takes the local seat.
       liveWorktree: () => {
         probes += 1;
-        if (probes === 3) { o.floor = false; void h!.dispatcher.resume("ripresa-doppia", "di nuovo"); }
+        if (probes === 2) { o.floor = false; void h!.dispatcher.resume("ripresa-doppia", "di nuovo"); }
         return { dirty: false, branch: null };
       },
     };
@@ -229,7 +259,7 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
     await h.tick();
     seedResume(h, "ripresa-doppia");
     await resumeTwice(h, "ripresa-doppia");
-    expect(probes).toBe(3);
+    expect(probes).toBe(2);
     expect(h.turns).toHaveLength(1);
     expect(h.task("ripresa-doppia").machineId).toBeNull();
     expect(h.task("ripresa-doppia").status).toBe("in_progress");
