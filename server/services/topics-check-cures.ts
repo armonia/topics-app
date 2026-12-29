@@ -24,7 +24,11 @@ import { reservationForRuntime } from "./dispatch-no-check-exemption";
 import { createSilentNodeCure } from "./topics-check-silent-nodes";
 
 export type ProblemCause = StuckCause | "bounce";
-export interface Problem { key: string; cause: ProblemCause; taskId: string }
+export interface Problem {
+  key: string; cause: ProblemCause; taskId: string;
+  /** The key of the investigation card when several problems share one: the steps of the same idle parent. */
+  cardKey?: string;
+}
 export type { CureOutcome, CureReport };
 
 /** Key prefix of the investigation cards: the daily cap counts the cards that carry it. */
@@ -319,7 +323,7 @@ export function createCures(deps: CureDeps) {
   function investigated(p: Problem, boardId: string): boolean {
     const keyAt = INVESTIGATION_KEY.length + "YYYY-MM-DD:".length + 1;
     return !!db.query("SELECT 1 FROM tasks WHERE project_id = ? AND claude_task_id LIKE ? AND substr(claude_task_id, ?) = ? AND ((status != 'done' AND COALESCE(archived, 0) = 0) OR substr(created_at, 1, 10) = ?)")
-      .get(boardId, `${INVESTIGATION_KEY}%`, keyAt, p.key, today());
+      .get(boardId, `${INVESTIGATION_KEY}%`, keyAt, p.cardKey ?? p.key, today());
   }
 
   /** Investigation cards (any kind) opened on `day`: what the cap counts. */
@@ -332,11 +336,12 @@ export function createCures(deps: CureDeps) {
     if (!inv.boardId) return "off";
     const day = today();
     if (investigated(p, inv.boardId)) return "skipped";
+    const cardKey = p.cardKey ?? p.key;
     // A closed investigation of a wait (a chain, a parent, a full machine) does not start an agent again:
     // the recurrence is written on the card that was closed.
     if ((RECURRING_WAITS as ReadonlySet<string>).has(p.cause)) {
       const closed = db.query("SELECT id FROM tasks WHERE project_id = ? AND fingerprint = ? ORDER BY created_at DESC LIMIT 1")
-        .get(inv.boardId, `${INVESTIGATION_KEY}${p.key}`) as { id: string } | null;
+        .get(inv.boardId, `${INVESTIGATION_KEY}${cardKey}`) as { id: string } | null;
       if (closed) {
         svc.addComment({ taskId: closed.id, author: "topics-check", kind: "service", once: true, replaces: "Ricomparso:", content: `Ricomparso: la card ${p.taskId} è di nuovo ferma per lo stesso motivo. Nessun agente nuovo.` }); // allow-italian: board comment
         return "skipped";
@@ -348,17 +353,17 @@ export function createCures(deps: CureDeps) {
       return "capped";
     }
     const text = `Verifica: ${p.cause === "bounce" ? BOUNCE_TEXT : CAUSE_TEXT[p.cause]}`; // allow-italian: board card title
-    const description = `Problema ${p.key}: la card ${p.taskId} resta rossa nella Verifica e la cura nota non c'è o non l'ha tolta.`; // allow-italian: board card body
+    const description = `Problema ${cardKey}: la card ${p.taskId} resta rossa nella Verifica e la cura nota non c'è o non l'ha tolta.`; // allow-italian: board card body
     // Same gate as every automatic birth. Two different problems stay two cards (`investigated` already keys
     // on the problem), so the title fold is off and the gate only checks the card is a monitored cause.
     const gate = gateAutomationCard(svc, {
-      projectId: inv.boardId, text, description, createdBy: INVESTIGATION_CREATOR, fingerprint: `${INVESTIGATION_KEY}${p.key}`,
-      idempotencyKey: `${INVESTIGATION_KEY}${day}:${p.key}`, allowDuplicate: true,
+      projectId: inv.boardId, text, description, createdBy: INVESTIGATION_CREATOR, fingerprint: `${INVESTIGATION_KEY}${cardKey}`,
+      idempotencyKey: `${INVESTIGATION_KEY}${day}:${cardKey}`, allowDuplicate: true,
     });
     if (gate.kind === "merged") return "skipped";
     const card = svc.create({
-      projectId: inv.boardId, status: "backlog", idempotencyKey: `${INVESTIGATION_KEY}${day}:${p.key}`,
-      text, description, createdBy: INVESTIGATION_CREATOR, fingerprint: `${INVESTIGATION_KEY}${p.key}`,
+      projectId: inv.boardId, status: "backlog", idempotencyKey: `${INVESTIGATION_KEY}${day}:${cardKey}`,
+      text, description, createdBy: INVESTIGATION_CREATOR, fingerprint: `${INVESTIGATION_KEY}${cardKey}`,
     });
     note(p.taskId, `Indagine aperta: card ${card.id}.`); // allow-italian: board comment
     return "investigated";
@@ -439,7 +444,8 @@ export function createCures(deps: CureDeps) {
           : raw.key;
         if (seen.has(key)) continue;
         seen.add(key);
-        problems.push({ p: { ...raw, key }, state });
+        const parent = raw.cause === "parent-idle" ? state.task.parentTaskId : null;
+        problems.push({ p: { ...raw, key, cardKey: parent ? `parent-idle:${parent}` : undefined }, state });
       }
       for (const k of cured) if (!seen.has(k)) cured.delete(k);
       for (const { p, state } of problems) {

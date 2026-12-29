@@ -516,6 +516,8 @@ return {
     const gitRoots: string[] = [];
     const rootShas = new Map<string, Set<string>>();
     let cardGitRoot: string | null = null;
+    // The card folder is certainly no repository (a board on a plain folder).
+    let plainCard = false;
     for (let i = 0; i < selected.length; i += SHA_LOOKUP_CONCURRENCY) {
       const batch = selected.slice(i, i + SHA_LOOKUP_CONCURRENCY);
       const results = await Promise.all(batch.map(async (candidate) => ({
@@ -537,6 +539,12 @@ return {
         }
         const notRepository = r !== null && /not a git repository/i.test(r.stderr);
         const unresolved = r === null || !notRepository;
+        // Git answered, and no `.git` sits above (a broken worktree has one):
+        // a plain folder of the card can hold no commit, so it hides none.
+        if (notRepository && !candidate.gitMarker && isWithinRoot(candidate.path, ROOT)) {
+          plainCard ||= candidate.cardRoot;
+          continue;
+        }
         if (candidate.expectedCardRoot || unresolved || candidate.expectedReports.size > 0) {
           const location = displayRoot(candidate.path, home);
           if (candidate.cardRoot) {
@@ -553,6 +561,7 @@ return {
       const searched: string[] = [];
       const foundIn: string[] = [];
       let inCardRepo: boolean | null = null;
+      let unanswered = false;
       const requiredRoots = new Set<string>();
       if (cardGitRoot) requiredRoots.add(cardGitRoot);
       for (const root of gitRoots) {
@@ -579,7 +588,10 @@ return {
             searched.push(displayRoot(result.root, home));
             if (result.root === cardGitRoot) inCardRepo = result.answer;
             if (result.answer === true) { found = true; foundIn.push(result.root); }
-            else if (result.answer === null && requiredRoots.has(result.root)) incomplete.add(displayRoot(result.root, home));
+            else if (result.answer === null) {
+              unanswered = true;
+              if (requiredRoots.has(result.root)) incomplete.add(displayRoot(result.root, home));
+            }
           }
         }
       };
@@ -587,7 +599,10 @@ return {
       await searchRoots(optionalToSearch, true);
       shas.set(sha, found);
       shaLocations.set(sha, searched);
-      if (!found && requiredRoots.size === 0 && incomplete.size === 0) {
+      // With no repository of its own, a plain card folder is answered by the
+      // others: only if there are some and every one of them said no.
+      const othersSaidNo = plainCard && searched.length > 0 && !unanswered;
+      if (!found && requiredRoots.size === 0 && incomplete.size === 0 && !othersSaidNo) {
         incomplete.add(cardGitRoot ? displayRoot(cardGitRoot, home) : displayRoot(ROOT, home));
       }
       if (incomplete.size > 0) shaUnverifiableLocations.set(sha, [...incomplete]);
