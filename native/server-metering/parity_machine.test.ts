@@ -305,6 +305,10 @@ describe("budget governor", () => {
       },
       log: (m) => events.push(["log", m]),
       note: (id, text) => events.push(["note", id, text]),
+      table: () => {
+        const busy = (r: { pid: number }) => ({ pid: r.pid, ppid: 1, command: "busy", cpuPct: 100 });
+        return { rows: step.rows ?? [...runs, ...(step.commands ?? [])].map(busy), launcher: "" };
+      },
       agentCommands: async () => (step.commands ?? []).map((c: object) => ({ ...c })),
       record: async (id, pid) => {
         if (failRecord.includes(id)) throw new Error("disk full");
@@ -331,6 +335,13 @@ describe("budget governor", () => {
   const run = (id: string, pid: number, startedAt: number, more: object = {}) => ({ id, pid, name: id.toUpperCase(), startedAt, ...more });
   const over = (now: number) => ({ now, reading: { used: 10, budget: 5, at: now } });
   const under = (now: number) => ({ now, reading: { used: 1, budget: 5, at: now } });
+
+  test("a light check is not stopped, and one that ends while stopped is released", async () => {
+    const rows = [{ pid: 11, ppid: 1, command: "swift build", cpuPct: 400 }, { pid: 12, ppid: 1, command: "sleep 600", cpuPct: 0 }];
+    const steps = [0, 20_000, 40_000, 60_000, 80_000].map((now) => ({ ...over(now), rows }));
+    const out = await scenario([run("build", 11, 1), run("idle", 12, 2)], steps);
+    expect(out.flatMap((s) => s.events).filter((e: any) => e[0] === "signal")).toEqual([["signal", 11, "SIGSTOP"]]);
+  });
 
   test("freeze, thaw, expiry, immunity, thaw all", async () => {
     const steps = [over(0), over(20_000), over(40_000), over(60_000), under(80_000), under(100_000), over(120_000), over(140_000), over(400_000), over(420_000), { now: 500_000, thawAll: true }, { now: 510_000 }];
