@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { MenuWidth } from '@/lib/popoverStyles';
 import { useT } from '@/hooks/useT';
@@ -34,7 +34,8 @@ export interface SuggestionMenuProps<T> {
    *  holds the open flag. */
   onClose?: () => void;
   /** The field that drives this menu — kept "inside" the dismissal so
-   *  typing/clicking in it never closes it; the caret is left untouched. */
+   *  typing/clicking in it never closes it; the caret is left untouched. When it
+   *  is the textarea itself, the list is also announced from it. */
   inputRef?: React.RefObject<HTMLElement | null>;
   headerIcon?: React.ReactNode;
   headerLabel: string;
@@ -92,10 +93,30 @@ export function SuggestionMenu<T>({
   const anchor = anchorRef ?? boxRef;
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [fieldWidth, setFieldWidth] = useState(0);
+  const ownListId = useId();
+  const listId = listboxId ?? ownListId;
 
   useEffect(() => {
     itemRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
   }, [selectedIndex]);
+
+  // The list is drawn at the end of <body>, far from a textarea that keeps the
+  // focus: these attributes are the only way a screen reader has to reach it. A
+  // combobox (the board's filter, `SuggestField`) says them by itself.
+  useLayoutEffect(() => {
+    const field = inputRef?.current;
+    if (!visible || !(field instanceof HTMLTextAreaElement)) return;
+    const option = itemRefs.current[selectedIndex]?.querySelector('[role="option"]');
+    const named = option && !option.id ? option : null;
+    if (named) named.id = `${listId}-active`;
+    field.setAttribute('aria-controls', listId);
+    if (option) field.setAttribute('aria-activedescendant', option.id);
+    return () => {
+      field.removeAttribute('aria-controls');
+      field.removeAttribute('aria-activedescendant');
+      named?.removeAttribute('id');
+    };
+  }, [visible, inputRef, listId, selectedIndex, items, loading]);
 
   // As wide as the field, followed while it is open (the window or a divider moves).
   useLayoutEffect(() => {
@@ -142,7 +163,7 @@ export function SuggestionMenu<T>({
 
       <div
         role="listbox"
-        id={listboxId}
+        id={listId}
         aria-label={listboxLabel}
         aria-multiselectable={multiSelectable || undefined}
         className="min-h-0 flex-1 overflow-y-auto"
