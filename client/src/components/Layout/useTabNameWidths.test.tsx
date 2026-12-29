@@ -1,0 +1,120 @@
+/**
+ * A title that changes by itself moves no tab. The real hook and the real density
+ * rule, over a strip that answers only what they read from it.
+ * @covers LAYOUT-TABS-01
+ */
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { mount, type Harness } from '../../test/reactHarness';
+import { endInlineRename, startInlineRename, useInlineRename } from '../../state/inlineRename';
+import { tabDensity } from './tabDensity';
+import { useTabNameWidths } from './useTabNameWidths';
+
+const CHROME = 40;
+const WIDE = 2_000;
+const TIGHT = 700;
+
+/** Pane id to the width and the text of its label. */
+let tabs: Map<string, { px: number; text: string }>;
+let named: boolean;
+let harness: Harness | null = null;
+/** What the last render of the hook gave back. */
+const bar = () => harness!.last().hosts[0]!.props.value as ReturnType<typeof useTabNameWidths>;
+const widthOf = (id: string) => bar().widthOf(id, 150);
+const realDocument = globalThis.document;
+
+const strip = {
+  querySelectorAll: () => [...tabs].map(([paneId, { px, text }]) => {
+    const label = { clientWidth: 100, px, textContent: text };
+    return {
+      dataset: { paneId, tabDensity: 'full' },
+      offsetWidth: 100 + CHROME,
+      querySelector: (selector: string) => (selector.includes('pane-tab-label') ? label : null),
+    };
+  }),
+};
+
+function Bar() {
+  const result = useTabNameWidths({ current: strip as unknown as HTMLElement }, true, [...tabs.keys()].join(), () => named);
+  return <input value={result as never} readOnly />;
+}
+
+/** The width of every tab in a strip this wide. */
+const widths = (availablePx: number) =>
+  tabDensity(availablePx, 0, 28, [...tabs.keys()].map((id, i) => ({ naturalPx: widthOf(id), active: i === 0 })), true).widths;
+
+const changeTitle = (id: string, px: number, text = `${id} ${px}`) => {
+  tabs.set(id, { px, text });
+  harness!.rerender();
+};
+
+beforeEach(() => {
+  named = true;
+  tabs = new Map([['a', 130], ['b', 260], ['c', 250], ['d', 100]].map(([id, px]) => [id as string, { px: px as number, text: id as string }]));
+  (globalThis as { document: unknown }).document = {
+    createRange: () => {
+      let px = 0;
+      return { selectNodeContents: (label: { px: number }) => { px = label.px; }, getBoundingClientRect: () => ({ width: px }) };
+    },
+  };
+});
+
+afterEach(() => {
+  harness?.unmount();
+  harness = null;
+  (globalThis as { document: unknown }).document = realDocument;
+});
+
+for (const [name, px] of [['wide', WIDE], ['squeezed', TIGHT]] as const) {
+  test(`a title that grows from 130 to 300 px moves nothing in a ${name} strip, until a tab is closed`, () => {
+    harness = mount(<Bar />);
+    const before = widths(px);
+    changeTitle('a', 300);
+    expect(widths(px)).toEqual(before);
+    changeTitle('a', 20);
+    expect(widths(px)).toEqual(before);
+
+    changeTitle('a', 300);
+    tabs.delete('d');
+    harness.rerender();
+    expect(widthOf('a')).toBe(320);
+    expect(widths(px)).not.toEqual(before.slice(0, 3));
+  });
+}
+
+test('a new order and a new width of the strip read the titles again', () => {
+  harness = mount(<Bar />);
+  changeTitle('a', 200);
+  expect(widthOf('a')).toBe(171);
+  tabs = new Map([...tabs].reverse());
+  harness.rerender();
+  expect(widthOf('a')).toBe(241);
+
+  changeTitle('a', 130);
+  expect(widthOf('a')).toBe(241);
+  bar().remeasure();
+  expect(widthOf('a')).toBe(171);
+});
+
+test('a name the person gives is read at once, for that tab alone', () => {
+  harness = mount(<Bar />);
+  const Field = () => <input onChange={useInlineRename('tab:a') as never} />;
+  startInlineRename('tab:a', () => {});
+  const field = mount(<Field />);
+  (field.last().hosts[0]!.props.onChange as (name: string) => void)('Rinominata');
+  endInlineRename('tab:a');
+  field.unmount();
+  changeTitle('b', 90);
+  changeTitle('a', 200, 'Rinominata');
+  expect(widthOf('a')).toBe(241);
+  expect(widthOf('b')).toBe(301);
+});
+
+test('the stand-in of a name still loading is not held', () => {
+  named = false;
+  harness = mount(<Bar />);
+  named = true;
+  changeTitle('a', 200);
+  expect(widthOf('a')).toBe(241);
+  changeTitle('a', 130);
+  expect(widthOf('a')).toBe(241);
+});

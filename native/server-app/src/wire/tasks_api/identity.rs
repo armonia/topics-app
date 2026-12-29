@@ -89,7 +89,7 @@ fn stores(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     Some(match name {
         "topic_by_session_key" => store::topic_by_session_key(env, text(args, 0)),
         "topic_by_id" => store::topic_by_id(env, text(args, 0)),
-        "archive_topic" => store::archive_topic(env, arg(args, 0).clone()),
+        "archive_topic_fully" => store::archive_topic_fully(env, arg(args, 0).as_str().unwrap_or_default()),
         "stream_of" => store::stream(env, text(args, 0)),
         "streaming_message_id" => store::stream(env, text(args, 0)).map(|s| s["messageId"].clone()),
         "message_by_id" => store::message_by_id(env, text(args, 0)),

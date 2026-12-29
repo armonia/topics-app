@@ -2621,6 +2621,13 @@ Quando la sessione sul disco non esiste più, il messaggio successivo SHALL esse
 preceduto da un RIEPILOGO ricostruito dalle righe salvate, così il modello vede
 il filo del discorso.
 
+Lo stesso SHALL valere per una sessione che su disco c'è ma non ha la storia:
+interrotta dopo aver preso il primo messaggio e prima di registrarlo, ha un
+transcript senza risposte del modello e senza riepilogo. Il riepilogo SHALL
+restare dovuto finché il messaggio che lo porta non è scritto alla sessione, e
+un messaggio rifiutato perché la sessione da riprendere non esiste SHALL essere
+rimandato da sé su una sessione nuova.
+
 Il riepilogo SHALL essere costruito solo quando c'è davvero qualcosa da
 ricostruire: nessun messaggio, o il solo turno appena scritto, NON SHALL
 produrlo.
@@ -2633,6 +2640,11 @@ fornitori SHALL essere SALTATE: sono nostre, non fanno parte della conversazione
 
 Oltre un tetto di turni SHALL essere TRONCATO, e l'omissione SHALL essere
 DICHIARATA. Sotto il tetto NON SHALL essere troncato niente.
+
+#### Scenario: chiusura forzata prima che il messaggio sia registrato
+- **GIVEN** un turno bloccato su una sessione nuova, chiuso a forza
+- **WHEN** arriva il messaggio successivo
+- **THEN** la richiesta al modello SHALL contenere i messaggi precedenti
 
 #### Scenario: rami fratelli
 - **GIVEN** una conversazione con rami alternativi

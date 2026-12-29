@@ -3027,7 +3027,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -6057,7 +6057,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -8579,7 +8579,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -11063,7 +11063,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -13501,7 +13501,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -15901,7 +15901,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",

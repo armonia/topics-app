@@ -3592,8 +3592,9 @@ per la tastiera e per un browser senza IntersectionObserver.
 La larghezza di una tab SHALL dipendere dallo spazio della sua barra, e la barra
 NON SHALL scorrere di lato finché le tab ci possono stare strette. Tre densità,
 ricalcolate solo quando cambiano lo spazio o il numero di tab, mai al passaggio
-del puntatore: piena (150 / 200 / 300 px come prima), compatta (fino a 76 px,
-la attiva mai sotto 120), quadratino (le non attive alte quanto larghe, con
+del puntatore: piena (ogni tab larga quanto il suo nome, `LAYOUT-TABS-01`; sul
+telefono 150 / 200 / 300 px), compatta (96 px per tutte se ci stanno, se no fino
+a 76 px, la attiva mai sotto 120), quadratino (le non attive alte quanto larghe, con
 l'icona o l'iniziale della chat sul suo colore e il segnale di attenzione
 sull'angolo; la attiva almeno 96 px col nome). Una tab sola NON SHALL mai
 scorrere. Chiusa una tab col puntatore nella barra, le altre SHALL restare ferme

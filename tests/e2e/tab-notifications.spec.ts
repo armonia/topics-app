@@ -202,6 +202,7 @@ test.describe("Tab Notification Badges", () => {
 
     const tabA = page.locator(`[data-pane-id="${topicA.id}"]`);
     const badge = tabA.locator("span").filter({ hasText: /^42$/ });
+    const widthBefore = await tabA.evaluate((el) => el.getBoundingClientRect().width);
     await expect(badge).toBeVisible({ timeout: 5000 });
 
     // Verify badge has a background color (not transparent)
@@ -211,11 +212,8 @@ test.describe("Tab Notification Badges", () => {
     expect(bgColor).not.toBe("rgba(0, 0, 0, 0)");
     expect(bgColor).not.toBe("transparent");
 
-    // Tab should maintain fixed width (no layout shift)
-    const tabWidth = await tabA.evaluate(
-      (el) => el.getBoundingClientRect().width
-    );
-    expect(tabWidth).toBe(150);
+    // The badge takes no width of its own (no layout shift).
+    await expect.poll(() => tabA.evaluate((el) => el.getBoundingClientRect().width)).toBe(widthBefore);
   });
 
   test("TAB-BADGE-08: multiple panes show independent badges", async ({
