@@ -3,6 +3,7 @@
  * the composer are the ones of a card's thread (`CommentBubble`, `TaskComposer`):
  * nothing here draws a message of its own. A comment wakes no agent.
  */
+import '../../lib/i18n-board-words';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { PlanComment } from '../../../../shared/plan';
 import { useT } from '../../hooks/useT';
