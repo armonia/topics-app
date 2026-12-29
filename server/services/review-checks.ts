@@ -520,8 +520,7 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
       if (opts.signal?.aborted) break;
       opts.onStep?.(i, "running");
       run = await exec(check, {
-        onState: (state) => opts.onStep?.(i, state),
-        cwd: opts.cwd, timeoutMs, signal: opts.signal, env, taskId: opts.taskId,
+        onState: (state) => opts.onStep?.(i, state), cwd: opts.cwd, timeoutMs, signal: opts.signal, env, taskId: opts.taskId,
         roundStartedAt, commit: opts.commit,
         sampleTreeKB: opts.sampleTreeKB, treeSampleMs: opts.treeSampleMs, onTreeKB,
         localGate: offloaded ? waitForMemory : undefined,

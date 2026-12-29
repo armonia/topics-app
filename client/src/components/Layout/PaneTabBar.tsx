@@ -893,7 +893,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     const parent = bar?.parentElement;
     if (!bar || !strip || !parent) return;
 
-    let resizing = false;
+    let dragging = false;
     const measure = () => {
       const style = getComputedStyle(strip);
       const firstTab = strip.querySelector<HTMLElement>('[data-pane-id]');
@@ -908,7 +908,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       setDensityMeasure((current) => {
         const tabs = naturalTabsRef.current;
         const was = tabDensity(current.availablePx, current.gapPx, current.tabHeightPx, tabs);
-        if (resizing) {
+        if (dragging) {
           // Under a divider the tabs stay while they fit, then give way in steps: exact again when it is let go.
           if (was.widths.reduce((sum, w) => sum + w + next.gapPx, -next.gapPx) <= next.availablePx) return current;
           next.availablePx = Math.floor(next.availablePx / RESIZE_STEP) * RESIZE_STEP;
@@ -923,8 +923,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(parent);
-    const onResizeStart = () => { resizing = true; };
-    const onResizeEnd = () => { resizing = false; measure(); };
+    const onResizeStart = () => { dragging = true; };
+    const onResizeEnd = () => { dragging = false; measure(); };
     window.addEventListener('topics:pane-resize-start', onResizeStart);
     window.addEventListener('topics:pane-resize-end', onResizeEnd);
     for (const child of Array.from(parent.children)) {
