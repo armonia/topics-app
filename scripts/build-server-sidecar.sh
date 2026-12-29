@@ -50,6 +50,24 @@ if [ -z "$OS" ]; then
   esac
 fi
 
+# WHICH PROGRAM the app carries as topics-server: `bun` or `rust`. One tracked
+# word, overridable for a trial build; the shell's build.rs reads the same two.
+PROGRAM="${TOPICS_SERVER_PROGRAM:-$(tr -d '[:space:]' < desktop-tauri/src-tauri/server-program)}"
+case "$PROGRAM" in
+  bun|rust) ;;
+  *) echo "unknown server program '$PROGRAM' (want bun|rust)" >&2; exit 1 ;;
+esac
+
+# $1 = target triple, $2 = `.exe` or empty. The server, and beside it the daemon
+# of the Claude Code chats (tauri.rust-server.conf.json ships both).
+build_rust() {
+  echo "[sidecar] cargo build (Rust server) for $1"
+  cargo build --release --locked --target "$1" --manifest-path server-rs/Cargo.toml
+  cargo build --release --locked --target "$1" --manifest-path native/server-claude-code/Cargo.toml --bin topics-ai-bridge
+  cp "${CARGO_TARGET_DIR:-server-rs/target}/$1/release/topics-server-rs$2" "$OUT_DIR/topics-server-$1$2"
+  cp "${CARGO_TARGET_DIR:-native/server-claude-code/target}/$1/release/topics-ai-bridge$2" "$OUT_DIR/topics-ai-bridge-$1$2"
+}
+
 compile() {
   # $1 = bun --target, $2 = output path
   echo "[sidecar] bun build --compile --target=$1 -> $2"
@@ -75,6 +93,42 @@ compile() {
 # reconcile-kills its live PTYs (the 2026-07-02 incident). So EVERY manual smoke
 # MUST run through this path — it sets a private socket, DATA_DIR, HOME, a high port,
 # AND the standalone kill-switch, and never runs from the repo cwd's default socket.
+if [ "$OS" = "smoke" ] && [ "$PROGRAM" = "rust" ]; then
+  # The same isolation as the Bun smoke below, and the variables the shell sets.
+  # The work folder is left in the system's temporary directory and named.
+  EXE=""
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac
+  TRIPLE="$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')"
+  build_rust "$TRIPLE" "$EXE"
+  WORK="$(mktemp -d)"
+  PORT="${SMOKE_PORT:-13460}"
+  mkdir -p "$WORK/data" "$WORK/fakehome"
+  env NO_TLS=1 BUN_PORT="$PORT" SERVER_HOST=127.0.0.1 TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$WORK/data" \
+    TOPICS_DATA_DIR="$WORK/data" DATA_DIR="$WORK/data/data" TOPICS_HOME="$WORK/home" \
+    TOPICS_DISABLE_PTY_BRIDGE=1 TOPICS_EMBEDDED=1 TOPICS_APP_VERSION=0.0.0-smoke \
+    HOME="$WORK/fakehome" USERPROFILE="$WORK/fakehome" \
+    "$OUT_DIR/topics-server-$TRIPLE$EXE" > "$WORK/smoke.log" 2>&1 &
+  SMOKE_PID=$!
+  cleanup_smoke() { kill "$SMOKE_PID" 2>/dev/null; wait "$SMOKE_PID" 2>/dev/null || true; echo "[smoke] work folder: $WORK"; }
+  trap cleanup_smoke EXIT
+  ok=""
+  for _ in $(seq 1 "${SMOKE_TRIES:-120}"); do
+    if curl -s -o /dev/null "http://127.0.0.1:$PORT/api/topics" 2>/dev/null; then ok=1; break; fi
+    sleep 0.25
+  done
+  if [ -z "$ok" ]; then echo "[smoke] FAIL: server never answered"; tail -30 "$WORK/smoke.log"; exit 1; fi
+  topics_code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/topics")"
+  version="$(curl -s "http://127.0.0.1:$PORT/api/version")"
+  echo "[smoke] /api/topics: $topics_code"
+  echo "[smoke] /api/version: $version"
+  fail=""
+  [ "$topics_code" = "200" ] || fail="/api/topics answered $topics_code"
+  case "$version" in *0.0.0-smoke*) ;; *) fail="${fail:+$fail; }/api/version does not name the version of the shell" ;; esac
+  if [ -n "$fail" ]; then echo "[smoke] FAIL: $fail"; tail -30 "$WORK/smoke.log"; exit 1; fi
+  echo "[smoke] OK"
+  exit 0
+fi
+
 if [ "$OS" = "smoke" ]; then
   # The host's own target: CI smokes the three shipped systems (sidecar-smoke.yml),
   # and Git Bash on Windows reports MINGW*/MSYS*, which used to fall to linux-x64.
@@ -158,6 +212,24 @@ if [ "$OS" = "smoke" ]; then
   grep -qi "PTY bridge daemon" "$WORK/smoke.log" && fail="${fail:+$fail; }the standalone binary reached a PTY bridge"
   if [ -n "$fail" ]; then echo "[smoke] FAIL: $fail"; tail -30 "$WORK/smoke.log"; exit 1; fi
   echo "[smoke] OK"
+  exit 0
+fi
+
+if [ "$PROGRAM" = "rust" ]; then
+  case "$OS" in
+    macos)
+      build_rust aarch64-apple-darwin ""
+      build_rust x86_64-apple-darwin ""
+      for name in topics-server topics-ai-bridge; do
+        lipo -create "$OUT_DIR/$name-aarch64-apple-darwin" "$OUT_DIR/$name-x86_64-apple-darwin" \
+          -output "$OUT_DIR/$name-universal-apple-darwin"
+      done ;;
+    windows) build_rust x86_64-pc-windows-msvc .exe ;;
+    linux) build_rust x86_64-unknown-linux-gnu "" ;;
+    *) echo "unknown OS '$OS' (want macos|windows|linux)" >&2; exit 1 ;;
+  esac
+  echo "[sidecar] done:"
+  ls -lh "$OUT_DIR"
   exit 0
 fi
 
