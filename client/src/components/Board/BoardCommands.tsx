@@ -32,6 +32,8 @@ const PROJECT_MENU = 90;
 const FIRST_PROJECT = 150;
 /** Past the third step, the pixels that let the first project filter in beside the short hint; before them the projects are in the sheet. */
 const PROJECTS_FROM = 80;
+/** The board of every project has no «This project | All projects»: part of that room is the first filter's, a long name included. */
+const NO_SCOPE_ROOM = 30;
 /** The search at the start of each step. Beside the projects the row itself says who gives way (`useSearchRoom`, KANBAN-SEARCH-ROOM-01). */
 const SEARCH_FROM = [0, 144, 144, 200, 208] as const;
 const SEARCH_WHOLE = 248;
@@ -76,7 +78,7 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
       {(tier, spare) => {
         // The projects stand beside the search, and share one room with it, from the third step of a board with more than one.
         const withProjects = mode === 'all' && (tier > 3 || (tier === 3 && spare >= PROJECTS_FROM));
-        const from = SEARCH_FROM[tier]! + (mode === 'all' && tier > 3 ? TIERS_ALL[3] - TIERS[3] : 0);
+        const from = SEARCH_FROM[tier]! + (mode !== 'all' ? 0 : tier > 3 ? TIERS_ALL[3] - TIERS[3] : withProjects ? NO_SCOPE_ROOM : 0);
         let left = spare - (SEARCH_WHOLE - from) - (withProjects ? FIRST_PROJECT : 0);
         const take = (px: number) => { const fits = tier > 3 && left >= px; if (fits) left -= px; return fits; };
         const goalsOnBar = !!goals && take(GOALS_ROOM);
