@@ -67,9 +67,12 @@ riceve e non trasporta la password. Rifiutata: «Annullato».
   8 righe, che di sicuro si vedono, SHALL aprire la finestra con l'avviso,
   sopra il comando, di leggerlo tutto in Topics prima di confermare; l'avviso
   conta nelle 20 righe.
-- L'esecuzione finisce quando finisce la shell del comando: un programma
-  lasciato in sottofondo resta vivo ma non tiene occupato il servizio, e ciò che
-  scrive dopo non arriva più al blocco. Il comando riceve solo i suoi tre
+- L'esecuzione finisce quando finisce la shell del comando, e tutto ciò che è
+  stato scritto fino a quel momento SHALL arrivare al blocco, anche a un lettore
+  lento. Un programma lasciato in sottofondo non tiene occupato il servizio e
+  non viene ucciso, ma l'uscita del comando si chiude: se ci scrive ancora,
+  quella scrittura fallisce e di norma lo termina. Per lasciarlo lavorare si
+  manda altrove ciò che scrive: `programma >file 2>&1 &`. Il comando riceve solo i suoi tre
   canali (ingresso vuoto, uscita, errori), nessun altro del servizio.
 - Chi è accettato ha 5 secondi per mandare la richiesta intera, poi è chiuso.
 - Stop, o un riavvio del server, chiude la chiamata: il servizio uccide il
