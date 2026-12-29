@@ -230,7 +230,8 @@ async fn typing_drag_and_presence_reach_the_others_and_a_guest_reaches_nobody() 
     assert_eq!(types(&b.drain().await), ["drag:end"]);
     // A drop is told to every window, the one that dropped included.
     b.send(json!({ "type": "drag:drop", "topicId": "t", "windowId": "w-b", "sourceWindowId": "w-a" })).await;
-    for peer in [&mut a, &mut b] {
+    // The sender first: its own ping is behind its drop, so the drop has been read by then.
+    for peer in [&mut b, &mut a] {
         let got = peer.drain().await;
         assert_eq!(types(&got), ["drag:accepted"]);
         assert_eq!((got[0]["targetWindowId"].as_str(), got[0]["sourceWindowId"].as_str()), (Some("w-b"), Some("w-a")));
