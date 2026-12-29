@@ -20,16 +20,25 @@
  */
 import { describe, expect, test } from "bun:test";
 import { createTasksRouter } from "./tasks";
-import { freshDb, makeCtx, call } from "./tasks-test-support";
+import { freshDb, makeCtx, call, rawCall } from "./tasks-test-support";
 
 describe("DELETE on a card that quotes the owner", () => {
-  test("goes through with no note: no quote is asked yet", async () => {
+  test("an agent's archive with no note is refused 409 and the card stays", async () => {
     const db = freshDb();
+    db.run("CREATE TABLE people (id TEXT PRIMARY KEY, display_name TEXT NOT NULL)");
+    db.run("CREATE TABLE installation_owners (person_id TEXT PRIMARY KEY)");
+    db.run(`CREATE TABLE messages (
+      id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, blocks TEXT, timestamp TEXT, author_person_id TEXT
+    )`);
+    db.run("INSERT INTO people (id, display_name) VALUES ('owner', 'Attilio Cianci')");
+    db.run("INSERT INTO installation_owners (person_id) VALUES ('owner')");
     const r = createTasksRouter(makeCtx(db, []), { onEnterTodo() {}, onLeaveTodo() {}, resume: async () => {} } as any);
     const card = await (await call(r, "POST", "/api/boards/pX/tasks", { text: "sidebar", description: "The owner: «put the area picker in the sidebar»" }))!.json();
-    const res = await call(r, "DELETE", `/api/boards/pX/tasks/${card.id}`);
-    expect(res!.status).toBe(200);
-    expect((db.prepare("SELECT archived FROM tasks WHERE id = ?").get(card.id) as any).archived).toBe(1);
+    // An agent's shell: a DELETE without the interface mark (`call` would send the person's one).
+    const res = await rawCall(r, "DELETE", `/api/boards/pX/tasks/${card.id}`);
+    expect(res!.status).toBe(409);
+    expect(await res!.text()).toContain("archive_needs_owner_quote");
+    expect((db.prepare("SELECT archived FROM tasks WHERE id = ?").get(card.id) as any).archived).toBe(0);
   });
 });
 

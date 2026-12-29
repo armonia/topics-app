@@ -67,6 +67,8 @@ pub trait ContextPorts {
     fn topic_memory_dir(&self) -> String;
     /// `declaredWindowForModel` (usage/declared-windows).
     fn declared_window(&self, model: Option<&str>) -> Option<u64>;
+    /// `evidenceFolderOfChat(db, topic)` (services/chat-evidence).
+    fn evidence_folder(&self, topic_id: &str, session_key: &str) -> String;
     /// `os.homedir()`.
     fn home_dir(&self) -> String;
 }

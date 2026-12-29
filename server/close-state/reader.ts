@@ -99,10 +99,12 @@ interface TailRow {
   cardNotice: number;
 }
 
+// `INDEXED BY`: by `session_key` alone SQLite reads and sorts the whole chat for its last three rows.
+// The index is as old as the table (001-initial.sql).
 const ROWS_BACK = `SELECT rowid, role, content, timestamp AS at, sort_order AS position, COALESCE(partial, 0) AS partial, end_reason AS ended,
          CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END AS marks,
          CASE WHEN role = 'assistant' THEN ${CARD_NOTICE_SQL} END AS cardNotice
-    FROM messages WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?`;
+    FROM messages INDEXED BY idx_messages_session_order WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?`;
 
 /** What an assistant row is when no turn closed it: its blocks are asked for the few that decide. */
 function noticeKind(db: Database, rowid: number): "stop-line" | "notice" | "failure" | null {

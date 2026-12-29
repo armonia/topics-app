@@ -333,6 +333,8 @@ fn spawn(host: &dyn ChecksHost, check: &ReviewCheck, opts: &ExecOpts) -> Result<
         .args(&argv[1..])
         .current_dir(&opts.cwd)
         .env("CI", "1")
+        // Says Topics started it, to whoever finds it stopped and orphaned.
+        .env("TOPICS_CHECK_RUN", "1")
         // `CI` alone would switch the gate semaphore off.
         .env("TOPICS_GATE_SLOTS", slots)
         .env("NO_COLOR", "1")

@@ -9,6 +9,7 @@ import { isEligibleGlobalOrchestratorSession, isGlobalOrchestratorTopic, present
 import { archiveTopicFully, reopenTopicFully } from "../services/archive-topic";
 import { dropTurnCheckpoints } from "../services/turn-checkpoints";
 import { recordRetirement } from "../services/retirement";
+import { announceChatArchived } from "../services/card-close";
 import { parkTopicSession } from "../lib/session-parking";
 import { EFFORT_TIERS } from "../../shared/effort";
 import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
@@ -395,6 +396,7 @@ export function createTopicUpdateRoutes(
             parkClaudeSession: parkTopicSession,
             recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, "archive"),
             cancelPendingAsk: (sk, reason) => closeAskedTurn({ ctx, abortRoute }, sk, reason),
+            announceArchived: (id) => announceChatArchived(ctx.db, id),
             stopProcesses: stopTopicProcesses,
           }, params.id);
           // Bug #12: if the purge fails we return 500 — topic is archived but

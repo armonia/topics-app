@@ -3,6 +3,8 @@
 
 use std::cell::Cell;
 use std::collections::HashSet;
+use std::future::Future;
+use std::panic::Location;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -10,7 +12,8 @@ use std::time::Duration;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
-use crate::off_loop::off_the_loop;
+use crate::off_loop::off_the_loop_of;
+use crate::writer_watch::WriterHold;
 
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -130,17 +133,23 @@ impl Db {
         self.inner.path.as_deref()
     }
 
-    pub async fn read<T: Send + 'static>(
+    // Not an `async fn`: the line of its caller is known only until the first await.
+    #[track_caller]
+    pub fn read<T: Send + 'static>(
         &self,
         query: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
-    ) -> Result<T, DbError> {
-        let db = self.clone();
-        tokio::task::spawn_blocking(move || db.read_blocking(query)).await.map_err(|e| DbError::Stopped(e.to_string()))?
+    ) -> impl Future<Output = Result<T, DbError>> + Send {
+        let (db, at) = (self.clone(), Location::caller());
+        async move {
+            let work = move || off_the_loop_of(at, || db.read_here(query));
+            tokio::task::spawn_blocking(work).await.map_err(|e| DbError::Stopped(e.to_string()))?
+        }
     }
 
     /// For code that is not async. Reached from an async thread it does not stop it.
+    #[track_caller]
     pub fn read_blocking<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
-        off_the_loop(|| self.read_here(query))
+        off_the_loop_of(Location::caller(), || self.read_here(query))
     }
 
     fn read_here<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
@@ -170,22 +179,34 @@ impl Db {
 
     /// One writer at a time. A statement that touches a table Rust does not own
     /// fails with [`DbError::NotOwned`] and changes nothing.
-    pub async fn write<T: Send + 'static>(
+    ///
+    /// `change` runs while every other write of the server waits. It must not wait for
+    /// anybody: another write, a lock, a turn or an answer of the dispatcher, each of
+    /// which may be held by one of the writes that wait.
+    #[track_caller]
+    pub fn write<T: Send + 'static>(
         &self,
         change: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
-    ) -> Result<T, DbError> {
-        let db = self.clone();
-        tokio::task::spawn_blocking(move || db.write_blocking(change)).await.map_err(|e| DbError::Stopped(e.to_string()))?
+    ) -> impl Future<Output = Result<T, DbError>> + Send {
+        let (db, at) = (self.clone(), Location::caller());
+        async move {
+            let work = move || off_the_loop_of(at, || db.write_here(at, change));
+            tokio::task::spawn_blocking(work).await.map_err(|e| DbError::Stopped(e.to_string()))?
+        }
     }
 
+    /// [`Db::write`] for code that is not async.
+    #[track_caller]
     pub fn write_blocking<T>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
-        off_the_loop(|| self.write_here(change))
+        let at = Location::caller();
+        off_the_loop_of(at, || self.write_here(at, change))
     }
 
-    fn write_here<T>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
+    fn write_here<T>(&self, at: &'static Location<'static>, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
         let inner = &*self.inner;
         let path = inner.path.as_ref().ok_or(DbError::Unavailable)?;
         let mut writer = lock(&inner.writer);
+        let _hold = WriterHold::note(at);
         if writer.is_none() {
             *writer = Some(open_writer(path, inner.owned.clone(), inner.refused.clone())?);
         }
@@ -229,6 +250,8 @@ fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<O
             AuthAction::Pragma { pragma_value: None, .. } => return Authorization::Allow,
             // These take a table or an index as their value and only read the schema.
             AuthAction::Pragma { pragma_name, .. } if SCHEMA_READS.contains(&pragma_name) => return Authorization::Allow,
+            // Gives free pages back to the disk: no table and no setting changes.
+            AuthAction::Pragma { pragma_name: "incremental_vacuum", .. } => return Authorization::Allow,
             // Schema changes, attached files and settings of the connection.
             _ => {
                 *lock(&refused) = Some("(schema or connection)".into());
@@ -276,6 +299,20 @@ mod tests {
         db.write(|c| c.execute_batch("BEGIN; INSERT INTO mine VALUES (2)")).await.unwrap();
         let rows: i64 = db.read(|c| c.query_row("SELECT COUNT(*) FROM mine", [], |r| r.get(0))).await.unwrap();
         assert_eq!(rows, 0);
+    }
+
+    #[test]
+    fn the_writer_gives_free_pages_back() {
+        let path = std::env::temp_dir().join(format!("core-db-vacuum-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        Connection::open(&path).unwrap().execute_batch("PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; CREATE TABLE mine (v BLOB)").unwrap();
+        let db = Db::new(Some(path), ["mine".to_string()]);
+        let free = |db: &Connection| db.query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0));
+        db.write_blocking(|c| c.execute_batch("INSERT INTO mine VALUES (randomblob(100000)); DELETE FROM mine")).unwrap();
+        assert!(db.read_blocking(free).unwrap() > 0);
+        db.write_blocking(|c| c.prepare("PRAGMA incremental_vacuum(1000)")?.query([])?.mapped(|_| Ok(())).collect::<rusqlite::Result<Vec<_>>>()).unwrap();
+        assert_eq!(db.read_blocking(free).unwrap(), 0);
+        assert!(matches!(db.write_blocking(|c| c.pragma_update(None, "auto_vacuum", 0)), Err(DbError::NotOwned(_))));
     }
 
     /// Every reader held by a query that asks for one more: nobody would give one back.
