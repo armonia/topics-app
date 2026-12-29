@@ -12,17 +12,14 @@ import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
 // modali, questo file entra nel grafo che i test unitari importano davvero —
 // e con l'alias due suite morivano su «Cannot find module» prima di eseguire
 // una riga.
-import { computeMenuPosition } from '../../lib/popoverPosition';
+import { placePanel } from '../../lib/popoverPosition';
 import { toFixed } from '../../lib/fixedFrame';
-import { useOnScreenKeyboard, visibleBottom } from '../../lib/onScreenKeyboard';
+import { useOnScreenKeyboard } from '../../lib/onScreenKeyboard';
 import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER, menuWidthCss, type MenuWidth } from '../../lib/popoverStyles';
 import { LevelFrame } from './LevelFrame';
 import { LevelInsideContext } from './levelFrameContext';
 import { useExitGhost } from '../../lib/exitGhost';
 import { keepSystemMenuOffPanel } from '../../lib/contextMenuOrigin';
-
-/** The window margin `computeMenuPosition` keeps by default. */
-const MENU_EDGE_PX = 8;
 
 /**
  * Menu — the ONE anchored-popover primitive. Every custom menu / dropdown in the
@@ -134,7 +131,8 @@ export function Menu({
   const dialogLayer = useContext(DialogLayerContext);
   const panelRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number | null } | null>(null);
+  const ownMaxRef = useRef(Infinity);
 
   // Il foglio dal basso si spinge giù col dito (hooks/useSheetDrag). Sul
   // cartellino ancorato del desktop non c'è niente da trascinare.
@@ -155,19 +153,13 @@ export function Menu({
     const anchor = anchorRef.current;
     const panel = panelRef.current;
     if (!anchor || !panel) return;
-    const a = anchor.getBoundingClientRect();
     const p = panel.getBoundingClientRect();
-    const next = computeMenuPosition(a, { width: p.width, height: p.height }, { align, side, gap });
-    // `Menu` applies no ceiling: the panel keeps its own `max-h`. A panel that
-    // fits on neither side and opens below the trigger (the roomier side, model
-    // selector revision 2026-10-04 §4.2) would then run off the bottom edge,
-    // as the task drawer's changes panel did. It slides up into the window
-    // instead, where it stayed before that rule. The model selector sizes
-    // itself to the roomier side, so it never gets here.
-    const vh = visibleBottom();
-    const runsOffBottom = next.placement === 'below' && next.top + p.height > vh - MENU_EDGE_PX;
-    const top = runsOffBottom ? Math.max(MENU_EDGE_PX, vh - MENU_EDGE_PX - p.height) : next.top;
-    setPos(toFixed({ top, left: next.left }));
+    // The panel's natural height. While the ceiling below cuts it, that is its
+    // content, up to the `max-h` it had of its own.
+    const cut = panel.style.maxHeight !== '';
+    if (!cut) ownMaxRef.current = parseFloat(getComputedStyle(panel).maxHeight) || Infinity;
+    const height = cut ? Math.min(ownMaxRef.current, panel.scrollHeight + panel.offsetHeight - panel.clientHeight) : p.height;
+    setPos(toFixed(placePanel(anchor.getBoundingClientRect(), { width: p.width, height }, { align, side, gap })));
   }, [anchorRef, align, side, gap]);
 
   // Measure the real panel and place it BEFORE paint; keep it placed while open.
@@ -323,6 +315,7 @@ export function Menu({
                 top: pos?.top ?? -9999,
                 left: pos?.left ?? -9999,
                 width: menuWidthCss(width),
+                ...(pos?.maxHeight ? { maxHeight: pos.maxHeight, overflowY: 'auto' as const } : null),
                 zIndex: Z_POPOVER,
                 // Hidden for the one layout pass before we've measured, so the
                 // menu never flashes at the guess position.
