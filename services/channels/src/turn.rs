@@ -340,7 +340,7 @@ fn taken_steers(db: &Db, r: &TurnRow) -> Vec<(i64, Option<String>)> {
 }
 
 /// The message of this turn entered a turn in flight (`steer`), and a turn before it sent something to this chat after
-/// it arrived: that was its answer, under the id of the turn that wrote it. 28/12: the owner's question was answered
+/// it arrived, other than a wait notice (`is_wait_notice`): that was its answer, under the id of the turn that wrote it. 28/12: the owner's question was answered
 /// «Sì, …» as `invio:1003394`, then its own row (1003402) went back to the queue, read that turn's NO_REPLY and was
 /// asked again, a second answer 21 minutes later. Returns (sending turn, when).
 fn answered_by_joined_turn(db: &Db, r: &TurnRow) -> Option<(i64, i64)> {
@@ -349,6 +349,7 @@ fn answered_by_joined_turn(db: &Db, r: &TurnRow) -> Option<(i64, i64)> {
             "SELECT t.id, o.created FROM outbox o JOIN turns t ON o.origin IN ('invio:' || t.id, 'manda:' || t.id)
               WHERE t.key = ?1 AND t.id < ?2 AND o.channel = ?3 AND o.chat = ?4 AND o.status NOT IN ('failed', 'cancelled')
                 AND o.created >= (SELECT created FROM turns WHERE id = ?2)
+                AND NOT EXISTS (SELECT 1 FROM log WHERE what = 'invio_di_attesa' AND detail = 'outbox:' || o.id)
                 AND EXISTS (SELECT 1 FROM log WHERE what IN ('messaggio_nel_turno', 'messaggio_nel_turno_tardi') AND detail LIKE 'turno:' || ?2 || ' %')
               ORDER BY o.created DESC LIMIT 1",
             (&r.key, r.id, &r.channel, &r.chat),
@@ -370,7 +371,8 @@ fn overdue_estimate(db: &Db, turn: i64, now: i64) -> Option<(i64, i64)> {
     }
     let spoken: i64 = c
         .query_row(
-            "SELECT (SELECT COUNT(*) FROM outbox WHERE origin = 'invio:' || ?1 AND created > ?2)
+            "SELECT (SELECT COUNT(*) FROM outbox o JOIN turns t ON t.id = ?1 AND o.channel = t.channel AND o.chat = t.chat
+                      WHERE o.origin IN ('invio:' || ?1, 'manda:' || ?1) AND o.created > ?2)
                   + (SELECT COUNT(*) FROM log WHERE what = 'stima_scaduta_detta' AND detail = 'turno:' || ?1 || ' ' || ?2)",
             (turn, given),
             |x| x.get(0),
@@ -379,10 +381,11 @@ fn overdue_estimate(db: &Db, turn: i64, now: i64) -> Option<(i64, i64)> {
     (spoken == 0).then_some((given, minutes))
 }
 
-/// The estimate a turn writes in a message is remembered with its time: the queue empties the text of a delivered
-/// message, and `overdue_estimate` needs it later.
-fn note_estimate(db: &Db, turn: Option<i64>, text: &str) {
-    if let (Some(turn), Some(minutes)) = (turn, crate::tick::eta_from_text(text)) {
+/// The estimate of its work a turn writes to its own chat is remembered with its time: the queue empties the text of a
+/// delivered message, and `overdue_estimate` needs it later.
+fn note_estimate(db: &Db, turn: Option<i64>, channel: &str, chat: &str, text: &str) {
+    let own_chat = |turn: i64| db.lock().unwrap().query_row("SELECT 1 FROM turns WHERE id = ?1 AND channel = ?2 AND chat = ?3", (turn, channel, chat), |_| Ok(())).is_ok();
+    if let (Some(turn), Some(minutes)) = (turn.filter(|t| own_chat(*t)), crate::tick::work_estimate(text)) {
         note(db, "stima_detta", &format!("turno:{turn} {minutes}"));
     }
 }
@@ -524,7 +527,11 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
         if let Some(ogg) = crate::media::speak(text).await {
             if let Some(n) = Outbox::writer(db.clone()).enqueue(Message { channel, chat, thread, text: "", origin: &origin, media: Some(&ogg) }) {
                 invite_from_text(db, turn, text);
-                note_estimate(db, Some(turn), text);
+                note_estimate(db, Some(turn), channel, chat, text);
+                // the voice row carries no text for the outbox to classify
+                if crate::tick::is_wait_notice(text) {
+                    note(db, "invio_di_attesa", &format!("outbox:{n}"));
+                }
                 out.push(format!("in coda ({n}), a voce"));
                 voiced = true;
             }
@@ -542,7 +549,7 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
     let queued = if turn.is_some_and(|t| walled_and_running(db, t)) { outbox.enqueue_held(message) } else { outbox.enqueue(message) };
     match queued {
         Some(n) => {
-            note_estimate(db, turn, text);
+            note_estimate(db, turn, channel, chat, text);
             out.push(format!("in coda ({n})"));
         }
         // fermato dalle regole d'uscita: lo si dice all'agente, che altrimenti crederebbe partito il messaggio
@@ -2802,7 +2809,8 @@ impl TurnQueue {
                 crate::voice::progress_ready(&r.channel, &r.chat, r.meta.msg_id.as_deref(), &l.tools);
                 // 28/12, turn 1003403: «about 10 minutes», then 35 of work with no word
                 let now = self.now();
-                if let Some((given, minutes)) = overdue_estimate(&self.db, r.id, now) {
+                // only in the owner's direct chat, like the «taken» note (`joined_note`)
+                if let Some((given, minutes)) = overdue_estimate(&self.db, r.id, now).filter(|_| r.meta.owner && r.chat_type == "dm") {
                     note(&self.db, "stima_scaduta_detta", &format!("turno:{} {given}", r.id));
                     let line = format!("⏳ Ho superato la stima di {minutes} minuti: ci sto ancora lavorando (da {} minuti) e ti scrivo appena finisco.", (now - started).max(0) / 60_000);
                     self.outbox.enqueue(Message { channel: &r.channel, chat: &r.chat, thread: thread.as_deref(), text: &line, origin: "attesa", media: None });

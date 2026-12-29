@@ -115,7 +115,7 @@ test("the check on a reply to the owner keeps its Rust tests", () => {
 
 test("a long turn answered once, timed from its cut and past its estimate keeps its Rust tests", () => {
   const read = (name: string) => readFileSync(join(SRC, "../tests", name), "utf8");
-  expect(read("joined_answer.rs")).toContain("fn a_question_answered_by_the_turn_it_joined_is_not_asked_again");
+  expect(read("joined_answer.rs")).toContain("fn a_joined_question_is_asked_again_only_if_no_answer_left");
   expect(read("cut_grace.rs")).toContain("fn a_cut_seen_late_does_not_get_a_whole_grace_again_and_leaves_its_times_in_the_log");
   expect(read("overdue_estimate.rs")).toContain("fn a_turn_past_the_estimate_it_gave_says_it_is_still_working_once");
 });

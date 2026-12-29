@@ -142,11 +142,12 @@ fn texts(db: &Db, sql: &str) -> Vec<String> {
     q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_question_answered_by_the_turn_it_joined_is_not_asked_again() {
+/// Runs the scenario: the turn in flight sends `said` after the question joined it, then closes with NO_REPLY.
+/// Returns (the extra rounds asked, what left for the chat, the POSTs Topics received).
+async fn scenario(name: &str, said: &str) -> (Vec<String>, Vec<String>, usize) {
     let release = Arc::new(AtomicBool::new(false));
     let (url, took) = fake_topics(Arc::clone(&release));
-    let dir = std::env::temp_dir().join(format!("jc-joined-answer-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jc-joined-answer-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("engine.json"), json!({"agents": {"main": {"workspace": dir.display().to_string()}}, "topics": url}).to_string()).unwrap();
@@ -166,14 +167,25 @@ async fn a_question_answered_by_the_turn_it_joined_is_not_asked_again() {
     wait_for("the question joins the turn", || took.lock().unwrap().steered).await;
     wait_for("the row is marked joined", || !texts(&db, "SELECT what FROM log WHERE what = 'messaggio_nel_turno'").is_empty()).await;
     // the agent of the turn in flight reads the question and answers it under the id of ITS turn
-    jarvis_channels::turn::send_explicit(&dir, &db, "whatsapp", "100@lid", None, &first.to_string(), "Sì, è online.", None).await;
+    jarvis_channels::turn::send_explicit(&dir, &db, "whatsapp", "100@lid", None, &first.to_string(), said, None).await;
     release.store(true, Ordering::SeqCst);
     queue.idle().await;
 
     let asked_again = texts(&db, "SELECT detail FROM log WHERE what = 'proprietario_senza_risposta'");
     let out = texts(&db, "SELECT origin || ' ' || COALESCE(text, '') FROM outbox WHERE chat = '100@lid' AND origin != 'attesa' ORDER BY id");
+    let posts = took.lock().unwrap().posts;
+    std::fs::remove_dir_all(&dir).ok();
+    (asked_again, out, posts)
+}
+
+// one test, the two scenarios in a row: the service folder is an environment variable
+#[tokio::test(flavor = "multi_thread")]
+async fn a_joined_question_is_asked_again_only_if_no_answer_left() {
+    let (asked_again, out, posts) = scenario("answer", "Sì, è online.").await;
     assert!(asked_again.is_empty(), "the question had its answer: {asked_again:?}, outbox {out:?}");
     assert_eq!(out.len(), 1, "one answer, not a second one later: {out:?}");
-    assert_eq!(took.lock().unwrap().posts, 3, "the turn, the steer, the resend under the same key: no extra round");
-    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(posts, 3, "the turn, the steer, the resend under the same key: no extra round");
+
+    let (asked_again, out, _) = scenario("notice", "Ci lavoro, ci vogliono circa 10 minuti.").await;
+    assert_eq!(asked_again.len(), 1, "a wait notice is not an answer: the extra round runs, outbox {out:?}");
 }
