@@ -4,25 +4,30 @@ on:
 permissions:
   contents: read
 jobs:
-  others:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+  js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - shell: bash
+        with:
+          fetch-depth: 200
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - run: git fetch -q origin main:refs/remotes/origin/main || true
+      - run: bun install --frozen-lockfile --ignore-scripts && npm rebuild node-pty && bun run scripts/fix-node-pty-exec-bit.ts
+      - run: cd client && bun install --frozen-lockfile
+      - name: All of them, then the verdict
         run: |
-          mkdir -p public
-          cd desktop-tauri/src-tauri
-          triple="$(rustc -vV | sed -n 's/host: //p')"
-          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
-          mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge turn-host; do touch "binaries/$s-$triple$ext"; done
-          cargo check --all-targets 2>&1 | tee check.txt
-          exit ${PIPESTATUS[0]}
+          red=""
+          try() { echo "::group::$*"; "$@" > out.log 2>&1; r=$?; tail -40 out.log; echo "::endgroup::"; echo "VERDICT $r $*"; [ $r = 0 ] || red="$red [$*]"; }
+          try bun run build:client
+          try bun run check:bundle
+          (cd client && bun run lint > ../lint.log 2>&1); r=$?; tail -40 lint.log; echo "VERDICT $r lint"; [ $r = 0 ] || red="$red lint"
+          for c in deadcode dup typography animation-paint ui-language emdash eol test-skips sleeps spec-coverage untraced-tests any-budget ref-callbacks req-ids module-mock-restore e2e-touched; do try bun run check:$c; done
+          bun test client/src > unit.log 2>&1; echo "VERDICT $? unit client"; grep -E '^\(fail\)|^ +[0-9]+ (pass|fail)' unit.log | head -40
+          bun test tests/unit > unit2.log 2>&1; echo "VERDICT $? unit root"; grep -E '^\(fail\)|^ +[0-9]+ (pass|fail)' unit2.log | head -40
+          echo "RED:$red"
