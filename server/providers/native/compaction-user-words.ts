@@ -194,15 +194,16 @@ function quotedList(words: readonly PersonWord[], budget: number): string {
   // Each entry costs its label, its files and a newline, whatever is left of its text.
   const frames = words.map((_, i) => labels[i]!.length + files[i]!.length + 1);
   const floors = texts.map((t, i) => frames[i]! + floorSize(t));
-  // Half the budget is the newest messages': past the ceiling they are not cut down with the rest.
-  for (let i = texts.length - 1, used = 0; i >= 0; i--) {
+  const over = floors.reduce((a, b) => a + b, 0) > budget;
+  // Only when even shortened they do not all fit, half the budget is the newest messages', whole.
+  for (let i = texts.length - 1, used = 0; over && i >= 0; i--) {
     const whole = frames[i]! + Math.min(texts[i]!.length, PERSON_WORD_MAX) + (texts[i]!.length > PERSON_WORD_MAX ? CUT.length : 0);
     if ((used += whole) > budget / 2) break;
     floors[i] = whole;
   }
   let first = 0;
   let room = budget;
-  if (floors.reduce((a, b) => a + b, 0) > budget) {
+  if (over) {
     room -= omittedLine(words.length).length + 1;
     first = words.length;
     for (let used = 0; first > 0 && used + floors[first - 1]! <= room; first--) used += floors[first - 1]!;

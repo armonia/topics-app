@@ -132,9 +132,10 @@ fn quoted_list(words: &[PersonWord], budget: usize) -> String {
     // Each entry costs its label, its files and a newline, whatever is left of its text.
     let frames: Vec<usize> = labels.iter().zip(&files).map(|(label, files)| len16(label) + len16(files) + 1).collect();
     let mut floors: Vec<usize> = frames.iter().zip(&texts).map(|(frame, text)| frame + floor_size(text)).collect();
-    // Half the budget is the newest messages': past the ceiling they are not cut down with the rest.
+    let over = floors.iter().sum::<usize>() > budget;
+    // Only when even shortened they do not all fit, half the budget is the newest messages', whole.
     let mut used = 0;
-    for ((floor, frame), text) in floors.iter_mut().zip(&frames).zip(&texts).rev() {
+    for ((floor, frame), text) in floors.iter_mut().zip(&frames).zip(&texts).rev().filter(|_| over) {
         let whole = frame + len16(text).min(PERSON_WORD_MAX) + if len16(text) > PERSON_WORD_MAX { CUT.len() } else { 0 };
         used += whole;
         if used > budget / 2 {
@@ -143,7 +144,7 @@ fn quoted_list(words: &[PersonWord], budget: usize) -> String {
         *floor = whole;
     }
     let (mut first, mut room) = (0, budget);
-    if floors.iter().sum::<usize>() > budget {
+    if over {
         room = room.saturating_sub(len16(&omitted_line(words.len())) + 1);
         first = words.len();
         let mut used = 0;
