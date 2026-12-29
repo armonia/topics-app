@@ -295,16 +295,9 @@ impl Follow {
             return true;
         }
         // The replay came before the ack: still nothing folded means an empty journal.
-        if lock(&self.bytes).consumed > 0 {
-            return true;
-        }
         // Bytes stored and none replayed: the broker could not read its store, and
         // the turn may be at work.
-        let empty = owner.broker.list().await.is_ok_and(|all| all.iter().any(|s| s.id == self.id && s.end_offset == 0));
-        if self.is_settled() {
-            return false;
-        }
-        if !empty || lock(&self.bytes).consumed > 0 {
+        if lock(&self.bytes).consumed > 0 || attached.end_offset > 0 {
             return true;
         }
         let resend = {

@@ -104,6 +104,9 @@ async fn a_host_that_never_starts_gets_the_turn_twice_more_then_the_chat_reads_w
     }
     assert!(heard.names().is_empty());
     w.detached.resync("topic:t1", now + 180_000).await;
+    // The probe's own answer is enough: a list a silent broker leaves unanswered
+    // is retried, and can recycle the socket every other chat is on.
+    assert_eq!(w.broker.listed(), 0);
     let r = soon(running).await.unwrap();
     assert_eq!(r.terminal.unwrap()["msg"], NEVER_STARTED_MESSAGE);
     assert_eq!(heard.last(), ("onError".into(), vec![NEVER_STARTED_MESSAGE.into()]));

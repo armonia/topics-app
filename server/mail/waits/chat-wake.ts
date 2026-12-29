@@ -60,6 +60,7 @@ export function chatWake(deps: ChatWakeDeps): (wait: ChatWakeTarget) => Promise<
       const code = ((await resp.json().catch(() => null)) as { code?: unknown } | null)?.code;
       if (code === "duplicate_message") return "done";
       if (code === "stream_in_flight") {
+        for (const [id, until] of notBefore) if (until <= now()) notBefore.delete(id);
         notBefore.set(wait.id, now() + BUSY_RETRY_MS);
         return "retry";
       }

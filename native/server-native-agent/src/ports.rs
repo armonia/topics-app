@@ -347,6 +347,8 @@ pub struct Attached {
     pub alive: bool,
     pub missing: bool,
     pub exit_code: Option<i64>,
+    /// The bytes the broker has stored, also when it could not read them back.
+    pub end_offset: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

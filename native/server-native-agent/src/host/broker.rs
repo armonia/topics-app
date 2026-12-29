@@ -76,11 +76,11 @@ impl Broker for Bridge {
     }
     async fn attach_whole(&self, id: &str, offset: u64, tries: Option<u32>) -> Result<Attached, String> {
         let found = self.client()?.attach_whole(id, offset, tries).await.map_err(|e| e.to_string())?;
-        Ok(Attached { alive: found.alive, missing: found.missing, exit_code: found.exit_code.map(i64::from) })
+        Ok(Attached { alive: found.alive, missing: found.missing, exit_code: found.exit_code.map(i64::from), end_offset: found.end_offset })
     }
     async fn attach_probe(&self, id: &str, offset: u64) -> Result<Attached, String> {
         let found = self.client()?.attach(id, offset, Some(1)).await.map_err(|e| e.to_string())?;
-        Ok(Attached { alive: found.alive, missing: found.missing, exit_code: found.exit_code.map(i64::from) })
+        Ok(Attached { alive: found.alive, missing: found.missing, exit_code: found.exit_code.map(i64::from), end_offset: found.end_offset })
     }
     async fn has_live_session(&self, id: &str) -> Result<bool, String> {
         Ok(self.client()?.has_live_session(id).await)

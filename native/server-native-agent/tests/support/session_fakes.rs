@@ -99,6 +99,8 @@ struct Table {
     slow_spawn: bool,
     /// The store cannot be read back: an attach replays nothing.
     unreadable: bool,
+    /// How many times the sessions were listed.
+    listed: usize,
     unreachable: Option<String>,
 }
 
@@ -130,6 +132,9 @@ impl MemoryBroker {
     }
     pub fn unreadable(&self) {
         self.0.lock().unwrap().unreadable = true;
+    }
+    pub fn listed(&self) -> usize {
+        self.0.lock().unwrap().listed
     }
     pub fn unreachable(&self, why: &str) {
         self.0.lock().unwrap().unreachable = Some(why.into());
@@ -265,10 +270,10 @@ impl Broker for MemoryBroker {
         let (sink, bytes, attached) = {
             let mut t = self.0.lock().unwrap();
             let sink = t.sinks.get(id).filter(|_| !t.unreadable).cloned();
-            let Some(s) = t.sessions.get_mut(id) else { return Ok(Attached { alive: false, missing: true, exit_code: None }) };
+            let Some(s) = t.sessions.get_mut(id) else { return Ok(Attached { alive: false, missing: true, exit_code: None, end_offset: 0 }) };
             s.attached = true;
             let bytes = s.store.get(offset as usize..).unwrap_or_default().to_vec();
-            (sink, bytes, Attached { alive: s.alive, missing: false, exit_code: s.exit_code })
+            (sink, bytes, Attached { alive: s.alive, missing: false, exit_code: s.exit_code, end_offset: s.store.len() as u64 })
         };
         if let Some(sink) = sink.filter(|_| !bytes.is_empty()) {
             sink.on_data(&bytes, offset);
@@ -279,7 +284,8 @@ impl Broker for MemoryBroker {
         Ok(self.0.lock().unwrap().sessions.get(id).is_some_and(|s| s.alive))
     }
     async fn list(&self) -> Result<Vec<BrokerSession>, String> {
-        let t = self.0.lock().unwrap();
+        let mut t = self.0.lock().unwrap();
+        t.listed += 1;
         Ok(t.sessions.iter().map(|(id, s)| BrokerSession { id: id.clone(), alive: s.alive, end_offset: s.store.len() as u64, created_at: None }).collect())
     }
     fn on_reconnect(&self, hook: Box<dyn Fn() + Send + Sync>) -> Box<dyn FnOnce() + Send> {
