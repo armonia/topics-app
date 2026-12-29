@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync, appendFil
 import { tmpdir } from "os";
 import { join } from "path";
 import { createLocalWaits, localWaitState, LocalWaitRefused, type NewLocalWait } from "./service";
+import { chatWake } from "../mail/waits/chat-wake";
 import type { LocalProbes } from "./probe";
 
 // @covers LOCALWAIT-01
@@ -102,5 +103,59 @@ describe("local waits", () => {
     for (const bad of [{}, { path: "relative" }, { path: "/a", pid: 5 }, { pid: 1 }, { pid: 5, contains: "x" }, { path: "/a", contains: "x", changed: true }, { launchdLabel: "a b" }, { path: "/a", expiresAt: "2026-12-26T09:00:00Z" }]) {
       await expect(s.create(bad)).rejects.toThrow(LocalWaitRefused);
     }
+  });
+});
+
+/** The waits behind the real door of the wakes, with a chat route that writes the rows. */
+function setupWithDoor() {
+  const db = new Database(":memory:");
+  db.exec(sql);
+  db.exec("CREATE TABLE messages (id TEXT, session_key TEXT, client_message_id TEXT)");
+  const sent: string[] = [];
+  const chat = { busy: false };
+  const wakeChat = chatWake({
+    db, isBusy: () => chat.busy, chatOpen: () => true,
+    route: async (req) => {
+      const body = await req.json() as { messages: Array<{ content: string }> };
+      db.query("INSERT INTO messages VALUES (?, 'c', ?)").run(`m${sent.length}`, req.headers.get("x-idempotency-key"));
+      sent.push(body.messages[0]!.content);
+      return new Response("data: [DONE]\n\n");
+    },
+  });
+  const waits = createLocalWaits({ db, chatOpen: () => true, now: () => new Date("2026-12-26T10:00:00Z"), wakeChat });
+  const create = (name: string) => waits.create({ sessionKey: "c", expiresAt: "2026-12-26T12:00:00Z", path: join(dir, name) });
+  const round = async () => { await waits.sweep(); await waits.idle(); };
+  const wakeState = (id: string) => waits.get(id)!.wakeState;
+  return { waits, sent, chat, create, round, wakeState };
+}
+
+describe("wakes that queued behind a busy chat", () => {
+  test("a fired wait that did not reach the chat can still be withdrawn", async () => {
+    const s = setupWithDoor();
+    const { wait } = await s.create("withdrawn");
+    s.chat.busy = true;
+    writeFileSync(join(dir, "withdrawn"), "x");
+    await s.round();
+    expect(s.waits.cancel(wait.id)).toBe(true);
+    expect(s.wakeState(wait.id)).toBe("dropped");
+    s.chat.busy = false;
+    await s.round();
+    expect(s.sent).toEqual([]);
+  });
+
+  test("three waits fired while the chat was busy arrive as one message that names them all", async () => {
+    const s = setupWithDoor();
+    const ids: string[] = [];
+    s.chat.busy = true;
+    for (const name of ["one", "two", "three"]) {
+      ids.push((await s.create(`batch-${name}`)).wait.id);
+      writeFileSync(join(dir, `batch-${name}`), "x");
+      await s.round();
+    }
+    s.chat.busy = false;
+    for (let i = 0; i < 4; i++) await s.round();
+    expect(s.sent).toHaveLength(1);
+    for (const id of ids) expect(s.sent[0]).toContain(id);
+    expect(ids.map(s.wakeState)).toEqual(["delivered", "delivered", "delivered"]);
   });
 });

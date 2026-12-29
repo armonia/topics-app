@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use axum::Router;
+use topics_server_attention::api::{mark_wakes_delivered, wake_batch};
 use topics_server_attention::post::chat_door::{wake_through_router, Ask, ChatState};
 use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake};
 use topics_server_chat::api::TurnLedger;
@@ -116,6 +117,16 @@ pub(crate) async fn wake_chat(app: &Arc<App>, target: &ChatWakeTarget, open: Ask
     if wakes.is_paused(session_key) || is_busy(app, session_key) || provider_held(app, session_key) {
         return Wake::Retry;
     }
+    // Read under the hold on the chat: this message takes every wake the chat is owed.
+    let (session, id, text) = (session_key.to_string(), target.id.clone(), target.wake_text.clone().unwrap_or_default());
+    let batch = match app.ctx.db.write(move |db| wake_batch(db, &session, &id, &text)).await {
+        Ok(Some(batch)) => batch,
+        Ok(None) => return Wake::Done,
+        Err(error) => {
+            eprintln!("[wake] the wakes owed to {session_key} were not read: {error}");
+            return Wake::Retry;
+        }
+    };
     // Over the machine ceiling the wake stays owed, its place in line kept.
     if !super::turn_ceiling::take_place(app, session_key) {
         return Wake::Retry;
@@ -125,7 +136,16 @@ pub(crate) async fn wake_chat(app: &Arc<App>, target: &ChatWakeTarget, open: Ask
     let chat = ChatState { open, busy: asked(&weak, true, is_busy), provider_held: asked(&weak, true, provider_held), unavailable: Arc::new(move |key| pauses.pause(key)) };
     let routes = wakes.routes.get_or_init(|| super::chat_api::turn::own_routes(app)).clone();
     let owner = Caller { role: Some(Role::Owner), address: Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
-    wake_through_router(routes, app.ctx.clone(), owner, chat, target).await
+    let message = ChatWakeTarget { id: batch.ids.join(","), owner_id: target.owner_id.clone(), wake_text: Some(batch.text) };
+    let verdict = wake_through_router(routes, app.ctx.clone(), owner, chat, &message).await;
+    if verdict == Wake::Done {
+        // The one asked for is marked by whoever asked; the ones it took along, here.
+        let taken: Vec<String> = batch.ids.into_iter().filter(|id| *id != target.id).collect();
+        if let Err(error) = app.ctx.db.write(move |db| mark_wakes_delivered(db, &taken)).await {
+            eprintln!("[wake] the wakes sent to {} were not marked: {error}", target.owner_id);
+        }
+    }
+    verdict
 }
 
 /// Every request to the chat route by a wake goes through `count` first.

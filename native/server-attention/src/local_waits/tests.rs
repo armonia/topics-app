@@ -273,3 +273,18 @@ async fn a_wake_that_ends_while_the_round_reads_the_waits_goes_out_once() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(s.world.wakes.lock().unwrap().len(), 2, "a delivered wake went out again");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fired_wait_that_did_not_reach_the_chat_can_still_be_withdrawn() {
+    let s = Setup::new(Arc::new(SystemProbes));
+    let path = s.path("f");
+    let (id, _) = s.create(of_file(&path)).await.unwrap();
+    // The chat is busy: the wake stays owed.
+    *s.world.answer.lock().unwrap() = Some(Wake::Retry);
+    std::fs::write(&path, "x").unwrap();
+    assert_eq!(s.round().await.len(), 1);
+    assert!(s.waits.cancel(&id).await.unwrap());
+    assert_eq!(s.waits.get(&id).await.unwrap().unwrap().wake_state, "dropped");
+    *s.world.answer.lock().unwrap() = None;
+    assert_eq!((s.round().await.len(), s.owes().await), (1, "none"), "the chat was woken anyway");
+}
