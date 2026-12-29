@@ -6,8 +6,8 @@
 //! saved within half a minute, and `state()` never waits for a folder. What no
 //! folder explains is `unmeasuredBytes`. Measuring removes nothing.
 //!
-//! A round starts by itself at most once a day, waits while the computer is hot
-//! and can be stopped between two slices. Where the system says what changed
+//! A round starts by itself at most once a day, slows down while the computer is
+//! hot and can be stopped between two slices. One cut by a restart starts again. Where the system says what changed
 //! (FSEvents, Windows), a round reads only those folders, and a whole round is
 //! taken again now and then.
 
@@ -26,7 +26,9 @@ use super::round::{PlanRoot, RoundEvents, RoundPlan, RoundRunner, Running, Scann
 use super::volumes::{Volume, Volumes};
 use crate::nodes::jsval::{iso_time, parse_time};
 
-/// How long a round rests between two slices of its walk, and between two looks at a hot computer.
+/// How long a round rests between two slices of its walk, and between two slices on a hot computer.
+/// Slower and never still: some computers are hot all day, and a round that waited for a cool
+/// one never ended there. The walk already runs at the lowest priority.
 const BREATH: Duration = Duration::from_millis(500);
 const HOT_WAIT: Duration = Duration::from_secs(30);
 /// How long `state()` waits for a fresh reading of the disks before it answers with the last one.
@@ -151,6 +153,8 @@ struct Saved {
     disks: Vec<Volume>,
     /// When the last round began, by itself or asked: the next one is a day later.
     started_at: Option<String>,
+    /// True on disk while a round runs: still true at start-up, a restart cut it.
+    under_way: bool,
     measured_at: Option<String>,
 }
 
@@ -342,7 +346,11 @@ impl RoundEvents for Recording<'_> {
 impl DiskMapService {
     pub fn new(data_dir: PathBuf, host: Box<dyn MapHost>, scanner: Option<Arc<dyn RoundRunner>>, volumes: Arc<dyn Volumes>, new_watch: Option<NewWatch>) -> Arc<Self> {
         // First run, or an unreadable file: everything is measured again.
-        let saved = std::fs::read(data_dir.join("disk-map.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut saved: Saved = std::fs::read(data_dir.join("disk-map.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        // A server that restarts every few hours would otherwise never see a whole round.
+        if std::mem::take(&mut saved.under_way) {
+            saved.started_at = None;
+        }
         Arc::new(Self {
             data_dir,
             host,
@@ -400,22 +408,20 @@ impl DiskMapService {
         }
     }
 
-    /// Between two pieces of a round: waits while the computer is hot. False when the round was stopped.
+    /// Between two pieces of a round: a longer rest while the computer is hot. False when the round was stopped.
     async fn go_on(&self) -> bool {
         let mut stopped = self.stopping.subscribe();
-        let mut wait = BREATH;
-        loop {
-            if !*stopped.borrow() {
-                tokio::select! {
-                    () = tokio::time::sleep(wait) => {}
-                    _ = stopped.wait_for(|s| *s) => {}
+        for wait in [BREATH, HOT_WAIT] {
+            if wait == HOT_WAIT {
+                if !self.host.hot() {
+                    break;
                 }
+                self.paused.store(true, Ordering::SeqCst);
             }
-            if *stopped.borrow() || !self.host.hot() {
-                break;
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                _ = stopped.wait_for(|s| *s) => break,
             }
-            self.paused.store(true, Ordering::SeqCst);
-            wait = HOT_WAIT;
         }
         self.paused.store(false, Ordering::SeqCst);
         let go = !*stopped.borrow();
@@ -428,7 +434,11 @@ impl DiskMapService {
             return false;
         }
         self.stopping.send_replace(false);
-        self.lock().started_at = Some(iso_time(self.host.now_ms()));
+        {
+            let mut saved = self.lock();
+            saved.started_at = Some(iso_time(self.host.now_ms()));
+            saved.under_way = true;
+        }
         self.save();
         true
     }
@@ -450,6 +460,12 @@ impl DiskMapService {
 
     async fn round(&self) {
         let _ending = Ending(self);
+        self.read_all().await;
+        // Not in `Ending`: a server that shuts down drops the round, and that one is still owed.
+        self.lock().under_way = false;
+    }
+
+    async fn read_all(&self) {
         let Some(scanner) = self.scanner.clone() else { return };
         self.read_disks().await;
         let roots = self.host.roots();
