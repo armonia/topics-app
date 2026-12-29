@@ -95,6 +95,10 @@ fn attempt_key(base: &str, attempt: usize) -> String {
     }
 }
 
+/// How long a turn the chat route turned away as busy waits before it is sent
+/// again (`BUSY_RETRY_MS` of `lib/unref-sleep.ts`).
+const BUSY_RETRY_MS: i64 = 30_000;
+
 #[derive(Default, Clone, Copy)]
 struct Attempt {
     attempt: usize,
@@ -333,7 +337,12 @@ impl AgentAction {
             state.turn_started_at = Some(now);
             lock(&self.attempts).insert(run.id.clone(), state);
             match self.send_turn(store, session, &key, &job, &run.id, now as f64 + limit)? {
-                Sent::Busy => return Ok(()),
+                // Not a fault: a later round tries again, no sooner than the busy wait.
+                Sent::Busy => {
+                    state.retry_at = self.door.host.now_ms() + BUSY_RETRY_MS;
+                    lock(&self.attempts).insert(run.id.clone(), state);
+                    return Ok(());
+                }
                 Sent::Failed => return self.retry_or_close(store, &run.id, &job, "The turn could not be sent."),
                 Sent::Limit => return self.close_run(store, &run.id, "timeout", &over_limit_reason(limit)),
                 Sent::Sent => {}

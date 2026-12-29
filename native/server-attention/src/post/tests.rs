@@ -191,21 +191,34 @@ impl ChatWakePorts for Chat {
 #[test]
 fn a_chat_wake_is_keyed_and_reads_the_turn_to_its_end() {
     let chat = |status, code, busy, leave_open| Chat { status, code, busy, leave_open, held: Mutex::default(), sent: Mutex::default() };
-    let target = |owner: &str| ChatWakeTarget { id: "w1".into(), owner_id: owner.into(), wake_text: Some("hi".into()) };
+    let target = |owner: &str| ChatWakeTarget { id: "keyed".into(), owner_id: owner.into(), wake_text: Some("hi".into()) };
     let timing = ChatWakeTiming { poll_ms: 5, end_grace_ms: 20 };
     let wake = |c: &Chat, owner: &str| block(chat_wake(c, &timing, &target(owner)));
     assert_eq!(wake(&chat(200, None, false, false), "closed"), Wake::Gone);
     assert_eq!(wake(&chat(200, None, true, false), "s"), Wake::Retry);
     assert_eq!(wake(&chat(409, Some("duplicate_message"), false, false), "s"), Wake::Done);
-    assert_eq!(wake(&chat(409, Some("stream_in_flight"), false, false), "s"), Wake::Retry);
     assert_eq!(wake(&chat(409, None, false, false), "s"), Wake::Retry);
     assert_eq!(wake(&chat(500, None, false, false), "s"), Wake::Retry);
     assert_eq!(wake(&chat(0, None, false, false), "s"), Wake::Retry);
     let open = chat(200, None, false, true);
     assert_eq!(wake(&open, "s"), Wake::Done);
     let sent = lock(&open.sent);
-    assert_eq!(sent[0].0, "mail-wait:w1");
+    assert_eq!(sent[0].0, "mail-wait:keyed");
     assert_eq!(sent[0].1["cardOutcome"], true);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wake_refused_as_busy_is_not_posted_again_for_thirty_seconds() {
+    let chat = Chat { status: 409, code: Some("stream_in_flight"), busy: false, leave_open: false, held: Mutex::default(), sent: Mutex::default() };
+    let target = ChatWakeTarget { id: "refused".into(), owner_id: "s".into(), wake_text: None };
+    // A round every 5 s, as the sweeps go.
+    for _ in 0..6 {
+        assert_eq!(chat_wake(&chat, &ChatWakeTiming::default(), &target).await, Wake::Retry);
+        tokio::time::advance(std::time::Duration::from_secs(5)).await;
+    }
+    assert_eq!(lock(&chat.sent).len(), 1);
+    chat_wake(&chat, &ChatWakeTiming::default(), &target).await;
+    assert_eq!(lock(&chat.sent).len(), 2);
 }
 
 struct Digest {

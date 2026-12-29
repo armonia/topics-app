@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use axum::Router;
 use topics_server_attention::post::chat_door::{wake_through_router, Ask, ChatState};
-use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake};
+use topics_server_attention::post::waits::wake::{refused_lately, ChatWakeTarget, Wake};
 use topics_server_chat::api::TurnLedger;
 use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{Caller, Ctx, Role};
@@ -94,7 +94,7 @@ pub(crate) async fn wake_chat(app: &Arc<App>, target: &ChatWakeTarget, open: Ask
     let wakes = app.services.get::<ChatWakes>();
     let Some(_delivering) = Delivering::start(&wakes, session_key) else { return Wake::Retry };
     // Asked before the place on the machine: a chat that cannot take the turn must not hold one.
-    if is_busy(app, session_key) || provider_held(app, session_key) {
+    if is_busy(app, session_key) || provider_held(app, session_key) || refused_lately(&target.id) {
         return Wake::Retry;
     }
     // Over the machine ceiling the wake stays owed, its place in line kept.
