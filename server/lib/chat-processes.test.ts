@@ -57,6 +57,7 @@ const archive = (sessionKey: string) => {
     broadcastToAll: () => {},
     purgeFromUiState: () => ({ ok: true }),
     cancelPendingAsk: () => {},
+    announceArchived: () => {},
   }, sessionKey);
 };
 

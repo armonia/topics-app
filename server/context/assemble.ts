@@ -26,6 +26,7 @@ import { homedir } from "os";
 
 import type { ChatMessage } from "../providers/types";
 import type { AppContext, StoredMessage, Topic } from "../types";
+import { evidenceFolderOfChat } from "../services/chat-evidence";
 import { getActiveGoal, goalContextContent, goalToolsHintContent } from "../services/goals";
 import { listOpenQuestions, openQuestionsContextContent } from "../services/open-questions";
 import {
@@ -260,7 +261,7 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
       // `canUseOrdinaryTopicContext`, and a registered session is on the other
       // side of that flag. Which is the right answer for it too, since its
       // five-tool profile cannot call any of these.
-      pushBrowserInstructionBlock(systemBlocks);
+      pushBrowserInstructionBlock(systemBlocks, evidenceFolderOfChat(ctx.db, topic));
       pushProjectMarkersBlock(systemBlocks);
       pushTopicSwitchDirectoryBlock(systemBlocks, topic, isEnabled);
       // The language travels as a context block: codex, openai and the ACP
@@ -574,8 +575,8 @@ function pushProjectTemplateBlocks(
   }
 }
 
-function pushBrowserInstructionBlock(blocks: SystemBlock[]): void {
-  const content = browserInstructionContent();
+function pushBrowserInstructionBlock(blocks: SystemBlock[], evidenceDir: string): void {
+  const content = browserInstructionContent(evidenceDir);
   blocks.push({
     id: "synthetic:browser-instruction",
     label: "Browser tool instructions",
@@ -1123,12 +1124,13 @@ function buildWarnings(
 // Centralised here so `adaptEnvelope` and tests reference the same strings.
 // ────────────────────────────────────────────────────────────────────────────
 
-export function browserInstructionContent(): string {
+export function browserInstructionContent(evidenceDir: string): string {
   // All control of the embedded browser pane is via the topics-app tool
   // `open_browser_pane` (claude-code/codex over MCP; claude/openai over the SDK
   // browser-tool passthrough). The legacy {{BROWSER:url}} marker was removed.
   return `To show the user something (a page, an image, a PDF, a preview), open it with the \`open_browser_pane\` tool. What you open is left in your message as a picture or file, whatever device the person reads on and whether or not the panel is open: the panel is an extra, not the place where it lives. Examples:
-- A local file: open_browser_pane({ url: "/path/to/file.png" }) with the plain path. A file outside the served folders must first be copied under ~/.topics/media.
+- A local file: open_browser_pane({ url: "/path/to/file.png" }) with the plain path. A file outside the served folders must first be copied into this chat's evidence folder.
+- EVIDENCE FOLDER of this chat: screenshots, comparisons, frames and temporary files go in ${evidenceDir} (create it; it is under ~/.topics/media), not loose in ~/.topics/media. Archiving the chat (or closing its card) removes the folder; what you show or attach is kept.
 - After starting a dev server: open_browser_pane({ url: "http://localhost:3000" })
 - To show a webpage: open_browser_pane({ url: "https://example.com" })
 The tool returns the final URL + page title after navigation. Do not tell the person to look at the panel: point at the preview in your message.
