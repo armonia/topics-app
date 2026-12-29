@@ -12,6 +12,13 @@ pub(super) fn carried_by_merged_pull_request(ports: &MergePorts, repo: &str, bra
     ports.steps.merged_pull_request_carries(&got, sha, &|sha, head| ports.holds(repo, &["merge-base", "--is-ancestor", sha, head]))
 }
 
+/// The commit reached `main` and its change, or a part of it, was taken back afterwards.
+pub(super) fn undone(ports: &MergePorts, repo: &str, sha: &str, main: &str) -> Answer<bool> {
+    let commits = ports.commits.as_ref();
+    // A partial revert leaves no `Reverted`: on a commit main holds, the whole work is asked.
+    Ok(commits.commit_status(repo, sha, main)? == CommitStatus::Reverted || (commits.commit_is_in(repo, sha, main)? == Some(true) && !commits.work_is_there(repo, sha, main)?))
+}
+
 /// Why `sha` is not on `main`; `None` when it is, by descent, by content, or
 /// because a merged pull request of `branch` carried it.
 pub(super) fn missing(ports: &MergePorts, repo: &str, sha: &str, main: &str, branch: Option<&str>) -> Answer<Option<String>> {

@@ -449,10 +449,8 @@ impl FlowHost for Host {
         let previews = self.find::<Previews>().ok_or_else(|| not_wired("server-review::preview::PreviewManager"))?;
         self.wait(previews.teardown(task_id))
     }
-    /// The worktree and the branch of a landed card go when nothing in them is
-    /// unsaved. A turn that started meanwhile keeps them: nothing here can cut it,
-    /// and the periodic cleanup comes back. Never an error: it would send a merged
-    /// card back to its agent.
+    /// The worktree and the branch of a landed card go when nothing in them is unsaved. A turn that started meanwhile
+    /// keeps them (the periodic cleanup comes back). Never an error: it would send a merged card back to its agent.
     fn reap_after_land(&self, task_id: &str, outcome: &str) -> Result<(), String> {
         if self.turn_may_be_live(task_id) || self.assigned_session_is_live(task_id) {
             eprintln!("[landing] {task_id}: worktree kept, a turn may be open in it");
@@ -494,6 +492,9 @@ impl FlowHost for Host {
         let merge = topics_server_tasks::side::runs::diff_range::landed_merge_range(&*board, repo, task_id, Some(&main_ref));
         let sha = merge.and_then(|found| found.range.split("..").nth(1).map(str::to_string));
         Some(Ok(sha.filter(|sha| !sha.is_empty() && trees::commit_is_ancestor(at, commit, sha) == Some(true))))
+    }
+    fn work_still_on_main(&self, repo: &str, commit: &str) -> Option<bool> {
+        Some(trees::work_on_published_main(Path::new(repo), commit) == trees::WorkOnMain::There)
     }
     fn delivery_files(&self, task_id: &str, commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         let review = self.find::<ReviewHost>()?;

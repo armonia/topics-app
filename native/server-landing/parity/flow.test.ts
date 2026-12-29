@@ -159,6 +159,7 @@ function landScript(d: ReturnType<typeof dice>): Json {
     sight: [d.one([null, null, null, null, "nobody looked"])],
     repoPath: [d.one([ROOT, ROOT, null])],
     alreadyProof: [d.one([null, null, null, null, M, { throw: "no" }])],
+    workThere: [d.one([true, true, true, false])],
     prProof: [d.one([null, null, null, M])],
   };
   if (d.chance(0.25)) answers.streams = d.one([[], ["topic:abcdefgh"]]);

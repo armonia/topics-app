@@ -22,7 +22,7 @@
 
 import { commitIsIn, listOwnCommits, type GitRunner } from "./own-commits";
 import { SPAWN_TIMEOUT, runBounded } from "../lib/bounded-spawn";
-import { changeUndoneOn, someHunkUndoneOn } from "./change-undone";
+import { changeUndoneOn, someHunkUndoneOn, workBaseOnMain } from "./change-undone";
 import { runGit } from "../lib/run-git";
 import { integrationBranch } from "./integration-branch";
 
@@ -202,7 +202,13 @@ export async function commitStatusFromRepo(
   const base = parents.length > 1 ? `${commit}^2` : parents.length === 1 ? `${commit}^` : null;
   // Ancestry and the twin copy prove the change REACHED main, not that it is
   // still there: a revert leaves both standing (`change-undone.ts`).
-  const undone = async () => base !== null && (await changeUndoneOn(repoPath, base, commit, mainRef, runGit)) === true;
+  // Asked of the last commit AND of the whole work since the fork: undoing a branch of several commits leaves the
+  // last patch alone unable to say so.
+  const undone = async () => {
+    if (base !== null && (await changeUndoneOn(repoPath, base, commit, mainRef, runGit)) === true) return true;
+    const fork = await workBaseOnMain(repoPath, commit, mainRef, runGit);
+    return !!fork && (await changeUndoneOn(repoPath, fork, commit, mainRef, runGit)) === true;
+  };
 
   // (1) Discendenza. La domanda sta in `commitIsIn` perché non è solo di qui: il
   // cancello del land la fa per decidere se c'è qualcosa da pubblicare, questo

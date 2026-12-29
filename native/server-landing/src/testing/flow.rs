@@ -430,6 +430,9 @@ impl FlowHost for World {
         self.log_call(json!(["alreadyProof", repo, task_id, commit]));
         Some(self.thrown("alreadyProof").map(|v| v.as_str().map(str::to_owned)))
     }
+    fn work_still_on_main(&self, _repo: &str, _commit: &str) -> Option<bool> {
+        self.answer("workThere").as_bool()
+    }
     fn delivery_files(&self, _task_id: &str, _commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         let out = self.answer("files");
         Some(Ok(serde_json::from_value(out).ok()))

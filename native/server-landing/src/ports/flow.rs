@@ -288,6 +288,11 @@ pub trait FlowHost: Send + Sync {
     fn already_landed_proof(&self, _repo: &str, _task_id: &str, _commit: &str) -> Option<Result<Option<String>, String>> {
         None
     }
+    /// `workOnPublishedMain`: false when the work behind a proof is not all on main now.
+    /// `None`: not wired.
+    fn work_still_on_main(&self, _repo: &str, _commit: &str) -> Option<bool> {
+        None
+    }
     /// `None`: not wired.
     fn delivery_files(&self, _task_id: &str, _commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         None

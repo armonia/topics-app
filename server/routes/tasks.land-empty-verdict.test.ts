@@ -10,6 +10,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { createTasksRouter } from "./tasks";
+import { alreadyLandedProof } from "./tasks-land-proof";
 import { createTaskService } from "../services/tasks";
 import { writeWorkflowRules } from "../services/board-workflow";
 import { createTaskAutoMerge } from "../services/task-automerge";
@@ -25,8 +26,13 @@ function git(cwd: string, ...args: string[]): string {
   return r.stdout.toString().trim();
 }
 
-/** How the node's work reached main: squashed, squashed and then edited, or merged and then reverted. */
-type History = "squashed" | "rewritten" | "reverted";
+/**
+ * How the node's work reached main: squashed (then maybe edited or reverted), or merged with a real merge commit
+ * (then maybe reverted, whole or in part). `two-commits` delivers two edits of the same file.
+ */
+type History = "squashed" | "rewritten" | "reverted" | "squash-reverted" | "two-commits-reverted" | "partly-reverted" | "merged";
+
+const WORK = ["node work", "1", "2", "3", "4", "5", "6", "7", "8", "more node work"].join("\n") + "\n";
 
 function nodeBranchOnMain(history: History) {
   const root = mkdtempSync(join(tmpdir(), "land-empty-verdict-"));
@@ -34,28 +40,32 @@ function nodeBranchOnMain(history: History) {
   git(root, "init", "-q", "-b", "main", repo);
   git(repo, "config", "user.email", "t@t.t");
   git(repo, "config", "user.name", "t");
-  writeFileSync(join(repo, "base.txt"), "base\n");
-  git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "base");
+  const commit = (file: string, text: string, message: string) => {
+    writeFileSync(join(repo, file), text);
+    git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", message);
+  };
+  const twoEdits = history === "two-commits-reverted" || history === "partly-reverted";
+  commit("base.txt", "base\n", "base");
   git(repo, "switch", "-q", "-c", BRANCH);
-  writeFileSync(join(repo, "work.txt"), "node work\n");
-  git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "the node's work");
+  if (twoEdits) commit("work.txt", "node work\n", "the node's first commit");
+  commit("work.txt", twoEdits ? WORK : "node work\n", "the node's work");
   const delivered = git(repo, "rev-parse", "HEAD");
   git(repo, "switch", "-q", "main");
-  if (history === "reverted") {
-    git(repo, "merge", "-q", "--no-ff", BRANCH, "-m", "merge the node's work");
-    git(repo, "revert", "--no-edit", "-m", "1", "HEAD");
-  } else {
+  if (history === "squashed" || history === "rewritten" || history === "squash-reverted") {
     git(repo, "merge", "-q", "--squash", BRANCH);
     git(repo, "commit", "-q", "-m", "another pull request (#6262)");
+  } else {
+    git(repo, "merge", "-q", "--no-ff", BRANCH, "-m", "merge the node's work");
   }
-  if (history === "rewritten") {
-    writeFileSync(join(repo, "work.txt"), "node work\nmain added a line\n");
-    git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "main edits the same file");
-  }
+  if (history === "reverted" || history === "two-commits-reverted") git(repo, "revert", "--no-edit", "-m", "1", "HEAD");
+  if (history === "squash-reverted") git(repo, "revert", "--no-edit", "HEAD");
+  // By hand, not with `git revert`: only the branch's last edit is taken back.
+  if (history === "partly-reverted") commit("work.txt", WORK.replace("more node work\n", ""), "take one part back");
+  if (history === "rewritten") commit("work.txt", "node work\nmain added a line\n", "main edits the same file");
   return { root, repo, delivered };
 }
 
-async function judgedCard(o: { history: History; ciPhase?: boolean }) {
+async function judgedCard(o: { history: History; ciPhase?: boolean; proofs?: boolean }) {
   const { root, repo, delivered } = nodeBranchOnMain(o.history);
   const db = freshDb();
   const svc = createTaskService(db);
@@ -77,7 +87,8 @@ async function judgedCard(o: { history: History; ciPhase?: boolean }) {
       integrationMeasure: async (_p: string, ids: string[]) => { await measured; return { measured: ids, conflicts: [], verdict: "pass" }; },
       integrationCollectMs: 1,
     }),
-    alreadyLandedProof: async () => null,
+    // The real proof of "already on main", as the server wires it; off where a test is about what comes after it.
+    alreadyLandedProof: o.proofs ? alreadyLandedProof : async () => null,
     stampLanding: async () => undefined,
     scheduledReviewDoors: {
       inspect: async () => ({ kind: "green", tested: [] }),
@@ -89,7 +100,13 @@ async function judgedCard(o: { history: History; ciPhase?: boolean }) {
     autoMerge: createTaskAutoMerge({
       resolveTaskMerge: () => null,
       declaredDelivery: () => ({ repoPath: repo, branch: BRANCH, ownRefs: [BRANCH] }),
-      pullRequestFor: async () => ({ ok: true, value: null }),
+      // GitHub says the squash was a merged pull request headed by the delivered commit.
+      pullRequestFor: async () => ({
+        ok: true,
+        value: o.proofs && o.history.startsWith("squash")
+          ? { state: "MERGED", headRefOid: delivered, intoDefault: true } as never
+          : null,
+      }),
     }),
   } as Parameters<typeof createTasksRouter>[2]);
   db.run("INSERT INTO topics (id) VALUES ('top-author')");
@@ -189,4 +206,36 @@ describe("an empty node delivery with a reviewer's verdict", () => {
       expect(card.reviews()).toBe(1);
     } finally { card.done(); }
   }, 30_000);
+});
+
+describe("the proof «already on main» does not outlive a revert", () => {
+  const held: [string, History][] = [
+    ["a real merge, reverted", "reverted"],
+    ["a squash with its merged pull request, reverted", "squash-reverted"],
+    ["a branch of two commits on one file, reverted", "two-commits-reverted"],
+    ["one part of the work taken back", "partly-reverted"],
+  ];
+  for (const [name, history] of held) {
+    test(`${name} → the card stays in review`, async () => {
+      const card = await judgedCard({ history, proofs: true });
+      try {
+        await card.land();
+        const after = card.read();
+        expect(after.task.status).toBe("review");
+        expect(after.comments.some((c) => c.content.startsWith("Niente da atterrare") && c.content.includes("annullato"))).toBe(true);
+        await card.sweepWithReview();
+        expect(card.reviews()).toBe(0);
+      } finally { card.done(); }
+    }, 30_000);
+  }
+
+  for (const history of ["merged", "squashed"] as const) {
+    test(`work really on main (${history}) → done`, async () => {
+      const card = await judgedCard({ history, proofs: true });
+      try {
+        await card.land();
+        expect(card.read().task.status).toBe("done");
+      } finally { card.done(); }
+    }, 30_000);
+  }
 });

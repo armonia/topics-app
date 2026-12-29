@@ -3,11 +3,12 @@
 
 use super::words::ALREADY_ON_MAIN_NOTE;
 use super::{open_steps, text, Flow};
+use crate::api::LandOutcome;
 use crate::ports::flow::Merger;
 
 impl Flow {
     /// `None` when nothing proves the commit landed: the normal land goes on.
-    pub(super) fn settle_if_already_landed(&self, merger: &dyn Merger, project_id: &str, task_id: &str, to_merge: &str) -> Result<Option<String>, String> {
+    pub(super) fn settle_if_already_landed(&self, merger: &dyn Merger, project_id: &str, task_id: &str, to_merge: &str) -> Result<Option<(LandOutcome, String)>, String> {
         let repo = merger.land_repo_path(task_id).map_err(|e| e.0)?.filter(|r| !r.is_empty());
         let on_main = repo.as_deref().and_then(|r| self.ports.host.already_landed_proof(r, task_id, to_merge)).and_then(Result::ok).flatten().filter(|p| !p.is_empty());
         let proof = match on_main {
@@ -15,6 +16,10 @@ impl Flow {
             None => merger.landed_pull_request_proof(task_id, to_merge).and_then(Result::ok).flatten().filter(|p| !p.is_empty()).map(|_| to_merge.to_owned()),
         };
         let Some(proof) = proof else { return Ok(None) };
+        // Arriving is not staying: none of the proofs says the work was not taken back since.
+        if repo.as_deref().and_then(|r| self.ports.host.work_still_on_main(r, to_merge)) == Some(false) {
+            return self.hold_undone(project_id, task_id, to_merge).map(Some);
+        }
         // The landing badge is best-effort.
         let _ = self.ports.host.stamp_landing(task_id, "landed");
         self.note(task_id, Some("service"), ALREADY_ON_MAIN_NOTE)?;
@@ -42,6 +47,6 @@ impl Flow {
         if let Some(repo) = &repo {
             self.release_landed_main(task_id, repo, None)?;
         }
-        Ok(Some(format!("already on main: {proof}")))
+        Ok(Some((LandOutcome::Landed, format!("already on main: {proof}"))))
     }
 }

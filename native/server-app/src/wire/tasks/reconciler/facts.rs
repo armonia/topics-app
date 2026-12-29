@@ -56,6 +56,8 @@ pub(in crate::wire::tasks) struct Deps {
     /// Why that reviewer left the commit to a person.
     pub review_hold: Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>,
     pub run: Run,
+    /// `outsideOrUndone`: the delivered commit reached main and is not all there now.
+    pub taken_back: Box<dyn Fn(&str, &str) -> bool + Send + Sync>,
 }
 
 type OutsideRead = Box<dyn Fn(&str, &str, Option<&str>) -> OutsideMain + Send + Sync>;
@@ -66,7 +68,10 @@ impl Deps {
         let filled = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
         let (Some(branch), Some(commit)) = (filled(&task.delivery_branch), filled(&task.delivery_commit)) else { return OutsideMain::Unknown };
         match (self.repo_of)(&task.id, &task.project_id) {
-            Some(repo) => (self.outside_main)(&repo, &branch, Some(&commit)),
+            Some(repo) => match (self.outside_main)(&repo, &branch, Some(&commit)) {
+                OutsideMain::Nothing if (self.taken_back)(&repo, &commit) => OutsideMain::Commit(commit),
+                found => found,
+            },
             None => OutsideMain::Unknown,
         }
     }

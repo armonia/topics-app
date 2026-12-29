@@ -101,8 +101,8 @@ impl Flow {
         let to_merge = owned(&task, "deliveryCommit");
         // Already on main beats the unmeasured-delivery gate: nothing left to measure.
         if let Some(commit) = to_merge.as_deref().filter(|c| !c.is_empty()) {
-            if let Some(reason) = self.settle_if_already_landed(merger.as_ref(), project_id, task_id, commit)? {
-                return Ok(result(LandOutcome::Landed, reason));
+            if let Some((outcome, reason)) = self.settle_if_already_landed(merger.as_ref(), project_id, task_id, commit)? {
+                return Ok(result(outcome, reason));
             }
         }
         if let Some(unmeasured) = self.unmeasured_stop(project_id, task_id, opts.force) {

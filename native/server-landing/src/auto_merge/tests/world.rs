@@ -28,6 +28,8 @@ pub(super) struct World {
     pub merged_status: bool,
     /// The commit reached main and was reverted there.
     pub reverted: bool,
+    /// Part of the work was taken back: no `Reverted`, and not all there.
+    pub partly_undone: bool,
     pub content_on_main: bool,
     pub content_was_on_main: bool,
     pub others: Option<Vec<String>>,
@@ -69,6 +71,7 @@ impl Default for World {
             on_main: false,
             merged_status: false,
             reverted: false,
+            partly_undone: false,
             content_on_main: false,
             content_was_on_main: false,
             others: Some(Vec::new()),
@@ -240,6 +243,9 @@ impl CommitFacts for World {
             return Ok(CommitStatus::Reverted);
         }
         Ok(if self.merged_status { CommitStatus::Merged } else { CommitStatus::Unmerged })
+    }
+    fn work_is_there(&self, _: &str, _: &str, _: &str) -> Answer<bool> {
+        Ok(!self.reverted && !self.partly_undone)
     }
     fn content_is_on_main(&self, _: &str, _: &str, _: &str) -> Answer<bool> {
         Ok(self.content_on_main)
