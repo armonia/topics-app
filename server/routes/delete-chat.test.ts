@@ -576,13 +576,48 @@ describe("delete a chat forever", () => {
     const shown = await preview(f.ctx, f.chat.id);
     const jobs = file(join(`${ROOT}/channels`, "jobs.json"), broken);
     try {
-      const outcome = await remove(f.ctx, f.chat.id, { token: shown.token });
+      const outcome = await remove(f.ctx, f.chat.id, { token: shown.token, cards: [{ storeId: f.store, file: "born.md" }] });
       expect(outcome.body.failures).toEqual([expect.objectContaining({ part: "files", detail: expect.stringContaining("jobs.json") })]);
-      expect(existsSync(script)).toBe(true);
-      expect(existsSync(f.mine)).toBe(true);
+      expect(outcome.body.remaining).toEqual(["memoryCards", "transcript", "memory", "search", "database"]);
+      expect([script, f.mine, f.topicMemory, f.born, ...f.transcripts].filter((p) => !existsSync(p))).toEqual([]);
     } finally {
       rmSync(jobs);
     }
+  });
+
+  test("the evidence of the chat goes, whoever made it, and what others use of it stays", async () => {
+    const f = await fixture("33");
+    const media = join(`${ROOT}/home`, "media");
+    const evidence = join(media, "chat-evidence", f.chat.id);
+    const attachments = join(media, "chat-attachments", f.chat.id);
+    // No message says who made them: a command did.
+    const going = [join(evidence, "frames", "photo-from-a-command.png"), join(attachments, "photo-of-an-archived-chat.png")].map((p) => file(p));
+    const [used, cited, theirs] = [join(evidence, "send-the-evidence-report.sh"), join(evidence, "cited-elsewhere.png"), join(media, "chat-evidence", f.other.id, "theirs.png")]
+      .map((p) => file(p)) as [string, string, string];
+    // Naming the folder of every chat's evidence says nothing about this one's.
+    f.ctx.appendLocalMessage(f.other.sessionKey, "user", `see ${cited}, the evidence is in ${join(media, "chat-evidence")}/<chat id>, ls ${media}/*.webm ${media}/chat-evidence/*/*.png`);
+    const jobs = file(join(`${ROOT}/channels`, "jobs.json"), JSON.stringify([jobRunning(["/bin/sh", used])]));
+    try {
+      const shown = await preview(f.ctx, f.chat.id);
+      expect(shown.files).toEqual(expect.arrayContaining(going.map((p) => basename(p))));
+      expect(shown.listed.sharedFiles).toContainEqual(expect.objectContaining({ name: basename(used), reason: "startup" }));
+      expect(shown.sharedFiles).toContain(basename(cited));
+      expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+      expect([...going, join(evidence, "frames"), attachments].filter((p) => existsSync(p))).toEqual([]);
+      expect([used, cited, theirs].filter((p) => !existsSync(p))).toEqual([]);
+    } finally {
+      // The database is shared: its pattern would keep the files of the next cases.
+      f.ctx.db.run("DELETE FROM messages WHERE session_key = ?", [f.other.sessionKey]);
+      rmSync(jobs);
+    }
+  });
+
+  test("a pattern that begins like this chat's evidence folder keeps what is in it", async () => {
+    const f = await fixture("34");
+    const evidence = join(`${ROOT}/home`, "media", "chat-evidence");
+    const photo = file(join(evidence, f.chat.id, "photo-named-by-a-pattern.png"));
+    f.ctx.appendLocalMessage(f.other.sessionKey, "user", `open ${evidence}/${f.chat.id.slice(0, 5)}*/`);
+    expect(await survivors(f, [photo])).toEqual([photo]);
   });
 
   test("an attachment cited by the name the person sees stays", async () => {
