@@ -464,7 +464,22 @@ fn the_hourly_pass_hears_that_work_on_mains_history_was_taken_back_or_cannot_be_
         let c = judged_case(answers, json!([]));
         c.flow.start_scheduled_pass(&c.world.task(), true);
         assert_eq!(door(&c), json!(said));
+        // Taken back is written in the thread, not only in the table of outcomes.
+        assert_eq!(c.said("annullato"), said == "Some(Undone)");
     }
+}
+
+/// LAND-35: the reminder of a waiting land lasts until the land is queued.
+#[test]
+fn a_sweep_that_cannot_queue_the_land_keeps_the_reminder() {
+    let proof = json!({ "repoPath": ["/repo"], "alreadyProof": ["c0ffee1234"], "workThere": ["unclear", true], "returnOrLand": ["no", "land"] });
+    let c = case(json!({}), proof, json!({}));
+    assert_eq!(c.land().unwrap().outcome, Some(LandOutcome::Waiting));
+    c.flow.sweep_auto_land().unwrap();
+    c.flow.sweep_auto_land().unwrap();
+    assert_eq!((c.called("returnOrLand"), c.called("returnToCiPhase")), (2, 0));
+    c.world.run_later();
+    assert!(c.said("Land accodato"));
 }
 
 /// LAND-35: a main that cannot be read closes nothing and drops no decision.

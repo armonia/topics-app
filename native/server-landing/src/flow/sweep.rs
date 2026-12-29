@@ -175,12 +175,20 @@ impl Flow {
             }
             // The CI phase lives in memory: a person's decision in no queue is put back.
             if human {
-                let waited_for_git = lock(&self.unread_lands).remove(id);
+                let waited_for_git = lock(&self.unread_lands).contains(id);
                 if !self.ports.ci.pending(project).iter().any(|p| p == id) {
                     if !waited_for_git {
                         self.ports.ci.return_to_ci_phase(project, id);
-                    } else if self.ports.ci.return_or_land(project, id)? == CiReturn::Land {
-                        self.enqueue_land(project, id, super::LandRunOpts::default());
+                    } else {
+                        // The reminder of a land waiting for git stays until that land is queued.
+                        let back = self.ports.ci.return_or_land(project, id)?;
+                        if back != CiReturn::No {
+                            // Before the land is queued: its own run may ask to wait again.
+                            lock(&self.unread_lands).remove(id);
+                        }
+                        if back == CiReturn::Land {
+                            self.enqueue_land(project, id, super::LandRunOpts::default());
+                        }
                     }
                 }
                 continue;

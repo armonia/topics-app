@@ -42,7 +42,7 @@ import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
-import { WORK_UNCLEAR, workOnPublishedMain } from "../services/work-on-main";
+import { WORK_UNCLEAR, workOnPublishedMain, workTakenBackNote } from "../services/work-on-main";
 import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow, mergeVerdictStands, judgedWithNothingToLand, judgedCommitTag, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -563,6 +563,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         const inside = await isOnMain(repo, c.deliveryCommit!);
         if (inside !== true) return inside;
         const work = await (opts?.workOnMain ?? workOnPublishedMain)(repo, c.deliveryCommit!);
+        // Said in the thread: the table of outcomes is read by nobody who opens the card.
+        const fresh = work === "gone" ? svc.get(c.id, { projectId: c.projectId })?.task : null;
+        if (fresh?.status === "review" && !inCiPhase(fresh)) {
+          svc.addComment({ taskId: c.id, author: "system", once: true, content: workTakenBackNote(c.deliveryCommit!) });
+          broadcastToAll({ type: "task:updated", projectId: c.projectId, task: svc.get(c.id, { projectId: c.projectId })?.task ?? fresh });
+        }
         return work === "there" ? true : work === "gone" ? "undone" : "unclear";
       }),
       bouncedBefore: () => {
@@ -779,8 +785,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // The CI phase lives in memory: a card that carries a person's decision and is in no queue is put
       // back (`returnToCiPhase` checks it again); an automatic decision goes through the automatic land below.
       if (t.landIntent === "human") {
-        const direct = unreadLands.delete(t.id) ? () => { enqueueLand(t.projectId, t.id); } : undefined;
-        if (!ciPhase.pending(t.projectId).includes(t.id)) await ciPhase.returnToCiPhase(t.projectId, t.id, direct);
+        // The reminder of a land waiting for git stays until that land is queued: a sweep that cannot ask it
+        // (a question, a measure running, the card already in the CI phase's line) leaves it for the next one.
+        const direct = unreadLands.has(t.id) ? () => { unreadLands.delete(t.id); enqueueLand(t.projectId, t.id); } : undefined;
+        if (!ciPhase.pending(t.projectId).includes(t.id) && (await ciPhase.returnToCiPhase(t.projectId, t.id, direct)) === "ci") unreadLands.delete(t.id);
         continue;
       }
       // The reviewer's clearing row is what lets the automatic land's verdict say yes, with the label or without.

@@ -259,6 +259,19 @@ impl Doors<'_> {
         }
     }
 
+    /// Said in the thread: the table of outcomes is read by nobody who opens the card.
+    fn note_taken_back(&self) {
+        let (id, project) = (&self.scheduled.id, &self.scheduled.project_id);
+        if self.decided_since() {
+            return;
+        }
+        let content = format!("Il commit consegnato `{}` è entrato su main e poi è stato annullato o riscritto, in tutto o in parte. La card resta in review.", head(&self.commit, 10)); // allow-italian: note on the card
+        match self.flow.ports.cards.add_comment(&FlowNote { task_id: id, author: "system", content: &content, once: true, ..FlowNote::default() }) {
+            Ok(()) => self.flow.publish(project, id),
+            Err(error) => self.flow.log(&format!("[scheduled-review] {} nota non scritta: {error}", head(id, 8))), // allow-italian: line of the server log
+        }
+    }
+
     fn marker(&self) -> String {
         format!("Ripasso a orario su `{}`", head(&self.commit, 8)) // allow-italian: the mark of a pass on the thread
     }
@@ -282,7 +295,10 @@ impl ScheduledDoors for Doors<'_> {
         let inside = self.flow.ports.scheduled.on_main(&self.repo, &self.commit)?;
         Ok(match inside {
             Some(true) => Some(match self.flow.ports.host.work_still_on_main(&self.repo, &self.commit) {
-                Some(WorkOnMain::Gone) => ScheduledOnMain::Undone,
+                Some(WorkOnMain::Gone) => {
+                    self.note_taken_back();
+                    ScheduledOnMain::Undone
+                }
                 Some(WorkOnMain::Unclear) => ScheduledOnMain::Unclear,
                 Some(WorkOnMain::There) | None => ScheduledOnMain::Yes,
             }),

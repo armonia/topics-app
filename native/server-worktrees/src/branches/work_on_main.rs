@@ -117,7 +117,12 @@ fn file_on_main(repo: &Path, path: &str, base: &str, tip: &str, main_ref: &str) 
         let shown = git(repo, &["cat-file", "blob", &format!("{rev}:{path}")]);
         // Absent on a side (a file the card added has no base): an empty one.
         let text = if shown.ok() { shown.stdout } else { String::new() };
-        if text.contains('\0') || std::fs::write(file, &text).is_err() {
+        // A binary file has no lines to compare. In the delivery and on main, and neither
+        // what it was nor what the card left: somebody updated it since, which is later work.
+        if text.contains('\0') {
+            return if work.is_empty() { WorkOnMain::Unclear } else { WorkOnMain::There };
+        }
+        if std::fs::write(file, &text).is_err() {
             return WorkOnMain::Unclear;
         }
         if *rev == main_ref && main_text.is_none() {

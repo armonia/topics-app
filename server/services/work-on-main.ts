@@ -22,6 +22,10 @@ import { commitIsIn, defaultRunGit, type GitRunner } from "./own-commits";
 /** Why a land that could not read main closed nothing. */
 export const WORK_UNCLEAR = "git non riesce a leggere se il lavoro consegnato è ancora su main"; // allow-italian: reason on the card
 
+/** What the thread is told when the hourly pass finds the delivered work taken back. */
+export const workTakenBackNote = (commit: string) =>
+  `Il commit consegnato \`${commit.slice(0, 10)}\` è entrato su main e poi è stato annullato o riscritto, in tutto o in parte. La card resta in review.`; // allow-italian: note on the card
+
 /** `unclear` = git could not say: whoever closes a card treats it as not there. */
 export type WorkOnMain = "there" | "gone" | "unclear";
 
@@ -68,7 +72,9 @@ async function fileOnMain(
       const shown = await runGit(repoPath, ["cat-file", "blob", `${rev}:${path}`]);
       // Absent on a side (a file the card added has no base): an empty one.
       const text = shown.code === 0 ? shown.stdout : "";
-      if (text.includes("\0")) return "unclear";
+      // A binary file has no lines to compare. In the delivery and on main, and neither what it was nor what the
+      // card left: somebody updated it since, which is later work.
+      if (text.includes("\0")) return work === "" ? "unclear" : "there";
       await writeFile(join(dir, name), text);
     }
     const merge = async (...flags: string[]) => {
