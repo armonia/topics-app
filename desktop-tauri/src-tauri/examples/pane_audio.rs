@@ -144,7 +144,8 @@ fn main() {
 
                 panes::open_muted(&app, "chat-popup", &format!("http://localhost:{port}/silent")).expect("the pane");
                 pause(2000);
-                panes::eval(&app, "chat-popup", "window.open('/webaudio','p','width=300,height=200');1");
+                let opened = panes::eval(&app, "chat-popup", "window.open('/webaudio','p','width=300,height=200') ? 'open' : 'blocked'");
+                check("a page opens a popup".into(), opened == "open", opened);
                 pause(3000);
                 let db = level();
                 check("the popup of a muted page is not heard".into(), silent(db), format!("{db} dBFS"));
