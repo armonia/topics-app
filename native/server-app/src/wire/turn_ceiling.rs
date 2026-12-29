@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use topics_server_chat::resume::permission_bridge::{PermissionBridge, PERMISSION_TTL_MS};
@@ -14,7 +15,7 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_chat::api::{TurnLedger, TurnSource};
-use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route};
+use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route, HELD_CHAT_RETRY};
 use topics_server_chat_around::goals::get_active_goal;
 use topics_server_chat_around::hook_continuation::last_row_id_of;
 use topics_server_core::js::now_ms;
@@ -207,10 +208,24 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
     }
 }
 
-async fn send_held<R: Route + Send + Sync + 'static>(route: StillCurrent<R>, session_key: String, payload: String, sender: Option<Value>) -> Result<(), String> {
+/// Sends a held message through the chat route until the chat takes it, however
+/// long the turn in flight lasts. The wait is a timer outside the blocking pool:
+/// a thread is taken only while the route works, so a line of messages for a
+/// chat that answers for hours holds none.
+pub(crate) async fn send_held<R: Route + Send + Sync + 'static>(route: R, every: Duration, session_key: String, payload: String, sender: Option<Value>) -> Result<(), String> {
+    let held = Arc::new((route, session_key, payload, sender));
     let runtime = tokio::runtime::Handle::current();
-    let sending = runtime.clone().spawn_blocking(move || runtime.block_on(resend_held_chat(&route, &session_key, &payload, sender.as_ref())));
-    sending.await.map_err(|e| e.to_string())
+    loop {
+        let (held, inner) = (held.clone(), runtime.clone());
+        let attempt = runtime.spawn_blocking(move || {
+            let (route, session_key, payload, sender) = &*held;
+            inner.block_on(resend_held_chat(route, session_key, payload, sender.as_ref()))
+        });
+        if attempt.await.map_err(|e| e.to_string())?? {
+            return Ok(());
+        }
+        tokio::time::sleep(every).await;
+    }
 }
 
 /// Sends a held message through the chat route again, waiting out a busy chat.
@@ -221,7 +236,7 @@ pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
         Box::pin(async move {
             let app = app.upgrade().ok_or("the server is closing")?;
             let db = app.ctx.db.clone();
-            send_held(StillCurrent { route: Again(app), db }, session_key, payload, sender).await
+            send_held(StillCurrent { route: Again(app), db }, HELD_CHAT_RETRY, session_key, payload, sender).await
         })
     })
 }
@@ -235,8 +250,6 @@ pub(crate) fn restore_held(app: &Arc<App>) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use topics_server_shared::server::turn_ceiling_door::HeldTurn;
 
     use topics_server_chat_around::goals::{close_goal, set_goal};
@@ -258,19 +271,26 @@ mod tests {
         }
     }
 
-    /// Stands for the chat route: keeps the bodies posted to it.
+    /// Stands for the chat route: keeps the bodies it takes. While `.1` is above
+    /// zero the chat is answering somebody else, and each try takes one off.
     #[derive(Clone, Default)]
-    struct Posted(Arc<Mutex<Vec<Value>>>);
+    struct Posted(Arc<Mutex<Vec<Value>>>, Arc<Mutex<usize>>);
 
     impl Route for Posted {
         async fn post(&self, request: ChatRequest) -> Result<Answer, String> {
+            let mut busy = self.1.lock().unwrap();
+            if *busy > 0 {
+                *busy -= 1;
+                return Ok(Answer::Json { status: 409, body: json!({ "code": "stream_in_flight" }) });
+            }
             self.0.lock().unwrap().extend(request.body);
             Ok(Answer::Json { status: 202, body: Value::Null })
         }
     }
 
     fn sender(db: Db, route: Posted) -> SendHeld {
-        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone() }, session_key, payload, from)))
+        let every = Duration::from_millis(2);
+        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone() }, every, session_key, payload, from)))
     }
 
     async fn add_row(app: &App, id: &'static str, order: i64) {
@@ -382,6 +402,54 @@ mod tests {
         let rig = Rig::full("held-nudge-still").await;
         rig.park(nudge("turn-end"));
         assert_eq!(rig.free().await.len(), 1);
+    }
+
+    /// Six tries in thirty seconds and then dropped: twelve messages lost in an
+    /// hour and a half on 28/12.
+    ///
+    /// @covers TURN-CEILING-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_message_outlasts_the_turn_in_flight_and_is_sent_once() {
+        let rig = Rig::full("held-busy-chat").await;
+        *rig.posted.1.lock().unwrap() = 40;
+        rig.park(json!({ "sessionKey": "s", "messages": [{ "role": "user", "content": "from another chat" }] }).to_string());
+        rig.busy.0.lock().unwrap().clear();
+        loop {
+            // The disk first: a chat still busy after that had not taken the message yet.
+            let on_disk = rig.door.held().len();
+            if *rig.posted.1.lock().unwrap() == 0 {
+                break;
+            }
+            assert_eq!(on_disk, 1, "on disk until the chat takes it");
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let posted = rig.free().await;
+        assert_eq!(posted.len(), 1);
+        assert_eq!(posted[0]["messages"][0]["content"], "from another chat");
+    }
+
+    /// As many messages as threads, all for a chat that never ends: a wait that
+    /// kept its thread would leave none to the rest of the server.
+    ///
+    /// @covers TURN-CEILING-01
+    #[test]
+    fn messages_in_line_for_a_busy_chat_hold_no_thread() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(4).enable_all().build().expect("runtime");
+        runtime.block_on(async {
+            let forever = Posted(Arc::default(), Arc::new(Mutex::new(usize::MAX)));
+            for n in 0..16 {
+                tokio::spawn(send_held(forever.clone(), Duration::from_secs(60), format!("s{n}"), "{}".into(), None));
+            }
+            let all_asked = async {
+                while *forever.1.lock().unwrap() > usize::MAX - 16 {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(10), all_asked).await.expect("sixteen messages asked with four threads");
+            let other = tokio::time::timeout(Duration::from_secs(10), tokio::task::spawn_blocking(|| 7)).await;
+            assert_eq!(other.expect("a thread is free").expect("runs"), 7);
+        });
+        runtime.shutdown_timeout(Duration::from_secs(1));
     }
 
     #[tokio::test(flavor = "multi_thread")]
