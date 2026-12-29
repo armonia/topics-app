@@ -19,8 +19,9 @@ aveva del testo NON SHALL rispondere a una domanda.
 Le domande di classe soldi, pubblico, persone o irreversibile, l'approvazione di
 un piano, il rilascio di una card, l'accensione di un lavoro programmato e i
 permessi degli strumenti SHALL chiedere Cmd+Invio, qualunque sia la classe della
-domanda. L'evidenziazione lì NON SHALL valere come scelta, e Spazio NON SHALL
-rispondere: il consenso resta un gesto (PERM-03).
+domanda; così anche la conferma di un invio, in chat e sulla card.
+L'evidenziazione lì NON SHALL valere come scelta, e Spazio sull'opzione
+evidenziata NON SHALL rispondere: il consenso resta un gesto (PERM-03).
 
 SHALL rispondere una superficie sola, quella in cima: con un dialogo aperto, o
 col fuoco in un terminale, un editor o un browser, nessuna domanda SHALL prendere
