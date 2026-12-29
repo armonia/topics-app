@@ -23,10 +23,17 @@ test("a resting page stops animating and resumes on the next action", async ({ p
   service.evaluate = async () => frames();
   restUnwatchedPages(service, contexts, (entry) => { entry.lastActivity = Date.now(); }, () => false, { afterMs: 3000, sweepMs: 100 });
   try {
-    // Frozen: a second later the counter has not moved.
-    await page.waitForTimeout(500);
-    const [before, after] = await Promise.all([frames(), page.waitForTimeout(1000).then(frames)]);
-    expect(after).toBe(before);
+    // A second page is the clock: thirty of its frames pass, none of the frozen one's.
+    const clock = await page.context().newPage();
+    const moved = async () => {
+      const from = await frames();
+      await clock.evaluate(() => new Promise<void>((done) => {
+        let left = 30;
+        requestAnimationFrame(function tick() { if (--left) requestAnimationFrame(tick); else done(); });
+      }));
+      return (await frames()) - from;
+    };
+    await expect.poll(moved).toBe(0);
     const resumed = (await service.evaluate("p")) as number;
     await expect.poll(frames, { intervals: [50] }).toBeGreaterThan(resumed);
     expect((await page.screenshot()).byteLength).toBeGreaterThan(0);
