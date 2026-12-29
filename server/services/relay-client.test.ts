@@ -543,6 +543,30 @@ describe("relay client · un filo che non risponde piu' non e' un filo", () => {
   });
 });
 
+/** @covers RELAY-E2E-16 */
+describe("relay client · a drop after a useful while is not a failed attempt", () => {
+  it("redials after the shortest wait, and backs off only on threads that die at once", () => {
+    withVirtualClock((clock) => {
+      const { c, sockets } = clientOn(() => "pong", clock);
+      c.avvia();
+      // Dropped by the far side before the first question (20 s), over and over.
+      const waits: number[] = [];
+      for (const life of [8_000, 15_000, 9_000, 12_000, 8_000, 1_000, 1_000]) {
+        const threads = sockets().length;
+        const s = sockets()[threads - 1]!;
+        clock.advance(life);
+        s.dropByRelay();
+        // Stop as soon as the next thread opens, so its life starts there.
+        while (sockets().length === threads) clock.advance(1_000);
+        waits.push(sockets()[threads]!.openedAt - s.closedAt!);
+      }
+      c.ferma();
+      // Five useful threads, then two that died at once: only those back off.
+      expect(waits).toEqual([1_000, 1_000, 1_000, 1_000, 1_000, 2_000, 5_000]);
+    });
+  });
+});
+
 /**
  * A clock that moves only when told to.
  *
