@@ -17,6 +17,7 @@ import { installWorktreeDeps } from "../../../server/lib/worktree-install-deps";
 import type { AutoLandComment, createAutoLander } from "../../../server/services/auto-land";
 import { carriedBranch, isPlainBranchName } from "../../../server/services/branch-on-origin";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "../../../server/services/branch-status";
+import { workOnMain } from "../../../server/services/work-on-main";
 import { mergeQueueHold, readCardPullRequest, type Rearm } from "../../../server/services/card-pull-request";
 import { githubPort, type Got, type QueuedPullRequest } from "../../../server/services/ci-evidence";
 import { findOrResignViolations } from "../../../server/services/land-attribution-gate";
@@ -137,6 +138,7 @@ export function mergePorts(instance: number, deps: AutoMergeDeps, steps: ReturnT
     "commits.commit_is_in": port(([repo, sha, ref]: [string, string, string]) => commitIsIn(repo, sha, ref, { runGit })),
     "commits.commit_status": port(([repo, sha, main]: [string, string, string]) => commitStatusFromRepo(repo, sha, main, runGit)),
     "commits.content_is_on_main": port(([repo, ref, main]: [string, string, string]) => branchContentIsOnMain(repo, ref, main, runGit)),
+    "commits.work_on_main": port(async ([repo, sha, main]: [string, string, string]) => workOnMain(repo, sha, main, runGit)),
     "commits.content_was_on_main": port(([repo, ref, main]: [string, string, string]) => branchContentWasOnMain(repo, ref, main, runGit)),
     "commits.other_local_branches": port(([repo, branch, mainRef, ownRefs, ownRefPrefixes]: [string, string, string, string[], string[]]) =>
       otherLocalBranches(repo, branch, { mainRef, runGit, ownRefs, ownRefPrefixes })),
