@@ -773,6 +773,8 @@ impl GitProbe {
         let mut git_roots: Vec<String> = Vec::new();
         let mut root_shas: HashMap<String, HashSet<String>> = HashMap::new();
         let mut card_git_root: Option<String> = None;
+        // The card folder is certainly no repository (a board on a plain folder).
+        let mut plain_card = false;
         for batch in selected.chunks(SHA_LOOKUP_CONCURRENCY) {
             let tops = together(batch, |c| {
                 git(runner, &["-C", &c.path, "rev-parse", "--show-toplevel"], GIT_LOOKUP_TIMEOUT, &self.root)
@@ -794,6 +796,12 @@ impl GitProbe {
                     Git::Exit(_, stderr) => !stderr.to_lowercase().contains("not a git repository"),
                     Git::Unasked => true,
                 };
+                // Git answered, and no `.git` sits above (a broken worktree has one):
+                // a plain folder of the card can hold no commit, so it hides none.
+                if !unresolved && !candidate.git_marker && is_within(&candidate.path, &self.root) {
+                    plain_card |= candidate.card_root;
+                    continue;
+                }
                 if candidate.card_root || candidate.expected || (unresolved && candidate.git_marker) {
                     mark(&mut unknown, &candidate.shas, &display_root(&candidate.path, &home));
                 }
@@ -806,6 +814,7 @@ impl GitProbe {
             let mut searched: Vec<String> = Vec::new();
             let mut found_in: Vec<&str> = Vec::new();
             let mut in_card: Option<bool> = None;
+            let mut unanswered = false;
             let is_required = |root: &str| {
                 card_git_root == Some(root) || root_shas.get(root).is_some_and(|s| s.contains(sha))
             };
@@ -846,15 +855,21 @@ impl GitProbe {
                         if answer == Some(true) {
                             found = true;
                             found_in.push(root);
-                        } else if answer.is_none() && is_required(root) {
-                            note(&mut incomplete, root);
+                        } else if answer.is_none() {
+                            unanswered = true;
+                            if is_required(root) {
+                                note(&mut incomplete, root);
+                            }
                         }
                     }
                 }
             }
             answers.shas.insert(sha.to_string(), found);
+            // With no repository of its own, a plain card folder is answered by
+            // the others: only if there are some and every one of them said no.
+            let others_said_no = plain_card && !searched.is_empty() && !unanswered;
             answers.locations.insert(sha.to_string(), searched);
-            if !found && required.is_empty() && incomplete.is_empty() {
+            if !found && required.is_empty() && incomplete.is_empty() && !others_said_no {
                 note(&mut incomplete, card_git_root.unwrap_or(&self.root));
             }
             if !incomplete.is_empty() {
@@ -1035,6 +1050,30 @@ mod tests {
         let gone = scratch.path("gone");
         let report = "commit 0000000deadbee1";
         assert_eq!(codes(&LocalRunner, &gone, report, &context(&scratch, &[])), ["sha-unverifiable"]);
+    }
+
+    #[test]
+    fn a_card_folder_that_is_no_repository_leaves_no_sha_unverifiable() {
+        let scratch = Scratch::new("plain");
+        let (card, other) = (scratch.path("card"), scratch.path("other"));
+        std::fs::create_dir_all(join(&card, "notes")).expect("dir");
+        std::fs::write(join(&card, "notes/todo.md"), "x\n").expect("write");
+        repo(&other);
+        let sha = run(&other, &["rev-parse", "HEAD"]);
+        let known = context(&scratch, &[&card, &other]);
+        let report = format!("Commit {sha} in {other}. Appunti in {card}/notes/todo.md.");
+        assert!(codes(&LocalRunner, &card, &report, &known).is_empty());
+        let invented = "Fatto (commit 0000000deadbee1).";
+        assert_eq!(codes(&LocalRunner, &card, invented, &known), ["sha-missing"]);
+    }
+
+    #[test]
+    fn with_nothing_to_search_a_sha_stays_unverifiable() {
+        let scratch = Scratch::new("alone");
+        let card = scratch.path("card");
+        std::fs::create_dir_all(&card).expect("dir");
+        let report = "commit 0000000deadbee1";
+        assert_eq!(codes(&LocalRunner, &card, report, &context(&scratch, &[])), ["sha-unverifiable"]);
     }
 
     #[test]
