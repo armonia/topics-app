@@ -64,6 +64,10 @@ discord = ["dep:serenity"]
 
 # serenity 0.12.5: checked_shutdown spins forever on a socket that is already closed (None from next()).
 # Patched copy in vendor/serenity, one added match arm; drop it when upstream ships the fix.
+# Second local change: a ceiling on opening a connection (http/client.rs `discord_client_builder`, used by
+# model/channel/attachment.rs too, and gateway/ws.rs `open_socket`), so one silent address of Discord does not
+# hold everything for the 75 s of macOS. Third: `Attachment::download` refuses an HTTP error status instead of
+# returning its page as the file. Upstream has none of these: carry them over when the copy is updated or dropped.
 [dev-dependencies]
 # paused time in the tests of a slow send (tests/primary_lease.rs): no real minute waited
 tokio = { version = "1", features = ["test-util"] }
