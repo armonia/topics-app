@@ -107,6 +107,16 @@ pub trait ReviewDoors {
     }
     fn bounce(&mut self, card: &ScheduledReviewCard, why: &str) -> bool;
     fn answer(&mut self, card: &ScheduledReviewCard, text: &str) -> bool;
+    /// Has the card used all its automatic send-backs? A refused one is then a person's turn.
+    fn rounds_spent(&mut self, _card: &ScheduledReviewCard) -> bool {
+        false
+    }
+    /// Was this very commit already left to a person with no send-back left, and has nobody spoken since?
+    fn left_at_cap(&mut self, _card: &ScheduledReviewCard) -> bool {
+        false
+    }
+    /// Write on the card why it now waits for a person, once per commit.
+    fn say_capped(&mut self, _card: &ScheduledReviewCard, _why: &str) {}
     fn clear(&mut self, card: &ScheduledReviewCard, note: &str);
     fn land(&mut self, card: &ScheduledReviewCard) -> bool;
     fn close(&mut self, card: &ScheduledReviewCard, proof: &str) -> bool;
