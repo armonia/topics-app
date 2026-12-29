@@ -83,7 +83,7 @@ pub fn unread_card_ok(note: &str, requests: &[String]) -> Option<&'static str> {
         let (leading, after) = status_places(line);
         let closes = |rest: &str| {
             let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '.'));
-            rest.is_empty() || rest.starts_with(['(', ',', '-', '–', '—'])
+            rest.is_empty() || rest.starts_with(['(', ',', '-', '\u{2013}', '\u{2014}'])
         };
         OPEN_WORDS.iter().any(|w| after_word(leading, w).is_some()) || after.iter().any(|rest| OPEN_WORDS.iter().any(|w| after_word(rest, w).is_some_and(closes)))
     };
