@@ -19,6 +19,7 @@ const SHELL = 'components/Shared/Dialog.tsx';
 const OUTSIDE_THE_SHELL: Record<string, string> = {
   'components/Board/EvidenceViewer.tsx': 'full-screen viewer of images and videos',
   'components/Shared/ImageLightbox.tsx': 'full-screen viewer of one image',
+  'components/Board/AnswerViewer.tsx': 'full-screen viewer of the pictures one chooses by, with the answers under them',
   'components/Browser/PhonePageView.tsx': 'full-screen viewer of the page a chat points at, on a phone',
   'components/FirstRun/FirstRunHost.tsx': 'the welcome page: no close, no Escape, two steps; its width comes from the scale',
   'components/Shared/DoorSheet.tsx': 'the bottom bar\'s sheet, drawn for `Menu` and the field',

@@ -191,7 +191,7 @@ test.describe("Scelte sempre presenti sulla card", () => {
     const ramo = card(taskIds.ramo);
     await expect(ramo).toBeVisible({ timeout: 10000 });
     await expect(choice(taskIds.ramo, "accept")).toHaveText("Approva");
-    await expect(ramo.getByTestId("review-correct")).toHaveText("Correggi");
+    await expect(ramo.getByTestId("review-correct")).toHaveText("Rimanda");
     const exits = await openCardMenu(ramo);
     await expect(exits.getByTestId("task-choice-land")).toHaveText("Landa su main");
     await expect(exits.getByTestId("task-choice-take-over")).toHaveText("Serve a me");

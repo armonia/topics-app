@@ -39,7 +39,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, tabIndex, autoFocus, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, tabIndex, autoFocus, answerAt, keyShortcuts, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -65,6 +65,10 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   tabIndex?: number;
   /** For the safe answer of an inline question: it takes the focus as the question appears. */
   autoFocus?: boolean;
+  /** Its place among the options of a question (`useAnswerKeys`). */
+  answerAt?: number;
+  /** `aria-keyshortcuts`, for a key drawn beside the button. */
+  keyShortcuts?: string;
   children: ReactNode;
 }) {
   const disabled = onClick === false;
@@ -86,6 +90,8 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       aria-expanded={expanded}
       aria-haspopup={hasPopup}
       aria-pressed={pressed}
+      aria-keyshortcuts={keyShortcuts}
+      data-answer-option={answerAt}
       data-testid={testId}
       data-tip={title}
       tabIndex={tabIndex}

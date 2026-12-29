@@ -8,6 +8,8 @@
  * project-scoped board API (client/src/lib/board.ts).
  */
 import '../../lib/i18n-board-words';
+import { useDecidedRows } from '../../state/cardDecisions';
+import { waitsOnPerson } from '../../lib/waitsOnPerson';
 import { ProjectPauseStrip } from '../Shared/ProjectPauseStrip';
 import { WeeklyBudgetStrip } from '../Shared/WeeklyBudgetStrip';
 import { useHeldDraft } from './useHeldDraft';
@@ -445,7 +447,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // strato la card tornerebbe indietro fino alla lettura successiva.
   // Le voci si tolgono quando la PATCH ha finito: da lì in poi il server sa.
   const [pendingWrites, setPendingWrites] = useState<ReadonlyMap<string, Partial<BoardTask>>>(EMPTY_WRITES);
-  const tasks = useMemo(() => applyPendingWrites(feedTasks, pendingWrites), [feedTasks, pendingWrites]);
+  const freshTasks = useMemo(() => applyPendingWrites(feedTasks, pendingWrites), [feedTasks, pendingWrites]);
+  // A card just answered keeps its place for a moment, and a choice that cannot be undone waits for its «Undo».
+  const onStaleDecision = useCallback((taskId: string) => onCardError(taskId, tr('board.review.changedMeanwhile')), [onCardError, tr]);
+  const tasks = useDecidedRows(freshTasks, onStaleDecision);
   // Accorpa: the projects merged into another share its lane (global board) and
   // its live updates (project board). Child board id -> parent board id.
   const families = useBoardFamilies();
@@ -1022,6 +1027,11 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       onOpen={(key) => { setSelectedId(null); setOpenGoal({ key }); }}
     />
   )) : null), [goalsShown, goalsFailed, reloadGoals, goals.length, columnGoals, forecasts, mode, openGoal, setSelectedId]);
+  // The questions of the cards at work, for the line at the foot of «Up to you».
+  const elsewhere = useMemo(() => {
+    const asking = byStatus.in_progress.filter((t) => awaitingHuman.has(t.id) || t.awaitingAnswer || waitsOnPerson(t));
+    return asking.length ? { count: asking.length, column: STATUS_LABEL.in_progress, onGo: () => setScrollTarget(asking[0]!.id) } : undefined;
+  }, [byStatus, awaitingHuman, setScrollTarget]);
   const shownGoal = openGoal && openGoal !== 'new' ? goals.find((g) => g.key === openGoal.key) ?? null : null;
   // Closing gives the focus back to the card that opened the panel.
   const closeGoal = () => {
@@ -1068,6 +1078,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       onShowAll={filters.forYou ? showAll : undefined}
       foldEmpty={foldEmpty}
       decideWhen={columnKey === 'review' ? decideWhen : undefined}
+      elsewhere={columnKey === 'review' && !lane ? elsewhere : undefined}
       unloaded={status === 'done' && !merged ? doneUnloaded : 0}
       paneBoardId={projectId}
       paneSettings={settings}

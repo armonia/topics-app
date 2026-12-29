@@ -2,12 +2,14 @@
  * What a card's choices DO, once, for every surface that offers them: the row of buttons, the «…», the card's own menu
  * and the two decisions of a card that asks.
  */
+import '../../lib/i18n-board-words';
 import { useState } from 'react';
 import { boardApi, isAgentWorking, type BoardTask, type LandingTicket } from '../../lib/board';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useT } from '../../hooks/useT';
 import { sendBackComment, taskChoices, type TaskChoice, type TaskChoiceId } from './taskChoices';
 import { forcesChecksGate } from './taskActionWords';
+import { STAGE_CI } from '../../../../shared/workflow';
 
 interface RunnerOpts {
   exclude?: TaskChoiceId[];
@@ -54,9 +56,10 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
    */
   const forcesChecks = forcesChecksGate(task);
 
-  const run = async (choice: TaskChoice) => {
-    if (running) return;
-    if (choice.needsText) { onNeedText?.(); return; }
+  /** `true` once the action has been taken. */
+  const run = async (choice: TaskChoice): Promise<boolean> => {
+    if (running) return false;
+    if (choice.needsText) { onNeedText?.(); return false; }
     if (choice.id === 'drop' && isAgentWorking(task.dispatchState)) {
       // Archiving a task whose agent is working cuts its turn, and the turn does
       // not come back: ask. On a card that stands still the question would be noise.
@@ -65,7 +68,7 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
         confirmLabel: tr('board.choice.archiveRunning.confirm'),
         body: <p>{tr('board.choice.archiveRunning.body')}</p>,
       });
-      if (!ok) return;
+      if (!ok) return false;
     }
     setRunning(choice.id);
     const { projectId, id } = task;
@@ -87,7 +90,12 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
         // comunque» (see `acceptWord` in `taskChoices`), so the click IS the
         // explicit choice the server's gate asks for. Without it the card took
         // a 409 naming an API field to someone with no way to pass it.
-        case 'accept': await boardApi.review(projectId, id, 'approve', undefined, { force: forcesChecks }); break;
+        case 'accept': {
+          const now = await boardApi.review(projectId, id, 'approve', undefined, { force: forcesChecks });
+          // The board's merge is off and there is code to merge: the card stays where it is, and nothing would say why.
+          if (now.status === 'review' && !now.landIntent && now.stage !== STAGE_CI) { onDone(); onError(tr('board.review.notMerged')); return false; }
+          break;
+        }
         // Out of the agent's round: in progress, with a name on it. `in_progress`
         // is not dispatched by itself (that starts from `todo`) and `dispatch_state`
         // stays a person's, so the reconciler does not take it back.
@@ -106,8 +114,10 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
         case 'requeue': await boardApi.update(projectId, id, { status: 'todo' }); break;
       }
       onDone(!!words?.trim());
+      return true;
     } catch (e) {
       onError(e instanceof Error ? e.message : tr('board.choice.failed', { what: choice.label }));
+      return false;
     } finally {
       setRunning(null);
     }
