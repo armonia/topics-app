@@ -697,8 +697,9 @@ impl TaskService<'_> {
     pub fn wait_seat(&self, task_id:&str) -> Result<WaitSeat> {
         crate::service::status::wait_seat(self, task_id)
     }
-    /// `None`: the card moved after its branch was asked, and nothing was written.
-    pub fn defer_for_wait(&self, args:&Value, asked:&WaitBranch) -> Result<Option<Task>> {
+    /// The card, waiting or where somebody moved it after its branch was asked. The inner
+    /// error is a card that changed chat: nothing was written, its branch is asked again.
+    pub fn defer_for_wait(&self, args:&Value, asked:&WaitBranch) -> Result<std::result::Result<Task, WaitSeat>> {
         crate::service::status::defer_for_wait(self, args, asked)
     }
     pub fn bump_dispatch_attempt(&self, task_id:&str, max_attempts:i64) -> Result<Option<Task>> {

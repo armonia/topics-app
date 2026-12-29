@@ -108,15 +108,17 @@ impl Board {
     /// would keep every other one waiting. Blocks: call it off the async threads.
     pub fn defer_for_wait(self: &Arc<Self>, args: &Value) -> Result<Task, TaskError> {
         let id = args["taskId"].as_str().unwrap_or_default();
-        // The card moved while git answered: that branch is no longer its own, so ask again.
+        let mut seat = self.read(|svc| svc.wait_seat(id))?;
         for _ in 0..WAIT_ASKS {
-            let asked = self.read(|svc| svc.wait_seat(id))?.ask_branch(&**self);
+            let asked = seat.ask_branch(&**self);
             let args = args.clone();
-            if let Some(task) = self.write(move |svc| svc.defer_for_wait(&args, &asked))? {
-                return Ok(task);
+            match self.write(move |svc| svc.defer_for_wait(&args, &asked))? {
+                Ok(task) => return Ok(task),
+                // Another chat: that branch is no longer the card's.
+                Err(moved) => seat = moved,
             }
         }
-        Err(TaskError::new("conflict", format!("task {id} kept changing while it was put to wait")))
+        Err(TaskError::new("card_moved", format!("task {id} kept changing while it was put to wait")))
     }
 
     /// A read for a port that got no connection. It sees what is committed.

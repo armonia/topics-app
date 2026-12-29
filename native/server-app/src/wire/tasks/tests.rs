@@ -360,9 +360,9 @@ fn working_chat(board: &Board, chat: &str, branch: &str) -> std::path::PathBuf {
 }
 
 /// Puts a card of the chat `one` to wait. While its git is stopped another write, `change`
-/// on the card, must go through. The branch the waiting card is left with.
+/// on the card, must go through. The status, the chip and the branch the card is left with.
 #[cfg(unix)]
-async fn wait_while_git_is_slow(name: &str, change: &'static str) -> Option<String> {
+async fn wait_while_git_is_slow(name: &str, change: &'static str) -> (String, Option<String>, Option<String>) {
     let board = board(name);
     let repo = working_chat(&board, "one", "card/one");
     working_chat(&board, "two", "card/two");
@@ -379,11 +379,18 @@ async fn wait_while_git_is_slow(name: &str, change: &'static str) -> Option<Stri
     let other = tokio::time::timeout(std::time::Duration::from_secs(3), other).await;
     let took = asked.elapsed();
     drop(stopped);
-    let card = waiting.await.unwrap();
+    let answered = waiting.await.unwrap();
     assert!(other.is_ok(), "another write waited for git: {took:?}");
     println!("the other write took {took:?}");
-    assert_eq!((card.status.as_str(), card.dispatch_state.as_deref()), ("todo", Some("waiting")));
-    db.query_row("SELECT prior_branch FROM tasks WHERE id = ?", [&id], |r| r.get(0)).unwrap()
+    let left: (String, Option<String>, Option<String>) =
+        db.query_row("SELECT status, dispatch_state, prior_branch FROM tasks WHERE id = ?", [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+    assert_eq!((&answered.status, &answered.dispatch_state), (&left.0, &left.1), "the agent is told the card as it is");
+    left
+}
+
+#[cfg(unix)]
+fn waiting_on(branch: &str) -> (String, Option<String>, Option<String>) {
+    ("todo".into(), Some("waiting".into()), Some(branch.into()))
 }
 
 /// @covers RUSTSRV-10
@@ -391,7 +398,7 @@ async fn wait_while_git_is_slow(name: &str, change: &'static str) -> Option<Stri
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_put_to_wait_asks_git_before_it_takes_the_writer() {
     let kept = wait_while_git_is_slow("wait-git", "UPDATE tasks SET priority = 2 WHERE id = ?").await;
-    assert_eq!(kept.as_deref(), Some("card/one"));
+    assert_eq!(kept, waiting_on("card/one"));
 }
 
 /// The branch git named belongs to a chat the card has left: git is asked again.
@@ -401,5 +408,26 @@ async fn a_card_put_to_wait_asks_git_before_it_takes_the_writer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_that_changes_chat_while_git_answers_keeps_the_branch_of_the_new_one() {
     let kept = wait_while_git_is_slow("wait-moved", "UPDATE tasks SET assigned_topic_id = 'two' WHERE id = ?").await;
-    assert_eq!(kept.as_deref(), Some("card/two"));
+    assert_eq!(kept, waiting_on("card/two"));
+}
+
+/// Who moves the card, or takes it from its agent, while git answers comes last and wins.
+///
+/// @covers RUSTSRV-10
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_a_person_moves_while_git_answers_stays_where_it_was_put() {
+    let moves = [
+        ("wait-review", "UPDATE tasks SET status = 'review', dispatch_state = NULL WHERE id = ?", "review"),
+        ("wait-backlog", "UPDATE tasks SET status = 'backlog', dispatch_state = NULL, assigned_topic_id = NULL WHERE id = ?", "backlog"),
+        ("wait-taken", "UPDATE tasks SET dispatch_state = NULL, assigned_topic_id = NULL WHERE id = ?", "in_progress"),
+    ];
+    let mut undone = Vec::new();
+    for (name, change, put) in moves {
+        let kept = wait_while_git_is_slow(name, change).await;
+        if kept != (put.to_string(), None, None) {
+            undone.push((name, kept));
+        }
+    }
+    assert!(undone.is_empty(), "the wait undid the move: {undone:?}");
 }

@@ -234,13 +234,21 @@ pub(crate) fn wait_seat(svc: &TaskService, task_id: &str) -> Result<WaitSeat> {
     Ok(WaitSeat::of(task_id, &required(svc, task_id)?))
 }
 
-/// `None`, with nothing written: the card is no longer the one `asked` was asked for.
-pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value, asked: &WaitBranch) -> Result<Option<Task>> {
+/// The outer error is the service's. The inner one wrote nothing: the card works in another
+/// chat or project now, and its branch is to be asked again.
+pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value, asked: &WaitBranch) -> Result<std::result::Result<Task, WaitSeat>> {
     let task_id = said(args, "taskId").unwrap_or("");
-    if WaitSeat::of(task_id, &required(svc, task_id)?) != asked.seat {
-        return Ok(None);
+    let row = required(svc, task_id)?;
+    let (now, before) = (WaitSeat::of(task_id, &row), &asked.seat);
+    // Somebody moved the card, or took it from its agent, while git answered: that came
+    // last and stays.
+    if now.status != before.status || (now.topic_id.is_none() && before.topic_id.is_some()) {
+        return mapping::row_to_task(svc, &row).map(Ok);
     }
-    put_to_wait(svc, args, task_id, asked.branch.as_deref()).map(Some)
+    if now != *before {
+        return Ok(Err(now));
+    }
+    put_to_wait(svc, args, task_id, asked.branch.as_deref()).map(Ok)
 }
 
 fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&str>) -> Result<Task> {

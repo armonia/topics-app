@@ -94,12 +94,18 @@ work, and its folder SHALL stay.
 
 A card put to wait, the restore points of a chat, a new checkpoint and the plan of
 a restore SHALL NOT hold a connection to the database while git works: each SHALL
-read, let the connection go, ask git, and only then write what it has to. What git
-said of a card SHALL be written only while the card has the same chat and the same
-status, and otherwise asked again. A rollback and a restore SHALL hold the writer
-while they change files, so that no turn starts under them.
+read, let the connection go, ask git, and only then write what it has to. A card
+that somebody moved, or took from its agent, while git answered SHALL stay as they
+left it. For a card that changed chat git SHALL be asked again. A rollback and a
+restore SHALL hold the writer while they change files, so that no turn starts
+under them.
 
 #### Scenario: git is slow
 - **GIVEN** a repository whose git takes seconds
 - **WHEN** a card that works there is put to wait, or its checkpoints are asked for
 - **THEN** every other read and write SHALL go on without waiting for that git
+
+#### Scenario: a person moves the card while git is slow
+- **GIVEN** a card an agent is putting to wait, whose git has not answered yet
+- **WHEN** a person moves it to review
+- **THEN** it SHALL stay in review
