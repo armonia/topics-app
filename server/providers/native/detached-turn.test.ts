@@ -52,6 +52,8 @@ beforeAll(async () => {
     stalehold: [{ textPieces: 6, pieceMs: 150 }],
     spawndrop: [{ textPieces: PIECES, pieceMs: 150 }],
     short: [{ text: "subito" }],
+    twice: [{ text: "subito" }],
+    restarted: [{ text: "subito" }],
     // A round that calls a tool while its text streams, then the answer: a steered message lands between the two.
     steer: [{ textPieces: 6, pieceMs: 150, tools: [{ name: "no_such_tool", input: {} }] }, { text: "fatto" }],
   });
@@ -531,6 +533,43 @@ describe("a turn whose spec never reached its host", () => {
     expect(r.events).toEqual([`error:${NEVER_STARTED_MESSAGE}`]);
     expect((await liveDetachedSessions()).has(sk)).toBe(false);
     expect(await resyncDetachedTurn(sk)).toBe(false);
+  }, 30_000);
+
+  test.skipIf(process.platform === "win32")("the turn ends while the socket is down: sent again, it does not run twice", async () => {
+    // The answer is still on its way out of the host when the spec is sent again.
+    const path = join(dataDir, "turn-host-slow-out");
+    writeFileSync(path, `#!/bin/bash\n'${turnHostBinary()}' "$@" | while IFS= read -r l; do sleep 0.3; printf '%s\\n' "$l"; done\n`);
+    chmodSync(path, 0o755);
+    const env = { ...process.env, TOPICS_TURN_HOST_BIN: path } as Record<string, string>;
+    await getAiBridgeClient().ensureConnected();
+    const client = getAiBridgeClient() as unknown as { socket: import("node:net").Socket; write: (id: string, data: string) => void };
+    const write = client.write;
+    client.write = (id, data) => {
+      client.write = write;
+      const socket = client.socket;
+      write.call(client, id, data);
+      socket.pause();
+      socket.write("\n", () => socket.destroy());
+    };
+    const r = recorder();
+    expect(await within(runDetachedTurn(spec("topic:mute0006", "twice"), r.handler, { env }), 15_000)).not.toBe(never);
+    // A whole turn after it in the same host: a second run would have asked the model by now.
+    await runDetachedTurn(spec("topic:mute0007", "short"), recorder().handler, { env });
+    expect(r.events).toEqual(["text:subito", "done"]);
+    expect(fake.requests.filter((q) => q.scen === "twice")).toHaveLength(1);
+  }, 40_000);
+
+  test("the spec is lost and the server restarts: the chat reads that the message has to be sent again", async () => {
+    const sk = "topic:mute0008";
+    await getAiBridgeClient().ensureConnected();
+    loseNextWrite();
+    await new Promise<void>((started) => { void runDetachedTurn(spec(sk, "restarted"), recorder().handler, { onStarted: started }); });
+    __resetAiBridgeClientForTests();
+    const r = recorder();
+    expect((await reattachDetachedTurn(sk, r.handler, {})).outcome).toBe("live");
+    await resyncDetachedTurn(sk, Date.now() + 60_000);
+    expect(r.events).toEqual([`error:${NEVER_STARTED_MESSAGE}`]);
+    expect(fake.requests.filter((q) => q.scen === "restarted")).toHaveLength(0);
   }, 30_000);
 
   test("a probe while the host is being started does not end the turn", async () => {
