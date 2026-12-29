@@ -111,7 +111,7 @@ describe('le misure della tessera fissata', () => {
     const tessera = risolvi(PINNED_TILE_H, 'h');
     const box = risolvi(ROW_ACTION_BOX, 'h');
     const rientro = risolvi(PINNED_TILE_ACTION_INSET_CLASS, 'right');
-    expect(rientro).toEqual({ wide: 3, compact: 4 });
+    expect(rientro).toEqual({ wide: 2, compact: 4 });
     for (const larghezza of ['wide', 'compact'] as const) {
       expect(rientro[larghezza]).toBe((tessera[larghezza] - box[larghezza]) / 2);
     }

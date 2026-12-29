@@ -1,3 +1,8 @@
+/**
+ * The colour a new folder starts with.
+ *
+ * @covers TOPIC-FOLDER-03
+ */
 import { describe, expect, test } from 'bun:test';
 import { FOLDER_COLORS, suggestFolderColor } from './folderDialog';
 

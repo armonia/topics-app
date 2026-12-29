@@ -99,7 +99,7 @@ export const PINNED_TILE_ACTION_SLOT = 'w-9 md:w-7';
  * `chromeRowInset(box)` sopra e sotto — 6 e 6. Stessa idea, un piano più giù:
  * qui l'aria verticale è `(altezza − box) / 2`, e il rientro destro la copia.
  *
- * Quindi **3 col mouse e 4 col dito**, e non è un ritorno alle due costanti di
+ * Quindi **2 col mouse e 4 col dito**, e non è un ritorno alle due costanti di
  * un tempo: allora erano due numeri per far tornare un'invariante scelta a
  * mano, adesso sono lo stesso calcolo su due altezze diverse. Il verso è quello
  * giusto — l'altezza la decide la RIGA, il rientro segue.
@@ -107,7 +107,7 @@ export const PINNED_TILE_ACTION_SLOT = 'w-9 md:w-7';
  * Letterali per la ragione di sempre (Tailwind legge il sorgente come testo), e
  * ricalcolati da `pinnedTileMetrics.test.ts` a partire da altezza e box.
  */
-export const PINNED_TILE_ACTION_INSET_CLASS = 'right-[4px] md:right-[3px]';
+export const PINNED_TILE_ACTION_INSET_CLASS = 'right-[4px] md:right-[2px]';
 
 /**
  * THE TWO FORMS OF A PINNED TILE, and the alignment each one implies.
