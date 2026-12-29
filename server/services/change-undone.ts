@@ -76,10 +76,10 @@ export async function workBaseOnMain(
   const firstParent = await out("rev-list", "--first-parent", "--merges", `${tip}..${mainRef}`);
   if (onPath === null || firstParent === null) return null;
   const line = new Set(firstParent.split("\n"));
-  const introducing = onPath.split("\n").filter((m) => m && line.has(m)).at(-1);
-  if (introducing) {
+  const landedBy = onPath.split("\n").filter((m) => m && line.has(m)).at(-1);
+  if (landedBy) {
     const tipSha = await out("rev-parse", `${tip}^{commit}`);
-    const fork = await forkWith(`${introducing}^1`);
+    const fork = await forkWith(`${landedBy}^1`);
     if (fork && fork !== tipSha) return fork;
   }
   // On main's own line (fast-forward): no merge says where the work started, only its last commit can be asked.

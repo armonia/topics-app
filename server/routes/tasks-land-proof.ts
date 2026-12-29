@@ -50,7 +50,7 @@ async function holdForRest(deps: AlreadyLandedDeps, projectId: string, taskId: s
 
 /** The work reached main and is not all there now: the card stays in review, and its commit is not judged again. */
 function holdUndone(deps: AlreadyLandedDeps, projectId: string, taskId: string, commit: string) {
-  const reason = "il lavoro consegnato è entrato su main e poi è stato annullato o riscritto, in tutto o in parte";
+  const reason = "il lavoro consegnato è entrato su main e poi è stato annullato o riscritto, in tutto o in parte"; // allow-italian: reason kept on the card
   deps.svc.setLandIntent({ taskId, who: null });
   deps.svc.addComment({
     taskId, author: "system", once: true,
