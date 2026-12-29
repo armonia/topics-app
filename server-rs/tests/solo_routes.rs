@@ -143,6 +143,11 @@ fn what_answered_501_without_bun_answers() {
     assert_eq!((status, census["sessions"][0]["cwd"].as_str()), (200, Some("/work/repo")), "{census}");
     assert_eq!(json(port, "/api/external-sessions?project_id=none").1["sessions"], serde_json::json!([]));
 
+    // A link clicked on this machine: no desktop app is connected, so the browser keeps the page.
+    let (status, _, body) = ask(port, "POST", "/api/tabs/open-in-app", r#"{"path":"/task/abc"}"#);
+    assert!(status == 200 && body.contains(r#"{"opened":false}"#), "{status} {body}");
+    assert_eq!(ask(port, "POST", "/api/tabs/open-in-app", r#"{"path":"/api/topics"}"#).0, 400);
+
     // Bun's 404 for a verb the account routes do not have.
     let (status, head, _) = ask(port, "GET", "/api/auth/account/code", "");
     assert!(status == 404 && head.contains("content-type: text/plain"), "{status} {head}");

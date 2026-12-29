@@ -1,6 +1,7 @@
 //! The app bundle and the app shell, answered from disk as Bun answers them
 //! (`server/routes/static-files.ts`, `server/static-assets.ts`,
-//! `server/spa-fallback.ts`).
+//! `server/spa-fallback.ts`). The app shell is stamped and framed as
+//! `server/lib/desktop-handoff.ts` sends it.
 //!
 //! Only the unambiguous cases are answered here. Anything else, a missing file
 //! or an odd path included, returns `None` and Bun says what it always said.
@@ -292,6 +293,27 @@ mod tests {
         std::fs::write(dir.join("index.html"), r#"<head><script src="/assets/index-b.js"></script>"#).unwrap();
         let shell = Assets::new(dir.clone(), 3333).shell(&HeaderMap::new(), false).await.unwrap();
         assert_eq!(shell.headers().get("x-bundle-rev").unwrap(), "/assets/index-b.js");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// `desktop-handoff.test.ts`, «the app shell of a navigation».
+    #[tokio::test]
+    async fn the_shell_is_stamped_only_from_inside_and_framed_by_topics_and_the_desktop_shell_only() {
+        let dir = std::env::temp_dir().join(format!("shell-inside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.html"), "<head></head>").unwrap();
+        let assets = Assets::new(dir.clone(), 3333);
+        for (site, stamped) in [(Some("same-origin"), true), (Some("none"), false), (Some("cross-site"), false), (Some("same-site"), false), (None, false)] {
+            let mut headers = HeaderMap::new();
+            if let Some(site) = site {
+                headers.insert("sec-fetch-site", HeaderValue::from_static(site));
+            }
+            let shell = assets.shell(&headers, false).await.unwrap();
+            assert_eq!(shell.headers()["content-security-policy"], FRAME_ANCESTORS);
+            let body = axum::body::to_bytes(shell.into_body(), 4096).await.unwrap();
+            let html = if stamped { r#"<head><meta name="topics-from-inside"></head>"# } else { "<head></head>" };
+            assert_eq!(body, html.as_bytes(), "{site:?}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

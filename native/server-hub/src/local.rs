@@ -98,6 +98,8 @@ pub struct Admission {
     pub webkit: bool,
     /// The extension was negotiated.
     pub deflate: bool,
+    /// The window of the desktop shell on this machine (`desktopShell`).
+    pub desktop_shell: bool,
 }
 
 /// `inflatesFragmentsBadly` of `server/lib/ws-compression.ts`.
@@ -514,6 +516,31 @@ impl LocalHub {
         reached.get()
     }
 
+    /// The sockets of the desktop shell of this computer, by arrival.
+    fn shell_seqs(&self) -> Vec<u64> {
+        lock(&self.inner.sockets).by_seq.iter().filter(|(_, s)| s.desktop_shell && !s.closing).map(|(seq, _)| *seq).collect()
+    }
+
+    /// How many windows of the desktop app of this computer are connected.
+    pub fn desktop_shells(&self) -> usize {
+        self.shell_seqs().len()
+    }
+
+    /// The frame for the desktop app of this computer alone (`desktop-handoff.ts`).
+    pub fn send_to_desktop_shells(&self, message: &Value) {
+        let shells = self.shell_seqs();
+        let payload = js::stringify(message);
+        let frame_type = message["type"].as_str().unwrap_or_default().to_string();
+        self.fan(None, |_, clients, _| {
+            clients
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.open && c.data.as_u64().is_some_and(|seq| shells.contains(&seq)))
+                .map(|(client, _)| Delivery { client, payload: payload.clone(), frame_type: frame_type.clone() })
+                .collect()
+        });
+    }
+
     /// `closeDeviceSockets`: how many were closed. Only app sockets are held here.
     pub fn close_device_sockets(&self, device_id: &str) -> usize {
         let mut closed = 0;
@@ -556,6 +583,7 @@ impl LocalHub {
                 remote: admission.remote,
                 webkit: admission.webkit,
                 deflate: admission.deflate,
+                desktop_shell: admission.desktop_shell,
                 closing: false,
                 focused: None,
                 open_topics: None,

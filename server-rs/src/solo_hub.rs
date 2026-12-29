@@ -143,6 +143,8 @@ async fn open(State(app): State<Arc<App>>, mut req: Request<Body>) -> Response<B
     let principals = device_id.as_ref().and_then(|_| principals(&verdict["identity"]["principal"]));
     let deflate = wire::accepts_deflate(&every(req.headers(), SEC_WEBSOCKET_EXTENSIONS));
     let admission = Admission {
+        // `!remote && !isViaTunnel && isDesktopShellOrigin` of `ws-upgrade.ts`.
+        desktop_shell: judged.caller.is_loopback() && !judged.caller.via_tunnel && req.headers().get(ORIGIN).and_then(|o| o.to_str().ok()).is_some_and(is_desktop_shell),
         device_id,
         principals,
         // `isRemotePeer`: the address alone; a tunnel arrives on loopback.

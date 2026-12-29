@@ -20,6 +20,7 @@ pub(crate) mod chat_wakes;
 mod claude_code;
 mod context;
 mod db;
+mod desktop_handoff;
 mod dispatcher;
 mod files;
 mod fleet;
@@ -124,6 +125,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(claude_code::router(app))
         .merge(context::router(app))
         .merge(db::router(app))
+        .merge(desktop_handoff::router(app))
         .merge(dispatcher::router(app))
         .merge(files::router(app))
         .merge(fleet::router(app))

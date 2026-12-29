@@ -393,3 +393,17 @@ async fn each_window_gets_its_own_frame_by_device_and_a_guest_the_shared_one() {
     assert_eq!(heard(owner.drain().await), [json!("owner")]);
     assert_eq!(heard(paired.drain().await), [json!("tablet")]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_frame_for_the_desktop_app_reaches_its_windows_alone() {
+    let (hub, _) = hub();
+    let mut shell = Peer::open(&hub, Admission { desktop_shell: true, ..Admission::default() }).await;
+    let mut browser = Peer::owner(&hub).await;
+    shell.drain().await;
+    browser.drain().await;
+    assert_eq!(hub.desktop_shells(), 1);
+    hub.send_to_desktop_shells(&json!({ "type": "open-tab", "path": "/tab/task/abc" }));
+    hub.broadcast_to_all(json!({ "type": "topic:created" }));
+    assert_eq!(shell.next().await.expect("the link")["type"], "open-tab");
+    assert_eq!(browser.next().await.expect("the next frame")["type"], "topic:created");
+}
