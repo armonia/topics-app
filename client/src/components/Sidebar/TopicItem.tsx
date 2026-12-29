@@ -25,7 +25,7 @@ import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
 import { useSwapFreeze } from '@/state/swapFreeze';
 import { rowCommandSequence } from '@/lib/rowCommandOrder';
 import { rowCommand } from '@/lib/closedRows';
-import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_ONE, ROW_TWO, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON_SLOT, ROW_LEAD_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_ONE, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON_SLOT, ROW_LEAD_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent } from '@/lib/selectionStyles';
 import { RowSplitMap } from './RowSplitMap';
 import { ClosedRowArchive } from './TabStateRing';
 import { useShiftHeld } from '@/hooks/useShiftHeld';
@@ -53,7 +53,7 @@ import { RenameField } from '@/components/Shared/RenameField';
 import { endInlineRename, useInlineRename } from '@/state/inlineRename';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
-/* L'altezza della riga NON è più dichiarata qui: è {@link ROW_H} in
+/* L'altezza della riga NON è più dichiarata qui: è {@link ROW_ONE} in
  * `lib/selectionStyles`, importata sopra. Stava in questo file come costante di
  * modulo — quindi TopicTree la ridichiarava e SpaceGroups la ricopiava a mano —
  * e il commento che portava lo ammetteva già («il posto suo è
@@ -435,14 +435,14 @@ export const TopicItem = memo(function TopicItem({
         // Shared card styling (see sidebarRowCard) — same look for every
         // sidebar row type. No border (hairlines read as dividing lines); a
         // filled inset rounded surface makes each row a tab-like card.
-        // L'altezza è quella di TUTTE le righe d'albero (ROW_H): questa faceva
+        // L'altezza è quella di TUTTE le righe d'albero (ROW_ONE): questa faceva
         // eccezione con 40/34 mentre le sorelle stavano a 44/32, e su touch 40px
         // sono sotto il minimo di tap target di iOS.
         // `ROW_CARD` è il primo dei tre pezzi del contratto della coda (vedi
         // ROW_ACTIONS in selectionStyles): senza, il comando in coda non si
         // accende al passaggio del mouse. Il `relative` che gli serve lo porta
         // già `sidebarRowCard`.
-        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${second ? ROW_TWO : ROW_ONE} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
+        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
         sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
         // Preview panels show italic name
         isPreview && 'italic',
@@ -545,7 +545,7 @@ export const TopicItem = memo(function TopicItem({
           {createElement(channelMark, { size: 14, 'aria-label': topic.icon, style: { color: topic.color } })}
         </span>
       )}
-      <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+      <div className="flex-1 min-w-0 flex flex-col justify-center row-words">
         {saveName ? (
           // Taller than the line it replaces, by as much as its margins take back.
           <RenameField

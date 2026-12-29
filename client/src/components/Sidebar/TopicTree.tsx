@@ -74,7 +74,7 @@ import { ElsewhereGlyph } from './ElsewhereGlyph';
 import { isStrayProjectPane } from '@/lib/projectPanes';
 import { GO_TO_PANE_EVENT, showPaneInWindow } from '@/lib/windowTabs';
 import { isTauri } from '@/lib/shell';
-import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_ONE, ROW_TWO, ROW_HEAD, ROW_LEAD_SLOT, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_ONE, ROW_HEAD, ROW_LEAD_SLOT, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_PX, ROW_GAP, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { TerminalStatusLine } from '@/components/Shared/SessionActivity';
@@ -332,7 +332,7 @@ function SidebarRowList({ children, className = '', ...rest }: HTMLAttributes<HT
  * chat per conto suo. Tre numeri per la stessa riga si vedono solo mettendole
  * una sopra l'altra, che è come la sidebar si guarda sempre.
  *
- * E adesso è UNA anche come costante: {@link ROW_H} vive in
+ * E adesso è UNA anche come costante: {@link ROW_ONE} vive in
  * `lib/selectionStyles`, importata in cima. Ne esistevano TRE copie con lo
  * stesso valore — qui, in `TopicItem`, e a mano dentro `SpaceGroups` — cioè
  * tre posti che dicono la stessa cosa e divergono al primo che viene ritoccato
@@ -1906,11 +1906,11 @@ export function TopicTree({
             due px più a sinistra dei 6+8 delle righe con card, cioè un
             disallineamento troppo piccolo per vedersi e abbastanza grande per
             far sembrare storta la colonna. */}
-        {/* `ROW_H`, a row's height since 25/11 ("everything consistent"),
+        {/* `ROW_ONE`, a row's height since 25/11 ("everything consistent"),
             and a row's ground: none at rest, the rows' hover under the pointer.
             A PAINTED header among transparent rows would read as a SELECTED
             row. */}
-        <div data-sidebar-flip className={`group flex items-center ${ROW_H} ${ROW_PX} ${sidebarRowCard({})}`}>
+        <div data-sidebar-flip className={`group flex items-center ${ROW_ONE} ${ROW_PX} ${sidebarRowCard({})}`}>
           <button
             onClick={() => toggleSection(sectionKey)}
             aria-expanded={!isCollapsed}
@@ -2829,7 +2829,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
       // `select-none`: chi monta un long-press lo vuole, o iOS ci mette sopra il
       // proprio callout di selezione mentre tieni premuto.
       className={[
-        `group/terminal ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${second ? ROW_TWO : ROW_ONE} ${ROW_PX} ${TAB_LABEL_TYPE} select-none`,
+        `group/terminal ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} ${TAB_LABEL_TYPE} select-none`,
         sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
       ].filter(Boolean).join(' ')}
       style={{ marginLeft: rowIndent(depth) }}
@@ -2865,7 +2865,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         {/* `gap-0.75` invece di `mt-0.75` sulla subline: vedi TopicItem —
             `truncate-tight` usa il margine verticale, e un `mt` sul figlio glielo
             porterebbe via. */}
-        <span className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+        <span className="flex-1 min-w-0 flex flex-col justify-center row-words">
           <span data-row-name="terminal" className={`truncate-tight ${second ? 'font-semibold' : ''}`}>{s.name}</span>
           {wants ? <WantedLine state={state} attention={attention} /> : second && <span className="row-second flex min-w-0"><TerminalStatusLine subjectId={s.id} /></span>}
         </span>
@@ -3251,7 +3251,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
         // nella stessa colonna, alla stessa dimensione, un browser era più
         // leggero di un progetto. Il peso non è un modo di dire «meno
         // importante», è parte dell'identità del carattere.
-        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_H} cursor-pointer select-none ${TAB_LABEL_TYPE} ${ROW_PX}`,
+        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_ONE} cursor-pointer select-none ${TAB_LABEL_TYPE} ${ROW_PX}`,
         sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
       ].filter(Boolean).join(' ')}
       style={{ marginLeft: rowIndent(depth) }}

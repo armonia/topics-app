@@ -1,5 +1,33 @@
 [
   {
+    "version": "2.5.186",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "folders wrapped at every level, one row height, a colour for a new folder (#6525)",
+          "scope": "sidebar"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.185",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "one silent address of Discord no longer delays every message by 76 s (#6532)",
+          "scope": "channels"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.183",
     "date": "2026-12-29",
     "sections": {

@@ -252,7 +252,7 @@ test.describe("Sidebar folders", () => {
   const projects: Record<string, { id: string; path: string }> = {};
 
   type Tree = {
-    folders: { id: string; name: string; parentId: string | null; open: boolean }[];
+    folders: { id: string; name: string; color: string | null; parentId: string | null; open: boolean }[];
     items: { key: string; folderId: string; position: number }[];
   };
   const api = `${E2E_BASE}/api/sidebar-folders`;
@@ -327,6 +327,20 @@ test.describe("Sidebar folders", () => {
     await expect(projectRow(page, exactly(one!))).toBeVisible();
   });
 
+  test("TOPIC-FOLDER-03m: two folders made without touching the colour have one each, not the same", async ({ page }) => {
+    const names = ["e2e-hue-one", "e2e-hue-two"];
+    await open(page);
+    for (const [i, name] of names.entries()) {
+      await projectRow(page, exactly(KEPT[i]!)).click({ button: "right" });
+      await page.getByTestId("folder-new").click();
+      await page.getByTestId("folder-dialog-name").fill(name);
+      await page.getByTestId("folder-dialog-save").click();
+      await expect(folderBox(page, name)).toBeVisible();
+    }
+    const colors = async () => (await tree(page.request)).folders.filter((f) => names.includes(f.name)).map((f) => f.color);
+    await expect.poll(async () => new Set((await colors()).filter(Boolean)).size).toBe(2);
+  });
+
   test("TOPIC-FOLDER-03b: a folder goes inside a folder, and a third level is refused", async ({ page }) => {
     const top = await makeFolder(page.request, "e2e-top");
     await makeFolder(page.request, "e2e-other");
@@ -347,6 +361,42 @@ test.describe("Sidebar folders", () => {
     const cycle = await page.request.post(`${api}/move`, { data: { ref: { folder: top }, folderId: inner.id } });
     expect(cycle.status()).toBe(409);
   });
+
+  /** A folder with a project and, inside, a folder with another project. */
+  async function makeWrapped(request: APIRequestContext) {
+    const [one, two] = KEPT.map((name) => `project:${projects[name]!.path}`);
+    const top = await makeFolder(request, "e2e-wrap", { items: [one!] });
+    await makeFolder(request, "e2e-wrap-in", { parentId: top, items: [two!] });
+  }
+
+  for (const [where, size] of [["a desktop", { width: 1360, height: 860 }], ["a phone", { width: 390, height: 844 }]] as const) {
+    test(`TOPIC-FOLDER-03l: an open folder wraps what it holds, at both levels, on ${where}`, async ({ page }) => {
+      const [one, two] = KEPT;
+      await makeWrapped(page.request);
+      await page.setViewportSize(size);
+      await open(page);
+      await expect(within(page, "e2e-wrap-in", two!)).toBeVisible();
+
+      /** The card drawn right around a folder's header: how much it paints, and whether it holds the row. */
+      const card = (folder: string, row: string) => page.evaluate(([f, r]) => {
+        const header = document.querySelector(`[data-testid="sidebar-folder-${f}"] [data-sidebar-folder-head]`)!;
+        const box = header.parentElement!;
+        const held = box.querySelector(`[data-testid="project-toggle-${r}"]`)?.getBoundingClientRect();
+        const own = box.getBoundingClientRect();
+        const ground = getComputedStyle(box, "::before");
+        return {
+          painted: ground.content !== "none" && ground.backgroundColor !== "rgba(0, 0, 0, 0)" ? Number(ground.opacity) : 0,
+          holds: !!held && held.height > 0 && held.top >= own.top && held.bottom <= own.bottom && held.left >= own.left && held.right <= own.right,
+        };
+      }, [folder, row] as const);
+      await expect.poll(() => card("e2e-wrap", one!)).toEqual({ painted: 1, holds: true });
+      await expect.poll(() => card("e2e-wrap-in", two!)).toEqual({ painted: 1, holds: true });
+
+      // Shut, the inner one is a plain row again: a ground says «open».
+      await page.getByTestId("folder-toggle-e2e-wrap-in").click();
+      await expect.poll(async () => (await card("e2e-wrap-in", two!)).painted).toBe(0);
+    });
+  }
 
   test("TOPIC-FOLDER-03c: a project with an archived worktree goes into a folder", async ({ page }) => {
     const repo = await register(page.request, "e2e-own-repo", { "README.md": "# repo\n" });
