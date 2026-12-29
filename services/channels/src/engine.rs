@@ -1143,7 +1143,8 @@ fn follow_resume(cfg: &EngineCfg, c: &Chat, since: i64, turn_id: i64) -> Result<
     let start = Instant::now();
     let mut quiet: Option<i64> = None;
     loop {
-        if let Ok((code, v)) = call(&agent, "GET", &format!("{}/api/topics/{}/messages?limit=60&fit=1", cfg.topics, c.id), None) {
+        // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
+        if let Ok((code, v)) = call(&agent, "GET", &format!("{}/api/topics/{}/messages?limit=60", cfg.topics, c.id), None) {
             if code == 404 {
                 return Err(format!("Topics: HTTP 404 chat {} not found", c.id));
             }
@@ -2059,7 +2060,8 @@ fn replacement(cfg: &EngineCfg, c: &Chat, started_ms: i64) -> Option<Value> {
 }
 
 fn continuation(cfg: &EngineCfg, c: &Chat, cut_id: &str) -> Option<String> {
-    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=20&fit=1", cfg.topics, c.id), None) else { return None };
+    // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
+    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=20", cfg.topics, c.id), None) else { return None };
     continuation_of(v["messages"].as_array()?, cut_id)
 }
 
@@ -2142,7 +2144,8 @@ fn wait_done(cfg: &EngineCfg, c: &Chat, msg: &str, start: Instant) -> Result<Str
 fn wait_after(cfg: &EngineCfg, c: &Chat, user_msg: &str, start: Instant) -> Result<String, String> {
     let agent = http(30);
     while start.elapsed() < max_turn() {
-        if let Ok((200, v)) = call(&agent, "GET", &format!("{}/api/topics/{}/messages?limit=20&fit=1", cfg.topics, c.id), None) {
+        // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
+        if let Ok((200, v)) = call(&agent, "GET", &format!("{}/api/topics/{}/messages?limit=20", cfg.topics, c.id), None) {
             let msgs = v["messages"].as_array().cloned().unwrap_or_default();
             if let Some(i) = msgs.iter().position(|m| m["id"] == user_msg) {
                 // un messaggio unito al turno in volo (`steer`) ha la risposta in quella del turno, scritta prima di lui

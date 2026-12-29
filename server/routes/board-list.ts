@@ -75,9 +75,11 @@ export function boardListBody(svc: TaskService, q: BoardListQuery): BoardListBod
   if (q.from === undefined) return { tasks, ...count };
 
   const headEnd = tasks.length;
-  if (q.from < headEnd) {
+  // `doneLimit=0` has no older closed cards to walk: its pages end with the open ones.
+  const openOnly = q.doneLimit === 0;
+  if (q.from < headEnd || openOnly) {
     const page = takePage(tasks, q.from);
-    const older = (doneTotal ?? 0) > tasks.filter((t) => t.status === "done").length;
+    const older = !openOnly && (doneTotal ?? 0) > tasks.filter((t) => t.status === "done").length;
     return { tasks: page.rows, ...count, next: page.next ?? (older ? headEnd : null), headEnd };
   }
   const held = new Set(tasks.map((t) => t.id));

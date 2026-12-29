@@ -139,11 +139,12 @@ impl Probe for HttpProbe {
         self.get(&format!("/api/topics/{topic}/live-work"), true)
     }
     fn messages(&self, topic: &str) -> Result<Value, String> {
-        self.get(&format!("/api/topics/{topic}/messages?limit={MESSAGES_LIMIT}&fit=1"), true)
+        // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
+        self.get(&format!("/api/topics/{topic}/messages?limit={MESSAGES_LIMIT}"), true)
     }
     fn agent_reply(&self, agent: &str) -> Result<Option<String>, String> {
         // le ultime righe bastano: l'esito è l'ultima risposta dell'assistente
-        self.get(&format!("/api/topics/{agent}/messages?limit=5&fit=1"), true).map(|v| last_reply(&v))
+        self.get(&format!("/api/topics/{agent}/messages?limit=5"), true).map(|v| last_reply(&v))
     }
     fn agent_last_activity(&self, agent: &str) -> Result<Option<i64>, String> {
         // un comando della sua chat ancora in corso: è vivo adesso, anche se l'ultimo messaggio è di ore fa
