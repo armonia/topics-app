@@ -14,7 +14,7 @@ import { boardApi, type BoardTask, type CardComment, type LandingTicket } from '
 import { peekReplyDraft, setReplyDraft } from '../../lib/replyDrafts';
 import { reviewPlaceOf } from '../../lib/reviewPlace';
 import { stripMarkdown } from '../../lib/stripMarkdown';
-import { decide, dropDecision, type Decision } from '../../state/cardDecisions';
+import { decide, dropDecision, type CardDecision } from '../../state/cardDecisions';
 import { answersText } from '../../../../shared/board';
 import { isDeliverySheetPath, isPreviewablePath } from '../../../../shared/media-kind';
 import type { CardAnswer } from './AnswerButtons';
@@ -35,7 +35,7 @@ interface Around {
   onDone: () => void;
   onError: (message: string | null) => void;
   onLanding: (ticket: LandingTicket) => void;
-  decision: Decision | undefined;
+  decision: CardDecision | undefined;
   /** The card's height now: the receipt keeps it. */
   height: () => number | undefined;
 }

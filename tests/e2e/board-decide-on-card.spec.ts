@@ -220,6 +220,12 @@ test("the keys answer the card that has the focus, and show on it alone", async 
     await page.keyboard.press("3");
     await expect.poll(() => scene.words("digest")).toEqual(["Ogni mese"]);
 
+    // The pointer resting on a card opens nothing over the answers of the next one: longer than the preview's own delay elsewhere.
+    await card(page, "disk").hover();
+    const restedAt = Date.now();
+    await expect.poll(() => Date.now() - restedAt).toBeGreaterThan(1_500);
+    await expect(page.getByTestId("task-session-peek")).toHaveCount(0);
+
     // What cannot be undone does not take a plain Enter, nor does an approval.
     const mod = await page.evaluate(() => (/Mac/.test(navigator.platform) ? "Meta" : "Control"));
     for (const key of ["disk", "export"]) {
