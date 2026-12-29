@@ -22,9 +22,9 @@ const SIZES = [
   { width: 1440, height: 900, touch: false },
 ] as const;
 
-const COLOURS = [{ label: "Blu notte" }, { label: "Grigio caldo", description: "come il sito", recommended: true }];
-const BACKGROUND: AskedQuestion = { question: "Quale sfondo tengo per il tema scuro?", class: "visual", options: COLOURS };
-const TEXT: AskedQuestion = { question: "E per il testo?", class: "visual", options: COLOURS };
+const COLORS = [{ label: "Blu notte" }, { label: "Grigio caldo", description: "come il sito", recommended: true }];
+const BACKGROUND: AskedQuestion = { question: "Quale sfondo tengo per il tema scuro?", class: "visual", options: COLORS };
+const TEXT: AskedQuestion = { question: "E per il testo?", class: "visual", options: COLORS };
 
 let agent: AskingAgent | null = null;
 test.beforeEach(async ({ request }) => { await resetPaneStore(request, []); });
@@ -69,6 +69,13 @@ for (const size of SIZES) {
       const rounds = agent.rounds();
       await answers(page).first().click();
       await expect(card(page).getByTestId("review-said")).toHaveText("2 risposte date, l'agente legge a fine turno");
+      const receipt = await card(page).getByTestId("review-said").evaluate((el) => {
+        const [said, next] = [...el.children].map((c) => c.getBoundingClientRect());
+        const change = el.parentElement!.querySelector("[data-testid=review-change]")?.getBoundingClientRect();
+        const cut = [...el.children].some((c) => c.scrollWidth > c.clientWidth + 1 && getComputedStyle(c).display !== "inline");
+        return { cut, apart: !change || Math.max(said!.right, next!.right) <= change.left + 1 };
+      });
+      expect(receipt, "what was said is read whole, beside its button").toEqual({ cut: false, apart: true });
       await expect.poll(owed).toEqual(["Blu notte", "Grigio caldo"]);
       const during = await agent.read();
       expect([during.task.status, during.task.dispatchState, agent.rounds()], "the turn goes on, not cut and not restarted").toEqual(["in_progress", "working", rounds]);
@@ -76,6 +83,10 @@ for (const size of SIZES) {
 
       // The card goes back among the ones that go on, and says the answers are still to be read, reload included.
       await expect(column(page).getByTestId("working-sections")).toHaveCount(0, { timeout: 15_000 });
+      if (size.touch) {
+        // Longer than the rest that opens a preview under a mouse.
+        await expect(page.getByTestId("task-session-peek").waitFor({ timeout: 1_200 }), "no preview opens by itself under the finger").rejects.toThrow();
+      }
       await openSceneBoard(page, "all");
       await expect(card(page).getByTestId("card-owed-answers")).toHaveText("Hai dato 2 risposte. L'agente legge a fine turno.");
 
@@ -124,6 +135,7 @@ test("the bell, the board and the one list say one number, and the bell answers 
   await page.getByTestId("inbox-button").click();
   const row = page.getByTestId("inbox-panel").locator("[data-open-question]").filter({ hasText: BACKGROUND.question });
   await expect(row).toContainText("Colori del tema scuro");
+  expect(await row.getByText(BACKGROUND.question, { exact: true }).first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1), "the question is read whole").toBe(true);
   await row.getByRole("button", { name: /Blu notte/ }).click();
   await expect.poll(owed).toEqual(["Blu notte"]);
   await page.keyboard.press("Escape");

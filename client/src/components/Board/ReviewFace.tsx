@@ -41,13 +41,13 @@ function Receipt({ decision, onChange }: { decision: CardDecision; onChange: () 
   const { phase, said, next, until, changeable, task } = decision;
   const left = useCountdown(until, phase === 'held');
   return (
-    // One line, as tall as a row of answers: the card below must not move.
+    // As tall as a row of answers: the card below must not move.
     <div className="mt-1.5 flex min-h-7 items-center gap-2 coarse:min-h-11">
       <Check className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-      <p data-testid="review-said" data-phase={phase} role="status" title={said} className="flex min-w-0 flex-1 text-body-lg leading-5 text-app-text">
-        {/* Long words give way; what happens next, and in how long, is always whole. */}
-        <span className="min-w-0 truncate font-medium">{said}</span>
-        <span className="shrink-0 whitespace-pre text-app-text-secondary">, {phase === 'held' ? <span aria-hidden="true" className="tabular-nums">{tr('board.review.leavesIn', { n: left })}</span> : next}</span>
+      <p data-testid="review-said" data-phase={phase} role="status" title={said} className="flex min-w-0 flex-1 flex-wrap gap-x-1 text-body-lg leading-5 text-app-text">
+        {/* What was said, then what happens next: side by side, or one under the other where a column is narrow. */}
+        <span className="min-w-0 max-w-full truncate font-medium">{said},</span>{' '}
+        <span className="min-w-0 text-app-text-secondary">{phase === 'held' ? <span aria-hidden="true" className="tabular-nums">{tr('board.review.leavesIn', { n: left })}</span> : next}</span>
       </p>
       {phase === 'held' && <Button testId="review-undo" variant="outline" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.undo')}</Button>}
       {phase === 'sent' && changeable && <Button testId="review-change" variant="ghost" onClick={onChange} className="coarse:h-11">{tr('board.review.change')}</Button>}
