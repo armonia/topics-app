@@ -97,6 +97,10 @@ bridged! {
         fn stop_work(task_id: &str, last_alive_at: Option<i64>) -> PortResult<Option<Value>>;
         fn set_node_run(task_id: &str, run_id: Option<&str>, briefed_at: Option<&str>) -> PortResult<()>;
         fn node_run_briefed_at(task_id: &str) -> Option<String>;
+        /// `{ text, commentIds, ids }`: the answers the card's agent has not received.
+        fn owed_answers(task_id: &str) -> Option<Value>;
+        fn answers_handed_over(task_id: &str, ids: &[String]) -> PortResult<Option<Value>>;
+        fn mirror_questions(task_id: &str, listed: &[Value]) -> PortResult<Option<Value>>;
         fn node_run_is_open(task_id: &str) -> bool;
         fn close_node_run(task_id: &str) -> PortResult<()>;
         fn set_dispatch_state(args: &Value) -> PortResult<Value>;
@@ -180,6 +184,8 @@ bridged! {
         fn has_fetch_media() -> bool;
         fn fetch_media(input: &Value) -> PortFuture<NodeResult<Option<Vec<u8>>>>;
         fn cancel_run(input: &Value) -> PortFuture<NodeResult<()>>;
+        /// `taken`, `closed` (the agent withdrew the question) or `no_road` (this node takes no answer into a live run).
+        fn answer_run(input: &Value) -> PortFuture<NodeResult<String>>;
         fn plant_branch(input: &Value, bundle: Option<Vec<u8>>) -> PortFuture<PortResult<Value>>;
         /// `hooks.run("node-run", ..)`: `{ ok, reason? }`.
         fn run_node_hook(machine_id: &str, payload: &Value) -> PortFuture<PortResult<Value>>;

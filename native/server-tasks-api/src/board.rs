@@ -17,9 +17,9 @@ use crate::ports::PortError;
 use crate::routed_answer::{bound_root, root_or};
 
 /// Who signs the writes of one request, and where the gesture came from.
-struct Board {
-    signer: String,
-    origin: &'static str,
+pub(crate) struct Board {
+    pub(crate) signer: String,
+    pub(crate) origin: &'static str,
 }
 
 fn invalid(message: &str) -> Routed {
@@ -68,7 +68,7 @@ fn card_tree_ids(call: &Call, root: &str) -> Result<Vec<String>, PortError> {
 }
 
 /// Back to `todo` with the fresh-session note: a reject with nobody to resume.
-fn requeue_unbound_reject(call: &Call, board: &Board, task_id: &str, project_id: &str) -> Result<(Value, bool), PortError> {
+pub(crate) fn requeue_unbound_reject(call: &Call, board: &Board, task_id: &str, project_id: &str) -> Result<(Value, bool), PortError> {
     let back = call.ports.svc_update(json!({
         "taskId": task_id, "actor": "human", "by": board.signer, "projectId": project_id,
         "patch": { "status": "todo" }, "origin": board.origin,
@@ -1467,6 +1467,7 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
     card_route!("/api/boards/:projectId/tasks/:taskId/deploy", m == "POST", |project, task| deploy(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/preview", m == "POST", |project, task| preview(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/retitle", m == "POST", |project, task| retitle(call, project, task));
+    card_route!("/api/boards/:projectId/tasks/:taskId/answers", m == "POST", |project, task| crate::card_answers::answer(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/comments", m == "POST", |project, task| comment(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId", true, |project, task| match m {
         "GET" => get_card(call, project, task),

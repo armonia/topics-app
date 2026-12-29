@@ -256,7 +256,8 @@ export function createLaunch(ctx: DispatcherCtx) {
 
       if (cardNote) try { deps.svc.addComment({ taskId, author: "system", content: cardNote }); } catch { /* the note never blocks the launch */ }
 
-      let kickoff = ctx.kickoff.buildKickoff(task);
+      // Answered while the card had no agent: the new one starts with the answer.
+      let kickoff = ctx.resume.withOwedAnswers(task.id, ctx.kickoff.buildKickoff(task)).message;
       if (carriedBranch) kickoff = carryOverKickoffNote(carriedBranch, carriedUncommitted) + kickoff;
       if (carriedBranch && carriedConflict.length) kickoff = mergeConflictNote(carriedBranch, task.baseBranch || "main", carriedConflict) + "\n\n" + kickoff;
       else if (freshReason) kickoff = freshStartKickoffNote(freshReason) + kickoff;

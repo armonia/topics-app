@@ -205,7 +205,8 @@ pub fn render_kickoff(task: &Task, facts: &KickoffFacts) -> String {
     say(&format!("- ATTACH `human_ask` WHEN A PERSON MUST LOOK: if your delivery spends money, goes public, touches real people's data, cannot be undone, needs a login, or changes a text a person reads (UI copy, push notifications, Discord presence, messages to channels, emails), move to review with update_task(task_id=\"{id}\", status=\"review\", human_ask=<what to look at or decide>). Without it a green delivery lands unread."));
     say("- A TECHNICAL DELIVERY DOES NOT ASK FOR APPROVAL: no \"ok?\", no \"va bene così?\", no \"(consigliata)\" suffix, no extra option beside the land action (that one is the delivery). Say what changed and the proof, then move to review; ask only through `human_ask`, or on a real doubt (name it)."); // allow-italian: courtesy phrases quoted verbatim
     say(&format!("- When the work is complete move the task to `review` with: update_task(task_id=\"{id}\", status=\"review\"). You can NOT take it to `done` (that needs the human's ok)."));
-    say("- If you need a human decision to go on:");
+    say("- A DECISION THAT IS THE PERSON'S BUT DOES NOT STOP YOU: ask_open_question (class, 2-6 options, one with recommended: true), not comment_task, and keep working on your pick. Ask as soon as you meet it: a pick told only in the delivery is one the person never made. It shows on the card with its buttons, and the answer reaches you as a message when this turn ends. Deliver as usual even if nobody answered yet.");
+    say("- Only if you CANNOT go on without the answer:");
     say(&format!("  1. comment_task(task_id=\"{id}\", content=<the question, on one line>, options=[<option 1>, <option 2>, ...])"));
     say(&format!("  2. update_task(task_id=\"{id}\", status=\"review\")"));
     say("  The board renders the options as buttons: the human answers with one click and you restart with their choice.");

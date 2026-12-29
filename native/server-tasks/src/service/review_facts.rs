@@ -5,6 +5,7 @@
 //! may ask a person once too often, it never says it goes on by itself on a fact
 //! nobody has.
 
+use topics_server_core::card_questions::CardQuestions;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
@@ -27,6 +28,8 @@ pub(crate) struct Around<'a> {
     /// The end of each thread and the newest word of a person, oldest first.
     pub last_words: &'a HashMap<String, Vec<Word>>,
     pub auto_merge: &'a HashSet<String>,
+    /// What the cards ask while they work.
+    pub questions: &'a HashMap<String, CardQuestions>,
 }
 
 fn board_facts_of(svc: &TaskService, project_id: &str, auto_merge: bool) -> BoardFacts {

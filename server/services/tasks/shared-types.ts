@@ -1,4 +1,5 @@
 import type { ReviewReading } from "./review-facts";
+import type { CardQuestions } from "../card-questions";
 import type { CardOwnership } from "../../../shared/step-owners";
 import { type CardComment, type BlockerRef, type QueueContext } from "../../../shared/board";
 import { type TaskLabelRow } from "../../../shared/task-labels";
@@ -68,6 +69,8 @@ export interface TaskBatch {
    * pays no read at all.
    */
   ownership: Map<string, CardOwnership>;
+  /** What each card asks while it goes on, and the answers its agent has not read yet. */
+  questions: Map<string, CardQuestions>;
   /** Where each review card stands (`review-facts.ts`): empty for the other columns. */
   reviewPlaces: Map<string, ReviewReading>;
   nodeNames: Map<string, string>;

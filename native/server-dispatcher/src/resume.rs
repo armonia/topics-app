@@ -154,9 +154,61 @@ fn minutes_ms(minutes: f64) -> i64 {
     (minutes.max(1.0) * 60_000.0) as i64
 }
 
+/// The answers given on a card that its agent has not received.
+pub(crate) struct Owed {
+    pub text: String,
+    pub comment_ids: Vec<String>,
+    /// The ids of the questions, as one key.
+    pub key: String,
+}
+
 impl Engine {
     /// The subscription to the project pause is `Handle::project_resumed`: nothing to open here.
     pub fn resume_init(self: &Rc<Self>) {}
+
+    /// The answers its agent has not received.
+    pub(crate) fn owed(self: &Rc<Self>, task_id: &str) -> Option<Owed> {
+        let owed = self.ports.owed_answers(task_id)?;
+        let list = |key: &str| -> Vec<String> { owed[key].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect() };
+        Some(Owed { text: owed["text"].as_str()?.to_string(), comment_ids: list("commentIds"), key: list("ids").join(",") })
+    }
+
+    /// The words a turn starts with, and every answer still owed to the agent: whatever starts it, none is left behind.
+    pub(crate) fn with_owed_answers(self: &Rc<Self>, task_id: &str, message: &str, opts: ResumeOpts) -> (String, ResumeOpts) {
+        let Some(owed) = self.owed(task_id) else {
+            self.core.carried_answers.borrow_mut().shift_remove(task_id);
+            return (message.to_string(), opts);
+        };
+        self.core.carried_answers.borrow_mut().insert(task_id.to_string(), owed.key);
+        if message.contains(&owed.text) {
+            return (message.to_string(), opts);
+        }
+        let mut comment_ids = opts.comment_ids.unwrap_or_default();
+        for id in owed.comment_ids {
+            if !comment_ids.contains(&id) {
+                comment_ids.push(id);
+            }
+        }
+        let words = js_trim(message);
+        let text = if words.is_empty() { owed.text } else { format!("{words}\n\n{}", owed.text) };
+        (text, ResumeOpts { continuation: false, comment_ids: Some(comment_ids), from_person: opts.from_person })
+    }
+
+    /// The answers given on the card go to its agent (`services/card-answers.ts`). They live on their rows, so nothing is
+    /// buffered here: a turn at work is left alone and its end picks them up, a card on a node is the lane's.
+    pub async fn deliver_answers(self: &Rc<Self>, task_id: &str) {
+        let slot = self.core.in_flight.borrow().get(task_id).map(|slot| slot.node.is_some());
+        if slot == Some(true) {
+            return self.remote_lane().send_answers(task_id).await;
+        }
+        let waits = self.core.slot_waits.borrow().contains_key(task_id) || self.core.retry_waits.borrow().contains_key(task_id);
+        if slot.is_some() || waits {
+            return;
+        }
+        if let Some(owed) = self.owed(task_id) {
+            self.resume(task_id, &owed.text, ResumeOpts { continuation: false, comment_ids: Some(owed.comment_ids), from_person: true }).await;
+        }
+    }
 
     pub fn build_resume(self: &Rc<Self>, task: &Task, message: &str) -> String {
         let has_bar = task.get("bar").is_some_and(|bar| match bar {
@@ -573,12 +625,13 @@ impl Engine {
         let t0 = self.clock();
         let usage0 = self.anchor_usage(task_id, session_key, t.model());
         self.start_live_turn(t, session_key, t0, usage0, t.model(), false);
+        let (human_message, opts) = self.with_owed_answers(task_id, human_message, opts);
         // The nudge goes through the claim on the task, a resume never does.
         let content = if opts.continuation {
             let last_chance = t.get("dispatchAttempts").and_then(Value::as_u64).is_some_and(|n| n >= u64::from(self.attempt_cap(t)));
             self.claimed_nudge(task_id, continue_nudge(task_id, last_chance))
         } else {
-            self.build_resume(t, human_message)
+            self.build_resume(t, &human_message)
         };
         // Lean: the session already carries the envelope of the kickoff.
         let mut options = json!({ "timeoutMs": timeout_ms, "idleMs": idle_ms, "contextMode": "lean" });

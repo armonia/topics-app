@@ -779,7 +779,8 @@ test("goal and open-question routes, errors included", async () => {
     return params;
   };
   const router = createGoalsRouter({
-    db: {}, matchRoute: match,
+    // No chat here works for a card.
+    db: { prepare: () => ({ get: () => null }) }, matchRoute: match,
     json: (d: unknown, status = 200) => Response.json(d, { status }),
     errorResponse: (status: number, error: string) => Response.json({ error }, { status }),
     readJSON: async (req: Request) => { try { return await req.json(); } catch { return null; } },

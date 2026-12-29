@@ -20,7 +20,7 @@ import { scratchDir } from "../../../server/services/worktree-scratch";
 import { approvePersonKey, consumePersonKeyApproval, mayAnnounceEnrollRequest, resetPersonKeyApprovalForTests } from "../../../server/lib/person-key-approval";
 import { questionToProse } from "../../../shared/question-prose";
 import { parseQuestionBlock } from "../../../shared/board";
-import { RESEND_COUNTS_DDL } from "../../../server/db/test-schema";
+import { OPEN_QUESTIONS_DDL, RESEND_COUNTS_DDL } from "../../../server/db/test-schema";
 import * as ripresa from "../../../server/lib/ripresa-boot";
 import * as notices from "../../../server/lib/resume-notices";
 import * as cancelled from "../../../server/lib/cancelled-notice";
@@ -144,7 +144,7 @@ CREATE TABLE task_attempts (id INTEGER PRIMARY KEY, task_id TEXT);
 CREATE TABLE task_comments (id TEXT, task_id TEXT, author TEXT, content TEXT, created_at TEXT, kind TEXT);
 CREATE TABLE compaction_markers (session_key TEXT, after_message_id TEXT, trigger TEXT);
 CREATE TABLE activity_log (session_key TEXT, category TEXT, title TEXT, timestamp TEXT);
-CREATE TABLE open_questions (id TEXT PRIMARY KEY, topic_id TEXT, question TEXT, options_json TEXT, status TEXT, created_at TEXT, closed_at TEXT);
+${OPEN_QUESTIONS_DDL}
 `;
 
 /** Two identical databases, one for each side. */

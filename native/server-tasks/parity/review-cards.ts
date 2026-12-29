@@ -29,6 +29,7 @@ const at = (min: number) => new Date(start + min * 60_000).toISOString();
 const row = (name: string, cmd: string, ok = true) => ({ name, cmd, ok, code: ok ? 0 : 1, ms: 1, timedOut: false, tail: "" });
 const UNIT = row("unit", "bun test");
 const VERDICT = row("review", scheduledReviewCmd(SHA));
+const OPTIONS = JSON.stringify({ class: "visual", options: [{ label: "Warm", recommended: true }, { label: "Cool" }] });
 const checks = (...rows: unknown[]) => ({ checks_json: JSON.stringify(rows) });
 const RED = { checks_state: "fail", ...checks(row("unit", "bun test", false)) };
 const UNMEASURED = { checks_state: null, checks_commit: null, checks_json: null, checks_at: null };
@@ -67,6 +68,8 @@ export const REVIEW_CARDS: Record<string, ReviewCard> = {
   question_then_summary: { is: "ask.question", says: [{ text: ask("Which of the two?", "A", "B"), turn: "m1" }, { text: "The delivery in short", kind: "delivery", at: 52, turn: "m1" }] },
   question_of_an_older_turn: { is: "at.queued", says: [{ text: ask("Which of the two?", "A", "B") }, { text: "The delivery in short", kind: "delivery", at: 52 }] },
   question_answered: { is: "ask.you_wrote", says: [{ text: ask("Keep the old name?", "yes", "no") }, { by: "user", text: "yes", at: 53 }] },
+  asked_at_work: { is: "ask.question", rows: [["open_questions", { topic_id: "t", question: "Warm or cool?", options_json: OPTIONS, created_at: at(40) }]] },
+  answered_at_work: { is: "at.queued", rows: [["open_questions", { topic_id: "t", question: "Warm or cool?", options_json: OPTIONS, status: "answered", answer: "Cool", created_at: at(40) }]] },
   land_offer: { is: "at.queued", says: [{ text: ask("Ready.", "Landa su main") }] }, // allow-italian: the board's action label
   waits_line: { is: "ask.question", over: { description: "Brief.\naspetta: owner the key of the shop\nmore" } }, // allow-italian: the waits prefix is data
   waits_line_unnamed: { is: "at.queued", over: { description: "Brief.\naspetta: the key of the shop\nmore" } }, // allow-italian: the waits prefix is data
@@ -178,7 +181,7 @@ export function reviewDb(): Database {
       });
     }
     for (const [table, r] of c.rows ?? []) {
-      insert(db, table, table === "task_attempts" ? { id: `at-${id}`, task_id: id, ...r } : { card_id: id, ...r });
+      insert(db, table, ["task_attempts", "open_questions"].includes(table) ? { id: `at-${id}`, task_id: id, ...r } : { card_id: id, ...r });
     }
   }
   insert(db, "tasks", { id: "step", project_id: "merges", text: "step", status: "todo", parent_task_id: "open_step", created_at: at(0), updated_at: at(0) });

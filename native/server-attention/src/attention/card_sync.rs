@@ -11,12 +11,14 @@ use crate::api::task_subject;
 use crate::ports::CardTasks;
 
 /// The service methods that can move a card in or out of review or its park.
-pub const CARD_MOVING_METHODS: [&str; 27] = [
+pub const CARD_MOVING_METHODS: [&str; 29] = [
     "create", "update", "reviewDecision", "merge", "archive", "restore", "moveToProject", "claim", "release", "overflowToMachine",
     "deferForWait", "deliverToReviewBySystem", "askParkedChildren", "sweepParkedChildren", "waitedOutIfCapped",
     "sweepWaitedOut", "sweepUnresolvedProjectParked", "resolveParkedChildren", "setDispatchState", "settleLanded", "bindTopic",
     // What a review card says of itself also turns on its checks, its thread, its labels and its place in the merge queue.
     "recordChecks", "clearChecksCommit", "clearStaleChecksRuns", "addComment", "setLabels", "setLandIntent",
+    // A question asked while the agent works, its answer, its withdrawal.
+    "questionsChanged", "mirrorQuestions",
 ];
 
 /// `PARKED_WAITED_OUT` of `shared/board`.
@@ -59,6 +61,13 @@ fn read_card(db: &Connection, task_id: &str) -> Result<Option<Value>, String> {
     .map_err(|e| e.to_string())
 }
 
+/// The oldest question the card's agent asked without stopping. A closed card asks nothing; a reduced schema has none.
+pub(super) fn first_question(db: &Connection, task_id: &str) -> Option<(String, String)> {
+    let sql = "SELECT q.created_at, q.question FROM open_questions q JOIN tasks t ON t.id = q.task_id AND t.status != 'done' AND t.archived = 0 \
+               WHERE q.task_id = ? AND q.status = 'open' ORDER BY q.created_at ASC, q.rowid ASC LIMIT 1";
+    db.query_row(sql, [task_id], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok().flatten()
+}
+
 /// Reads the card back from its row and hands it to the store.
 pub fn sync_card(store: &mut AttentionStore, db: &Connection, tasks: &dyn CardTasks, task_id: &str) -> Result<(), String> {
     let subject = task_subject(task_id);
@@ -88,7 +97,8 @@ pub fn sync_card(store: &mut AttentionStore, db: &Connection, tasks: &dyn CardTa
             Some(json!({ "status": "review", "since": since, "words": words(true) }))
         }
         (Some("backlog"), Some("parked")) => Some(json!({ "status": "parked", "since": row["updatedAt"], "detail": row["dispatchError"], "words": words(false) })),
-        _ => None,
+        // It asks and goes on: the first question gives the date and the words.
+        _ => first_question(db, task_id).map(|(at, asked)| json!({ "status": "question", "since": at, "detail": asked, "words": words(false) })),
     };
     store.set_card(&subject, card.as_ref());
     Ok(())

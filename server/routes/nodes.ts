@@ -14,7 +14,6 @@
  * credential minted by the execution computer after its installation owner approves the checkout and policy.
  */
 import { runAliveAt } from "../services/node-run-liveness";
-import { existsSync, statSync } from "node:fs";
 import type { AppContext, RouteHandler } from "../types";
 import type { ProvidersSnapshot } from "../../shared/types";
 import { carriedRef, isPlainBranchName, plantCarriedBranch } from "../services/branch-on-origin";
@@ -25,6 +24,8 @@ import { defaultRunGit, type GitRunner } from "../services/own-commits";
 import { sweepRunLeftovers } from "../lib/run-leftovers";
 import { nodeRunDelivery, type NodeRunWorktreeLookup } from "../services/node-run-head";
 import type { DelegatedNodeBinding } from "../services/node-client";
+import type { CardAnswerOutcome } from "../services/card-answers";
+import { runMedia, type MediaOwner } from "./nodes-run-media";
 import { actingPersonId } from "../lib/orgs";
 import { hashToken, mintSessionToken, buildSessionCookie } from "../lib/device-auth";
 import { availableTaskModels } from "../../shared/task-coding-models";
@@ -55,6 +56,8 @@ export interface NodesRouterOpts {
    * that no longer exists (the defect the tasks router documents).
    */
   deleteBoardTask: (projectId: string, taskId: string) => ReturnType<RouteHandler>;
+  /** The person's answers, given on the board that sent the card here. Absent = this node takes none into a live run. */
+  answerCard?: (task: Task, answers: unknown) => CardAnswerOutcome;
   /** The dispatcher go-ahead for a card that is born in `todo`. */
   onEnterTodo?: (projectId: string, taskId: string) => void;
   /** Runtime-ready coding models on this node; injectable for two-installation tests. */
@@ -118,7 +121,7 @@ export function nodeRunBaseBranch(raw: unknown): string | null | undefined {
 }
 
 export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): RouteHandler {
-  const { db, json, readJSON, matchRoute, errorResponse, projectStore, broadcastToAll, getMimeType } = ctx;
+  const { db, json, readJSON, matchRoute, errorResponse, projectStore, broadcastToAll } = ctx;
   const runGit = opts.runGit ?? defaultRunGit;
   const svc = createTaskService(db);
   const revocations = opts.revocations ?? createDelegatedRevocationRetry({
@@ -319,7 +322,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
     if (!deviceId || !pathname.startsWith("/api/nodes/runs") || !isNodeDevice(db, deviceId)) return null;
     const refuse = (reason: string) => json({ error: reason, code: "node_run_scope" }, 403);
     if (!mayDriveNodeRuns(db, deviceId)) return refuse("only the primary holding this node's channel drives its runs");
-    const runId = matchRoute(pathname, "/api/nodes/runs/:id/bundle")?.id ?? matchRoute(pathname, "/api/nodes/runs/:id")?.id;
+    const runId = ["bundle", "media", "answers"].map((part) => matchRoute(pathname, `/api/nodes/runs/:id/${part}`)?.id).find(Boolean) ?? matchRoute(pathname, "/api/nodes/runs/:id")?.id;
     if (!runId || !db.query("SELECT 1 FROM tasks WHERE id = ?").get(runId)) return null;
     return ownsNodeRun(db, runId, deviceId, RUN_KEY_PREFIX) ? null : refuse("not a run this credential created");
   }
@@ -829,25 +832,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
       });
     }
 
-    /**
-     * One attachment of the run's thread, by its exact path (KANBAN-76 follow-up).
-     *
-     * The origin board mirrors a node's comments (`mirrorNodeReport`), but never
-     * their media: a screenshot an agent attached on the node stayed a path on
-     * the NODE's disk, which the origin cannot read. `path` must be one the
-     * node's OWN comments already declare — never an arbitrary read of this
-     * machine's filesystem — so the allowlist is the run's own thread, not a
-     * directory prefix. Shared by the legacy and the delegated route below,
-     * which only differ in how they resolve `got`.
-     */
-    const serveRunMedia = (got: { comments: { media?: string[] | null }[] } | null | undefined): Response => {
-      if (!got) return json({ error: "run not found", code: "not_found" }, 404);
-      const wanted = url.searchParams.get("path") ?? "";
-      const allowed = new Set(got.comments.flatMap((c) => c.media ?? []));
-      if (!wanted || !allowed.has(wanted)) return json({ error: "not attached to this run", code: "forbidden" }, 403);
-      if (!existsSync(wanted) || statSync(wanted).isDirectory()) return json({ error: "not found", code: "not_found" }, 404);
-      return new Response(Bun.file(wanted), { status: 200, headers: { "content-type": getMimeType(wanted) } });
-    };
+    const serveRunMedia = (got: MediaOwner | null | undefined): Response => runMedia(ctx, got, url.searchParams.get("path") ?? "");
 
     const media = matchRoute(pathname, "/api/nodes/runs/:id/media");
     if (media && method === "GET") return serveRunMedia(svc.get(media.id));
@@ -856,6 +841,15 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
     if (delegatedMedia && method === "GET") {
       const task = await confinedRun(req, delegatedMedia.id);
       return serveRunMedia(task ? svc.get(task.id) : null);
+    }
+
+    // The person's answers to what this run's agent asked while it works: the run is not stopped to take them.
+    const answered = matchRoute(pathname, "/api/nodes/runs/:id/answers");
+    if (answered && method === "POST") {
+      const task = svc.get(answered.id)?.task;
+      if (!task || !opts.answerCard) return json({ error: "run not found", code: "not_found" }, 404);
+      const outcome = opts.answerCard(task, ((await readJSON(req)) as { answers?: unknown } | null)?.answers);
+      return outcome.ok ? json({ ok: true, runId: task.id }) : json({ error: outcome.error, code: outcome.code }, outcome.status);
     }
 
     const run = matchRoute(pathname, "/api/nodes/runs/:id");
@@ -887,6 +881,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           // is still going from one nobody will ever move again.
           archived: task.archived,
           requires: task.requires ?? null,
+          questions: task.openQuestions ?? [],
           usage: { tokens: task.agentTokens ?? 0, cacheReadTokens: task.agentCacheReadTokens ?? 0, costCents: task.agentCostCents ?? 0 },
           aliveAt: await aliveAtOf(task),
         });

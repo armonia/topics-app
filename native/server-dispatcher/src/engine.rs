@@ -406,6 +406,18 @@ impl Dispatch for Handle {
         }
     }
 
+    fn deliver_answers(&self, task_id: &str) -> impl std::future::Future<Output = ()> + Send {
+        let task = task_id.to_string();
+        let done = self.run(move |e| async move {
+            if !e.quiet() {
+                e.deliver_answers(&task).await;
+            }
+        });
+        async move {
+            done.await;
+        }
+    }
+
     fn reconcile(&self, boot: bool) -> impl std::future::Future<Output = ()> + Send {
         let done = self.run(move |e| async move {
             if !e.quiet() {

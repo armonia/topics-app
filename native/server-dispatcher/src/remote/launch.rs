@@ -421,6 +421,8 @@ impl RemoteNodeLane {
             &Value::Array(comments),
             task.get("bar").unwrap_or(&Value::Null),
         );
+        let owed = if policy.is_some() { None } else { self.owed_brief(id) };
+        let description = [Some(description), owed.as_ref().map(|(words, _)| words.clone())].into_iter().flatten().filter(|d| !d.is_empty()).collect::<Vec<_>>().join("\n\n");
         let present = |v: Option<&Value>| v.filter(|v| !v.is_null()).cloned();
         let model = present(policy.as_ref().and_then(|p| p.get("model")))
             .or_else(|| present(task.get("model")))
@@ -485,6 +487,9 @@ impl RemoteNodeLane {
             }
         };
         let run_id = string(&created, "runId").to_owned();
+        if let Some((_, ids)) = &owed {
+            let _ = self.host.answers_handed_over(id, ids);
+        }
         self.start_setup_fails.borrow_mut().remove(id);
         let call = node_call(base_url, token, &run_id, delegation.as_ref());
         if let Err(err) = self.host.set_node_run(id, Some(&run_id), Some(&briefed_at)) {

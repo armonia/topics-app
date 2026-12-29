@@ -106,6 +106,8 @@ pub(super) fn place_of(svc: &TaskService, around: &Around, b: &BoardFacts, card:
         .filter(|q| question_asks_human(Some(&q.options)) && !is_approval_only(&BoardWords, Some(&q.question), &q.options))
         .map(|q| q.question);
     let agent_ask = svc.ports.agent_ask_in_thread(&json!(said));
+    // Asked while it worked, and delivered before anybody answered: the answer sends it back to its agent.
+    let open_ask = around.questions.get(id).and_then(|q| q.open.first()).and_then(|q| q["question"].as_str()).map(String::from);
 
     let asked = ReviewedCard {
         id: id.into(),
@@ -125,7 +127,7 @@ pub(super) fn place_of(svc: &TaskService, around: &Around, b: &BoardFacts, card:
         asks_person: ask_needs_person(&BoardWords, human_ask.as_deref().unwrap_or_default(), class.as_deref()),
         bounce_cap,
         person_spoke: person_spoke_since_review(text(r, "review_at").as_deref(), thread),
-        agent_asks: agent_ask.is_some(),
+        agent_asks: agent_ask.is_some() || open_ask.is_some(),
     };
     let pace = ReviewPace { reconciler: b.reconciler, minutes: b.minutes, unseen, owners: &owners, now };
     let facts = ReviewFacts {
@@ -142,7 +144,7 @@ pub(super) fn place_of(svc: &TaskService, around: &Around, b: &BoardFacts, card:
         conflict_stuck: on_delivery(own["conflictStuckCommit"].as_str()),
         main_red,
         land_failed: !main_red && svc.ports.land_fell(&asked),
-        question: agent_ask.clone().or_else(|| block_ask.clone()).or(waits),
+        question: agent_ask.clone().or_else(|| block_ask.clone()).or_else(|| open_ask.clone()).or(waits),
         system_ask: class.as_deref().and_then(|c| parse_ask_class(&Value::from(c))) == Some("system"),
         card: AutoLandCard {
             status: "review".into(),
@@ -159,6 +161,7 @@ pub(super) fn place_of(svc: &TaskService, around: &Around, b: &BoardFacts, card:
             delivery_branch: text(r, "delivery_branch"),
             delivery_commit: commit.clone(),
             human_ask: human_ask.clone(),
+            open_questions: None, // read with the thread's question, `agent_asks`
             description,
             human_ask_class: class,
             dispatch_error: text(r, "dispatch_error"),
@@ -179,7 +182,7 @@ pub(super) fn place_of(svc: &TaskService, around: &Around, b: &BoardFacts, card:
                 .filter_map(|(name, text)| Some((name.to_string(), json!(text.as_deref().filter(|t| !t.is_empty())?))))
                 .collect();
             Reading {
-                wait: Some(wait_of(code, question.as_deref(), human_ask.as_deref(), block_ask.or(agent_ask).as_deref())),
+                wait: Some(wait_of(code, question.as_deref(), human_ask.as_deref(), block_ask.or(agent_ask).or(open_ask).as_deref())),
                 place: json!({ "section": "you", "reason": { "key": format!("board.review.ask.{code}"), "vars": vars }, "lands": decided.lands }),
             }
         }

@@ -70,7 +70,8 @@ export function attentionBootReader(src: AttentionBootSources): AttentionBootRea
       const service = createTaskService(src.db);
       const rows = src.db.query(
         `SELECT id, project_id, text, status, dispatch_error, review_at, updated_at FROM tasks
-          WHERE archived = 0 AND (status = 'review' OR (status = 'backlog' AND dispatch_state IN ('failed', 'blocked', 'waited_out')))`,
+          WHERE archived = 0 AND (status = 'review' OR (status = 'backlog' AND dispatch_state IN ('failed', 'blocked', 'waited_out'))
+             OR (status != 'done' AND id IN (SELECT task_id FROM open_questions WHERE status = 'open')))`,
       ).all() as Array<{ id: string; project_id: string | null; text: string | null; status: string; dispatch_error: string | null; review_at: string | null; updated_at: string }>;
       const out: NonNullable<ReturnType<NonNullable<AttentionBootReader["cards"]>>> = [];
       for (const r of rows) {
@@ -78,6 +79,7 @@ export function attentionBootReader(src: AttentionBootSources): AttentionBootRea
         try { task = service.get(r.id)?.task; } catch { continue; }
         if (!task || !cardWaitsOnPerson(task)) continue;
         if (r.status === "review") out.push({ taskId: r.id, status: "review", since: r.review_at ?? r.updated_at, projectId: r.project_id ?? null, title: r.text ?? null });
+        else if (task.openQuestions?.length) out.push({ taskId: r.id, status: "question", since: task.openQuestions[0]!.createdAt, detail: task.openQuestions[0]!.question, projectId: r.project_id ?? null, title: r.text ?? null });
         else if (task.waitOnPerson?.reason === "parked") out.push({ taskId: r.id, status: "parked", since: r.updated_at, detail: r.dispatch_error, projectId: r.project_id ?? null, title: r.text ?? null });
       }
       return out;
