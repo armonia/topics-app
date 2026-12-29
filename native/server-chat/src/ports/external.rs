@@ -123,6 +123,8 @@ pub trait ArchiveHost {
     fn cancel_pending_ask(&self, _session_key: &str, _reason: &str) {}
     /// `attention/store.setClosed(topicSubject(id), { archived })`.
     fn set_attention_closed(&self, topic_id: &str, archived: bool);
+    /// The chat's evidence folder goes (`announceChatArchived`). No default, so no host forgets it.
+    fn drop_evidence(&self, topic_id: &str);
 }
 
 /// `shared/tool-detail.ts#deriveToolDetail`: the detail as JSON.

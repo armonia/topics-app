@@ -16,6 +16,25 @@ export const cardEvidenceDir = (taskId: string, dataDir: string = resolveAppData
 export const cardAttachmentsDir = (taskId: string, dataDir: string = resolveAppDataDir()): string =>
   join(dataDir, "media", "card-attachments", taskId);
 
+/** The same folder for a chat: removed when the chat is archived (`chat-evidence.ts`). */
+export const chatEvidenceDir = (topicId: string, dataDir: string = resolveAppDataDir()): string =>
+  join(dataDir, "media", "chat-evidence", topicId);
+
+/** Where the files an archived chat still shows are moved before its evidence folder goes. */
+export const chatAttachmentsDir = (topicId: string, dataDir: string = resolveAppDataDir()): string =>
+  join(dataDir, "media", "chat-attachments", topicId);
+
+const chatListeners = new WeakMap<Database, (topicId: string) => void>();
+
+export function onChatArchived(db: Database, listener: (topicId: string) => void): void {
+  chatListeners.set(db, listener);
+}
+
+/** Never throws: archiving a chat must not fail because of what happens to its folder. */
+export function announceChatArchived(db: Database, topicId: string): void {
+  try { chatListeners.get(db)?.(topicId); } catch (err) { console.warn("[chat-archive] listener failed", err); }
+}
+
 const listeners = new WeakMap<Database, (taskId: string) => void>();
 
 export function onTaskClosed(db: Database, listener: (taskId: string) => void): void {
