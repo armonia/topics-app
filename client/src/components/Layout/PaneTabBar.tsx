@@ -58,6 +58,7 @@ import { useActiveTabInView } from '../../hooks/useActiveTabInView';
 import { chatApi } from '../../lib/apiChat';
 import { isResident } from '../../state/pane/residency/registry';
 import { tabDensity, type TabDensityMode } from './tabDensity';
+import { useTabWants } from './tabWants';
 
 /** Start the first page of a chat's history while the pointer or the focus is
  *  still on its way to the tab: the click then adopts a read already in flight.
@@ -71,8 +72,8 @@ function prefetchChatTail(pane: { type: string; id: string; stableKey?: string }
   if (key) chatApi.prefetchHistory(key);
 }
 
-/** The width of a tab, in px. Fixed on purpose: tabs that resize with their
- *  own content make the tab under the pointer move while you are aiming at it. */
+/** The width of a tab at rest, in px, by type. It grows up to its whole name
+ *  when the strip has room (`tabWants.ts`), never while the pointer is on it. */
 const TAB_W = 150;
 /** ...and the width of a BROWSER tab at rest, which carries a page title plus
  *  a favicon and a menu. See the note at the call site for why it is wider. */
@@ -544,12 +545,47 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     const tab = renamesTitle ? bar?.querySelector<HTMLElement>('[role="tab"]') : null;
     return bar && tab ? holdTitleRange(tab, bar) : undefined;
   }, [renamesTitle]);
-  const naturalTabs = useMemo(() => panes.map((pane) => ({
-    naturalPx: pane.type === 'browser'
-      ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
-      : tabWidthOf(pane.type),
-    active: pane.id === activePaneId,
-  })), [panes, activePaneId]);
+  // L'ETICHETTA DI UNA TAB, UNA VOLTA SOLA. Il `title` non basta da solo: per
+  // le utility è una copia congelata il giorno in cui la pane è nata (comanda
+  // `PANE_CONFIG`), e una chat senza nome è «New Chat», non il suo id. La regola
+  // la applica anche il render, più sotto: qui serve perché l'anteprima del
+  // trascinamento deve dire la STESSA parola che sta scritta sulla tab.
+  const channelLabel = useChannelLabel();
+  const etichettaTab = useCallback((pane: Pane | undefined, paneId: string): string => {
+    if (!pane) return paneId;
+    const config = getPaneConfig(pane.type);
+    if (pane.type === 'channel' && channelLabel) return channelLabel;
+    // A BROWSER TAB WRITES THE PAGE TITLE, whether it is the active one or not.
+    // The address is not on the label any more: it is on the hover card and in
+    // the sheet the tab opens under itself (`TabSheet`), so the tab
+    // you are working in says what page it is like every other tab in the bar.
+    // The rule (and the why) lives in `lib/browserTabLabel`; here we only hand
+    // it the pane's state.
+    if (pane.type === 'browser') {
+      const raw = browserTabLabel({
+        title: pane.title,
+        titleSource: pane.titleSource,
+        url: pane.url || getBrowserPaneUrl(pane.id),
+      });
+      // The constant is English by construction (`lib/` has no translator); the
+      // tab is read in the app's language, next to a new-tab page that already
+      // says the same words in that language.
+      return raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
+    }
+    return (isUtilityPanelId(pane.id) ? utilityPanelName(pane.id, config.label) : pane.title)
+      || (pane.type === 'chat' ? 'New Chat' : config.label);
+  }, [tr, channelLabel]);
+  const restTabs = useMemo(() => panes.map((pane) => ({
+    id: pane.id,
+    restPx: pane.type === 'browser' ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER) : tabWidthOf(pane.type),
+    // The active page keeps its address beside its name; a board and a file carry more than one slot.
+    extraPx: pane.type === 'browser' ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE - TAB_W_BROWSER : 0) : tabWidthOf(pane.type) - TAB_W,
+    label: asTitle ? '' : etichettaTab(pane, pane.id),
+  })), [panes, activePaneId, asTitle, etichettaTab]);
+  const { wants, readWants } = useTabWants(scrollContainerRef, restTabs);
+  const naturalTabs = useMemo(() => restTabs.map(({ id, restPx }) => ({
+    naturalPx: restPx, wantPx: wants.get(id), active: id === activePaneId,
+  })), [restTabs, wants, activePaneId]);
   const naturalTabsRef = useRef(naturalTabs);
   useLayoutEffect(() => { naturalTabsRef.current = naturalTabs; }, [naturalTabs]);
   const [densityMeasure, setDensityMeasure] = useState({ availablePx: 1_000_000, gapPx: 0, tabHeightPx: 28 });
@@ -619,37 +655,6 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     onSettings, onPopOut, onPopOutGroup, onStopStreaming, onToggleFissato, isFissato, projectPinKey,
     nonClosablePaneIds, linkContext, onOpenPaneInProject, onDetach, onReattach,
   ]);
-
-  // L'ETICHETTA DI UNA TAB, UNA VOLTA SOLA. Il `title` non basta da solo: per
-  // le utility è una copia congelata il giorno in cui la pane è nata (comanda
-  // `PANE_CONFIG`), e una chat senza nome è «New Chat», non il suo id. La regola
-  // la applica anche il render, più sotto: qui serve perché l'anteprima del
-  // trascinamento deve dire la STESSA parola che sta scritta sulla tab.
-  const channelLabel = useChannelLabel();
-  const etichettaTab = useCallback((pane: Pane | undefined, paneId: string): string => {
-    if (!pane) return paneId;
-    const config = getPaneConfig(pane.type);
-    if (pane.type === 'channel' && channelLabel) return channelLabel;
-    // A BROWSER TAB WRITES THE PAGE TITLE, whether it is the active one or not.
-    // The address is not on the label any more: it is on the hover card and in
-    // the sheet the tab opens under itself (`TabSheet`), so the tab
-    // you are working in says what page it is like every other tab in the bar.
-    // The rule (and the why) lives in `lib/browserTabLabel`; here we only hand
-    // it the pane's state.
-    if (pane.type === 'browser') {
-      const raw = browserTabLabel({
-        title: pane.title,
-        titleSource: pane.titleSource,
-        url: pane.url || getBrowserPaneUrl(pane.id),
-      });
-      // The constant is English by construction (`lib/` has no translator); the
-      // tab is read in the app's language, next to a new-tab page that already
-      // says the same words in that language.
-      return raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
-    }
-    return (isUtilityPanelId(pane.id) ? utilityPanelName(pane.id, config.label) : pane.title)
-      || (pane.type === 'chat' ? 'New Chat' : config.label);
-  }, [tr, channelLabel]);
 
   const handleTabDragStart = useCallback((paneId: string) => (e: React.DragEvent) => {
     if (!onReorderPanes) return;
@@ -1029,6 +1034,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       onPointerLeave={() => {
         pointerClosePaneRef.current = null;
         setFrozenDensity(null);
+        readWants();
       }}
     >
       {asTitle && !crumb && panes[0] && (
@@ -1414,6 +1420,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // topic). Otherwise React unmounts/remounts on first message
             // submission and the tab visibly flashes.
             data-pane-id={pane.id}
+            data-rest-width={asTitle ? undefined : naturalTabs[paneIdx]!.naturalPx}
             data-active={isSelected ? 'true' : 'false'}
             // The pane in front of the person: active in a focused group of a
             // focused surface (`isFullyActive`), the one a click inside moves.

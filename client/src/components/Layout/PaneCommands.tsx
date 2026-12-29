@@ -43,7 +43,9 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: nu
     const tabs = row.querySelector<HTMLElement>('[data-tab-list]');
     const strip = row.matches('[data-command-row="strip"]');
     const read = () => {
-      const others = tabs ? Array.from(tabs.children).slice(1).reduce((sum, el) => sum + (el as HTMLElement).offsetWidth + TAB_GAP, 0) : 0;
+      // At their width at rest: what a tab takes beyond it for a long name is the room the commands leave.
+      const widthOf = (el: HTMLElement) => Math.min(el.offsetWidth, Number(el.dataset.restWidth) || Infinity);
+      const others = tabs ? Array.from(tabs.children).slice(1).reduce((sum, el) => sum + widthOf(el as HTMLElement) + TAB_GAP, 0) : 0;
       const taken = strip ? others : tools?.offsetWidth ? tools.offsetWidth + PROJECT_CRUMB : 0;
       const wide = row.clientWidth - taken - reserve;
       const tier = steps.filter((w) => wide >= w).length;
