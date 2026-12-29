@@ -26,3 +26,4 @@ se il giornale è vuoto.
 #### Scenario: un avviso aspetta una chat occupata
 - **GIVEN** un avviso automatico rifiutato perché la chat ha un turno in volo
 - **THEN** SHALL riprovare non prima di 30 secondi, e NON SHALL andare perso
+- **AND** chi ha visto la chat occupata e poi libera PUÒ riprovare subito

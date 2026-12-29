@@ -128,9 +128,9 @@ export interface ProcessExitWakeDeps {
   isBusy(sessionKey: string): boolean;
   route: ChatRoute;
   log?: (msg: string) => void;
-  /** Between two looks at a busy session (ms). */
   /** Between two asks of a chat the route says is busy (ms): `BUSY_RETRY_MS`. */
   busyRetryMs?: number;
+  /** Between two looks at a busy session (ms). */
   pollMs?: number;
   /** How long a free session's silent stream is still trusted to close (ms). */
   endGraceMs?: number;

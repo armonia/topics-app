@@ -213,10 +213,14 @@ async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_bus
             let ledger = app.services.find::<std::sync::Mutex<TurnLedger>>();
             ledger.is_some_and(|l| l.lock().unwrap_or_else(|p| p.into_inner()).is_open(session_key, &[]))
         };
-        // One ask per 30 s at most (`lib/busy-retry.ts`), however free the ledger reads.
-        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        // `waitBusyRefusal` (`lib/busy-retry.ts`): a chat seen busy and then free is asked
+        // at once, one that reads free while the route says busy waits the 30 s.
+        let until = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+        let mut seen_busy = false;
         loop {
-            if !busy() {
+            if busy() {
+                seen_busy = true;
+            } else if seen_busy || tokio::time::Instant::now() >= until {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;

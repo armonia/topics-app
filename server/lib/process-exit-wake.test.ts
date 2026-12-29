@@ -187,6 +187,7 @@ describe("deliverProcessExit", () => {
       ownedByRunningTask: () => false,
       isBusy: () => false,
       pollMs: 5,
+      busyRetryMs: 5,
       log: (msg) => logs.push(msg),
       route: async (req) => {
         const body = await req.json() as Record<string, unknown>;
