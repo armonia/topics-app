@@ -260,3 +260,17 @@ fn the_receiver_commits_a_staged_switch_and_boots_as_the_primary() {
     assert_eq!((confirm.body["state"].as_str(), confirm.body["primary"].as_bool()), (Some("restored"), Some(true)), "{}\n{}", confirm.body, server.log());
     assert_eq!(topics(&server), ["shipped"]);
 }
+
+#[test]
+fn with_the_lease_configured_nothing_moves_the_primary_around_it() {
+    let mut server = Server::new("leased", false);
+    // Incomplete on purpose: no bucket, no credentials, and no store is ever called.
+    server.env.push((topics_server_fleet::primary::store::LEASE_ENDPOINT_ENV.into(), "https://lease.example.test".into()));
+    server.start();
+    let claim = daemon(&server, "primary-claim", json!({ "force": true }));
+    assert_eq!((claim.status, claim.body["code"].as_str()), (409, Some("lease_config_broken")), "{}\n{}", claim.body, server.log());
+    let switch = daemon(&server, "primary-switch", json!({}));
+    assert_eq!((switch.status, switch.body["code"].as_str(), switch.body["step"].as_str()), (409, Some("lease_on"), Some("check")), "{}", switch.body);
+    let reclaim = daemon(&server, "primary-reclaim", json!({}));
+    assert_eq!((reclaim.status, reclaim.body["code"].as_str()), (409, Some("lease_on")), "{}", reclaim.body);
+}
