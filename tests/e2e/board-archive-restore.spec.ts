@@ -169,6 +169,9 @@ test.describe("Archivio della board · andata e ritorno", () => {
     await openBoardSheet(page);
     await toggle.click();
     await expect(banner).toBeVisible({ timeout: 10000 });
+    // The sheet gets out of the way of what it just changed: it closes by itself.
+    await expect(page.getByTestId("board-filters-sheet")).toHaveCount(0);
+    await openBoardSheet(page);
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await closeBoardSheet(page);
     // Il conto è il prodotto che misura se stesso: uno solo, quello archiviato.
