@@ -136,6 +136,11 @@ test("the bell, the board and the one list say one number, and the bell answers 
   const row = page.getByTestId("inbox-panel").locator("[data-open-question]").filter({ hasText: BACKGROUND.question });
   await expect(row).toContainText("Colori del tema scuro");
   expect(await row.getByText(BACKGROUND.question, { exact: true }).first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1), "the question is read whole").toBe(true);
+  // One look for the recommended answer: first and green, here as on the card (asked second).
+  const inBell = row.getByTestId("open-question-option");
+  await expect(inBell).toHaveText([/^Grigio caldo/, "Blu notte"]);
+  const fill = (el: Element) => getComputedStyle(el).backgroundColor;
+  expect(await inBell.first().evaluate(fill)).toBe(await answers(page).first().evaluate(fill));
   await row.getByRole("button", { name: /Blu notte/ }).click();
   await expect.poll(owed).toEqual(["Blu notte"]);
   await page.keyboard.press("Escape");
