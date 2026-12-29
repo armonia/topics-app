@@ -221,10 +221,8 @@ test("the row says its questions at its end, without moving, and the answers tak
   await expectAsked(asking, 2);
   await expect(asking).toHaveAttribute("data-row-state", "needs-you");
   await expect(asking.getByTestId("row-ask")).toContainText("Ti chiede:");
-  // It takes the second line its question needs, and nothing else of it moves.
-  const { height, ...place } = await box(asking);
-  expect(place).toEqual({ top: before.top, name: before.name });
-  expect(height - before.height, "one more line of words").toBe(10);
+  // Its question takes a second line inside the row's one height (LAYOUT-47): nothing of it moves.
+  expect(await box(asking)).toEqual(before);
   // What it opened is in one capsule before the sign, and the first of them says them all.
   const capsule = asking.getByTestId("row-counts");
   await expect(capsule.locator(".row-count").first()).toHaveAttribute("title", /1 sotto-agente/);

@@ -37,7 +37,7 @@ import { isLiveSpaceId } from '../../state/pane/reducers/spaces';
 import { focusSpaceWindow, popOutSpace, closeSpaceWindow } from '../../lib/popOutSpace';
 import { DND_TYPES } from '../../lib/dndTypes';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
-import { ROW_GAP, ROW_CHEVRON_SLOT, ROW_H, ROW_PX, TAB_LABEL_TYPE, TIER_DONE_BG, TIER_ERROR_BG } from '../../lib/selectionStyles';
+import { ROW_GAP, ROW_CHEVRON_SLOT, ROW_ONE, ROW_PX, TAB_LABEL_TYPE, TIER_DONE_BG, TIER_ERROR_BG } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
@@ -196,7 +196,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
         // di solo `py-1`, e nessuna variante mobile — cioè l'intestazione che
         // governa un intero gruppo era il bersaglio più piccolo dello schermo,
         // 16px sotto il minimo di iOS. Ora è l'altezza di riga di tutte le
-        // altre, e non più ricopiata a mano: `ROW_H` vive in
+        // altre, e non più ricopiata a mano: `ROW_ONE` vive in
         // `lib/selectionStyles` — il posto che questo commento indicava già.
         //
         // ANCHE IL PADDING VIENE DA LÌ, e prima era l'unico scritto come STILE
@@ -212,7 +212,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
         // fuori dalla sua scala. Spegnere insieme peso E tono a riposo diceva
         // due volte ciò che la superficie dice già — è la regola che
         // `selectionStyles` dichiara e questa riga era rimasta a violarla.
-        className={`flex select-none items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} ${
+        className={`flex select-none items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} ${TAB_LABEL_TYPE} ${
           card.active ? 'text-app-text' : 'text-app-text-secondary'
         }`}
       >
