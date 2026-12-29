@@ -114,6 +114,8 @@ const RUST_MOUNTS_DECLARED_ELSEWHERE = [
   // Placement triage, served by the Rust server only (`jobs/placement.rs`): the access
   // gate alone (owner), and the handler turns a guest away.
   "POST /api/boards/{projectId}/triage/run", "POST /api/boards/{projectId}/triage/{id}/{action}",
+  // Not routes of Topics: the fake sessions API a test serves on the loopback (`cloud_pictures_tests.rs`).
+  "POST /v1/sessions", "POST /v1/sessions/{id}/archive", "POST /v1/sessions/{id}/events",
 ];
 
 /** What follows `from` up to the parenthesis that closes the call it is inside. */

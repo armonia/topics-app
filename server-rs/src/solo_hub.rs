@@ -43,11 +43,12 @@ pub fn router(app: &Arc<App>) -> Router {
         }
         Err(_) => eprintln!("[solo] the channel secret is no header value: events will not be delivered"),
     }
-    Router::new().route("/ws", get(open)).route(OPEN_IN_APP_PATH, post(open_in_app)).with_state(app.clone())
+    Router::new()
+        .route("/ws", get(open))
+        .route("/api/tabs/open-in-app", post(open_in_app))
+        .with_state(app.clone())
 }
 
-/// `shared/desktop-handoff.ts`.
-const OPEN_IN_APP_PATH: &str = "/api/tabs/open-in-app";
 const BUNDLE_ID: &str = "io.armonia.topics.tauri";
 /// Shorter than the page's own wait (2.5 s): past it the page has already booted in the browser.
 const ACTIVATE_TIMEOUT: Duration = Duration::from_secs(2);
