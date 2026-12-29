@@ -568,7 +568,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const byName = !isMobile && !asTitle;
   const paneKey = panes.map((pane) => pane.id).join();
   const holdsWidth = (paneId: string) => holdsTitleWidth(panes.find((p) => p.id === paneId), terminalSessions);
-  const { widthOf: nameWidth, isCut: nameIsCut, remeasure: remeasureNames } = useTabNameWidths(scrollContainerRef, byName, paneKey, holdsWidth);
+  /** How many pane drags are open: their start and end events come in pairs. */
+  const resizeDepth = useRef(0);
+  const { widthOf: nameWidth, isCut: nameIsCut, remeasure: remeasureNames } = useTabNameWidths(scrollContainerRef, byName, paneKey, holdsWidth, resizeDepth);
   const naturalTabs = useMemo(() => panes.map((pane) => {
     const fallback = pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
@@ -604,8 +606,6 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const [densityMeasure, setDensityMeasure] = useState({ availablePx: 1_000_000, gapPx: 0, tabHeightPx: 28 });
   const densityMeasureRef = useRef(densityMeasure);
   useLayoutEffect(() => { densityMeasureRef.current = densityMeasure; }, [densityMeasure]);
-  /** How many pane drags are open: their start and end events come in pairs. */
-  const resizeDepth = useRef(0);
   /** The ranks the release will use, for the widths written before it. */
   const dragWeights = useRef<ReadonlyMap<string, number>>(new Map());
   const [frozenDensity, setFrozenDensity] = useState<{
