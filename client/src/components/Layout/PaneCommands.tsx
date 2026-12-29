@@ -30,7 +30,7 @@ const PLUS_ROOM = 40;
 interface Room { tier: number; spare: number; strip: boolean }
 const NO_ROOM: Room = { tier: 0, spare: 0, strip: false };
 
-function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: number): Room {
+function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: number, usesSpare: boolean): Room {
   // Kept with the bar it was read on: on another one, or on none, it says nothing.
   const [measured, setMeasured] = useState<{ slot: HTMLElement | null; room: Room }>({ slot: null, room: NO_ROOM });
   const shown = useRef(measured);
@@ -54,7 +54,7 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: nu
       const wide = row.clientWidth - taken - reserve;
       const tier = steps.filter((w) => wide >= w).length;
       // In steps of 20: a window dragged by a pixel draws nothing again.
-      const spare = Math.max(0, Math.floor((wide - (steps[tier - 1] ?? 0)) / 20) * 20);
+      const spare = !usesSpare ? 0 : Math.max(0, Math.floor((wide - (steps[tier - 1] ?? 0)) / 20) * 20);
       const now = shown.current;
       if (now.slot === slot && now.room.tier === tier && now.room.spare === spare && now.room.strip === strip) return;
       shown.current = { slot, room: { tier, spare, strip } };
@@ -66,21 +66,21 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: nu
     if (tools) ro.observe(tools);
     // A tab opened or closed moves the room without resizing the row.
     const mo = new MutationObserver(() => read((apply) => apply()));
-    if (tabs) mo.observe(tabs, { childList: true });
+    if (tabs) mo.observe(tabs, { childList: true, subtree: true, attributeFilter: ['data-rest-width'] });
     read((apply) => apply());
     return () => { ro.disconnect(); mo.disconnect(); };
-  }, [slot, key, reserve]);
+  }, [slot, key, reserve, usesSpare]);
   return measured.slot === slot ? measured.room : NO_ROOM;
 }
 
 export function PaneCommands({ tiers, reserve = 0, children }: {
   tiers: readonly number[];
-  /** Pixels a state of the page takes on the bar before its commands. */
+  /** Pixels a state of the page takes on the bar before its commands. A `children` that does not read `spare` is drawn again at a step only. */
   reserve?: number;
   children: (tier: number, spare: number, strip: boolean) => ReactNode }) {
   const slot = useContext(TitleCommandsSlot);
   const alive = usePaneAlive();
-  const { tier, spare, strip } = useTier(slot, tiers, reserve);
+  const { tier, spare, strip } = useTier(slot, tiers, reserve, children.length > 1);
   // The bar is one for all the panes of the cell: only the one in front writes on it.
   return slot && alive ? createPortal(children(tier, spare, strip), slot) : null;
 }
