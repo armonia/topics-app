@@ -22,8 +22,10 @@
  * from exactly that check, and the good path beside it proves the test can
  * reach the check at all.
  *
- * The last group runs a fake `scp` as a real process: slow but within the time
- * its size allows, out of time, dropped once, dropped twice, host gone.
+ * A later group runs a fake `scp` as a real process: slow but within the time
+ * its size allows, out of time, dropped once, dropped twice, host gone. A fake
+ * `sftp` shares the remote dir: like the Windows server it finds `/E:/...` and
+ * not `E:/...`, and it can refuse a rename onto a file that exists.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -38,6 +40,7 @@ import {
   offsiteSlot,
   scpTransfer,
   askRemoteSize,
+  batchRunner,
   sshAnswered,
   sshTarget,
   transferTimeoutMs,
@@ -74,8 +77,63 @@ function backupsWithSnapshot(name: string = SNAPSHOT): string {
   return dir;
 }
 
+/**
+ * A fake `sftp -b -` run as a real process on `remoteDir`. It runs the batch from
+ * stdin like the real client: the first failing command aborts, unless it starts
+ * with `-`. A path with a drive letter and no leading slash is «not found», as on
+ * the Windows server, where the client takes it as relative to the login dir.
+ */
+function fakeBatchClient(remoteDir: string, { refuseOverwrite = false, failRenameOfPart = false } = {}): string[] {
+  const script = join(freshDir("offsite-sftp"), "sftp.js");
+  writeFileSync(
+    script,
+    `const fs = require("fs");
+const path = require("path");
+const dir = ${JSON.stringify(remoteDir)};
+const fail = (why) => { process.stderr.write(why + "\\n"); return false; };
+const local = (p) => (/^[A-Za-z]:/.test(p) ? null : path.join(dir, p.slice(p.lastIndexOf("/") + 1)));
+const run = {
+  ls: (...words) => {
+    const p = words[words.length - 1];
+    const file = local(p);
+    if (!file || !fs.existsSync(file)) return fail("Can't ls: \\"" + p + "\\" not found");
+    process.stdout.write("-rw-rw-rw-    1 0        0        " + fs.statSync(file).size + " Dec 29 07:00 " + p + "\\n");
+    return true;
+  },
+  rm: (p) => {
+    const file = local(p);
+    if (!file || !fs.existsSync(file)) return fail("remote delete " + p + ": No such file or directory");
+    fs.rmSync(file);
+    return true;
+  },
+  rename: (from, to) => {
+    const a = local(from);
+    const b = local(to);
+    if (!a || !b || !fs.existsSync(a)) return fail("remote rename " + from + ": No such file or directory");
+    if (${failRenameOfPart} && from.endsWith(".part")) return fail("remote rename " + from + ": Failure");
+    if (${refuseOverwrite} && fs.existsSync(b)) return fail("remote rename " + from + " to " + to + ": Failure");
+    fs.renameSync(a, b);
+    return true;
+  },
+};
+for (const line of fs.readFileSync(0, "utf8").split("\\n").filter(Boolean)) {
+  const ignore = line.startsWith("-");
+  const words = (ignore ? line.slice(1) : line).match(/"[^"]*"|\\S+/g).map((w) => w.replace(/"/g, ""));
+  if (!run[words[0]](...words.slice(1)) && !ignore) process.exit(1);
+}
+`,
+  );
+  return [process.execPath, script];
+}
+
+/** The two `sftp` hooks of `copyOffsite`, both pointed at one fake server. */
+function onFakeHost(command: string[]) {
+  return { runBatch: batchRunner(command), remoteSize: askRemoteSize(command) };
+}
+
 interface FakeRemote {
   transfer: Transfer;
+  options: ReturnType<typeof onFakeHost>;
   calls: string[][];
   corruptUpload: boolean;
   failWith: { status: number; stderr: string } | null;
@@ -107,6 +165,7 @@ function fakeRemote(): FakeRemote {
       }
       return { status: 0, stderr: "" };
     },
+    options: onFakeHost(fakeBatchClient(dir)),
     calls: [],
     corruptUpload: false,
     failWith: null,
@@ -119,7 +178,7 @@ describe("copyOffsite", () => {
     const dir = backupsWithSnapshot();
     const fake = fakeRemote();
     const now = new Date();
-    const receipt = copyOffsite(dir, SNAPSHOT, cfg, now, fake.transfer, UP);
+    const receipt = copyOffsite(dir, SNAPSHOT, cfg, now, fake.transfer, UP, fake.options);
     expect(receipt).toEqual({
       name: SNAPSHOT,
       slot: offsiteSlot(now),
@@ -136,7 +195,7 @@ describe("copyOffsite", () => {
     const dir = backupsWithSnapshot();
     const fake = fakeRemote();
     fake.corruptUpload = true;
-    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP)).toThrow(/differs after read-back/);
+    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP, fake.options)).toThrow(/differs after read-back/);
     expect(existsSync(join(dir, RECEIPT_FILE))).toBe(false);
   });
 
@@ -144,27 +203,26 @@ describe("copyOffsite", () => {
     const dir = backupsWithSnapshot();
     const fake = fakeRemote();
     fake.failWith = { status: 1, stderr: "unreachable" };
-    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP)).toThrow(/unreachable/);
+    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP, fake.options)).toThrow(/unreachable/);
     expect(existsSync(join(dir, RECEIPT_FILE))).toBe(false);
   });
 
-  test("an upload that fails after a good copy takes the old receipt with it", () => {
+  test("an upload that fails after a good copy leaves that copy good", () => {
     const dir = backupsWithSnapshot();
     const fake = fakeRemote();
-    copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP);
-    expect(existsSync(join(dir, RECEIPT_FILE))).toBe(true);
-    // The same slot is rewritten the next time its weekday comes round: if that upload dies
-    // half way, the remote file is not what the old receipt says.
+    const receipt = copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP, fake.options);
+    // A second run of the same day with the host unreachable: the upload never gets to the slot,
+    // so the morning's copy is still there and the check stays green.
     fake.failWith = { status: 1, stderr: "connection lost" };
-    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP)).toThrow(/connection lost/);
-    expect(existsSync(join(dir, RECEIPT_FILE))).toBe(false);
+    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP, fake.options)).toThrow(/connection lost/);
+    expect(verifyOffsite(dir, SNAPSHOT)).toEqual(receipt);
   });
 
   test("a same-machine destination throws before any transfer", () => {
     for (const dest of ["backup@localhost:backups", "backup@127.0.0.1:backups", "backups/local-only"]) {
       const dir = backupsWithSnapshot();
       const fake = fakeRemote();
-      expect(() => copyOffsite(dir, SNAPSHOT, { dest }, new Date(), fake.transfer, UP)).toThrow(/this machine/);
+      expect(() => copyOffsite(dir, SNAPSHOT, { dest }, new Date(), fake.transfer, UP, fake.options)).toThrow(/this machine/);
       expect(fake.calls).toEqual([]);
       expect(existsSync(join(dir, RECEIPT_FILE))).toBe(false);
     }
@@ -175,7 +233,7 @@ describe("verifyOffsite", () => {
   test("a receipt for another snapshot does not verify", () => {
     const dir = backupsWithSnapshot();
     const fake = fakeRemote();
-    copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP);
+    copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP, fake.options);
     const next = "topics-2026-10-24.db.zst";
     writeFileSync(join(dir, next), SNAPSHOT_BYTES);
     expect(() => verifyOffsite(dir, next)).toThrow(/another day/);
@@ -184,7 +242,7 @@ describe("verifyOffsite", () => {
   test("a snapshot modified after the copy does not verify", () => {
     const dir = backupsWithSnapshot();
     const fake = fakeRemote();
-    copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP);
+    copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP, fake.options);
     writeFileSync(join(dir, SNAPSHOT), Buffer.concat([SNAPSHOT_BYTES, Buffer.from("late write")]));
     expect(() => verifyOffsite(dir, SNAPSHOT)).toThrow(/no longer matches/);
   });
@@ -192,7 +250,7 @@ describe("verifyOffsite", () => {
   test("a receipt older than 2 days does not verify", () => {
     const dir = backupsWithSnapshot();
     const fake = fakeRemote();
-    copyOffsite(dir, SNAPSHOT, cfg, new Date(Date.now() - 3 * 86_400_000), fake.transfer, UP);
+    copyOffsite(dir, SNAPSHOT, cfg, new Date(Date.now() - 3 * 86_400_000), fake.transfer, UP, fake.options);
     expect(() => verifyOffsite(dir, SNAPSHOT)).toThrow(/days old/);
   });
 
@@ -269,7 +327,7 @@ describe("waitForSsh", () => {
       probe: ssh.probe,
       waitMs: 5_000,
       everyMs: 5,
-    });
+    }, fake.options);
     expect(ssh.calls()).toBe(3);
     expect(seen).toEqual(["3", "3"]);
     expect(fake.calls.length).toBe(2);
@@ -325,7 +383,7 @@ describe("waitForSsh", () => {
  * A fake `scp` run as a real process, so the timeout, the exit code and the
  * stderr are the ones the job sees. `plan[i]` says what call number i does.
  */
-function fakeScp(plan: ("ok" | "drop" | "denied")[], delayMs = 0): { transfer: Transfer; calls: () => string[][] } {
+function fakeScp(plan: ("ok" | "drop" | "denied")[], delayMs = 0) {
   const dir = freshDir("offsite-scp");
   const script = join(dir, "scp.js");
   const log = join(dir, "calls");
@@ -340,7 +398,11 @@ const step = ${JSON.stringify(plan)}[fs.readFileSync(log, "utf8").trim().split("
 const [src, dest] = args.slice(-2);
 const slot = (p) => path.join(${JSON.stringify(dir)}, p.slice(p.lastIndexOf("/") + 1));
 Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${delayMs});
-if (step === "drop") { process.stderr.write("scp: Connection closed"); process.exit(255); }
+if (step === "drop") {
+  if (dest.startsWith("backup@")) fs.writeFileSync(slot(dest), fs.readFileSync(src).subarray(0, 10));
+  process.stderr.write("scp: Connection closed");
+  process.exit(255);
+}
 if (step === "denied") { process.stderr.write("scp: Permission denied"); process.exit(1); }
 if (dest.startsWith("backup@")) fs.copyFileSync(src, slot(dest));
 else fs.copyFileSync(slot(src), dest);
@@ -348,13 +410,14 @@ else fs.copyFileSync(slot(src), dest);
   );
   return {
     transfer: scpTransfer([process.execPath, script]),
+    /** The dir standing in for the host, and the `sftp` that serves it. */
+    dir,
+    options: onFakeHost(fakeBatchClient(dir)),
     calls: () => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]),
   };
 }
 
 describe("a copy of a snapshot that keeps growing", () => {
-  const unknownSize = { remoteSize: () => null };
-
   test("the time granted follows the size, at 1 MB per second at the least", () => {
     expect(transferTimeoutMs(1_987_003_795)).toBeGreaterThanOrEqual(1_987_004);
     expect(transferTimeoutMs(1_000)).toBe(600_000);
@@ -365,7 +428,7 @@ describe("a copy of a snapshot that keeps growing", () => {
     const scp = fakeScp([], 1_500);
     // ~1 KB at 100 B/s asks for about 10 s, far over the 500 ms floor.
     copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, {
-      ...unknownSize,
+      ...scp.options,
       limits: { floorMs: 500, minBytesPerSec: 100 },
     });
     expect(verifyOffsite(dir, SNAPSHOT).name).toBe(SNAPSHOT);
@@ -386,7 +449,7 @@ describe("a copy of a snapshot that keeps growing", () => {
     for (const plan of [["drop"], ["ok", "drop"]] as const) {
       const dir = backupsWithSnapshot();
       const scp = fakeScp([...plan]);
-      copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, unknownSize);
+      copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, scp.options);
       expect(scp.calls().length).toBe(3);
       expect(verifyOffsite(dir, SNAPSHOT).name).toBe(SNAPSHOT);
     }
@@ -395,7 +458,7 @@ describe("a copy of a snapshot that keeps growing", () => {
   test("dropped twice is red, and the check reports that cause", () => {
     const dir = backupsWithSnapshot();
     const scp = fakeScp(["drop", "drop"]);
-    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, unknownSize)).toThrow(/dropped twice/);
+    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, scp.options)).toThrow(/dropped twice/);
     expect(scp.calls().length).toBe(2);
     expect(() => verifyOffsite(dir, SNAPSHOT)).toThrow(/dropped twice.*Connection closed/);
   });
@@ -405,7 +468,7 @@ describe("a copy of a snapshot that keeps growing", () => {
     const scp = fakeScp(["drop"]);
     let probes = 0;
     const goesDown: SshWait = { waitMs: 20, everyMs: 1, probe: () => (probes++ === 0 ? 0 : 255) };
-    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, goesDown, unknownSize)).toThrow(
+    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, goesDown, scp.options)).toThrow(
       /stopped answering \(switched off/,
     );
     expect(scp.calls().length).toBe(1);
@@ -414,17 +477,91 @@ describe("a copy of a snapshot that keeps growing", () => {
   test("a refusal that is not a dropped line is not retried", () => {
     const dir = backupsWithSnapshot();
     const scp = fakeScp(["denied"]);
-    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, unknownSize)).toThrow(/Permission denied/);
+    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, scp.options)).toThrow(/Permission denied/);
     expect(scp.calls().length).toBe(1);
   });
 
   test("the size on the host is read from an sftp listing", () => {
-    const script = join(freshDir("offsite-sftp"), "sftp.js");
+    const script = join(freshDir("offsite-sftp-listing"), "sftp.js");
     writeFileSync(
       script,
-      `process.stdout.write('sftp> ls -ln "E:/b/x"\\n-rw-rw-rw-    1 0        0        1465802402 Dec 29 07:00 E:/b/x\\n');`,
+      `process.stdout.write('sftp> ls -ln "/E:/b/x"\\n-rw-rw-rw-    1 0        0        1465802402 Dec 29 07:00 /E:/b/x\\n');`,
     );
     expect(askRemoteSize([process.execPath, script])("backup@host.example.test", "E:/b/x")).toBe(1_465_802_402);
+  });
+});
+
+/** The destination on the real host is a Windows drive. */
+const DRIVE: OffsiteConfig = { dest: "backup@host.example.test:E:/topics-backups" };
+/** A Tuesday, so the slot names below are fixed. */
+const TUESDAY = new Date(2026, 11, 29, 8, 0, 0);
+const SLOT = "topics-tue.db.zst";
+const LAST_WEEK = Buffer.from("the whole copy of the Tuesday before");
+
+describe("the copy on a Windows host", () => {
+  test("the size is asked with a slash before the drive letter", () => {
+    const remote = freshDir("offsite-drive");
+    writeFileSync(join(remote, SLOT), LAST_WEEK);
+    const size = askRemoteSize(fakeBatchClient(remote))("backup@host.example.test", `E:/topics-backups/${SLOT}`);
+    expect(size).toBe(LAST_WEEK.length);
+  });
+
+  test("a cut upload says how far it got", () => {
+    const dir = backupsWithSnapshot();
+    const scp = fakeScp(["drop", "drop"]);
+    expect(() => copyOffsite(dir, SNAPSHOT, DRIVE, TUESDAY, scp.transfer, UP, scp.options)).toThrow(
+      `the second time at 10 of ${SNAPSHOT_BYTES.length} bytes`,
+    );
+  });
+});
+
+describe("the copy of the week before", () => {
+  const remoteWithLastWeek = () => {
+    const scp = fakeScp([]);
+    writeFileSync(join(scp.dir, SLOT), LAST_WEEK);
+    return scp;
+  };
+  const onHost = (dir: string, name: string): Buffer | null => (existsSync(join(dir, name)) ? readFileSync(join(dir, name)) : null);
+
+  test("a failed night leaves it whole in its slot", () => {
+    const scp = fakeScp(["drop", "drop"]);
+    writeFileSync(join(scp.dir, SLOT), LAST_WEEK);
+    expect(() => copyOffsite(backupsWithSnapshot(), SNAPSHOT, DRIVE, TUESDAY, scp.transfer, UP, scp.options)).toThrow(/dropped twice/);
+    expect(onHost(scp.dir, SLOT)).toEqual(LAST_WEEK);
+  });
+
+  test("a read-back that differs leaves it whole in its slot", () => {
+    const scp = remoteWithLastWeek();
+    const transfer: Transfer = (args, timeoutMs) => {
+      const r = scp.transfer(args, timeoutMs);
+      const downloaded = args[args.length - 1]!;
+      if (!downloaded.startsWith("backup@")) writeFileSync(downloaded, "flipped");
+      return r;
+    };
+    expect(() => copyOffsite(backupsWithSnapshot(), SNAPSHOT, DRIVE, TUESDAY, transfer, UP, scp.options)).toThrow(
+      /differs after read-back/,
+    );
+    expect(onHost(scp.dir, SLOT)).toEqual(LAST_WEEK);
+  });
+
+  test("a verified copy takes the slot, even where a rename cannot replace a file", () => {
+    for (const refuseOverwrite of [false, true]) {
+      const scp = remoteWithLastWeek();
+      copyOffsite(backupsWithSnapshot(), SNAPSHOT, DRIVE, TUESDAY, scp.transfer, UP, onFakeHost(fakeBatchClient(scp.dir, { refuseOverwrite })));
+      expect(onHost(scp.dir, SLOT)).toEqual(SNAPSHOT_BYTES);
+      expect(onHost(scp.dir, `${SLOT}.part`)).toBeNull();
+      expect(onHost(scp.dir, `${SLOT}.old`)).toBeNull();
+    }
+  });
+
+  test("a rename that fails half way keeps both whole copies, and is red", () => {
+    const dir = backupsWithSnapshot();
+    const scp = remoteWithLastWeek();
+    const options = onFakeHost(fakeBatchClient(scp.dir, { refuseOverwrite: true, failRenameOfPart: true }));
+    expect(() => copyOffsite(dir, SNAPSHOT, DRIVE, TUESDAY, scp.transfer, UP, options)).toThrow(/off-disk rename failed/);
+    expect(onHost(scp.dir, `${SLOT}.old`)).toEqual(LAST_WEEK);
+    expect(onHost(scp.dir, `${SLOT}.part`)).toEqual(SNAPSHOT_BYTES);
+    expect(existsSync(join(dir, RECEIPT_FILE))).toBe(false);
   });
 });
 

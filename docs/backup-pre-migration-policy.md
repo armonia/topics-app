@@ -187,7 +187,9 @@ migration di dati sbagliata non ha ritorno.
   Il tempo concesso a ogni trasferimento cresce con lo snapshot (almeno 1 MB al
   secondo, mai meno di dieci minuti); una connessione caduta si ritenta una volta
   e la causa di un fallimento finisce in `<dati>/backups/offsite-failure.json`,
-  che la verifica riporta.
+  che la verifica riporta. L'invio va su `<nome>.part` e prende il nome del giorno
+  solo dopo la rilettura. Se il nome del giorno manca (rinomina interrotta), la
+  copia intera sta in `<nome>.old` o `<nome>.part`.
 
 Nota sulla finestra: un backup pre-migration resta il modo giusto per
 proteggere UNA migration distruttiva nota in anticipo (restore immediato, nome
