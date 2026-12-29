@@ -1,5 +1,6 @@
 //! The passes over cards and repositories, the sweep and the delivery checks.
 
+use super::pulls::on_github;
 use super::*;
 
 // ---- the passes over cards and repositories ----
@@ -64,9 +65,7 @@ async fn a_merged_pull_request_closes_its_card_and_a_silent_github_changes_nothi
     let app = app(&folder);
     let repo = folder.0.join("repo");
     repository(&repo);
-    git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
-    // Nobody can fetch that address here: this main is its own truth, or no card would close on it.
-    git(&repo, &["config", "topics.publishMain", "false"]);
+    on_github(&folder, &repo);
     delivered_card(&app, &repo);
     let (desk, bin) = (desk(&app), folder.0.join("bin"));
     program(&bin, "gh", "exit 1");
@@ -75,23 +74,46 @@ async fn a_merged_pull_request_closes_its_card_and_a_silent_github_changes_nothi
     assert_eq!(card(&app), ("review".into(), None));
 
     // What GitHub's merge leaves on main: a card whose work is not there is not closed.
-    git(&repo, &["merge", "-q", "--squash", "topics/card"]);
-    git(&repo, &["commit", "-qm", "A card (#7)"]);
-    let head = git(&repo, &["rev-parse", "topics/card"]);
-    let answer = format!(
-        r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"nodes":[{{"number":7,"state":"MERGED","mergedAt":"2026-01-02T00:00:00Z","baseRefName":"main","headRefOid":"{head}","mergeCommit":{{"oid":"abc1234"}}}}]}}}}}}}}"#
-    );
-    program(&bin, "gh", &format!("echo '{answer}'"));
+    let head = merged_on_github(&repo, &bin);
     // A step still open keeps the card open, with no mark and no news.
     sql(&app, "INSERT INTO tasks (id, project_id, text, created_at, updated_at, parent_task_id, status) VALUES ('s1','p','step','x','x','t1','todo');".into());
     pass(&app, Pass::MergedPullRequests).await;
     assert_eq!(card(&app), ("review".into(), None));
-
     sql(&app, "UPDATE tasks SET status = 'done' WHERE id = 's1';".into());
+
+    // A commit made after the merge is nowhere but on the branch: the card waits for it.
+    git(&repo, &["switch", "-q", "topics/card"]);
+    commit(&repo, "later.txt", "left behind\n");
+    git(&repo, &["switch", "-q", "main"]);
+    pass(&app, Pass::MergedPullRequests).await;
+    assert_eq!(card(&app), ("review".into(), None));
+    git(&repo, &["branch", "-qf", "topics/card", &head]);
+
+    // Origin that does not answer says nothing about the branch.
+    let ssh = git(&repo, &["config", "core.sshCommand"]);
+    git(&repo, &["config", "core.sshCommand", "false"]);
+    pass(&app, Pass::MergedPullRequests).await;
+    assert_eq!(card(&app), ("review".into(), None));
+    git(&repo, &["config", "core.sshCommand", &ssh]);
+
     pass(&app, Pass::MergedPullRequests).await;
     assert_eq!(card(&app), ("done".into(), Some("landed".into())));
     let said = value(&app, "SELECT content FROM task_comments WHERE task_id = 't1' AND kind = 'service'").unwrap();
     assert!(said.contains("#7") && said.contains("abc1234"), "{said}");
+}
+
+/// Pull request 7 of `topics/card` squashed into the published main, and a `gh`
+/// that says so. The head it had.
+fn merged_on_github(repo: &Path, bin: &Path) -> String {
+    git(repo, &["merge", "-q", "--squash", "topics/card"]);
+    git(repo, &["commit", "-qm", "A card (#7)"]);
+    git(repo, &["push", "-q", "origin", "main"]);
+    let head = git(repo, &["rev-parse", "topics/card"]);
+    let answer = format!(
+        r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"nodes":[{{"number":7,"state":"MERGED","mergedAt":"2026-01-02T00:00:00Z","baseRefName":"main","headRefOid":"{head}","mergeCommit":{{"oid":"abc1234"}}}}]}}}}}}}}"#
+    );
+    program(bin, "gh", &format!("case \"$1 $2\" in\n'api graphql') echo '{answer}' ;;\n'pr list') echo '[{{\"headRefOid\":\"{head}\"}}]' ;;\n*) exit 1 ;;\nesac"));
+    head
 }
 
 /// The rule itself is held to Bun in `server-worktrees`: here, that GitHub is asked.

@@ -49,8 +49,12 @@ export function startDriver() {
 
 const SCHEMA = `
 CREATE TABLE tasks (id TEXT PRIMARY KEY, archived INTEGER, claude_task_id TEXT, human_ask_by TEXT, description TEXT, ai_review_reminded_at TEXT, prior_commit TEXT, landing_witnessed INTEGER, ai_review_person_commit TEXT,
-  text TEXT, status TEXT, project_id TEXT, auto_merge_intent TEXT, delivery_branch TEXT, delivery_commit TEXT, checks_json TEXT, land_intent_at TEXT, review_wait_key TEXT, review_wait_until TEXT);
+  text TEXT, status TEXT, project_id TEXT, auto_merge_intent TEXT, delivery_branch TEXT, delivery_commit TEXT, checks_json TEXT, land_intent_at TEXT, updated_at TEXT, review_wait_key TEXT, review_wait_until TEXT);
 CREATE TABLE card_step_log (card_id TEXT, step TEXT, owner TEXT, actor TEXT, quote TEXT, at TEXT);
+CREATE TABLE card_holds (card_id TEXT PRIMARY KEY, held_by TEXT, quote TEXT, held_at TEXT);
+CREATE TABLE card_step_owners (card_id TEXT, step TEXT, owner TEXT, PRIMARY KEY (card_id, step));
+CREATE TABLE board_step_owners (project_id TEXT, step TEXT, owner TEXT, updated_at TEXT, PRIMARY KEY (project_id, step));
+CREATE TABLE card_review_oks (card_id TEXT PRIMARY KEY, commit_sha TEXT, at TEXT);
 CREATE TABLE pending_deliveries (task_id TEXT PRIMARY KEY, pathname TEXT, body_json TEXT, commit_sha TEXT, created_at TEXT, rounds INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE scheduled_review_judgments (at INTEGER);
 CREATE TABLE scheduled_review_outcomes (task_id TEXT, commit_sha TEXT, outcome TEXT, reason TEXT, at TEXT);
@@ -198,6 +202,7 @@ export class World {
         return said === false ? "gone" : said === "unclear" ? "unclear" : "there";
       },
     alreadyLandedProof: async (repo: string, id: string, commit: string) => { this.log("alreadyProof", repo, id, commit); return this.thrown("alreadyProof"); },
+    branchOutsideMain: async (repo: string, branch: string, commit: string) => { this.log("outside", repo, branch, commit); return this.thrown("outside"); },
     deliveryFiles: async () => this.answer("files"),
     deliveryReferenced: async () => [],
     ...(this.answers.liveTurns ? { liveTurnCount: () => this.answer("liveTurns") } : {}),
@@ -288,10 +293,11 @@ export function installSpies(): void {
     redCommentOf: () => null,
     sweepAfterLand: async () => w().log("sweepAfterLand"),
   }));
-  spy(reviewSweepModule, "createReviewSweep", () => ({
+  spy(reviewSweepModule, "createReviewSweep", (deps: Json) => ({
     unmeasuredInReview: () => w().yes("unmeasured"),
     remeasureInReview: async (t: Json) => w().log("remeasure", t.id),
-    probeConflict: async () => w().yes("conflictProbe"),
+    // The real probe answers "no" for a decided land already in flight; Rust asks that before its own probe.
+    probeConflict: async (t: Json) => !(t.landIntent && deps.landInFlight(t.projectId, t.id)) && w().yes("conflictProbe"),
     isMeasuring: () => w().yes("measuring"),
     hasFreeSlot: () => w().yes("freeSlot"),
   }));
