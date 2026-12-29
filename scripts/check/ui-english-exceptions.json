@@ -1,5 +1,5 @@
 {
-  "_comment": "What may stay in English in the Italian app, for scripts/ui-english-scan.ts. `words` are names of products, units, and terms Italian says as they are. `literals` are single strings that are data, not copy, each with its reason: an entry that no longer matches fails the gate.",
+  "_comment": "What may stay in English in the Italian app, for scripts/check/ui-english-scan.ts. `words` are names of products, units, and terms Italian says as they are. `literals` are single strings that are data, not copy, each with its reason: an entry that no longer matches fails the gate.",
   "words": [
     "aa",
     "account",

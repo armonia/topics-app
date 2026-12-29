@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ASSEMBLERS, CONTEXT_VIEW, unnamedContextTexts } from "./ui-context-names-scan";
 
-const read = (file: string) => readFileSync(resolve(import.meta.dir, "..", file), "utf-8");
+const read = (file: string) => readFileSync(resolve(import.meta.dir, "../..", file), "utf-8");
 const view = read(CONTEXT_VIEW);
 
 describe("context names on screen", () => {

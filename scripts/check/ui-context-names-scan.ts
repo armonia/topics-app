@@ -1,5 +1,5 @@
 /**
- * scripts/ui-context-names-scan.ts - the names of the context sources on screen.
+ * scripts/check/ui-context-names-scan.ts - the names of the context sources on screen.
  *
  * The two assemblers label their blocks in the server's own words, which also
  * reach the model and the logs, so the app names them by id in
