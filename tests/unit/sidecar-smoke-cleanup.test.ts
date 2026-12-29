@@ -41,6 +41,8 @@ code=200
 case "$url" in */api/terminal/sessions) code="\${SESSIONS_CODE:-503}" ;; esac
 case "$url" in */recorder.js) echo "recorder" > "$out" ;; esac
 [ -z "$fmt" ] || printf '%s' "$code"`);
+  // On macOS `mktemp -d` ignores TMPDIR: the folder would be made elsewhere and the fake `rm` never asked.
+  fake("mktemp", `exec /usr/bin/mktemp -d "$TMPDIR/smoke.XXXXXX"`);
   // Refuses the smoke's temp dir for the first BUSY_TIMES calls.
   fake("rm", `
 case "$*" in
