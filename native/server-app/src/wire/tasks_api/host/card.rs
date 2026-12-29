@@ -266,7 +266,7 @@ fn to_trash(trash: &TrashDoor, repo: &str, path: &str) -> Option<String> {
 /// refuses a folder with unsaved work. Where the system has no Trash git removes
 /// the folder, without `--force`.
 pub(super) fn delete_worktree(env: &Env, task_id: &str) -> Answer {
-    delete_through(env, task_id, trash_door())
+    delete_through(env, task_id, trash_door(Some(&env.app.ctx.db)))
 }
 
 pub(super) fn delete_through(env: &Env, task_id: &str, trash: Option<TrashDoor>) -> Answer {

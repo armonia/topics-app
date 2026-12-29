@@ -234,7 +234,7 @@ impl GcRunner {
     // ---- facts ----
 
     fn slim(&self, path: &str) -> SlimResult {
-        slim_worktree(&*self.ports, Path::new(path), &self.slim_skip, &SlimOptions::default())
+        slim_worktree(&|name| self.ports.is_precious(name), Path::new(path), &self.slim_skip, &SlimOptions::default())
     }
 
     fn repo_of(&self, project_id: &str) -> Option<PathBuf> {

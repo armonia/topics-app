@@ -236,7 +236,7 @@ fn on_disk(name: &str, args: &Value) -> Option<Value> {
         "commitWorktreeResidue" => json!(commit_worktree_residue(path)),
         "slimWorktree" => {
             let options = SlimOptions { sibling_proofs: args["siblingProofs"] == true, cargo: None };
-            json!(slim_worktree(&ports, root, &parse_slim_skip(args["skip"].as_str()), &options))
+            json!(slim_worktree(&|name| ports.is_precious(name), root, &parse_slim_skip(args["skip"].as_str()), &options))
         }
         "directorySizeBytes" => json!(directory_size_bytes(root)),
         "slugAndName" => json!(slug_and_name(root, path).map(|(slug, name)| json!({ "slug": slug, "name": name }))),

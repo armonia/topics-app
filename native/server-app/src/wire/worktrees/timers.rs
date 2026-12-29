@@ -16,7 +16,7 @@ use topics_server_worktrees::cleanup::disk::process_env;
 use topics_server_worktrees::cleanup::{GC_BOOT_DELAY, GC_INTERVAL};
 use topics_server_worktrees::ports::SessionPorts;
 
-use super::gate::cleanup_gate;
+use super::gate::{cleanup_gate, empty_topics_trash};
 use super::host::{Checkouts, Neighbours};
 use crate::App;
 
@@ -48,8 +48,10 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
     };
     if let Some(runner) = app.services.find::<GcRunner>() {
         let closer = app.services.find::<wt::CardCloser>();
+        let db = app.ctx.db.clone();
         every(first(GC_BOOT_DELAY), GC_INTERVAL, Box::new(move || {
             runner.run_worktree_gc();
+            empty_topics_trash(&db);
             // The evidence of cards closed and chats archived while the server was down.
             if let Some(closer) = &closer {
                 closer.close_leftovers();

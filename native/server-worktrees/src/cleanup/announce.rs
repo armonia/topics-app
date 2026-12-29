@@ -51,21 +51,11 @@ fn text(folders: usize, bytes: u64, dir: &Path, english: bool, own: bool) -> (St
     )
 }
 
-/// Where there is no Trash nothing is ever removed, and the row says that instead.
-fn no_trash_notice(english: bool) -> Notice {
-    let (title, body) = if english {
-        ("Finished work folders stay where they are", "The automatic cleanup removes nothing here: this system has no Trash to take a folder back from, and Topics does not delete them for good.")
-    } else {
-        ("Le cartelle dei lavori finiti restano dove sono", "Qui la pulizia automatica è ferma e non viene tolto niente: su questo sistema non c'è un Cestino da cui riprendere una cartella, e Topics non le cancella per sempre.")
-    };
-    Notice { key: "worktree-cleanup", cycle: "no-trash", title: title.into(), body: body.into() }
-}
-
 pub struct Announce<'a> {
     pub dir: &'a Path,
     pub language: Option<&'a str>,
-    /// This system has a Trash: the same answer the gate got.
-    pub trash: bool,
+    /// The folders go to Topics' own Trash: this system has none.
+    pub own: bool,
     /// False when the row was not written.
     pub notify: &'a dyn Fn(&Notice) -> bool,
     pub now_ms: i64,
@@ -74,12 +64,8 @@ pub struct Announce<'a> {
 /// True when the person has been told and the 24 hours have started.
 pub fn announce_cleanup(paths: &[String], a: &Announce) -> bool {
     let english = a.language.is_some_and(|l| l.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("en")));
-    if !a.trash {
-        (a.notify)(&no_trash_notice(english));
-        return false;
-    }
     let bytes = weigh_folders(paths, Duration::from_secs(60), 6).into_iter().flatten().sum();
-    let (title, body) = text(paths.len(), bytes, a.dir, english, false);
+    let (title, body) = text(paths.len(), bytes, a.dir, english, a.own);
     // One cycle for ever: a second call rewrites the same row, it never adds one.
     let told = (a.notify)(&Notice { key: "worktree-cleanup", cycle: "first-round", title, body });
     let marked = told && mark_announced(a.dir, paths.len(), bytes, a.now_ms).is_ok();

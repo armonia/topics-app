@@ -325,5 +325,8 @@
   },
   "source files: server/browser-tools.ts": {
     "rust": "native/server-chat-around/src/control_tools.rs#pub fn browser_tools"
+  },
+  "source files: server/services/topics-trash.ts": {
+    "rust": "native/server-worktrees/src/cleanup/topics_trash.rs#pub fn move_to_topics_trash"
   }
 }

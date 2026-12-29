@@ -105,7 +105,7 @@ pub struct SweepReport {
 pub trait SweepHost: IdleHost {
     fn slim(&self, ports: &dyn WorktreePorts, path: &str) -> SlimResult {
         let skip = slim_skip(&process_env);
-        slim_worktree(ports, Path::new(path), &skip, &SlimOptions { sibling_proofs: true, cargo: resolve_cargo(&process_env) })
+        slim_worktree(&|name| ports.is_precious(name), Path::new(path), &skip, &SlimOptions { sibling_proofs: true, cargo: resolve_cargo(&process_env) })
     }
     /// Asked again right before a removal; `None` when it cannot tell.
     fn open_paths(&self) -> Option<Vec<String>> {

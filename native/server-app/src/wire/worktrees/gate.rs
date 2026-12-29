@@ -25,9 +25,38 @@ pub fn cleanup_mode_now(db: &Db) -> wt::CleanupMode {
     wt::cleanup_mode(&report_dir(), chosen, &process_env, js::now_ms())
 }
 
-/// `None` where nobody can see and empty a Trash: no folder goes then.
-pub fn trash_door() -> Option<wt::TrashDoor> {
-    topics_server_files::has_trash(&process_env).then(|| -> wt::TrashDoor { Arc::new(|path: &Path| topics_server_files::move_to_trash(path)) })
+/// `usesSystemTrash`. The e2e server says no: `has_trash` already knows.
+pub fn uses_system_trash() -> bool {
+    topics_server_files::has_trash(&process_env)
+}
+
+pub fn topics_trash_dir() -> PathBuf {
+    wt::topics_trash_dir(&topics_server_worktrees::cleanup::disk::topics_home(&process_env))
+}
+
+/// `folderTrash`, the one door of every automatic removal: the system's Trash, or
+/// Topics' own where there is none. `db` only says which card a folder came from.
+pub fn trash_door(db: Option<&Db>) -> Option<wt::TrashDoor> {
+    if uses_system_trash() {
+        return Some(Arc::new(|path: &Path| topics_server_files::move_to_trash(path)));
+    }
+    let (db, dir) = (db.cloned(), topics_trash_dir());
+    Some(Arc::new(move |path: &Path| {
+        let mut origin = wt::origin_of(path);
+        let folder = path.to_string_lossy().into_owned();
+        // The card is a label, not a condition.
+        origin.task = db.as_ref().and_then(|db| db.read_blocking(|c| Ok(wt::task_of_folder(c, &folder))).ok().flatten());
+        let how = wt::Move { dir: &dir, now_ms: js::now_ms(), device_of: &wt::device_of, rename: &|from, to| std::fs::rename(from, to) };
+        wt::move_to_topics_trash(path, &origin, &how).map(drop)
+    }))
+}
+
+/// The round that empties Topics' own Trash, on the collector's timer.
+pub fn empty_topics_trash(db: &Db) {
+    let floor = db.read_blocking(|c| Ok(get_app_settings(c))).ok().and_then(|s| s.worktree_disk_floor_gb.as_ref().and_then(|v| v.as_f64()));
+    let dir = topics_trash_dir();
+    let free = || wt::read_volume(&dir.to_string_lossy(), &wt::volume_stat).map(|v| v.free_gb);
+    wt::expire_topics_trash(&dir, js::now_ms(), floor.filter(|v| v.is_finite()).map_or(12.0, |v| v.clamp(1.0, 500.0)), &free);
 }
 
 /// The gate of the roads that are not the collector's (which builds its own).
@@ -38,7 +67,7 @@ pub fn cleanup_gate(db: &Db, road: wt::CleanupRoad) -> wt::CleanupGate {
         mode: Box::new(move || cleanup_mode_now(&mode).mode),
         held: Box::new(move || cleanup_mode_now(&held).held),
         db: Some(db.clone()),
-        trash: trash_door(),
+        trash: trash_door(Some(db)),
         read_processes: Box::new(wt::read_open_paths),
         own_ignored: Box::new(|path, repo| find_own_ignored(path, Some(repo))),
         clock: js::now_ms,

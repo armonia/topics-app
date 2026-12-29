@@ -104,7 +104,7 @@ impl Bench {
 // ---- slimming ----
 
 fn slim(bench: &Bench, siblings: bool) -> SlimResult {
-    slim_worktree(&StandIn::default(), &bench.wt, &Skip::new(), &SlimOptions { sibling_proofs: siblings, cargo: None })
+    slim_worktree(&|name| StandIn::default().is_precious(name), &bench.wt, &Skip::new(), &SlimOptions { sibling_proofs: siblings, cargo: None })
 }
 
 #[test]
@@ -168,7 +168,7 @@ fn slimming_leaves_a_dist_with_something_precious() {
 fn slimming_obeys_the_skip_list() {
     let b = Bench::new();
     write(b.wt.join("node_modules/x.js"), "x");
-    let done = slim_worktree(&StandIn::default(), &b.wt, &parse_slim_skip(Some(" node_modules, ")), &SlimOptions::default());
+    let done = slim_worktree(&|name| StandIn::default().is_precious(name), &b.wt, &parse_slim_skip(Some(" node_modules, ")), &SlimOptions::default());
     assert_eq!(done, SlimResult::default());
 }
 
