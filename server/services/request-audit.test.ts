@@ -42,6 +42,8 @@ describe("the card review reads the original message", () => {
     expect(prompt).toContain("<<<OTHER-CARDS-n0\nc2 [todo] dark mode");
     expect(prompt).toContain("covered by");
     expect(prompt).toContain("superseded by");
+    // What another card covers or a newer word replaces is rightly absent from the diff.
+    expect(prompt).toContain("la sua assenza non è mai motivo di reject"); // allow-italian: the reviewer's mandate
   });
 
   test("a card with no message source adds nothing", () => {
