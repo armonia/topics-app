@@ -7,7 +7,9 @@ the soonest two minutes after the last read when a card moved, entered or left,
 and five minutes after it when a card changed in place; with no frame, nothing
 is read. A frame that cannot answer SHALL cause a read at once, and so SHALL a frame
 that changes a link between cards: the count and the chain of the card at the
-other end are in no frame.
+other end are in no frame. The steps of a card are such a link: a step that is
+born, closes, reopens or is deleted SHALL cause a read at once when the counts
+of its parent on the board do not say it.
 
 #### Scenario: a card changes column
 - **GIVEN** a board on screen
@@ -23,3 +25,8 @@ other end are in no frame.
 - **GIVEN** a board holding a card that two others wait for, one of them a step with no card of its own
 - **WHEN** a frame says one of the two is done
 - **THEN** the board SHALL be read at once, and the count of the card they waited for SHALL go down
+
+#### Scenario: a card gets a new step
+- **GIVEN** a board holding a card
+- **WHEN** a frame says a step of that card was created
+- **THEN** the board SHALL be read at once, and the card SHALL list the new step
