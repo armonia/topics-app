@@ -38,7 +38,7 @@ use topics_server_tasks::pure::board_questions::{pending_question_comment, Threa
 use topics_server_tasks::side::cards::task_id_prefix::{resolve_task_id_ref, TaskIdRef};
 use topics_server_system_around::api::{LicenseService, PlanRequest};
 use topics_server_system_around::integrations::ports::GoalsStore;
-use topics_server_system_around::product::{big_cards, plan_store};
+use topics_server_system_around::product::{big_cards, plan_comments, plan_store};
 use topics_server_system_around::product::ports::{PlanRules, ProjectIds};
 use topics_server_system_around::security::billing::{self, StripeConfig};
 use topics_server_system_around::security::model_proxy::{self, ModelProxy};
@@ -569,6 +569,42 @@ pub(crate) fn session_big_cards_route(db: &Connection, project_id: &str, method:
 }
 
 async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response {
+    plan_answer(ctx, method, uri, body, String::new()).await
+}
+
+/// `/api/plan/comments`: a write is signed, and tells the panels to read again.
+async fn plan_comments_route(app: Arc<App>, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+    let posted = method == Method::POST;
+    let author = if posted { crate::wire::tasks_api::request_author(&app, &headers) } else { String::new() };
+    // Asking about a path reads the disk: the attachments are filtered before
+    // the write takes the database.
+    let body = if posted { allowed_attachments(app, body).await } else { body };
+    let title = read_json(&body).get("title").and_then(Value::as_str).map(|t| t.trim().to_string());
+    let events = ctx.events.clone();
+    let project = read_json(&body).get("projectId").and_then(Value::as_str).map(str::to_string);
+    let response = plan_answer(ctx, method, uri, body, author).await;
+    if posted && response.status() == StatusCode::CREATED {
+        events.publish(json!({ "type": "plan:comment", "projectId": project, "title": title }));
+    }
+    response
+}
+
+/// The body of a comment with only the attachments a card would keep.
+async fn allowed_attachments(app: Arc<App>, body: Bytes) -> Bytes {
+    let mut value = read_json(&body);
+    if !value.get("media").is_some_and(Value::is_array) {
+        return body;
+    }
+    let filtered = tokio::task::spawn_blocking(move || {
+        plan_comments::keep_allowed_media(&mut value, |path| crate::wire::tasks_api::media_allowed(&app, path));
+        value
+    });
+    // Only a panic ends it: the empty body is then refused, nothing is stored.
+    let value = filtered.await.unwrap_or_default();
+    Bytes::from(value.to_string())
+}
+
+async fn plan_answer(ctx: Ctx, method: Method, uri: Uri, body: Bytes, author: String) -> Response {
     let path = uri.path().to_string();
     let reads = method == Method::GET;
     let (project_id, include_done) = (search_param(uri.query(), "projectId"), search_param(uri.query(), "includeDone"));
@@ -588,6 +624,7 @@ async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response
             title: title.as_deref(),
             body: &body,
             known_dirs,
+            author: &author,
         };
         Ok(plan_store::handle(db, request, &Rules(db), &Ids))
     };
@@ -647,6 +684,11 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         router = router.route(path, any(plan_route));
     }
     router = router.route("/api/plan/forecast", any(forecast::route));
+    let commenting = app.clone();
+    router = router.route(
+        "/api/plan/comments",
+        any(move |ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| plan_comments_route(commenting.clone(), ctx, method, uri, headers, body)),
+    );
     let discord = app.clone();
     router = router.route("/api/profile/discord", any(move |method: Method| discord_route(discord.clone(), method)));
     let profile = app.clone();
