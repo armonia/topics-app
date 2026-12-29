@@ -201,9 +201,9 @@ async function scene(name, { tabs = 1, theme = 'light', flight = true }) {
   const px = at[0] + button.x;
   const py = at[1] + button.y;
   tool('move', px - 160, py + 170, 0.2);
-  const film = record(name, 6);
-  await sleep(2600);
-  const seen = watch(3);
+  const film = record(name, 12);
+  await sleep(7000);
+  const seen = watch(5);
   const pressed = Number(tool('click', px, py, 0.5));
   await film;
   shot(`${name}-after`);
