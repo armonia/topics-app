@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+
+use regex::Regex;
 
 use super::js;
 use super::rollup::latest_run_id;
@@ -72,7 +74,7 @@ fn is_png(path: &str) -> bool {
 
 /// `name-1440.png` to `name`.
 fn stem_of(path: &str) -> String {
-    let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = file_stem(path);
     match stem.rsplit_once('-') {
         Some((head, width)) if (3..=4).contains(&width.len()) && width.bytes().all(|b| b.is_ascii_digit()) => head.to_string(),
         _ => stem,
@@ -85,8 +87,35 @@ fn spec_name(file: &str) -> Option<&str> {
     ["ts", "js", "cts", "mts", "cjs", "mjs"].iter().find_map(|ext| rest.strip_suffix(ext)?.strip_suffix(".spec.")).filter(|name| !name.is_empty())
 }
 
+/// A template literal, or the basename of a path, that may compose a shot name.
+static COMPOSED_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[`/]((?:[A-Za-z0-9_-]|\$\{[^{}`]*\})+)(?:\.png)?`").expect("fixed pattern"));
+static VARIABLE_PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\$\{[^{}`]*\}").expect("fixed pattern"));
+
+/// The shot names a spec composes (`file-hover-${name}-${theme}`), each `${...}` a variable part.
+/// One that is nearly all variable names nothing.
+fn composed_names(text: &str) -> Vec<Regex> {
+    COMPOSED_NAME
+        .captures_iter(text)
+        .filter_map(|found| {
+            let name = found.get(1)?.as_str();
+            let parts: Vec<&str> = VARIABLE_PART.split(name).collect();
+            if !name.contains("${") || fold(&parts.concat()).len() < 4 {
+                return None;
+            }
+            // The parts are letters, digits, `_` and `-`: nothing to escape.
+            Regex::new(&format!("^{}$", parts.join(".+"))).ok()
+        })
+        .collect()
+}
+
+/// `name-1440.png` to `name-1440`.
+fn file_stem(path: &str) -> String {
+    Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// The picture that shows the surface the card touched, or `None`: the card then
 /// says so instead of showing the generic example. The 1440 width wins among equals.
+/// When the card wrote or changed a related spec, only its specs are asked.
 pub fn pick_evidence_preview(pictures: &dyn Pictures, paths: &[String], touched: &[String], specs: &[SpecPick]) -> Option<String> {
     let ui: Vec<String> = touched.iter().filter(|f| f.starts_with("client/src/") && !f.contains(".test.") && !f.contains(".spec.")).cloned().collect();
     if ui.is_empty() {
@@ -95,17 +124,19 @@ pub fn pick_evidence_preview(pictures: &dyn Pictures, paths: &[String], touched:
     let mut pngs: Vec<&String> = paths.iter().filter(|p| is_png(p)).collect();
     pngs.sort_by(|a, b| js::compare(a, b));
     if !specs.is_empty() {
-        // A shot belongs to a spec when the spec source names its stem.
-        let mut specs: Vec<&SpecPick> = specs.iter().collect();
+        // A shot belongs to a spec when the spec source names its stem, whole or composed.
+        let own = specs.iter().any(|s| touched.contains(&s.file));
+        let mut specs: Vec<&SpecPick> = specs.iter().filter(|s| !own || touched.contains(&s.file)).collect();
         specs.sort_by(|a, b| a.rank.total_cmp(&b.rank));
         return specs.iter().find_map(|spec| {
-            let mine: Vec<&&String> = pngs
-                .iter()
-                .filter(|p| {
-                    let stem = stem_of(p);
-                    stem.encode_utf16().count() >= 5 && spec.text.contains(&stem)
-                })
-                .collect();
+            let long_enough = |p: &&&String| stem_of(p).encode_utf16().count() >= 5;
+            let mut mine: Vec<&&String> = pngs.iter().filter(long_enough).filter(|p| spec.text.contains(&stem_of(p))).collect();
+            if mine.is_empty() {
+                // A composed name may carry the width in its middle: the whole file name is tried too.
+                let composed = composed_names(&spec.text);
+                let matches = |p: &str| composed.iter().any(|re| re.is_match(&stem_of(p)) || re.is_match(&file_stem(p)));
+                mine = pngs.iter().filter(long_enough).filter(|p| matches(p)).collect();
+            }
             mine.iter().find(|p| p.contains("1440")).or(mine.first()).map(|p| (**p).clone())
         });
     }
