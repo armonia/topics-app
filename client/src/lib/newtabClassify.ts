@@ -27,8 +27,10 @@ const OTHER_OBJECTS_MAX = 3;
 const LOOKUP_MAX_CHARS = 120;
 
 export interface NewTabChat { id: string; name: string; at: number; projectPath?: string }
-export interface NewTabProject { path: string; name: string }
-export interface NewTabScript { name: string; argv: readonly string[]; /** The manifest that declares it. */ from: string }
+export interface NewTabProject { path: string; name: string; /** The sidebar folder it is filed in, as a path of names. */ folder?: string }
+/** A sidebar folder, found by name. `inside`: the folders that hold it. */
+export interface NewTabFolder { id: string; name: string; inside: string }
+export interface NewTabScript { name: string; argv: readonly string[]; /** The manifest that declares it. */ from: string; /** The command the manifest declares. */ detail?: string }
 export interface NewTabWebTab { paneId: string; title: string; url: string }
 export interface NewTabVisit { url: string; title: string; at: number; favicon?: string }
 /** A page of Topics and the words that name it, in the person's language. */
@@ -37,6 +39,7 @@ export interface NewTabPlace { id: string; words: readonly string[] }
 export interface NewTabSources {
   chats: readonly NewTabChat[];
   projects: readonly NewTabProject[];
+  folders?: readonly NewTabFolder[];
   /** Relative to the project the tab is in. */
   files: readonly string[];
   scripts: readonly NewTabScript[];
@@ -63,7 +66,8 @@ export type NewTabCandidate = { key: string } & (
   | { kind: 'ask'; text: string; about: NewTabAskAbout; filePath?: string }
   | { kind: 'slash'; command: string }
   | { kind: 'chat'; topicId: string; name: string; at: number; projectPath?: string }
-  | { kind: 'project'; path: string; name: string }
+  | { kind: 'project'; path: string; name: string; folder?: string }
+  | { kind: 'folder'; id: string; name: string; inside: string }
   /** The field limited to the projects, where one is also created. */
   | { kind: 'projects' }
   | { kind: 'create-project'; name: string }
@@ -86,7 +90,7 @@ export type NewTabCandidate = { key: string } & (
 );
 
 /** Lowercase, accents folded, every run of anything else one space. */
-function fold(text: string): string {
+export function fold(text: string): string {
   return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
@@ -99,6 +103,7 @@ export interface NewTabIndex {
   sources: NewTabSources;
   chats: Named<NewTabChat>[];
   projects: Named<NewTabProject>[];
+  folders: Named<NewTabFolder>[];
   tabs: Named<NewTabWebTab>[];
   visits: Named<NewTabVisit>[];
   places: { id: string; words: string[] }[];
@@ -144,6 +149,7 @@ export function indexNewTab(sources: NewTabSources): NewTabIndex {
     // A project is as recent as its last chat, a hair behind it: with the same
     // name in both, the chat is the more precise place.
     projects: sources.projects.map((value) => ({ hay: ` ${fold(value.name)}`, value, at: (lastUse.get(value.path) ?? 0) - 1 })),
+    folders: (sources.folders ?? []).map((value) => ({ hay: ` ${fold(value.name)}`, value, at: 0 })),
     // An open tab is in use now.
     tabs: sources.tabs.map((value) => ({ hay: page(value.title, value.url), value, at: Number.MAX_SAFE_INTEGER })),
     visits: sources.visits.map((value) => ({ hay: page(value.title, value.url), value, at: value.at })),
@@ -368,6 +374,9 @@ function historyNamed(text: string, index: NewTabIndex): NewTabCandidate[] {
     .concat({ key: 'history-all', kind: 'history-all', query: terms.join(' ') });
 }
 
+const projectRow = (v: NewTabProject): NewTabCandidate => ({ key: `project:${v.path}`, kind: 'project', path: v.path, name: v.name, ...(v.folder ? { folder: v.folder } : {}) });
+const folderRow = (v: NewTabFolder): NewTabCandidate => ({ key: `folder:${v.id}`, kind: 'folder', id: v.id, name: v.name, inside: v.inside });
+
 /** The things of Topics this text names, the most recently used first. */
 function objectsNamed(text: string, index: NewTabIndex): { row: NewTabCandidate; exact: boolean }[] {
   const folded = fold(text);
@@ -381,7 +390,10 @@ function objectsNamed(text: string, index: NewTabIndex): { row: NewTabCandidate;
     if (names(hay)) found.push({ at, exact: hay === whole, row: { key: `chat:${v.id}`, kind: 'chat', topicId: v.id, name: v.name, at: v.at, projectPath: v.projectPath } });
   }
   for (const { hay, at, value: v } of index.projects) {
-    if (names(hay)) found.push({ at, exact: hay === whole, row: { key: `project:${v.path}`, kind: 'project', path: v.path, name: v.name } });
+    if (names(hay)) found.push({ at, exact: hay === whole, row: projectRow(v) });
+  }
+  for (const { hay, at, value: v } of index.folders) {
+    if (names(hay)) found.push({ at, exact: hay === whole, row: folderRow(v) });
   }
   for (const { hay, at, value: v } of index.tabs) {
     if (!names(hay)) continue;
@@ -443,7 +455,7 @@ export function wideResults(rawText: string, index: NewTabIndex, shown: Readonly
   const opens = new Set(index.sources.actions.filter((a) => a.place && shown.has(`place:${a.place}`)).map((a) => `action:${a.id}`));
   const groups: Record<WideGroupId, NewTabCandidate[]> = {
     chats: objects.filter((r) => r.kind === 'chat'),
-    projects: objects.filter((r) => r.kind === 'project'),
+    projects: objects.filter((r) => r.kind === 'project' || r.kind === 'folder'),
     actions: actionsNamed(text, index, 'hay').filter((r) => !opens.has(r.key)),
     files: filesContaining(text, index, WIDE_MAX.files),
     history: findHistoryRows(index.sources.history, { query: text }).map((row): NewTabCandidate => ({ key: `history:${row.id}`, kind: 'history', row })),
@@ -464,9 +476,11 @@ export function openFileCandidates(rawText: string, roots: readonly { root: stri
 /** ⇧⌘P: the projects alone, all of them before a letter is typed. */
 export function projectCandidates(rawText: string, index: NewTabIndex): NewTabCandidate[] {
   const terms = fold(rawText).split(' ').filter(Boolean);
-  return index.projects
+  // A folder is found by its name: before anything is typed the list is the projects alone.
+  const folders = terms.length === 0 ? [] : index.folders.filter(({ hay }) => terms.every((t) => hay.includes(t))).map(({ value }) => folderRow(value));
+  return [...folders, ...index.projects
     .filter(({ hay, value }) => terms.every((t) => hay.includes(t) || fold(value.path).includes(t)))
-    .map(({ value: v }) => ({ key: `project:${v.path}`, kind: 'project', path: v.path, name: v.name }));
+    .map(({ value: v }) => projectRow(v))];
 }
 
 /** The projects by name, and the one that does not exist yet: first when nothing

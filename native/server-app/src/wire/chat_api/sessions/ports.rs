@@ -1,11 +1,13 @@
 //! The session ports of `native/server-chat-api` over the running neighbours.
 
+use topics_server_shared::server::mention_facts::{self, MentionChat, MentionWriter};
 use super::child_weight::ChildWeights;
 use crate::wire::review::ChatWiring;
 use crate::wire::chat_api::topics::refresh_and_say_change;
 use crate::wire::metering::money::message_quota_pct;
 use topics_server_shared::ports::SubagentWaitEvents;
 use topics_server_shared::server::subagent_store;
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -55,7 +57,7 @@ use topics_server_chat_api::policy::BrokerTurnState;
 use topics_server_chat_api::ports::{
     CommandPorts, Compaction, EditFailure, EditPorts, ForkPorts, HistoryPorts, MessageColumns, MovePorts, OrchestratorPorts, SessionControlPorts, SessionReply, SessionStore,
 };
-use topics_server_chat_api::topics::projects;
+use topics_server_chat_api::topics::{previews::not_person_row_sql, projects};
 use topics_server_chat_around::command_routing;
 use topics_server_chat_around::live_work::{live_children_of, live_work_of};
 use topics_server_chat_around::ports::{LiveWorkHost, ProjectKeys, Thrown};
@@ -80,6 +82,8 @@ pub(super) struct Ports<'a> {
     pub body: &'a [u8],
     /// The stream opened for an edit or a regeneration, until it is piped.
     pub reply: Mutex<Option<(HttpStream, watch::Sender<bool>)>>,
+    /// The chat of this request and its provider, for the share of each message.
+    pub provider: Mutex<Option<(String, Option<String>)>>,
 }
 
 fn objects(values: &[Value]) -> Vec<Message> {
@@ -163,7 +167,7 @@ impl SessionStore for Ports<'_> {
 
 impl HistoryPorts for Ports<'_> {
     fn load_thread_skeleton(&self, session_key: &str) -> Vec<Value> {
-        self.host.thread(|t| t.load_thread_skeleton(session_key, true)).map(values).unwrap_or_default()
+        self.host.thread(|t| t.load_prompt_skeleton(session_key, &not_person_row_sql("blocks"))).map(values).unwrap_or_default()
     }
     fn load_thread_rows(&self, rows: &[Value]) -> Vec<Value> {
         let rows = objects(rows);
@@ -174,9 +178,12 @@ impl HistoryPorts for Ports<'_> {
         self.host.thread(|t| t.load_active_thread(session_key, opts)).map(values).unwrap_or_default()
     }
     fn hydrate_message_bodies(&self, rows: Vec<Value>, tool_outputs: bool) -> Vec<Value> {
-        let mut rows = objects(&rows);
+        let mut rows: Vec<Message> = rows.into_iter().filter_map(|v| if let Value::Object(row) = v { Some(row) } else { None }).collect();
         self.host.thread(|t| t.hydrate_message_bodies(&mut rows, tool_outputs));
         values(rows)
+    }
+    fn message_ids(&self, sql: &str, session_key: &str) -> Option<Vec<String>> {
+        self.host.read(|db| db.prepare_cached(sql)?.query_map([session_key], |r| r.get(0))?.collect())
     }
     fn get_message_by_id(&self, id: &str) -> Option<Value> {
         self.host.thread(|t| t.get_message_by_id(id))?.map(Value::Object)
@@ -261,12 +268,25 @@ impl HistoryPorts for Ports<'_> {
         }
     }
     fn quota_pct(&self, row: &Value, session_key: &str) -> Option<f64> {
-        let topic = self.host.topic_by_session_key(session_key);
-        message_quota_pct(&self.host.app, row, topic.as_ref().and_then(|t| t["provider"].as_str()))
+        let mut known = self.provider.lock().unwrap_or_else(|p| p.into_inner());
+        if known.as_ref().is_none_or(|(key, _)| key != session_key) {
+            let topic = self.host.topic_by_session_key(session_key);
+            *known = Some((session_key.to_string(), topic.and_then(|t| t["provider"].as_str().map(str::to_string))));
+        }
+        message_quota_pct(&self.host.app, row, known.as_ref().and_then(|(_, provider)| provider.as_deref()))
     }
     fn lean_row(&self, row: Value) -> Value {
-        let wire = [lean_tool_call::lean_message_for_wire(&row).into_owned()];
-        lean_tool_call::lean_messages_for_history(&wire).first().cloned().unwrap_or(row)
+        // A step that is already lean is moved, not copied: a row can weigh megabytes.
+        let owned = match lean_tool_call::lean_message_for_wire(&row) {
+            Cow::Owned(lean) => Some(lean),
+            Cow::Borrowed(_) => None,
+        };
+        let wire = owned.unwrap_or(row);
+        let lean = match lean_tool_call::lean_messages_for_history(std::slice::from_ref(&wire)) {
+            Cow::Owned(mut rows) => rows.pop(),
+            Cow::Borrowed(_) => None,
+        };
+        lean.unwrap_or(wire)
     }
     fn with_media_sizes(&self, row: Value) -> Value {
         match self.host.app.services.find::<ChatMedia>() {
@@ -1011,6 +1031,14 @@ impl EditPorts for Ports<'_> {
     }
     fn load_active_thread(&self, session_key: &str) -> Vec<Value> {
         CommandPorts::load_local_messages(self, session_key)
+    }
+    fn told_with_mentions(&self, text: &str, topic: Option<&Value>) -> String {
+        let chat = MentionChat::of(topic);
+        self.host.read(|db| Ok(mention_facts::told_with_mentions(db, text, &MentionWriter::Person, &chat))).unwrap_or_else(|| text.to_string())
+    }
+    fn cited_files(&self, thread: &[Value]) -> String {
+        let asked: Vec<&str> = thread.iter().filter(|m| m["role"] == "user").filter_map(|m| m["content"].as_str()).collect();
+        mention_facts::cited_files_block(&asked, |path| crate::wire::browser_api::allowed_project_path(&self.host.app, path))
     }
     fn regeneration_prompt_block(&self, evidence: &Value) -> String {
         let calls = evidence.as_array().map_or(&[][..], Vec::as_slice);

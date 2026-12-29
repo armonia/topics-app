@@ -9,6 +9,7 @@
  * its place in one synchronous commit, with the text, the caret, the pictures
  * and the Enter already pressed.
  */
+import { useProjectNames } from '../../lib/projectLabel';
 import { flushSync } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { isEditable, keepText, keptProject, keptText, leaveForPage, picturesOf, type WaitedInput } from '../../lib/newTabDraft';
@@ -18,6 +19,7 @@ import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import { useFieldHeight } from '../../hooks/useFieldHeight';
 import { useT } from '../../hooks/useT';
 import { NewTabFrame, NewTabProjectButton } from './NewTabFrame';
+import { NewTabKeys } from './NewTabKeys';
 
 interface WaitingProps {
   load: () => Promise<unknown>;
@@ -41,6 +43,7 @@ export function NewTabGate({ isReady, blank = true, children, ...waiting }: Omit
 }
 
 function NewTabWaiting({ load, seat, projectPath, active, onReady }: WaitingProps) {
+  useProjectNames();
   const tr = useT();
   const seatId = seat?.paneId;
   const [text, setText] = useState(() => keptText(seatId));
@@ -114,6 +117,8 @@ function NewTabWaiting({ load, seat, projectPath, active, onReady }: WaitingProp
         e.preventDefault();
         pictures.current.push(...pasted);
       }}
+      // Its place only: its words come with the page, and a key of the catalogue would be read instead.
+      keys={seat && <NewTabKeys />}
       field={{
         ref: fieldRef,
         value: text,

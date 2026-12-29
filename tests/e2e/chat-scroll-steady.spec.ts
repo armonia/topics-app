@@ -54,6 +54,9 @@ const ROUNDS: FakeRound[] = [
   { text: "STEADY-ANSWER every command ran.", holdMs: 4_000 },
 ];
 
+/** An answer written a line at a time, for about ten seconds. */
+const FLOW_ROUNDS: FakeRound[] = [{ textPieces: 160, pieceMs: 60, pieceFill: " of the answer, a line that adds its own height to the chat.\n\n" }];
+
 const SHORT_ROUNDS: FakeRound[] = [
   ...SHAPES.slice(1, 4).map((command): FakeRound => ({ tools: [{ name: "bash", input: { command } }] })),
   { text: "SHORT-ANSWER done.", holdMs: 2_500 },
@@ -104,6 +107,12 @@ async function stopPainted(page: Page): Promise<Painted[]> {
   });
 }
 
+/** No row of the transcript is live any more. */
+const turnIsOver = async (page: Page) => (await page.locator('[data-testid="message-meta-row"][data-live="true"]').count()) === 0;
+
+/** Two paints: a hand on the trackpad never sends its next step before the last one is on the screen. */
+const twoPaints = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
 /**
  * The steps of a series that go the wrong way, with where and by how much. One whole pixel is not a step: WebKit rounds
  * `scrollTop` and `scrollHeight` to it, and a last row 0.65 px shorter reads as 1.
@@ -135,7 +144,7 @@ test.describe("the transcript holds still while commands run", () => {
   test.describe.configure({ timeout: 150_000 });
 
   test.beforeAll(async () => {
-    fake = await startFakeAnthropic({ steady: ROUNDS, short: SHORT_ROUNDS });
+    fake = await startFakeAnthropic({ steady: ROUNDS, short: SHORT_ROUNDS, flow: FLOW_ROUNDS });
     undoFake = installFakeAnthropic(E2E_HOME, fake.baseUrl);
     workspace = mkdtempSync(join(tmpdir(), "chat-steady-"));
     expect(await nativeRuntime({ on: true, workspace })).toEqual({ ok: true, connected: true });
@@ -170,7 +179,8 @@ test.describe("the transcript holds still while commands run", () => {
       const gap = Math.max(...frames.map((f) => f.height - f.top - f.view));
       const report = `STEADY ${info.project.name} ${size.name}: ${frames.length} frames, scroll back ${scroll.length} (${sum(scroll)} px), transcript down ${prompt.length} (${sum(prompt)} px), live row up ${live.length} (${sum(live)} px), furthest from the bottom ${gap.toFixed(1)} px`;
       console.log(report, JSON.stringify(scroll.slice(0, 12)));
-      expect(frames.length, report).toBeGreaterThan(300);
+      // Enough painting to have seen every command, not a speed: a slow runner's WebKit drew 289, 296 and 294 still frames and fell on 300.
+      expect(frames.length, report).toBeGreaterThan(COMMANDS * 5);
       expect(Math.min(...frames.map((f) => f.foot)), "the list has its foot").toBeGreaterThan(0);
       expect(scroll, report).toEqual([]);
       expect(prompt, report).toEqual([]);
@@ -208,6 +218,136 @@ test.describe("the transcript holds still while commands run", () => {
     await paintedFor(page, 400);
     const after = await stopPainted(page);
     expect(new Set(after.map((f) => f.anchor)).size, report).toBe(1);
+    await deleteTopic(request, topic.id).catch(() => {});
+  });
+
+  // A finger on a trackpad starts with steps of a pixel or three, and the room the commands leave below the last row
+  // goes away by as much as the reader climbs: both read as "back at the bottom", and the next command took the view down.
+  for (const step of [3, 20]) {
+    test(`a reader at the bottom who goes up ${step} px at a time while commands run is never pulled back`, async ({ page, request, chatPage }, info) => {
+      await page.setViewportSize({ width: 1024, height: 760 });
+      const topic = await nativeTopic(request, `Reads the client while I climb by ${step}`);
+      await openChat(page, topic.name);
+      const sentAt = Date.now();
+      await chatPage.sendMessage("SCEN:steady go");
+      // Enough commands for the transcript to overflow and to have left room below its last row.
+      await expect.poll(() => fake!.requests.filter((r) => r.at > sentAt && r.scen === "steady" && r.round >= 9).length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1);
+      const list = page.getByTestId("chat-message-list");
+      await list.hover();
+      const target = Math.min(40 * step, await list.evaluate((el) => el.scrollTop));
+      expect(target, "there is room to climb").toBeGreaterThan(50);
+      await startPainted(page);
+      for (let i = 0; i < 40; i++) {
+        await page.mouse.wheel(0, -step);
+        await twoPaints(page);
+      }
+      // Two more commands under a reader who has stopped, or the last round on a machine that climbs slowly.
+      const round = Math.max(...fake!.requests.filter((r) => r.at > sentAt && r.scen === "steady").map((r) => r.round));
+      await expect.poll(() => fake!.requests.some((r) => r.at > sentAt && r.scen === "steady" && r.round >= Math.min(round + 2, COMMANDS)), { timeout: 60_000 }).toBe(true);
+      const frames = await stopPainted(page);
+      keep(`${info.project.name}-climb-${step}`, frames);
+      // Two pixels are not a pull: WebKit rounds the offset, and one of a step is what the defect gave back.
+      const back = backwards(frames, (f) => f.top, 1, 2);
+      const up = frames[0]!.top - frames.at(-1)!.top;
+      const report = `STEADY ${info.project.name} climb ${step}: ${frames.length} frames, up ${Math.round(up)} of ${Math.round(target)} px, pulled back ${back.length} times (${sum(back)} px)`;
+      console.log(report, JSON.stringify(back.slice(0, 8)));
+      expect(back, report).toEqual([]);
+      expect(up, report).toBeGreaterThanOrEqual(target * 0.9);
+      await deleteTopic(request, topic.id).catch(() => {});
+    });
+  }
+
+  // The same start of a trackpad while an answer is being written: every piece of it pins the view, so a reader handed
+  // back to the bottom at each step never leaves it.
+  test("a reader who goes up 2 px at a time while an answer is being written gets away from the bottom", async ({ page, request, chatPage }, info) => {
+    await page.setViewportSize({ width: 1024, height: 760 });
+    const topic = await nativeTopic(request, "Writes a long answer while I climb");
+    await openChat(page, topic.name);
+    await chatPage.sendMessage("SCEN:flow go");
+    const list = page.getByTestId("chat-message-list");
+    const height = () => list.evaluate((el) => el.scrollHeight);
+    const start = await height();
+    await expect.poll(height, { timeout: 30_000 }).toBeGreaterThan(start + 300);
+    await list.hover();
+    await startPainted(page, "middle");
+    for (let i = 0; i < 60; i++) {
+      await page.mouse.wheel(0, -2);
+      await twoPaints(page);
+    }
+    // The answer goes on under a reader who has stopped, or ends on a machine that climbs slowly: `grown` says it was being written.
+    const stopped = await height();
+    await expect.poll(async () => await turnIsOver(page) || await height() > stopped + 300, { timeout: 30_000 }).toBe(true);
+    const all = await stopPainted(page);
+    keep(`${info.project.name}-climb-flow-${info.repeatEachIndex}`, all);
+    // What the reader sees: the row they had in the middle comes down by as much as they climb. The offset says less: rows
+    // measured above the view change it and nothing moves. From the first step on: until then the view follows the answer.
+    const first = all.findIndex((f, i) => i > 0 && f.anchor !== null && all[i - 1]!.anchor !== null && f.anchor - all[i - 1]!.anchor! >= 1);
+    const frames = all.slice(Math.max(first, 0));
+    const back = backwards(frames, (f) => f.anchor, -1, 2);
+    const seen = frames.map((f) => f.anchor).filter((v): v is number => v !== null);
+    const up = seen.at(-1)! - seen[0]!;
+    const grown = frames.at(-1)!.height - frames[0]!.height;
+    const report = `STEADY ${info.project.name} climb in an answer: ${frames.length} of ${all.length} frames, answer ${Math.round(grown)} px longer, row down ${Math.round(up)} of 120 px, offset ${Math.round(frames[0]!.top)} to ${Math.round(frames.at(-1)!.top)}, pulled back ${back.length} times (${sum(back)} px)`;
+    console.log(report, JSON.stringify(back.slice(0, 8)));
+    expect(first, report).toBeGreaterThan(0);
+    expect(grown, "the answer was being written").toBeGreaterThan(100);
+    expect(back, report).toEqual([]);
+    expect(up, report).toBeGreaterThanOrEqual(100);
+    expect(up, report).toBeLessThanOrEqual(140);
+    await deleteTopic(request, topic.id).catch(() => {});
+  });
+
+  // The room a turn watched live keeps goes with the next message. Turned into room below the last row without a limit, it
+  // took 58% of the view after an answer to a question (28/12): the last row stays in the lower half.
+  test("an answer to a question after thirty commands watched live leaves the last row in the lower half", async ({ page, request, chatPage }, info) => {
+    await page.setViewportSize({ width: 1024, height: 760 });
+    const topic = await nativeTopic(request, "Runs its checks and then asks me");
+    const { sessionKey } = await (await request.get(`/api/topics/${topic.id}`)).json().then((t) => t.topic ?? t) as { sessionKey: string };
+    await openChat(page, topic.name);
+    await chatPage.sendMessage("SCEN:steady go");
+    await expect(page.getByText("STEADY-ANSWER")).toBeVisible({ timeout: 110_000 });
+    await expect(page.locator('[data-testid="message-meta-row"][data-live="true"]')).toHaveCount(0, { timeout: 30_000 });
+    const posed = await request.post(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`, {
+      data: { class: "decision", question: "Shall I move the old conversations?", options: [{ label: "Yes", recommended: true }, { label: "No" }] },
+    });
+    expect(posed.status()).toBe(201);
+    const other = page.getByTestId("open-question-other").first();
+    await expect(other).toBeVisible({ timeout: 10_000 });
+    await other.fill("SCEN:short go");
+    // The question has finished pushing the transcript: two readings in a row find the last row in the same place.
+    const lastRow = () => page.getByTestId("chat-message-list").evaluate((el) => Math.round(el.querySelector('[data-testid="virtuoso-item-list"]')?.lastElementChild?.getBoundingClientRect().bottom ?? 0));
+    let was = -1;
+    await expect.poll(async () => { const now = await lastRow(); const still = now === was; was = now; return still; }, { intervals: [300], timeout: 10_000 }).toBe(true);
+    // Every painted frame: how much of the view, from its top, still has a row in it.
+    await page.evaluate(() => {
+      const w = window as unknown as { __filled: number[]; __stop: boolean };
+      w.__filled = [];
+      w.__stop = false;
+      const el = document.querySelector<HTMLElement>('[data-testid="chat-message-list"]')!;
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        const box = el.getBoundingClientRect();
+        const last = el.querySelector('[data-testid="virtuoso-item-list"]')?.lastElementChild?.getBoundingClientRect();
+        w.__filled.push(last ? Math.round(last.bottom - box.top) : 0);
+        if (!w.__stop) requestAnimationFrame(() => channel.port2.postMessage(0));
+      };
+      requestAnimationFrame(() => channel.port2.postMessage(0));
+    });
+    await other.press("Enter");
+    // The whole of the next turn: its commands, its answer, its end.
+    await expect(page.getByText("SHORT-ANSWER")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-testid="message-meta-row"][data-live="true"]')).toHaveCount(0, { timeout: 30_000 });
+    await page.screenshot({ path: info.outputPath("after-answer.png") });
+    const { filled, view } = await page.evaluate(() => {
+      const w = window as unknown as { __filled: number[]; __stop: boolean };
+      w.__stop = true;
+      return { filled: w.__filled, view: document.querySelector('[data-testid="chat-message-list"]')!.clientHeight };
+    });
+    const least = Math.min(...filled);
+    const report = `STEADY ${info.project.name} answer: ${filled.length} frames, last row ends ${least}..${Math.max(...filled)} px down a view of ${view}, ${filled.filter((px) => px < view / 2).length} frames more than half empty`;
+    console.log(report);
+    expect(filled.length, report).toBeGreaterThan(5);
+    expect(least, report).toBeGreaterThanOrEqual(view / 2);
     await deleteTopic(request, topic.id).catch(() => {});
   });
 

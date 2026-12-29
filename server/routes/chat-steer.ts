@@ -53,7 +53,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
   /** Every steered row carries a key: the sender's, or the steer's own id, so writing it twice (a journal replayed after a restart) stores it once. */
   const steerKey = (item: SteerItem) => item.meta.key ?? item.id;
   /** What a steered message's own turn needs from its first request, if the running turn never reads it: who sent it and how to run it. */
-  const replayFieldsOf = (body: Record<string, unknown>, sentByAgent: boolean, recallTrusted = false): Record<string, unknown> => ({
+  const replayFieldsOf = (body: Record<string, unknown>, sentByAgent: boolean, recallTrusted = false, byPerson = false): Record<string, unknown> => ({
+    ...(byPerson ? { byPerson: true } : {}),
     ...(recallTrusted && body.recall && typeof body.recall === "object" ? { recall: body.recall, recallTrusted: true } : {}),
     ...(sentByAgent ? { fromAgent: true } : {}),
     ...(typeof body.model === "string" && body.model.trim() ? { model: body.model } : {}),
@@ -69,7 +70,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       try {
         const marks = [
           // Never the marks of an equal row before it: words steered in are new, whoever wrote the others.
-          ...(userRowMarks({ dispatched: item.meta.dispatched, commentIds: item.meta.dispatchedFor }) ?? []),
+          ...(userRowMarks({ dispatched: item.meta.dispatched, commentIds: item.meta.dispatchedFor, byPerson: item.meta.replay?.byPerson === true }) ?? []),
           // Read by the turn of `into`, though written after its row: the
           // resume sweep and the rebuilt history read this mark (CHAT-QUEUE-08).
           steeredMark(item.meta),
@@ -117,7 +118,9 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     sessionKey: string,
     m: {
       key: string | null; slot: string | null; dispatched: boolean;
-      dispatchedFor: string[]; liveMessageId?: string; sentByAgent: boolean; route?: MessageRoute;
+      dispatchedFor: string[]; liveMessageId?: string; sentByAgent: boolean; route?: MessageRoute; byPerson?: boolean;
+      /** The text with what its mentions refer to, for this writer. */
+      told: (words: string) => string;
     },
   ): Response | null {
     const messages = body.messages as Array<{ role?: unknown; content?: unknown }> | undefined;
@@ -131,8 +134,9 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       dispatchedFor: m.dispatchedFor,
       author: authorFor(req) ?? null,
       into: m.liveMessageId ?? null,
-      replay: replayFieldsOf(body, m.sentByAgent),
+      replay: replayFieldsOf(body, m.sentByAgent, false, m.byPerson),
       route: m.route,
+      prompt: m.told(text),
     });
     if (!offered) return null;
     if (m.slot) pendingSteerBySlot.set(m.slot, offered.id);
@@ -248,7 +252,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
         const url = new URL("http://localhost/api/chat");
         const req = new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: payload });
         replayAuthors.set(req, item.meta.author);
-        if (item.meta.route) declareSender(req, { route: item.meta.route });
+        const byPerson = item.meta.replay?.byPerson === true;
+        if (item.meta.route || byPerson) declareSender(req, { ...(item.meta.route ? { route: item.meta.route } : {}), ...(byPerson ? { byPerson } : {}) });
         if (item.meta.replay?.recallTrusted === true) trustedRecallReplays.add(req);
         const resp = await route(req, url, "/api/chat", "POST");
         if (resp?.ok) {

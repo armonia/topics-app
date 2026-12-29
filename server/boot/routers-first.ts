@@ -19,6 +19,7 @@ import { createOrchestratorSessionsRouter } from "../routes/orchestrator-session
 import { archiveTopicFully, reopenTopicFully } from "../services/archive-topic";
 import { closeAskedTurn } from "../lib/close-asked-turn";
 import { clearRetirement, recordRetirement, type ReconcileDeps } from "../services/retirement";
+import { announceChatArchived } from "../services/card-close";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { tabCloseArchives } from "../lib/tab-close-policy";
 import { parkTopicSession } from "../lib/session-parking";
@@ -29,8 +30,16 @@ import { createMediaRouter } from "../routes/media";
 import { createDiskSpaceRouter } from "../routes/disk-space";
 import { spaceEntries } from "../lib/disk-space-entries";
 import { rustCheckouts } from "../services/disk-space-rust-checkouts";
-import { createDiskSpaceService } from "../services/disk-space-service";
+import { createDiskSpaceService, diskUsage } from "../services/disk-space-service";
+import { catalogClosed, catalogRoots, catalogSkipped } from "../lib/disk-map-catalog";
+import { diskRoundRunner, weighOnce } from "../lib/disk-scanner";
+import { createDiskMapService } from "../services/disk-map-service";
+import { createDiskMapPeers } from "../services/disk-map-peers";
+import { diskWriterOf, knownDiskRoots } from "../services/disk-map-known";
+import { isCloudBaseUrl } from "../providers/claude-cloud/node";
+import { readNodeToken } from "../services/node-client";
 import { tempHygieneFolders } from "../services/temp-hygiene-service";
+import { sharedMachineHeat } from "../services/machine-heat";
 import { resolveWorktreeDiskFloorGb } from "../services/app-settings";
 import { createBranchesRouter } from "../routes/branches";
 import { createFilesRouter } from "../routes/files";
@@ -181,8 +190,26 @@ export function bootRoutersFirst(scope: AfterTracker) {
     entries: spaceEntries({ mediaDir: join(ctx.APP_DATA_DIR, "media"), tempFolders: () => tempHygieneFolders(ctx.APP_DATA_DIR),
       rust: { ...rustCheckouts(ctx.db), packageDir: join(ctx.APP_DATA_DIR, "empty-cargo-package") } }),
     lowBelowGb: () => resolveWorktreeDiskFloorGb(),
+    // Where the scanner is built, an entry weighs what clearing it gives back: `du` counts every clone in full.
+    measureDir: async (path) => {
+      const run = diskRoundRunner();
+      return run ? weighOnce(run, path, catalogClosed(ctx.APP_DATA_DIR)) : diskUsage(path);
+    },
   });
-  const diskSpaceRouter = createDiskSpaceRouter(ctx, diskSpace);
+  const diskMap = createDiskMapService({
+    dataDir: ctx.APP_DATA_DIR,
+    roots: () => catalogRoots(ctx.APP_DATA_DIR, knownDiskRoots(ctx.db, ctx.APP_DATA_DIR)),
+    closed: () => catalogClosed(ctx.APP_DATA_DIR),
+    skipped: () => catalogSkipped(),
+    hot: () => (sharedMachineHeat()?.level() ?? 0) > 0,
+    writerOf: diskWriterOf(ctx.db),
+  });
+  const diskPeers = createDiskMapPeers({
+    dataDir: ctx.APP_DATA_DIR,
+    nodes: () => ctx.machineStore.list().flatMap((m) => (m.baseUrl && !isCloudBaseUrl(m.baseUrl) ? [{ id: m.id, name: m.name, baseUrl: m.baseUrl }] : [])),
+    tokenOf: (id) => readNodeToken(ctx.STATE_DIR, id),
+  });
+  const diskSpaceRouter = createDiskSpaceRouter(ctx, diskSpace, { map: diskMap, peers: diskPeers });
 
   const branchesRouter = createBranchesRouter(ctx);
 
@@ -571,6 +598,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
         parkClaudeSession: parkTopicSession,
         recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, reason),
         cancelPendingAsk: (sk, why) => closeAskedTurn({ ctx, abortRoute: topicsRouter }, sk, why),
+        announceArchived: (id) => announceChatArchived(ctx.db, id),
         // The automatic sweep stops only the preview: work the session left detached survives.
         stopProcesses: reason === "finished-session" ? stopTopicPreview : stopTopicProcessesAndPreview,
       }, topicId);
@@ -629,5 +657,5 @@ export function bootRoutersFirst(scope: AfterTracker) {
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }
   }, 5 * 60_000).unref();
 
-  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskSpace, diskSpaceRouter, dispatchExtraPaths, filesRouter, homeFilesRouter, goalsRouter, closeStateRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
+  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskMap, diskSpace, diskSpaceRouter, dispatchExtraPaths, filesRouter, homeFilesRouter, goalsRouter, closeStateRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
 }

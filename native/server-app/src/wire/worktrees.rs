@@ -32,7 +32,7 @@ use topics_server_worktrees::api::{self as wt, is_valid_worktree_name, GcRunner,
 use crate::App;
 
 mod collector;
-mod gate;
+pub(super) mod gate;
 pub(super) use gate::{cleanup_gate, trash_door};
 pub(crate) mod host;
 mod lifecycle;
@@ -71,6 +71,29 @@ pub(crate) fn card_closed(app: &App, task_id: &str) {
     if let Some(closer) = app.services.find::<wt::CardCloser>() {
         closer.close(task_id);
     }
+}
+
+/// A chat was archived: its evidence folder goes (WORKTREE-23). Same switch as `card_closed`.
+pub(crate) fn chat_archived(app: &App, topic_id: &str) {
+    if app.services.find::<timers::Armed>().is_none() {
+        return;
+    }
+    let closer = app.services.find::<wt::CardCloser>();
+    #[cfg(test)]
+    let closer = app.services.find::<CloserForTest>().map(|own| own.0.clone()).or(closer);
+    if let Some(closer) = closer {
+        closer.close_chat(topic_id);
+    }
+}
+
+#[cfg(test)]
+struct CloserForTest(Arc<wt::CardCloser>);
+
+/// The cleanup armed with a closer of the test's own for chats: no timer runs.
+#[cfg(test)]
+pub(super) fn arm_closer_for_test(app: &App, closer: Arc<wt::CardCloser>) {
+    app.services.put(Arc::new(CloserForTest(closer)));
+    app.services.put(Arc::new(timers::Armed { _timers: Vec::new() }));
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -405,7 +428,8 @@ async fn delete(db: &Db, asked: &Asked<'_>, id: String) -> Answered {
     }
     // Paths are reused: a watcher left on this one would keep a same-name worktree silent.
     if let Some(watchers) = asked.app.services.find::<Watchers>() {
-        watchers.unwatch(Path::new(&path));
+        // Closing a watcher waits for macOS to let it go.
+        topics_server_core::off_the_loop(|| watchers.unwatch(Path::new(&path)));
     }
     let wanted = id.clone();
     let mut frames = match db.write(move |c| purge_ui_state(c, &wanted)).await {
@@ -527,7 +551,7 @@ async fn relocate(db: &Db, asked: &Asked<'_>) -> Answered {
         // The watchers are keyed by path: the old one would watch a folder that is gone.
         if action != wt::RelocateAction::Adopt {
             if let Some(watchers) = asked.app.services.find::<Watchers>() {
-                watchers.unwatch(Path::new(&path));
+                topics_server_core::off_the_loop(|| watchers.unwatch(Path::new(&path)));
             }
         }
         if let Some(id) = result.row_id.clone() {

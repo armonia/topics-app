@@ -33,6 +33,7 @@ fn mark(topic: &mut Value, archived: bool, now: &str) {
 pub fn archive_topic_fully(host: &dyn ArchiveHost, topic_id: &str, now: &str) -> Result<ArchiveResult, String> {
     let Some(mut topic) = host.topic_by_id(topic_id) else { return Ok(ArchiveResult { not_found: true, ..Default::default() }) };
     host.stop_processes(topic_id);
+    host.stop_chat_processes(topic_id);
     let already = truthy(topic.get("archived"));
 
     if !already {
@@ -56,6 +57,7 @@ pub fn archive_topic_fully(host: &dyn ArchiveHost, topic_id: &str, now: &str) ->
     }
     host.set_attention_closed(topic_id, true);
     host.record_retirement(topic_id, now);
+    host.drop_evidence(topic_id);
 
     Ok(ArchiveResult {
         ok: true,

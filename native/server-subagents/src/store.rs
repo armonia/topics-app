@@ -1,6 +1,7 @@
 //! The `subagents` table for the runtime: `server-shared`'s store behind the
 //! one writer of the server.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -94,6 +95,10 @@ impl SubagentStore for Store {
 
     fn ended_native(&self) -> Vec<SubagentRow> {
         self.read(rows::ended_native_children, Vec::new()).into_iter().map(native_row).collect()
+    }
+
+    fn open_chat_tabs(&self) -> Option<HashSet<String>> {
+        self.read(rows::open_chat_tab_topic_ids, None)
     }
 
     fn insert(&self, row: &NewSubagent) {

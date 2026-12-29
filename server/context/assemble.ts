@@ -26,7 +26,9 @@ import { homedir } from "os";
 
 import type { ChatMessage } from "../providers/types";
 import type { AppContext, StoredMessage, Topic } from "../types";
+import { evidenceFolderOfChat } from "../services/chat-evidence";
 import { getActiveGoal, goalContextContent, goalToolsHintContent } from "../services/goals";
+import { listOpenQuestions, openQuestionsContextContent } from "../services/open-questions";
 import {
   isEligibleGlobalOrchestratorSession,
   isGlobalOrchestratorSession,
@@ -225,6 +227,7 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
     // `pushGoalBlock`.
     if (canUseOrdinaryTopicContext || isGlobalOrchestrator) {
       pushGoalBlock(systemBlocks, topic, ctx);
+      pushOpenQuestionsBlock(systemBlocks, topic, ctx);
     }
     // The hint advertises set_goal / update_goal_steps. The coordinator's
     // MCP profile does not publish those tools and its goal routes are
@@ -258,7 +261,7 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
       // `canUseOrdinaryTopicContext`, and a registered session is on the other
       // side of that flag. Which is the right answer for it too, since its
       // five-tool profile cannot call any of these.
-      pushBrowserInstructionBlock(systemBlocks);
+      pushBrowserInstructionBlock(systemBlocks, evidenceFolderOfChat(ctx.db, topic));
       pushProjectMarkersBlock(systemBlocks);
       pushTopicSwitchDirectoryBlock(systemBlocks, topic, isEnabled);
       // The language travels as a context block: codex, openai and the ACP
@@ -572,8 +575,8 @@ function pushProjectTemplateBlocks(
   }
 }
 
-function pushBrowserInstructionBlock(blocks: SystemBlock[]): void {
-  const content = browserInstructionContent();
+function pushBrowserInstructionBlock(blocks: SystemBlock[], evidenceDir: string): void {
+  const content = browserInstructionContent(evidenceDir);
   blocks.push({
     id: "synthetic:browser-instruction",
     label: "Browser tool instructions",
@@ -614,9 +617,12 @@ function pushLanguageBlock(blocks: SystemBlock[]): void {
   });
 }
 
-/** The order of a reply, for every chat and every provider (CTX-REPLY-01). */
+/**
+ * The shape of a reply, for every chat and every provider (CTX-REPLY-01). Measured, not
+ * argued: change it with `scripts/bench/reply/run.ts`, where a longer version did worse.
+ */
 export const REPLY_SHAPE_LINE =
-  "In your replies, say first what changes for the reader, then only what they must decide or know. Give technical details when they ask.";
+  "Answer concisely. The first sentence is the answer, or how it went. What the person has to do or decide goes on its own line, in words that make sense without the rest of the chat; when nothing is up to them, add no duty. Use plain words: internal ids, file names and jargon only if they ask. Keep warnings, exact figures and what you did not verify; add nothing you do not know.";
 
 function pushReplyShapeBlock(blocks: SystemBlock[]): void {
   blocks.push({
@@ -767,6 +773,32 @@ function pushGoalBlock(
   blocks.push({
     id: "synthetic:goal",
     label: "Obiettivo",
+    category: "synthetic",
+    content,
+    tokens: estimateTokens(content),
+    enabled: true,
+    countInBudget: true,
+    editable: false,
+    injectedByTopicsApp: true,
+  });
+}
+
+/**
+ * The questions the agent pinned that are still unanswered, restated on every
+ * turn, lean ones included, so an overtaken one gets withdrawn (OPENQ-15).
+ */
+function pushOpenQuestionsBlock(blocks: SystemBlock[], topic: Topic, ctx: AppContext): void {
+  let content: string | null = null;
+  try {
+    content = openQuestionsContextContent(listOpenQuestions(ctx.db, topic.id));
+  } catch (err) {
+    console.warn("[assemble] open questions block skipped:", err);
+    return;
+  }
+  if (!content) return;
+  blocks.push({
+    id: "synthetic:open-questions",
+    label: "Open questions",
     category: "synthetic",
     content,
     tokens: estimateTokens(content),
@@ -1092,12 +1124,13 @@ function buildWarnings(
 // Centralised here so `adaptEnvelope` and tests reference the same strings.
 // ────────────────────────────────────────────────────────────────────────────
 
-export function browserInstructionContent(): string {
+export function browserInstructionContent(evidenceDir: string): string {
   // All control of the embedded browser pane is via the topics-app tool
   // `open_browser_pane` (claude-code/codex over MCP; claude/openai over the SDK
   // browser-tool passthrough). The legacy {{BROWSER:url}} marker was removed.
   return `To show the user something (a page, an image, a PDF, a preview), open it with the \`open_browser_pane\` tool. What you open is left in your message as a picture or file, whatever device the person reads on and whether or not the panel is open: the panel is an extra, not the place where it lives. Examples:
-- A local file: open_browser_pane({ url: "/path/to/file.png" }) with the plain path. A file outside the served folders must first be copied under ~/.topics/media.
+- A local file: open_browser_pane({ url: "/path/to/file.png" }) with the plain path. A file outside the served folders must first be copied into this chat's evidence folder.
+- EVIDENCE FOLDER of this chat: screenshots, comparisons, frames and temporary files go in ${evidenceDir} (create it; it is under ~/.topics/media), not loose in ~/.topics/media. Archiving the chat (or closing its card) removes the folder; what you show or attach is kept.
 - After starting a dev server: open_browser_pane({ url: "http://localhost:3000" })
 - To show a webpage: open_browser_pane({ url: "https://example.com" })
 The tool returns the final URL + page title after navigation. Do not tell the person to look at the panel: point at the preview in your message.

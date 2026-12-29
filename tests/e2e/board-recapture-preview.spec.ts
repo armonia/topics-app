@@ -267,7 +267,7 @@ test.describe("Board · «Ricattura evidenza» su una card in review", () => {
       // già aperto e non lo rimonta davanti alla telecamera.
       prologo: async (p) => {
         await p.goto("/");
-        await openProjectBoard(p, /topics-e2e-recapture-\d/);
+        await openProjectBoard(p, /e2e-recapture-\d/);
         await expect(p.locator(`[data-task-card="${taskId}"]`)).toBeVisible({ timeout: 15000 });
         await waitForProjectPaneType(request, REPO, "kanban");
       },
@@ -336,7 +336,7 @@ test.describe("Board · «Ricattura evidenza» su una card in review", () => {
     await resetProjectPanes(page.request, MUTED_REPO);
     await seedProjectPane(page.request, MUTED_REPO);
     await page.goto("/");
-    await openProjectBoard(page, /topics-e2e-recapture-muto/);
+    await openProjectBoard(page, /e2e-recapture-muto/);
 
     const card = page.locator(`[data-task-card="${taskId}"]`);
     await expect(card).toBeVisible({ timeout: 15000 });

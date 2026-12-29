@@ -6,6 +6,12 @@ import type { useBrowserContexts } from '../hooks/useBrowserContexts';
 import type { UsePanelLifecycleReturn } from '../hooks/usePanelLifecycle';
 import type { Topic } from '../types';
 import { markRowLeaving } from '../lib/rowExit';
+import { appToast } from '../state/appToast';
+import { useT } from '../hooks/useT';
+import { folderMemberCount } from '../lib/boardProjectsStore';
+import { boardIdForPath } from '../lib/board';
+import { folderArchiveNote } from '../lib/folderArchiveNote';
+import { getProjectLabel } from '../lib/projectLabel';
 
 type PanelHandlers = UsePanelLifecycleReturn['handlers'];
 
@@ -62,6 +68,7 @@ export function useDeferredActions({
   // becomes the click itself; cancellation is a re-click on the now-filled
   // checkbox (rendered inline by the PaneTabBar / TopicItem callsites that
   // subscribe to PendingAction state). No bottom-right toast.
+  const tr = useT();
   const enqueueAndTick = useCallback((args: Parameters<typeof enqueuePendingAction>[0]) => {
     enqueuePendingAction(args);
     tickPendingAction(args.key);
@@ -178,18 +185,27 @@ export function useDeferredActions({
 
   const handleArchiveProjectDeferred = useCallback((projectPath: string, archive: boolean): Promise<boolean> => {
     if (!archive) return handleArchiveProject(projectPath, false);
-    const label = projectPath.split('/').filter(Boolean).pop() || projectPath;
+    const label = getProjectLabel(projectPath);
+    const key = `archive-project:${projectPath}`;
     enqueueAndTick({
-      key: `archive-project:${projectPath}`,
+      key,
       kind: 'archive-project',
       label,
       commit: async () => {
         markRowLeaving(createPaneId('project', projectPath));
-        await handleArchiveProject(projectPath, true);
+        if (!(await handleArchiveProject(projectPath, true))) return;
+        // The server unpins a registered project; a folder with no row is unpinned here.
+        const pin = `project:${projectPath}`;
+        if (sidebarIsPinned(pin)) sidebarTogglePin(pin);
       },
     });
+    // A folder: say, while it can still be undone, where its projects go.
+    const members = folderMemberCount(boardIdForPath(projectPath));
+    if (members > 0) {
+      appToast.info(folderArchiveNote(tr, members), 3000, { label: tr('sidebar.undo'), onClick: () => cancelPendingAction(key) });
+    }
     return Promise.resolve(true);
-  }, [handleArchiveProject, enqueueAndTick]);
+  }, [handleArchiveProject, enqueueAndTick, sidebarIsPinned, sidebarTogglePin, tr]);
 
   // Pin/unpin (Pinned). Unpinning a CLOSED chat archives it so it falls back
   // to the 2-state model (closed ⟺ archived) instead of becoming a phantom

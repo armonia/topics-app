@@ -2,7 +2,7 @@
 //! one tool call, and find inside a chat.
 
 use rusqlite::Connection;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use topics_server_core::js;
 
 use crate::topics::previews::not_person_row_sql;
@@ -86,16 +86,9 @@ fn is_real(message: &Value, partials_with_body: &[String]) -> bool {
         || partials_with_body.iter().any(|id| id == text_of(message, "id"))
 }
 
-fn ids(db: &Connection, sql: &str, session_key: &str) -> rusqlite::Result<Vec<String>> {
-    let mut statement = db.prepare(sql)?;
-    let rows = statement.query_map([session_key], |r| r.get::<_, String>(0))?;
-    rows.collect()
-}
-
 /// `GET|POST /api/history/:sessionKey`. `body` is `readJSON` of a POST, `null` for a GET.
 pub fn history(
     ports: &dyn HistoryPorts,
-    db: &Connection,
     method: &str,
     path: &str,
     query: &[(String, String)],
@@ -109,13 +102,10 @@ pub fn history(
     if session_key.is_empty() || (method != "POST" && method != "GET") {
         return None;
     }
-    Some(match answer(ports, db, &session_key, query, body) {
-        Ok(a) => a,
-        Err(error) => Answer::error(500, &error.to_string()),
-    })
+    Some(answer(ports, &session_key, query, body))
 }
 
-fn answer(ports: &dyn HistoryPorts, db: &Connection, key: &str, query: &[(String, String)], body: &Value) -> rusqlite::Result<Answer> {
+fn answer(ports: &dyn HistoryPorts, key: &str, query: &[(String, String)], body: &Value) -> Answer {
     let param = |name: &str| -> Value {
         match body.get(name) {
             Some(v) if !v.is_null() => v.clone(),
@@ -145,41 +135,48 @@ fn answer(ports: &dyn HistoryPorts, db: &Connection, key: &str, query: &[(String
     }
     let skeleton = capped_read.then(|| ports.load_thread_skeleton(key));
     let mut partial_rows: std::collections::HashMap<String, Value> = Default::default();
-    let local: Vec<Value> = match &skeleton {
+    let from_skeleton = skeleton.is_some();
+    // The rows a machine wrote, when the skeleton says so of each node.
+    let machine: Option<Vec<String>> = skeleton.as_ref().filter(|s| s.iter().any(|n| n.get("machine").is_some())).map(|s| {
+        s.iter().filter(|n| truthy(&n["machine"])).map(|n| text_of(n, "id").to_string()).collect()
+    });
+    let local: Vec<Value> = match skeleton {
         Some(skeleton) => {
             let partials: Vec<Value> = skeleton.iter().filter(|n| truthy(&n["partial"])).cloned().collect();
             for m in ports.load_thread_rows(&partials) {
                 partial_rows.insert(text_of(&m, "id").to_string(), m);
             }
             skeleton
-                .iter()
-                .map(|n| {
-                    partial_rows.get(text_of(n, "id")).cloned().unwrap_or_else(|| {
-                        let mut stub = Map::new();
-                        stub.insert("id".into(), n["id"].clone());
-                        stub.insert("role".into(), if n["role"].is_null() { "assistant".into() } else { n["role"].clone() });
-                        stub.insert("content".into(), if truthy(&n["ctxPrefix"]) { CONTEXT_PREFIX.into() } else { "".into() });
+                .into_iter()
+                .map(|mut n| {
+                    if let Some(row) = partial_rows.get(text_of(&n, "id")) {
+                        return row.clone();
+                    }
+                    // The node becomes the stub: one is made per message of the chat.
+                    if let Some(stub) = n.as_object_mut() {
+                        stub.remove("partial");
+                        stub.remove("machine");
+                        let envelope = stub.remove("ctxPrefix").is_some_and(|v| truthy(&v));
+                        stub.insert("content".into(), if envelope { CONTEXT_PREFIX.into() } else { "".into() });
                         stub.insert("timestamp".into(), "".into());
-                        for field in ["siblingCount", "activeBranchIndex"] {
-                            if let Some(v) = n.get(field) {
-                                stub.insert(field.into(), v.clone());
-                            }
+                        if stub.get("role").is_none_or(Value::is_null) {
+                            stub.insert("role".into(), "assistant".into());
                         }
-                        Value::Object(stub)
-                    })
+                    }
+                    n
                 })
                 .collect()
         }
         None => ports.load_local_messages(key, MessageColumns { blocks: true, tool_calls: true, tool_outputs: false }),
     };
+    // Unknown is not empty: taken as empty, the cleanup below would delete the answers this list keeps.
     let partials_with_body = if capped_read {
-        ids(
-            db,
+        ports.message_ids(
             "SELECT id FROM messages WHERE session_key = ? AND partial = 1 AND ((blocks IS NOT NULL AND length(blocks) > 2) OR (tool_calls IS NOT NULL AND length(tool_calls) > 2))",
             key,
-        )?
+        )
     } else {
-        Vec::new()
+        Some(Vec::new())
     };
     let coordinator = ports.is_global_orchestrator_session(key);
     // "Is it streaming?" is not asked of this process's memory alone: see `policy`.
@@ -188,17 +185,16 @@ fn answer(ports: &dyn HistoryPorts, db: &Connection, key: &str, query: &[(String
     let stream_in_memory = ports.is_streaming(key).is_some();
     let has_partial_rows = local.iter().any(|m| truthy(&m["partial"]));
     let broker_state = (!coordinator && !boot_held && should_consult_broker(stream_in_memory, has_partial_rows)).then(|| ports.broker_turn_state(key));
-    let active = boot_held || is_turn_still_live(HistoryCleanupInput { stream_in_memory, has_partial_rows, broker_state });
+    let active = boot_held || partials_with_body.is_none() || is_turn_still_live(HistoryCleanupInput { stream_in_memory, has_partial_rows, broker_state });
     if broker_state == Some(BrokerTurnState::Open) {
         eprintln!("[History] {key}: the broker says the turn is open, cleanup skipped");
     }
-    let mut complete: Vec<Value> = local
-        .iter()
-        .filter(|m| active || !truthy(&m["partial"]) || is_real(m, &partials_with_body))
-        .cloned()
-        .collect();
+    let partials_with_body = partials_with_body.unwrap_or_default();
+    // Moved, not copied: the thread is as long as the chat, the page is not.
+    let (mut complete, dropped): (Vec<Value>, Vec<Value>) =
+        local.into_iter().partition(|m| active || !truthy(&m["partial"]) || is_real(m, &partials_with_body));
     if !active {
-        for m in local.iter().filter(|m| truthy(&m["partial"]) && !is_real(m, &partials_with_body)) {
+        for m in &dropped {
             ports.delete_message_reparenting(text_of(m, "id"));
         }
         for m in complete.iter_mut().filter(|m| truthy(&m["partial"])) {
@@ -215,8 +211,8 @@ fn answer(ports: &dyn HistoryPorts, db: &Connection, key: &str, query: &[(String
         let total = complete.len();
         let cut = before.as_ref().and_then(|b| complete.iter().position(|m| m["id"] == b.as_str())).unwrap_or(total);
         let stubs = window(complete.get(..cut).unwrap_or_default(), offset, limit);
-        let page: Vec<Value> = match skeleton {
-            Some(_) => {
+        let page: Vec<Value> = match from_skeleton {
+            true => {
                 let missing: Vec<Value> = stubs.iter().filter(|m| !partial_rows.contains_key(text_of(m, "id"))).cloned().collect();
                 let fetched: std::collections::HashMap<String, Value> =
                     ports.load_thread_rows(&missing).into_iter().map(|m| (text_of(&m, "id").to_string(), m)).collect();
@@ -225,9 +221,11 @@ fn answer(ports: &dyn HistoryPorts, db: &Connection, key: &str, query: &[(String
                     .filter_map(|m| partial_rows.get(text_of(m, "id")).or_else(|| fetched.get(text_of(m, "id"))).cloned())
                     .collect()
             }
-            None => stubs,
+            false => stubs,
         };
-        let machine = ids(db, &format!("SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND {}", not_person_row_sql("blocks")), key)?;
+        let machine = machine.unwrap_or_else(|| {
+            ports.message_ids(&format!("SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND {}", not_person_row_sql("blocks")), key).unwrap_or_default()
+        });
         let numbers = ports.prompt_numbers(&complete, &machine);
         let stream = ports.is_streaming(key);
         let content = stream.as_ref().and_then(|_| ports.stream_content(key));
@@ -281,20 +279,16 @@ fn answer(ports: &dyn HistoryPorts, db: &Connection, key: &str, query: &[(String
         if let Some(turn) = turn {
             set(&mut body, "turn", turn);
         }
-        return Ok(Answer::ok(body));
+        return Answer::ok(body);
     }
 
     // The coordinator never falls back to provider or transcript history.
     if coordinator {
-        return Ok(Answer::ok(json!({ "messages": [], "total": 0 })));
+        return Answer::ok(json!({ "messages": [], "total": 0 }));
     }
-    if let Some(answer) = from_provider(ports, key, wants_all, limit, offset) {
-        return Ok(answer);
-    }
-    if let Some(answer) = from_transcript(ports, key, limit, offset) {
-        return Ok(answer);
-    }
-    Ok(Answer::ok(json!({ "messages": [], "total": 0 })))
+    from_provider(ports, key, wants_all, limit, offset)
+        .or_else(|| from_transcript(ports, key, limit, offset))
+        .unwrap_or_else(|| Answer::ok(json!({ "messages": [], "total": 0 })))
 }
 
 /// Migration of the provider's history into the local table.

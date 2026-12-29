@@ -49,8 +49,10 @@
         // it picks between being the server and being the ai-bridge daemon.
         "server/sidecar-entry.ts!",
         "server/ai-bridge.mjs!", // spawned as a detached daemon
+        "server/lib/disk-round-main.ts!", // spawned by path for one round of the disk map
         "scripts/check-expiring-quota.ts!", // run by hand or by a watcher: bun scripts/check-expiring-quota.ts [--hours 72] [--cap N]
         "scripts/ci-dynamic-server.ts!", // run by hand or cron: bun run scripts/ci-dynamic-server.ts [--dry-run]
+        "scripts/rust-port/history-bench.ts!", // run by hand: bun run scripts/rust-port/history-bench.ts seed|run <dir>
         "scripts/visual-expected.ts!", // run by the visual workflow: bun run scripts/visual-expected.ts <changed.txt> <expected.txt>
         "scripts/landing-path-report.ts!", // run by hand: bun run scripts/landing-path-report.ts [--days 7]
         "scripts/check-text-drafts.ts!", // run by gates: bun run check:text-drafts [entry.tsx]
@@ -135,6 +137,8 @@
         // Il banco cloud contro locale e la sonda dello stop delle sessioni cloud:
         // si lanciano a mano, i numeri stanno in cloud-vs-local/RESULTS.md.
         "scripts/bench/cloud-vs-local/*.ts",
+        // Same case: the reply bench is run by hand, no script imports it.
+        "scripts/bench/reply/*.ts",
         // `bun scripts/webrtc-probe.ts` — la sonda del percorso WebRTC: si lancia a
         // mano quando si vuole vedere encode/trasporto dal vivo, nessuno la importa.
         "scripts/webrtc-probe.ts",
@@ -604,7 +608,7 @@
   // signs nothing but api.anthropic.com. It is preinstalled on macOS and on ubuntu-latest.
   // `xcode-select` and `swiftc` are run by server/reasoning-translation/apple-adapter.ts on macOS only,
   // to build and probe the on-device translation helper; both ship with the Mac, not with the repo.
-  "ignoreBinaries": ["xcode-select", "swiftc", "pkill", "pgrep", "du", "tsc", "sqlite3", "ffmpeg", "ffprobe", "codex", "vm_stat", "mkfifo", "trash", "openssl", "age-keygen", "age", "litestream"],
+  "ignoreBinaries": ["xcode-select", "swiftc", "pkill", "pgrep", "du", "tsc", "sqlite3", "ffmpeg", "ffprobe", "codex", "vm_stat", "mkfifo", "trash", "openssl", "age-keygen", "age", "litestream", "dd"],
   // NON è un import: è il primo argomento di
   // `spawnSync("bun", ["scripts/board-cases.ts", "--case", …], { cwd: ROOT })`
   // in scripts/board-cases.ts:1624 — il rilancio di sé stesso che genera la

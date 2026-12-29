@@ -3,6 +3,7 @@
  * the rail walk through without the messages themselves (CHAT-MYPROMPTS-01).
  */
 import { readableAnswers } from "./open-questions";
+import { plainMentions } from "./mention";
 
 export interface PromptEntry {
   id: string;
@@ -29,7 +30,7 @@ export function unwrapPrompt(content: string): string {
 
 /** The words to read: a prompt made of attachments alone says their names. */
 export function promptText(content: string): string {
-  const typed = readableAnswers(unwrapPrompt(content)).trim();
+  const typed = plainMentions(readableAnswers(unwrapPrompt(content))).trim();
   if (typed) return typed;
   return [...content.matchAll(/^\[Attached file: ([^\]\n]*)\]/gm)].map((m) => m[1]!.split("/").pop()).join(", ");
 }

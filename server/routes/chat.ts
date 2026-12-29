@@ -19,8 +19,8 @@ import { isBlankForApi } from "../providers/native/blank-text";
 import { resolveFullIdSessionKey } from "./chat-session-key";
 import type { ChannelRecall } from "../lib/channel-recall"; import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
-import { assembleTurnContext } from "./chat-context";
-import { resolveTurnProvider } from "./chat-provider";
+import { assembleTurnContext, groundLeanTurn } from "./chat-context";
+import { automaticTurnModel, resolveTurnProvider } from "./chat-provider";
 import { createFailureHandlers } from "./chat-failure";
 import { setupTurnStream } from "./chat-stream-setup";
 import { armTurnTimers } from "./chat-timers";
@@ -60,6 +60,7 @@ import { type ControlDispatchDeps } from "../control-tools";
 import { seedChatProjectUnlessCard } from "../usage/hub-project-budget";
 import { basename as pathBasename } from "node:path";
 import { resolveTabRef } from "../lib/tab-resolver";
+import { toldWithMentions, type MentionWriter } from "../lib/mention-facts";
 import { tabResolverDeps } from "../lib/tab-resolver-deps";
 // `stripSlowAnnotation` resta: non lo appende piu' nessuno, ma `fullContent` puo'
 // essere seminato da un messaggio parziale RILETTO dal DB (reattach, hot-reload
@@ -713,6 +714,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       const sentByPerson = !sentByAgent && !isWoken && !isReattach && (!dispatched || personDispatch) && !continuation && !isMachineBody(body);
       turn.sentByPerson = sentByPerson; turn.sentByAgent = sentByAgent;
       const messageSender = senderOfRequest(ctx.db, ctx.activeStreams, req, sessionKey, sentByAgent, senderTrusted ? sender : null); turn.sender = messageSender;
+      if (personDispatch && !sentByAgent) messageSender.byPerson = true;
 
       if (!messages || !Array.isArray(messages) || (messages.length === 0 && !adottaTurnoVivo)) {
         return json({ error: "messages array required" }, 400);
@@ -734,6 +736,13 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       if (sentByAgent && nativeChildChat) {
         return json({ error: `this chat belongs to sub-agent ${subagentOfChat!.id}: its parent writes to it with send_to_agent(agent_id="${subagentOfChat!.id}")`, code: "subagent_chat" }, 409);
       }
+
+      // Who wrote the words, and so what a `@` mention may tell the engine about.
+      const identity = ctx.requestIdentity?.(req) ?? null;
+      const writer: MentionWriter = identity?.role === "guest" && identity.deviceId
+        ? { kind: "guest", deviceId: identity.deviceId }
+        : senderTrusted && sender?.owner !== true ? { kind: "outsider" } : sentByPerson ? { kind: "person" } : { kind: "machine" };
+      const told = (words: string): string => toldWithMentions(ctx.db, words, writer, { topicId: matchedTopic?.id, projectPath: matchedTopic?.projectPath });
 
       // PROJECT QUOTA BRAKE: a turn that is not a person's message does not start
       // while the project of the chat it lands in is paused. It is parked in
@@ -852,7 +861,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           // (`steer: true`, `lib/turn-steer.ts`), and that turn takes messages.
           if (body.steer === true) {
             const steered = steerIntoRunningTurn(req, body, sessionKey, {
-              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent, route: messageSender.route,
+              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent, route: messageSender.route, byPerson: messageSender.byPerson, told,
             });
             if (steered) { registerRecall(); return steered; }
           }
@@ -861,7 +870,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           if (idleText.trim() && !idleText.trim().startsWith("/")) {
             const item: SteerItem = {
               id: `idle-${crypto.randomUUID()}`, text: idleText,
-              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req)), route: messageSender.route },
+              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req), messageSender.byPerson), route: messageSender.route },
             };
             replayReturnedSteer(sessionKey, item);
             return json({ queued: true, steerId: item.id, code: "queued_until_idle" }, 202);
@@ -928,9 +937,10 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         }
       }
       // What the model reads for this turn: the carried answers first.
-      const turnUserContent: string = carried.length > 0
+      // Under them, what a `@` mention refers to and how to reach it: read, never stored.
+      const turnUserContent: string = told(carried.length > 0
         ? [...carried.map((c) => c.content), lastUserMsg.content].join("\n\n")
-        : lastUserMsg?.content ?? "";
+        : lastUserMsg?.content ?? "");
       turn.turnUserContent = turnUserContent;
       const earlyPersist = prepareTurnMessages(turn);
       if (earlyPersist) return earlyPersist;
@@ -941,6 +951,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
 
       const earlyProvider = resolveTurnProvider(turn);
       if (earlyProvider) return earlyProvider;
+      groundLeanTurn(turn);
 
       // Per-message override wins; otherwise the topic's persisted model is
       // used (set by the picker via PUT /api/topics/:id and broadcast as
@@ -951,7 +962,8 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       // A catalog can be stale or incomplete. Keep the chosen ID: only the
       // provider can reject it. Silently using its default would run a different
       // model from the one shown on the task and in the composer.
-      const overrideModel = requestedModel;
+      // Neither a message nor the chat names one: the native engine picks (MSEL-15).
+      const overrideModel = requestedModel ?? automaticTurnModel(turn);
       turn.overrideModel = overrideModel;
 
       // ─── Fast Mode ────────────────────────────────────────────────────

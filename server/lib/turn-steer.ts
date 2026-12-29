@@ -26,6 +26,7 @@
  */
 
 import type { MessageRoute } from "../../shared/types";
+import { withMentionNote } from "../../shared/mention";
 /** What the server needs to write the row of a steered message, whoever writes it. */
 export interface SteerMeta {
   /** The sender's idempotency key; the row carries it. */
@@ -39,6 +40,8 @@ export interface SteerMeta {
   replay?: Record<string, unknown>;
   /** Who wrote it and to whom, worked out when it arrived; kept off `replay`, which travels as a request body. */
   route?: MessageRoute;
+  /** What the model reads: the text with what its mentions refer to, worked out when it arrived. */
+  prompt?: string;
 }
 
 export interface SteerItem {
@@ -165,8 +168,8 @@ export interface SteerTarget {
    * later one goes there, and the host acknowledges through `steerTaken`.
    */
   forwardTo: (forward: (item: SteerItem) => void) => void;
-  /** In-process: what is waiting, taken now, oldest first. */
-  take: () => string[];
+  /** In-process: what is waiting, taken now, oldest first. `onPerson` hears the ones a person wrote. */
+  take: (onPerson?: (text: string) => void) => string[];
   /**
    * The turn is over. What it did not take is handed back, held after a
    * person's Stop, and unknown when the detached host had it and its journal
@@ -190,12 +193,13 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
         if (!it.forwarded) { it.forwarded = true; forward(strip(it)); }
       }
     },
-    take() {
+    take(onPerson) {
       if (targets.get(sessionKey) !== target) return [];
       const list = queues.get(sessionKey) ?? [];
       queues.delete(sessionKey);
       settle(sessionKey, list.map(strip), "taken");
-      return list.map((it) => it.text);
+      for (const it of list) if (onPerson && wroteByPerson(it.meta)) onPerson(it.text);
+      return list.map((it) => it.meta.prompt ?? withMentionNote(it.text));
     },
     close(how = {}) {
       if (targets.get(sessionKey) !== target) return;
@@ -208,6 +212,12 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
       settle(sessionKey, left.filter((it) => !unknown.includes(it)).map(strip), "returned");
     },
   };
+}
+
+/** A steered message a person typed: a channel's person, or no route (another chat or channel), no agent, not the board's envelope. */
+function wroteByPerson(meta: SteerMeta): boolean {
+  if (meta.replay?.byPerson === true) return true;
+  return !meta.route && !meta.dispatched && meta.replay?.fromAgent !== true;
 }
 
 /** @internal For tests: forget every target, queue and state (the sink stays: the route installs it once). */

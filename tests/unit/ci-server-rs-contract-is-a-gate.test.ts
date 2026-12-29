@@ -4,6 +4,9 @@
  * file, through the counter that exits 1 on a failed case and on an entry that
  * never ran. A text scan, like the tests that read ci.yml.
  *
+ * The board also takes a card's CI for green only with that run, so a pull
+ * request on the server's sources must start one.
+ *
  * @covers RUSTSRV-11, RUSTSRV-12
  */
 import { expect, test } from "bun:test";
@@ -30,4 +33,10 @@ test("the merge queue runs the two contracts when server/ or shared/ changed, an
   expect(job("contract")).toContain("part: [with-bun, without-bun]");
   expect(job("build")).toContain("if: github.event_name != 'merge_group'");
   expect(job("macos-arm64")).toContain("github.event_name != 'merge_group'");
+});
+
+test("a pull request on the server's sources starts the workflow the board asks about", () => {
+  expect(WORKFLOW).toMatch(/^name: Rust server$/m);
+  const paths = JSON.parse(WORKFLOW.match(/^ {2}pull_request:\n(?: {4}#.*\n)* {4}paths: (\[.+\])$/m)![1]!);
+  for (const path of ["native/**", "server-rs/**", "server/db/migrations/**", "tests/contract/**"]) expect(paths).toContain(path);
 });

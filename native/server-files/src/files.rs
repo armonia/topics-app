@@ -1,6 +1,6 @@
 //! The file routes of `server/routes/files.ts`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -20,6 +20,7 @@ pub const HEAVY_DIRS: [&str; 13] = [
     ".vercel", ".output", "coverage", ".nyc_output", ".parcel-cache", "target",
 ];
 const MAX_CONTENT: u64 = 100 * 1024;
+const PICTURES: [&str; 9] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "ico"];
 const MAX_BACKUPS_PER_FILE: usize = 5;
 const MAX_TOTAL_BACKUP_BYTES: usize = 50 * 1024 * 1024;
 const MAX_UPLOAD_PART: usize = 5 * 1024 * 1024 * 1024;
@@ -239,9 +240,19 @@ fn content(host: &dyn Host, request: &Request) -> Answer {
     let raw = request.filled("path").ok_or_else(|| fail(400, "path parameter required"))?;
     let path = allowed_path(host, raw)?;
     let plain = |status, text: &str| Response::new(status, vec![("content-type", "text/plain;charset=utf-8".into())], text);
+    // A hover card (`preview=1`) reads on its own: it stays out of other apps' data.
+    let preview = request.param("preview") == Some("1");
+    let protected = |p: &Path| paths::is_in_protected_area(p, &exec::home_dir());
+    if preview && (protected(&path) || paths::real_for_new_entry(&path).is_some_and(|real| protected(&real))) {
+        return Err(plain(403, "Protected folder"));
+    }
     let Some(meta) = fs::metadata(&path).ok().filter(|m| m.is_file()) else {
         return Err(plain(404, "File not found"));
     };
+    // A picture is drawn from `/api/media`: here it only has to exist.
+    if preview && PICTURES.iter().any(|ext| path.extension().is_some_and(|own| own.eq_ignore_ascii_case(ext))) {
+        return Ok(Response::new(204, vec![], ""));
+    }
     if meta.len() > MAX_CONTENT {
         return Err(plain(413, "File too large (max 100KB)"));
     }
@@ -252,24 +263,15 @@ fn content(host: &dyn Host, request: &Request) -> Answer {
 fn flat(host: &dyn Host, request: &Request) -> Answer {
     let max = leading_int(request.filled("maxFiles").unwrap_or("2000")).map(|n| n.max(0) as usize).unwrap_or(usize::MAX);
     let root = folder(host, request)?;
-    let mut excludes: HashSet<String> = HEAVY_DIRS.iter().map(|s| s.to_string()).collect();
-    excludes.extend([".git", ".DS_Store", ".backups"].map(String::from));
-    if let Ok(ignore) = fs::read_to_string(root.join(".gitignore")) {
-        excludes.extend(ignore.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|line| {
-            let line = line.strip_suffix('/').unwrap_or(line);
-            let clean = line.strip_prefix('/').unwrap_or(line);
-            (!clean.is_empty()).then(|| clean.to_owned())
-        }));
-    }
-    let prefixes: Vec<String> = excludes.iter().filter_map(|p| p.strip_suffix('*')).map(str::to_owned).collect();
-    let suffixes: Vec<String> = excludes.iter().filter(|p| p.starts_with("*.")).map(|p| p[1..].to_owned()).collect();
-    let walk = Flat { root: &root, home: exec::home_dir(), excludes, prefixes, suffixes, max };
-    let mut files = Vec::new();
-    walk.enter(&root, &mut files).map_err(|error| fail(500, format!("Failed to list files: {error}")))?;
+    let (files, truncated) = crate::flat::list(&root, max).map_err(|error| fail(500, format!("Failed to list files: {error}")))?;
     if request.param("latest") == Some("1") {
         return Ok(ok(json!({ "latest": latest_file(&root, &files) })));
     }
-    Ok(ok(json!({ "files": files })))
+    let mut out = json!({ "files": files });
+    if truncated {
+        out["truncated"] = true.into();
+    }
+    Ok(ok(out))
 }
 
 /// Lockfiles and logs are written by tools, not by hand, and would win after every install.
@@ -292,53 +294,6 @@ fn latest_file(root: &Path, files: &[String]) -> Value {
         }
     }
     latest.map_or(Value::Null, |(path, at)| json!({ "path": path, "at": at }))
-}
-
-struct Flat<'a> {
-    root: &'a Path,
-    home: PathBuf,
-    excludes: HashSet<String>,
-    prefixes: Vec<String>,
-    suffixes: Vec<String>,
-    max: usize,
-}
-
-impl Flat<'_> {
-    /// Depth first, by name. A folder that cannot be read fails the answer only
-    /// when it is the root: a nested one is skipped.
-    fn enter(&self, dir: &Path, files: &mut Vec<String>) -> std::io::Result<()> {
-        if files.len() >= self.max {
-            return Ok(());
-        }
-        let mut entries: Vec<_> = match fs::read_dir(dir) {
-            Ok(entries) => entries.flatten().collect(),
-            Err(error) if dir == self.root => return Err(error),
-            Err(_) => return Ok(()),
-        };
-        entries.sort_by_key(fs::DirEntry::file_name);
-        for entry in entries {
-            if files.len() >= self.max {
-                break;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if self.excludes.contains(&name) || self.suffixes.iter().any(|s| name.ends_with(s)) || self.prefixes.iter().any(|p| name.starts_with(p)) {
-                continue;
-            }
-            let Ok(kind) = entry.file_type() else { continue };
-            let path = entry.path();
-            if kind.is_dir() {
-                // No depth limit here: from HOME it would read into other apps' data.
-                if !topics_native::is_protected(&path, self.root, Some(&self.home)) {
-                    self.enter(&path, files)?;
-                }
-            } else if kind.is_file() {
-                if let Some(rel) = paths::below(&path, self.root) {
-                    files.push(paths::text(&rel));
-                }
-            }
-        }
-        Ok(())
-    }
 }
 
 fn package_scripts(host: &dyn Host, request: &Request) -> Answer {

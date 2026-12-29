@@ -69,6 +69,8 @@ export type JournalEvent =
   | { e: "api_ok"; at: number }
   | { e: "cmd_start"; pid: number; command: string; at: number }
   | { e: "cmd_end"; pid: number }
+  /** What a command of the chat left running (`lib/chat-processes.ts`). */
+  | { e: "procs_started"; list: { pid: number; started: string; keep: boolean }[]; at: number }
   /**
    * The last line. Carries what the server keeps between turns; `warm` is the
    * request prefix the cache keep-alive needs, which a server that found the

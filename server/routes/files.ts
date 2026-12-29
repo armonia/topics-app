@@ -1,9 +1,8 @@
 import { readFileSync, realpathSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from "fs";
 import { latestFile } from "../lib/latest-file";
+import { listFlatFiles } from "../lib/flat-files";
 import { isOwnGitRoot } from "../lib/git-own-root";
-import type * as fs from "fs";
-import { readdir as readdirAsync } from "fs/promises";
-import { join, resolve, relative } from "path";
+import { join, resolve } from "path";
 import type { AppContext, RouteHandler } from "../types";
 import { watchGitDir } from "../git-watcher";
 import { watchProjectFiles } from "../file-watcher";
@@ -22,7 +21,7 @@ import { getProvider } from "../providers";
 import { HEAVY_DIRS } from "../lib/file-tree";
 import { getFileTree } from "../lib/file-tree-cache";
 import { conditionalJson } from "../lib/conditional-json";
-import { isProtectedFromWalk, protectedDirExcludes } from "../lib/protected-app-data";
+import { isInProtectedArea, protectedDirExcludes } from "../lib/protected-app-data";
 // La cache dello stato git vive in `lib/` e non qui: la riempie questa route,
 // ma a invalidarla è `git-watcher`, e finché la funzione stava in questo file
 // il watcher doveva importare una ROUTE — chiudendo il ciclo
@@ -339,9 +338,16 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       if (!filePath) return json({ error: "path parameter required" }, 400);
       const resolvedFile = resolveProjectPath(filePath);
       if (!resolvedFile) return errorResponse(400, "Invalid path");
+      // A hover card (`preview=1`) reads on its own: it stays out of other apps' data.
+      const preview = url.searchParams.get("preview") === "1";
+      if (preview && (isInProtectedArea(resolvedFile) || isInProtectedArea(realPathForNewEntry(resolvedFile) ?? resolvedFile))) {
+        return new Response("Protected folder", { status: 403 });
+      }
       try {
         const file = Bun.file(resolvedFile);
         if (!(await file.exists())) return new Response("File not found", { status: 404 });
+        // A picture is drawn from `/api/media`: here it only has to exist.
+        if (preview && /\.(png|jpe?g|gif|webp|svg|bmp|avif|ico)$/i.test(resolvedFile)) return new Response(null, { status: 204 });
         if (file.size > 100 * 1024) return new Response("File too large (max 100KB)", { status: 413 });
         const content = await file.text();
         // Which file this really is, for whoever keeps text not saved yet by file.
@@ -1270,65 +1276,10 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       if (!resolvedPath) return errorResponse(400, "Invalid path");
       if (!existsSync(resolvedPath)) return json({ error: "directory not found" }, 404);
 
-      const DEFAULT_EXCLUDES = new Set(["node_modules", ".git", ".next", "dist", "build", ".DS_Store", "__pycache__", ".cache", ".turbo", ".vercel", ".output", "coverage", ".nyc_output", ".parcel-cache", "target", ".backups"]);
-      function parseGitignoreFlat(dir: string): Set<string> {
-        const patterns = new Set<string>();
-        try {
-          const gitignorePath = join(dir, ".gitignore");
-          if (existsSync(gitignorePath)) {
-            const content = readFileSync(gitignorePath, "utf-8");
-            for (const line of content.split("\n")) { const trimmed = line.trim(); if (trimmed && !trimmed.startsWith("#")) { const clean = trimmed.replace(/\/$/, "").replace(/^\//, ""); if (clean) patterns.add(clean); } }
-          }
-        } catch { /* a missing or unreadable .gitignore only means no extra ignore patterns */ }
-        return patterns;
-      }
-      const gitignorePatterns = parseGitignoreFlat(resolvedPath);
-      const allExcludes = new Set([...DEFAULT_EXCLUDES, ...gitignorePatterns]);
-
-      const files: string[] = [];
-      // Async walk — same event-loop rationale as readDirRecursive above: this
-      // powers file search over a whole project tree, the largest scan in the file.
-      async function walkFlat(dir: string): Promise<void> {
-        if (files.length >= maxFiles) return;
-        let entries: fs.Dirent[];
-        try {
-          entries = await readdirAsync(dir, { withFileTypes: true });
-        } catch (err) {
-          // The ROOT directory must surface a real failure, not look like an
-          // empty project (200 `{files: []}`). A NESTED directory this process
-          // cannot read (permissions, a vanished symlink target) is skipped —
-          // that one is intentional: this applies ONLY to nested dirs, never
-          // to the root.
-          if (dir === resolvedPath) throw err;
-          return;
-        }
-        for (const entry of entries) {
-          if (files.length >= maxFiles) return;
-          if (allExcludes.has(entry.name)) continue;
-          // Check glob-style excludes
-          let skip = false;
-          for (const pattern of allExcludes) {
-            if (pattern.startsWith("*.") && entry.name.endsWith(pattern.slice(1))) { skip = true; break; }
-            if (pattern.endsWith("*") && entry.name.startsWith(pattern.slice(0, -1))) { skip = true; break; }
-          }
-          if (skip) continue;
-          const fullPath = join(dir, entry.name);
-          if (entry.isDirectory()) {
-            // Other apps' data (`lib/protected-app-data.ts`): this walk has no
-            // depth limit, so from HOME or ~/Library it would read straight
-            // into Containers and make macOS ask for access.
-            if (!isProtectedFromWalk(fullPath, resolvedPath!)) await walkFlat(fullPath);
-          } else if (entry.isFile()) {
-            // resolvedPath is guaranteed non-null (guarded at the top of the
-            // handler); TS just loses the narrowing inside this closure.
-            files.push(relative(resolvedPath!, fullPath));
-          }
-        }
-      }
       try {
-        await walkFlat(resolvedPath);
+        const { files, truncated } = await listFlatFiles(resolvedPath, Math.max(0, maxFiles));
         if (url.searchParams.get("latest") === "1") return json({ latest: await latestFile(resolvedPath, files) });
-        return json({ files });
+        return json(truncated ? { files, truncated } : { files });
       } catch (err) {
         return json({ error: "Failed to list files: " + (err instanceof Error ? err.message : String(err)) }, 500);
       }

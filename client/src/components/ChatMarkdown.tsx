@@ -27,9 +27,12 @@ import { completePartialMarkdown, createTailGate, openFenceStart, splitMarkdownB
 import { rehypeStreamFade, useStreamArrivals } from '../lib/streamFade';
 import { MarkdownBlockContext } from './Chat/markdownBlockContext';
 import { MarkdownImage } from './MarkdownImage';
+import { FileLink } from './Chat/FileRefs';
 import { MediaRenderer } from './MediaBlocks';
 import { localClipPath } from '../../../shared/media-kind';
 import { useToast } from './Shared/Toast';
+import { MentionChip } from './Shared/MentionChip';
+import { parseMentionHref } from '../../../shared/mention';
 
 /**
  * Il renderer `a` di DEFAULT, per OGNI superficie markdown.
@@ -117,8 +120,14 @@ export function DeepLinkAnchor({ href, title, children }: { href?: string; title
 const DEFAULT_COMPONENTS: Components = {
   // A clip on the disk is not a page to open: its words stay in the sentence, the player comes under them.
   a: ({ href, children }) => {
+    // A mention is a link whose words start with `@`: drawn as its label.
+    const words = Array.isArray(children) ? children.join('') : typeof children === 'string' ? children : '';
+    const mention = href && words.startsWith('@') ? parseMentionHref(href, words.slice(1)) : null;
+    if (mention) return <MentionChip mention={mention} />;
     const clip = href && localClipPath(href);
-    return clip ? <>{children}<MediaRenderer path={clip} /></> : <DeepLinkAnchor href={href}>{children}</DeepLinkAnchor>;
+    return clip
+      ? <>{children}<MediaRenderer path={clip} /></>
+      : <FileLink href={href} otherwise={<DeepLinkAnchor href={href}>{children}</DeepLinkAnchor>}>{children}</FileLink>;
   },
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
 };

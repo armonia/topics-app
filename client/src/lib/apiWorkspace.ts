@@ -1,6 +1,5 @@
 import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitHunkSummary, DetectedScript, TopicGoal, GoalStepStatus, OpenQuestion } from '../types';
 import { apiFetch } from './shell/net';
-import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
 import type { ContextLayer } from '../../../shared/context-layers';
 import type { ContextEnvelope, ProviderPayload } from '../../../shared/context-envelope';
@@ -41,6 +40,16 @@ export const filesApi = {
       throw new ApiError(response.status, message, extra);
     }
     return { text: await response.text(), file: realPathOf(response, path) };
+  },
+
+  /** What a hover card shows of a file; the server keeps it out of protected folders. */
+  async peek(path: string): Promise<{ state: 'text'; text: string } | { state: 'picture' | 'missing' | 'protected' | 'large' | 'unavailable' }> {
+    const response = await apiFetch(`${API_BASE}/files/content?path=${encodeURIComponent(path)}&preview=1`);
+    if (response.status === 204) return { state: 'picture' };
+    if (response.ok) return { state: 'text', text: await response.text() };
+    // 400 is a path outside every project: not read either.
+    const state = response.status === 404 ? 'missing' : response.status === 403 || response.status === 400 ? 'protected' : response.status === 413 ? 'large' : 'unavailable';
+    return { state };
   },
 
   /** The same through `/preview/`, which has no 100KB limit: the source of an HTML page. */
@@ -119,8 +128,8 @@ export const filesApi = {
     });
   },
 
-  async flatList(path: string, maxFiles = 2000): Promise<{ files: string[] }> {
-    return request<{ files: string[] }>(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}`);
+  async flatList(path: string, maxFiles = 2000): Promise<{ files: string[]; truncated?: boolean }> {
+    return request<{ files: string[]; truncated?: boolean }>(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}`);
   },
 
   /** `open` shows what a folder contains; the default selects the item in its parent. */
@@ -475,23 +484,7 @@ export const liveWorkApi = {
   /** Every sub-agent at work, over all chats. */
   children: () => request<LiveChildren>('/live-work'),
 };
-/** A run of a command from the chat (CHAT-RUN-03): the server's row, one shape on both sides. */
-export type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
-
-export const commandRunsApi = {
-  async start(sessionKey: string, run: { messageId: string; blockKey: number; command: string }): Promise<{ runId: string; processId: string; cwd: string; startedAt: string }> {
-    return request<{ runId: string; processId: string; cwd: string; startedAt: string }>(`/sessions/${encodeURIComponent(sessionKey)}/command-runs`, {
-      method: 'POST',
-      body: JSON.stringify(run),
-    });
-  },
-
-  /** For each block of the message, its last run. */
-  async list(sessionKey: string, messageId: string): Promise<CommandRunInfo[]> {
-    const { runs } = await request<{ runs: CommandRunInfo[] }>(`/sessions/${encodeURIComponent(sessionKey)}/command-runs?messageId=${encodeURIComponent(messageId)}`);
-    return runs;
-  },
-};
+export * from './apiCommandRuns';
 
 // Command API (slash commands)
 export interface CommandResult {

@@ -1050,9 +1050,6 @@
       "rapida",
       "velocitaFinale"
     ],
-    "client/src/hooks/useSidebarAndLayout.ts": [
-      "sidebarResizing"
-    ],
     "client/src/hooks/useSidebarFitCoalesce.ts": [
       "endRaf"
     ],
@@ -3789,11 +3786,8 @@
       "basename",
       "esempi",
       "esito",
-      "gitignorePath",
-      "gitignorePatterns",
       "indici",
       "leggi",
-      "parseGitignoreFlat",
       "risposta",
       "scaduto",
       "toplevelProc"
