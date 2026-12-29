@@ -397,13 +397,129 @@ const JOINED_REMINDER_DEFAULT: &str = "Il proprietario ti ha scritto mentre lavo
 
 fn joined_reminder(question: &str, sends: &[JoinedSend]) -> String {
     let shown: Vec<String> = sends.iter().map(|s| format!("- {}", crate::tick::fit(s.text.trim(), 600))).collect();
-    format!("{}\n\nIl suo messaggio: «{}»\nGià uscito dopo:\n{}", crate::texts::rule("joined-reminder", JOINED_REMINDER_DEFAULT), crate::tick::fit(question.trim(), 600), shown.join("\n"))
+    format!("{}\n\nIl suo messaggio: «{}»\nGià uscito dopo:\n{}", crate::texts::rule("joined-reminder", JOINED_REMINDER_DEFAULT), question.trim(), shown.join("\n"))
 }
 
 /// The send that answered this turn's message under the id of another turn, for the reliability measure: the line ends
 /// with the time of that send.
 fn note_joined_answer(db: &Db, turn: i64, send: &JoinedSend) {
     note(db, "risposta_dal_turno_in_volo", &format!("turno:{turn} invio:{} {}", send.turn, send.at));
+}
+
+/// The row had already gone into a turn on Topics (a steer it took, or a turn of its own): Topics knows it under the key
+/// of its own text.
+fn entered_turn(c: &rusqlite::Connection, id: i64) -> bool {
+    c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM log WHERE what IN ('messaggio_nel_turno', 'messaggio_nel_turno_tardi', 'steer_own_turn')
+           AND (detail = 'turno:' || ?1 OR detail LIKE 'turno:' || ?1 || ' %'))",
+        [id],
+        |x| x.get(0),
+    )
+    .unwrap_or(false)
+}
+
+/// Words a message is made of when it only acknowledges: nothing in it waits for an answer.
+const CONFIRMATION_WORDS: &[&str] = &[
+    "ok", "okay", "va", "bene", "benissimo", "perfetto", "ottimo", "grande", "super", "top", "grazie", "mille", "sì", "si", "no",
+    "certo", "esatto", "giusto", "fatto", "ricevuto", "chiaro", "capito", "d", "accordo", "vai", "procedi", "confermo", "a", "dopo",
+    "domani", "presto", "buona", "buonanotte", "serata", "giornata", "ciao", "allora", "e", "ancora",
+];
+
+fn bare_confirmation(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.len() <= 8 && words.iter().all(|w| CONFIRMATION_WORDS.contains(w))
+}
+
+/// Something in these messages waits for an answer: a «?», a file or a voice note, or a piece that is not a bare
+/// confirmation. Merged messages are separated by a blank line and carry their author or the quoted message in front.
+fn asks_something(text: &str, media: &[String]) -> bool {
+    !media.is_empty()
+        || text.contains('?')
+        || text.split("\n\n").any(|part| {
+            let own = match part.strip_prefix('[') {
+                Some(rest) if part.starts_with("[In risposta") => rest.split_once("]\n").map_or(part, |(_, own)| own),
+                Some(rest) => rest.split_once("] ").map_or(part, |(_, own)| own),
+                None => part,
+            };
+            !bare_confirmation(own)
+        })
+}
+
+/// This turn is made of several messages: merged while they waited, or one that had entered a turn and came back.
+fn is_merged(db: &Db, id: i64) -> bool {
+    noted(db, "messaggi_uniti", id) || entered_turn(&db.lock().unwrap(), id)
+}
+
+/// The messages a turn had taken in (steer «preso») up to now and no close has looked at yet.
+fn taken_rows(db: &Db, r: &TurnRow) -> Vec<TurnRow> {
+    let c = db.lock().unwrap();
+    c.prepare(
+        "SELECT id, text, meta FROM turns t WHERE key = ?1 AND id > ?2 AND status = 'unito' AND error LIKE 'steer:%:preso'
+           AND NOT EXISTS (SELECT 1 FROM log WHERE what = 'domanda_presa_vista' AND detail = 'turno:' || t.id) ORDER BY id",
+    )
+    .and_then(|mut q| {
+        q.query_map((&r.key, r.id), |x| {
+            let meta: Option<String> = x.get(2)?;
+            Ok(TurnRow { id: x.get(0)?, text: x.get(1)?, meta: meta.and_then(|m| serde_json::from_str(&m).ok()).unwrap_or_default(), ..r.clone() })
+        })
+        .map(|m| m.flatten().collect())
+    })
+    .unwrap_or_default()
+}
+
+/// The turn this row had joined, when this final text is that turn's own final answer: the row went back to the queue,
+/// was read back into the message of that turn (`steered.into`) and got the same words. The same words from any other
+/// turn are an answer of their own. The reads that count are the ones before the turn queued its answer: a later round of
+/// that turn says something else.
+fn joined_answer_turn(db: &Db, r: &TurnRow, text: &str) -> Option<i64> {
+    let digest = crate::outbox::text_digest(text)?;
+    let c = db.lock().unwrap();
+    let into: String = c
+        .query_row(
+            "SELECT detail FROM log WHERE what = ?1 AND detail LIKE 'turno:' || ?2 || ' %' ORDER BY rowid DESC LIMIT 1",
+            (crate::engine::JOINED_INTO, r.id),
+            |x| x.get(0),
+        )
+        .ok()?;
+    let into = into.split_once(' ')?.1;
+    c.query_row(
+        "SELECT t.id FROM turns t JOIN log l ON l.what = 'testo_finale_uscito' AND l.detail = 'turno:' || t.id || ' ' || ?3
+          WHERE t.key = ?1 AND t.id < ?2 AND l.t >= (SELECT created FROM turns WHERE id = ?2)
+            AND EXISTS (SELECT 1 FROM log a WHERE a.what = ?4 AND a.detail = 'turno:' || t.id || ' ' || ?5 AND a.rowid < l.rowid)
+          ORDER BY t.id DESC LIMIT 1",
+        (&r.key, r.id, digest, crate::engine::ANSWER_READ, into),
+        |x| x.get(0),
+    )
+    .ok()
+}
+
+/// How long a repeated answer waits for the first copy to be taken by the channel.
+const DELIVERY_WAIT: Duration = Duration::from_secs(15);
+
+/// The final answer of `turn` reached the chat: queued is not enough. A failed attempt, no row or no outcome within
+/// `DELIVERY_WAIT` is a «no», and the second copy leaves: saying it twice costs less than not saying it.
+async fn answer_delivered(db: &Db, turn: i64, r: &TurnRow) -> bool {
+    let deadline = tokio::time::Instant::now() + DELIVERY_WAIT;
+    loop {
+        let (rows, sent, untried): (i64, i64, i64) = db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*), COALESCE(SUM(status = 'sent'), 0), COALESCE(SUM(status = 'sending' OR (status = 'pending' AND attempts = 0)), 0)
+                   FROM outbox WHERE origin = 'turno:' || ?1 AND channel = ?2 AND chat = ?3 AND status != 'revocato'",
+                (turn, &r.channel, &r.chat),
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+            )
+            .unwrap_or_default();
+        if rows > 0 && sent == rows {
+            return true;
+        }
+        if rows == 0 || sent + untried < rows || tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 /// The estimate this turn gave the chat (`send_explicit`) has run out and nothing was said since: (when it was given,
@@ -854,7 +970,8 @@ pub fn owner_reminder() -> &'static str {
 /// dell'agente. Il «nessun altro» vale dentro lo stesso thread: il 12/11 un solo turno di un altro nella radice di
 /// #zeno-development bastò a lasciare senza risposta i «?» del proprietario in tre thread diversi (il controllo guardava tutto il canale).
 fn owner_awaits_reply(db: &Db, r: &TurnRow, worked: bool, ours: &[String]) -> bool {
-    owner_turn(r) && (r.text.contains('?') || worked) && !shared_chat(db, r, ours)
+    let merged = || is_merged(db, r.id) && asks_something(&r.text, &r.meta.media);
+    owner_turn(r) && (r.text.contains('?') || worked || merged()) && !shared_chat(db, r, ours)
 }
 
 /// Un messaggio del proprietario scritto da lui in una chat vera, al primo giro: quelli che possono aspettare una sua risposta.
@@ -907,6 +1024,9 @@ const PRIVATE_TERMS_REMINDER: &str = "Il tuo messaggio nominava dettagli della v
 fn private_terms_reminder() -> &'static str {
     crate::texts::rule("private-terms-reminder", PRIVATE_TERMS_REMINDER)
 }
+
+/// Log line of the taken messages a turn left unanswered: `turno:<id> <row>,<row>`, so the round survives a restart.
+const TAKEN_UNANSWERED: &str = "domanda_presa_senza_risposta";
 
 /// Log line of a reply the check sent back: its detail is `turno:<id> <reason>`, so the extra round survives a restart.
 const REPLY_HELD: &str = "risposta_trattenuta";
@@ -2315,7 +2435,9 @@ impl TurnQueue {
             if a.ask_again && noted(&self.db, "termine_privato_finale", r.id) {
                 let _ = self.follow_up(r, private_terms_reminder()).await;
             } else if let Some(why) = a.ask_again.then(|| held_reason(&self.db, r.id)).flatten() {
-                self.answer_or(r, &why, Some(&a.text), false).await;
+                self.answer_or(r, &why, Some(&a.text), false, 0).await;
+            } else if a.ask_again && noted(&self.db, TAKEN_UNANSWERED, r.id) {
+                self.ask_taken(r).await;
             } else if a.ask_again && noted(&self.db, "proprietario_senza_risposta", r.id) {
                 self.ask_owner_again(r).await;
             } else if a.ask_again {
@@ -2564,16 +2686,74 @@ impl TurnQueue {
         });
     }
 
+    /// End of a turn: every message it had taken in is looked at, once. True when one of the owner's waits for an answer
+    /// that neither the final text nor a send quoting it gave: it is asked in an extra round (`ask_taken`).
+    fn close_taken(&self, r: &TurnRow, answered: bool) -> bool {
+        let mut waiting = vec![];
+        for q in taken_rows(&self.db, r) {
+            note(&self.db, "domanda_presa_vista", &format!("turno:{}", q.id));
+            let asks = q.meta.owner && !q.meta.walled && !q.meta.internal && asks_something(&q.text, &q.meta.media);
+            if answered || !asks || r.channel == "-" || r.key.starts_with("cron:") || shared_chat(&self.db, r, &self.our_bot_ids(&r.channel)) {
+                continue;
+            }
+            match joined_sends(&self.db, &q).into_iter().rev().find(|s| quotes_question(&s.text, &q.text)) {
+                Some(send) => note_joined_answer(&self.db, q.id, &send),
+                None => waiting.push(q.id.to_string()),
+            }
+        }
+        if waiting.is_empty() {
+            return false;
+        }
+        note(&self.db, TAKEN_UNANSWERED, &format!("turno:{} {}", r.id, waiting.join(",")));
+        true
+    }
+
+    /// The extra round for the messages a turn read and did not answer. With nothing sent after one of them silence is
+    /// not allowed; otherwise the round shows what left and the agent may say it was the answer.
+    async fn ask_taken(&self, r: &TurnRow) {
+        let head = format!("turno:{} ", r.id);
+        let (ids, floor) = {
+            let c = self.db.lock().unwrap();
+            let line: String = c.query_row("SELECT detail FROM log WHERE what = ?1 AND detail LIKE ?2 ORDER BY rowid DESC LIMIT 1", (TAKEN_UNANSWERED, format!("{head}%")), |x| x.get(0)).unwrap_or_default();
+            let ids: Vec<i64> = line.strip_prefix(&head).unwrap_or("").split(',').filter_map(|i| i.parse().ok()).collect();
+            let floor: i64 = c.query_row("SELECT COALESCE(MAX(id), 0) FROM outbox", [], |x| x.get(0)).unwrap_or(0);
+            (ids, floor)
+        };
+        let questions: Vec<TurnRow> = {
+            let c = self.db.lock().unwrap();
+            ids.iter().filter_map(|id| c.query_row("SELECT text FROM turns WHERE id = ?1", [id], |x| x.get::<_, String>(0)).ok().map(|text| TurnRow { id: *id, text, ..r.clone() })).collect()
+        };
+        let sends: Vec<Vec<JoinedSend>> = questions.iter().map(|q| joined_sends(&self.db, q)).collect();
+        let mut texts: Vec<&str> = questions.iter().map(|q| q.text.as_str()).collect();
+        // the turn's own message can be waiting too: one round covers them all
+        if noted(&self.db, "proprietario_senza_risposta", r.id) {
+            texts.insert(0, &r.text);
+        }
+        let asked = texts.join("\n");
+        let may_stay_silent = !sends.is_empty() && sends.iter().all(|s| !s.is_empty());
+        let reminder = match sends.first() {
+            Some(left) if may_stay_silent => joined_reminder(&asked, left),
+            _ => format!("{}\n\nIl suo messaggio: «{}»", owner_reminder(), asked.trim()),
+        };
+        if self.answer_or(r, &reminder, None, may_stay_silent, floor).await {
+            for (q, left) in questions.iter().zip(&sends) {
+                if let Some(last) = left.last() {
+                    note_joined_answer(&self.db, q.id, last);
+                }
+            }
+        }
+    }
+
     /// Il proprietario ha avuto silenzio a un messaggio che aspettava risposta: un giro che la chiede, e il suo testo parte
     /// come la risposta del turno se l'agente non manda niente con `jc s`. Se tace ancora resta la nota per la salute.
     async fn ask_owner_again(&self, r: &TurnRow) {
         let sends = joined_sends(&self.db, r);
         let Some(last) = sends.last() else {
-            self.answer_or(r, owner_reminder(), None, false).await;
+            self.answer_or(r, owner_reminder(), None, false, 0).await;
             return;
         };
         // silence is a valid outcome here: the agent saw what left and says it was the answer
-        if self.answer_or(r, &joined_reminder(&r.text, &sends), None, true).await {
+        if self.answer_or(r, &joined_reminder(&r.text, &sends), None, true, 0).await {
             note_joined_answer(&self.db, r.id, last);
         }
     }
@@ -2581,10 +2761,11 @@ impl TurnQueue {
     /// Un giro in più con `reminder`; se l'agente non manda niente parte il testo del giro, e se tace anche quello parte `held`,
     /// la risposta trattenuta: un controllo non può costare una risposta persa.
     /// Returns true when the agent chose silence and `may_stay_silent` (a joined question): nothing left.
-    async fn answer_or(&self, r: &TurnRow, reminder: &str, held: Option<&str>, may_stay_silent: bool) -> bool {
+    /// Only what the turn sent after outbox row `floor` counts as sent by this round.
+    async fn answer_or(&self, r: &TurnRow, reminder: &str, held: Option<&str>, may_stay_silent: bool, floor: i64) -> bool {
         let answer = self.follow_up(r, reminder).await;
         let sent = self.db.lock().unwrap()
-            .query_row("SELECT COUNT(*) FROM outbox WHERE origin = ?1 OR (origin = ?2 AND channel = ?3 AND chat = ?4)", (format!("invio:{}", r.id), format!("manda:{}", r.id), &r.channel, &r.chat), |x| x.get::<_, i64>(0))
+            .query_row("SELECT COUNT(*) FROM outbox WHERE (origin = ?1 OR (origin = ?2 AND channel = ?3 AND chat = ?4)) AND id > ?5", (format!("invio:{}", r.id), format!("manda:{}", r.id), &r.channel, &r.chat, floor), |x| x.get::<_, i64>(0))
             .unwrap_or(0) > 0;
         if sent {
             return false;
@@ -2715,7 +2896,8 @@ impl TurnQueue {
         let steering = self.steering.lock().unwrap().clone();
         // anche i lavori passati a Jarvis dallo stesso gruppo: due richieste in coda erano due risposte che si ripetevano (13/11,
         // turni 992733 e 992734, a 7 s: «per quel gateway non esiste un firmware DT8» detto due volte)
-        if r.key.starts_with("cron:") || mergeable(&r.meta).is_none() {
+        // a row Topics already knows keeps its text: merged, its key changed and it was asked from scratch
+        if r.key.starts_with("cron:") || mergeable(&r.meta).is_none() || entered_turn(&c, r.id) {
             return Some(r);
         }
         let later: Vec<(i64, String, Meta)> = c
@@ -2738,7 +2920,7 @@ impl TurnQueue {
         let mine = mergeable(&r.meta);
         for (id, text, meta) in later {
             // answered as a turn of its own, or its steer still waiting for Topics: its words are not asked again here
-            if own.contains(&id) || steering.contains(&id) {
+            if own.contains(&id) || steering.contains(&id) || entered_turn(&c, id) {
                 continue;
             }
             let theirs = mergeable(&meta);
@@ -3078,6 +3260,14 @@ impl TurnQueue {
         let sent_here = final_is_report(owner_dm || private_cron || took_owner_steer(&self.db, &r), &sent_texts, &text);
         // il tetto di spesa si dice sempre, come un guasto: nei gruppi a invio esplicito l'ospite resterebbe senza risposta
         let mut deliver = delivers_final(&text, &r.channel, r.meta.explicit_send_only, failed || text == crate::engine::budget_stop(), sent_here);
+        let repeated = match joined_answer_turn(&self.db, &r, &text).filter(|_| deliver && !failed) {
+            Some(turn) => answer_delivered(&self.db, turn, &r).await,
+            None => false,
+        };
+        if repeated {
+            deliver = false;
+            note(&self.db, "testo_finale_gia_uscito", &format!("turno:{}", r.id));
+        }
         // un compito affidato a voce: se la telefonata è ancora aperta Gemini lo riferisce, e la risposta resta anche in chat
         if !failed {
             crate::voice::reply_ready(&r.channel, &r.chat, r.meta.msg_id.as_deref(), &text);
@@ -3149,7 +3339,7 @@ impl TurnQueue {
         // buco né un doppione
         if deliver {
             self.outbox.enqueue_keyed(Message { channel: &r.channel, chat: &r.chat, thread: r.thread.as_deref(), text: &text, origin: &format!("turno:{}", r.id), media: None }, &text_key);
-        } else if (!text.is_empty() || owner_awaits_reply(&self.db, &r, worked, &self.our_bot_ids(&r.channel))) && !streamed && !voiced && held.is_none() {
+        } else if (!text.is_empty() || owner_awaits_reply(&self.db, &r, worked, &self.our_bot_ids(&r.channel))) && !streamed && !voiced && held.is_none() && !repeated {
             // un ospite che ha avuto solo il testo finale non ha ricevuto niente: è un buco, non una scelta (03/11, 7 ore di silenzio)
             let sent = self.db.lock().unwrap()
                 .query_row("SELECT COUNT(*) FROM outbox WHERE origin = ?1 OR (origin = ?2 AND channel = ?3 AND chat = ?4)", (format!("invio:{}", r.id), format!("manda:{}", r.id), &r.channel, &r.chat), |x| x.get::<_, i64>(0))
@@ -3187,6 +3377,16 @@ impl TurnQueue {
                 }
                 note(&self.db, what, &format!("turno:{} {}", r.id, text));
             }
+        }
+        // only what rings counts as out: an edit of the message already in the chat notifies nobody (`streamed`)
+        if let Some(digest) = crate::outbox::text_digest(&text).filter(|_| deliver || voiced) {
+            note(&self.db, "testo_finale_uscito", &format!("turno:{} {digest}", r.id));
+        }
+        // The questions this turn read: a final text that left counts as the answer to all of them, whether or not it speaks
+        // of each; a stop or a round already due covers them. A repeat thrown away answers none
+        let answered = deliver || streamed || voiced || stopped || private_hit || held.is_some() || (failed && !matches!(res, Err("scaduto")));
+        if self.close_taken(&r, answered) {
+            ask_again = true;
         }
         // se Jarvis ha invitato chi ha scritto a farlo in privato, quel privato entra (04/11: due messaggi di un cliente persi)
         // Gli `invia` li guarda l'outbox al momento dell'accodamento (la consegna svuota il testo, e l'ospite lo riceve
