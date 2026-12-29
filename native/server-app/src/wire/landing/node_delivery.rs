@@ -137,6 +137,10 @@ impl CiFirst for NodeCi {
     fn publish(&self, task_id: &str) -> Result<Option<String>, String> {
         self.0.publish_node_branch(task_id)
     }
+    fn attach_evidence(&self, task_id: &str, commit: &str) {
+        let Some(found) = self.0.delivery_ref(task_id) else { return };
+        self.0.flow_host().attach_card_evidence_now(task_id, commit, &found.repo_path);
+    }
     fn poll(&self) -> Duration {
         Duration::from_millis(self.0.nodes.ci_poll_ms.load(Ordering::Relaxed))
     }
