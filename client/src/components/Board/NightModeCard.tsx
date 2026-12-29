@@ -27,6 +27,7 @@ import { boardApi } from '../../lib/board';
 // fast refresh di tutta la card.
 import { describeNight, formatCountdown, type NightStatus } from './nightModeText';
 import { FIELD_FILL } from '../../ui/primitives/Field';
+import '../../lib/i18n-card-words';
 
 interface Props {
   projectId: string;

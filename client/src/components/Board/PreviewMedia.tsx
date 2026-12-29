@@ -8,6 +8,7 @@ import { EvidenceViewer } from './EvidenceViewer';
 import { buildEvidenceSlides } from './taskMedia';
 import { preloadBesideEdge } from './useScrollEdges';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
+import '../../lib/i18n-card-words';
 
 /**
  * A task's review-evidence preview — an image (`<img>`: screenshot .png or

@@ -6,6 +6,7 @@ import { sayLine } from '../../lib/doing';
 import { boardApi, type TaskSessionPeek } from '../../lib/board';
 import { useT } from '../../hooks/useT';
 import { Menu } from '../Shared/Menu';
+import '../../lib/i18n-card-words';
 
 interface SessionPeekProps {
   taskId: string;

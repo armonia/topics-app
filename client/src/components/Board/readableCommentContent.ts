@@ -1,4 +1,5 @@
 import { INCOMPLETE_CARD_NOTICE_PREFIX } from '../../../../shared/agent-card-contract';
+import '../../lib/i18n-card-words';
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { apiFetch } from '../../lib/shell/net';
+import '../../lib/i18n-card-words';
 
 /**
  * Worktree folders and local branches of a project, plus the "Pulisci landati"

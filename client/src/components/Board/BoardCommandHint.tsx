@@ -1,6 +1,7 @@
 import { MessageSquare, SquareSlash } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { startsWithMapCommand } from '../Chat/commandMap';
+import '../../lib/i18n-card-words';
 
 /**
  * The hint that commands go to the agent's own chat (CMDUI-08), above a composer

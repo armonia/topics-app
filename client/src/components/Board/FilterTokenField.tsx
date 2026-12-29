@@ -34,6 +34,7 @@ import {
   filterFieldClass, filterInputClass, filterMenuCaptionClass, filterTokenPillClass,
   PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER, type BoardFieldFilters,
 } from './constants';
+import '../../lib/i18n-card-words';
 
 const LISTBOX_ID = 'board-filter-listbox';
 const GROUP_KEY: Record<FilterGroup, string> = {
