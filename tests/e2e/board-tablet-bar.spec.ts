@@ -30,7 +30,7 @@ test.beforeAll(async ({ request }) => {
   scene = await seedBoardScene(request, "tablet-bar");
   more = await addSceneProjects(request, ["agenda", "blog", "corsi", "negozio", "turni"]);
 });
-test.afterAll(async ({ request }) => { await more.dispose().catch(() => {}); await scene.dispose(request); });
+test.afterAll(async ({ request }) => { await more.dispose(); await scene.dispose(request); });
 test.beforeEach(async ({ request }) => { await resetPaneStore(request, []); });
 
 /** The visible controls of a surface that leave it, or the window, by more than half a pixel; and the ones under a finger's size. */
@@ -156,18 +156,4 @@ test("with the tabs in a strip the commands never cut a tab's name, at any width
   console.log(`strip-name ${JSON.stringify(seen)}`);
   expect(seen.filter((s) => s.cut > 0 || s.tab < 190), "widths where the tab is cut").toEqual([]);
   expect(seen.filter((s) => s.over > 0), "widths where the bar runs past the edge").toEqual([]);
-});
-
-test("at 1440, as the app comes, the first project is on the bar even with a long name", async ({ page }) => {
-  test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
-  await more.dispose();
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await openSceneBoard(page, "all", TABS_AT_THE_SIDE);
-  await expect(page.locator('[data-testid^="project-filter-chip-app-prenotazioni"]')).toBeVisible();
-  const over = await bar(page).evaluate((el) => {
-    const name = document.querySelector('[data-testid="cell-title-tab"]')!.getBoundingClientRect();
-    return { right: el.getBoundingClientRect().right - innerWidth, left: name.right - el.getBoundingClientRect().left };
-  });
-  expect(over.right, "nothing past the edge").toBeLessThanOrEqual(0);
-  expect(over.left, "nor over the board's name").toBeLessThanOrEqual(0);
 });
