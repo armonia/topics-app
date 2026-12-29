@@ -1,6 +1,7 @@
 // The test bench of the administrator service (`server-rs/tests/admin_mac_service.rs`):
 // the real flow of `request.swift` and the real check of `caller.swift`, with a
-// stand-in for the window and nothing run as root. Never installed.
+// stand-in for the window and nothing run as root. Never installed. A command
+// that starts with `sh:` is really run, by the test's own user.
 //
 //   bench serve <socket> <requirement | any> <window log> <passkeys file> <seconds>
 //   bench call  <socket> <cwd> <command>     speaks as the server would
@@ -48,11 +49,33 @@ private func serve(socket path: String, requirement: String, log: String, rules:
             },
             rules: rules)
         if let request = request {
-            send(client, "O", Array("ran:\(request.command)".utf8))
-            send(client, "X", Array("0".utf8))
+            if request.command.hasPrefix("sh:") {
+                run(String(request.command.dropFirst(3)), for: client)
+            } else {
+                send(client, "O", Array("ran:\(request.command)".utf8))
+                send(client, "X", Array("0".utf8))
+            }
         }
         close(client)
     }
+}
+
+/// The service's own relay, on a command of the test's user.
+private func run(_ command: String, for client: Int32) {
+    let output = Pipe()
+    let shell = Process()
+    shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+    shell.arguments = ["-c", command]
+    shell.standardOutput = output
+    shell.standardError = output
+    guard (try? shell.run()) != nil else { exit(1) }
+    try? output.fileHandleForWriting.close()
+    relayOutput(
+        output.fileHandleForReading.fileDescriptor, to: client,
+        ended: { !shell.isRunning },
+        stop: { shell.terminate() })
+    shell.waitUntilExit()
+    send(client, "X", Array(String(shell.terminationStatus).utf8))
 }
 
 private func append(_ text: String, to path: String) {
