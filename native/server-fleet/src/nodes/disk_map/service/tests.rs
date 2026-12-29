@@ -151,18 +151,42 @@ async fn a_hot_computer_slows_a_round_and_a_stopped_one_is_not_a_whole_measure()
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_round_cut_by_a_restart_is_due_again_at_once() {
-    let f = fixture("cut", &[("apps", "/a", Some(1))], &[]);
+async fn a_round_cut_by_a_restart_goes_on_from_where_it_was() {
+    let f = fixture("cut", &[("apps", "/a", Some(1)), ("apps", "/b", Some(1))], &[]);
+    let began = f.machine.now.load(Ordering::SeqCst);
     f.machine.hot.store(true, Ordering::SeqCst);
     f.service.measure_behind();
-    tokio::time::sleep(Duration::from_secs(20)).await;
+    // Past the first folder, before the second.
+    tokio::time::sleep(Duration::from_secs(45)).await;
+    f.service.save();
     // The file as a server that ends now leaves it.
     let cut = std::fs::read(f.dir.join("disk-map.json")).expect("saved");
     f.service.stop();
     tokio::time::sleep(Duration::from_secs(1)).await;
-    f.machine.hot.store(false, Ordering::SeqCst);
-    let again = || DiskMapService::new(f.dir.clone(), Box::new(Host(f.machine.clone())), None, Arc::new(Disks(f.machine.clone())), None);
+    let again = || {
+        let scanner: Arc<dyn RoundRunner> = Arc::new(Scripted(f.sizes.clone(), f.plans.clone()));
+        DiskMapService::new(f.dir.clone(), Box::new(Host(f.machine.clone())), Some(scanner), Arc::new(Disks(f.machine.clone())), None)
+    };
     assert!(!again().due(), "a round the person stopped waits for tomorrow");
+
+    std::fs::write(f.dir.join("disk-map.json"), &cut).expect("written");
+    f.machine.now.fetch_add(3 * HOUR_MS, Ordering::SeqCst);
+    let resumed = again();
+    assert!(resumed.due(), "also on a hot computer");
+    resumed.measure().await;
+    let since = |n: usize| f.plans.lock().expect("plans")[n].since;
+    assert_eq!((since(0), since(1)), (None, Some(began as u64)));
+    let folders = resumed.lock().roots.values().map(|r| r.folder.measured_at.clone()).collect::<Vec<_>>();
+    assert_eq!(folders, [iso_time(began), iso_time(began + 3 * HOUR_MS)]);
+    resumed.measure().await;
+    assert_eq!(since(2), None);
+
     std::fs::write(f.dir.join("disk-map.json"), cut).expect("written");
-    assert!(again().due());
+    f.machine.now.fetch_add(DAY_MS, Ordering::SeqCst);
+    let late = again();
+    assert!(!late.due(), "too old to go on from, a new round waits for a cool computer");
+    f.machine.hot.store(false, Ordering::SeqCst);
+    assert!(late.due());
+    late.measure().await;
+    assert_eq!(since(3), None);
 }
