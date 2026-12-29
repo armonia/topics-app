@@ -13,12 +13,14 @@ persona ha già scritto.
 Il campo della chat SHALL vincere finché contiene testo o allegati. Da vuoto,
 con una domanda aperta, Freccia giù SHALL entrare nella domanda e Invio SHALL
 valere sull'opzione evidenziata; Freccia su SHALL restare la cronologia e i
-numeri SHALL restare caratteri.
+numeri SHALL restare caratteri. Un secondo Invio entro 400 ms da quando il campo
+aveva del testo NON SHALL rispondere a una domanda.
 
 Le domande di classe soldi, pubblico, persone o irreversibile, l'approvazione di
-un piano, il rilascio di una card e i permessi degli strumenti SHALL chiedere
-Cmd+Invio. L'evidenziazione lì NON SHALL valere come scelta: il consenso resta un
-gesto (PERM-03).
+un piano, il rilascio di una card, l'accensione di un lavoro programmato e i
+permessi degli strumenti SHALL chiedere Cmd+Invio, qualunque sia la classe della
+domanda. L'evidenziazione lì NON SHALL valere come scelta, e Spazio NON SHALL
+rispondere: il consenso resta un gesto (PERM-03).
 
 SHALL rispondere una superficie sola, quella in cima: con un dialogo aperto, o
 col fuoco in un terminale, un editor o un browser, nessuna domanda SHALL prendere
@@ -50,5 +52,12 @@ cambiare larghezza quando il segno del tasto si sposta.
 - **GIVEN** una domanda sui soldi, un piano o il permesso di uno strumento
 - **WHEN** premo Invio
 - **THEN** non viene dato nessun consenso
+- **WHEN** premo Freccia giù e poi scrivo una frase con uno spazio
+- **THEN** non viene dato nessun consenso
 - **WHEN** premo Cmd+Invio sull'opzione evidenziata
 - **THEN** la risposta parte
+
+#### Scenario: una scelta che unisce una card
+- **GIVEN** una domanda di classe visiva con un'opzione che approva una card
+- **WHEN** premo Invio due volte dal campo della chat vuoto
+- **THEN** la card non viene approvata

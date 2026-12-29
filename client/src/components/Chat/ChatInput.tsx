@@ -1266,7 +1266,7 @@ export function ChatInput({
     
     // An empty field lends its keys to the question of this chat (ASK-16).
     const empty = !message && !hasAttachments && !replyingTo && !editingMessage;
-    if (empty && answerFromComposer(e.nativeEvent, e.currentTarget)) return;
+    if (answerFromComposer(e.nativeEvent, e.currentTarget, empty)) return;
     if (handleHistoryArrow(e)) return;
     parentOnKeyDown(e);
   };

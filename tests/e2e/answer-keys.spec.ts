@@ -254,6 +254,7 @@ test.describe("Keys that answer", () => {
     await page.keyboard.press("Enter");
     await question.getByTestId("open-question-option").first().focus();
     await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
     await page.keyboard.press("1");
     await settle(page);
     expect(sent).toEqual([]);

@@ -12,7 +12,7 @@ import { CirclePause } from 'lucide-react';
 import { actionsAnswer } from '../../../../shared/plan-decision';
 import { useAnswerKeys } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
-import { isConsentClass } from '../../lib/answerKeys';
+import { isConsentQuestion } from '../../lib/answerKeys';
 import { chatApi } from '../../lib/api';
 import { ARIA_MOD_ENTER } from '../../lib/shortcutLabel';
 import type { AskUserQuestionItem, ToolCall, ToolUserResponse } from '../../types';
@@ -47,7 +47,7 @@ export function ActionsPanel({
     });
   };
   const rootRef = useRef<HTMLDivElement>(null);
-  const consent = isConsentClass(item.class);
+  const consent = isConsentQuestion(item);
   const recommended = item.options.findIndex((o) => readRecommendation(o).isRecommended);
   const at = useAnswerKeys(rootRef, {
     id: toolCallId,
