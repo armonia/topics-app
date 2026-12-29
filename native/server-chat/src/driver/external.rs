@@ -578,11 +578,13 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
             let judge = |prompt: &str, _: &str| {
                 prompts.borrow_mut().push(prompt.to_string());
                 let answer = answers[turn.replace(turn.get() + 1) % answers.len()].as_str();
-                // `missing:<quote>|<quote>:<line>`
+                // `missing:<quote>|<quote>:<line>` or `ok:<line>|<line>`
                 match answer.strip_prefix("missing:").and_then(|rest| rest.split_once(':')) {
                     Some((quotes, why)) => Judged::Missing { why: why.to_string(), missing: quotes.split('|').filter(|q| !q.is_empty()).map(str::to_string).collect() },
-                    None if answer == "ok" => Judged::Ok,
-                    None => Judged::Unmeasured(answer.to_string()),
+                    None => match answer.strip_prefix("ok:") {
+                        Some(lines) => Judged::Ok(lines.split('|').map(str::to_string).collect()),
+                        None => Judged::Unmeasured(answer.to_string()),
+                    },
                 }
             };
             let key = s(a, "sessionKey").to_string();

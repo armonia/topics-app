@@ -148,7 +148,7 @@ fn judge_chat(app: &Arc<App>, handle: &Handle, prompt: &str, nonce: &str) -> Jud
         let verdict = review::run_sense(prompt, &model, &dir, nonce, &Machine::of(app, handle.clone()));
         let _ = std::fs::remove_dir_all(&dir);
         Ok(match serde_json::to_value(verdict).map_err(|e| e.to_string())? {
-            v if v["kind"] == "ok" => Judged::Ok,
+            v if v["kind"] == "ok" => Judged::Ok(v["requests"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()),
             v if v["kind"] == "reject" => Judged::Missing {
                 why: v["why"].as_str().unwrap_or_default().to_string(),
                 missing: v["missing"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),

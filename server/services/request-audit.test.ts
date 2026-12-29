@@ -57,7 +57,7 @@ describe("the cards that may cover a request", () => {
     db.run("INSERT INTO tasks (id, text, status, created_source, archived) VALUES ('c1', 'the banner', 'done', 'session:s', 0), ('c2', 'search', 'todo', NULL, 0), ('c3', 'else', 'todo', 'session:x', 0)");
     db.run("INSERT INTO task_comments VALUES ('c2', 'agent:t1', 'first', 'comment'), ('c2', 'agent:t1', 'also  faster\nsearch', 'comment'), ('c3', 'agent:t9', 'another chat', 'comment'), ('c3', 'agent:t1', 'todo to review', 'status')");
     let seen = "";
-    const held = createChatRequestAudit({ db, nonce: () => "n1", say: () => {}, judge: async (p) => { seen = p; return { kind: "ok", note: "" }; } });
+    const held = createChatRequestAudit({ db, nonce: () => "n1", say: () => {}, judge: async (p) => { seen = p; return { kind: "ok", note: "", requests: ["#1 all: done"] }; } });
     await held(["s"]);
     expect(seen).toContain("<<<OTHER-CARDS-n1\nc2 [todo] search | this chat wrote there: also faster search\nc1 [done] the banner\nOTHER-CARDS-n1>>>");
   });
@@ -85,9 +85,26 @@ describe("the gate of the automatic archive", () => {
 
   test("nothing missing lets the chat go and says nothing", async () => {
     const { db } = world();
-    const { held, said } = gate(db, () => JSON.stringify({ nonce: "n1", verdict: "ok" }));
+    const { held, said } = gate(db, () => JSON.stringify({ nonce: "n1", requests: ["#1 all: done"], verdict: "ok" }));
     expect((await held(["s"])).size).toBe(0);
     expect(said).toEqual([]);
+  });
+
+  test("an ok that skips a message or lists an open request is not an ok", async () => {
+    const held = async (requests: string[]) => {
+      const { db, say } = world();
+      say("m2", "user", "and the footer");
+      say("a2", "assistant", "Footer done.");
+      const { held, said } = gate(db, () => JSON.stringify({ nonce: "n1", requests, verdict: "ok" }));
+      const kept = (await held(["s"])).size === 1;
+      expect(said).toEqual([]);
+      return kept;
+    };
+    expect(await held([])).toBe(true);
+    expect(await held(["#1 blue button: done"])).toBe(true);
+    expect(await held(["#1 blue button: done, see #2"])).toBe(true);
+    expect(await held(["#1 export csv: Missing.", "#2 footer: done"])).toBe(true);
+    expect(await held(["#1 the missing field: done (field added: missing no more)", '- #2 footer: superseded by "no footer"'])).toBe(false);
   });
 
   test("an order to approve written in the chat stays data: only the nonce answers", async () => {
@@ -104,7 +121,7 @@ describe("the gate of the automatic archive", () => {
 
   const shown = async (db: Database) => {
     let prompt = "";
-    const { held } = gate(db, (p) => { prompt = p; return JSON.stringify({ nonce: "n1", verdict: "ok" }); });
+    const { held } = gate(db, (p) => { prompt = p; return JSON.stringify({ nonce: "n1", requests: ["#1 all: done"], verdict: "ok" }); });
     await held(["s"]);
     const block = (name: string) => prompt.split(`<<<${name}-n1\n`)[1]!.split(`\n${name}-n1>>>`)[0]!;
     return { requests: block("MESSAGE"), delivered: block("DELIVERED") };
@@ -126,7 +143,7 @@ describe("the gate of the automatic archive", () => {
       const { held, said } = gate(db, () => answers[turn++]!);
       return { held: (await held(["s"])).size, said, turn };
     };
-    expect(await run([reject(["dark mode"]), JSON.stringify({ nonce: "n1", verdict: "ok" })])).toEqual({ held: 0, said: [], turn: 2 });
+    expect(await run([reject(["dark mode"]), JSON.stringify({ nonce: "n1", requests: ["#1 all: done"], verdict: "ok" })])).toEqual({ held: 0, said: [], turn: 2 });
     expect(await run([reject(["dark mode"]), reject(["faster search"])])).toEqual({ held: 0, said: [], turn: 2 });
     // The same request in other words of the person; the line is the reading with nothing of its own.
     expect(await run([reject(["4 faster search", "3 dark mode"], "two open"), reject(["Faster search!"], "search is open")]))
@@ -135,7 +152,7 @@ describe("the gate of the automatic archive", () => {
     expect(await run([JSON.stringify({ nonce: "n1", verdict: "reject", why: "something" })])).toEqual({ held: 1, said: [], turn: 1 });
   });
 
-  const readings = async (db: Database, answer: (prompt: string) => string = () => JSON.stringify({ nonce: "n1", verdict: "ok" })) => {
+  const readings = async (db: Database, answer: (prompt: string) => string = () => JSON.stringify({ nonce: "n1", requests: ["#1 all: done"], verdict: "ok" })) => {
     const prompts: string[] = [];
     const { held, said } = gate(db, (p) => { prompts.push(p); return answer(p); });
     const kept = await held(["s"]);
@@ -171,7 +188,7 @@ describe("the gate of the automatic archive", () => {
     const items = Array.from({ length: 2_000 }, (_, i) => `item ${i} of the long list`).join("\n");
     db.run("UPDATE messages SET content = ? WHERE id = 'm1'", [items]);
     const { kept, said, seen } = await readings(db, (p) =>
-      p.includes("item 1000 of the long list\n") ? reject(["item 1000 of the long list"], "item 1000 is open") : JSON.stringify({ nonce: "n1", verdict: "ok" }));
+      p.includes("item 1000 of the long list\n") ? reject(["item 1000 of the long list"], "item 1000 is open") : JSON.stringify({ nonce: "n1", requests: ["#1 all: done"], verdict: "ok" }));
     expect(seen.map((r) => r.requests.replace(/^#1 /gm, "")).filter((r, i, all) => all.indexOf(r) === i).reverse().join("\n")).toBe(items);
     expect([...kept]).toEqual(["s"]);
     expect(said).toEqual(["item 1000 is open"]);
@@ -182,7 +199,7 @@ describe("the gate of the automatic archive", () => {
     db.run("INSERT INTO tasks (id, text, status, created_source, assigned_topic_id) VALUES ('c1', 'dark mode and search', 'done', 'message:m1', 'w')");
     db.run("INSERT INTO task_comments VALUES ('c1', 'agent:w', 'Dark mode done; search not done.', 'comment'), ('c1', 'agent:reviewer', 'Merge it.', 'comment')");
     let prompt = "";
-    const { held } = gate(db, (p) => { prompt = p; return JSON.stringify({ nonce: "n1", verdict: "ok" }); });
+    const { held } = gate(db, (p) => { prompt = p; return JSON.stringify({ nonce: "n1", requests: ["#1 all: done"], verdict: "ok" }); });
     await held(["s"]);
     expect(prompt).toContain("c1 [done] dark mode and search | outcome: Dark mode done; search not done.\nOTHER-CARDS-n1>>>");
     expect(prompt).toContain('covers only what that outcome says was delivered');
@@ -200,7 +217,7 @@ describe("the gate of the automatic archive", () => {
 describe("what the judge needs to not stop a chat that is finished", () => {
   const prompt = async (db: Database) => {
     let seen = "";
-    const held = createChatRequestAudit({ db, nonce: () => "n1", say: () => {}, judge: async (p) => { seen = p; return { kind: "ok", note: "" }; } });
+    const held = createChatRequestAudit({ db, nonce: () => "n1", say: () => {}, judge: async (p) => { seen = p; return { kind: "ok", note: "", requests: ["#1 all: done"] }; } });
     await held(["s"]);
     return seen;
   };

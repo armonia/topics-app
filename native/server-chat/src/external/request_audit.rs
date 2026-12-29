@@ -172,9 +172,17 @@ fn commands_of(mut calls: Vec<Value>, blocks: Vec<Value>) -> Vec<String> {
         .collect()
 }
 
+/// What one reading of a chat is shown, and the #N its answer must list.
+#[derive(Debug, Clone)]
+pub struct ChatReading {
+    pub sources: RequestSources,
+    pub delivered: String,
+    pub asks: Vec<usize>,
+}
+
 /// A whole chat, one entry per reading: what the person asked and the cards that may
 /// cover it, and what was answered. Empty when nobody asked anything.
-pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Result<Vec<(RequestSources, String)>> {
+pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Result<Vec<ChatReading>> {
     let sql = format!(
         "SELECT id, role, content, {MARKS}, timestamp, tool_calls, CASE WHEN role = 'assistant' THEN blocks END FROM messages WHERE session_key = ? ORDER BY sort_order, rowid"
     );
@@ -210,14 +218,15 @@ pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Res
     let other_cards = cards_of(db, session_key, &ids, "")?;
     Ok(stretches_of(&exchanges)
         .into_iter()
-        .map(|s| (RequestSources { requests: s.requests, other_cards: other_cards.clone(), later: s.later }, s.delivered))
+        .map(|s| ChatReading { sources: RequestSources { requests: s.requests, other_cards: other_cards.clone(), later: s.later }, delivered: s.delivered, asks: s.asks })
         .collect())
 }
 
 /// What the judge of a chat answered.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Judged {
-    Ok,
+    /// The list the answer wrote, one line per request.
+    Ok(Vec<String>),
     /// The line to say, and the person's words of each request found unanswered.
     Missing { why: String, missing: Vec<String> },
     Unmeasured(String),
@@ -251,10 +260,28 @@ fn agreed_line((why_a, a): (String, Vec<String>), (why_b, b): (String, Vec<Strin
     (of_first < a.len()).then(|| if of_second < of_first { why_b } else { why_a })
 }
 
+/// Why an "ok" cannot be taken: its list must hold a line for every message shown, and none of them open.
+fn unread_ok(asks: &[usize], lines: &[String]) -> Option<String> {
+    let number = |line: &String| {
+        let at = line.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '#').strip_prefix('#')?;
+        at.split(|c: char| !c.is_ascii_digit()).next()?.parse::<usize>().ok()
+    };
+    let numbered: HashSet<usize> = lines.iter().filter_map(number).collect();
+    let skipped: Vec<String> = asks.iter().filter(|n| !numbered.contains(n)).map(ToString::to_string).collect();
+    if !skipped.is_empty() {
+        return Some(format!("an ok that has no line for #{}", skipped.join(", #")));
+    }
+    let open = |line: &String| {
+        let status = line.rsplit_once(':').map(|(_, status)| status.trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '.')));
+        status.is_some_and(|s| s.eq_ignore_ascii_case("missing"))
+    };
+    lines.iter().any(open).then(|| "an ok that lists a missing request".to_string())
+}
+
 /// One stretch: the line to say, `None` when it may close, `Err` when no answer could be read.
-fn read_stretch(prompt: &str, nonce: &str, judge: &dyn Fn(&str, &str) -> Judged) -> Result<Option<String>, String> {
+fn read_stretch(prompt: &str, nonce: &str, asks: &[usize], judge: &dyn Fn(&str, &str) -> Judged) -> Result<Option<String>, String> {
     let read = || match judge(prompt, nonce) {
-        Judged::Ok => Ok(None),
+        Judged::Ok(lines) => unread_ok(asks, &lines).map_or(Ok(None), Err),
         Judged::Missing { why, missing } if !missing.is_empty() => Ok(Some((why, missing))),
         Judged::Missing { .. } => Err("a reject that names no missing request".to_string()),
         Judged::Unmeasured(why) => Err(why),
@@ -289,9 +316,9 @@ impl ChatRequestAudit {
             let mut failed: Option<String> = None;
             match chat_request_sources(db, session_key) {
                 Ok(stretches) => {
-                    for (sources, delivered) in stretches {
+                    for ChatReading { sources, delivered, asks } in stretches {
                         let read = match nonce() {
-                            Some(nonce) => read_stretch(&build_chat_audit(&sources, &delivered, &nonce), &nonce, judge),
+                            Some(nonce) => read_stretch(&build_chat_audit(&sources, &delivered, &nonce), &nonce, &asks, judge),
                             None => Err("no randomness for a nonce".to_string()),
                         };
                         match read {
@@ -363,13 +390,18 @@ mod tests {
         Judged::Missing { why: why.to_string(), missing: quotes.iter().map(|q| q.to_string()).collect() }
     }
 
+    /// A list with a line for every message these worlds hold.
+    fn ok() -> Judged {
+        Judged::Ok((1..=3).map(|n| format!("#{n} all: done")).collect())
+    }
+
     /// One pass where the readings answer in this order.
     fn pass(db: &Connection, answers: &[Judged]) -> (bool, Vec<String>, Vec<String>) {
         let (said, prompts) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
         let judge = |prompt: &str, _: &str| {
             let at = prompts.borrow().len();
             prompts.borrow_mut().push(prompt.to_string());
-            answers.get(at).cloned().unwrap_or(Judged::Ok)
+            answers.get(at).cloned().unwrap_or(ok())
         };
         let held = ChatRequestAudit::default().held(db, &["s".to_string()], &|| Some("n1".to_string()), &judge, &|_, line| said.borrow_mut().push(line.to_string()), &|_| {});
         (held.contains("s"), said.into_inner(), prompts.into_inner())
@@ -415,7 +447,7 @@ mod tests {
                ('c3', 'agent:t9', 'another chat', 'comment'), ('c3', 'agent:t1', 'todo to review', 'status');",
         )
         .expect("cards");
-        let (sources, _) = chat_request_sources(&db, "s").expect("read").remove(0);
+        let sources = chat_request_sources(&db, "s").expect("read").remove(0).sources;
         assert_eq!(sources.other_cards, "c2 [todo] search | this chat wrote there: also faster search\nc1 [done] the banner");
     }
 
@@ -431,7 +463,7 @@ mod tests {
 
     #[test]
     fn nothing_missing_lets_the_chat_go_and_says_nothing() {
-        let (held, said, _) = run(&mut ChatRequestAudit::default(), &world(), Judged::Ok);
+        let (held, said, _) = run(&mut ChatRequestAudit::default(), &world(), ok());
         assert!(!held);
         assert!(said.is_empty());
     }
@@ -451,14 +483,14 @@ mod tests {
         say(&db, "a2", "assistant", "", Some(r#"[{"kind":"tool","toolCall":{"name":"Bash","args":{"command":"rm  banner.tsx"}}}]"#));
         db.execute(r#"UPDATE messages SET tool_calls = '[{"name":"Edit","args":{"file_path":"theme.css"},"status":"error"}]' WHERE id = 'a1'"#, [])
             .expect("calls");
-        let (_, delivered) = chat_request_sources(&db, "s").expect("read").remove(0);
+        let delivered = chat_request_sources(&db, "s").expect("read").remove(0).delivered;
         assert!(delivered.contains("> Edit theme.css [failed]\n> Bash rm banner.tsx"), "{delivered}");
     }
 
     #[test]
     fn only_two_readings_that_miss_the_same_request_keep_the_chat() {
         let dark = || missing(&["dark mode"], "dark mode is open");
-        assert!(!pass(&world(), &[dark(), Judged::Ok]).0);
+        assert!(!pass(&world(), &[dark(), ok()]).0);
         assert!(!pass(&world(), &[dark(), missing(&["faster search"], "search")]).0);
         let both = missing(&["4 faster search", "3 dark mode"], "two open");
         let (held, said, _) = pass(&world(), &[both, missing(&["Faster search!"], "search is open")]);
@@ -466,6 +498,19 @@ mod tests {
         assert_eq!(said, ["search is open"]);
         let (held, said, prompts) = pass(&world(), &[missing(&[], "something")]);
         assert!(held && said.is_empty() && prompts.len() == 1);
+    }
+
+    #[test]
+    fn an_ok_that_skips_a_message_or_lists_an_open_request_is_not_an_ok() {
+        let db = world();
+        say(&db, "m2", "user", "and the footer", None);
+        say(&db, "a2", "assistant", "Footer done.", None);
+        let held = |lines: &[&str]| pass(&db, &[Judged::Ok(lines.iter().map(|l| l.to_string()).collect())]).0;
+        assert!(held(&[]));
+        assert!(held(&["#1 blue button: done"]));
+        assert!(held(&["#1 blue button: done, see #2"]));
+        assert!(held(&["#1 export csv: Missing.", "#2 footer: done"]));
+        assert!(!held(&["#1 the missing field: done (field added: missing no more)", "- #2 footer: superseded by \"no footer\""]));
     }
 
     #[test]
@@ -479,7 +524,8 @@ mod tests {
         say(&db, "m3", "user", "SMALL ASK", None);
         say(&db, "a3", "assistant", "SMALL ANSWER", None);
         let readings = chat_request_sources(&db, "s").expect("read");
-        let [(newest, after), (oldest, all)] = readings.as_slice() else { panic!("{} readings", readings.len()) };
+        let [first, second] = readings.as_slice() else { panic!("{} readings", readings.len()) };
+        let (newest, after, oldest, all) = (&first.sources, &first.delivered, &second.sources, &second.delivered);
         assert!(!newest.requests.contains("OLD ASK") && newest.requests.contains("LAST-ITEM") && newest.requests.contains("#3 SMALL ASK"));
         assert!(after.contains("#2\nFIRST-LINE") && after.contains("LAST-LINE") && after.contains("#3\nSMALL ANSWER"));
         assert!(oldest.requests.starts_with("#1 OLD ASK") && oldest.later.contains("SMALL ASK"));
@@ -493,7 +539,7 @@ mod tests {
         let items: Vec<String> = (0..2_000).map(|i| format!("item {i} of the long list")).collect();
         let items = items.join("\n");
         db.execute("UPDATE messages SET content = ?1 WHERE id = 'm1'", [&items]).expect("long");
-        let mut read: Vec<String> = chat_request_sources(&db, "s").expect("read").into_iter().map(|(s, _)| s.requests.replacen("#1 ", "", 1)).collect();
+        let mut read: Vec<String> = chat_request_sources(&db, "s").expect("read").into_iter().map(|r| r.sources.requests.replacen("#1 ", "", 1)).collect();
         read.reverse();
         assert!(read.len() > 1);
         assert_eq!(read.join("\n"), items);
@@ -508,7 +554,7 @@ mod tests {
         )
         .expect("card");
         let readings = chat_request_sources(&db, "s").expect("read");
-        assert_eq!(readings[0].0.other_cards, "c1 [done] dark mode and search | outcome: Dark mode done; search not done.");
+        assert_eq!(readings[0].sources.other_cards, "c1 [done] dark mode and search | outcome: Dark mode done; search not done.");
     }
 
     #[test]
