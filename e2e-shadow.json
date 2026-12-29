@@ -2,66 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"b47aeab9-7a14-4301-9144-0744866bac65\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798229610425\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "d38dd9580009e361b978b213b55662d912f89bf7",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51840018147",
-      "shard": "4",
-      "at": "2026-12-25T20:24:11.446Z"
-    },
-    {
-      "file": "questions-badge.spec.ts",
-      "title": "a merged project's question is on the parent's row while it is folded",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('project-toggle-vetrina')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for getByTestId('project-toggle-vetrina')\n    23 × locator resolved to 1 element\n       - unexpected value \"1\"",
-      "sha": "d38dd9580009e361b978b213b55662d912f89bf7",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51840018147",
-      "shard": "7",
-      "at": "2026-12-25T20:27:50.176Z"
-    },
-    {
-      "file": "questions-badge.spec.ts",
-      "title": "every chip of a lit row reads on its fill, light at 375",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByRole('treeitem', { name: 'Rifinire la landing', exact: true })\nExpected: \"needs-you\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Rifinire la landing', exact: true })",
-      "sha": "d38dd9580009e361b978b213b55662d912f89bf7",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51840018147",
-      "shard": "7",
-      "at": "2026-12-25T20:27:50.176Z"
-    },
-    {
-      "file": "right-click-menus.spec.ts",
-      "title": "RC-08 editor tab: the file tab has its own menu",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
-      "sha": "d38dd9580009e361b978b213b55662d912f89bf7",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51840018147",
-      "shard": "7",
-      "at": "2026-12-25T20:27:50.176Z"
-    },
-    {
-      "file": "browser-native-host-sync.spec.ts",
-      "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
-      "sha": "d38dd9580009e361b978b213b55662d912f89bf7",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51840018147",
-      "shard": "3",
-      "at": "2026-12-25T20:26:57.101Z"
-    },
-    {
       "file": "command-palette-open.spec.ts",
       "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
       "project": "chromium",
@@ -24000,6 +23940,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52576883408",
       "shard": "6",
       "at": "2026-12-29T18:12:48.377Z"
+    },
+    {
+      "file": "chat-scroll-steady.spec.ts",
+      "title": "a reader at the bottom who goes up 20 px at a time while commands run is never pulled back",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: STEADY webkit climb 20: 123 frames, up 797 of 800 px, pulled back 1 times (17 px)\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 6\n\n- Array []\n+ Array [\n+   Object {\n+     \"px\": 17,\n+     \"t\": 173,\n+   },\n+ ]",
+      "sha": "5e8d82fab146d1517856aba7e4f34dad8243bacb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52587030209",
+      "shard": "2",
+      "at": "2026-12-29T19:03:36.521Z"
+    },
+    {
+      "file": "plan-surface.spec.ts",
+      "title": "PLANTAB-01: nessun piano si legge scorrendo di lato",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: la tab Piano non c'e': il server non ha puntato il commento del piano\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('pane-tab-plan:2e2bae15-75c3-4189-8582-a510bb61275e')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - la tab Piano non c'e': il server non ha puntato il commento del piano with timeout 15000ms\n  - waiting for getByTestId('pane-tab-plan:2e2bae15-75c3-4189-8582-a510bb61275e')",
+      "sha": "5e8d82fab146d1517856aba7e4f34dad8243bacb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52587030209",
+      "shard": "2",
+      "at": "2026-12-29T19:03:36.521Z"
+    },
+    {
+      "file": "chat-my-messages.spec.ts",
+      "title": "nothing is readable above the line, and a wheel over it moves the chat once",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-testid=\"my-prompt-line\"]')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"my-prompt-line\"]')\n    24 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "5e8d82fab146d1517856aba7e4f34dad8243bacb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52587030209",
+      "shard": "8",
+      "at": "2026-12-29T19:12:12.872Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-05: nel tema chiaro i chip delle card si leggono",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and stable\n      …",
+      "sha": "5e8d82fab146d1517856aba7e4f34dad8243bacb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52587030209",
+      "shard": "8",
+      "at": "2026-12-29T19:12:12.872Z"
+    },
+    {
+      "file": "background-callback-budget.spec.ts",
+      "title": "timer callbacks sleep while the app is hidden, and the data is fresh on return",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: timer callbacks while document.hidden\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 16\nReceived:    17",
+      "sha": "5e8d82fab146d1517856aba7e4f34dad8243bacb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52587030209",
+      "shard": "5",
+      "at": "2026-12-29T19:01:09.430Z"
     }
   ]
 }
