@@ -269,6 +269,28 @@ async fn the_backoff_grows_and_only_an_answered_beat_resets_it() {
     assert_eq!(next.opened - dropped, secs(1), "the shortest wait again");
 }
 
+/// @covers RELAY-E2E-16
+#[tokio::test(start_paused = true)]
+async fn a_thread_that_worked_for_a_while_is_redialled_at_once() {
+    let mut r = rig(|_| Beat::Pong);
+    // Dropped by the far side before the first question, over and over.
+    let mut waits = Vec::new();
+    let mut dropped: Option<Instant> = None;
+    for life in [8, 15, 9, 12, 8, 1, 1] {
+        let far = attach(&mut r).await;
+        if let Some(at) = dropped {
+            waits.push(far.opened - at);
+        }
+        sleep(secs(life)).await;
+        dropped = Some(Instant::now());
+        let _ = far.incoming.send(Incoming::Closed);
+    }
+    let last = attach(&mut r).await;
+    waits.push(last.opened - dropped.expect("dropped"));
+    // Five useful threads, then two that died at once: only those back off.
+    assert_eq!(waits, [1, 1, 1, 1, 1, 2, 5].map(secs));
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_late_close_of_a_replaced_thread_changes_nothing() {
     let mut r = rig(|_| Beat::Pong);
