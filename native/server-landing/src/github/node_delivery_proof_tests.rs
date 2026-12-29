@@ -36,6 +36,12 @@ impl ProofPorts for Preview {
     fn touches_ui(&self, _: &str, _: &str, _: &str) -> bool {
         self.ui
     }
+    // What a package manager does, without one: the version the checkout's manifest asks for.
+    fn install_deps(&self, checkout: &Path) -> Result<(), String> {
+        let wanted = std::fs::read(checkout.join("package.json")).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(checkout.join("node_modules")).map_err(|e| e.to_string())?;
+        std::fs::write(checkout.join("node_modules/dep.txt"), wanted).map_err(|e| e.to_string())
+    }
     fn prepare(&self, task_id: &str, abort: &Abort) -> Result<(), String> {
         self.say("prepare");
         let path = self.lending.resolve(task_id, None).ok_or("nothing lent")?.abs_path;
@@ -62,7 +68,6 @@ impl ProofPorts for Preview {
     }
     fn discard(&self, repo: &str, path: &Path) -> Result<(), String> {
         self.say("discard");
-        assert!(!path.join("node_modules").exists(), "a link was still there");
         LocalRunner.git(repo, &["worktree", "remove", "--force", &path.to_string_lossy()], Duration::from_secs(30));
         Ok(())
     }
@@ -78,7 +83,7 @@ struct Lab {
 type Prepare = fn(&Preview, &Path, &Abort) -> Result<(), String>;
 
 fn write_proof(_: &Preview, path: &Path, _: &Abort) -> Result<(), String> {
-    assert!(path.join("node_modules/dep.txt").exists());
+    assert_eq!(std::fs::read_to_string(path.join("node_modules/dep.txt")).unwrap(), "new");
     std::fs::write(path.join("proof.json"), "{}").unwrap();
     git(path, &["add", "proof.json"]);
     git(path, &["commit", "-qm", "proof"]);
@@ -90,13 +95,18 @@ fn lab(name: &str, prepare: Prepare, change: impl FnOnce(&mut Preview)) -> Lab {
     let _ = std::fs::remove_dir_all(&root);
     let repo = root.join("repo");
     std::fs::create_dir_all(repo.join("node_modules")).unwrap();
-    std::fs::write(repo.join("node_modules/dep.txt"), "dep").unwrap();
+    std::fs::write(repo.join("node_modules/dep.txt"), "old").unwrap();
+    std::fs::write(repo.join("package.json"), "old").unwrap();
     std::fs::write(repo.join(".gitignore"), "node_modules\n").unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-qm", "base"]);
-    git(&repo, &["branch", "topics/card"]);
+    // The branch asks for newer packages than the ones the main checkout holds.
+    git(&repo, &["checkout", "-qb", "topics/card"]);
+    std::fs::write(repo.join("package.json"), "new").unwrap();
+    git(&repo, &["commit", "-qam", "newer packages"]);
     let delivered = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["checkout", "-q", "main"]);
     let lending = WorktreeLending::default();
     let mut ports = Preview { repo, lending: lending.clone(), prepare: Box::new(prepare), floor: Mutex::default(), ui: true, trace: Mutex::default() };
     change(&mut ports);
@@ -132,18 +142,16 @@ fn the_proof_is_committed_on_the_branch_and_everything_borrowed_goes_back() {
     assert_eq!(tip, Some(lab.tip()));
     assert_ne!(lab.tip(), lab.delivered);
     assert_eq!(trace, ["floor", "prepare", "stop", "close", "discard"]);
-    assert!(lab.ports.repo.join("node_modules/dep.txt").exists());
+    assert_eq!(std::fs::read_to_string(lab.ports.repo.join("node_modules/dep.txt")).unwrap(), "old");
     assert_eq!((lab.scratch(), lab.ports.lending.resolve("0123456789", None)), (0, None));
 }
 
 #[test]
-fn nothing_to_prove_and_no_dependencies_start_nothing() {
+fn nothing_to_prove_starts_nothing_and_a_repo_without_dependencies_is_still_proven() {
     let plain = lab("plain", write_proof, |p| p.ui = false);
     assert_eq!(plain.prove(), (None, vec![]));
     let bare = lab("bare", write_proof, |p| std::fs::remove_dir_all(p.repo.join("node_modules")).unwrap());
-    let (tip, trace) = bare.prove();
-    assert_eq!((tip, trace.len()), (None, 1));
-    assert!(trace[0].contains("(node_modules)"));
+    assert!(bare.prove().0.is_some());
 }
 
 #[test]

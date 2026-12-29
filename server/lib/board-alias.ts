@@ -151,13 +151,32 @@ function adoptStrandedCards(db: Database, boardId: string): void {
   } catch { /* alias table missing on a very old DB */ }
 }
 
-/** Rewrites `/api/boards/<old id>/...` to the current id; other paths pass through. */
+/**
+ * A `projects.id` (a UUID) is another name of the board of that project's path.
+ * Any other id, and a UUID with no project row, passes through untouched.
+ */
+export function boardIdOfProjectRow(db: Database, id: string): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return id;
+  try {
+    const row = db.query("SELECT path FROM projects WHERE id = ?").get(id) as { path?: string } | null;
+    if (row?.path) return projectIdForPath(row.path);
+  } catch { /* best-effort: an untranslatable id stays as it is */ }
+  return id;
+}
+
+/**
+ * Rewrites `/api/boards/<id>/...` to the current board id, for a project row id
+ * and for an old id of a moved folder; other paths pass through.
+ */
 export function resolveBoardPath(db: Database, pathname: string): string {
   const match = /^\/api\/boards\/([^/]+)(\/.*)?$/.exec(pathname);
   if (!match) return pathname;
   let id: string;
   try { id = decodeURIComponent(match[1]); } catch { return pathname; }
-  const target = resolveBoardAlias(db, id);
+  const board = boardIdOfProjectRow(db, id);
+  // Cards written under the row id would be unreachable once it is rewritten.
+  if (board !== id && hasCards(db, id)) moveCardsToBoard(db, id, board);
+  const target = resolveBoardAlias(db, board);
   return target === id ? pathname : `/api/boards/${encodeURIComponent(target)}${match[2] ?? ""}`;
 }
 
