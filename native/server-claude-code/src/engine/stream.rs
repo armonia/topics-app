@@ -319,6 +319,10 @@ impl Inner {
                 self.mark_missing_session(rec);
             }
         }
+        // Not the turn's end: the child exits now and the send goes again on a fresh session.
+        if rec.pp.recovering {
+            return;
+        }
         // An empty result still closes the turn (a compaction has no text).
         let result = text(event, "result").unwrap_or("").to_owned();
         if result == "waiting for message" {
