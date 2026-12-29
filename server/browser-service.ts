@@ -50,7 +50,8 @@ import {
 import { createNavFlight, type NavFlightMessage } from "./browser-nav-flight";
 import { createNavHistoryPublisher, isPublishableUrl, type NavHistoryPublisher } from "./browser-nav-history";
 import { setBackgroundTree, type AgentOwnerTest, type BrowserContextOwner } from "./lib/low-priority";
-import { createBrowserQosGovernor, markedBrowserPid } from "./lib/browser-qos";
+import { createBrowserQosGovernor, markedBrowserPids } from "./lib/browser-qos";
+import { restUnwatchedPages, type PageRestTiming } from "./lib/browser-page-rest";
 import { getRrwebRecorderSource } from "./lib/rrweb-recorder";
 import { HEADLESS_AUTOMATION_ARGS, reducedChromeUserAgent } from "./lib/headless-chromium-stealth";
 
@@ -178,7 +179,8 @@ interface BrowserServiceOptions extends PageLimitOptions {
   /** The toggle, injectable so the governor is testable without a Chromium. */
   applyBackground?: (pid: number, on: boolean) => Promise<number[]>;
   /** How the browser process's pid is found (default: the process table). */
-  browserPid?: () => Promise<number | null>;
+  browserPid?: () => Promise<number | number[] | null>;
+  pageRest?: PageRestTiming;
 }
 
 const MAX_CONSOLE_MESSAGES = 100;
@@ -672,13 +674,13 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     // Without an injected criterion the service knows no agent, so every
     // context reads as a person's and the browser keeps normal priority.
     ownerTest: opts.agentOwnerTest ?? { isDispatched: () => false, isAgentCwd: () => false },
-    browserPid: opts.browserPid ?? (() => markedBrowserPid(browserMarkArg("agent", process.pid).replace(/^-+/, ""))),
+    browserPid: opts.browserPid ?? (() => markedBrowserPids(browserMarkArg("agent", process.pid).replace(/^-+/, ""))),
     apply: opts.applyBackground ?? ((pid, on) => setBackgroundTree(pid, on)),
   });
 
   /** Ask the band again after something that changed who is using the browser. */
   function refreshBackgroundPriority(reason: string): void {
-    if (!browser?.isConnected()) return;
+    if (!browser?.isConnected() && !localBrowser?.isConnected()) return;
     qos.refresh(reason);
   }
 
@@ -867,6 +869,8 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         if (localBrowser === launched) localBrowser = null;
       });
       lastActivityAt = Date.now();
+      qos.reset(); // born after the last verdict: ask again for every browser
+      refreshBackgroundPriority("local launch");
       return launched;
     }
     browser = launched;
@@ -2598,5 +2602,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
   // server morto di cui il sistema ha riciclato il numero.
   if (opts.sweepOrphansAtBoot) reapOrphanBrowsersAtBoot();
 
+  // A page nobody watches and nobody drives stops running.
+  restUnwatchedPages(service, contexts, touchActivity, (id) => screencastSessions.has(id) || (opts.resolveContextOwner?.(id).watchers ?? 0) > 0, opts.pageRest);
   return service;
 }
