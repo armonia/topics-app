@@ -97,6 +97,9 @@ export const TOUCHED_E2E_STEP = "E2E dei file toccati, anche fuori dal tier (mer
 /** Every job of the e2e tier: none of them runs on a pull request, all of them in the merge group. */
 const E2E_TIER_JOBS = ["hcloud", "prepare-e2e", "e2e-lane", "client-bundle", "e2e", "living-doc"];
 
+/** Judged on a range of commits: pull requests and merge groups only (scripts/check-rust-twin.ts). */
+export const RUST_TWIN_STEP = "A change to the Bun server has its twin in Rust";
+
 /** The gates steps a pull request leaves to the merge queue (they need a build or a browser). */
 export const QUEUE_ONLY_GATES = [
   "Verify dev overlay stripped from the production bundle",
@@ -262,11 +265,11 @@ export function mergeGroupGaps(text: string): string[] {
     if (!planFrom("true") || planFrom("false")) gaps.push(`${event}: e2e plan not from prepare-e2e`);
     if (!/if \[ "\$\{\{ github\.event_name \}\}" = "pull_request" \]; then[\s\S]*--only only\.json[\s\S]*?\n\s*fi/.test(plan)) gaps.push(`${event}: prepare-e2e plan may be reduced`);
     // gates and gates-2 walked step by step: every step runs here (setup included), except the PR share of gates,
-    // D24 on push (no unit of work) and retry steps (if: steps.X.outcome == 'failure'), skipped on a green walk by design.
+    // D24 and the Rust twin on push (no unit of work, no range to judge) and retry steps (if: steps.X.outcome == 'failure'), skipped on a green walk by design.
     for (const job of ["gates", "gates-2"]) {
       const retries = new Set((doc.jobs[job]?.steps ?? []).filter((st: Step) => /^\$\{\{\s*steps\.[\w-]+\.outcome == 'failure'\s*\}\}$/.test(String(st.if ?? ""))).map((st: Step) => st.id ?? st.name ?? ""));
       for (const [name, go] of walkSteps(doc, job, c)) {
-        if (job === "gates" && (PR_ONLY_GATES.includes(name) || (event === "push" && name.includes("(spec-flow D24)")))) continue;
+        if (job === "gates" && (PR_ONLY_GATES.includes(name) || (event === "push" && (name.includes("(spec-flow D24)") || name === RUST_TWIN_STEP)))) continue;
         if (!go && !retries.has(name)) gaps.push(`${event}: ${job} skips ${name}`);
       }
     }
