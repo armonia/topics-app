@@ -9,6 +9,10 @@ use crate::ports::{decode_column, HookResend, RowCodec};
 
 /// Consecutive hook continuations a session may chain before the request is ignored.
 pub const HOOK_CONTINUATION_LIMIT: usize = 3;
+/// Hook continuations a session may run since the person's last row, whatever
+/// rounds opened in between: outside events alone would never close the loop.
+pub const HOOK_CONTINUATION_TOTAL_LIMIT: usize = 10;
+/// Rows read at a time when looking back.
 const CHAIN_SCAN_ROWS: usize = 50;
 
 fn parse(codec: &dyn RowCodec, column: &Sql) -> Option<Vec<Value>> {
@@ -28,6 +32,23 @@ fn has_kind(blocks: Option<&[Value]>, kind: &str) -> bool {
     blocks.into_iter().flatten().any(|b| b["kind"] == kind)
 }
 
+/// A machine row that brings something new from outside the chat: a scheduled
+/// job, or words relayed from elsewhere.
+fn is_outside_event(block: &Value) -> bool {
+    block["kind"] == "scheduled-job" || (block["kind"] == "dispatched-envelope" && (block["route"].is_object() || block["byPerson"] == true))
+}
+
+/// A row that opens a round: did the person write it, or did it come from elsewhere?
+fn is_person_row(codec: &dyn RowCodec, blocks: Option<&[Value]>) -> bool {
+    if blocks.into_iter().flatten().any(|b| b["kind"] == "dispatched-envelope" && b["byPerson"] == true) {
+        return true;
+    }
+    !machine_mark(codec, blocks)
+        && !blocks.into_iter().flatten().any(|b| {
+            b["kind"] == "agent-message" || b["kind"] == "tool-budget-resume" || (b["kind"] == "steered" && (b["byAgent"] == true || b["route"].is_object()))
+        })
+}
+
 fn rows(db: &Connection, sql: &str, key: &str) -> topics_server_core::rusqlite::Result<Vec<(Sql, Sql)>> {
     let mut statement = db.prepare(sql)?;
     let rows = statement.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?.collect();
@@ -40,24 +61,50 @@ fn resumed_row(db: &Connection, codec: &dyn RowCodec, user_row: &Sql) -> topics_
     Ok(answers.iter().any(|a| has_kind(parse(codec, a).as_deref(), "ripreso")))
 }
 
-/// The `hook-nudge` rows written since the last row the person typed. An
-/// unreadable database counts as the ceiling: a brake must not fail open.
+/// The `hook-nudge` rows of the current round: those since the last row the
+/// person typed or the last event from outside. Once those since the PERSON's
+/// last row reach the total ceiling, the total is the answer. An unreadable
+/// database counts as the ceiling: a brake must not fail open.
 pub fn hook_chain_length(db: &Connection, codec: &dyn RowCodec, session_key: &str) -> usize {
     let count = || -> topics_server_core::rusqlite::Result<usize> {
-        let sql = format!("SELECT id, blocks FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT {CHAIN_SCAN_ROWS}");
-        let mut chain = 0;
-        for (id, column) in rows(db, &sql, session_key)? {
-            let blocks = parse(codec, &column);
-            if has_kind(blocks.as_deref(), "hook-nudge") {
-                chain += 1;
-                continue;
+        let (mut round, mut total, mut round_open) = (0, 0, true);
+        // Page by page, never a fixed window: events between two continuations
+        // must not push the older ones out of the total.
+        for offset in (0..).step_by(CHAIN_SCAN_ROWS) {
+            let sql = format!("SELECT id, blocks FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT {CHAIN_SCAN_ROWS} OFFSET {offset}");
+            let page = rows(db, &sql, session_key)?;
+            let last_page = page.len() < CHAIN_SCAN_ROWS;
+            for (id, column) in page {
+                let blocks = parse(codec, &column);
+                if has_kind(blocks.as_deref(), "hook-nudge") {
+                    round += usize::from(round_open);
+                    total += 1;
+                    if total >= HOOK_CONTINUATION_TOTAL_LIMIT {
+                        return Ok(total);
+                    }
+                    continue;
+                }
+                // `wake` is stripped from every resent copy: it is a new event
+                // even if its turn was resumed later.
+                if blocks.iter().flatten().any(|b| b["wake"] == true) {
+                    round_open = false;
+                    continue;
+                }
+                // Outside events whose copies can keep the mark: a resume is told below.
+                let outside = blocks.iter().flatten().any(is_outside_event);
+                if (machine_mark(codec, blocks.as_deref()) && !outside) || resumed_row(db, codec, &id)? {
+                    continue;
+                }
+                if is_person_row(codec, blocks.as_deref()) {
+                    return Ok(round);
+                }
+                round_open = false;
             }
-            if machine_mark(codec, blocks.as_deref()) || resumed_row(db, codec, &id)? {
-                continue;
+            if last_page {
+                break;
             }
-            break;
         }
-        Ok(chain)
+        Ok(round)
     };
     count().unwrap_or(HOOK_CONTINUATION_LIMIT)
 }
@@ -107,6 +154,9 @@ pub async fn continue_after_turn_end_hook(input: &HookContinuationInput, db: &to
     }
     if input.goal_owns_turn {
         return refuse(", but the goal loop already bought a turn for this turn end: not sent", "goal-owns");
+    }
+    if input.chain_length >= HOOK_CONTINUATION_TOTAL_LIMIT {
+        return refuse(&format!(", but {} ran since the person last wrote: total ceiling of {HOOK_CONTINUATION_TOTAL_LIMIT} reached, ignored", input.chain_length), "capped");
     }
     if input.chain_length >= HOOK_CONTINUATION_LIMIT {
         return refuse(&format!(" again after {} in a row: ceiling of {HOOK_CONTINUATION_LIMIT} reached, ignored", input.chain_length), "capped");
