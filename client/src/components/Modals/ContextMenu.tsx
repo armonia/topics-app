@@ -5,7 +5,7 @@ import { PenLine, Palette, Archive, ArchiveRestore, Trash2, Pin, PinOff, Externa
 import type { SplitSide } from '@/lib/splitCommands';
 import { useTopicLoading } from '@/state/signals';
 import type { Topic, UpdateTopicRequest } from '@/types';
-import { POPOVER_ITEM } from '@/lib/popoverStyles';
+import { DANGER_TEXT, POPOVER_ITEM } from '@/lib/popoverStyles';
 import { startInlineRename } from '@/state/inlineRename';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useMobile } from '@/hooks/useMobile';
@@ -212,7 +212,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
 function MenuItem({ icon: Icon, label, onClick, danger }: { icon: LucideIcon; label: string; onClick: () => void; danger?: boolean }) {
   const { isMobile } = useMobile();
   return (
-    <button type="button" role="menuitem" onClick={onClick} className={`${menuRowClass(isMobile)}${danger ? ' text-red-500' : ''}`}>
+    <button type="button" role="menuitem" onClick={onClick} className={`${menuRowClass(isMobile)}${danger ? ` ${DANGER_TEXT}` : ''}`}>
       <Icon size={14} className="flex-shrink-0" />
       <span className="min-w-0 flex-1 truncate text-left" title={label}>{label}</span>
     </button>
