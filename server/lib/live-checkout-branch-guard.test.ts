@@ -1,5 +1,6 @@
 /**
  * @covers KANBAN-07
+ * @covers PERMPOL-10
  */
 import { describe, expect, it, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, realpathSync } from "node:fs";
@@ -8,7 +9,8 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { buildClaudeArgs } from "../providers/claude/args";
-import { evaluateBranchChange, LIVE_CHECKOUT_GUARD_CMD } from "./live-checkout-branch-guard";
+import { evaluateBranchChange } from "./live-checkout-branch-guard";
+import { writeLiveCheckoutGuard } from "./topics-hook-script";
 
 const sh = (cwd: string, cmd: string) => spawnSync("sh", ["-c", cmd], { cwd, encoding: "utf-8" });
 const git = (cwd: string, args: string) => sh(cwd, `git ${args}`);
@@ -18,7 +20,7 @@ let live: string;
 let linked: string;
 
 // Runs the real hook command exactly as Claude Code does: JSON on stdin.
-function runHook(command: string, cwd: string, hook: string = LIVE_CHECKOUT_GUARD_CMD, env?: Record<string, string>) {
+function runHook(command: string, cwd: string, hook: string = dispatchedHook(true)!, env?: Record<string, string>) {
   return spawnSync("sh", ["-c", hook], {
     input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd }),
     encoding: "utf-8",
@@ -27,10 +29,10 @@ function runHook(command: string, cwd: string, hook: string = LIVE_CHECKOUT_GUAR
 }
 
 // What a dispatched session is launched with: the hook the argv carries.
-function dispatchedHook(guardLiveCheckout: boolean): string | null {
+function dispatchedHook(dispatched: boolean): string | null {
   const args = buildClaudeArgs({
     permissionMode: "bypassPermissions", model: "m", mcpConfigPath: "/x", permissionPromptTool: "t",
-    appendSystemPrompt: "", guardLiveCheckout,
+    appendSystemPrompt: "", liveCheckoutGuardPath: dispatched ? writeLiveCheckoutGuard(join(root, "home")) : null,
   } as never);
   const i = args.indexOf("--settings");
   if (i < 0) return null;
@@ -63,6 +65,14 @@ describe("live checkout branch guard", () => {
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("live checkout");
     expect(git(live, "branch --show-current").stdout.trim()).toBe("main");
+  });
+
+  // Windows takes 8,191 characters on a command line; over that, Claude Code runs no `Bash` at all.
+  it("carries a hook command that names a script and fits the Windows command line", () => {
+    const hook = dispatchedHook(true)!;
+    expect(hook).toContain("live-checkout-guard.mjs");
+    expect(hook.length).toBeLessThan(8191);
+    expect(runHook("git status", live, hook).status).toBe(0);
   });
 
   it("refuses the other ways to move HEAD and the indirect forms", () => {
@@ -98,7 +108,7 @@ describe("live checkout branch guard", () => {
     const status = (c: string, cwd: string) => ({ c, status: runHook(c, cwd).status });
 
     it("refuses the incident command, `~` and all", () => {
-      const r = runHook(incident, "/", LIVE_CHECKOUT_GUARD_CMD, { HOME: root });
+      const r = runHook(incident, "/", dispatchedHook(true)!, { HOME: root });
       expect(r.status).toBe(2);
       expect(r.stderr).toContain("live checkout");
       expect(r.stderr).toContain("git show <sha>:<file>");
