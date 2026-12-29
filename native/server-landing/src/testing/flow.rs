@@ -22,8 +22,12 @@ use crate::records::queue::LandingQueue;
 
 pub const SCHEMA: &str = "
 CREATE TABLE tasks (id TEXT PRIMARY KEY, archived INTEGER, claude_task_id TEXT, human_ask_by TEXT, description TEXT, ai_review_reminded_at TEXT, prior_commit TEXT, landing_witnessed INTEGER, ai_review_person_commit TEXT,
-  text TEXT, status TEXT, project_id TEXT, auto_merge_intent TEXT, delivery_branch TEXT, delivery_commit TEXT, checks_json TEXT, land_intent_at TEXT);
+  text TEXT, status TEXT, project_id TEXT, auto_merge_intent TEXT, delivery_branch TEXT, delivery_commit TEXT, checks_json TEXT, land_intent_at TEXT, updated_at TEXT);
 CREATE TABLE card_step_log (card_id TEXT, step TEXT, owner TEXT, actor TEXT, quote TEXT, at TEXT);
+CREATE TABLE card_holds (card_id TEXT PRIMARY KEY, held_by TEXT, quote TEXT, held_at TEXT);
+CREATE TABLE card_step_owners (card_id TEXT, step TEXT, owner TEXT, PRIMARY KEY (card_id, step));
+CREATE TABLE board_step_owners (project_id TEXT, step TEXT, owner TEXT, updated_at TEXT, PRIMARY KEY (project_id, step));
+CREATE TABLE card_review_oks (card_id TEXT PRIMARY KEY, commit_sha TEXT, at TEXT);
 CREATE TABLE pending_deliveries (task_id TEXT PRIMARY KEY, pathname TEXT, body_json TEXT, commit_sha TEXT, created_at TEXT, rounds INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE scheduled_review_judgments (at INTEGER);
 CREATE TABLE scheduled_review_outcomes (task_id TEXT, commit_sha TEXT, outcome TEXT, reason TEXT, at TEXT);
@@ -298,7 +302,12 @@ impl FlowCards for World {
         Ok(Vec::new())
     }
     fn mark_review_person(&self, task_id: &str, commit: &str) -> Result<(), String> {
-        self.do_call(json!(["reviewPerson", task_id, commit]))
+        self.do_call(json!(["reviewPerson", task_id, commit]))?;
+        // The real board also leaves the card to a person, and says it to the screens.
+        if ConflictHost::mark(self, task_id, StepMark::PersonLook(Some(commit)))? {
+            FlowHost::broadcast(self, json!({ "type": "task:updated", "task": self.task() }));
+        }
+        Ok(())
     }
     fn stamp_review_pass(&self, task_id: &str, _at: &str) -> Result<(), String> {
         self.do_call(json!(["stampPass", task_id]))
@@ -429,6 +438,10 @@ impl FlowHost for World {
     fn already_landed_proof(&self, repo: &str, task_id: &str, commit: &str) -> Option<Result<Option<String>, String>> {
         self.log_call(json!(["alreadyProof", repo, task_id, commit]));
         Some(self.thrown("alreadyProof").map(|v| v.as_str().map(str::to_owned)))
+    }
+    fn branch_outside_main(&self, repo: &str, branch: &str, commit: &str) -> Option<OutsideMain> {
+        self.log_call(json!(["outside", repo, branch, commit]));
+        Some(self.thrown("outside").map_or(OutsideMain::Unknown, |v| v.as_str().map_or(OutsideMain::Nothing, |sha| OutsideMain::Commit(sha.to_owned()))))
     }
     fn work_still_on_main(&self, _repo: &str, _commit: &str) -> Option<WorkOnMain> {
         let said = self.answer("workThere");
