@@ -37,14 +37,14 @@ function FolderForm({ request }: { request: FolderDialogRequest }) {
       footer={(
         <>
           <DialogButton onClick={close}>{tr('common.cancel')}</DialogButton>
-          <DialogButton tone="primary" disabled={!name.trim()} onClick={save} data-testid="folder-dialog-save">{tr('common.save')}</DialogButton>
+          <DialogButton tone="primary" mainKey="enter" disabled={!name.trim()} onClick={save} data-testid="folder-dialog-save">{tr('common.save')}</DialogButton>
         </>
       )}
     >
       <div className="flex flex-col gap-3">
         <div className="flex gap-2">
-          <TextField value={icon} onChange={(v) => setIcon(v.slice(0, 16))} onEnter={save} size={size} ariaLabel={tr('folders.icon')} placeholder={tr('folders.icon')} testId="folder-dialog-icon" className="w-20 shrink-0" verbatim />
-          <TextField inputRef={nameRef} value={name} onChange={(v) => setName(v.slice(0, 200))} onEnter={save} size={size} ariaLabel={tr('folders.name')} placeholder={tr('folders.name')} testId="folder-dialog-name" className="min-w-0 flex-1" verbatim />
+          <TextField value={icon} onChange={(v) => setIcon(v.slice(0, 16))} size={size} ariaLabel={tr('folders.icon')} placeholder={tr('folders.icon')} testId="folder-dialog-icon" className="w-20 shrink-0" verbatim />
+          <TextField inputRef={nameRef} value={name} onChange={(v) => setName(v.slice(0, 200))} size={size} ariaLabel={tr('folders.name')} placeholder={tr('folders.name')} testId="folder-dialog-name" className="min-w-0 flex-1" verbatim />
         </div>
         <ColorSwatches colors={FOLDER_COLORS} value={color} onChange={setColor} label={tr('folders.color')} noneLabel={tr('folders.noColor')} />
       </div>

@@ -7,14 +7,19 @@
  * the primary action, the second the quiet one, and a click answers at once
  * through the same funnel as the form (`ToolInputForm`).
  */
-import { useState, type CSSProperties, type RefObject } from 'react';
+import { useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { CirclePause } from 'lucide-react';
 import { actionsAnswer } from '../../../../shared/plan-decision';
+import { useAnswerKeys } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
+import { isConsentClass } from '../../lib/answerKeys';
 import { chatApi } from '../../lib/api';
+import { ARIA_MOD_ENTER } from '../../lib/shortcutLabel';
 import type { AskUserQuestionItem, ToolCall, ToolUserResponse } from '../../types';
 import { Button } from '../../ui/primitives/Button';
 import { Spinner } from '../Shared/Spinner';
+import { OptionEnter, OptionNumber } from './AnswerHints';
+import { readRecommendation } from './questionAnswers';
 
 /**
  * Side by side when the panel itself is wide enough for both labels (the
@@ -41,9 +46,22 @@ export function ActionsPanel({
       setPressed(null);
     });
   };
+  const rootRef = useRef<HTMLDivElement>(null);
+  const consent = isConsentClass(item.class);
+  const recommended = item.options.findIndex((o) => readRecommendation(o).isRecommended);
+  const at = useAnswerKeys(rootRef, {
+    id: toolCallId,
+    recommended: recommended < 0 ? null : recommended,
+    consent,
+    leaves: true,
+    busy: pressed !== null,
+    blocking: true,
+    onPick: (i) => choose(item.options[i]!.label),
+  });
   return (
     <div
-      className="flex flex-col gap-2.5 min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
+      ref={rootRef}
+      className="outline-none flex flex-col gap-2.5 min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
       data-testid={`tool-input-form-${toolCallId}`}
       data-variant="actions"
       role="group"
@@ -63,8 +81,12 @@ export function ActionsPanel({
               variant={i === 0 ? 'primary' : 'secondary'}
               size="lg"
               className="w-full min-h-11 sm:min-h-9"
+              answerAt={i}
+              keyShortcuts={consent ? ARIA_MOD_ENTER : String(i + 1)}
               onClick={pressed ? false : () => choose(opt.label)}
+              trailing={<OptionEnter on={at === i} consent={consent} fill={i === 0 && !pressed} />}
             >
+              <OptionNumber at={i} on={at === i} fill={i === 0 && !pressed} />
               {pressed === opt.label && <Spinner size={11} box={13} tone="current" />}
               {pressed === opt.label ? tr('ask.sending') : opt.label}
             </Button>

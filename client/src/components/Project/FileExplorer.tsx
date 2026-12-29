@@ -1741,6 +1741,7 @@ function DeleteConfirmDialog({ paths, onConfirm, onCancel }: { paths: string[]; 
     <ConfirmDialog
       title={tr('files.trash')}
       confirmLabel={tr('files.trash')}
+      irreversible={false}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >

@@ -47,6 +47,7 @@ export function CheckpointTimeline({ state, onRollback }: CheckpointTimelineProp
     const confirmed = await confirm({
       title: tr('checkpoint.rollback.confirmTitle', { name: checkpoint.description }),
       confirmLabel: tr('checkpoint.rollback.confirm'),
+      irreversible: true,
       body: (
         <div className="space-y-2">
           {text.lines.map((line) => <p key={line}>{line}</p>)}
