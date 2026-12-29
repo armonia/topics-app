@@ -60,7 +60,7 @@ fn after_carried(text: &str, envelope: &Regex) -> usize {
     let (mut at, mut depth) = (open + CARRIED_OPEN.len(), 1);
     while depth > 0 {
         let Some(close) = find(CARRIED_CLOSE, at) else {
-            return find(CARRIED_CLOSE, open).map_or(0, |any| any + CARRIED_CLOSE.len());
+            return find(CARRIED_CLOSE, open).map_or(0, |close| close + CARRIED_CLOSE.len());
         };
         match find(CARRIED_OPEN, at).filter(|nested| *nested < close) {
             Some(nested) => (at, depth) = (nested + CARRIED_OPEN.len(), depth + 1),

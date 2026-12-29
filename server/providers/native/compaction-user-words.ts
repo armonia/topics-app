@@ -76,8 +76,8 @@ function afterCarried(text: string): number {
   for (let depth = 1; depth > 0;) {
     const close = text.indexOf(CARRIED_CLOSE, at);
     if (close < 0) {
-      const any = text.indexOf(CARRIED_CLOSE, open);
-      return any < 0 ? 0 : any + CARRIED_CLOSE.length;
+      const firstClose = text.indexOf(CARRIED_CLOSE, open);
+      return firstClose < 0 ? 0 : firstClose + CARRIED_CLOSE.length;
     }
     const nested = text.indexOf(CARRIED_OPEN, at);
     const opens = nested >= 0 && nested < close;
