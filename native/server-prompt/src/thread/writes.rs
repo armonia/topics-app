@@ -84,11 +84,11 @@ impl Thread<'_> {
         Ok(row::first(self.db, sql::GET_MAX_SORT_ORDER, &[text(session_key)])?.and_then(|r| r.int("max_order")).unwrap_or(-1))
     }
 
-    /// Sort order and parent id for a row appended at the end of the active thread.
+    /// Sort order and parent id for a row appended at the end of the active thread. Only in the
+    /// transaction that writes the row: two writers that read the same place make twins.
     fn next_append_slot(&self, session_key: &str) -> Result<(i64, Value), ThreadError> {
         let max_order = self.max_sort_order(session_key)?;
-        let thread = self.load_active_thread(session_key, LoadOpts::LEAN)?;
-        let parent = thread.last().and_then(|m| m.get("id")).filter(|v| truthy(Some(v))).cloned().unwrap_or(Value::Null);
+        let parent = self.last_active_id(session_key)?.map(Value::from).unwrap_or(Value::Null);
         Ok((max_order, parent))
     }
 
@@ -159,14 +159,13 @@ impl Thread<'_> {
         blocks: Option<&Value>,
         client_message_id: Option<&str>,
     ) -> Result<Message, ThreadError> {
-        let (max_order, parent) = self.next_append_slot(session_key)?;
         let id = self.ports.new_id();
         let mut stored = object(json!({
             "id": id,
             "role": role,
             "content": content,
             "timestamp": self.now_iso(),
-            "parentId": parent,
+            "parentId": Value::Null,
             "branchIndex": 0,
             "authorPersonId": optional(&author.person_id),
             "authorDeviceId": optional(&author.device_id),
@@ -181,19 +180,24 @@ impl Thread<'_> {
         if role == "assistant" {
             stored.insert("endReason".into(), Value::from("done"));
         }
-        self.write_message(&id, blocks, true, &mut |column| {
-            let params: Params = vec![
-                ("id", text(&id)),
-                ("session_key", text(session_key)),
-                ("role", text(role)),
-                ("content", text(content)),
-                ("partial", SqlValue::Integer(0)),
-                ("timestamp", nullish(stored.get("timestamp"))),
-                ("sort_order", SqlValue::Integer(max_order + 1)),
-                ("parent_id", nullish(stored.get("parentId"))),
-                ("branch_index", SqlValue::Integer(0)),
-            ];
-            self.insert(&params, &stored, Some(column))
+        let column = self.ports.blocks_column(blocks, true);
+        self.transaction(|| {
+            let (max_order, parent) = self.next_append_slot(session_key)?;
+            stored.insert("parentId".into(), parent);
+            self.ports.write_split_row(self.db, &id, &column, &mut |column| {
+                let params: Params = vec![
+                    ("id", text(&id)),
+                    ("session_key", text(session_key)),
+                    ("role", text(role)),
+                    ("content", text(content)),
+                    ("partial", SqlValue::Integer(0)),
+                    ("timestamp", nullish(stored.get("timestamp"))),
+                    ("sort_order", SqlValue::Integer(max_order + 1)),
+                    ("parent_id", nullish(stored.get("parentId"))),
+                    ("branch_index", SqlValue::Integer(0)),
+                ];
+                self.insert(&params, &stored, Some(column))
+            })
         })?;
         if role == "user" {
             if let Some(topic) = self.ports.close_questions_answered_by(self.db, session_key, content).filter(|t| !t.is_empty()) {
@@ -218,50 +222,54 @@ impl Thread<'_> {
     }
 
     pub fn create_partial_message(&self, session_key: &str, role: &str) -> Result<Message, ThreadError> {
-        let (max_order, parent) = self.next_append_slot(session_key)?;
-        let id = self.ports.new_id();
-        let stored = object(json!({
-            "id": id,
-            "role": role,
-            "content": "",
-            "timestamp": self.now_iso(),
-            "partial": true,
-            "streamedAt": self.now_iso(),
-            "parentId": parent,
-            "branchIndex": 0,
-        }));
-        let params: Params = vec![
-            ("id", text(&id)),
-            ("session_key", text(session_key)),
-            ("role", text(role)),
-            ("content", text("")),
-            ("partial", SqlValue::Integer(1)),
-            ("streamed_at", nullish(stored.get("streamedAt"))),
-            ("timestamp", nullish(stored.get("timestamp"))),
-            ("sort_order", SqlValue::Integer(max_order + 1)),
-            ("parent_id", nullish(stored.get("parentId"))),
-            ("branch_index", SqlValue::Integer(0)),
-        ];
-        self.insert(&params, &Message::new(), None)?;
-        Ok(stored)
+        self.transaction(|| {
+            let (max_order, parent) = self.next_append_slot(session_key)?;
+            let id = self.ports.new_id();
+            let stored = object(json!({
+                "id": id,
+                "role": role,
+                "content": "",
+                "timestamp": self.now_iso(),
+                "partial": true,
+                "streamedAt": self.now_iso(),
+                "parentId": parent,
+                "branchIndex": 0,
+            }));
+            let params: Params = vec![
+                ("id", text(&id)),
+                ("session_key", text(session_key)),
+                ("role", text(role)),
+                ("content", text("")),
+                ("partial", SqlValue::Integer(1)),
+                ("streamed_at", nullish(stored.get("streamedAt"))),
+                ("timestamp", nullish(stored.get("timestamp"))),
+                ("sort_order", SqlValue::Integer(max_order + 1)),
+                ("parent_id", nullish(stored.get("parentId"))),
+                ("branch_index", SqlValue::Integer(0)),
+            ];
+            self.insert(&params, &Message::new(), None)?;
+            Ok(stored)
+        })
     }
 
     /// Reattach after a restart: REUSE the surviving row of the turn, body
     /// untouched, or create a fresh partial one.
     pub fn reuse_or_create_partial_for_reattach(&self, session_key: &str) -> Result<Message, ThreadError> {
-        let turn = row::all_named_session(self.db, sql::GET_TURN_ROW, session_key)?;
-        let found = match turn {
-            Some(found) => Some(found),
-            None => row::first(self.db, sql::GET_LAST_MESSAGE, &[text(session_key)])?,
-        };
-        if let Some(r) = &found {
-            if let Some(reused) = self.reused_turn_row(r)? {
-                return Ok(reused);
+        self.transaction(|| {
+            let turn = row::all_named_session(self.db, sql::GET_TURN_ROW, session_key)?;
+            let found = match turn {
+                Some(found) => Some(found),
+                None => row::first(self.db, sql::GET_LAST_MESSAGE, &[text(session_key)])?,
+            };
+            if let Some(r) = &found {
+                if let Some(reused) = self.reused_turn_row(r)? {
+                    return Ok(reused);
+                }
             }
-        }
-        let mut created = self.create_partial_message(session_key, "assistant")?;
-        created.insert("reusedBody".into(), Value::Bool(false));
-        Ok(created)
+            let mut created = self.create_partial_message(session_key, "assistant")?;
+            created.insert("reusedBody".into(), Value::Bool(false));
+            Ok(created)
+        })
     }
 
     fn reused_turn_row(&self, r: &Row) -> Result<Option<Message>, ThreadError> {
@@ -296,36 +304,38 @@ impl Thread<'_> {
 
     /// A spontaneous turn picks up the "no answer" notice before it, when there is one.
     pub fn reuse_headstone_or_create(&self, session_key: &str) -> Result<Message, ThreadError> {
-        let found = row::first(self.db, sql::GET_LAST_MESSAGE, &[text(session_key)])?;
-        let view = found.as_ref().map(|r| {
-            let or_empty = |name: &str| if r.json(name).is_null() { String::new() } else { r.string(name) };
-            json!({
-                "role": or_empty("role"),
-                "content": or_empty("content"),
-                "toolCallsJson": if r.json("tool_calls").is_null() { Value::Null } else { Value::from(r.string("tool_calls")) },
-                "blocksJson": r.get("blocks").and_then(|b| self.ports.decode_col(b)),
-                "timestamp": or_empty("timestamp"),
-                "partial": r.int("partial") == Some(1),
-            })
-        });
-        let reusable = self.ports.is_reusable_headstone(view.as_ref(), self.ports.now_ms());
-        let Some(r) = found.filter(|_| reusable) else { return self.create_partial_message(session_key, "assistant") };
-        let (id, now) = (r.string("id"), self.now_iso());
-        row::run(
-            self.db,
-            "UPDATE messages SET content = '', blocks = NULL, tool_calls = NULL, streamed_at = ?, partial = 1, latency_ms = NULL, end_reason = NULL WHERE id = ?",
-            &[text(&now), text(&id)],
-        )?;
-        Ok(object(json!({
-            "id": id,
-            "role": "assistant",
-            "content": "",
-            "timestamp": r.string("timestamp"),
-            "partial": true,
-            "streamedAt": now,
-            "parentId": r.json("parent_id"),
-            "branchIndex": if r.json("branch_index").is_null() { json!(0) } else { r.json("branch_index") },
-        })))
+        self.transaction(|| {
+            let found = row::first(self.db, sql::GET_LAST_MESSAGE, &[text(session_key)])?;
+            let view = found.as_ref().map(|r| {
+                let or_empty = |name: &str| if r.json(name).is_null() { String::new() } else { r.string(name) };
+                json!({
+                    "role": or_empty("role"),
+                    "content": or_empty("content"),
+                    "toolCallsJson": if r.json("tool_calls").is_null() { Value::Null } else { Value::from(r.string("tool_calls")) },
+                    "blocksJson": r.get("blocks").and_then(|b| self.ports.decode_col(b)),
+                    "timestamp": or_empty("timestamp"),
+                    "partial": r.int("partial") == Some(1),
+                })
+            });
+            let reusable = self.ports.is_reusable_headstone(view.as_ref(), self.ports.now_ms());
+            let Some(r) = found.filter(|_| reusable) else { return self.create_partial_message(session_key, "assistant") };
+            let (id, now) = (r.string("id"), self.now_iso());
+            row::run(
+                self.db,
+                "UPDATE messages SET content = '', blocks = NULL, tool_calls = NULL, streamed_at = ?, partial = 1, latency_ms = NULL, end_reason = NULL WHERE id = ?",
+                &[text(&now), text(&id)],
+            )?;
+            Ok(object(json!({
+                "id": id,
+                "role": "assistant",
+                "content": "",
+                "timestamp": r.string("timestamp"),
+                "partial": true,
+                "streamedAt": now,
+                "parentId": r.json("parent_id"),
+                "branchIndex": if r.json("branch_index").is_null() { json!(0) } else { r.json("branch_index") },
+            })))
+        })
     }
 
     /// The row a writer patches: the named one of the session, or its last.

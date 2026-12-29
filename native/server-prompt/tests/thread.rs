@@ -2,6 +2,9 @@
 //! (`server/utils-message-persistence.test.ts` is where these rules come from.)
 
 use std::cell::Cell;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Barrier, Mutex};
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{types::Value as SqlValue, Connection};
@@ -95,10 +98,7 @@ impl ThreadPorts for Fake {
     fn note_turn_awaits_human(&self, _session_key: &str) {}
 }
 
-fn database() -> Connection {
-    let db = Connection::open_in_memory().unwrap();
-    db.execute_batch(
-        "CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, thinking TEXT, tool_calls TEXT,
+const SCHEMA: &str = "CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, thinking TEXT, tool_calls TEXT,
            blocks TEXT, media TEXT, partial INTEGER, streamed_at TEXT, plan_status TEXT, timestamp TEXT, sort_order INTEGER,
            parent_id TEXT, branch_index INTEGER, latency_ms INTEGER, usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER,
            cost_cents INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER, cache_creation_1h_tokens INTEGER,
@@ -106,10 +106,134 @@ fn database() -> Connection {
          CREATE TABLE active_branches (parent_id TEXT, session_key TEXT, active_branch_index INTEGER, PRIMARY KEY (parent_id, session_key));
          CREATE TABLE topic_pinned_messages (topic_id TEXT, message_id TEXT);
          CREATE TABLE mentions (message_id TEXT);
-         CREATE TABLE compaction_markers (after_message_id TEXT);",
-    )
-    .unwrap();
+         CREATE TABLE compaction_markers (after_message_id TEXT);";
+
+fn database() -> Connection {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(SCHEMA).unwrap();
     db
+}
+
+const WRITERS: usize = 20;
+/// Chats written one after the other: one alone can pass by luck.
+const ROUNDS: usize = 5;
+
+fn shared_file(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("thread-{name}-{}.db", std::process::id()));
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("PRAGMA journal_mode = WAL").unwrap();
+    db.execute_batch(SCHEMA).unwrap();
+    path
+}
+
+/// `write` on every chat from [`WRITERS`] connections, released together. No write may fail.
+fn all_at_once(path: &Path, write: impl Fn(&Thread, &str, usize) -> Result<(), ThreadError> + Sync) {
+    let start = Barrier::new(WRITERS);
+    // Told at the end: a writer that stops early would leave the others at the barrier.
+    let failed = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for writer in 0..WRITERS {
+            let (start, write, failed) = (&start, &write, &failed);
+            scope.spawn(move || {
+                let db = Connection::open(path).unwrap();
+                db.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
+                let ports = Fake { ids: Cell::new(1_000 * (writer as u32 + 1)) };
+                for round in 0..ROUNDS {
+                    start.wait();
+                    if let Err(error) = write(&Thread::new(&db, &ports), &format!("s{round}"), writer) {
+                        failed.lock().unwrap().push(error.to_string());
+                    }
+                }
+            });
+        }
+    });
+    let failed = failed.into_inner().unwrap();
+    assert!(failed.is_empty(), "{} writes failed: {failed:?}", failed.len());
+}
+
+/// `(id, parent, order, branch)` of a chat, by order.
+fn rows_of(db: &Connection, session: &str) -> Vec<(String, Option<String>, i64, i64)> {
+    db.prepare("SELECT id, parent_id, sort_order, branch_index FROM messages WHERE session_key = ? ORDER BY sort_order, rowid")
+        .unwrap()
+        .query_map([session], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// @covers CHAT-PERSIST-04
+#[test]
+fn messages_arriving_together_make_one_chain() {
+    let path = shared_file("chain");
+    all_at_once(&path, |thread, session, writer| {
+        if writer % 2 == 0 {
+            thread.append_local_message(session, "user", &format!("m{writer}"), &Author::default(), None, None).map(drop)
+        } else {
+            thread.create_partial_message(session, "assistant").map(drop)
+        }
+    });
+    let (db, ports) = (Connection::open(&path).unwrap(), Fake::default());
+    for round in 0..ROUNDS {
+        let session = format!("s{round}");
+        let rows = rows_of(&db, &session);
+        let orders: Vec<i64> = rows.iter().map(|r| r.2).collect();
+        assert_eq!(orders, (0..WRITERS as i64).collect::<Vec<_>>());
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.1.as_ref(), i.checked_sub(1).map(|before| &rows[before].0), "row {i} hangs from the one before it");
+        }
+        assert_eq!(Thread::new(&db, &ports).load_active_thread(&session, LoadOpts::LEAN).unwrap().len(), WRITERS);
+    }
+}
+
+/// @covers CHAT-PERSIST-04
+#[test]
+fn a_turn_taken_back_twice_together_keeps_one_row() {
+    let path = shared_file("reattach");
+    all_at_once(&path, |thread, session, _| thread.reuse_or_create_partial_for_reattach(session).map(drop));
+    let db = Connection::open(&path).unwrap();
+    for round in 0..ROUNDS {
+        assert_eq!(rows_of(&db, &format!("s{round}")).len(), 1);
+    }
+}
+
+/// @covers CHAT-PERSIST-04
+#[test]
+fn versions_made_together_stay_versions() {
+    let path = shared_file("versions");
+    let (db, ports) = (Connection::open(&path).unwrap(), Fake::default());
+    let thread = Thread::new(&db, &ports);
+    let parents: Vec<String> = (0..ROUNDS)
+        .map(|round| thread.append_local_message(&format!("s{round}"), "user", "q", &Author::default(), None, None).unwrap()["id"].as_str().unwrap().into())
+        .collect();
+    all_at_once(&path, |thread, session, writer| {
+        let parent = &parents[session[1..].parse::<usize>().unwrap()];
+        if writer % 2 == 0 {
+            thread.create_branch_message(session, parent, "assistant", "again", &Author::default()).map(drop)
+        } else {
+            thread.create_branch_partial_message(session, parent).map(drop)
+        }
+    });
+    for (round, parent) in parents.iter().enumerate() {
+        let rows = rows_of(&db, &format!("s{round}"));
+        let versions: HashSet<i64> = rows[1..].iter().map(|r| r.3).collect();
+        assert_eq!(versions, (0..WRITERS as i64).collect(), "every version has its own number");
+        assert!(rows[1..].iter().all(|r| r.1.as_ref() == Some(parent)));
+        assert_eq!(rows.iter().map(|r| r.2).collect::<HashSet<_>>().len(), WRITERS + 1);
+        assert_eq!(thread.load_active_thread(&format!("s{round}"), LoadOpts::LEAN).unwrap()[1]["siblingCount"], WRITERS);
+    }
+}
+
+/// A write that reads first used to be refused at once when another one landed in between.
+#[test]
+fn a_message_removed_while_others_write_is_never_refused() {
+    let path = shared_file("removed");
+    all_at_once(&path, |thread, session, writer| {
+        let row = thread.append_local_message(session, "assistant", &format!("m{writer}"), &Author::default(), None, None)?;
+        thread.delete_message_subtree(session, row["id"].as_str().unwrap()).map(drop)
+    });
 }
 
 #[test]
