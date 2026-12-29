@@ -21,6 +21,8 @@ mod js_path;
 mod js_text;
 mod json_text;
 mod live_checkout;
+#[cfg(test)]
+mod live_checkout_tests;
 mod compaction;
 mod deferral;
 mod delegation;
