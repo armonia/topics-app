@@ -1198,7 +1198,7 @@ export function creaRelayClient(deps: RelayDeps) {
       // thread, including the ones a replaced meeting point accepts and then
       // leaves silent, and resetting on them pins the wait at one second
       // forever. An answer to a beat resets it (`s.onmessage`), and so does
-      // the drop of a thread that had lived a while (`riprova`).
+      // the drop of a thread that had lived a while (see the retry below).
       confermato = false;
       sentShareRefs = null;
       // The thread is open, but we do not yet know whether anyone is on the
