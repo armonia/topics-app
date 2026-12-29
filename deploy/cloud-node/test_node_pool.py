@@ -955,12 +955,22 @@ class ClaudeCliStaysCurrent(unittest.TestCase):
     def test_install_writes_updater_and_timer_and_reloads_only_on_change(self):
         for d in ("usr/local/sbin", "etc/systemd/system"):
             os.makedirs(os.path.join(self.tmp, d))
-        for _ in range(2):
+        # @covers MACHINE-85: the timer reports enabled and active only once `enable --now` ran
+        on = os.path.join(self.tmp, "on")
+        self.fake("systemctl", f'case "$1" in is-*) test -e {on} ;; *) echo "systemctl $@" >> {self.calls};'
+                               f' [ "$1" != enable ] || touch {on} ;; esac')
+
+        def lap():
             r = self.sh("bash", inp=np.claude_update_install(root=self.tmp))
             self.assertEqual(r.returncode, 0, r.stderr)
-        calls = self.read_calls()
-        self.assertEqual(calls.count("systemctl daemon-reload"), 1)
-        self.assertEqual(calls.count("systemctl enable --now -q topics-claude-update.timer"), 2)
+
+        enable = "systemctl enable --now -q topics-claude-update.timer"
+        lap()
+        lap()
+        self.assertEqual(self.read_calls(), ["systemctl daemon-reload", enable])
+        os.remove(on)
+        lap()
+        self.assertEqual(self.read_calls(), ["systemctl daemon-reload", enable, enable])
         self.assertTrue(os.access(os.path.join(self.tmp, "usr/local/sbin/topics-claude-update"), os.X_OK))
 
     def test_new_and_snapshot_nodes_get_the_updater(self):

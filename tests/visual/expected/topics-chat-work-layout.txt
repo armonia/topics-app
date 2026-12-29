@@ -1,5 +1,0 @@
-# The work of a chat leaves the foot of the transcript and the composer is one row.
-# The desktop home restores a chat, so it changes with it.
-visual-desktop/chat.png
-visual-desktop/home.png
-visual-phone/chat.png
