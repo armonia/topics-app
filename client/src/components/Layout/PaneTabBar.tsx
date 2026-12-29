@@ -58,7 +58,8 @@ import { DRAG_REGION, NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { useActiveTabInView } from '../../hooks/useActiveTabInView';
 import { chatApi } from '../../lib/apiChat';
 import { isResident } from '../../state/pane/residency/registry';
-import { tabDensity, type TabDensityMode, type TabDensityTab } from './tabDensity';
+import { tabDensity, type TabDensityMode } from './tabDensity';
+import { clearLiveWidths, leftoverPx, liveTabWidth, stripPlan, writeLiveWidths, type StripTab } from './tabDragWidths';
 import { holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
 import { ProjectTabNumbers } from './ProjectTabNumbers';
 import { shareLeftover } from './projectTabFit';
@@ -220,11 +221,6 @@ function availableTabWidth(bar: HTMLElement, strip: HTMLElement): number {
   // NEVER clamped to the strip's own width: the strip shrinks to its tabs, so a
   // bar that went square once could never grow back (11/10: 4 squares on 800px).
   return Math.max(0, width - (wrapper ? px(wrapper.paddingLeft) + px(wrapper.paddingRight) : 0));
-}
-
-/** What the strip has left once every name is whole. */
-function leftoverPx(measure: { availablePx: number; gapPx: number }, tabs: readonly TabDensityTab[]): number {
-  return measure.availablePx - tabs.reduce((sum, tab) => sum + tab.naturalPx, 0) - measure.gapPx * Math.max(0, tabs.length - 1);
 }
 
 // Tab status lives in ONE slot at the end of the tab (`TabSlot`, TABSLOT-02):
@@ -567,7 +563,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       : tabWidthOf(pane.type);
     // A browser carries its commands over the label, a board up to three numbers.
     const floor = pane.type === 'browser' ? TAB_W_BROWSER : isBoardTab(pane.type) ? TAB_W_BOARD : undefined;
-    return { naturalPx: nameWidth(pane.id, fallback, floor), active: pane.id === activePaneId };
+    return { paneId: pane.id, naturalPx: nameWidth(pane.id, fallback, floor), active: pane.id === activePaneId };
   }), [panes, activePaneId, nameWidth]);
   // Most recently used first. Read only when the strip's layout changes, never
   // on a change of tab: who gives up most room cannot move under a click.
@@ -577,11 +573,11 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   }, [activePaneId]);
   const [weights, setWeights] = useState<ReadonlyMap<string, number>>(() => new Map());
   const naturalKey = naturalTabs.map((tab) => tab.naturalPx).join();
-  const densityTabs = useMemo<TabDensityTab[]>(
+  const densityTabs = useMemo<StripTab[]>(
     () => naturalTabs.map((tab, index) => ({ ...tab, weight: byName ? weights.get(panes[index]!.id) : undefined })),
     [naturalTabs, weights, panes, byName],
   );
-  const naturalTabsRef = useRef<TabDensityTab[]>(densityTabs);
+  const naturalTabsRef = useRef<StripTab[]>(densityTabs);
   useLayoutEffect(() => { naturalTabsRef.current = densityTabs; }, [densityTabs]);
   // What each project tab would add beside its name (LAYOUT-TABS-02).
   const [wants, onWant] = useProjectTabWants();
@@ -594,6 +590,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   useLayoutEffect(() => { wantsRef.current = orderedWants; }, [orderedWants]);
   const wantsKey = JSON.stringify([...orderedWants]);
   const [densityMeasure, setDensityMeasure] = useState({ availablePx: 1_000_000, gapPx: 0, tabHeightPx: 28 });
+  const densityMeasureRef = useRef(densityMeasure);
+  useLayoutEffect(() => { densityMeasureRef.current = densityMeasure; }, [densityMeasure]);
+  /** How many pane drags are open: their start and end events come in pairs. */
+  const resizeDepth = useRef(0);
   const [frozenDensity, setFrozenDensity] = useState<{
     mode: TabDensityMode;
     widthsByPaneId: Map<string, number>;
@@ -610,10 +610,11 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   useLayoutEffect(() => {
     if (!byName) return;
     const order = recencyRef.current;
-    setWeights(new Map(paneKey.split(',').map((id) => {
+    const next = new Map(paneKey.split(',').map((id) => {
       const at = order.indexOf(id);
-      return [id, 1 + (at < 0 ? order.length : at)];
-    })));
+      return [id, 1 + (at < 0 ? order.length : at)] as const;
+    }));
+    setWeights((current) => (current.size === next.size && [...next].every(([id, weight]) => current.get(id) === weight) ? current : next));
   }, [byName, paneKey, naturalKey, densityMeasure.availablePx]);
   // A title is one tab with the whole row: always full, never squeezed.
   const densityMode = asTitle ? 'full' : (frozenDensity?.mode ?? densityPlan.mode);
@@ -953,6 +954,16 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         gapPx: px(style.columnGap) || px(style.gap),
         tabHeightPx: firstTab?.getBoundingClientRect().height || 28,
       };
+      // While a divider moves the widths skip React, which is asked only when a
+      // tab has to draw something else (another density, a number more or less).
+      if (resizeDepth.current > 0) {
+        const tabs = naturalTabsRef.current;
+        const plan = stripPlan(next, tabs, wantsRef.current, byName);
+        writeLiveWidths(strip, tabs, plan.widths);
+        namesReadAtPx.current = -1;
+        if (plan.drawn !== stripPlan(densityMeasureRef.current, tabs, wantsRef.current, byName).drawn) setDensityMeasure(next);
+        return;
+      }
       // A new width of the bar is when a title that changed meanwhile is read again.
       const readAt = namesReadAtPx.current;
       if (readAt === null || Math.abs(next.availablePx - readAt) >= 1) {
@@ -975,13 +986,28 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       });
     };
 
+    const onResizeStart = () => { resizeDepth.current += 1; };
+    const onResizeEnd = () => {
+      if (resizeDepth.current === 0) return;
+      resizeDepth.current -= 1;
+      if (resizeDepth.current > 0) return;
+      clearLiveWidths(strip);
+      measure();
+    };
+    window.addEventListener('topics:pane-resize-start', onResizeStart);
+    window.addEventListener('topics:pane-resize-end', onResizeEnd);
+
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(parent);
     for (const child of Array.from(parent.children)) {
       if (child !== bar && getComputedStyle(child).position !== 'absolute') observer.observe(child);
     }
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('topics:pane-resize-start', onResizeStart);
+      window.removeEventListener('topics:pane-resize-end', onResizeEnd);
+    };
   }, [className, hasLeftOverlay, hasLeadingBlock, hasMenuItems, panes.length, byName, naturalKey, wantsKey, remeasureNames]);
 
   const handleTabClose = (paneId: string) => {
@@ -1434,6 +1460,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               : naturalTabs[paneIdx]!.naturalPx
           : 0;
         const frozenTabWidth = Math.max(tabWidth, promotedMinWidth, inRename ? RENAME_MIN_W : 0);
+        const cssWidth = frozenDensity || inRename ? frozenTabWidth : liveTabWidth(frozenTabWidth);
         const isSquareInactive = panes.length > 1
           && !inRename
           && !isSelected
@@ -1517,7 +1544,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             data-tab-extras={pane.type === 'browser' ? '' : undefined}
             // A title is as wide as an active tab at least, as its name when
             // longer, up to the row it has.
-            style={asTitle ? { ...titleTabStyle(inRename) } : { width: frozenTabWidth, minWidth: frozenTabWidth, maxWidth: frozenTabWidth, flexShrink: 0 }}
+            style={asTitle ? { ...titleTabStyle(inRename) } : { width: cssWidth, minWidth: cssWidth, maxWidth: cssWidth, flexShrink: 0 }}
             // overflow-hidden clips the command box, which is larger than the
             // slot it sits on, at the tab's own edge.
             // L'attenzione PRECEDE la selezione, come nella sidebar: `attentionTier`
