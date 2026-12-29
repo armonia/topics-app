@@ -17,6 +17,7 @@ use topics_server_native_agent::access::auth::{Auth, Timing};
 use topics_server_native_agent::access::cli_user_agent::CliUserAgent;
 use topics_server_native_agent::access::Env;
 use topics_server_native_agent::mcp::connect_mcp_server;
+use topics_server_native_agent::ports::{SecurityCli, SecurityOutput};
 
 fn temp_home(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("topics-access-{name}-{}", std::process::id()));
@@ -196,4 +197,180 @@ async fn a_credentials_file_is_never_wider_than_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(creds(&home)).unwrap().permissions().mode() & 0o777, 0o600);
     }
+}
+
+/// MP-AUTH-02: twenty turns ask `security` once per lookup, and again after a 401
+/// or once the Keychain database moved.
+#[tokio::test]
+async fn the_keychain_is_asked_again_only_when_it_changes_or_after_a_401() {
+    struct Keychain {
+        asked: AtomicUsize,
+        token: std::sync::Mutex<String>,
+    }
+    #[async_trait::async_trait]
+    impl SecurityCli for Keychain {
+        fn run_sync(&self, _: &[String]) -> SecurityOutput {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            let token = self.token.lock().unwrap().clone();
+            let doc = json!({ "claudeAiOauth": { "accessToken": token, "refreshToken": "r", "expiresAt": 9_000_000_000_000u64 } });
+            SecurityOutput { status: Some(0), stdout: doc.to_string(), stderr: String::new() }
+        }
+        fn run_sync_with_input(&self, _: &[String], _: &str) -> SecurityOutput {
+            SecurityOutput::default()
+        }
+        async fn run(&self, args: &[String]) -> SecurityOutput {
+            self.run_sync(args)
+        }
+    }
+
+    let home = temp_home("keychain-cache");
+    let db = home.join("Library").join("Keychains").join("login.keychain-db");
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    let settle = |content: &str, at: u64| {
+        std::fs::write(&db, content).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&db).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(at)).unwrap();
+    };
+    settle("v1", 1_000);
+    let vars = HashMap::from([("HOME".to_string(), home.to_string_lossy().into_owned()), ("USER".to_string(), "me".to_string())]);
+    let env = Env::new(move |name| vars.get(name).cloned(), true);
+    let keychain = Arc::new(Keychain { asked: AtomicUsize::new(0), token: std::sync::Mutex::new("one".into()) });
+    let auth = Auth::new(env, Arc::new(CliUserAgent::under(home.clone())), Arc::new(fakes::Files), keychain.clone());
+    auth.set_keychain_probe(|| Some(true));
+
+    for _ in 0..20 {
+        assert_eq!(auth.access_token().await.unwrap().as_deref(), Some("one"));
+    }
+    // Two lookups: the login user's item and the service alone.
+    assert_eq!(keychain.asked.load(Ordering::SeqCst), 2);
+
+    *keychain.token.lock().unwrap() = "two".into();
+    assert_eq!(auth.recover_after_401("one").await.unwrap().as_deref(), Some("two"));
+    assert_eq!(keychain.asked.load(Ordering::SeqCst), 4);
+
+    *keychain.token.lock().unwrap() = "three".into();
+    settle("v2+", 2_000);
+    assert_eq!(auth.access_token().await.unwrap().as_deref(), Some("three"));
+    assert_eq!(keychain.asked.load(Ordering::SeqCst), 6);
+}
+
+/// MP-AUTH-02: a warm copy, then the Keychain locks, then the pair runs out.
+/// Nothing is renewed from there and `security` is never started.
+#[tokio::test]
+async fn a_locked_keychain_is_neither_asked_nor_renewed_from() {
+    static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    struct Keychain {
+        asked: AtomicUsize,
+        expires_at: i64,
+    }
+    impl Keychain {
+        fn answer(&self) -> SecurityOutput {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            let doc = json!({ "claudeAiOauth": { "accessToken": "held", "refreshToken": "r0", "expiresAt": self.expires_at } });
+            SecurityOutput { status: Some(0), stdout: doc.to_string(), stderr: String::new() }
+        }
+    }
+    #[async_trait::async_trait]
+    impl SecurityCli for Keychain {
+        fn run_sync(&self, _: &[String]) -> SecurityOutput {
+            self.answer()
+        }
+        fn run_sync_with_input(&self, _: &[String], _: &str) -> SecurityOutput {
+            self.answer()
+        }
+        async fn run(&self, _: &[String]) -> SecurityOutput {
+            self.answer()
+        }
+    }
+
+    // Inside the renewal margin, then past expiry.
+    for (name, left_ms, expected) in [("locked-expiring", 60_000, Some("held")), ("locked-expired", -60_000, None)] {
+        OPEN.store(true, Ordering::SeqCst);
+        let home = temp_home(name);
+        let db = home.join("Library").join("Keychains").join("login.keychain-db");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        std::fs::write(&db, "v1").unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&db).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_000)).unwrap();
+        let (url, renewals) = serve(|_, _| token_answer(Duration::ZERO)).await;
+        let vars = HashMap::from([
+            ("HOME".to_string(), home.to_string_lossy().into_owned()),
+            ("USER".to_string(), "me".to_string()),
+            ("OAUTH_TOKEN_URL_OVERRIDE".to_string(), url),
+        ]);
+        let env = Env::new(move |name| vars.get(name).cloned(), true);
+        let keychain = Arc::new(Keychain { asked: AtomicUsize::new(0), expires_at: topics_server_core::js::now_ms() + left_ms });
+        let auth = Auth::new(env, Arc::new(CliUserAgent::under(home.clone())), Arc::new(fakes::Files), keychain.clone());
+        auth.set_keychain_probe(|| Some(OPEN.load(Ordering::SeqCst)));
+        // Warm the copy in memory while unlocked, without renewing.
+        assert!(auth.read_credentials_off_loop().await.is_some());
+        let warm = keychain.asked.load(Ordering::SeqCst);
+
+        OPEN.store(false, Ordering::SeqCst);
+        match expected {
+            Some(token) => assert_eq!(auth.access_token().await.unwrap().as_deref(), Some(token)),
+            None => assert!(auth.access_token().await.unwrap_err().to_string().starts_with("OAUTH_KEYCHAIN_LOCKED")),
+        }
+        assert_eq!(auth.recover_after_401("held").await.unwrap(), None);
+        assert!(auth.write_credentials(topics_server_native_agent::access::auth::KEYCHAIN_SOURCE, &Default::default()).is_err());
+        assert_eq!(keychain.asked.load(Ordering::SeqCst), warm);
+        assert_eq!(renewals.load(Ordering::SeqCst), 0);
+    }
+}
+
+/// MP-AUTH-02: a server just started holds no copy of the locked Keychain and
+/// finds the same pair mirrored in `~/.jcode/auth.json`.
+#[tokio::test]
+async fn a_fresh_server_never_renews_the_mirrored_pair_while_the_keychain_is_locked() {
+    static LOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    let (url, renewals) = serve(|_, _| token_answer(Duration::ZERO)).await;
+    let start = |home: &Path, left_ms: i64, darwin: bool| {
+        let mirror = home.join(".jcode").join("auth.json");
+        std::fs::create_dir_all(mirror.parent().unwrap()).unwrap();
+        let expires = topics_server_core::js::now_ms() + left_ms;
+        std::fs::write(&mirror, json!({ "anthropic_accounts": [{ "access": "held", "refresh": "r0", "expires": expires }] }).to_string()).unwrap();
+        let vars = HashMap::from([
+            ("HOME".to_string(), home.to_string_lossy().into_owned()),
+            ("USER".to_string(), "me".to_string()),
+            ("OAUTH_TOKEN_URL_OVERRIDE".to_string(), url.clone()),
+        ]);
+        let env = Env::new(move |name| vars.get(name).cloned(), darwin);
+        let auth = Auth::new(env, Arc::new(CliUserAgent::under(home.to_path_buf())), Arc::new(fakes::Files), Arc::new(fakes::Security(None)));
+        auth.set_keychain_probe(|| Some(!LOCKED.load(Ordering::SeqCst)));
+        (auth, mirror)
+    };
+    let holds = |mirror: &Path, refresh: &str| std::fs::read_to_string(mirror).unwrap().contains(&format!("\"{refresh}\""));
+
+    for (name, left_ms, expected) in [("mirror-expiring", 60_000, Some("held")), ("mirror-expired", -60_000, None)] {
+        let (auth, mirror) = start(&temp_home(name), left_ms, true);
+        let token = auth.access_token().await;
+        assert_eq!(renewals.load(Ordering::SeqCst), 0);
+        match expected {
+            Some(token_held) => assert_eq!(token.unwrap().as_deref(), Some(token_held)),
+            None => assert!(token.unwrap_err().to_string().starts_with("OAUTH_KEYCHAIN_LOCKED")),
+        }
+        assert_eq!(auth.recover_after_401("held").await.unwrap(), None);
+        assert_eq!(renewals.load(Ordering::SeqCst), 0);
+        assert!(holds(&mirror, "r0"));
+    }
+
+    // It locks while the renewal waits for the file lock.
+    LOCKED.store(false, Ordering::SeqCst);
+    let (auth, mirror) = start(&temp_home("mirror-waiting"), -60_000, true);
+    let lock = format!("{}.lock", mirror.display());
+    std::fs::write(&lock, json!({ "pid": 1, "at": topics_server_core::js::now_ms() }).to_string()).unwrap();
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        LOCKED.store(true, Ordering::SeqCst);
+        std::fs::remove_file(&lock).unwrap();
+    };
+    let (token, ()) = tokio::join!(auth.access_token(), release);
+    assert!(token.unwrap_err().to_string().starts_with("OAUTH_KEYCHAIN_LOCKED"));
+    assert_eq!(renewals.load(Ordering::SeqCst), 0);
+
+    // Where there is no Keychain (Linux, cloud, a node) the file is renewed as before.
+    let (auth, mirror) = start(&temp_home("mirror-no-keychain"), -60_000, false);
+    assert_eq!(auth.access_token().await.unwrap().as_deref(), Some("new"));
+    assert_eq!(renewals.load(Ordering::SeqCst), 1);
+    assert!(holds(&mirror, "r1"));
 }

@@ -6,9 +6,12 @@
  * tab counts as one of the main group, or it would be drawn nowhere.
  */
 import { create } from 'zustand';
+import { resolvePaneSpace } from './pane/reducers/spaces';
+import { usePaneStore } from './pane/store';
 import { DEFAULT_SPACE_ID } from './pane/types';
 import { spaceWindowsNow, useWindowPresenceStore } from './windowPresence';
 import { isTauri } from '../lib/shell/index';
+import { isSpaceClaimedLocally } from '../lib/popOutSpace';
 import { spaceWindowId } from '../lib/windowRole';
 import { isWindowSpace, savedWindows } from '../lib/windowTabs';
 
@@ -52,6 +55,20 @@ function isWindowHere(spaceId: string): boolean {
 /** The group a tab is drawn in by this window. */
 export function shownSpace(spaceId: string): string {
   return !isWindowSpace(spaceId) || spaceId === spaceWindowId() || isWindowHere(spaceId) ? spaceId : DEFAULT_SPACE_ID;
+}
+
+/**
+ * Is this open tab drawn by another window, out of reach of the focus of this
+ * one? Asking the window of a project for something is then asking nobody here:
+ * the request would wait for a window this page never mounts.
+ */
+export function isDrawnElsewhere(paneId: string): boolean {
+  const s = usePaneStore.getState();
+  if (!s.groups['group:default']?.paneIds.includes(paneId)) return false;
+  const space = shownSpace(resolvePaneSpace(s.panes[paneId], s.spaces));
+  const own = spaceWindowId();
+  if (own) return space !== own;
+  return isWindowSpace(space) || (spaceWindowsNow().has(space) && !isSpaceClaimedLocally(space));
 }
 
 /** Draw again when the answer of `shownSpace` can have changed. */

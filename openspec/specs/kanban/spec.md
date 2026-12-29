@@ -5710,6 +5710,16 @@ Topics SHALL serve one line for heavy commands (tests, typechecks, builds, rende
 
 The number of places SHALL follow the machine's cores (a third of them, never under two), and a 1-minute load per core over its own ceiling (2 per core, not the CPU percentage ceiling: the agents alone keep the load above 0.85 per core with CPU free) SHALL hold the line, the first holder included. The build of Topics itself (a release) SHALL wait in the same line.
 
+What makes a command heavy SHALL be what it launches, not the words it contains: a tool named by `which`, `command -v`, a path, a package name or a text SHALL NOT enter the line. A command that sends a reply to a person (`jc s`, `jc send`) SHALL NOT enter it, whatever else it does. Both engines SHALL answer the same table of cases.
+
+#### Scenario: a tool only named
+- **WHEN** a command runs `which ffmpeg`, `command -v ffmpeg` or lists the path of the program
+- **THEN** it SHALL run at once
+
+#### Scenario: a reply to a person
+- **WHEN** a command sends a reply with `jc s` while every place is held
+- **THEN** it SHALL run at once
+
 #### Scenario: a full line
 - **WHEN** every place is held and another command asks
 - **THEN** it SHALL wait, and SHALL be admitted as soon as a place frees

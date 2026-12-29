@@ -63,13 +63,28 @@ function blockerIds(card: BoardTask): string[] {
 }
 
 /**
- * Did the frame change what the card at the OTHER end of a link says (how many
- * wait for it, its chain)? A frame carries one card only, so that takes a read.
+ * Does a step's frame say something its parent's row does not count yet? The
+ * parent has no frame of its own when a step is born or closes, and its card
+ * asks for the steps when its counts change. A count that already agrees reads nothing.
  */
-function otherEndMoved(rows: readonly BoardTask[], frame: TaskFrame): boolean {
+function stepsMoved(parent: BoardTask | undefined, step: BoardTask, type: string | undefined): boolean {
+  if (!parent) return false;
+  if (type === 'task:created') return true;
+  const allDone = (parent.subtaskDoneCount ?? 0) >= (parent.subtaskCount ?? 0);
+  return allDone !== (step.status === 'done' || !!step.archived);
+}
+
+/**
+ * Did the frame change what the card at the OTHER end of a link says (how many
+ * wait for it, its chain, its steps)? A frame carries one card only, so that takes a read.
+ */
+function otherEndMoved(rows: readonly BoardTask[], frame: TaskFrame, scope: FrameScope): boolean {
   const held = (id: string) => rows.find((row) => row.id === id);
   if (frame.type === 'task:deleted') {
     const gone = frame.taskIds ?? (frame.taskId ? [frame.taskId] : []);
+    // Ids with no row may be a step, and the frame does not say whose. A card
+    // that leaves takes its own steps along: nobody else counted them.
+    if (gone.length > 0 && scope.onBoard(frame.projectId) && !gone.some(held) && rows.some((row) => row.subtaskCount > 0)) return true;
     return gone.some((id) => { const row = held(id); return !!row && blockerIds(row).some((b) => !!held(b)); });
   }
   const card = frame.task;
@@ -85,6 +100,7 @@ function otherEndMoved(rows: readonly BoardTask[], frame: TaskFrame): boolean {
     if (settled(row) === settled(card) && sameJsonValue(before, after)) return false;
     return before.length + after.length > 0;
   }
+  if (card.parentTaskId && stepsMoved(held(card.parentTaskId), card, frame.type)) return true;
   // No row of its own (a step, another board): a new link, or one that just stopped counting.
   return blockerIds(card).some((id) => {
     const blocker = held(id);
@@ -100,7 +116,7 @@ export function applyTaskFrame(
   const card = frame.type === 'task:deleted' ? null : frame.task;
   const held = card && typeof card.id === 'string' ? withBlocker(rows, card) : rows;
   const out = applyToRows(held, frame, scope);
-  if (otherEndMoved(rows, frame)) return { rows: out.rows, effect: 'read' };
+  if (otherEndMoved(rows, frame, scope)) return { rows: out.rows, effect: 'read' };
   if (held === rows) return out;
   return { rows: out.rows, effect: out.effect === 'read' ? 'read' : 'moved' };
 }

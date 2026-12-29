@@ -38,11 +38,20 @@ impl AtomicFiles for Files {
 pub struct Security(pub Option<std::path::PathBuf>);
 
 impl Security {
-    fn call(&self, args: &[String]) -> SecurityOutput {
+    fn call(&self, args: &[String], input: Option<&str>) -> SecurityOutput {
         let Some(bin) = &self.0 else {
             return SecurityOutput { status: Some(44), ..SecurityOutput::default() };
         };
-        match std::process::Command::new(bin).args(args).output() {
+        let mut command = std::process::Command::new(bin);
+        command.args(args).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        command.stdin(if input.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() });
+        let ran = command.spawn().and_then(|mut child| {
+            if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
+                pipe.write_all(input.as_bytes())?;
+            }
+            child.wait_with_output()
+        });
+        match ran {
             Ok(out) => SecurityOutput {
                 status: out.status.code(),
                 stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -56,11 +65,15 @@ impl Security {
 #[async_trait::async_trait]
 impl SecurityCli for Security {
     fn run_sync(&self, args: &[String]) -> SecurityOutput {
-        self.call(args)
+        self.call(args, None)
+    }
+
+    fn run_sync_with_input(&self, args: &[String], input: &str) -> SecurityOutput {
+        self.call(args, Some(input))
     }
 
     async fn run(&self, args: &[String]) -> SecurityOutput {
-        self.call(args)
+        self.call(args, None)
     }
 }
 

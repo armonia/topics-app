@@ -27,12 +27,12 @@ export function createStreamingRefresh(read: () => Promise<boolean>, timers: Ref
   let follow: unknown = null;
   let second: unknown = null;
 
+  const arm = () => { follow = timers.set(() => { follow = null; void run(); }, BUSY_FOLLOW_MS); };
   const run = async () => {
     if (follow !== null) { timers.clear(follow); follow = null; }
     // An unknown answer counts as busy: a failed read is tried again.
     const busy = await read().catch(() => true);
-    if (stopped || !busy || follow !== null) return;
-    follow = timers.set(() => { follow = null; void run(); }, BUSY_FOLLOW_MS);
+    if (!stopped && busy && follow === null) arm();
   };
   const changed = () => {
     if (stopped || pending !== null) return;
@@ -42,6 +42,13 @@ export function createStreamingRefresh(read: () => Promise<boolean>, timers: Ref
   void run();
   return {
     changed,
+    /**
+     * A turn can light up on screen with no frame of the list: one of its own lines, after it was taken for over.
+     * Its end can be lost like any other, so the round is armed then too.
+     */
+    lit(anything: () => boolean) {
+      if (!stopped && follow === null && anything()) arm();
+    },
     /** The frames sent while the socket was down are lost: read now, and again to confirm what ended meanwhile. */
     reopened() {
       changed();

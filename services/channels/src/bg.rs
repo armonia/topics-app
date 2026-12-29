@@ -199,6 +199,7 @@ pub enum StartError {
 
 /// `jc bg start`: copia destinazione e Meta dal turno. Torna (id, nuovo?). Un turno che non c'è (o chiuso da oltre 24 ore) è un errore.
 pub fn start_for_turn(db: &Db, turn: &str, kind: &str, reference: &str, label: &str, eta_min: Option<i64>) -> Result<(i64, bool), StartError> {
+    let turn = &store::taking_turn(db, turn);
     let t = store::turn_row(db, turn, store::TURN_DEST_MAX_AGE_MS).ok_or(StartError::NoTurn)?;
     if t.dest.channel == "-" {
         return Err(StartError::NoChat);

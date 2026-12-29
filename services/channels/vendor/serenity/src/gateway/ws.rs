@@ -1,6 +1,7 @@
 use std::env::consts;
 #[cfg(feature = "client")]
 use std::io::Read;
+use std::net::SocketAddr;
 use std::time::SystemTime;
 
 #[cfg(feature = "client")]
@@ -11,13 +12,13 @@ use futures::StreamExt;
 use tokio::net::TcpStream;
 #[cfg(feature = "client")]
 use tokio::time::{timeout, Duration};
+use tokio_tungstenite::tungstenite::error::UrlError;
 #[cfg(feature = "client")]
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
-#[cfg(feature = "client")]
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{connect_async_with_config, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::{client_async_tls_with_config, MaybeTlsStream, WebSocketStream};
 #[cfg(feature = "client")]
 use tracing::warn;
 use tracing::{debug, instrument, trace};
@@ -102,6 +103,9 @@ pub struct WsClient(WebSocketStream<MaybeTlsStream<TcpStream>>);
 const TIMEOUT: Duration = Duration::from_millis(500);
 #[cfg(feature = "client")]
 const DECOMPRESSION_MULTIPLIER: usize = 3;
+/// Ceiling on opening the TCP connection to one address of the gateway. `TcpStream::connect` on a
+/// name tries the addresses in order with no ceiling: a silent one costs 75 s on macOS.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl WsClient {
     pub(crate) async fn connect(url: Url) -> Result<Self> {
@@ -110,9 +114,35 @@ impl WsClient {
             max_frame_size: None,
             ..Default::default()
         };
-        let (stream, _) = connect_async_with_config(url, Some(config), false).await?;
+        let host = url.host_str().ok_or(WsError::Url(UrlError::NoHostName))?;
+        let port = url
+            .port_or_known_default()
+            .ok_or(WsError::Url(UrlError::UnsupportedUrlScheme))?;
+        let addrs = tokio::net::lookup_host(format!("{host}:{port}"))
+            .await
+            .map_err(WsError::Io)?;
+        let socket = Self::open_socket(addrs).await.map_err(WsError::Io)?;
+        let (stream, _) = client_async_tls_with_config(url, socket, Some(config), None).await?;
 
         Ok(Self(stream))
+    }
+
+    /// Opens the first address that answers, each within [`CONNECT_TIMEOUT`].
+    #[doc(hidden)]
+    pub async fn open_socket(
+        addrs: impl IntoIterator<Item = SocketAddr>,
+    ) -> std::io::Result<TcpStream> {
+        let mut last = None;
+        for addr in addrs {
+            match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
+                Ok(Ok(socket)) => return Ok(socket),
+                Ok(Err(why)) => last = Some(why),
+                Err(_) => last = Some(std::io::ErrorKind::TimedOut.into()),
+            }
+            debug!("Gateway address {addr} did not open: {last:?}");
+        }
+
+        Err(last.unwrap_or_else(|| std::io::ErrorKind::AddrNotAvailable.into()))
     }
 
     #[cfg(feature = "client")]

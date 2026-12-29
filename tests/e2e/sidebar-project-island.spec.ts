@@ -442,9 +442,9 @@ test.describe("sidebar: an open project is one card", () => {
       // eslint-disable-next-line no-console -- the measurement is the proof the card asks for, read from the CI log
       console.log(`[rhythm ${vp.name}] ${JSON.stringify(rhythm)}`);
       if (SHOTS) writeFileSync(join(SHOTS, `${vp.name}.json`), JSON.stringify(rhythm, null, 2));
-      // LAYOUT-47, with the transparent edge that is still the row's target: one line of text 32 with a mouse and 40 under a
-      // finger, two lines 42 and 50 (48 on a phone).
-      const heights = vp.touch ? [44, 52, 54] : [34, 44];
+      // LAYOUT-47, with the transparent edge that is still the row's target: 32 with a mouse and 40 under a
+      // finger, with one line of text or two.
+      const heights = vp.touch ? [44] : [34];
       expect(rhythm.rowHeights.filter((h) => !heights.some((x) => Math.abs(h - x) <= 0.5)), `row heights ${JSON.stringify(rhythm)}`).toEqual([]);
       // Owner, 22/12: "the spaces are not even". One distance inside a project, at every width (header, rows open, closed,
       // with a preview, nested cards, the card's edge), and one between the cards of the column. On a phone the doors are

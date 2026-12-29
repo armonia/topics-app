@@ -451,6 +451,21 @@ EOF
     assert_eq!(heavy_label("  bun\n\ttest   x "), "bun test x");
 }
 
+/// The table both engines and `heavy-command.matrix.test.ts` read.
+#[test]
+fn the_line_looks_at_what_a_command_launches() {
+    let table: serde_json::Value = serde_json::from_str(include_str!("../../../../server/lib/heavy-command.cases.json")).unwrap();
+    let mut wrong = Vec::new();
+    for (list, expected) in [("light", false), ("replies", false), ("heavy", true)] {
+        for c in table[list].as_array().unwrap().iter().map(|c| c.as_str().unwrap()) {
+            if is_heavy_command(c) != expected {
+                wrong.push(format!("{list}: {c}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn the_slot_line_printed_is_the_one_read() {
     let line = slot_acquired_line("test:unit", 612_400.0, None);

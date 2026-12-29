@@ -11,6 +11,7 @@ use topics_server_core::rusqlite::Connection;
 use super::{Answer, Card, PersonPath, QueueMode, ThreadComment, WorkOnMain};
 use crate::api::{LandRunOpts, LandingTicket};
 use crate::auto_merge::{AutoMergeResult, BuildOutcome, DeliverySnapshot, RealignOutcome};
+pub use crate::history::carried::OutsideMain;
 
 /// The database of the server. The flows only read it, but for
 /// `pending_deliveries`, `scheduled_review_judgments` and
@@ -330,6 +331,10 @@ pub trait FlowHost: Send + Sync {
         None
     }
     fn already_landed_proof(&self, _repo: &str, _task_id: &str, _commit: &str) -> Option<Result<Option<String>, String>> {
+        None
+    }
+    /// `branchOutsideMain`: what of the delivered branch main does not have. `None`: not wired.
+    fn branch_outside_main(&self, _repo: &str, _branch: &str, _commit: &str) -> Option<OutsideMain> {
         None
     }
     /// `workOnPublishedMain`: whether the work behind a proof is all on main now.

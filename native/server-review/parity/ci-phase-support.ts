@@ -65,7 +65,7 @@ const { personPlace, scheduledReviewCmd } = await import("../../../server/servic
 const { createStaleChecksNoter } = await import("../../../server/services/stale-checks-note");
 const { FRESH_SESSION_NOTE } = await import("../../../shared/task-comment-service");
 const sense = await import("../../../server/services/scheduled-review-sense");
-const { findStalledCards, recordPathEvent, STALL_MINUTES } = await import("../../../server/services/landing-path");
+const { findQueuedStallAsks, findStalledCards, recordPathEvent, STALL_MINUTES } = await import("../../../server/services/landing-path");
 const { newestClaudeId } = await import("../../../server/providers/native/model-catalog");
 const { pickPreviewView } = await import("../../../shared/preview-view");
 const { isDurablePreviewEvidence } = await import("../../../server/services/preview-own-evidence");
@@ -142,6 +142,8 @@ export type Script = {
   /** `undefined`: the board has no such door. */
   repo?: string | null | "throw";
   live?: string[];
+  /** GitHub's merge queue on every card. `undefined`: the board has no such door. */
+  github?: "queued" | "out" | "unknown";
   pending?: { before?: Record<string, string[]>; after?: Record<string, string[]> };
   collectMs?: number;
   measure?: (cards: string[][]) => unknown;
@@ -306,6 +308,7 @@ async function onBun(side: Side, steps: Step[]): Promise<Outcome[]> {
       landStatus: (id) => script.landStatus?.[id] ?? null,
       ...(script.dispatcher ? { dispatcher: { resume: async (id: string, m: string) => side.resume(id, m), onEnterTodo: (p: string, id: string) => side.enterTodo(p, id) } as any } : {}),
       ...(script.repo === undefined ? {} : { integrationRepo: async () => thrown(script.repo!, "repo") }),
+      ...(script.github === undefined ? {} : { cardPullRequest: async () => (script.github === "unknown" ? { ok: false, error: "no answer" } : { ok: true, value: { inMergeQueue: script.github === "queued" } }) as any }),
       ...(script.collectMs === undefined ? {} : { integrationCollectMs: script.collectMs }),
       ...(script.mergeQueue === undefined ? {} : { mergeQueueMode: async () => thrown(script.mergeQueue!, "queue mode") as any }),
       ...(script.landedByPr === undefined ? {} : { landedByPullRequest: async () => thrown(script.landedByPr!, "landed by pr") as boolean }),
@@ -418,7 +421,12 @@ async function onRust(driver: Driver, side: Side, file: string, steps: Step[]): 
     },
     noteStaleChecks: (id, checks, delivery) => note(id, checks, delivery),
     recordPath: (id, event) => recordPathEvent(db, id, event),
-    stalled: (now, queued: string[][]) => findStalledCards(db, now, (p, id) => queued.some((q) => q[0] === p && q[1] === id)),
+    stalled: (now, queued: string[][]) => findStalledCards(db, now, (p, id) => queued.some((q) => q[0] === p && q[1] === id), async () => script.github ?? "out"),
+    queuedStallAsks: async () => (await findQueuedStallAsks(db, async () => script.github ?? "out")).map((c) => ({ ...c, ask: (db.query("SELECT human_ask FROM tasks WHERE id = ?").get(c.taskId) as any).human_ask })),
+    swapAsk: (projectId, taskId, from, to) => {
+      const now = (db.query("SELECT human_ask FROM tasks WHERE id = ?").get(taskId) as any)?.human_ask || null;
+      return now === from ? side.svc.update({ taskId, actor: "human", by: "system", projectId, patch: { humanAsk: to } }) : null;
+    },
     measureIntegration: (repo, cards, checks) => side.measure(repo, cards, checks),
     turnIsLive: (t) => script.live?.includes(t.id) ?? false,
     landDirect: (p, id, o) => side.landDirect(p, id, o),

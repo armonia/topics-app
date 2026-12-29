@@ -26,10 +26,10 @@ import { createTopic, deleteTopic, deleteTask, resetPaneStore, resetProjectPanes
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { E2E_BASE } from "./test-server";
+import { fetchWhole } from "./whole-answer";
 import { projectIdForPath as boardIdForPath } from "../../../shared/board";
 import { canonicalTmpRoot } from "./file-project";
 import { openAddMenuItem } from "./add-menu";
-import { wholeAnswer } from "./whole-answer";
 
 
 const AUDIT_JS = readFileSync(join(__dirname, "ui-audit.js"), "utf8");
@@ -109,7 +109,7 @@ export async function stubProbes(page: Page, opts?: { running?: number }) {
   // closed via the API does not have one, so the debt has to be built in full
   // here.
   await page.route((url) => /\/api\/(all-boards|boards\/[^/]+)\/tasks$/.test(url.pathname), async (route) => {
-    const res = await wholeAnswer(route);
+    const res = await fetchWhole(route);
     const body = (await res.json()) as { tasks?: Array<{ text?: string; status?: string; landingState?: string | null; deliveryCommit?: string | null }> };
     for (const t of body.tasks ?? []) {
       if (t.status === "done" && unlandedTitles.includes(t.text ?? "")) {

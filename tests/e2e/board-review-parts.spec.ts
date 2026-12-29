@@ -11,7 +11,7 @@ import { resetPaneStore, seedProjectPane } from "./helpers/api-fixtures";
 import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { VIDEO_ON } from "./video-evidence";
-import { wholeAnswer } from "./helpers/whole-answer";
+import { fetchWhole } from "./helpers/whole-answer";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -129,7 +129,7 @@ test("the badge, the bell and the first part say one number, and a card that sta
 
 test("a server older than the field: the card is up to the person, with the generic sentence", async ({ page }) => {
   await page.route(/\/api\/all-boards\/tasks(\?|$)/, async (route) => {
-    const res = await wholeAnswer(route);
+    const res = await fetchWhole(route);
     const body = await res.text();
     await route.fulfill({ response: res, body: body.replace(/"reviewPlace":/g, '"reviewPlaceOfALaterServer":') });
   });
@@ -221,7 +221,7 @@ test("a finished card with no question: approve filled, correct beside it, the o
 test("a card of the CI phase with a question is up to the person, in Review, and the numbers agree", async ({ page }) => {
   // Only an approval writes the phase, and it takes a branch and a queue: here it is on the wire, over the server's own place.
   await page.route(/\/api\/all-boards\/tasks(\?|$)/, async (route) => {
-    const res = await wholeAnswer(route);
+    const res = await fetchWhole(route);
     if (!res.ok()) { await route.fulfill({ response: res }); return; }
     const body = (await res.json()) as { tasks?: { id: string }[] } | { id: string }[];
     for (const t of Array.isArray(body) ? body : body.tasks ?? []) if (t.id === scene.ids.form) Object.assign(t, { stage: "ci" });
