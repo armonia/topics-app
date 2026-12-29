@@ -401,7 +401,7 @@ fn judged(word: &str, field: &str, text: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_scheduled_pass_clears_a_green_card_and_lands_it() {
-    let rig = Rig::new("scheduled-clear", &[judged("ok", "note", "does what the card asks")]).scheduled();
+    let rig = Rig::new("scheduled-clear", &[judged("ok", "note", "fatta: the card (prova: card.txt)")]).scheduled(); // allow-italian: the reviewer's vocabulary
 
     rig.swept_until(|rig| status_of_card(&rig.app) == "done").await;
 
@@ -412,6 +412,18 @@ async fn a_scheduled_pass_clears_a_green_card_and_lands_it() {
     assert_eq!(rig.one("SELECT CAST(COUNT(*) AS TEXT) FROM scheduled_review_judgments").as_deref(), Some("1"));
     // `gh` said nothing of a pull request: the card says the review went without its CI.
     assert!(rig.thread().contains("CI della PR: non letta"), "{}", rig.thread());
+}
+
+/// @covers KANBAN-REVIEW-REQUESTS-02
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scheduled_ok_with_no_list_of_the_requests_clears_nothing() {
+    let rig = Rig::new("scheduled-unlisted", &[judged("ok", "note", "does what the card asks")]).scheduled();
+
+    rig.swept_until(|rig| rig.one("SELECT (SELECT outcome FROM scheduled_review_outcomes LIMIT 1)").is_some()).await;
+
+    assert_eq!(rig.one("SELECT outcome FROM scheduled_review_outcomes ORDER BY id LIMIT 1").as_deref(), Some("unmeasured"));
+    assert_eq!((status_of_card(&rig.app).as_str(), rig.row()), ("review", None));
+    rig.not_merged();
 }
 
 #[tokio::test(flavor = "multi_thread")]

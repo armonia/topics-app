@@ -273,6 +273,22 @@ impl<D: ReviewDoors + ?Sized> Guarded<'_, D> {
     }
 }
 
+impl<D: ReviewDoors + ?Sized> Guarded<'_, D> {
+    /// The send-back of a delivery. Refused because the rounds are spent, the card is a
+    /// person's and says why: staying silent would ask the model again at every pass,
+    /// until one "ok" by chance landed it.
+    fn send_back(&mut self, card: &ScheduledReviewCard, why: &str, reason: &str, refused: Verdict) -> Verdict {
+        if self.bounce(card, why) {
+            return verdict(Outcome::Bounced, reason);
+        }
+        if self.0.decided_since(card) || self.0.turn_is_live(card) || !self.0.rounds_spent(card) {
+            return refused;
+        }
+        self.0.say_capped(card, reason);
+        verdict(Outcome::Person, format!("{reason}; the send-back is exhausted"))
+    }
+}
+
 /// One card's pass. The caller has already checked [`scheduled_review_due`].
 pub fn review_scheduled(card: &ScheduledReviewCard, doors: &mut (impl ReviewDoors + ?Sized), policy: &(impl ReviewPolicy + ?Sized), now_ms: i64) -> ScheduledReviewOutcome {
     let mut guarded = Guarded(doors);
@@ -411,7 +427,7 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
     if !no_bar && (card.checks_state != Some(ChecksState::Pass) || !policy.same_commit(card.checks_commit.as_deref(), Some(commit))) {
         return skipped();
     }
-    if deps.0.turn_is_live(card) {
+    if deps.0.turn_is_live(card) || deps.0.left_at_cap(card) {
         return skipped();
     }
     // Stamped before it starts, whatever it ends in.
@@ -425,14 +441,14 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
     }
 
     if let Some(earlier) = deps.0.bounced_before(card).filter(|e| !e.is_empty()) {
-        return if deps.bounce(card, &redelivery_message(commit, &earlier)) { verdict(Outcome::Bounced, "the same commit delivered again after a red") } else { skipped() };
+        return deps.send_back(card, &redelivery_message(commit, &earlier), "the same commit delivered again after a red", skipped());
     }
 
     if let Ok(Some(claims)) = deps.0.false_main_claims(card) {
         if !claims.is_empty() {
             let named = claims.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
             let why = format!("Ripasso a orario su `{}`: dici che {named} è già su main, ma origin/main non ha quel commit. Consegna il lavoro invece di dichiararlo fatto.", short(commit));
-            return if deps.bounce(card, &why) { verdict(Outcome::Bounced, "a claim of already on main that origin/main does not bear out") } else { skipped() };
+            return deps.send_back(card, &why, "a claim of already on main that origin/main does not bear out", skipped());
         }
     }
 
@@ -459,7 +475,7 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
     match ci {
         Some(PrCi::Red(name)) => {
             let message = format!("{}. The pull request CI is red on `{}`: check `{name}`.\n\nFix it on your branch, commit, push and put the card back in review.", "Rimandata dal ripasso a orario", short(commit)); // allow-italian: the mark the bounce cap counts
-            return if deps.bounce(card, &message) { verdict(Outcome::Bounced, format!("pull request CI red: {name}")) } else { skipped() };
+            return deps.send_back(card, &message, &format!("pull request CI red: {name}"), skipped());
         }
         Some(PrCi::Held(why)) => return verdict(Outcome::Held, format!("pull request CI: {why}")),
         Some(PrCi::UnitRan) | None => {}
@@ -476,7 +492,7 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
         InspectionReport::Red { .. } | InspectionReport::Conflict { .. } => {
             let message = scheduled_review_message(commit, &report).unwrap_or_default();
             let reason = if matches!(report, InspectionReport::Red { .. }) { "tests red" } else { "conflict with main" };
-            return if deps.bounce(card, &message) { verdict(Outcome::Bounced, reason) } else { skipped() };
+            return deps.send_back(card, &message, reason, skipped());
         }
     }
 
@@ -488,11 +504,8 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
     let sensed = sensed.unwrap_or_else(|why| Sensed::Verdict(SenseVerdict::Unmeasured { why }));
     let sense = match sensed {
         Sensed::Split(chunks) => {
-            return if deps.bounce(card, &split_message(commit, chunks)) {
-                verdict(Outcome::Bounced, "the delivery is too large: sent back to be split")
-            } else {
-                verdict(Outcome::Held, "the delivery is too large and the send-back was refused")
-            };
+            let held = verdict(Outcome::Held, "the delivery is too large and the send-back was refused");
+            return deps.send_back(card, &split_message(commit, chunks), "the delivery is too large: sent back to be split", held);
         }
         Sensed::Verdict(v) => v,
     };
@@ -511,7 +524,7 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
         SenseVerdict::Reject { why, mark, .. } => {
             let mark = mark.map(|m| format!("\n\n{m}")).unwrap_or_default();
             let message = format!("Ripasso a orario su `{}`: {why}{mark}", short(commit));
-            return if deps.bounce(card, &message) { verdict(Outcome::Bounced, why) } else { skipped() };
+            return deps.send_back(card, &message, &why, skipped());
         }
         SenseVerdict::Answer { text } => {
             return if deps.answer(card, &text) { verdict(Outcome::Answered, "a technical question answered") } else { skipped() };

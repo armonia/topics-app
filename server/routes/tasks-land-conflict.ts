@@ -169,5 +169,5 @@ export function createLandConflicts(deps: LandConflictDeps) {
     }
   }
 
-  return { conflictStep: step, returnConflict, landConflict };
+  return { conflictStep: step, returnConflict, landConflict, cappedOut };
 }
