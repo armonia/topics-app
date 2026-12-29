@@ -51,6 +51,11 @@ export interface ParentSnapshotInput {
   snapshotBranch: string;
   /** Commits of origin's default to carry along for a receiver that has not fetched lately (`bundleBranch`). */
   marginCommits?: number;
+  /**
+   * Bundle this commit as it is, instead of `HEAD` plus the working tree: a follow-up
+   * starts from the branch the child's earlier run brought home.
+   */
+  startFrom?: string;
   run?: GitRunner;
 }
 
