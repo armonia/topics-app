@@ -93,8 +93,9 @@ for (const view of [
           await expect(page.getByTestId(`project-board-${name}`)).toBeVisible({ timeout: 1_000 });
         }
         const cuts = await Promise.all(NAMES.map(async (name) => [name, await row(name).locator('[data-row-name="project"]').evaluate((el) => el.scrollWidth - el.clientWidth)] as const));
-        // Linux draws with a wider font than any device the app runs on. On a Mac and on Windows no letter is cut.
-        expect(cuts.filter(([, cut]) => cut > (linux ? 14 : 0)), "names with letters cut, in px").toEqual([]);
+        // Linux draws with a wider font than any device the app runs on, and the air before the first sign (8px) is the
+        // name's to give. On a Mac and on Windows no letter is cut.
+        expect(cuts.filter(([, cut]) => cut > (linux ? 22 : 0)), "names with letters cut, in px").toEqual([]);
       }).toPass({ timeout: 40_000 });
       for (const name of [SHORT, ...NAMES]) await expect(row(name), "the share of the limit is in the menu alone").not.toContainText("%");
       await page.screenshot({ path: test.info().outputPath(`names-${view.width}.png`) });

@@ -41,7 +41,7 @@ const REVIEW_EN: Dict = {
   'board.review.closed': "the card closes",
   'board.review.agentResumes': "the agent goes on",
   'board.review.leavesIn': "leaves in {n} s",
-  'board.review.undo': "Undo",
+  'board.review.undo': "Cancel",
   'board.review.change': "Change",
   'board.review.keep': "Keep “{said}”",
   'board.review.allAnswered': "{n} answers given",

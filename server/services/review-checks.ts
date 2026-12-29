@@ -345,8 +345,7 @@ interface RunOpts {
   spawn?: typeof runOne;
   /** Chiamato dopo ogni comando: serve a mostrare l'avanzamento senza aspettare la fine. */
   onProgress?: (run: CheckRun, index: number, total: number) => void;
-  /** What a check under way is doing: from the moment it starts, and at every wait of its own. */
-  onStep?: (index: number, state: CheckUnderWay) => void;
+  onStep?: (index: number, state: CheckUnderWay) => void; // from the start of each check, and at every wait of its own
   signal?: AbortSignal;
   /**
    * Which install roots still need `bun install`, injected by the tests so they

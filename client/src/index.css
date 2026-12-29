@@ -2754,8 +2754,6 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 .row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px, var(--sign, 0px)); }
 /* A project has two commands at its end: they come over the sign and the time, never over a pill beside them. */
 .row-head:has(> .row-actions) > .row-end { min-width: max(52px, var(--sign, 0px)); }
-/* A finger sees no command on a row that is not in front: the time leaves that room to the name. */
-@media (hover: none) { .row-head:not([aria-selected="true"], [data-front]):has(> .row-actions:not([data-pending])) > .row-end { min-width: max(22px, var(--sign, 0px)); } }
 /* Under a finger its arrow answers on 44, two pixels over each edge of the header. */
 @media (pointer: coarse) { .row-head { overflow: visible; } }
 /* Beside the pills the moving mark is enough: its time leaves the room to the name. */
