@@ -92,32 +92,26 @@ func handle(_ client: Int32, requirement: String) {
     posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
     posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], 1)
     posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], 2)
-    posix_spawn_file_actions_addclose(&actions, pipeEnds[0])
-    posix_spawn_file_actions_addclose(&actions, client)
     posix_spawn_file_actions_addchdir_np(&actions, cwd)
     var attributes: posix_spawnattr_t?
     posix_spawnattr_init(&attributes)
-    // A group of its own, so a Stop ends everything it started.
-    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
+    // A group of its own, so a Stop ends everything it started. And nothing but
+    // the three descriptors above: what the command leaves running holds neither
+    // the listener, nor the caller, nor a second end of the pipe.
+    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
     posix_spawnattr_setpgroup(&attributes, 0)
-    let argv = ["/bin/sh", "-c", command].map { strdup($0) } + [nil]
-    let envp = environment.map { strdup($0) } + [nil]
+    // The types are written out: the compiler of macOS 26 does not infer them.
+    let argv: [UnsafeMutablePointer<CChar>?] = ["/bin/sh", "-c", command].map { strdup($0) } + [nil]
+    let envp: [UnsafeMutablePointer<CChar>?] = environment.map { strdup($0) } + [nil]
     var child: pid_t = 0
     let started = posix_spawn(&child, "/bin/sh", &actions, &attributes, argv, envp) == 0
     close(pipeEnds[1])
-    var buffer = [UInt8](repeating: 0, count: 4096)
     var status: Int32 = 0
     if started {
-        var watched = [pollfd(fd: pipeEnds[0], events: Int16(POLLIN), revents: 0), pollfd(fd: client, events: Int16(POLLIN), revents: 0)]
-        while poll(&watched, 2, -1) > 0 {
-            if watched[1].revents != 0 {
-                kill(-child, SIGKILL)
-                break
-            }
-            let n = read(pipeEnds[0], &buffer, buffer.count)
-            if n <= 0 || !send(client, "O", Array(buffer[0..<n])) { break }
-        }
-        waitpid(child, &status, 0)
+        relayOutput(
+            pipeEnds[0], to: client,
+            ended: { waitpid(child, &status, WNOHANG) != 0 },
+            stop: { kill(-child, SIGKILL) })
     }
     close(pipeEnds[0])
     let code = !started ? 126 : (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
