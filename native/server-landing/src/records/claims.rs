@@ -12,7 +12,7 @@ use super::card_work_dirs::card_work_dirs;
 use super::report_checks::{check_report, git_questions, BoardLinks, RepoProbe};
 use super::report_probe::{probe_for_root, SearchContext};
 use super::{full, rows, str_of, RecordError, Records};
-use crate::ports::{BoardWrite, NewComment, ReportRoots, Runner};
+use crate::ports::{BoardWrite, NewComment, ReportRoots, Runner, TaskBoard};
 
 /// The one slot of the note: emptied at every delivery, filled at most once.
 pub const DELIVERY_CLAIM_SLOT: &str = "[consegna]"; // allow-italian: prefix stored in the thread
@@ -172,48 +172,52 @@ impl Records<'_> {
         if asks_git {
             return Ok(Some(late));
         }
-        self.write_claim_note(&late, &probe_for_root(Path::new(&late.root)).unasked())?;
+        write_claim_note(self.board, &late, &probe_for_root(Path::new(&late.root)).unasked())?;
         Ok(None)
     }
+}
 
+impl LateNote {
     /// Asks git and writes the note, unless the card was delivered again meanwhile.
-    pub fn finish_late_note(&self, late: &LateNote, generations: &DeliveryGenerations, runner: &dyn Runner) {
-        let answers = probe_for_root(Path::new(&late.root)).prepare(runner, &late.reports, &late.context);
-        if generations.is_latest(&late.task, late.generation) && self.write_claim_note(late, &answers).unwrap_or(false) {
-            self.board.late_note_written(&late.task, late.project.as_deref());
+    /// It takes no connection: git may answer after minutes, and nobody holds a reader
+    /// of the database for that long, or while waiting to write.
+    pub fn finish(&self, board: &dyn TaskBoard, generations: &DeliveryGenerations, runner: &dyn Runner) {
+        let answers = probe_for_root(Path::new(&self.root)).prepare(runner, &self.reports, &self.context);
+        if generations.is_latest(&self.task, self.generation) && write_claim_note(board, self, &answers).unwrap_or(false) {
+            board.late_note_written(&self.task, self.project.as_deref());
         }
     }
+}
 
-    /// True when there was something to note.
-    fn write_claim_note(&self, note: &LateNote, probe: &dyn RepoProbe) -> Result<bool, RecordError> {
-        let mut lines: Vec<String> = Vec::new();
-        for report in &note.reports {
-            for finding in check_report(report, probe, Some(&note.context.known_ids), Some(&note.board)) {
-                let line = format!("- {}", finding.detail);
-                // A report in prose with nothing to look up is legitimate.
-                if finding.code != "nothing-to-check" && !lines.contains(&line) {
-                    lines.push(line);
-                }
+/// True when there was something to note.
+fn write_claim_note(board: &dyn TaskBoard, note: &LateNote, probe: &dyn RepoProbe) -> Result<bool, RecordError> {
+    let mut lines: Vec<String> = Vec::new();
+    for report in &note.reports {
+        for finding in check_report(report, probe, Some(&note.context.known_ids), Some(&note.board)) {
+            let line = format!("- {}", finding.detail);
+            // A report in prose with nothing to look up is legitimate.
+            if finding.code != "nothing-to-check" && !lines.contains(&line) {
+                lines.push(line);
             }
         }
-        if lines.is_empty() {
-            return Ok(false);
-        }
-        lines.truncate(8);
-        let found = format!("{DELIVERY_CLAIM_SLOT} {} rivendicazione/i del rapporto non si verificano:\n{}", lines.len(), lines.join("\n")); // allow-italian: note the reviewer reads
-        let why = "Non blocca l'approvazione: e' un controllo meccanico e puo' sbagliare. Ma ognuna di queste si controlla in due secondi, ed e' esattamente cio' che nessuno faceva sulle 14 carte chiuse senza lavoro."; // allow-italian: note the reviewer reads
-        let comment = NewComment {
-            task_id: &note.task,
-            author: "verifier",
-            kind: Some("review-note"),
-            project_id: note.project.as_deref(),
-            replaces: Some(DELIVERY_CLAIM_SLOT),
-            content: format!("{found}\n\n{why}"),
-            ..Default::default()
-        };
-        self.board.add_comment(&comment).map_err(RecordError::Failed)?;
-        Ok(true)
     }
+    if lines.is_empty() {
+        return Ok(false);
+    }
+    lines.truncate(8);
+    let found = format!("{DELIVERY_CLAIM_SLOT} {} rivendicazione/i del rapporto non si verificano:\n{}", lines.len(), lines.join("\n")); // allow-italian: note the reviewer reads
+    let why = "Non blocca l'approvazione: e' un controllo meccanico e puo' sbagliare. Ma ognuna di queste si controlla in due secondi, ed e' esattamente cio' che nessuno faceva sulle 14 carte chiuse senza lavoro."; // allow-italian: note the reviewer reads
+    let comment = NewComment {
+        task_id: &note.task,
+        author: "verifier",
+        kind: Some("review-note"),
+        project_id: note.project.as_deref(),
+        replaces: Some(DELIVERY_CLAIM_SLOT),
+        content: format!("{found}\n\n{why}"),
+        ..Default::default()
+    };
+    board.add_comment(&comment).map_err(RecordError::Failed)?;
+    Ok(true)
 }
 
 #[cfg(test)]
