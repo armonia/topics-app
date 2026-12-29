@@ -214,7 +214,7 @@ test.describe("Keys that answer", () => {
     expect(sent[0]).not.toContain("Answer to open question");
     await expect(question).toBeVisible();
 
-    // Empty: a number is a character, ArrowDown goes in on the recommended one.
+    // Empty: a number is a character, ArrowDown goes in on the recommended one, which stands first (Milan, Paris, Dublin).
     await expect(chatPage.messageInput).toHaveValue("");
     await chatPage.messageInput.focus();
     await page.keyboard.press("2");
@@ -223,12 +223,13 @@ test.describe("Keys that answer", () => {
     // Words were just in the field: the keys stay the message's until the reflex guard is past.
     await settle(page);
     await page.keyboard.press("ArrowDown");
-    await expect(option(1)).toBeFocused();
+    await expect(option(0)).toBeFocused();
+    await expect(option(0)).toContainText("Milan");
     await page.keyboard.press("ArrowDown");
-    await expect(option(2)).toBeFocused();
+    await expect(option(1)).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(question).toHaveCount(0, { timeout: 10_000 });
-    expect(sent.at(-1)).toContain("Dublin");
+    expect(sent.at(-1)).toContain("Paris");
   });
 
   test("nobody recommends: Enter in the empty chat field answers nothing, a number on the question does", async ({ page, request, chatPage }) => {
