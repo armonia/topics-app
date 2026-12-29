@@ -328,3 +328,45 @@ async fn a_card_carries_who_does_each_step_only_when_somebody_chose() {
     .await
     .unwrap();
 }
+
+/// A note that asks git takes no reader: it is written while others hold them all.
+///
+/// @covers RUSTSRV-10
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_claim_note_is_written_without_a_reader() {
+    let board = board("late-claims");
+    let db = connection(&board);
+    let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+    db.execute(
+        "INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('said', ?, 'agent:x', 'Fixed in commit 1a2b3c4d5e.', 'comment', ?)",
+        [&id, &board.now()],
+    )
+    .unwrap();
+    let held = Arc::new(std::sync::Barrier::new(5));
+    let (release, _) = tokio::sync::broadcast::channel::<()>(1);
+    for _ in 0..4 {
+        let (side, held, mut over) = (board.side.clone(), held.clone(), release.subscribe());
+        std::thread::spawn(move || {
+            side.read_blocking(|_| {
+                held.wait();
+                let _ = over.blocking_recv();
+                Ok(())
+            })
+        });
+    }
+    held.wait();
+    let (writer, task) = (board.clone(), id.clone());
+    let now = board.app.ctx.db.write(move |c| Ok(writer.delivery_claim_notes(c, &task, Some("p")))).await.unwrap();
+    assert!(now.is_empty(), "git was not asked: {now:?}");
+    let noted = || db.query_row("SELECT COUNT(*) FROM task_comments WHERE task_id = ? AND content LIKE '[consegna]%'", [&id], |r| r.get::<_, i64>(0)).unwrap();
+    // A minute at most: the old wait fails here instead of hanging.
+    for _ in 0..1200 {
+        if noted() > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let found = noted();
+    drop(release);
+    assert_eq!(found, 1, "the note waited for a reader");
+}

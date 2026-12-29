@@ -1,5 +1,6 @@
 /** The first message of a cloud session: the card, the branch to push and the delivery rules. */
 import type { CreateRunBody } from "../../services/node-client";
+import { WAIT_INSTRUCTIONS } from "./declared-wait";
 import { PROOF_INSTRUCTIONS } from "../../services/cloud-visual-proof";
 import { asksVisualProof } from "../../services/visual-proof-ask";
 
@@ -25,6 +26,7 @@ export function sessionPrompt(body: CreateRunBody, branch: string, revision: str
           `Prima di committare imposta l'identità git: \`git config user.name ${JSON.stringify(body.gitIdentity.name)}\` e \`git config user.email ${JSON.stringify(body.gitIdentity.email)}\` (oppure GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME e GIT_COMMITTER_EMAIL con gli stessi valori). Ogni commit deve avere quell'autore, mai un altro.`, // allow-italian: prompt text the cloud agent reads
         ]
       : []),
+    WAIT_INSTRUCTIONS,
     "Chiudi con un riassunto breve: cosa hai cambiato e come l'hai verificato.",
   ].join("\n");
 }

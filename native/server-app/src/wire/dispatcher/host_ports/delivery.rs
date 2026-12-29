@@ -297,6 +297,10 @@ pub(super) fn record_delivery(board: Arc<Board>, args: &Value) -> PortResult<()>
     run(board, |records| records.record_delivery(id, args["branch"].as_str(), args["commit"].as_str(), stat))
 }
 
+pub(super) fn set_delivery_branch(board: Arc<Board>, task_id: &str, branch: &str) -> PortResult<()> {
+    run(board, |records| records.set_delivery_branch(task_id, branch))
+}
+
 pub(super) fn remember_attempt_branch(board: Arc<Board>, task_id: &str, branch: &str) -> PortResult<()> {
     run(board, |records| records.remember_attempt_branch(task_id, branch))
 }

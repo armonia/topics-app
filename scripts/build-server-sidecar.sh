@@ -110,7 +110,19 @@ if [ "$OS" = "smoke" ]; then
   # The verdict is already printed when this runs, so the binary's own exit status
   # is not one: on Windows `kill` is TerminateProcess, no SIGTERM handler runs,
   # `wait` reports 143 and `set -e` turned a passed smoke into exit 143.
-  cleanup_smoke() { kill "$SMOKE_PID" 2>/dev/null; wait "$SMOKE_PID" 2>/dev/null || true; rm -rf "$WORK"; rm -f "$SOCK"; }
+  # Nor is removing the temp dir: Windows keeps the dead .exe locked for a moment
+  # after `wait`, and `rm -rf` answered "Device or resource busy" on a passed
+  # smoke. Retry briefly, then leave the folder behind (RELEASE-SMOKE-01).
+  cleanup_smoke() {
+    kill "$SMOKE_PID" 2>/dev/null || true
+    wait "$SMOKE_PID" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      rm -rf "$WORK" 2>/dev/null && break
+      sleep 0.5
+    done
+    [ ! -e "$WORK" ] || echo "[smoke] temp dir still locked, left behind: $WORK" >&2
+    rm -f "$SOCK" || true
+  }
   trap cleanup_smoke EXIT
   # Wait for the API.
   ok=""

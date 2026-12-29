@@ -27,6 +27,7 @@ import { readWorkflowRules } from "../services/board-workflow";
 import { readReviewCi, REVIEW_CI_NOTE_PREFIX, REVIEW_CI_UNREAD_NOTE, reviewCiExpiredNote } from "../services/review-ci-gate";
 import type { Task } from "../services/tasks";
 import { CI_WAIT_POLL_MS, createNodeDeliveryMeter } from "../services/node-delivery-meter";
+import { attachCardEvidence } from "../services/ci-evidence-fault";
 import type { StopCause } from "../lib/abort-cause";
 import { createCiPhase, landedOnMain } from "./tasks-ci-phase";
 import { githubMergeQueueMode } from "../services/land-merge-queue";
@@ -318,7 +319,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       const ci = await waitForNodeEntryCi(taskId, delivery, () => svc.get(taskId)?.task.status === t.status);
       return ci ? entryCiRefusal(ci, delivery.commit) : null;
     },
-    beforeSlot: { ci: deliveryCi, wait: sqliteReviewWaitStore(db), pollMs: opts?.nodeCiPollMs, publish: opts?.publishNodeBranch },
+    beforeSlot: {
+      ci: deliveryCi, wait: sqliteReviewWaitStore(db), pollMs: opts?.nodeCiPollMs, publish: opts?.publishNodeBranch,
+      attachEvidence: async (taskId, sha) => {
+        const cwd = await opts?.integrationRepo?.(taskId);
+        if (cwd) await attachCardEvidence({ svc, taskId, run: (argv, dir) => spawnCapped(argv, dir), at: { sha, cwd } });
+      },
+    },
     declaredChecks: (projectId) => svc.getBoardSettings(projectId).reviewChecks,
     checkout: opts?.nodeDeliveryCheckout,
     runGate: (taskId, projectId, legMs, checkout) => runChecksGate(taskId, projectId, legMs, checkout), cancelGate: (taskId) => late.cancelChecks(taskId),

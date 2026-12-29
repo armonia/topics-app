@@ -12,6 +12,7 @@ pub mod api;
 pub mod capacity;
 pub mod commands;
 pub mod creds;
+pub mod declared_wait;
 pub mod events;
 mod flight;
 pub mod gate;
