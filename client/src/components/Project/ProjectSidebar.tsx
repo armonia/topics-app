@@ -1289,9 +1289,7 @@ export function ProjectSidebar({
       // l'unica cosa che resta quando le due superfici sono identiche.
       // ISLANDS, not one panel (25/11: each section a card of its own): the
       // column has no ground or edge of its own, each section is a card
-      // (SECTION_ISLAND) on the window's ground.
-      // With its commands on the title row (`inlineBare`) the project starts
-      // behind that row: the column steps below it by itself, over the page too.
+      // (SECTION_ISLAND) on the window's ground, below the title row that carries its commands (`inlineBare`).
       className={`flex-shrink-0 flex flex-col overflow-hidden ${inlineBare ? 'mt-chrome-bar' : ''} ${over ? 'absolute inset-y-0 left-0 z-40 bg-app-chrome pt-1.5 shadow-lg drawer-enter' : 'relative'}`}
       style={{ width: over ? `min(${sidebarWidth}px, 80%)` : sidebarWidth }}
     >

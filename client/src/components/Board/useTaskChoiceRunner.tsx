@@ -16,17 +16,16 @@ interface RunnerOpts {
   onError: (message: string) => void;
   onNeedText?: () => void;
   /**
-   * IL TESTO GIÀ SCRITTO NEL CAMPO LIBERO DELLA SUPERFICIE, se ce n'è uno.
+   * THE TEXT ALREADY IN THE SURFACE'S FREE FIELD, when there is one.
    *
-   * «Rimanda indietro» e il bottone d'invio del campo libero chiamano lo STESSO
-   * `POST …/review` con la stessa decisione: la sola differenza era che il
-   * primo mandava `comment: undefined`. Quindi chi scriveva l'indicazione e poi
-   * premeva il bottone grande — che è quello che il pollice trova per primo, e
-   * il cui tooltip dice proprio «scrivi nel campo qui sotto» — rimandava la
-   * card all'agente MUTA, con la sua frase ancora nella casella.
+   * The send-back button and the field's own send button call the SAME
+   * `POST …/review` with the same decision: the only difference was that the
+   * first sent `comment: undefined`. Whoever wrote the note and then pressed the
+   * big button, the one a thumb finds first and whose tooltip says to write in
+   * the field below, sent the card back MUTE, the sentence still in the box.
    *
-   * È una funzione e non una stringa perché la riga si ridisegna a ogni tasto
-   * premuto nel campo: leggerlo al click costa un render in meno per carattere.
+   * A function and not a string because the row redraws at every key pressed in
+   * the field: read on the click, it costs one render less per character.
    */
   pendingText?: () => string;
   /**
@@ -38,7 +37,7 @@ interface RunnerOpts {
   onLanding?: (ticket: LandingTicket) => void;
 }
 
-/** Le scelte di questa card e come si eseguono. Una sola copia per le due forme. */
+/** The choices of this card and how they run: one copy for every form. */
 export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError, onNeedText, pendingText, onLanding }: RunnerOpts) {
   const confirm = useConfirm();
   const tr = useT();
@@ -59,8 +58,8 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
     if (running) return;
     if (choice.needsText) { onNeedText?.(); return; }
     if (choice.id === 'drop' && isAgentWorking(task.dispatchState)) {
-      // Archiviare un task con l'agent al lavoro gli taglia il turno, e il turno
-      // non torna indietro: si chiede. Su una card ferma la domanda sarebbe rumore.
+      // Archiving a task whose agent is working cuts its turn, and the turn does
+      // not come back: ask. On a card that stands still the question would be noise.
       const ok = await confirm({
         title: tr('board.choice.archiveRunning.title'),
         confirmLabel: tr('board.choice.archiveRunning.confirm'),
@@ -79,25 +78,24 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
         // "about to happen" from "happened". Who DRAWS the band is the caller
         // (card and drawer put it in two different places); here it is handed over.
         case 'land': onLanding?.((await boardApi.land(projectId, id, { force: forcesChecks })).landing); break;
-        // Rispondere a un task in review = `reject`: il server rimette il task
-        // in corso e fa ripartire LO STESSO tab dell'agente. E se nel campo
-        // libero c'è già un'indicazione, PARTE CON QUELLA: è la stessa chiamata
-        // che faceva il bottone d'invio del campo, quindi lasciarla indietro
-        // non era una scelta di disegno, era perderla.
+        // Answering a task in review = `reject`: the server puts it back in
+        // progress and restarts THE SAME tab of the agent. A note already in the
+        // free field GOES WITH IT: it is the call the field's own button makes,
+        // so leaving it behind was losing it, not a design choice.
         case 'send-back': await boardApi.review(projectId, id, 'reject', sendBackComment(words)); break;
         // `force` as the drawer does it: the button here already says «Approva
         // comunque» (see `acceptWord` in `taskChoices`), so the click IS the
         // explicit choice the server's gate asks for. Without it the card took
         // a 409 naming an API field to someone with no way to pass it.
         case 'accept': await boardApi.review(projectId, id, 'approve', undefined, { force: forcesChecks }); break;
-        // Esce dal giro dell'agente: in corso, con un nome sopra. `in_progress`
-        // non è auto-dispatchabile (parte da `todo`) e `dispatch_state` resta di
-        // una persona, quindi il reconciler non lo riprende.
+        // Out of the agent's round: in progress, with a name on it. `in_progress`
+        // is not dispatched by itself (that starts from `todo`) and `dispatch_state`
+        // stays a person's, so the reconciler does not take it back.
         case 'take-over': await boardApi.update(projectId, id, { status: 'in_progress', assignee: 'io' }); break;
         case 'drop': await boardApi.archive(projectId, id); break;
         case 'stop': await boardApi.stop(projectId, id); break;
-        // Steer: un commento su un task in corso lo bufferizza il dispatcher e
-        // lo consegna all'agente al turno dopo (come Claude Code).
+        // Steer: the dispatcher holds a comment on a task in progress and hands
+        // it to the agent at the next turn (as Claude Code does).
         case 'deliver-now':
           await boardApi.comment(projectId, id, tr('board.choice.deliverNow.message'));
           break;
