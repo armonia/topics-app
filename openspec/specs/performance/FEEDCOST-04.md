@@ -11,3 +11,8 @@ frame for a run, so their list is read every 15 s, and only while on screen.
 - **GIVEN** a window whose chats are all at rest
 - **WHEN** time passes with no frame
 - **THEN** no timer SHALL be armed for the streaming snapshot
+
+#### Scenario: a turn lights up with no frame of the list
+- **GIVEN** a window that took a turn for over because two snapshots in a row did not list it
+- **WHEN** a line or a tool call of that turn lights it again
+- **THEN** a follow-up round SHALL be armed, so that its end is caught even when its frame is lost

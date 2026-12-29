@@ -28,7 +28,7 @@ import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTopic } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
-import { STOP, serverStreaming, openChat, registryPolls, turnRelease, removeSilentToolCli } from "./helpers/silent-tool-live";
+import { STOP, serverStreaming, openChat, registrySettles, turnRelease, removeSilentToolCli } from "./helpers/silent-tool-live";
 
 hermetic(test);
 
@@ -57,8 +57,7 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
       // The registry says nothing is running, to this page only: its reconciler
       // settles the live turn, as every window did before the server fix.
       await page.route("**/api/topics/streaming", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sessions: [] }) }));
-      await registryPolls(page, 2);
-      await expect(page.locator(STOP)).toHaveCount(0);
+      await registrySettles(page);
       expect(await serverStreaming(request, sessionKey)).toBe(true);
 
       // The turn's next line is a live frame of it.
@@ -67,8 +66,7 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
       await expect(stop, "a live line did not light the turn again").toBeVisible({ timeout: 3_000 });
 
       // Settled again, and its next tool call is a live frame too.
-      await registryPolls(page, 2);
-      await expect(page.locator(STOP)).toHaveCount(0);
+      await registrySettles(page);
       release.now(".2");
       await expect(page.getByText("echo relit").first()).toBeVisible({ timeout: 45_000 });
       await expect(stop, "a live tool call did not light the turn again").toBeVisible({ timeout: 3_000 });

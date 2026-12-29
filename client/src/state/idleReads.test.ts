@@ -59,6 +59,32 @@ describe('the streaming snapshot', () => {
     refresh.stop();
   });
 
+  // A turn taken for over can be lit again by one of its own lines, which is no frame of the list: with no round armed,
+  // a lost end would leave its Stop on for good.
+  test('a turn lit with no frame of the list keeps one follow-up armed', async () => {
+    const timers = manualTimers();
+    let lit = false;
+    let reads = 0;
+    const refresh = createStreamingRefresh(async () => { reads++; return lit; }, timers);
+    await drain();
+    refresh.lit(() => lit);
+    expect(timers.waiting()).toEqual([]);
+
+    lit = true;
+    refresh.lit(() => lit);
+    refresh.lit(() => lit);
+    expect(timers.waiting()).toEqual([BUSY_FOLLOW_MS]);
+    expect(reads).toBe(1);
+    lit = false;
+    await timers.fire(BUSY_FOLLOW_MS);
+    expect(reads).toBe(2);
+    expect(timers.waiting()).toEqual([]);
+
+    refresh.stop();
+    refresh.lit(() => true);
+    expect(timers.waiting()).toEqual([]);
+  });
+
   test('a socket that came back is read at once and once more', async () => {
     const timers = manualTimers();
     let reads = 0;
