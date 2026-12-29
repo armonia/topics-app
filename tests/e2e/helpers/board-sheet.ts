@@ -3,7 +3,9 @@ import { expect, type Locator, type Page } from "@playwright/test";
 /** What the bar has no room for is in the sheet of its button (CHROME-UNDER-04): opened here. `board` names which one, where two are mounted. */
 export async function openBoardSheet(page: Page, board: Page | Locator = page): Promise<void> {
   const door = board.getByTestId("board-filters-open");
-  if ((await door.count()) === 0 || (await door.getAttribute("aria-expanded")) === "true") return;
+  // Every board has it: while the columns are read again the bar is away for a moment.
+  await expect(door.first()).toBeVisible();
+  if ((await door.getAttribute("aria-expanded")) === "true") return;
   await door.click();
   await expect(page.getByTestId("board-filters-sheet")).toBeVisible();
 }

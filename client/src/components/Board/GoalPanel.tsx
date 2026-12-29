@@ -19,6 +19,7 @@ import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
 import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
 import { cardWaitLine } from '../../lib/card-chain';
+import { reviewPlaceText } from '../../lib/reviewPlace';
 import { goalCounts, goalKey, goalState, groupCounts, personQuestion, waitsOnMachine, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
@@ -188,7 +189,8 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
   const groupName = (g: GoalGroup) => (g.milestoneId === null ? tr('board.goal.noArea') : g.areaName);
   const trends = forecast?.trends;
   const elsewhere = versions.filter((v) => !v.closed && v.projectId === goal.projectId && v.key !== goal.key);
-  const whyStill = (t: Goal['technical'][number]) => (t.waitsOn ? cardWaitLine(t.waitsOn, tr, locale) : t.waitOnPerson?.detail ?? '');
+  const whyStill = (t: Goal['technical'][number]) => (t.reviewPlace?.section === 'moving' ? reviewPlaceText(t.reviewPlace, tr)
+    : t.waitsOn ? cardWaitLine(t.waitsOn, tr, locale) : t.waitOnPerson?.detail ?? '');
 
   const run = async (write: Promise<unknown>) => {
     setFailed(false);

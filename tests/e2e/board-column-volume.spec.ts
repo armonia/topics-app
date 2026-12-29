@@ -229,7 +229,15 @@ test.describe("Kanban — il volume di una colonna", () => {
     // E la prova che «bersaglio» significa ANCHE trascinabile: l'ultima card
     // della colonna, quella che un tetto avrebbe tolto per prima, cambia
     // colonna. In fondo alla colonna la finestra la disegna.
-    await body.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    // The list learns its height as it draws: taken to its end until it stays there, clear of the composer.
+    await expect(async () => {
+      const left = await body.evaluate(async (el) => {
+        el.scrollTop = el.scrollHeight;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return el.scrollHeight - el.clientHeight - el.scrollTop;
+      });
+      expect(left).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 10000 });
     await expect(body.locator("[data-board-virtual-list] > *").last().locator("[data-task-card]")).toHaveCount(1);
     const ultima = cardsIn(page, "todo").last();
     const id = await ultima.getAttribute("data-task-card");

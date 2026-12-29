@@ -88,8 +88,8 @@ test.describe("Versions", () => {
     for (const [text, status] of [[STUCK, "in_progress"], [ASKS, "in_progress"], [LOOSE, "todo"], [NOTES, "todo"]]) {
       ids[text!] = (await post<{ id: string }>(`/api/boards/${PROJECT_ID}/tasks`, { text, status })).id;
     }
-    // Both delivered with a question: one the board wrote about its own landing, one for a person.
-    for (const [text, humanAsk] of [[STUCK, "Land fermo: la coda non parte"], [ASKS, "Quale pagina prezzi pubblico?"]]) {
+    // Both delivered: one with nothing to ask, one with a question for a person.
+    for (const [text, humanAsk] of [[STUCK, undefined], [ASKS, "Quale pagina prezzi pubblico?"]]) {
       await post(`/api/test/tasks/${ids[text!]}/bind-topic`, { topicId });
       const res = await request.patch(`${E2E_BASE}/api/sessions/${encodeURIComponent(`topic:${topicId!.slice(0, 8)}`)}/tasks/${ids[text!]}`, {
         data: { status: "review", summary: "**Cosa e perché**: done.", humanAsk },
@@ -129,7 +129,10 @@ test.describe("Versions", () => {
     removeTmpDir(BARE_PATH);
   });
 
-  test("a technical wait stays inside its version, a person's does not", async ({ page }) => {
+  test("a technical wait stays inside its version, a person's does not", async ({ page, request }) => {
+    // Its checks are running: Review says it goes on by itself, so it stays in its version.
+    const seeded = await request.post(`${E2E_BASE}/api/test/tasks/${ids[STUCK]}/checks`, { data: { state: "running" } });
+    expect(seeded.ok(), await seeded.text()).toBe(true);
     await openBoard(page);
     const card = versionCard(page, VERSION);
     await expect(card.getByTestId("goal-technical")).toContainText("1");

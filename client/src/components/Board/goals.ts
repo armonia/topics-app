@@ -244,13 +244,10 @@ type Waiter = Pick<BoardTask, 'status' | 'archived' | 'reviewPlace' | 'waitOnPer
  * Does the card really wait for a person? `waitOnPerson` minus the technical
  * cases: a note of the machine, and a review that only waits for CI, landing or
  * another card. In review the server's place is the answer, the one the column
- * and the badge already show, but for a note of the machine.
+ * and the badge already show.
  */
 export function awaitsPerson(task: Waiter): boolean {
-  if (task.status === 'review' && task.reviewPlace) {
-    if (!taskWaitsOnPerson(task)) return false;
-    if (task.waitOnPerson?.reason !== 'question' && task.waitOnPerson?.reason !== 'human_ask') return true;
-  }
+  if (task.status === 'review' && task.reviewPlace) return taskWaitsOnPerson(task);
   const wait = task.waitOnPerson;
   if (!wait) return false;
   if (wait.reason === 'human_ask') return task.humanAskClass !== 'system' && !isMachineAsk(wait.detail?.trim());
@@ -261,10 +258,10 @@ export function awaitsPerson(task: Waiter): boolean {
 
 const isTechnicalWait = (wait: Waiter['waitsOn']): boolean => wait?.kind === 'proposal' || wait?.kind === 'time' || wait?.kind === 'cards';
 
-/** A still card that nobody has to act on: a time, a landing, CI, another card, or a note of the machine. */
+/** A still card that nobody has to act on: a time, a landing, CI, another card, a review that goes on by itself, or a note of the machine. */
 export function waitsOnMachine(task: Waiter): boolean {
   if (awaitsPerson(task)) return false;
-  return !!task.waitOnPerson || isTechnicalWait(task.waitsOn);
+  return !!task.waitOnPerson || task.reviewPlace?.section === 'moving' || isTechnicalWait(task.waitsOn);
 }
 
 /** The question a card asks the person, or nothing: never a machine's note, never an amount of money. */
