@@ -411,7 +411,12 @@ impl TaskStore for Fake {
     fn claim_interruption(&self, args: Value) -> PortResult<Option<Value>> {
         let id = arg(&args, "taskId").to_string();
         let note = json!({ "author": "system", "content": arg(&args, "note") });
-        Ok(Some(self.state().comment(&id, &note)))
+        let mut state = self.state();
+        // A slot holds one row, as in the task service.
+        if let (Some(slot), Some(thread)) = (args.get("slot").and_then(Value::as_str), state.comments.get_mut(&id)) {
+            thread.retain(|c| !(arg(c, "author") == "system" && arg(c, "content").starts_with(slot)));
+        }
+        Ok(Some(state.comment(&id, &note)))
     }
     fn claim_nudge(&self, args: Value) -> PortResult<String> {
         Ok(arg(&args, "text").to_string())
@@ -442,8 +447,9 @@ impl TaskStore for Fake {
         unless_thrown(self.rule("overflowToMachine", json!([args])).unwrap_or_default())?;
         self.state().edit(arg(&args, "taskId"), |c| set(c, "machineId", args.get("machineId").cloned().unwrap_or(Value::Null))).map(Some)
     }
-    fn pending_reopen(&self, _args: Value) -> PortResult<Option<Value>> {
-        Ok(None)
+    fn pending_reopen(&self, args: Value) -> PortResult<Option<Value>> {
+        // A test states the rejection still to deliver on the card itself.
+        Ok(self.state().cards.get(arg(&args, "taskId")).and_then(|c| c.get("pendingReopen")).filter(|r| !r.is_null()).cloned())
     }
     fn raise_agent_usage(&self, args: Value) -> PortResult<Value> {
         self.note("raiseAgentUsage", args.clone());
