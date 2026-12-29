@@ -293,13 +293,16 @@ fn nothing_moves_the_branch_or_rewrites_the_tree_of_a_live_checkout() {
         "git checkout-index --prefix=$D/ -a", "GIT_INDEX_FILE=$(mktemp) git checkout-index -a -f",
         "cat <<EOF\nbody\nEOF\ngit checkout card",
     ];
+    let other = Path::new(&live).with_file_name("another-checkout");
+    std::fs::create_dir_all(&other).expect("folder");
+    let other = other.to_string_lossy();
     for command in refused {
         assert!(hook(command, &live).is_some_and(|why| why.contains("live checkout")), "let through: {command}");
         assert!(live_checkout_refusal(command, &live, &live).is_some(), "let through: {command}");
         assert_eq!(hook(command, &linked), None, "a linked worktree is the agent's own: {command}");
         // A destination nothing can read is doubted whatever the production checkout is.
         if !command.contains("=$D") {
-            assert_eq!(live_checkout_refusal(command, &live, "/another/checkout"), None, "not the production one: {command}");
+            assert_eq!(live_checkout_refusal(command, &live, &other), None, "not the production one: {command}");
         }
     }
     for command in [format!("git -C {live} checkout -b x"), format!("cd {live} && git checkout -B x"), format!("cd '{live}'; git stash")] {
@@ -347,10 +350,12 @@ fn the_production_checkout_takes_no_commit_merge_or_restore() {
         "git checkout -- f.txt", "git checkout .", "git restore .", "git commit -qm x", "git merge --ff-only HEAD",
         "git pull --ff-only", "git update-ref refs/heads/main HEAD",
     ];
+    // The one a worktree shares with the live checkout: its branch.
+    let shared = "git update-ref refs/heads/main HEAD";
     for command in commands {
         assert_eq!(hook(command, &live), None, "another main working tree: {command}");
         assert!(live_checkout_refusal(command, &live, &live).is_some(), "let through: {command}");
-        assert_eq!(live_checkout_refusal(command, &linked, &live), None, "a linked worktree: {command}");
+        assert_eq!(live_checkout_refusal(command, &linked, &live).is_some(), command == shared, "a linked worktree: {command}");
     }
 }
 

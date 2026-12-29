@@ -26,6 +26,8 @@ export interface LivePlace {
   inside(path: string, root: string): boolean;
   /** The nearest folder at or above `dir` holding a `.git`. */
   top(dir: string): string | null;
+  /** True when the folder `root` can be told apart from the others. */
+  known(root: string): boolean;
   isDir(path: string): boolean;
   join(base: string, tail: string): string;
 }
@@ -55,15 +57,18 @@ export const NODE_DISK: GuardDisk = nodeDisk({ lstatSync, readlinkSync, statSync
 
 export function livePlace(disk: GuardDisk): LivePlace {
   const windows = process.platform === "win32";
-  // Git Bash spells a drive `/c/x`.
-  const native = (p: string): string => (windows ? p.replace(/^\/([a-zA-Z])(?=\/|$)/, "$1:") : p);
+  // Windows puts `\\?\` on a canonical path, and Git Bash spells a drive `/c/x`.
+  const native = (p: string): string => (windows
+    ? p.replace(/^[\\/]{2}\?[\\/]UNC(?=[\\/])/i, "/").replace(/^[\\/]{2}\?[\\/]/, "").replace(/^\/([a-zA-Z])(?=\/|$)/, "$1:")
+    : p);
   const isAbsolute = (p: string): boolean => /^([a-zA-Z]:)?[\\/]/.test(p);
   const join = (base: string, tail: string): string =>
     (isAbsolute(native(tail)) ? native(tail) : `${base.replace(/[\\/]+$/, "")}/${tail}`);
   const split = (p: string): string[] => p.split(windows ? /[\\/]/ : "/");
   const resolve = (path: string): string | null => {
     const full = native(path);
-    const drive = full.match(/^[a-zA-Z]:/)?.[0] ?? "";
+    // A network share keeps both its leading separators.
+    const drive = full.match(/^[a-zA-Z]:/)?.[0] ?? (windows && /^[\\/]{2}/.test(full) ? "/" : "");
     const todo = split(full.slice(drive.length));
     let done: string[] = [];
     let hops = 0;
@@ -84,10 +89,13 @@ export function livePlace(disk: GuardDisk): LivePlace {
   // A `.git` FILE that points into `worktrees/`: a checkout with a HEAD and an index of its own.
   const linked = (dir: string): boolean =>
     /^gitdir:.*[\\/]worktrees[\\/][^\\/\r\n]+[\\/]?\s*$/.test(disk.read(`${dir.replace(/\/$/, "")}/.git`) ?? "");
-  const inside = (path: string, root: string): boolean => {
+  const identity = (root: string): string | null => {
     const rootPath = resolve(root);
-    const wanted = rootPath === null ? null : disk.id(rootPath);
-    if (wanted === null) return false;
+    return rootPath === null ? null : disk.id(rootPath);
+  };
+  const inside = (path: string, root: string): boolean => {
+    const wanted = identity(root);
+    if (wanted === null) return true;
     let at = resolve(path);
     if (at === null) return true;
     for (;;) {
@@ -110,12 +118,15 @@ export function livePlace(disk: GuardDisk): LivePlace {
     }
     return null;
   };
-  return { resolve, inside, top, isDir: (p) => disk.isDir(native(p)), join };
+  return { resolve, inside, top, known: (root) => identity(root) !== null, isDir: (p) => disk.isDir(native(p)), join };
 }
 
 /** Why a file tool must not write `path`: it is in the live folder `liveRoot`. */
 export function evaluateFileWrite(input: { path: unknown; cwd: string; liveRoot: string }, place: LivePlace): string | null {
   if (!input.liveRoot) return null;
+  if (!place.known(input.liveRoot)) {
+    return `Refused: the live checkout ${input.liveRoot} cannot be identified on this machine, so nothing can be told apart from it. Report it instead of retrying.`;
+  }
   const tail = "Work in your own worktree (the working directory you were started in).";
   if (typeof input.path !== "string" || !input.path) return `Refused: no path to check against the live checkout. ${tail}`;
   const path = input.path.replace(/^~(?=$|[\\/])/, process.env.HOME ?? "~");

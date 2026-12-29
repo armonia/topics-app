@@ -272,6 +272,8 @@ describe("the live checkout", () => {
     "git commit -m \"a; git checkout card\"", "git fetch && git merge x", "git worktree add ../x", "git branch -D x",
     "/usr/bin/git checkout -b x", `git --git-dir=${top}/.git --work-tree=${top} checkout x`, `(cd ${top}; git checkout x)`, `pushd ${top} && git commit -m x; popd`,
     "git -C $L checkout x", "git -C $L status", "bash -c 'git checkout x'", "sh -lc \"cd $X && git commit\"", "eval 'git stash'", "echo git commit | sh", "bash <<'EOF'\ngit commit\nEOF",
+    "git update-ref -m why refs/heads/main HEAD", "git update-ref --stdin", "git update-ref refs/heads/card HEAD", "git symbolic-ref HEAD refs/heads/main", "git branch -M main", "git branch -C card main", "git branch -f main HEAD", "git branch -f other main",
+    "git checkout --ignore-other-worktrees main", "git worktree add -f ../x main", "git worktree add -b again ../x main",
     "git commit -qm x", "git merge x", "git restore .", "git restore --staged .", "git update-ref refs/heads/main HEAD", "git symbolic-ref HEAD", "git co x", "git -c alias.s=commit s",
     "env A=1 timeout 5 git commit", "find . -exec git add {} ';'", "python3 -c 'import os; os.system(\"git commit\")'", "G=git; $G commit", "g''it commit", "if true; then git commit; fi",
     "cd \"$(mktemp -d)\" && git init && git commit -m x", "d=$(mktemp -d); git -C $d commit", "cd \"$(git rev-parse --show-toplevel)\" && git commit", "cd $(pwd) && git commit",
