@@ -127,6 +127,12 @@ impl OverflowPorts for DispatcherHost {
     fn effective_requires(&self, value: &Value) -> Option<Vec<String>> {
         topics_server_capacity::api::effective_requires(&card(value)?)
     }
+    fn requires_without_pictures(&self, value: &Value) -> Option<Vec<String>> {
+        topics_server_capacity::api::requires_without_pictures(&card(value)?)
+    }
+    fn pictureless_rounds(&self, comments: &[Value]) -> i64 {
+        crate::wire::dispatcher::remote::delivery::pictureless_rounds(&self.app, comments)
+    }
     fn machine_fits_requires(&self, value: &Value, requires: Option<&[String]>) -> bool {
         machine(value).is_some_and(|m| RULES.fits_requires(&m, requires))
     }
@@ -192,6 +198,10 @@ impl OverflowPorts for DispatcherHost {
     }
     fn capability_wait_reason(&self, missing: &[String], holder: Option<&str>) -> String {
         capabilities::capability_wait_reason(missing, holder)
+    }
+    fn picture_wait_reason(&self, missing: &[String]) -> String {
+        let what = capabilities::describe_missing(missing);
+        format!("serve {what} e un browser, perché il testo o la barra chiede una foto: nessuna macchina ha entrambi. Per sbloccarla: dichiara il browser (TOPICS_DECLARED_TOOLS=browser) su una macchina che ha {what}, oppure togli il requisito") // allow-italian: text a person reads
     }
     fn carried_branch(&self, task: &Value, phantom: &[String]) -> Option<String> {
         let field = |key: &str| task.get(key).and_then(Value::as_str);

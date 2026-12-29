@@ -58,7 +58,7 @@ pub fn spec_flow_cli(server_dir: &Path) -> Option<PathBuf> {
 }
 
 /// origin's main, else the local one.
-fn default_base(runner: &dyn WorkRefRunner, worktree: &Path) -> Option<String> {
+pub(super) fn default_base(runner: &dyn WorkRefRunner, worktree: &Path) -> Option<String> {
     ["refs/remotes/origin/main", "refs/heads/main"]
         .into_iter()
         .find(|r| runner.git(worktree, &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]).code == 0)

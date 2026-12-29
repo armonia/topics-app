@@ -110,6 +110,9 @@ impl RemoteNodeHost for EngineHost {
     fn machine_fits_elsewhere(&self, task: &Value, skip: &[String]) -> Option<bool> {
         self.with(|e| e.machine_fits_elsewhere(task, skip))
     }
+    fn picture_machine_exists(&self, task: &Value, skip: &[String]) -> Option<bool> {
+        self.with(|e| e.picture_machine_exists(task, skip))
+    }
     fn has_media_save(&self) -> bool {
         self.ports.has_media_save()
     }
@@ -119,7 +122,7 @@ impl RemoteNodeHost for EngineHost {
     fn has_work_ref_check(&self) -> bool {
         self.ports.has_work_ref_check()
     }
-    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> PortFuture<PortResult<Option<String>>> {
+    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> PortFuture<PortResult<Option<Value>>> {
         self.ports.work_ref_before_review(task_id, branch).unwrap_or_else(|| Box::pin(async { Ok(None) }))
     }
     fn capture_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<Value>>> {

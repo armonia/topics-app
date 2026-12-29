@@ -2,6 +2,8 @@
 //! delivery rules.
 
 use serde::Deserialize;
+use topics_server_shared::services::cloud_visual_proof::proof_instructions;
+use topics_server_shared::services::visual_proof_ask::{asks_visual_proof, card_words};
 
 use super::js;
 
@@ -54,6 +56,12 @@ pub fn session_prompt(body: &CreateRunBody, branch: &str, revision: &str, bridge
         // The harness may force its own name or a suffix on the branch: that one wins.
         "Se la tua sessione ti impone un altro nome di ramo, o un suffisso, usa quello. In ogni caso, prima di chiudere, fai push del ramo con `git push -u origin HEAD`: il lavoro che resta solo nella sessione si perde.".into(),
         "Non aprire pull request e non toccare altri rami.".into(),
+    ]);
+    // The session's request carries no bar: title and description, as in Bun.
+    if asks_visual_proof(&card_words(Some(&body.text), body.description.as_deref(), None)) {
+        lines.push(proof_instructions());
+    }
+    lines.extend([
         // The cloud box has no settings file of ours: the attribution is switched off by instruction.
         "Nei messaggi di commit non aggiungere mai righe `Co-Authored-By` né «Generated with Claude Code»: se la tua configurazione le aggiunge, toglile prima del commit.".into(),
     ]);

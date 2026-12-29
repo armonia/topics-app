@@ -516,7 +516,7 @@ pub trait HostPorts: Send + Sync {
     fn has_work_ref_check(&self) -> bool {
         false
     }
-    fn work_ref_before_review(&self, _task_id: &str, _branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+    fn work_ref_before_review(&self, _task_id: &str, _branch: &str) -> Option<PortFuture<PortResult<Option<Value>>>> {
         None
     }
     fn measure_delivery(&self, _task_id: &str) -> Option<PortFuture<PortResult<()>>> {

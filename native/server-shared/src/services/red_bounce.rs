@@ -2,6 +2,7 @@
 //! itself. Pure: the router reads the card and executes.
 
 use crate::ports::{js_text, BoardText};
+use crate::services::cloud_visual_proof::NO_PICTURES_NOTE;
 
 pub const MAX_AUTO_BOUNCES: usize = 3;
 pub const RED_BOUNCE_NOTE: &str = "Rimandata da sola all'agente: i check sono rossi";
@@ -16,7 +17,7 @@ const INHERITED_RED_CARDS: usize = 3;
 pub const INHERITED_RED_WINDOW_MS: i64 = 3 * 3_600_000;
 
 pub fn is_system_send_back(content: &str) -> bool {
-    [RED_BOUNCE_NOTE, NODE_PRE_REVIEW_RED_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE, DELIVERY_REFUSED_NOTE].iter().any(|note| content.starts_with(note))
+    [RED_BOUNCE_NOTE, NODE_PRE_REVIEW_RED_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE, DELIVERY_REFUSED_NOTE, NO_PICTURES_NOTE].iter().any(|note| content.starts_with(note))
 }
 
 pub fn node_pre_review_red_message(round: usize, red: &str) -> String {

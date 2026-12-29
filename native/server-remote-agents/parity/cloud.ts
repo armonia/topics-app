@@ -279,7 +279,7 @@ describe("claude cloud, Rust against Bun", () => {
 
     test("prompt, models, companions, origins, bridge lines", async () => {
       const card = { originTaskId: "c", originUrl: "u", text: "Title 😀", model: null, effort: null };
-      for (const extra of [{ description: "" }, { description: "  body\n" }, { description: "d", gitIdentity: { name: 'A "B"', email: "a@b" } }, { description: "d", gitIdentity: { name: "", email: "" } }, { description: "d", gitIdentity: { email: "a@b" } }]) {
+      for (const extra of [{ description: "" }, { description: "  body\n" }, { description: "d", gitIdentity: { name: 'A "B"', email: "a@b" } }, { description: "d", gitIdentity: { name: "", email: "" } }, { description: "d", gitIdentity: { email: "a@b" } }, { description: "Screenshot prima e dopo" }]) {
         for (const bridge of ["", "## Bridge"]) await both("sessionPrompt", { body: { ...card, ...extra }, branch: "claude/x", revision: "main", bridge });
       }
       for (const selection of [null, "", "opus", "claude-code:sonnet", " HAIKU ", "claude-sonnet-4-5", "openai:gpt-5", "x:claude-Opus-5-1"]) await both("modelFor", { selection });

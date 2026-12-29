@@ -77,10 +77,12 @@ bridged! {
         fn seat_elsewhere(task: &Value, skip: &[String]) -> Option<bool>;
         /// `None`: not wired, or it threw (the TS treats both alike).
         fn machine_fits_elsewhere(task: &Value, skip: &[String]) -> Option<bool>;
+        /// A machine outside `skip` can take the card and photograph it.
+        fn picture_machine_exists(task: &Value, skip: &[String]) -> Option<bool>;
         fn has_media_save() -> bool;
         fn save_node_media(task_id: &str, comment_id: &str, node_path: &str, bytes: &[u8]) -> Option<String>;
         fn has_work_ref_check() -> bool;
-        fn work_ref_before_review(task_id: &str, branch: &str) -> PortFuture<PortResult<Option<String>>>;
+        fn work_ref_before_review(task_id: &str, branch: &str) -> PortFuture<PortResult<Option<Value>>>;
         fn capture_delivery(task_id: &str) -> Option<PortFuture<PortResult<Value>>>;
         fn measure_delivery(task_id: &str) -> Option<PortFuture<PortResult<Value>>>;
         fn prove_delivery(task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>>;
@@ -212,6 +214,8 @@ bridged! {
         fn is_person_speech(comment: &Value) -> bool;
         fn is_thread_speech(comment: &Value) -> bool;
         fn node_pre_review_bounces(comments: &[Value]) -> i64;
+        /// Deliveries without pictures since a person last spoke (`picturelessRounds`).
+        fn pictureless_rounds(comments: &[Value]) -> i64;
         fn node_pre_review_red_message(round: i64, red: &str) -> String;
         fn node_pre_review_exhausted_reason(name: &str, red: &str) -> String;
         /// `HH:MM` in the device time zone, `it-IT`.

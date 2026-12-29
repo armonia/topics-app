@@ -13,11 +13,12 @@ import { createRemoteNodeLane, type RemoteNodeHost, type RemoteRunSlot } from ".
 import { emptyRunBlocks } from "../../server/services/task-dispatcher-remote-node-empty";
 import { assertRunBodyFits, NodeError } from "../../server/services/node-client";
 import { createRunWithBundle } from "../../server/services/node-bundle-ladder";
-import { nodeRunDescription, withNodeRunLanguage } from "../../server/services/node-run-brief";
+import { lastRoundAt, nodeRunDescription, withNodeRunLanguage } from "../../server/services/node-run-brief";
 import { observeRun } from "../../server/services/node-run-stall";
+import { NO_PICTURES_NOTE, picturelessRounds } from "../../server/services/cloud-visual-proof";
 import { hasLatePersonComment } from "../../server/services/node-late-comment";
 import { hangBreaker, wakeBreaker } from "../../server/services/wake-breaker";
-import { nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage, reopenedByMainRed } from "../../server/services/red-bounce";
+import { isPersonWord, nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage, reopenedByMainRed } from "../../server/services/red-bounce";
 import { isModelUnavailable, namesMacOnlyPaths } from "../../server/services/dispatch-overflow";
 import { missingCapabilities } from "../../server/services/machine-capabilities";
 import { carriedBranch } from "../../server/services/branch-on-origin";
@@ -97,6 +98,8 @@ function world(s: Scenario) {
     block_publish: traced("block_publish"),
     seat_elsewhere: quiet("seat_elsewhere", null),
     machine_fits_elsewhere: quiet("machine_fits_elsewhere", null),
+    picture_machine_exists: quiet("picture_machine_exists", null),
+    pictureless_rounds: (cs) => picturelessRounds(cs, isPersonWord),
     has_media_save: () => has("save_node_media"),
     save_node_media: (taskId, commentId, nodePath, bytes) => {
       note("save_node_media", taskId, commentId, nodePath, Array.from(bytes));
@@ -194,6 +197,7 @@ function world(s: Scenario) {
     node_run_description: (_project, description, thread, bar) => withNodeRunLanguage(nodeRunDescription(description, thread, bar), undefined),
     observe_run: (watch, rep, now, launchedAt) => observeRun(watch ?? undefined, rep, { now, launchedAt }),
     has_late_person_comment: (cs, briefedAt) => hasLatePersonComment(cs, briefedAt),
+    last_round_at: (cs) => lastRoundAt(cs) ?? null,
     breaker_open_until: (which, m) => breaker(which).openUntil(m),
     breaker_alive: (which, m) => breaker(which).alive(m),
     breaker_failure: (which, m) => breaker(which).failure(m),
@@ -273,6 +277,7 @@ function bunLane(w: ReturnType<typeof world>) {
     capabilitiesOf: p.capabilities_of, blockPublish: p.block_publish,
     seatElsewhere: (t: Any, skip: string[]) => p.seat_elsewhere(t, skip),
     machineFitsElsewhere: (t: Any, skip: string[]) => p.machine_fits_elsewhere(t, skip) ?? true,
+    pictureMachineExists: (t: Any, skip: string[]) => p.picture_machine_exists(t, skip) ?? true,
     saveNodeMedia: when("save_node_media", (i: Any) => p.save_node_media(i.taskId, i.commentId, i.nodePath, i.bytes)),
     workRefBeforeReview: when("work_ref_before_review", later("work_ref_before_review")),
     captureDelivery: when("capture_delivery", later("capture_delivery")),
@@ -486,6 +491,16 @@ add("same block twice", { cards: [card("s5", { dispatchState: "working" }), card
 restart("restart, delegation revoked", "s7", { delegatedStartCapabilityId: "cap" }, open("s7"));
 polled("delegation revoked while running", "s8", {}, 1, { delegatedStartCapabilityId: "cap" });
 polled("late comment on a parked card", "s9", {}, 1, { dispatchState: "stopped" }, { comments: { s9: [{ author: "user", content: "more", kind: "comment", createdAt: "2026-01-15T11:30:00.000Z" }] } }, { briefedAt: "2026-01-15T11:00:00.000Z" });
+
+// A cloud delivery of a card that asks for pictures (`sendBackForPictures`).
+const pictures = (name: string, id: string, more: Partial<Scenario> = {}, extra: Any = {}, answers: Any = {}) =>
+  polled(name, id, { read_run: [delivery], ...answers }, 1, { description: "Allega le immagini di confronto.", ...extra }, more, { baseUrl: "claude-cloud://" });
+const sentBack = (id: string) => ({ comments: { [id]: [{ author: "system", content: `${NO_PICTURES_NOTE}.`, kind: "comment", createdAt: "2026-01-15T11:00:00.000Z" }] } });
+pictures("cloud, no pictures", "c1");
+pictures("cloud, pictures came back", "c2", { comments: { c2: [{ author: "system", content: "pics", kind: "service", messageId: "p", media: ["/m/before.png"], createdAt: "2026-01-15T11:00:00.000Z" }] } });
+pictures("cloud, no pictures twice", "c3", sentBack("c3"), { overflowSkipMachines: ["m2"] });
+pictures("cloud, no pictures twice, nowhere to go", "c4", sentBack("c4"), {}, { picture_machine_exists: [false] });
+pictures("cloud, no pictures asked", "c5", {}, { description: "Rename" });
 
 for (const [name, scenario] of Object.entries(scenarios)) {
   test(name, async () => {

@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::Connection;
 
 use super::board_machine::{check_dispatch_machine, DispatchMachineRefusal};
-use super::card_rules::{effective_requires, OverflowBoard, OverflowCard, RepoPlace};
+use super::card_rules::{effective_requires, requires_without_pictures, OverflowBoard, OverflowCard, RepoPlace};
 use super::machines::*;
 use super::pick::{cloud_runs_model, github_origin_from, is_model_unavailable, OverflowChoice, WakeChoice};
 use super::queue_cards::read_queue_cards;
@@ -736,4 +736,11 @@ fn the_sentences_take_the_separator_of_the_reader() {
     said.params = None;
     assert_eq!(queue_reason_text(&said, &|key, _| key.to_string()).title, "board.queue.unknown.title");
     assert!(queue_reason_message_keys(QueueReasonKind::ProjectPaused).contains(&project_paused_reason().key.as_str()));
+}
+
+#[test]
+fn a_comparison_asked_in_the_bar_adds_the_browser_and_the_cloud_rule_leaves_it_out() {
+    let asked = card(json!({ "text": "Header", "bar": "immagini di confronto", "requires": ["os:linux"] }));
+    assert_eq!(effective_requires(&asked).map(|r| r.join(",")).as_deref(), Some("os:linux,tool:browser"));
+    assert_eq!(requires_without_pictures(&asked).map(|r| r.join(",")).as_deref(), Some("os:linux"));
 }
