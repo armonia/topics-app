@@ -30,7 +30,7 @@ export function JobPanel({ job, data, held, onRemoved }: { job: ScheduledJob; da
   const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
   const remove = async () => {
-    const ok = await confirm({ title: tr('sj.confirm.title', { name: job.name }), body: tr('sj.confirm.body'), confirmLabel: tr('sj.delete') });
+    const ok = await confirm({ title: tr('sj.confirm.title', { name: job.name }), body: tr('sj.confirm.body'), confirmLabel: tr('sj.delete'), irreversible: true });
     if (ok && await data.remove(job.id)) onRemoved();
   };
   if (editing) return <JobForm initial={draftOf(job)} id={job.id} data={data} onDone={() => setEditing(false)} />;

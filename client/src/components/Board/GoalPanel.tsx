@@ -276,7 +276,7 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
                 variant="outline" size="compact" icon={CircleCheck} testId="goal-close-version" className={QUIET}
                 onClick={async () => {
                   const open = goal.total - goal.done;
-                  if (open > 0 && !await confirm({ title: tr('board.goal.closeVersion'), body: tr('board.goal.closeVersionBody', { name: goal.title, count: open }), confirmLabel: tr('board.goal.closeVersion') })) return;
+                  if (open > 0 && !await confirm({ title: tr('board.goal.closeVersion'), body: tr('board.goal.closeVersionBody', { name: goal.title, count: open }), confirmLabel: tr('board.goal.closeVersion'), irreversible: false })) return;
                   await run(actions.setClosed(goal, true));
                 }}
               >{tr('board.goal.closeVersion')}</Button>
@@ -372,7 +372,7 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
                       <Button
                         variant="ghost" className={ICON_BUTTON} label={tr('board.goal.removeGroup')} title={tr('board.goal.removeGroup')}
                         onClick={async () => {
-                          if (await confirm({ title: tr('board.goal.removeGroup'), body: tr('board.goal.removeGroupBody', { name: group.areaName }), confirmLabel: tr('board.goal.removeGroup') })) await run(actions.removeGroup(id));
+                          if (await confirm({ title: tr('board.goal.removeGroup'), body: tr('board.goal.removeGroupBody', { name: group.areaName }), confirmLabel: tr('board.goal.removeGroup'), irreversible: true })) await run(actions.removeGroup(id));
                         }}
                       ><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></Button>
                     )}
@@ -419,7 +419,7 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
         <Button
           variant="ghost" size="compact" icon={Trash2} testId="goal-dissolve" className={QUIET}
           onClick={async () => {
-            if (!await confirm({ title: tr('board.goal.dissolve'), body: tr('board.goal.dissolveBody', { name: goal.title }), confirmLabel: tr('board.goal.dissolve') })) return;
+            if (!await confirm({ title: tr('board.goal.dissolve'), body: tr('board.goal.dissolveBody', { name: goal.title }), confirmLabel: tr('board.goal.dissolve'), irreversible: true })) return;
             await run(actions.dissolve(goal).then(onClose));
           }}
         >{tr('board.goal.dissolve')}</Button>

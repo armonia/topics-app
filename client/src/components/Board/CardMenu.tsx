@@ -110,6 +110,7 @@ export function CardMenu({ task, live, archived = false, sessionState, menu, set
     if (isAgentWorking(task.dispatchState) && !await confirm({
       title: tr('board.card.archiveRunning'),
       confirmLabel: tr('board.card.archiveRunningConfirm'),
+      irreversible: true,
       body: <p>{tr('board.card.archiveRunningBody')}</p>,
     })) return;
     await act(() => boardApi.archive(task.projectId, task.id), named('drop'));

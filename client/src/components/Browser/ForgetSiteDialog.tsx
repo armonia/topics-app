@@ -89,6 +89,7 @@ export function ForgetSiteDialog({ contextId, url, backend, onClose, onForgotten
     <ConfirmDialog
       title={plan ? tr('forget.titleHost', { host: plan.host }) : tr('forget.title')}
       confirmLabel={busy ? tr('forget.working') : tr('forget.action')}
+      irreversible
       cancelLabel={nothing || unsupported ? tr('common.close') : tr('common.cancel')}
       confirmDisabled={blocked}
       onConfirm={confirm}
