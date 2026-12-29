@@ -408,3 +408,28 @@ async fn the_end_of_a_node_child_is_told_once_and_a_restart_does_not_lose_it() {
     let told: Vec<String> = lock(&again.delivered).iter().map(|i| format!("{}:{}", i.child_id, i.outcome.text)).collect();
     assert_eq!(told, ["one:done"]);
 }
+
+/// @covers SUBAGENT-43
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_reads_the_persons_message_under_its_mandate() {
+    let w = world("subagents-words");
+    let open = rusqlite::Connection::open(&w.db).expect("database");
+    open.execute(
+        "INSERT INTO messages (id, session_key, role, content, sort_order, timestamp, client_message_id) VALUES ('m1', 'topic:p', 'user', 'export the csv and keep the banner', 1, ?, '00000000-0000-4000-8000-000000000001')",
+        [topics_server_core::js::iso_time(topics_server_core::js::now_ms() - 60_000)],
+    )
+    .expect("message");
+    // Only a chat has a person to quote.
+    let body = json!({ "prompt": "Say nothing.", "name": "child", "cwd": w.home.0.to_string_lossy(), "runtime": "claude-code" });
+    let answer = w.ask(Verb::Spawn, "topic:p", "", body).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let seeded = || lock(&w.ptys.written).iter().map(|(_, d)| d.clone()).collect::<String>();
+    for _ in 0..500 {
+        if seeded().contains("export the csv") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(seeded().contains("Say nothing."), "{}", seeded());
+    assert!(seeded().contains("export the csv and keep the banner"), "{}", seeded());
+}
