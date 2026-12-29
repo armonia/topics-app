@@ -1,5 +1,5 @@
 /**
- * @covers FEEDCOST-02
+ * @covers FEEDCOST-02, FEEDCOST-06
  *
  * The cap itself, on a board whose closed cards are all plain (landed, no
  * agent time, no open step under them): with `?doneLimit=N` the project list
@@ -13,6 +13,7 @@ import type { TaskService } from "../services/tasks-service-types";
 import { boardListBody } from "./board-list";
 
 const PROJECT = "plain-board";
+const ALL_CLOSED = "all-closed-board";
 const CLOSED = 50;
 const OPEN_STATUSES = ["backlog", "todo", "in_progress", "review"] as const;
 const OPEN_PER_STATUS = 8;
@@ -27,6 +28,7 @@ beforeAll(() => {
       delivery_commit, landing_state, parent_task_id, agent_ms) VALUES (?, ?, ?, ?, 2, ?, ?, ?, ?, ?, 'landed', NULL, 0)`);
   // Closed cards, `d0` closed first, `d49` last.
   for (let i = 0; i < CLOSED; i++) insert.run(`d${i}`, PROJECT, `done ${i}`, "done", i, iso(i), iso(i), iso(i), "c".repeat(40));
+  for (let i = 0; i < 3; i++) insert.run(`e${i}`, ALL_CLOSED, `done ${i}`, "done", i, iso(i), iso(i), iso(i), "c".repeat(40));
   // Open cards older than every closed one, so no recency rule can keep them by accident.
   OPEN_STATUSES.forEach((status, k) => {
     for (let i = 0; i < OPEN_PER_STATUS; i++) {
@@ -64,5 +66,15 @@ describe("project list with doneLimit=N", () => {
     expect(body.tasks.filter((t) => t.status === "done")).toHaveLength(CLOSED);
     expect(body.tasks.filter((t) => t.status !== "done")).toHaveLength(OPEN);
     expect(body.doneTotal).toBeUndefined();
+  });
+
+  test("a page of the open cards alone never carries a closed one", () => {
+    const page = (projectId: string, status: "review" | undefined, from: number) =>
+      boardListBody(s, { projectId, status, labels: undefined, archived: false, doneLimit: 0, from });
+    // Open cards on the board: the pages end with them.
+    expect(page(PROJECT, undefined, 0)).toMatchObject({ next: null, headEnd: OPEN, doneTotal: CLOSED });
+    expect(page(PROJECT, undefined, OPEN)).toMatchObject({ tasks: [], next: null });
+    // None at all: an empty list, not the closed ones.
+    expect(page(ALL_CLOSED, undefined, 0)).toMatchObject({ tasks: [], next: null, headEnd: 0, doneTotal: 3 });
   });
 });

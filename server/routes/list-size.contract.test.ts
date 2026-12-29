@@ -6,7 +6,7 @@
  * Each case also proves its data is big enough: unpaged, the same route is over
  * the ceiling. Red on a route that grows past it, or that stops paging.
  *
- * @covers FEEDCOST-06
+ * @covers FEEDCOST-06, FEEDCOST-09
  */
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -137,12 +137,14 @@ describe("a chat's messages stay under the ceiling", () => {
     expect(fitted.rows.map((r) => r.id)).toEqual(full.rows.slice(-fitted.rows.length).map((r) => r.id));
   });
 
-  test("the channel bridge asks every list of messages that way", () => {
-    for (const file of ["engine.rs", "launch.rs"]) {
-      const source = readFileSync(join(import.meta.dir, "../../services/channels/src", file), "utf8");
-      const asked = source.split("\n").filter((line) => line.includes("/messages?limit=") && line.includes("format!"));
-      expect(asked.length).toBeGreaterThan(0);
-      expect(asked.filter((line) => !line.includes("&fit=1"))).toEqual([]);
-    }
+  test("the channel bridge asks that way only where it does not look for a message (FEEDCOST-09)", () => {
+    const fitted = ["engine.rs", "launch.rs"].flatMap((file) => {
+      let name = "";
+      return readFileSync(join(import.meta.dir, "../../services/channels/src", file), "utf8").split("\n").flatMap((line) => {
+        name = /^\s*(?:pub )?fn (\w+)/.exec(line)?.[1] ?? name;
+        return line.includes("/messages?limit=") && line.includes("&fit=1") ? [name] : [];
+      });
+    });
+    expect(fitted).toEqual(["drop_refused_chat", "replacement", "agent_last_activity"]);
   });
 });
