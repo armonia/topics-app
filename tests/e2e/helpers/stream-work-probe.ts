@@ -44,14 +44,28 @@ export async function installStreamWorkProbe(page: Page): Promise<void> {
       memoizedProps: Record<string, unknown> | null;
     };
     const probe = { on: false, commits: 0, fibers: 0, parsedChars: 0 };
+    // DIAGNOSIS: who starts each commit (a component that rendered under a parent that did not).
+    const starters: string[][] = [];
+    (window as unknown as { __starters: string[][] }).__starters = starters;
+    const sourceOf = (type: unknown): string => {
+      const o = type as { render?: unknown; type?: { render?: unknown } } | null;
+      const f = typeof type === "function" ? type : (o?.render ?? (o?.type as { render?: unknown })?.render ?? o?.type);
+      return String(f).replace(/\s+/g, " ").slice(0, 330);
+    };
     (window as unknown as ProbeWindow).__streamWork = probe;
     // Function, class, forwardRef, memo, simple memo: the tags whose render function runs.
     const COMPONENT_TAGS = new Set([0, 1, 11, 14, 15]);
     const PERFORMED_WORK = 1;
     const walk = (rootFiber: Fiber): void => {
       const stack: Fiber[] = [rootFiber];
+      const under = new Map<Fiber, boolean>();
+      const mine: string[] = [];
+      starters.push(mine);
       while (stack.length > 0) {
         const fiber = stack.pop()!;
+        const ran = COMPONENT_TAGS.has(fiber.tag) && (fiber.alternate === null || (fiber.flags & PERFORMED_WORK) !== 0);
+        if (ran && !under.get(fiber) && mine.length < 6) mine.push(sourceOf((fiber as unknown as { type: unknown }).type));
+        const below = ran || under.get(fiber) === true;
         const fresh = fiber.alternate === null;
         if (COMPONENT_TAGS.has(fiber.tag) && (fresh || (fiber.flags & PERFORMED_WORK) !== 0)) {
           probe.fibers += 1;
@@ -61,7 +75,7 @@ export async function installStreamWorkProbe(page: Page): Promise<void> {
           }
         }
         if (fresh || fiber.child !== fiber.alternate!.child) {
-          for (let c = fiber.child; c; c = c.sibling) stack.push(c);
+          for (let c = fiber.child; c; c = c.sibling) { under.set(c, below); stack.push(c); }
         }
       }
     };
@@ -94,6 +108,8 @@ export async function beginChunk(page: Page): Promise<void> {
     p.commits = 0;
     p.fibers = 0;
     p.parsedChars = 0;
+    (window as unknown as { __starters: string[][] }).__starters.length = 0;
+    performance.clearResourceTimings();
     p.on = true;
   });
 }
@@ -116,7 +132,19 @@ export async function endChunk(page: Page): Promise<ChunkWork> {
         seen = p.commits;
         quietSince = now;
       } else if (p.commits > 0 && now - quietSince >= quietMs) break;
-      if (now - started > 15_000) throw new Error("stream probe: the chunk never produced a commit that settled");
+      if (now - started > 15_000) {
+        const lists = (window as unknown as { __starters: string[][] }).__starters;
+        const count = new Map<string, number>();
+        for (const list of lists) for (const s of new Set(list)) count.set(s, (count.get(s) ?? 0) + 1);
+        const top = [...count].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([s, n]) => `${n}x ${s}`);
+        const asked = new Map<string, number>();
+        for (const e of performance.getEntriesByType("resource")) {
+          const u = e.name.replace(location.origin, "").replace(/[0-9a-f-]{20,}/g, "ID").slice(0, 90);
+          asked.set(u, (asked.get(u) ?? 0) + 1);
+        }
+        const net = [...asked].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([u, n]) => `${n}x ${u}`);
+        throw new Error(`stream probe: the chunk never produced a commit that settled\nCOMMITS ${p.commits}\nSTARTERS\n${top.join("\n")}\nREQUESTS\n${net.join("\n")}`);
+      }
     }
     p.on = false;
     return { commits: p.commits, fibers: p.fibers, parsedChars: p.parsedChars };
