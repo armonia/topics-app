@@ -8,7 +8,7 @@
  *
  * @covers NEWTAB-ARC-06, WINDOW-06
  */
-import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { goToApp } from "./helpers";
@@ -59,8 +59,10 @@ test.beforeEach(async ({ request }) => {
     { id: `browser:${browsingChat}`, type: "browser", title: "Dojo", url: "http://127.0.0.1:9/", titleSource: "user" },
   ], [studioChat, browsingChat]);
   await seedProjectInnerPanes(request, clinic, [], [clinicChat]);
-  await seedProjectPane(request, clinic);
+  // The studio is first: it is what a reloaded main window shows when the last
+  // focus was of a tab that lives in another window.
   await seedProjectPane(request, studio);
+  await seedProjectPane(request, clinic);
 });
 test.afterEach(async ({ request }) => {
   await closeAllBrowserContexts(request);
@@ -75,15 +77,19 @@ type Door = (typeof DOORS)[number];
 const newTabs = (page: Page) => page.locator('[data-testid^="pane-tab-"][data-pane-id^="browser:"]:visible');
 const studioWindow = (page: Page) => page.locator(`[data-testid="project-window"][data-project-path="${studio}"]`);
 
-async function go(page: Page, door: Door) {
-  if (door === "⌘T") await page.keyboard.press("Meta+t");
-  else if (door === "the header's «+»") await page.locator('[aria-label="Topics sidebar"] [data-testid="new-tab-button"]').first().click();
-  else await page.locator('[role="main"] [data-testid="new-tab-button"]:visible').first().click();
+/** `strip`: the row of tabs the person works in, the project's or the window's own. */
+async function go(page: Page, door: Door, strip: Locator) {
+  if (door === "⌘T") return page.keyboard.press("Meta+t");
+  if (door === "the tab strip's «+»") return strip.getByTestId("new-tab-button").first().click();
+  // A torn-off window starts with the column closed.
+  const reopen = page.getByTestId("sidebar-reopen").filter({ visible: true });
+  if (await reopen.count()) await reopen.first().click();
+  return page.locator('[aria-label="Topics sidebar"] [data-testid="new-tab-button"]').first().click();
 }
 
-async function expectOneNewTab(page: Page, door: Door) {
+async function expectOneNewTab(page: Page, door: Door, strip: Locator) {
   const had = await newTabs(page).count();
-  await go(page, door);
+  await go(page, door, strip);
   await expect(newTabs(page), "one tab more, in this window").toHaveCount(had + 1);
   await expect(page.locator('[data-testid="browser-new-tab-input"]:visible')).toBeFocused();
 }
@@ -111,7 +117,7 @@ for (const door of DOORS) {
     const main = await studioDay(context, request);
     await main.reload();
     await openStudio(main);
-    await expectOneNewTab(main, door);
+    await expectOneNewTab(main, door, studioWindow(main));
     await expect(studioWindow(main).getByTestId("browser-new-tab-input")).toBeVisible();
   });
 
@@ -124,7 +130,7 @@ for (const door of DOORS) {
     // ⌘R reloads every window; the last focus was the torn-off one's.
     await main.reload();
     await expect(studioWindow(main)).toBeVisible({ timeout: 15_000 });
-    await expectOneNewTab(main, door);
+    await expectOneNewTab(main, door, studioWindow(main));
     await expect(studioWindow(main).getByTestId("browser-new-tab-input")).toBeVisible();
   });
 
@@ -134,7 +140,7 @@ for (const door of DOORS) {
     const { page: torn } = await openAsked(context, main);
     await expect(tabOf(torn, clinicChat)).toBeAttached({ timeout: 15_000 });
     await tabOf(torn, clinicChat).first().click();
-    await expectOneNewTab(torn, door);
+    await expectOneNewTab(torn, door, torn.getByRole("main"));
     // The window that has the project is left as it was.
     await expect(studioWindow(main)).toBeVisible();
     await expect(main.locator('[data-testid="browser-new-tab-input"]:visible')).toHaveCount(0);
