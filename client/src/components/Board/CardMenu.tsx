@@ -23,6 +23,7 @@ import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord, type TaskActionId } from './taskActionWords';
 import { PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER, type LiveUsage, type OpenTask } from './constants';
 import { taskCopyText } from './format';
+import '../../lib/i18n-card-words';
 
 /** Where the right-click menu opens; `includePeek` adds the session preview (touch long press). */
 export type CardMenuAnchor = { x: number; y: number; includePeek?: boolean };

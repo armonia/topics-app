@@ -12,6 +12,7 @@ import type { WorkflowColumn } from '../../../../shared/workflow';
 import { StatusIcon } from './atoms';
 import type { BoardLane } from './boardLanes';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /** A board with no folder (a virtual board, or cards with no project) gets a neutral glyph, so headers stay aligned. */
 export function ProjectGlyph({ projectId, path }: { projectId: string; path?: string | null }) {

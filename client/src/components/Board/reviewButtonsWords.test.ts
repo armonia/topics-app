@@ -10,11 +10,13 @@
  * @covers REVIEW-BUTTONS-01
  */
 import { describe, expect, test } from 'bun:test';
-import IT from '../../lib/i18n-it';
+import ENTRY_IT from '../../lib/i18n-it';
+import CARD_IT from '../../lib/i18n-card-it';
 import EN from '../../lib/i18n-en';
 import { reviewDecisionButtons } from './taskActionWords';
 
 type Dict = Record<string, string>;
+const IT: Dict = { ...ENTRY_IT, ...CARD_IT };
 const trFor = (dict: Dict) => (key: string, params?: Record<string, string | number>): string =>
   (dict[key] ?? key).replace(/\{(\w+)\}/g, (_m, name: string) => String(params?.[name] ?? `{${name}}`));
 
@@ -31,7 +33,7 @@ function noteFor(dict: Dict, task: Parameters<typeof reviewDecisionButtons>[0]):
   return tr(KEY, { approve: buttons.accept.label, land: buttons.land?.label ?? '' });
 }
 
-describe.each([['it', IT as Dict], ['en', EN as Dict]])('approve-leaves-branch note (%s)', (_lang, dict) => {
+describe.each([['it', IT], ['en', EN as Dict]])('approve-leaves-branch note (%s)', (_lang, dict) => {
   test('it names the labels of the real buttons, not hand-typed words', () => {
     const tr = trFor(dict);
     const buttons = reviewDecisionButtons(withBranch as never, tr);
