@@ -3698,8 +3698,12 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/bun-x64" --no-save --force "@oven/bun-darwin-x64@$(cat .bun-version)"
           echo "BUN_DARWIN_X64_EXECUTABLE=$RUNNER_TEMP/bun-x64/node_modules/@oven/bun-darwin-x64/bin/bun" >> "$GITHUB_ENV"
 
+      # The Bun program alone: it embeds the native addon this step is about, and
+      # it ships in every build. The Rust one is started by sidecar-smoke.yml.
       - name: Build server sidecar
         shell: bash
+        env:
+          TOPICS_SERVER_PROGRAM: bun
         run: |
           case "${{ runner.os }}" in
             macOS) scripts/build-server-sidecar.sh macos; BIN=desktop-tauri/src-tauri/binaries/topics-server-universal-apple-darwin ;;
