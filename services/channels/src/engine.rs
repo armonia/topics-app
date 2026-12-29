@@ -1749,6 +1749,9 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
                 }
                 Ok(Some(v)) => {
                     if let Some(m) = v["turn"]["messageId"].as_str() {
+                        if msg_id.as_deref() != Some(m) {
+                            wait_log(ANSWER_READ, id, m);
+                        }
                         if msg_id.is_none() {
                             live_set(&c.id, &c.session_key, m);
                         }
@@ -2115,6 +2118,12 @@ fn wait_log(what: &str, turn: i64, detail: &str) {
     }
 }
 
+/// The assistant message a turn reads its answer from: with `JOINED_INTO` it tells whether a question that went back to
+/// the queue is reading the very answer of the turn it had joined (`turn.rs`, `joined_answer_turn`).
+pub const ANSWER_READ: &str = "risposta_letta";
+/// The assistant message of the turn in flight that the message of this turn had gone into (`steered.into`).
+pub const JOINED_INTO: &str = "domanda_nel_turno_di";
+
 /// Il messaggio finito: la risposta o il guasto: se è un taglio da riavvio si segue la ripresa di Topics (`wait_done`).
 fn finish_or_follow(cfg: &EngineCfg, c: &Chat, turn: i64, m: &Value, start: Instant) -> Result<String, String> {
     match m["id"].as_str() {
@@ -2137,6 +2146,7 @@ pub fn passing_failure(why: &str) -> bool {
 fn wait_done(cfg: &EngineCfg, c: &Chat, turn: i64, msg: &str, start: Instant) -> Result<String, String> {
     let agent = http(30);
     let mut msg = msg.to_string();
+    wait_log(ANSWER_READ, turn, &msg);
     // da quando si vede il taglio senza una ripresa di Topics: passata `restart_grace` il taglio è un guasto
     // (first seen here, how old the cut was then)
     let mut cut_since: Option<(Instant, Duration)> = None;
@@ -2152,6 +2162,7 @@ fn wait_done(cfg: &EngineCfg, c: &Chat, turn: i64, msg: &str, start: Instant) ->
         // giro dopo è stato saltato perché questo risultava ancora in corso
         if let Ok((404, _)) = r {
             if let Some(m) = replacement(cfg, c, started_ms) {
+                wait_log(ANSWER_READ, turn, m["id"].as_str().unwrap_or("?"));
                 live_end(&c.id);
                 return finish_msg(&m);
             }
@@ -2177,6 +2188,7 @@ fn wait_done(cfg: &EngineCfg, c: &Chat, turn: i64, msg: &str, start: Instant) ->
                     live_set(&c.id, &c.session_key, &next);
                     wait_log("taglio_ripreso", turn, &format!("messaggio {msg} continua in {next}"));
                     msg = next;
+                    wait_log(ANSWER_READ, turn, &msg);
                     cut_since = None;
                     continue;
                 }
@@ -2223,6 +2235,7 @@ fn wait_after(cfg: &EngineCfg, c: &Chat, turn: i64, user_msg: &str, start: Insta
                 // un messaggio unito al turno in volo (`steer`) ha la risposta in quella del turno, scritta prima di lui
                 let into = msgs[i]["blocks"].as_array().into_iter().flatten().find(|b| b["kind"] == "steered").and_then(|b| b["into"].as_str());
                 if let Some(into) = into {
+                    wait_log(JOINED_INTO, turn, into);
                     return wait_done(cfg, c, turn, into, start);
                 }
                 if let Some(a) = msgs[i + 1..].iter().find(|m| m["role"] == "assistant") {

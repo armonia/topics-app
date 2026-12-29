@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use topics_server_core::js;
-use topics_server_landing::ports::flow::{FlowCards, FlowHost, FlowNote, FlowScheduled, OutcomeRecord, ScheduledCard, ScheduledDoors, SenseAsk};
+use topics_server_landing::ports::flow::{FlowCards, FlowHost, FlowNote, FlowScheduled, OutcomeRecord, ScheduledCard, ScheduledDoors, ScheduledOnMain, SenseAsk};
 use topics_server_landing::records::card_work_dirs;
 use topics_server_metering::review::api as review;
-use topics_server_metering::review::ports::{PrCi, ReviewDoors};
+use topics_server_metering::review::ports::{OnMain, PrCi, ReviewDoors};
 use topics_server_native_agent::session::host_binary::{turn_host_binary, Lookup};
 use topics_server_tasks::reconciler::ReviewCi;
 
@@ -76,8 +76,13 @@ impl ReviewDoors for Pass<'_> {
     fn false_main_claims(&mut self, _: &Card) -> Result<Option<Vec<String>>, String> {
         self.doors.false_main_claims()
     }
-    fn on_main(&mut self, _: &Card) -> Result<Option<bool>, String> {
-        self.doors.on_main()
+    fn on_main(&mut self, _: &Card) -> Result<Option<OnMain>, String> {
+        Ok(self.doors.on_main()?.map(|said| match said {
+            ScheduledOnMain::No => OnMain::No,
+            ScheduledOnMain::Yes => OnMain::Yes,
+            ScheduledOnMain::Undone => OnMain::Undone,
+            ScheduledOnMain::Unclear => OnMain::Unclear,
+        }))
     }
     fn bounced_before(&mut self, _: &Card) -> Option<String> {
         self.doors.bounced_before()

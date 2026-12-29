@@ -35,6 +35,15 @@ pub fn inside_a_write() -> bool {
     HERE.with_borrow(|here| !here.is_empty())
 }
 
+/// `work` runs in a transaction that writes on `db`, a connection that belongs to no
+/// [`Db`](crate::Db): marked as a write, so that a read asked from inside always finds a
+/// reader, and named when it lasts.
+#[track_caller]
+pub fn holding_the_writer<T>(db: &rusqlite::Connection, work: impl FnOnce() -> T) -> T {
+    let _hold = WriterHold::note(std::ptr::from_ref(db) as usize, Location::caller());
+    work()
+}
+
 /// The write of `db` this thread is inside.
 pub(crate) fn held_here(db: usize) -> Option<&'static Location<'static>> {
     HERE.with_borrow(|here| here.iter().find(|held| held.0 == db).map(|held| held.1))

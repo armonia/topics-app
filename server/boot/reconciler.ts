@@ -2,6 +2,7 @@
  * The card reconciler next to today's code (KANBAN-RECON-01). Off on every board
  * until a person switches it: `shadow` reads and records, `on` also acts.
  */
+import { outsideOrUndone } from "../services/work-on-main";
 import type { Database } from "bun:sqlite";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { isThisServerPrimary } from "../lib/primary-role";
@@ -105,7 +106,7 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
       const task = deps.svc.get(taskId)?.task;
       if (!task?.deliveryBranch || !task.deliveryCommit) return undefined;
       const repo = await repoOf(task);
-      return repo ? outsideMain(repo, task.deliveryBranch, task.deliveryCommit) : undefined;
+      return repo ? outsideOrUndone(await outsideMain(repo, task.deliveryBranch, task.deliveryCommit), repo, task.deliveryCommit) : undefined;
     },
     returnConflict: async (projectId, taskId) => {
       if (!late.returnConflict) throw new Error("the conflict step is not ready");

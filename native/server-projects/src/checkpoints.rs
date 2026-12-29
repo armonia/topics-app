@@ -6,9 +6,29 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
+use topics_server_core::{Db, DbError};
 
 use crate::turns::{capture_turn_checkpoint, git, restore_points, TurnCheckpoint};
 use crate::{js, Answer, Env, Reply, Request};
+
+/// Where the routes that run git read the database: each read ends before git starts, so a
+/// slow repository keeps no connection from the others.
+pub trait Reads {
+    fn read<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError>;
+}
+
+impl Reads for Db {
+    fn read<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
+        self.read_blocking(query)
+    }
+}
+
+/// For who has one connection of its own.
+impl Reads for Connection {
+    fn read<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
+        Ok(query(self)?)
+    }
+}
 
 pub(crate) struct Topic {
     pub session: String,
@@ -97,11 +117,11 @@ pub(crate) fn active_thread(db: &Connection, session: &str) -> rusqlite::Result<
     Ok(thread)
 }
 
-pub fn create(env: &Env, db: &Connection, request: &Request, id: &str) -> Answer {
-    if let Some(reply) = refused(db, id) {
+pub fn create(env: &Env, db: &impl Reads, request: &Request, id: &str) -> Result<Option<Reply>, DbError> {
+    if let Some(reply) = db.read(|c| Ok(refused(c, id)))? {
         return Ok(Some(reply));
     }
-    let Some(topic) = topic(db, id)? else {
+    let Some(topic) = db.read(|c| topic(c, id))? else {
         return Ok(Some(Reply::json(404, json!({ "error": "Topic not found" }))));
     };
     // SECURITY: the id names the file that is written.
@@ -113,7 +133,7 @@ pub fn create(env: &Env, db: &Connection, request: &Request, id: &str) -> Answer
         return Ok(Some(Reply::error(500, "Internal Server Error")));
     }
     let described = body.get("description").filter(|v| js::truthy(v)).cloned();
-    let count = active_thread(db, &topic.session)?.len();
+    let count = db.read(|c| active_thread(c, &topic.session))?.len();
     let mut checkpoints = load(&path);
     // A file that is not a list: Bun's `push` throws, and the file is left as it is.
     let Some(all) = checkpoints.as_array_mut() else { return Ok(Some(Reply::error(500, "Internal Server Error"))) };
@@ -157,11 +177,11 @@ pub fn create(env: &Env, db: &Connection, request: &Request, id: &str) -> Answer
     }))
 }
 
-pub fn turn_list(db: &Connection, id: &str) -> Answer {
-    if let Some(reply) = refused(db, id) {
+pub fn turn_list(db: &impl Reads, id: &str) -> Result<Option<Reply>, DbError> {
+    if let Some(reply) = db.read(|c| Ok(refused(c, id)))? {
         return Ok(Some(reply));
     }
-    let Some(topic) = topic(db, id)? else {
+    let Some(topic) = db.read(|c| topic(c, id))? else {
         return Ok(Some(Reply::json(404, json!({ "error": "Topic not found" }))));
     };
     let points = match topic.project.as_deref().filter(|p| Path::new(p).exists()) {

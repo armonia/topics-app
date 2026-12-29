@@ -80,9 +80,35 @@ fn nothing_to_land_is_refused_while_the_delivery_is_not_on_main() {
     for world in [World { on_main: true, ..World::default() }, World { carried: true, ..World::default() }] {
         assert!(matches!(level(world).land(delivered()).0, AutoMergeResult::Nothing { on_main: None, .. }));
     }
+    // LAND-35: what was read on main is said, so a delivery with no checkout can be known empty.
+    assert!(matches!(level(World { on_main: true, ..World::default() }).land(delivered()).0, AutoMergeResult::Nothing { empty_against_main: true, .. }));
     let proof = Some(OnMainProof { commit: OTHER.into(), repo_path: "/repo".into() });
     let (result, _) = level(World { proof: proof.clone(), ..World::default() }).land(delivered());
     assert!(matches!(result, AutoMergeResult::Nothing { on_main, .. } if on_main == proof));
+}
+
+/// LAND-35: a reverted commit is still an ancestor of main, and proves nothing.
+#[test]
+fn a_reverted_delivery_is_never_read_as_empty() {
+    let undone = |r: AutoMergeResult| matches!(r, AutoMergeResult::Nothing { undone_on_main: true, empty_against_main: false, .. });
+    let level = World { on_main: true, reverted: true, ..World::default() }.answers("rev-list --count main..", 0, "0");
+    assert!(undone(level.land(delivered()).0));
+    let declared = Some(DeclaredDelivery { repo_path: Some("/repo".into()), ..DeclaredDelivery::default() });
+    let no_branch = World { live: None, declared, on_main: true, reverted: true, ..World::default() };
+    assert!(undone(no_branch.land(delivered()).0));
+    let partly = World { on_main: true, partly_undone: true, ..World::default() }.answers("rev-list --count main..", 0, "0");
+    assert!(undone(partly.land(delivered()).0));
+}
+
+/// LAND-35: what git cannot read is neither closed nor called taken back.
+#[test]
+fn a_delivery_git_cannot_read_on_main_closes_nothing() {
+    let unclear = |r: AutoMergeResult| matches!(r, AutoMergeResult::Skipped(s) if s.code == Some(Code::WorkUnclear));
+    let level = World { on_main: true, unreadable: true, ..World::default() }.answers("rev-list --count main..", 0, "0");
+    assert!(unclear(level.land(delivered()).0));
+    let declared = Some(DeclaredDelivery { repo_path: Some("/repo".into()), ..DeclaredDelivery::default() });
+    let no_branch = World { live: None, declared, on_main: true, unreadable: true, ..World::default() };
+    assert!(unclear(no_branch.land(delivered()).0));
 }
 
 #[test]
