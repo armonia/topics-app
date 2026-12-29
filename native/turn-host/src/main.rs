@@ -194,6 +194,10 @@ async fn main() {
     let turns: Turns = Arc::default();
     let killed: Arc<Mutex<HashSet<String>>> = Arc::default();
     let mut running = tokio::task::JoinSet::new();
+    // The server writes a spec again while its journal reads empty. A copy that
+    // arrives after that turn ended finds no turn under its id: without this it
+    // would run the whole turn twice.
+    let mut delivered: HashSet<String> = HashSet::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
 
     while let Ok(Some(line)) = lines.next_line().await {
@@ -233,6 +237,9 @@ async fn main() {
             continue;
         }
         if lock(&killed).contains(id) {
+            continue;
+        }
+        if msg["deliveryId"].as_str().is_some_and(|delivery| !delivered.insert(delivery.to_string())) {
             continue;
         }
         let (tx, rx) = mpsc::unbounded_channel();

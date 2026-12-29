@@ -17,6 +17,7 @@
  * would be a second copy of all that to keep honest.
  */
 
+import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import { getAiBridgeClient, type SpawnOpts } from "../../lib/ai-bridge-client";
 import { BridgeSpawnRefused } from "../../lib/ai-bridge-errors";
@@ -41,7 +42,7 @@ const PREFIX = "native:";
  *
  * Every `firstByteMs` of an empty journal the broker is asked; after each of
  * its first answers the spec is written again (a host that has it ignores a
- * second copy), and after `DELIVERY_ROUNDS` answers the turn is given up: once
+ * second copy by its `deliveryId`, also once that turn ended), and after `DELIVERY_ROUNDS` answers the turn is given up: once
  * restarted in a process of its own, then closed with `NEVER_STARTED_MESSAGE`.
  * Only an answer of the broker counts: a broker that says nothing proves nothing.
  */
@@ -358,7 +359,8 @@ async function runOnHost(
   const id = brokerIdFor(spec.sessionKey);
   const { bin, env, pool } = host;
   const f = follow(id, handler, extra);
-  const specLine = JSON.stringify(spec) + "\n";
+  // One id per spawn: the host runs it once, however many times the line is written.
+  const specLine = JSON.stringify({ ...spec, deliveryId: randomUUID() }) + "\n";
   const deliver = () => {
     try { client.write(id, specLine); }
     catch (err) { console.warn(`[native-detached] ${id}: could not send the spec: ${err instanceof Error ? err.message : String(err)}`); }

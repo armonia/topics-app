@@ -5,7 +5,7 @@
  * Real pieces: the broker daemon and the Rust turn host; only the model is fake,
  * and the loss is made at the client, where the line was lost.
  *
- * @covers CCLI-04
+ * @covers CCLI-04, CHAT-MUTE-01
  */
 import { describe, test, expect, beforeAll, afterAll, afterEach } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

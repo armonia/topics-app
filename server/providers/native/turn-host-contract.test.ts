@@ -178,6 +178,21 @@ describe("turn host pool protocol, a real text turn against a scripted API", () 
     expect(await h.child.exited).toBe(0);
   }, 40_000);
 
+  // @covers CHAT-MUTE-01
+  test("a request sent twice starts one turn, also when the copy arrives after the turn ended", async () => {
+    const h = startHost({ fakeApi: fake });
+    const request = JSON.stringify({ ...JSON.parse(liveSpec("topic:twice", "stream")), deliveryId: "delivery-1" });
+    h.send(`t1\t${request}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    h.send(`t1\t${request}`);
+    // The next request is read after the copy: its end proves the copy was dealt with.
+    h.send(`t2\t${liveSpec("topic:twice-next", "stream")}`);
+    await h.until(() => h.of("t2").includes("\x01exit 0"));
+    expect(events(h.of("t1")).filter((e) => e.e === "start")).toHaveLength(1);
+    h.close();
+    expect(await h.child.exited).toBe(0);
+  }, 40_000);
+
   test("the history comes back with the assistant's answer appended", async () => {
     const h = startHost({ fakeApi: fake });
     h.send(`t1\t${liveSpec("topic:live02", "stream")}`);

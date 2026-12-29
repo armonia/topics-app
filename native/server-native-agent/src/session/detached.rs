@@ -4,8 +4,9 @@
 //! turn only, so a replay from offset 0 is the whole turn.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -33,6 +34,13 @@ const DELIVERY_ROUNDS: u32 = 3;
 const FIRST_BYTE_MS: f64 = 30_000.0;
 pub const NEVER_STARTED_MESSAGE: &str =
     "The turn never started: the process that runs it did not answer, not even after a second try. Your message is still here: send it again.";
+
+/// A name no other spawn of a turn has: this process, the moment, a counter.
+fn delivery_id() -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    format!("{}-{now}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// What `AbortSignal#reason` reads as when nobody said why.
 const UNNAMED_ABORT: &str = "AbortError: The operation was aborted.";
@@ -633,7 +641,10 @@ impl Detached {
         let inner = &self.inner;
         let session_key = spec["sessionKey"].as_str().unwrap_or_default();
         let id = broker_id_for(session_key);
-        let line = spec_line(spec);
+        // One id per spawn: the host runs it once, however many times the line is written.
+        let mut delivered = spec.clone();
+        delivered["deliveryId"] = delivery_id().into();
+        let line = spec_line(&delivered);
         let started = async {
             let failed = |detail: &str| TurnError::Start(host_spawn_failed_message(bin, detail, &inner.turn_host.lookup.tree));
             let cwd = [spec["workspace"].as_str(), env.get("HOME").map(String::as_str)]

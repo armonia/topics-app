@@ -357,7 +357,12 @@ async fn a_turn_that_never_starts_is_run_twice_then_closed_with_a_notice() {
     assert_eq!(heard.names(), ["onError"]);
     assert_eq!(r.terminal.unwrap()["msg"], NEVER_STARTED_MESSAGE);
     // Twice a spawn, three writes each.
-    assert_eq!(w.broker.specs().len(), 6);
+    let specs = w.broker.specs();
+    assert_eq!(specs.len(), 6);
+    // The host drops a second copy by this id: one per spawn, the same on each of its writes.
+    let ids: Vec<Value> = specs.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()["deliveryId"].clone()).collect();
+    assert!(ids.iter().all(Value::is_string), "{ids:?}");
+    assert!(ids[0] == ids[2] && ids[3] == ids[5] && ids[0] != ids[3], "{ids:?}");
 }
 
 #[tokio::test]
