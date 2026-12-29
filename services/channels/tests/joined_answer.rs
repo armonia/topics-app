@@ -1,7 +1,9 @@
 // 28/12, turns 1003394 and 1003402: the owner's question joined the turn in flight (steer), that turn answered it with
 // `jc s` under ITS id and closed with NO_REPLY. Topics then no longer knew the steer, the row went back to the queue,
 // found its message inside the finished turn and read its NO_REPLY. Only `invio:<its own id>` counted, so the question
-// looked unanswered: one more round, and a second answer 21 minutes after the first. Real queue and real engine against
+// looked unanswered: one more round, and a second answer 21 minutes after the first. No outbound channel has a native reply,
+// so a send quotes a question when its text carries it (a `>` line or «…»); without that the round runs, shows what left
+// and lets the agent answer NO_REPLY. Real queue and real engine against
 // a fake Topics. A file of its own: the service folder is an environment variable.
 use jarvis_channels::channel::{Channel, Inbound, SendResult};
 use jarvis_channels::outbox::Outbox;
@@ -18,6 +20,8 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 struct Took {
     keys: Vec<String>,
+    // the body of each POST that opened a round after the first turn
+    rounds: Vec<String>,
     posts: usize,
     steered: bool,
 }
@@ -42,14 +46,15 @@ fn read_request(stream: &mut std::net::TcpStream) -> (String, String, String) {
     (head.lines().next().unwrap_or("").to_string(), head.to_string(), body.to_string())
 }
 
-fn fake_topics(release: Arc<AtomicBool>) -> (String, Arc<Mutex<Took>>) {
+fn fake_topics(release: Arc<AtomicBool>, again: &str) -> (String, Arc<Mutex<Took>>) {
+    let again = again.to_string();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let took = Arc::new(Mutex::new(Took::default()));
     let shared = Arc::clone(&took);
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
-            let (took, release) = (Arc::clone(&shared), Arc::clone(&release));
+            let (took, release, again) = (Arc::clone(&shared), Arc::clone(&release), again.clone());
             std::thread::spawn(move || {
                 let (first, head, body) = read_request(&mut stream);
                 let reply = |stream: &mut std::net::TcpStream, status: &str, body: String| {
@@ -75,6 +80,9 @@ fn fake_topics(release: Arc<AtomicBool>) -> (String, Arc<Mutex<Took>>) {
                             return reply(&mut stream, "409 Conflict", json!({"code": "duplicate_message", "messageId": "u2"}).to_string());
                         }
                         t.keys.push(key);
+                        if t.keys.len() > 2 || (t.keys.len() > 1 && !t.steered) {
+                            t.rounds.push(body.clone());
+                        }
                         t.keys.len()
                     };
                     let id = if n == 1 { "a1" } else { "extra" };
@@ -100,7 +108,7 @@ fn fake_topics(release: Arc<AtomicBool>) -> (String, Arc<Mutex<Took>>) {
                     let m = match id {
                         "a1" if !release.load(Ordering::SeqCst) => json!({"id": "a1", "role": "assistant", "partial": true}),
                         "a1" => json!({"id": "a1", "role": "assistant", "partial": false, "endReason": "done", "content": "NO_REPLY"}),
-                        _ => json!({"id": id, "role": "assistant", "partial": false, "endReason": "done", "content": "risposta doppia"}),
+                        _ => json!({"id": id, "role": "assistant", "partial": false, "endReason": "done", "content": again}),
                     };
                     return reply(&mut stream, "200 OK", json!({"message": m}).to_string());
                 }
@@ -142,11 +150,20 @@ fn texts(db: &Db, sql: &str) -> Vec<String> {
     q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
 }
 
+struct Run {
+    asked_again: Vec<String>,
+    // the lines that give the question a send of the turn it had joined as its answer
+    answered: Vec<String>,
+    out: Vec<String>,
+    posts: usize,
+    rounds: Vec<String>,
+}
+
 /// Runs the scenario: the turn in flight sends `said` after the question joined it, then closes with NO_REPLY.
-/// Returns (the extra rounds asked, what left for the chat, the POSTs Topics received).
-async fn scenario(name: &str, said: &str) -> (Vec<String>, Vec<String>, usize) {
+/// An extra round, if one is asked, answers `again`.
+async fn scenario(name: &str, said: &str, again: &str) -> Run {
     let release = Arc::new(AtomicBool::new(false));
-    let (url, took) = fake_topics(Arc::clone(&release));
+    let (url, took) = fake_topics(Arc::clone(&release), again);
     let dir = std::env::temp_dir().join(format!("jc-joined-answer-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -173,19 +190,43 @@ async fn scenario(name: &str, said: &str) -> (Vec<String>, Vec<String>, usize) {
 
     let asked_again = texts(&db, "SELECT detail FROM log WHERE what = 'proprietario_senza_risposta'");
     let out = texts(&db, "SELECT origin || ' ' || COALESCE(text, '') FROM outbox WHERE chat = '100@lid' AND origin != 'attesa' ORDER BY id");
-    let posts = took.lock().unwrap().posts;
+    let answered = texts(&db, "SELECT detail FROM log WHERE what = 'risposta_dal_turno_in_volo'");
+    let (posts, rounds) = {
+        let t = took.lock().unwrap();
+        (t.posts, t.rounds.clone())
+    };
     std::fs::remove_dir_all(&dir).ok();
-    (asked_again, out, posts)
+    Run { asked_again, answered, out, posts, rounds }
 }
 
-// one test, the two scenarios in a row: the service folder is an environment variable
+// one test, the scenarios in a row: the service folder is an environment variable
 #[tokio::test(flavor = "multi_thread")]
-async fn a_joined_question_is_asked_again_only_if_no_answer_left() {
-    let (asked_again, out, posts) = scenario("answer", "Sì, è online.").await;
-    assert!(asked_again.is_empty(), "the question had its answer: {asked_again:?}, outbox {out:?}");
-    assert_eq!(out.len(), 1, "one answer, not a second one later: {out:?}");
-    assert_eq!(posts, 3, "the turn, the steer, the resend under the same key: no extra round");
+async fn a_joined_question_is_asked_again_unless_a_send_quotes_it() {
+    // only a send that quotes the question spares the round
+    for (name, said) in [("angle", "Sì, è online. «è già online?»"), ("line", "> è già online?\nSì, è online.")] {
+        let run = scenario(name, said, "risposta doppia").await;
+        assert!(run.asked_again.is_empty(), "{said:?} quotes the question: {:?}, outbox {:?}", run.asked_again, run.out);
+        assert_eq!(run.answered.len(), 1, "{said:?} is its answer: {:?}", run.answered);
+        assert_eq!(run.out.len(), 1, "one answer, not a second one later: {:?}", run.out);
+        assert_eq!(run.posts, 3, "the turn, the steer, the resend under the same key: no extra round");
+    }
 
-    let (asked_again, out, _) = scenario("notice", "Ci lavoro, ci vogliono circa 10 minuti.").await;
-    assert_eq!(asked_again.len(), 1, "a wait notice is not an answer: the extra round runs, outbox {out:?}");
+    // anything else runs the round: no list of phrases tells an answer from a word to wait
+    let unquoted = ["ricevuto", "ok", "ci penso io", "guardo e ti dico", "arrivo", "Ci lavoro, ci vogliono circa 10 minuti.", "> sistema il sito\nfatto"];
+    for (i, said) in unquoted.into_iter().enumerate() {
+        let run = scenario(&format!("unquoted{i}"), said, "Sì, è online.").await;
+        assert_eq!(run.asked_again.len(), 1, "{said:?} does not quote the question: {:?}", run.out);
+        assert_eq!(run.out.len(), 2, "{said:?}, then the answer of the round: {:?}", run.out);
+        assert_eq!(run.rounds.len(), 1, "{:?}", run.rounds);
+        let shown = said.lines().last().unwrap();
+        assert!(run.rounds[0].contains(shown), "the round shows what already left ({shown:?}): {}", run.rounds[0]);
+        assert!(run.rounds[0].contains("NO_REPLY"), "and lets the agent stay silent: {}", run.rounds[0]);
+        assert!(run.answered.is_empty(), "{:?}", run.answered);
+    }
+
+    // the agent reads what left and stays silent: that send was the answer, nothing else leaves
+    let run = scenario("silent", "Sì, è online.", "NO_REPLY").await;
+    assert_eq!(run.asked_again.len(), 1, "{:?}", run.out);
+    assert_eq!(run.out.len(), 1, "no second answer: {:?}", run.out);
+    assert_eq!(run.answered.len(), 1, "the measure counts it: {:?}", run.answered);
 }
