@@ -123,6 +123,7 @@ ports! {
     fn svc_propose_deploy(input);
     fn svc_finish_deploy(input);
     fn svc_assert_archivable(input);
+    fn svc_check_archive_owner_quote(input);
     fn svc_detach_open_children(input);
     fn svc_archive(input);
     fn svc_bound_root_of(task_id);

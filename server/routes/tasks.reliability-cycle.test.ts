@@ -91,12 +91,19 @@ test("thresholds sync each red to the real board, close it on green and reuse it
   writeFileSync(boardStatePath, "{truncated");
   await runThresholds(1);
   expect(rows()).toEqual(first);
-  expect(JSON.parse(readFileSync(boardStatePath, "utf8"))).toEqual({
-    promessa_senza_seguito: first[0].id,
-    turno_fermo: first[1].id,
+  expect(JSON.parse(readFileSync(boardStatePath, "utf8"))).toMatchObject({
+    promessa_senza_seguito: { id: first[0].id },
+    turno_fermo: { id: first[1].id },
   });
 
-  channelDb.run("UPDATE promises SET closed = ? WHERE id = 2", [now]);
+  // a second case on an open threshold rewrites its question and leaves the column alone
+  channelDb.run("INSERT INTO promises (id, chat, created) VALUES (3, 'third', ?)", [now - 3 * hour]);
+  await runThresholds(1);
+  const grown = rows();
+  expect(grown.map(({ id, status }) => [id, status])).toEqual(first.map(({ id, status }) => [id, status]));
+  expect(grown[0].human_ask).toContain("2 promessa_senza_seguito (2, 3). Rosso dal");
+
+  channelDb.run("UPDATE promises SET closed = ? WHERE id IN (2, 3)", [now]);
   await runThresholds(1);
   expect(rows().map(({ status }) => status)).toEqual(["done", "review"]);
 

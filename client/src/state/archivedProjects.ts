@@ -4,14 +4,17 @@
  * Remembered in localStorage so a reload draws no row that is about to leave.
  * Writers: `useProjectRootsSync` (the server's list) and `useTopics` (the
  * gesture of this window, ahead of the announcement).
+ *
+ * It also holds the folders of the rows that are NOT archived: the sidebar must
+ * not call a registered project archived just because its chats all are.
  */
 import { useSyncExternalStore } from 'react';
 
 const STORAGE_KEY = 'archived-projects';
 
-function remembered(): ReadonlySet<string> {
+function remembered(key: string): ReadonlySet<string> {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
     return new Set(Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string') : []);
   } catch { return new Set(); }
 }
@@ -20,7 +23,7 @@ let current: ReadonlySet<string> | null = null;
 const listeners = new Set<() => void>();
 
 export function getArchivedProjects(): ReadonlySet<string> {
-  return current ??= remembered();
+  return current ??= remembered(STORAGE_KEY);
 }
 
 export function setArchivedProjects(paths: Iterable<string>): void {
@@ -36,6 +39,26 @@ export function markProjectArchived(path: string, archived: boolean): void {
   const next = new Set(getArchivedProjects());
   if (archived) next.add(path); else next.delete(path);
   setArchivedProjects(next);
+}
+
+const LIVE_KEY = 'registered-projects';
+let live: ReadonlySet<string> | null = null;
+
+export function getRegisteredProjects(): ReadonlySet<string> {
+  return live ??= remembered(LIVE_KEY);
+}
+
+export function setRegisteredProjects(paths: Iterable<string>): void {
+  const next = new Set(paths);
+  const prev = getRegisteredProjects();
+  if (next.size === prev.size && [...next].every((p) => prev.has(p))) return;
+  live = next;
+  try { localStorage.setItem(LIVE_KEY, JSON.stringify([...next])); } catch { /* private mode */ }
+  for (const l of listeners) l();
+}
+
+export function useRegisteredProjects(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, getRegisteredProjects, getRegisteredProjects);
 }
 
 function subscribe(cb: () => void): () => void {

@@ -125,12 +125,14 @@ fn a_saved_folder_goes_to_the_trash_with_the_line_to_rebuild_it() {
 #[test]
 fn what_is_not_saved_in_full_stays_whole_and_the_report_says_why() {
     type Change = fn(&Bench);
-    let cases: [(&str, Change); 4] = [
+    let cases: [(&str, Change); 5] = [
         ("commit non pubblicati: 1", |b| commit(&b.wt, "local.txt")),
         ("file ignorato suo: out/", |b| write(b.wt.join("out/video.mp4"), "only here")),
         // Uncommitted work is stopped by the sweep's own probe, before the gate.
         ("modifiche non committate", |b| write(b.wt.join("draft.txt"), "x")),
         ("chat non archiviata", |b| b.sql(&format!("INSERT INTO topics VALUES ('c', NULL, '{}', 0, 'k')", text(&b.wt)))),
+        // A chat that does not say whether it is archived counts as open.
+        ("chat non archiviata", |b| b.sql(&format!("INSERT INTO topics VALUES ('c', NULL, '{}', NULL, 'k')", text(&b.wt)))),
     ];
     for (reason, change) in cases {
         let b = Bench::new();
