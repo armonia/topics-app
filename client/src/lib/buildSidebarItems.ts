@@ -271,6 +271,8 @@ interface BuildSidebarItemsOpts {
   worktreeRoots?: Readonly<Record<string, string>>;
   /** Folders of archived `projects` rows (`state/archivedProjects.ts`). */
   archivedProjects?: ReadonlySet<string>;
+  /** Folders of the `projects` rows that are not archived. */
+  registeredProjects?: ReadonlySet<string>;
   /** Everything known about worktrees (`state/projectRoots.ts`): a folder of any
    *  source resolves to its project. Wins over `worktreeRoots`. */
   projectRoots?: ProjectRootContext;
@@ -389,7 +391,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     const worktreeFolder = worktreeFolderName(ts.cwd, roots);
     return worktreeFolder ? { worktreeFolder } : {};
   };
-  const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), paneUrlById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>(), archivedProjects = new Set<string>() } = opts;
+  const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), paneUrlById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>(), archivedProjects = new Set<string>(), registeredProjects = new Set<string>() } = opts;
   // Their terminal sub-agents go with them: here they would have no parent row.
   const agentTerms = agentTopicIds(opts.topics).size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
   const terminalSessions = agentTerms?.size ? allTerminals.filter((t) => !agentTerms.has(t.id)) : allTerminals;
@@ -895,6 +897,14 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     // A channel with news counts one, like a lit chat (`channelsWithNews`, read by the project's tab too).
     const news = channelsWithNews(channels);
     const projectNotifications = litChildren.length + news.length;
+    // Archived is what the `projects` row says (PROJECT-16), never the chats
+    // alone: a row on screen over archived chats must offer «Archive», or there
+    // is no way to remove it. A folder with no `projects` row has nothing to
+    // say it, so it counts as archived only when nothing but its archived chats
+    // holds the row (no tab, no pin, no pane).
+    const archived = shelved || (!registeredProjects.has(pp) && !archivedProjects.has(pp)
+      && !hasProjectTab && !projectPinned && !projectClosed && projectTopics.length > 0 && projectTopics.every((t) => t.archived)
+      && children.every((c) => c.type === 'chat' && c.archived));
     const projectLitSince = Math.max(0, ...litChildren.map((c) => c.attention.since), ...news.map((c) => c.since));
 
     items.push({
@@ -905,20 +915,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       lastActivity: projectActivity,
       notificationCount: projectNotifications,
       ...(projectNotifications > 0 ? { litSince: projectLitSince } : {}),
-      // Era `false` letterale, e questa riga è l'UNICO posto che costruisce un
-      // item di tipo 'project': nessun consumatore lo ricalcola. Conseguenza:
-      // `item.archived` non era mai vero, quindi il ramo «Ripristina progetto»
-      // (bottone su hover in TopicTree, voce del menu contestuale, voce del menu
-      // touch) era codice irraggiungibile — e l'unico bottone che si vedeva era
-      // «Archivia», anche su un progetto in cui ogni chat era già archiviata:
-      // cliccarlo ri-archiviava il già archiviato. Su questa macchina il caso
-      // non è teorico: `topics-app` ha 120 topic su 120 archiviati.
-      //
-      // Un progetto è archiviato quando lo sono TUTTI i suoi topic — la stessa
-      // definizione che usa `allArchived` a valle per decidere cosa fa il
-      // bottone. Un progetto senza topic non è "archiviato": è vuoto.
-      // An empty one is archived only when its row says so (`shelved`).
-      archived: shelved || (projectTopics.length > 0 && projectTopics.every((t) => t.archived)),
+      archived,
       projectPath: pp,
       children,
       ...(projectPinned ? { pinned: true } : {}),
