@@ -1510,7 +1510,7 @@ const turnSnapshotSchema = z.looseObject({
 
 /** The heat ladder of the server's computer (`shared/machine-heat.ts`). */
 const heatJobSchema = z.looseObject({ name: z.string(), project: z.nullable(z.string()), sessionKey: z.nullable(z.string()) });
-const heatStateSchema = z.looseObject({ type: z.literal('heat:state'), level: z.number(), since: z.nullable(z.number()), cause: z.nullable(heatJobSchema), resumeAt: z.nullable(z.number()), paused: z.array(heatJobSchema), stuckSince: z.nullable(z.number()), machine: z.string() });
+const heatStateSchema = z.looseObject({ type: z.literal('heat:state'), level: z.number(), since: z.nullable(z.number()), cause: z.nullable(heatJobSchema), causeSince: z.nullish(z.number()), outside: z.nullish(z.string()), waiting: z.optional(z.number()), resumeAt: z.nullable(z.number()), paused: z.array(heatJobSchema), stuckSince: z.nullable(z.number()), machine: z.string() });
 /** A chat entered or left the line of the machine's turn ceiling: its own turn waits for room. */
 const turnQueuedSchema = z.looseObject({ type: z.literal('turn:queued'), sessionKey: z.string(), queued: z.boolean(), machine: z.optional(z.string()) });
 

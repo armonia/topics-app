@@ -7,7 +7,6 @@ import { Button } from '../primitives/Button';
 import { Toggle } from '../primitives/Field';
 import { PanelHeading, PanelSection, SidePanel } from '../primitives/Panel';
 import { BackButton, PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import { DesktopFrame, MaskWindow } from './DesktopFrame';
 import type { AgentStepModel, FrameModel, JobViewModel, PcAgentModel } from './model';
 import { JobProgress } from './Shared';
@@ -48,7 +47,7 @@ function Thumb({ frame, pressed, onPress, labelText }: { frame: FrameModel; pres
   const cls = 'w-37 shrink-0 rounded-lg border border-app-border bg-surface p-1.5 text-left';
   if (frame.future || onPress === undefined) return <div className={clsx(cls, frame.future && 'border-transparent bg-transparent p-0')}>{body}</div>;
   return (
-    <button type="button" aria-pressed={pressed} onClick={onPress || undefined} className={clsx(cls, 'transition-colors hover:bg-app-hover', FOCUS_RING, pressed && 'border-primary')}>
+    <button type="button" aria-pressed={pressed} onClick={onPress || undefined} className={clsx(cls, 'transition-colors hover:bg-app-hover', pressed && 'border-primary')}>
       {body}
     </button>
   );

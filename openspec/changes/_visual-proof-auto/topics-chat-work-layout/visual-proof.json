@@ -1,0 +1,42 @@
+[
+  {
+    "component": "client/src/components/Chat/ChatWork.tsx",
+    "widths": {
+      "375": "closed-375.jpg",
+      "768": "closed-768.jpg",
+      "1440": "closed-1440.jpg",
+      "3440": "closed-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/CloseChatBridge.tsx",
+    "widths": {
+      "375": "closed-375.jpg",
+      "768": "closed-768.jpg",
+      "1440": "closed-1440.jpg",
+      "3440": "closed-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/GoalHead.tsx",
+    "widths": {
+      "375": "open-375.jpg",
+      "768": "open-768.jpg",
+      "1440": "open-1440.jpg",
+      "3440": "open-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/PlanSteps.tsx",
+    "widths": {
+      "375": "open-375.jpg",
+      "768": "open-768.jpg",
+      "1440": "open-1440.jpg",
+      "3440": "open-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]

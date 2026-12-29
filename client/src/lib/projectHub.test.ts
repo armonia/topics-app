@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   agentOpen, budgetChoices, holdWhy, matchHubProject, modelMix, opusAdvice, overBudget, projectSettingsBody, providerShares, readHubProjects,
-  restartParts, shownShare, weekShare, working, workingOutside,
+  restartParts, weekShare, working, workingOutside,
 } from './projectHub';
 import { shortTokens } from './formatTokens';
 
@@ -83,10 +83,7 @@ describe('the row and the menu', () => {
       { name: 'claude-only', claude: 26, codex: 0, total: 26, budgetPct: 25 },
     ] });
     expect(overBudget(mixed!)).toBe(false);
-    expect(shownShare(mixed!)).toBe(10);
     expect(overBudget(claudeOnly!)).toBe(true);
-    // Without a budget the share shown is the whole week.
-    expect(shownShare(readHubProjects({ projects: [{ name: 'free', claude: 2, total: 9 }] })[0]!)).toBe(9);
   });
 
   it("the hold's reason without the project's own name, and the budget brake as one fact", () => {

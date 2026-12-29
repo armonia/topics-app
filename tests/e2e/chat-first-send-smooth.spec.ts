@@ -108,7 +108,7 @@ async function installProbe(page: Page) {
 
     const WATCHED = new Set([
       "chat-scroll-container", "chat-input-area", "composer-card", "chat-message",
-      "chat-streaming-indicator", "background-work-line", "chat-skeleton", "chat-empty-state",
+      "chat-streaming-indicator", "chat-work-row", "chat-skeleton", "chat-empty-state",
     ]);
     let batchSeq = 0;
     const log = (op: "add" | "remove", root: Node, t: number, batch: number) => {
@@ -206,7 +206,7 @@ async function installProbe(page: Page) {
           bubble,
           bubbleContentY: bubble && scrollerEl && sr ? Math.round((bubble.y - sr.y + scrollerEl.scrollTop) * 10) / 10 : null,
           indicator: box(root?.querySelector('[data-testid="chat-streaming-indicator"]')),
-          bg: box(root?.querySelector('[data-testid="background-work-line"]')),
+          bg: box(root?.querySelector('[data-testid="chat-work-row"]:not([data-empty])')),
           skeleton: box(root?.querySelector('[data-testid="chat-skeleton"]')),
           empty: box(root?.querySelector('[data-testid="chat-empty-state"]')),
           assistant: box(assistantEl),
@@ -423,7 +423,7 @@ function analyse(frames: Frame[], mutations: Mutation[], draftTabId: string, t0:
     }
   }
   // Remounts of the pieces that are meant to live through the whole gesture.
-  for (const testId of ["chat-streaming-indicator", "background-work-line"]) {
+  for (const testId of ["chat-streaming-indicator", "chat-work-row"]) {
     const adds = mutations.filter((m) => m.testId === testId && m.op === "add");
     const removes = mutations.filter((m) => m.testId === testId && m.op === "remove");
     for (const r of removes) {

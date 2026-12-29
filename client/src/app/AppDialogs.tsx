@@ -77,6 +77,7 @@ export function AppDialogs({
           y={contextMenu.y}
           topic={contextMenu.topic}
           onClose={() => setContextMenu(null)}
+          onCloseTab={contextMenu.closeTab}
           onUpdate={updateTopic}
           onDelete={archiveTopic}
           isPinned={pinnedIds.has(contextMenu.topic.id)}

@@ -58,7 +58,7 @@ test.describe("Unread badge clearing", () => {
   });
 
   const badgeOf = (page: import("@playwright/test").Page, name: string) =>
-    page.getByRole("treeitem", { name: new RegExp(name) }).locator("[data-notification-count]");
+    page.getByRole("treeitem", { name: new RegExp(name) }).locator('.state-sign[data-state="unread"]');
 
   test("the badge appears when a turn finishes on an unfocused topic, and a system message alone paints none", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TAB-BADGE-01" });
@@ -103,7 +103,7 @@ test.describe("Unread badge clearing", () => {
     await runChatTurn(request, topicId, "da non leggere");
 
     const target = page.getByRole("treeitem", { name: new RegExp(topicName) });
-    const badge = target.locator("[data-notification-count]");
+    const badge = target.locator('.state-sign[data-state="unread"]');
     await expect(badge).toBeVisible({ timeout: 10000 });
 
     // Clic di passaggio: entra e esce ben sotto la soglia. Due click consecutivi

@@ -15,7 +15,7 @@
  * proven there.
  */
 import { useContext, useId, useMemo, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRight, FileDiff, Users, Workflow, X } from 'lucide-react';
+import { Check, FileDiff, Users, Workflow, X } from 'lucide-react';
 import { useT, useLocale } from '../../hooks/useT';
 import type { ChatMessage, ToolCall } from '../../types';
 import { formatDurationMs, formatToolCounts, isWhollyFailed } from './toolGrouping';
@@ -26,6 +26,7 @@ import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
 import { BrowserMarkerChip } from './BrowserOpenMarker';
 import { TurnHeaderContext } from './turnHeaderContext';
 import { useFindFocusInFold } from '../../state/chatFindFocus';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** Up to this many file names spell themselves out; past it, a count. */
 const FILES_SPELLED = 2;
@@ -114,11 +115,7 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
         className={`min-w-0 flex-1 ${label ? 'px-0 py-0.5' : 'px-2 py-1'} text-left text-app-text-secondary transition-colors hover:text-app-text coarse:min-h-11`}
       >
         <span className="flex items-center gap-2">
-          <span className="flex-shrink-0 inline-flex">
-            {open
-              ? <ChevronDown size={12} className="text-app-text-muted" />
-              : <ChevronRight size={12} className="text-app-text-muted" />}
-          </span>
+          <FoldArrow open={open} className="text-app-text-muted" />
           <Workflow size={13} className="flex-shrink-0 text-app-text-muted" />
           <span
             data-testid="task-work-title"

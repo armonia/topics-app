@@ -69,7 +69,7 @@ export function TeamPage({ ctx }: { ctx: ScreenCtx }) {
                 <button
                   type="button"
                   onClick={() => ctx.go(SP.teamOf(g.id))}
-                  className="group inline-flex items-center gap-1 rounded-md text-body-lg font-semibold text-app-text hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  className="group inline-flex items-center gap-1 rounded-md text-body-lg font-semibold text-app-text hover:text-primary"
                 >
                   {g.id === world().people.agentsTeam.id && <AgentMark size={22} />}
                   <span className={g.id === world().people.agentsTeam.id ? 'ml-1' : undefined}>{teamLabel(ctx, g.id)}</span>

@@ -58,7 +58,7 @@ import { dropWorktreeJunk, removeFolderOurselves, WorktreeOperationError } from 
 
 export { WorktreeOperationError };
 import type { MoveToTrash, TrashResult } from "../lib/trash";
-import { keepingLock, lockLiftRule, markOwned, unlockOwned } from "./worktree-owner";
+import { forgetGoneCheckout, keepingLock, lockLiftRule, markOwned, unlockOwned } from "./worktree-owner";
 import { salvageRow } from "./worktree-gc-salvage";
 import { restoreCheckout } from "./archived-worktree";
 import { resolveWorktreeAbandonDays } from "./app-settings";
@@ -445,6 +445,8 @@ export function createWorktreeManager(
   ): Promise<WorktreeSetupResult> {
     const start = Date.now();
     if (input.mode === "branch") {
+      // A folder deleted without telling git still holds the branch, and the card would restart from main.
+      if (input.resumeBranch) await forgetGoneCheckout(defaultRunGit, projectPath, input.resumeBranch, lockLiftRule(defaultRunGit, () => resolveWorktreeAbandonDays()));
       // git worktree add -b topics/<name> <abs_path> <base_ref>, or the existing branch as is.
       await addWorktree(runGit, projectPath, absPath, input.resumeBranch ? [absPath, input.resumeBranch] : ["-b", branchName!, absPath, input.baseRef]);
     } else if (input.mode === "reuse") {

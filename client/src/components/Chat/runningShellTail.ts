@@ -8,6 +8,7 @@
  */
 import type { ToolCall } from '../../types';
 import { isActiveTool } from './toolGrouping';
+import { splitHeldLine, type HeldCommand } from '../../../../shared/held-command';
 
 /** How many lines of a running command the open row shows. */
 export const RUNNING_TAIL_LINES = 8;
@@ -35,6 +36,16 @@ export function liveShellTail(output: string, maxLines = RUNNING_TAIL_LINES): Sh
   return { lines: lines.slice(-maxLines), hiddenAbove: lines.length > maxLines };
 }
 
+/** What Topics says about a command it keeps waiting, on the last line of its running tail (CHAT-TOOL-16). */
+export function heldCommandOf(tc: ToolCall): HeldCommand | undefined {
+  return isActiveTool(tc) && typeof tc.result === 'string' ? splitHeldLine(tc.result).held : undefined;
+}
+
+/** The call with its output alone: that line is words for the row, never output. */
+export function withoutHeldLine(tc: ToolCall): ToolCall {
+  return heldCommandOf(tc) ? { ...tc, result: splitHeldLine(tc.result!).output } : tc;
+}
+
 /**
  * The partial output a shell row still running should show as a tail, or
  * `undefined` when the row shows its output as it always has.
@@ -48,5 +59,5 @@ export function liveShellTail(output: string, maxLines = RUNNING_TAIL_LINES): Sh
 export function runningShellOutput(tc: ToolCall): string | undefined {
   if (!isActiveTool(tc) || typeof tc.result !== 'string' || tc.result === '') return undefined;
   if (tc.detail?.type === 'shell' && tc.detail.output) return undefined;
-  return tc.result;
+  return splitHeldLine(tc.result).output || undefined;
 }

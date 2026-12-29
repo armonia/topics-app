@@ -3,7 +3,7 @@ import { useProjectSectionRequest } from '@/state/projectSectionRequest';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { ChevronRight, FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose, type LucideIcon } from 'lucide-react';
+import { FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose, type LucideIcon } from 'lucide-react';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { RAISED_CONTROL, RESTING_SURFACE, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, TAB_GAP_CLASS, TAB_LABEL, TAB_RESTING_SURFACE, sectionCard, sectionIsland } from '../../lib/selectionStyles';
 import { capSezione, clampSidebarWidth, DEFAULT_SIDEBAR_W } from './projectSidebarHeights';
@@ -26,6 +26,7 @@ import { KeptSection } from './KeptSection';
 import { loadGitChanges } from '../../state/pane/panePreload';
 import { Spinner } from '../Shared/Spinner';
 import { filesHeaderCommands, useFilesHeaderMenu, useGitSectionMenu } from './projectSidebarMenus';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 // Git is heavy (diff rendering) — keep lazy, and `lazyWarm` so that a window
 // that DOES open on the git section (or one that already warmed the chunk for
@@ -111,7 +112,6 @@ const MIN_USEFUL_H: Record<'git' | 'processes', number> = { git: 160, processes:
  *  lì il contenuto non c'è per scelta, e il divisore può salire fino alla card. */
 const MIN_FILES_CONTENT = 24;
 const DEFAULT_HEIGHTS: Record<'git' | 'processes', number> = { git: 200, processes: 150 };
-
 
 /**
  * LA CARD DEL PROGETTO — una sola, per tutti e due gli stati della colonna.
@@ -400,9 +400,9 @@ function GitSectionRow({
         className={sectionCard(expanded)}
       >
         <div className="flex items-center gap-2 min-w-0">
+          <FoldArrow open={expanded} className="text-app-text-tertiary" />
           <GitBranch size={14} className={`flex-shrink-0 ${git ? '' : 'text-app-text-muted'}`} />
           <span className={`truncate ${git ? '' : 'text-app-text-muted'}`}>Git</span>
-          <ChevronRight size={12} className={`flex-shrink-0 transition-transform duration-fast text-app-text-tertiary ${expanded ? 'rotate-90' : ''}`} />
         </div>
         <div className="flex items-center gap-1 min-w-0 ml-auto">
           {git && (
@@ -491,9 +491,9 @@ function FilesSectionHeader({ open, onToggle, explorerRef, reveal, headerRef }: 
       // to animate.
       className={`${sectionCard(open)} group/files`}
     >
+      <FoldArrow open={open} className="text-app-text-tertiary" />
       <FolderTree size={14} className="flex-shrink-0" />
       <span>{tr('project.sidebar.files')}</span>
-      <ChevronRight size={12} className={`transition-transform duration-fast text-app-text-tertiary flex-shrink-0 ${open ? 'rotate-90' : ''}`} />
       {open && <FilesHeaderActions explorerRef={explorerRef} reveal={reveal} />}
       {filesMenu.menu}
     </div>
@@ -1224,9 +1224,9 @@ export function ProjectSidebar({
                 aria-expanded={expandedSections.processes}
                 className={sectionCard(expandedSections.processes)}
               >
+                <FoldArrow open={expandedSections.processes} className="text-app-text-tertiary" />
                 <CirclePlay size={14} className="flex-shrink-0" />
                 <span>{tr('project.sidebar.processes')}</span>
-                <ChevronRight size={12} className={`transition-transform duration-fast text-app-text-tertiary flex-shrink-0 ${expandedSections.processes ? 'rotate-90' : ''}`} />
                 {runningCount > 0 && (
                   <span className="ml-auto text-mini font-medium text-green-600 dark:text-green-400 bg-green-500/10 px-1.5 py-0.25 rounded-full">
                     {runningCount}
@@ -1470,9 +1470,9 @@ export function ProjectSidebar({
             aria-expanded={expandedSections.processes}
             className={sectionCard(expandedSections.processes)}
           >
+            <FoldArrow open={expandedSections.processes} className="text-app-text-tertiary" />
             <CirclePlay size={14} className="flex-shrink-0" />
             <span>{tr('project.sidebar.processes')}</span>
-            <ChevronRight size={12} className={`transition-transform duration-fast text-app-text-tertiary flex-shrink-0 ${expandedSections.processes ? 'rotate-90' : ''}`} />
             {runningCount > 0 && (
               <span className="ml-auto text-mini font-medium text-green-600 dark:text-green-400 bg-green-500/10 px-1.5 py-0.25 rounded-full">
                 {runningCount}
