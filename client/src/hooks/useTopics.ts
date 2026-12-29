@@ -13,6 +13,7 @@ import {
   ARCHIVED_CACHE_KEY,
   LIVE_CACHE_KEY,
   emptyBuckets,
+  keepAnnounced,
   mergeBuckets,
   persistBuckets,
   readTopicCaches,
@@ -67,6 +68,11 @@ function dropLegacyArchivedCache(): void {
   }
 }
 
+interface Announced { count: number; last: Map<string, number> }
+
+const announcedSince = (announced: Announced, asked: number): string[] =>
+  [...announced.last].filter(([, at]) => at > asked).map(([id]) => id);
+
 function getInitialBuckets(): TopicBuckets {
   try {
     return readTopicCaches(localStorage);
@@ -97,6 +103,15 @@ export function useTopics() {
   const [worktreeRoots, setWorktreeRoots] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  /**
+   * The announcements applied so far, counted, with the last one of each topic.
+   * A list is what the server read at that moment: a move announced while the
+   * answer travelled is newer, and replacing the whole list put the chat back
+   * where it was, until a reload (29/12). So a reading notes the count when it
+   * is asked for, and on arrival leaves alone the topics announced since.
+   */
+  const announcedRef = useRef<Announced>({ count: 0, last: new Map() });
 
   /** The one map every consumer reads: both halves, one lookup. */
   const topics = useMemo(() => mergeBuckets(buckets), [buckets]);
@@ -140,9 +155,11 @@ export function useTopics() {
     if (archivedLoadRef.current) return archivedLoadRef.current;
     const load = (async () => {
       try {
+        const asked = announcedRef.current.count;
         const data = await topicsApi.getArchived();
         knownRef.current.archived = true;
-        setBuckets(prev => replaceArchived(prev, data.topics));
+        const newer = announcedSince(announcedRef.current, asked);
+        setBuckets(prev => keepAnnounced(replaceArchived(prev, data.topics), prev, newer));
         // The whole topic set is known now: a history whose topic is not in it
         // belongs to a deleted topic (see `browserHistoryPrune.ts`).
         pruneBrowserHistory(new Set([...Object.keys(bucketsRef.current.live), ...Object.keys(data.topics)]));
@@ -194,6 +211,7 @@ export function useTopics() {
 
   const loadTopics = useCallback(async () => {
     const reading = ++readingRef.current.asked;
+    const asked = announcedRef.current.count;
     try {
       setLoading(true);
       setError(null);
@@ -218,7 +236,10 @@ export function useTopics() {
       // one by one - usually none - only once the archive is loaded: before
       // that the archive load itself brings them.
       const vanished = knownRef.current.archived ? vanishedFrom(bucketsRef.current, data.topics) : [];
-      const apply = () => setBuckets(prev => replaceLive(prev, data.topics));
+      const apply = () => {
+        const newer = announcedSince(announcedRef.current, asked);
+        setBuckets(prev => keepAnnounced(replaceLive(prev, data.topics), prev, newer));
+      };
       // The list can bring a chat this window is making, before the answer to its request: it waits like the server's
       // announcement of it (`tabArrivals`). Without a newcomer nothing is held: applied later, an older list would take
       // the new chat away.
@@ -433,7 +454,11 @@ export function useTopics() {
   // Apply a topic update from WebSocket (cross-window sync). The flag decides
   // the half: a `topic:archived` for a chat closed elsewhere moves it over.
   const applyTopicFromWS = useCallback((topic: Topic) => {
-    whenArrivalsOpen(() => setBuckets(prev => upsertTopics(prev, [topic])));
+    whenArrivalsOpen(() => {
+      const announced = announcedRef.current;
+      announced.last.set(topic.id, ++announced.count);
+      setBuckets(prev => upsertTopics(prev, [topic]));
+    });
   }, []);
 
   useEffect(() => {
