@@ -26,6 +26,10 @@ const browserEnv: OffScreenEnv = {
 /** Starts watching `doc` and returns the stop. */
 export function pauseOffScreenAnimations(doc: Document, env: OffScreenEnv = browserEnv): () => void {
   const marked = new Set<Element>();
+  const release = (el: Element) => {
+    el.removeAttribute(OFF_SCREEN);
+    marked.delete(el);
+  };
   const io = env.observer((entries) => {
     for (const { target, isIntersecting } of entries) {
       if (target.isConnected && !isIntersecting) {
@@ -35,8 +39,14 @@ export function pauseOffScreenAnimations(doc: Document, env: OffScreenEnv = brow
       }
       // Gone: a reinserted element starts its animation again and comes back here.
       if (!target.isConnected) io.unobserve(target);
-      target.removeAttribute(OFF_SCREEN);
-      marked.delete(target);
+      release(target);
+    }
+    // An element removed while already off screen gets no entry of its own (its
+    // intersection does not change): without this sweep it stays in memory.
+    for (const el of marked) {
+      if (el.isConnected) continue;
+      io.unobserve(el);
+      release(el);
     }
   });
   const watch = (el: Element, pseudo: string) => {

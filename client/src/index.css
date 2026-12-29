@@ -1684,10 +1684,12 @@ html, body {
  * opacity and transform (`check:animation-paint` holds it). The sweeps that
  * used to run on `background-position` repainted a gradient on every frame,
  * once per element: with dozens of live jobs that kept the GPU process above a
- * full core (29/12, sampled in Gradient::paint). */
+ * full core (29/12, sampled in Gradient::paint).
+ * The low point is bound by legibility, not taste: this is small text, and at
+ * 0.6 it fell to 4.03:1 on a resting card in light. 0.65 is the floor. */
 @keyframes live-breathe {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.6; }
+  50% { opacity: 0.65; }
 }
 
 /* Skeleton loading animation */
