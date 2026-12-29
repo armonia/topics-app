@@ -2645,15 +2645,17 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
  *
  * TWO LINES ONLY WHERE THE SECOND ONE SAYS SOMETHING (`fillsRow`: it asks, it is new, it broke); every other row is one
  * line, so a column keeps as many rows as it had. One axis: everything after the name is centred on the row. */
-.row-card { --row-letter: 6.7px; --row-one: 32px; --row-two: 42px; --row-head: 34px; }
-@media (width < 768px), (pointer: coarse) { .row-card { --row-one: 40px; --row-two: 50px; --row-head: 40px; } }
-@media (width < 768px) { .row-card { --row-two: 48px; } }
+.row-card { --row-letter: 6.7px; }
+/* ONE HEIGHT for every row of the column, whatever it is and whatever it says: a chat with something new was 42 beside
+ * the 32 of the others and the 34 of a folder. Its second line goes inside the same height. */
+:root { --row-one: 32px; }
+@media (width < 768px), (pointer: coarse) { :root { --row-one: 40px; } }
 /* The pills are pulled 2px onto the project's name button: the area of the first one starts clear of it, or it takes
  * that edge from the button. */
 .row-head > .row-counts > button.row-count:first-child::after { left: 4px; }
 .row-one { height: calc(var(--row-one) + 2 * var(--row-hair, 0px)); }
-.row-two { height: calc(var(--row-two) + 2 * var(--row-hair, 0px)); }
-.row-head { height: var(--row-head); }
+/* Two lines of words share the one height: the air between them is what is left of it. */
+.row-words { gap: 2px; }
 .row-second, .row-second > * { font-size: 11.5px; color: var(--text-secondary); }
 .row-ask-lead { font-weight: 600; color: var(--text); }
 @media (width < 768px) {

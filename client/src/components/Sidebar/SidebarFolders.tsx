@@ -29,7 +29,7 @@ import type { SidebarItem } from '../../lib/buildSidebarItems';
 import { rememberDraggedFolder, FOLDER_DRAG_TYPE } from './useSidebarFolderDrag';
 import { MoveToFolderEntries } from './MoveToFolderEntries';
 import { RowMenuItem } from './RowMenuItem';
-import { ProjectShell } from './ProjectShell';
+import { NestedFolderShell, ProjectShell } from './ProjectShell';
 import { RowCounts, type RowSegment } from './RowCounts';
 import { RowEnd } from './RowEnd';
 import { useAsked, useQuestionSegment } from './useChatCounts';
@@ -78,6 +78,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
   const press = useLongPress(openContextMenuAt, { enabled: isTouch });
   const { folder } = node;
   const open = folder.open || searching;
+  const Shell = node.depth > 1 ? NestedFolderShell : ProjectShell;
   const pinKey = folderPinKey(folder.id);
   const counts = countsOf(node.items);
   const { n: asks } = useAsked(counts.chats);
@@ -95,8 +96,8 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
 
   return (
     <div data-sidebar-folder={folder.id} data-testid={`sidebar-folder-${folder.name}`} data-folder-level={node.depth} className="flex flex-col">
-      {/* The project's own card; a folder inside a folder sits on its parent's, one step in. */}
-      <ProjectShell open={open} member={node.depth > 1}>
+      {/* The project's own card; a folder inside a folder has the same one on its parent's, so what is open always reads as wrapped. */}
+      <Shell open={open}>
         <div
           data-sidebar-folder-head={folder.id}
           draggable={!isTouch}
@@ -165,7 +166,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
             </div>
           )}
         </DisclosureBody>
-      </ProjectShell>
+      </Shell>
 
       {menu && (
         <ContextMenuPortal open x={menu.x} y={menu.y} onClose={() => setMenu(null)} testId="folder-menu">
