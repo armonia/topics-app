@@ -655,7 +655,7 @@ impl HostPorts for DispatcherHost {
 
     fn archive_topic(&self, topic_id: &str) -> PortResult<()> {
         let (app, id) = (self.app.clone(), topic_id.to_string());
-        let done = wait(self.app.ctx.db.write(move |db| Ok(crate::wire::shared::archive_topic(&app, db, &id, "task-release"))));
+        let done = wait(async move { tokio::task::spawn_blocking(move || crate::wire::shared::release_topic(&app, &id, "task-release")).await });
         done.map_err(refused)?.map_err(|e| PortError::new(e.to_string()))?.map_err(refused)
     }
 
