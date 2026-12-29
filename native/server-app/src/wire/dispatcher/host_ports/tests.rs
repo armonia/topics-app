@@ -130,6 +130,44 @@ fn the_store_and_the_readers_answer_on_the_engine_thread() {
     });
 }
 
+/// Archiving parks the CLI session, which writes on its own: done inside the
+/// writer, the release of a card with a live session never answered again.
+#[test]
+fn a_card_chat_with_a_session_waiting_on_the_user_is_released() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let app = {
+        let _entered = server.enter();
+        app(&folder)
+    };
+    let topic = json!({ "id": "t1", "name": "card chat", "slug": "card-chat", "sessionKey": "topic:t1", "archived": false,
+        "parentId": null, "links": [], "color": "#5865f2", "icon": "MessageSquare", "systemPrompt": "", "contextFiles": [], "pinnedMessages": [], "sortOrder": 0,
+        "createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z" });
+    server.block_on(app.ctx.db.write(move |db| topics_server_chat_around::utils::topics::save_single_topic(db, &topic))).unwrap();
+    sql(
+        &app,
+        "INSERT INTO claude_code_sessions (session_key, claude_session_id, created_at, updated_at, phase, phase_updated_at)
+         VALUES ('topic:t1', 'cli-1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'awaiting-user', '2026-01-01T00:00:00.000Z')",
+    );
+    // A thread of its own: a release that hangs must fail the test, not stop the run.
+    let (done, answered) = std::sync::mpsc::channel();
+    let (host, runtime) = (DispatcherHost { app: app.clone() }, server.handle().clone());
+    std::thread::spawn(move || {
+        let _entered = runtime.enter();
+        let _ = done.send(host.archive_topic("t1").map_err(|e| e.to_string()));
+    });
+    let answer = answered.recv_timeout(std::time::Duration::from_secs(20));
+    if answer.is_err() {
+        // The writer is stuck for good: dropping the runtime would wait for it.
+        std::mem::forget(server);
+        panic!("the release never answered");
+    }
+    assert_eq!(answer.unwrap(), Ok(()));
+    let phase: String = app.ctx.db.read_blocking(|c| c.query_row("SELECT phase FROM claude_code_sessions WHERE claude_session_id = 'cli-1'", [], |r| r.get(0))).unwrap();
+    assert_eq!(phase, "dormant");
+    assert_eq!(DispatcherHost { app: app.clone() }.topic_exists("t1"), Some(false));
+}
+
 /// A projects table that cannot be read is not "no project": the answer is not
 /// kept for the beat, or every board asked meanwhile would be parked.
 #[test]
