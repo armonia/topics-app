@@ -426,6 +426,7 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
                 failures.push(json!({ "topicId": id, "error": error }));
             }
             ports.record_retirement(&id, &now, "bulk-archive");
+            ports.drop_evidence(&id);
             ports.set_topic_closed(&id, true);
         } else {
             ui_state::restore_topic_in_ui_state(ports, &id);
