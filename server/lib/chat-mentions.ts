@@ -50,12 +50,17 @@ function readings(text: string): string[] {
 interface Citation {
   /** The folder itself. */
   bare: boolean;
-  /** What each pattern right in it says before its first wildcard: `*` alone says "". */
+  /** Each pattern right in it, as written up to the next separator. */
   patterns: string[];
 }
 
 const NAME_CHAR = /[\p{L}\p{N}_-]/u;
 const SEGMENT = /^[^/\s"'`;&|<>()]*/;
+/** Long enough for a list of many chats in braces. */
+const SEGMENT_MAX = 4000;
+/** A piece in the middle of a pattern says which chat from this length on: a dash or one letter is in every id. */
+const PIECE_MIN = 4;
+const VARIABLE = /\$(?:\{[^}]*\}?|[a-z0-9_]*)/g;
 
 /** How `text` names the folder `key`: itself, through a pattern, or not (a file or folder inside it is another thing). */
 function citationOf(text: string, key: string): Citation {
@@ -68,11 +73,28 @@ function citationOf(text: string, key: string): Citation {
       continue;
     }
     const start = at + key.length + 1;
-    const segment = SEGMENT.exec(text.slice(start, start + 200))![0];
-    if (/[*{$[]/.test(segment) || (segment.includes("?") && !segment.includes("="))) found.patterns.push(/^[^*{$[?]*/.exec(segment)![0]);
+    const segment = SEGMENT.exec(text.slice(start, start + SEGMENT_MAX))![0];
+    if (/[*{$[]/.test(segment) || (segment.includes("?") && !segment.includes("="))) found.patterns.push(segment);
     else if (segment === "" || segment === "." || segment === "..") found.bare = true;
   }
   return found;
+}
+
+/**
+ * Does a text that cites the folder of every chat mean the one of `chat`? The
+ * folder and the bare id are not enough: a plain `ls` of it prints every id.
+ * `lines`: `reading` has its stored line breaks as such, so `<id>/` is a path
+ * and not the end of a line of that list.
+ */
+function meansChat(c: Citation, reading: string, lines: boolean, chat: string): boolean {
+  if (!c.bare && c.patterns.length === 0) return false;
+  if (lines && reading.includes(`${chat}/`)) return true;
+  return c.patterns.some((p) => {
+    if (p.includes("$") && reading.includes(chat)) return true;
+    const [start = "", ...inner] = p.replace(VARIABLE, "*").split(/[*?[\]{},]/);
+    return (start !== "" && chat.startsWith(start))
+      || inner.some((piece) => piece.length >= PIECE_MIN && /[\p{L}\p{N}]/u.test(piece) && chat.includes(piece));
+  });
 }
 
 const inside = (path: string, dir: string): boolean => {
@@ -91,8 +113,8 @@ interface Wanted {
   folders: string[];
   /** Roots above it: a pattern there keeps it, and naming the folder keeps a short name right in it. */
   roots: Array<{ key: string; direct: boolean }>;
-  /** Instead of the roots, for a file in a folder of one chat: the folder that holds them all, and the chat's name in it. */
-  holder: { key: string; chat: string } | null;
+  /** Instead of the roots, for a file in a folder of one chat: the folders that hold them all, and the chat's name there. */
+  holder: { keys: string[]; chat: string } | null;
   short: boolean;
 }
 
@@ -104,10 +126,16 @@ function wanted(path: string, roots: readonly string[], containers: readonly str
   const container = containers.find((c) => inside(path, c));
   for (const root of roots) {
     if (!inside(path, root)) continue;
-    if (!container) above.push({ key: tail(root), direct: dirname(path) === root });
-    for (let dir = dirname(path); inside(dir, container ?? root); dir = dirname(dir)) {
+    if (container) continue;
+    above.push({ key: tail(root), direct: dirname(path) === root });
+    for (let dir = dirname(path); inside(dir, root); dir = dirname(dir)) {
       folders.push(normalizeMention(`${basename(root)}/${relative(root, dir).split(sep).join("/")}`));
     }
+  }
+  // Archiving moves a chat's folder from one container to another: a name it had there still counts.
+  for (let dir = dirname(path); container && inside(dir, container); dir = dirname(dir)) {
+    const rest = normalizeMention(relative(container, dir).split(sep).join("/"));
+    folders.push(...containers.map((c) => `${tail(c)}/${rest}`));
   }
   const forms = [short ? tail(path) : normalizeMention(name)];
   const visible = name.replace(UPLOAD_STAMP, "");
@@ -115,7 +143,7 @@ function wanted(path: string, roots: readonly string[], containers: readonly str
     const cited = visible.length < DISTINCTIVE_NAME ? `${basename(dirname(path))}/${visible}` : visible;
     forms.push(normalizeMention(cited));
   }
-  const holder = container ? { key: tail(container), chat: normalizeMention(relative(container, path).split(sep)[0]!) } : null;
+  const holder = container ? { keys: containers.map(tail), chat: normalizeMention(relative(container, path).split(sep)[0]!) } : null;
   return { path, forms, folders, roots: above, holder, short };
 }
 
@@ -162,7 +190,8 @@ export class Claims {
   /** Every candidate `text` names, itself or through its folder, stays. */
   read(text: string): void {
     if (!text) return;
-    for (const reading of readings(text)) {
+    const all = readings(text);
+    for (const [i, reading] of all.entries()) {
       const seen = new Map<string, Citation>();
       const cited = (key: string): Citation => {
         let c = seen.get(key);
@@ -176,7 +205,7 @@ export class Claims {
             const c = cited(key);
             return c.patterns.length > 0 || (c.bare && w.short && direct);
           })
-          || (w.holder !== null && cited(w.holder.key).patterns.some((start) => start !== "" && w.holder!.chat.startsWith(start)));
+          || w.holder?.keys.some((key) => meansChat(cited(key), reading, i === all.length - 1, w.holder!.chat));
         if (named) this.keep(path);
       }
     }
