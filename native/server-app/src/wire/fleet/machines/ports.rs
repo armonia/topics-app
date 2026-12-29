@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -18,6 +18,7 @@ use topics_server_fleet::ports::primary::{Host, InstanceEntry, InstanceFiles, Se
 use topics_server_fleet::primary::boot_hold::BootHold;
 use topics_server_fleet::primary::replaced::{node_for_url, retire_on_stale_answer, ReplacedDeps};
 use topics_server_fleet::primary::role::PrimaryRole;
+use topics_server_fleet::primary::write_freeze::WriteFreeze;
 use topics_server_fleet::primary::{instance_files, store as lease_store};
 use topics_server_fleet::{machine, wiring};
 use topics_server_system_around::security::services::Secrets as SecretService;
@@ -25,6 +26,7 @@ use topics_server_system_around::security::small::strip_ctrl;
 use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::TaskError;
 
+use crate::wire::restart::Restarter;
 use crate::wire::tasks::Board;
 use crate::App;
 
@@ -451,23 +453,47 @@ impl AlertBoard for Alerts {
 }
 
 /// What the primary area asks of the rest of the server.
-pub struct Server;
+pub struct Server {
+    app: Weak<App>,
+    freeze: WriteFreeze,
+    /// Set once the boot has built the area: before that a fence only refuses, the boot still writes.
+    database: OnceLock<PathBuf>,
+}
+
+impl Server {
+    pub fn new(app: Weak<App>) -> Self {
+        Self { app, freeze: WriteFreeze::default(), database: OnceLock::new() }
+    }
+
+    pub fn arm(&self, database: PathBuf) {
+        let _ = self.database.set(database);
+    }
+
+    pub fn database_frozen(&self) -> bool {
+        self.freeze.is_held()
+    }
+}
 
 impl Host for Server {
     fn set_database_read_only(&self, on: bool) {
-        if on {
-            not_wired("server-core::Db::set_read_only (the database stays writable)");
+        if !on {
+            self.freeze.release();
+        } else if let Some(database) = self.database.get() {
+            if let Err(error) = self.freeze.hold(database) {
+                eprintln!("[primary] {error}");
+            }
         }
     }
 
-    fn select_retired_database_file(&self, on: bool) {
-        if on {
-            not_wired("server-rs::open_database (the retired database file is not selected)");
-        }
-    }
+    /// The boot opens the retired file itself (`wire/db.rs`, `solo::open_database`), from the same marker.
+    fn select_retired_database_file(&self, _on: bool) {}
 
+    /// `restartThisServerSoon`: the answer in flight leaves first.
     fn restart_server(&self) {
-        not_wired("server-rs::restart (restart this server by hand)");
+        match self.app.upgrade().and_then(|app| app.services.find::<Restarter>()) {
+            Some(restarter) => restarter.soon(),
+            None => not_wired("server-rs::Restarter (restart this server by hand)"),
+        }
     }
 
     fn primary_acquired(&self) {

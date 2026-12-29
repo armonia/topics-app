@@ -123,6 +123,10 @@
   "rust": "native/server-review/src/preview/idle.rs#<script>setInterval",
   "proof": "native/server-review/src/preview/idle.rs#fn a_preview_nobody_opens_sleeps_and_the_first_request_wakes_it_on_its_port"
  },
+ "periodic work: server/lib/primary-claim.ts:196": {
+  "rust": "native/server-fleet/src/primary/claim.rs#let mut beat = tokio::time::interval(every);",
+  "proof": "native/server-fleet/tests/primary_claim.rs#fn the_lease_is_renewed_while_the_replica_is_restored"
+ },
  "periodic work: server/lib/primary-lease.ts:380": {
   "rust": "native/server-fleet/src/primary/wiring.rs#lease.start();",
   "proof": "native/server-fleet/tests/primary_lease.rs#async fn the_chosen_server_holds_every_write_until_the_lease_is_acquired"

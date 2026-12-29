@@ -13,6 +13,7 @@
 
 pub mod browser;
 
+use topics_server_fleet::primary::fence::Fence;
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;
@@ -126,6 +127,20 @@ pub fn sole_context(config: &Config, database: std::path::PathBuf, port: u16, se
     }
 }
 
+async fn fenced(State(fence): State<std::sync::Arc<Fence>>, req: Request<Body>, next: axum::middleware::Next) -> axum::response::Response {
+    let path = topics_gate::pathname_of(req.uri().path().as_bytes()).unwrap_or_default();
+    let method = req.method().as_str();
+    let Some(refusal) = fence.retired_refusal(&path, method).or_else(|| fence.boot_hold_refusal(&path, method)) else {
+        return next.run(req).await;
+    };
+    let mut res = axum::response::Response::new(Body::from(refusal.body));
+    *res.status_mut() = hyper::StatusCode::from_u16(refusal.status).unwrap_or(hyper::StatusCode::CONFLICT);
+    for (name, value) in refusal.headers {
+        res.headers_mut().insert(hyper::header::HeaderName::from_static(name), hyper::header::HeaderValue::from_static(value));
+    }
+    res
+}
+
 pub fn router(app: Arc<App>) -> Router {
     let mut routes: Router = Router::new();
     if let Some(solo) = &app.solo {
@@ -173,6 +188,13 @@ pub fn router(app: Arc<App>) -> Router {
         });
     // The gate is outside the routers: it judges, and may rewrite the path, before any of them matches.
     let routes = Router::new().fallback_service(routes);
+    // Without Bun, the fence of a handed over primary and the boot wait answer here, right
+    // after the gate (`gatedRefusal`): a caller it refuses learns nothing about the primary.
+    let fence = app.solo.as_ref().and_then(|solo| solo.services.find::<Fence>());
+    let routes = match fence {
+        Some(fence) => routes.layer(axum::middleware::from_fn_with_state(fence, fenced)),
+        None => routes,
+    };
     // Between the gate and every route, as in Bun: a route that takes any method never sees a preflight.
     let routes = if app.solo.is_some() { routes.layer(axum::middleware::from_fn(solo::preflight)) } else { routes };
     routes.layer(axum::middleware::from_fn_with_state(app, gate::layer))

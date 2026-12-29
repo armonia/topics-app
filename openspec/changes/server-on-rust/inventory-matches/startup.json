@@ -106,5 +106,9 @@
  "startup: sweepUnpushedLands": {
   "rust": "native/server-app/src/wire/landing/sweeps.rs#Pass::UnpushedLands =>",
   "proof": "native/server-app/src/wire/landing/tests/passes.rs#fn an_unpushed_land_goes_to_origin_and_closes_its_card"
+ },
+ "startup: bootPrimaryChange": {
+  "rust": "server-rs/src/boot.rs#apply_pending_primary_change(&config);",
+  "proof": "server-rs/tests/primary_handover.rs#fn a_claim_restores_the_replica_and_the_server_starts_again_as_the_primary"
  }
 }

@@ -19,6 +19,25 @@ use topics_server_system_around::housekeeping::state::{clear_reload_deferred, to
 use super::landing::{live, Live};
 use crate::App;
 
+/// How this server ends so that its supervisor starts it again, put in the
+/// registry by the program that owns the process.
+pub struct Restarter(Box<dyn Fn() + Send + Sync>);
+
+impl Restarter {
+    pub fn new(stop: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Box::new(stop))
+    }
+
+    /// A moment from now, so that the answer in flight is flushed first.
+    pub fn soon(self: std::sync::Arc<Self>) {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            eprintln!("[primary] stopping now, for the supervisor to start this server again");
+            (self.0)();
+        });
+    }
+}
+
 /// The name the dispatcher door is closed under.
 const REASON: &str = "restart-when-idle";
 const BEAT: Duration = Duration::from_millis(500);

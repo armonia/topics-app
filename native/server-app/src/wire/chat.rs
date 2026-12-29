@@ -24,7 +24,7 @@ mod stale;
 mod stall;
 mod state;
 mod sweeps;
-mod turns;
+pub(in crate::wire) mod turns;
 
 pub(crate) use sweeps::busy_sessions;
 pub(crate) use turns::Headless;

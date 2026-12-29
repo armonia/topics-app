@@ -137,7 +137,7 @@ impl StallWatch for Unwatched {
 }
 
 /// Stops a turn through the route of the Stop, which closes its row too.
-pub(super) async fn abort_turn(app: &Arc<App>, session_key: &str, cause: &str) -> Result<(), String> {
+pub(in crate::wire) async fn abort_turn(app: &Arc<App>, session_key: &str, cause: &str) -> Result<(), String> {
     // The route reads a cause it does not know as a person's.
     if !is_wanted_stop(&cause.into()) {
         return Err(format!("unknown cause of a stop: {cause}"));

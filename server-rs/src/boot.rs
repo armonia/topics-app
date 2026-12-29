@@ -277,6 +277,11 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
         solo: Some(solo_app.clone()),
         config,
     });
+    // How a switch, a claim or a reclaim ends this process: the same end a signal brings.
+    let restart = stop.clone();
+    solo_app.services.put(Arc::new(topics_server_app::wire::restart::Restarter::new(move || {
+        restart.send_replace(true);
+    })));
     let commit = boot_commit(&app.config.root);
     let control = daemon::Control::new(app.config.public_dir.clone(), home.clone(), commit, stop.clone(), solo_app.clone());
     let router = daemon::layer(slices::router(app.clone()), control);
@@ -286,6 +291,8 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
     if let Some(database) = handle.as_ref().and_then(|h| h.lock().unwrap_or_else(|p| p.into_inner()).as_mut().map(Database::apply_fenced_read_only)) {
         database.map_err(|e| format!("database fence: {e}"))?;
     }
+    // And the same for every other connection of this process.
+    topics_server_app::wire::primary_commands::hold_fenced_database(&solo_app);
 
     started.store(true, Ordering::SeqCst);
     let scheme = if app.config.tls.is_some() { "https" } else { "http" };

@@ -9,6 +9,7 @@ mod dependency_audit;
 mod disk_map;
 mod memory;
 mod ports;
+pub mod primary_commands;
 pub(crate) mod road;
 mod routes;
 mod routes_delegated;

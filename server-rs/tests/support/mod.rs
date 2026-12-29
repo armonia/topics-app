@@ -92,6 +92,17 @@ impl Server {
         self.start();
     }
 
+    /// Waits for the server to end by itself, as a restart it asked for.
+    #[allow(dead_code)]
+    pub fn wait_exit(&mut self) {
+        let deadline = Instant::now() + WAIT;
+        while self.child.as_mut().unwrap().try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "the server did not stop:\n{}", self.log());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.child = None;
+    }
+
     pub fn log(&self) -> String {
         std::fs::read_to_string(self.root.join("server.log")).unwrap_or_default()
     }

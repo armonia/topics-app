@@ -6,10 +6,8 @@ nell'app installata (3, 4) vanno avanti; la rimozione (7) aspetta 7 giorni di Ru
 ## Resto del passo 1: le righe aperte dell'elenco
 
 `bun run scripts/rust-port/inventory.ts` scrive `inventory.md`; la tabella in cima conta le righe aperte.
-Al 28/12 ne restano 19, funzioni non portate o portate in parte, più un modulo da spostare:
+Al 29/12 ne restano 13, funzioni non portate o portate in parte, più un modulo da spostare:
 
-- **Passaggio del primario** (6 righe): `primary-claim*`, `primary-switch*`, `primary-lease-claim.ts`;
-  il demone Rust risponde «not wired» (`server-rs/src/daemon.rs`), quindi `bun run primary claim` non funziona.
 - **Prova visiva nelle consegne cloud**: `cloud-visual-proof.ts`, `visual-proof-ask.ts`, `session-prompt.ts`,
   `delivery-bundle.ts`.
 - **Spazio su disco e cestino**: voce delle build Rust (`disk-space-rust*.ts`), cestino di Topics dove il

@@ -201,6 +201,27 @@ fn enter_todo(app: &App, project_id: &str, task_id: &str) {
     }
 }
 
+/// R28: the switch of the primary stops and restarts the occurrences.
+pub(in crate::wire) fn pause_starts(app: &App, paused: bool) {
+    let Some(schedule) = app.services.find::<Schedule>() else { return };
+    if paused {
+        schedule.engine.pause_starts();
+    } else {
+        schedule.engine.resume_starts();
+    }
+}
+
+/// The runs that hold a slot: `(run id, job id)`.
+pub(in crate::wire) fn in_flight_runs(app: &App) -> Result<Vec<(String, String)>, String> {
+    let schedule = app.services.find::<Schedule>().ok_or("not wired: server-metering::schedule")?;
+    schedule.db.run(topics_server_metering::schedule::engine::in_flight_runs)
+}
+
+pub(in crate::wire) fn cancel_open_runs(app: &App, job_id: &str, reason: &str) -> Result<(), String> {
+    let schedule = app.services.find::<Schedule>().ok_or("not wired: server-metering::schedule")?;
+    schedule.db.run(|db| schedule.engine.cancel_open_runs(db, job_id, reason)).map(drop)
+}
+
 /// The test surface's clock and beat: with no instant the clock goes back to
 /// the real one and nothing runs, so a late timer cannot tick in the past.
 pub(in crate::wire) fn test_advance(app: &Arc<App>, now: Option<i64>) -> Option<TickResult> {

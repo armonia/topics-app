@@ -23,6 +23,7 @@ mod db;
 mod dispatcher;
 mod files;
 mod fleet;
+pub use fleet::primary_commands;
 mod free_router;
 mod hub;
 mod landing;

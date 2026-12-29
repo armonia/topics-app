@@ -17,7 +17,7 @@ use axum::Router;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use serde_json::{json, Value};
-use topics_server_app::wire::restart;
+use topics_server_app::wire::{primary_commands, restart};
 use topics_server_app::App;
 use topics_server_browser::socket::ShellLink;
 use topics_server_chat_around::api::SharedWait;
@@ -123,11 +123,17 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
         (&Method::POST, "/__daemon/restart-when-idle") => restart_when_idle(&control).await,
         (&Method::POST, "/__daemon/primary-reclaim") => primary_reclaim(&control).await,
         (&Method::POST, "/__daemon/primary-release") => primary_release(&control.app),
-        // NOT WIRED: `server-fleet` has the lease and the switch pieces, but not the
-        // orchestrations (`claimPrimary`, `runPrimarySwitch`); the switch also needs
-        // the dispatcher to drain.
-        (&Method::POST, "/__daemon/primary-claim") => not_wired("server-fleet::primary::claim_primary"),
-        (&Method::POST, "/__daemon/primary-switch") => not_wired("server-fleet::primary::run_primary_switch"),
+        // `bun run primary claim` and `switch <machine>`: the areas run them.
+        (&Method::POST, "/__daemon/primary-claim") => {
+            let body = body_of(req).await;
+            let (status, report) = primary_commands::claim(control.app.clone(), body).await;
+            no_store(reply(status_of(status), report))
+        }
+        (&Method::POST, "/__daemon/primary-switch") => {
+            let body = body_of(req).await;
+            let (status, report) = primary_commands::switch(control.app.clone(), body).await;
+            reply(status_of(status), report)
+        }
         (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,
         _ => next.run(req).await,
     }
@@ -175,25 +181,34 @@ async fn restart_when_idle(control: &Control) -> Response<Body> {
     reply(StatusCode::ACCEPTED, body)
 }
 
+/// What a command sends: a small object.
+async fn body_of(req: Request<Body>) -> Vec<u8> {
+    axum::body::to_bytes(req.into_body(), 64 * 1024).await.map(|b| b.to_vec()).unwrap_or_default()
+}
+
+fn status_of(status: u16) -> StatusCode {
+    StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+fn no_store(mut res: Response<Body>) -> Response<Body> {
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
 /// `handlePrimaryReclaim`: the way out of an uncertain switch.
 async fn primary_reclaim(control: &Control) -> Response<Body> {
+    if primary_commands::switch_running(&control.app) {
+        return reply(StatusCode::CONFLICT, json!({ "error": "a switch is running", "code": "switch_in_progress" }));
+    }
     if let Some((code, error)) = lease_refusal(&process_env()) {
         return reply(StatusCode::CONFLICT, json!({ "ok": false, "code": code, "error": error }));
     }
     let Some(fence) = control.app.services.find::<Fence>() else {
         return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "the primary role is not wired on this server", "code": "unavailable" }));
     };
+    // The reclaim asks for the restart itself, after the answer has left.
     match tokio::task::spawn_blocking(move || fence.reclaim()).await {
-        Ok(Ok(epoch)) => {
-            // `restartThisServerSoon`: the answer leaves first, the supervisor starts it again.
-            let stop = control.stop.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                eprintln!("[primary] taken back at epoch {epoch}: stopping now, for the supervisor to start again");
-                stop.send_replace(true);
-            });
-            reply(StatusCode::OK, json!({ "ok": true, "epoch": epoch }))
-        }
+        Ok(Ok(epoch)) => reply(StatusCode::OK, json!({ "ok": true, "epoch": epoch })),
         Ok(Err((code, error))) => {
             let status = if code == "error" { StatusCode::INTERNAL_SERVER_ERROR } else { StatusCode::CONFLICT };
             reply(status, json!({ "ok": false, "code": code, "error": error }))
@@ -208,13 +223,12 @@ fn primary_release(app: &App) -> Response<Body> {
         return not_wired("server-fleet::BootHold");
     };
     let released = hold.release_by_hand();
-    let mut res = if released {
+    let res = if released {
         reply(StatusCode::OK, json!({ "ok": true }))
     } else {
         reply(StatusCode::CONFLICT, json!({ "ok": false, "code": "not_waiting", "error": "this server is not waiting for its nodes" }))
     };
-    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    res
+    no_store(res)
 }
 
 /// One collector pass on demand; `?dryRun=1` only says what a pass would do.
