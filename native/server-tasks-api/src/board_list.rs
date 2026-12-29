@@ -66,7 +66,11 @@ pub(crate) fn board_list_body(call: &Call, q: ListQuery) -> Result<String, PortE
     let count = done_total.as_ref().map(|n| format!(",\"doneTotal\":{}", js::stringify(n))).unwrap_or_default();
     match q.from {
         None => Ok(format!("{{\"tasks\":{tasks}{count}}}")),
-        Some(from) => one_page(call, input, &tasks, done_total.and_then(|n| n.as_u64()).unwrap_or(0), &count, from),
+        Some(from) => {
+            // `doneLimit=0` has no older closed cards to walk: its pages end with the open ones.
+            let done_total = if q.done_limit == Some(0) { None } else { done_total.and_then(|n| n.as_u64()) };
+            one_page(call, input, &tasks, done_total, &count, from)
+        }
     }
 }
 
@@ -82,8 +86,8 @@ fn rows_of(text: &str) -> Result<Vec<Value>, PortError> {
 }
 
 /// The pages walk the list above first (the head, `headEnd` rows of it), then the
-/// closed cards the cap left out, newest first.
-fn one_page(call: &Call, input: Value, head_text: &str, done_total: u64, count: &str, from: usize) -> Result<String, PortError> {
+/// closed cards the cap left out, newest first. No `done_total` = the head alone.
+fn one_page(call: &Call, input: Value, head_text: &str, done_total: Option<u64>, count: &str, from: usize) -> Result<String, PortError> {
     let head = rows_of(head_text)?;
     let head_end = head.len();
     let body = |rows: &[Value], next: Option<usize>| {
@@ -91,10 +95,10 @@ fn one_page(call: &Call, input: Value, head_text: &str, done_total: u64, count: 
         let next = next.map_or_else(|| "null".to_string(), |n| n.to_string());
         format!("{{\"tasks\":{rows}{count},\"next\":{next},\"headEnd\":{head_end}}}")
     };
-    if from < head_end {
+    if from < head_end || done_total.is_none() {
         let (rows, next) = page::take_page(&head, from);
         let closed = head.iter().filter(|t| t["status"] == "done").count() as u64;
-        return Ok(body(rows, next.or((done_total > closed).then_some(head_end))));
+        return Ok(body(rows, next.or((done_total.unwrap_or(0) > closed).then_some(head_end))));
     }
     let held: HashSet<&str> = head.iter().filter_map(|t| t["id"].as_str()).collect();
     let mut all = input;

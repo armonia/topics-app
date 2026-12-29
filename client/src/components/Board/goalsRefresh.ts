@@ -53,6 +53,8 @@ export function createGoalsRefresh({ projectId, reload, reforecast, write, delay
       clearTimeout(tasksTimer);
       tasksTimer = setTimeout(read, delay);
     },
+    /** The frames sent while the socket was down are lost: read now. */
+    reconnected: read,
     dispose(): void { clearTimeout(tasksTimer); clearTimeout(forecastTimer); clearTimeout(repairTimer); },
   };
 }

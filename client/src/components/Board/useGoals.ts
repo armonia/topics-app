@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlanTree } from '../../../../shared/plan';
 import { req, type BoardTask } from '../../lib/board';
+import { subscribeReconnect } from '../../lib/wsFrameBus';
 import { recallGoals, rememberGoals } from './goalsCache';
 import { writeGoalFrame } from './goalsFrame';
 import { createGoalsRefresh } from './goalsRefresh';
@@ -105,7 +106,8 @@ export function useGoals({ projectId, tasksById, onMessage }: {
       reforecast: (ids) => { void readForecasts(ids); void readBigCards(ids); },
     });
     const off = onMessage((msg) => refresh.handle(msg));
-    return () => { refresh.dispose(); off?.(); };
+    const offReconnect = subscribeReconnect(refresh.reconnected);
+    return () => { refresh.dispose(); offReconnect(); off?.(); };
   }, [onMessage, projectId, reload, readForecasts, readBigCards, writeFrame]);
 
   /** The tree and the cards with no area: a card can be placed in either. */
