@@ -263,6 +263,26 @@ impl Handle {
         topics_server_core::off_the_loop(|| wait.recv()).ok()
     }
 
+    /// Is a turn of this card in flight, asked for no longer than `limit`. `None`: no
+    /// answer in time, or no engine any more. For whoever may hold what the engine is
+    /// waiting for and has a safe thing to do without an answer.
+    ///
+    /// One question and not a `call` with a limit: a job given up on still runs when its
+    /// place comes. This one only reads, and its late answer reaches nobody.
+    #[track_caller]
+    pub fn in_flight_within(&self, task_id: &str, limit: Duration) -> Option<bool> {
+        let task = task_id.to_string();
+        let asked = move |e: &Rc<Engine>| e.core.in_flight.borrow().contains_key(&task);
+        if let Some(engine) = current_engine() {
+            return Some(asked(&engine));
+        }
+        let (answer, wait) = std::sync::mpsc::channel();
+        self.tell(move |engine| {
+            let _ = answer.send(asked(engine));
+        });
+        topics_server_core::off_the_loop(|| wait.recv_timeout(limit)).ok()
+    }
+
     /// Posts `f` and does not wait: order is the order of the calls. For whoever may
     /// hold what the engine is waiting for.
     fn tell(&self, f: impl FnOnce(&Rc<Engine>) + Send + 'static) {
