@@ -198,12 +198,13 @@ pub(crate) fn release(svc: &TaskService, args: &Value) -> Result<Task> {
 }
 
 /// What names the worktree of a card about to wait, and whether it still can.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub struct WaitSeat {
     task_id: String,
     project_id: Option<String>,
     topic_id: Option<String>,
     status: String,
+    held: bool,
 }
 
 /// The branch of a [`WaitSeat`], when it carries commits of its own.
@@ -213,13 +214,14 @@ pub struct WaitBranch {
 }
 
 impl WaitSeat {
-    fn of(task_id: &str, row: &Row) -> Self {
-        Self {
+    fn of(svc: &TaskService, task_id: &str, row: &Row) -> Result<Self> {
+        Ok(Self {
             task_id: task_id.into(),
             project_id: text(row, "project_id"),
             topic_id: truthy_text(row, "assigned_topic_id"),
             status: text(row, "status").unwrap_or_default(),
-        }
+            held: topics_server_core::step_owners::is_held(svc.db, task_id)?,
+        })
     }
 
     /// Asks git, for seconds on a busy machine: never while holding the database.
@@ -231,7 +233,7 @@ impl WaitSeat {
 }
 
 pub(crate) fn wait_seat(svc: &TaskService, task_id: &str) -> Result<WaitSeat> {
-    Ok(WaitSeat::of(task_id, &required(svc, task_id)?))
+    WaitSeat::of(svc, task_id, &required(svc, task_id)?)
 }
 
 /// The outer error is the service's. The inner one wrote nothing: the card works in another
@@ -239,13 +241,14 @@ pub(crate) fn wait_seat(svc: &TaskService, task_id: &str) -> Result<WaitSeat> {
 pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value, asked: &WaitBranch) -> Result<std::result::Result<Task, WaitSeat>> {
     let task_id = said(args, "taskId").unwrap_or("");
     let row = required(svc, task_id)?;
-    let (now, before) = (WaitSeat::of(task_id, &row), &asked.seat);
+    let (now, before) = (WaitSeat::of(svc, task_id, &row)?, &asked.seat);
     // Somebody moved the card, or took it from its agent, while git answered: that came
-    // last and stays.
-    if now.status != before.status || (now.topic_id.is_none() && before.topic_id.is_some()) {
+    // last and stays. A card already in a person's hands before is put to wait as asked.
+    let taken = now.held && !before.held;
+    if taken || now.status != before.status || (now.topic_id.is_none() && before.topic_id.is_some()) {
         return mapping::row_to_task(svc, &row).map(Ok);
     }
-    if now != *before {
+    if (&now.project_id, &now.topic_id) != (&before.project_id, &before.topic_id) {
         return Ok(Err(now));
     }
     put_to_wait(svc, args, task_id, asked.branch.as_deref()).map(Ok)

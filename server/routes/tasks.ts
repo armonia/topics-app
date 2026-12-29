@@ -1520,6 +1520,11 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             ? dispatcher.deferWait(taskId, `mail from ${wait.fromMatch} on ${wait.mailbox}`, undefined, "agent", { until: wait.expiresAt, waitId: wait.id })
             : svc.deferForWait({ taskId, reason: `mail from ${wait.fromMatch} on ${wait.mailbox}`, by: "agent", until: wait.expiresAt, mailWaitId: wait.id });
           if (!dispatcher) broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
+          // The card was moved, or taken by a person: no turn of it waits for this mail.
+          if (task.dispatchState !== "waiting") {
+            waits.cancel(wait.id);
+            return json({ waitId: wait.id, status: "cancelled", parked: false });
+          }
         } catch (e) { waits.cancel(wait.id); return fail(e); }
       }
       broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });

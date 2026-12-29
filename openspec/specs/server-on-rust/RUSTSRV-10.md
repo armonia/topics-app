@@ -109,3 +109,8 @@ under them.
 - **GIVEN** a card an agent is putting to wait, whose git has not answered yet
 - **WHEN** a person moves it to review
 - **THEN** it SHALL stay in review
+
+#### Scenario: a person takes the card while git is slow
+- **GIVEN** a card an agent is putting to wait, whose git has not answered yet
+- **WHEN** a person takes it in hand
+- **THEN** it SHALL keep its status and its chat, a mail wait asked for it SHALL be withdrawn, and the agent SHALL be told that the card is not waiting
