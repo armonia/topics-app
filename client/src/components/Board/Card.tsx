@@ -390,7 +390,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       data-empty={allTasks.length === 0 && !draft && !lead ? 'true' : undefined}
       className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${ownScroll ? 'under-chrome-column' : ''} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
     >
-      <div className={`flex items-center justify-between px-3 ${ownScroll ? `h-9 shrink-0 ${bare ? '' : 'under-chrome-column-head'}` : 'py-2'}`}>
+      <div className={`flex items-center justify-between px-3 ${ownScroll ? `h-9 shrink-0 ${bare ? 'relative z-2' : 'under-chrome-column-head'}` : 'py-2'}`}>
         <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
           <StatusIcon status={status} />
           {label ?? STATUS_LABEL[status]}
