@@ -172,7 +172,8 @@ export function DoneToggle({ showDone, onShowDone, named = false }: { showDone: 
       onClick={() => onShowDone((v) => !v)}
       className={`${toolbarGlyphClass(named)} shrink-0 ${showDone ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
       title={tr(showDone ? 'board.toolbar.done.hide' : 'board.toolbar.done.show')}
-    ><CheckCircle2 className="h-3.5 w-3.5" />{named && tr('board.toolbar.done.show')}</button>
+      aria-label={named ? tr('board.toolbar.done.show') : undefined}
+    ><CheckCircle2 className="h-3.5 w-3.5" />{named && tr('board.toolbar.done.label')}</button>
   );
 }
 
@@ -189,6 +190,6 @@ export function ColumnsToggle({ value, onChange, named = false }: { value: Colum
       aria-label={tr('board.columns.label')} title={`${tr('board.columns.label')}: ${tr(`board.columns.${value}`)} (${tr(`board.columns.${next}Title`)})`}
       onClick={() => onChange(next)}
       className={`${toolbarGlyphClass(named)} shrink-0 ${value === 'single' ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
-    ><Icon className="h-3.5 w-3.5" aria-hidden="true" />{named && tr('board.columns.singleTitle')}</button>
+    ><Icon className="h-3.5 w-3.5" aria-hidden="true" />{named && tr('board.columns.singleLabel')}</button>
   );
 }

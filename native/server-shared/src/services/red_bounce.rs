@@ -2,6 +2,7 @@
 //! itself. Pure: the router reads the card and executes.
 
 use crate::ports::{js_text, BoardText};
+use crate::shared::person_copy::NO_BRANCH_REQUEUE_NOTE;
 
 pub const MAX_AUTO_BOUNCES: usize = 3;
 pub const RED_BOUNCE_NOTE: &str = "Rimandata da sola all'agente: i check sono rossi";
@@ -11,12 +12,17 @@ pub const REVIEWER_ANSWER_NOTE: &str = "Risposta del revisore alla tua domanda";
 /// A delivery refused in the background, for any reason but a red check.
 pub const DELIVERY_REFUSED_NOTE: &str = "Consegna rifiutata in background";
 pub const MAIN_RED_NOTE: &str = "La CI su main è rossa dopo il land";
+/// First words of the note of a cloud delivery refused for want of pictures (`cloud-visual-proof.ts`).
+const NO_PICTURES_NOTE: &str = "Consegna dal cloud non entrata in review: mancano le immagini"; // allow-italian: board comment text
+/// How the two notes of a conflict met by the land END: they open with what was found, so the ending is the mark.
+const CONFLICT_SEND_BACK_ENDS: [&str; 2] = ["Rimando all'agent per risolvere.", "Rimando all'agent per riconciliare."]; // allow-italian: the note on the card
 pub const INHERITED_RED_WAIT: &str = "rosso ereditato da main: ";
 const INHERITED_RED_CARDS: usize = 3;
 pub const INHERITED_RED_WINDOW_MS: i64 = 3 * 3_600_000;
 
 pub fn is_system_send_back(content: &str) -> bool {
-    [RED_BOUNCE_NOTE, NODE_PRE_REVIEW_RED_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE, DELIVERY_REFUSED_NOTE].iter().any(|note| content.starts_with(note))
+    let opens = [RED_BOUNCE_NOTE, NODE_PRE_REVIEW_RED_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE, DELIVERY_REFUSED_NOTE, NO_PICTURES_NOTE, NO_BRANCH_REQUEUE_NOTE];
+    opens.iter().any(|note| content.starts_with(note)) || CONFLICT_SEND_BACK_ENDS.iter().any(|end| content.ends_with(end))
 }
 
 pub fn node_pre_review_red_message(round: usize, red: &str) -> String {
@@ -223,4 +229,24 @@ pub fn red_bounce_message(round: usize, checks_comment: &str, fail_lines: &[Stri
     }
     parts.push("Sistema il rosso nel tuo ramo, committa e rimetti in review con update_task(status=\"review\"). Se per uscirne serve una decisione di una persona, dillo con human_ask: solo allora la card aspetta qualcuno.".to_string());
     parts.join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_system_send_back;
+    use crate::shared::person_copy::no_branch_requeue_note;
+
+    /// The notes the server writes when it hands a card back with no red-bounce prefix.
+    #[test]
+    fn a_conflict_at_land_a_run_with_no_branch_and_a_delivery_with_no_pictures_are_send_backs() {
+        for note in [
+            "Merge automatico in conflitto con main su 1 file: a.ts. Rimando all'agent per risolvere.".to_owned(), // allow-italian: the note on the card
+            "Il ramo era indietro di 3 commit su main e riportare main dentro il ramo ha fatto conflitto su 1 file: a.ts. Non ho landato niente. Rimando all'agent per riconciliare.".to_owned(), // allow-italian: the note on the card
+            no_branch_requeue_note("pc", Some("push refused")),
+            "Consegna dal cloud non entrata in review: mancano le immagini.".to_owned(), // allow-italian: the note on the card
+        ] {
+            assert!(is_system_send_back(&note), "{note}");
+        }
+        assert!(!is_system_send_back("Non ho portato niente su main: il conflitto tocca a una persona.")); // allow-italian: the note on the card
+    }
 }

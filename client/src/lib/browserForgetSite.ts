@@ -72,8 +72,6 @@ export type SiteDataGroup = 'session' | 'storage' | 'cache';
 /** Una riga dell'elenco «cosa cancello», già in italiano. */
 export interface SiteDataItem {
   group: SiteDataGroup;
-  label: string;
-  detail: string;
 }
 
 /** Il piano: cosa si sta per cancellare, e su quali record. */
@@ -111,11 +109,6 @@ const FALLBACK_GROUP: SiteDataGroup = 'storage';
 
 const GROUP_ORDER: SiteDataGroup[] = ['session', 'storage', 'cache'];
 
-const GROUP_COPY: Record<SiteDataGroup, { label: string; detail: string }> = {
-  session: { label: 'Sessione e cookie', detail: 'Al prossimo caricamento sei sloggato.' },
-  storage: { label: 'Dati del sito', detail: 'localStorage e IndexedDB: preferenze, bozze, roba offline.' },
-  cache: { label: 'Cache', detail: 'File temporanei. Si riscaricano da soli.' },
-};
 
 /**
  * L'host di una pagina, o null se non c'è un sito da dimenticare (about:blank,
@@ -163,7 +156,7 @@ export function describeSiteData(records: SiteDataRecord[]): SiteDataItem[] {
       present.add(GROUP_BY_TYPE[type] ?? FALLBACK_GROUP);
     }
   }
-  return GROUP_ORDER.filter((g) => present.has(g)).map((group) => ({ group, ...GROUP_COPY[group] }));
+  return GROUP_ORDER.filter((g) => present.has(g)).map((group) => ({ group }));
 }
 
 /** I nomi dei record, senza doppioni e in ordine: la lista che si mostra. */

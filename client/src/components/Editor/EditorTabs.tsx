@@ -23,6 +23,7 @@ import { POPOVER_ITEM } from '../../lib/popoverStyles';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { useMobile } from '../../hooks/useMobile';
 import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
+import '../../lib/i18n-code-words';
 
 // `lazyWarm`, same reason as in `FilePane`: this module is itself warmed from
 // the boot snapshot, and a bare `lazy()` here would put the spinner one hop
@@ -64,6 +65,7 @@ interface EditorTabsProps {
 }
 
 export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function EditorTabs({ projectPath }, ref) {
+  const tr = useT();
   const t = useT();
   const confirm = useConfirm();
   // La X di una tab non ha un altro percorso col dito (il tasto centrale e' del
@@ -204,7 +206,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
     // una parola — e il pallino "Unsaved changes" era lì a dire che c'era.
     const closing = tabs[index];
     if (closing && !closing.loadError && closing.content !== closing.originalContent) {
-      if (!await confirm({ title: `"${closing.name}" ha modifiche non salvate.`, body: 'Chiudere senza salvare?', confirmLabel: 'Chiudi senza salvare' })) return;
+      if (!await confirm({ title: `"${closing.name}" ha modifiche non salvate.`, body: 'Chiudere senza salvare?', confirmLabel: 'Chiudi senza salvare', irreversible: true })) return;
       unsaved.settle(closing.path);
     }
     setTabs(prev => {
@@ -284,7 +286,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
       <div className="flex items-center justify-center h-full text-app-text-tertiary text-prose">
         <div className="text-center">
           <File size={32} className="mx-auto mb-2 opacity-30" />
-          <p>Select a file to view its content</p>
+          <p>{tr('editor.selectFile')}</p>
         </div>
       </div>
     );
@@ -363,7 +365,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
       {activeTab && (
         <BreadcrumbNav filePath={activeTab.path} projectPath={projectPath} openFile={openFile} actions={
           <>
-            {!activeIsMedia && !activeMdPreview && !(activeIsHtml && activeHtmlPreview) && <span className="text-mini text-app-text-muted tabular-nums">Ln {cursorPos.line}, Col {cursorPos.col}</span>}
+            {!activeIsMedia && !activeMdPreview && !(activeIsHtml && activeHtmlPreview) && <span className="text-mini text-app-text-muted tabular-nums">{tr('editor.cursor', { line: cursorPos.line, col: cursorPos.col })}</span>}
             {!activeIsMedia && !(activeIsHtml && activeHtmlPreview) && <WrapBtn active={wordWrap} onClick={toggleWrap} />}
             {activeIsMd && <PreviewBtn previewing={activeMdPreview} onClick={togglePreview} />}
             {activeIsHtml && <PreviewBtn previewing={activeHtmlPreview} onClick={toggleHtmlPreview} label="HTML" />}

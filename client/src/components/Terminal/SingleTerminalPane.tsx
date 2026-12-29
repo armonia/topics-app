@@ -42,6 +42,7 @@ import { TerminalCover } from './TerminalCover';
 import { TerminalHistory } from './TerminalHistory';
 import { TERMINAL_FONT_FAMILY, TERMINAL_LINE_HEIGHT, TERMINAL_PADDING_PX } from '../../lib/terminalFont';
 import { Spinner } from '../Shared/Spinner';
+import '../../lib/i18n-surface-words';
 
 // The toolbar keys live in ./touchKeys so the set can vary by session type:
 // Ctrl+Z freezes a Claude Code pane, so Claude sessions get Ctrl+_ instead.
@@ -129,6 +130,7 @@ interface SingleTerminalPaneProps {
 const WINDOW_RESIZE_SETTLE_MS = 120;
 
 export function SingleTerminalPane({ sessionId, onStale, isActive = true }: SingleTerminalPaneProps) {
+  const tr = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<{ term: Terminal; fit: FitAddon; ws: WebSocket } | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
@@ -1458,7 +1460,7 @@ export function SingleTerminalPane({ sessionId, onStale, isActive = true }: Sing
                           onClick={() => { void copyResume(info.claudeSessionId!); }}
                           title={t('terminal.copyResume', { id: info.claudeSessionId })}
                           className="underline decoration-dotted underline-offset-2 hover:text-app-text"
-                        >resume {info.claudeSessionId.slice(0, 8)}</button>
+                        >{tr('terminal.resumeId', { id: info.claudeSessionId.slice(0, 8) })}</button>
                       </>
                     )}
                   </span>
@@ -1542,7 +1544,7 @@ export function SingleTerminalPane({ sessionId, onStale, isActive = true }: Sing
                           onClick={() => { void copyResume(info.claudeSessionId!); }}
                           title={t('terminal.copyResume', { id: info.claudeSessionId })}
                           className="underline decoration-dotted underline-offset-2 hover:text-app-text"
-                        >resume {info.claudeSessionId.slice(0, 8)}</button>
+                        >{tr('terminal.resumeId', { id: info.claudeSessionId.slice(0, 8) })}</button>
                       </>
                     )}
                   </span>

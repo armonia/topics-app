@@ -1,3 +1,4 @@
+import { UNNAMED_CHAT } from '../../../../shared/chat-name';
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject } from 'react';
 import { NavArrow } from '../Shared/NavArrows';
 import { useT } from '../../hooks/useT';
@@ -16,7 +17,7 @@ import { ProjectToolPane } from './ProjectToolPane';
 import { ReattachButton } from './ReattachButton';
 import { isStrayProjectPane } from '../../lib/projectPanes';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadAgents, loadChannel, loadSystem, loadAccountQuotas, loadFeatures, loadHomeFile, loadHomeFiles, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadAgents, loadChannel, loadSystem, loadAccountQuotas, loadFeatures, loadHomeFile, loadHomeFiles, loadDashboard, loadMachineProcesses, loadProfile, loadSettings, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AgentsPhoneBell, AgentsPhoneGlyph } from '../Sidebar/AgentsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
@@ -100,6 +101,7 @@ const AgentsPane = lazyWarm(loadAgents, (m) => m.AgentsPane);
 const ChannelPane = lazyWarm(loadChannel, (m) => m.ChannelPane);
 const AUTOMATIONS_PLACE = { view: 'automations' } as const;
 const SystemPane = lazyWarm(loadSystem, (m) => m.SystemPane);
+const SettingsPane = lazyWarm(loadSettings, (m) => m.SettingsPane);
 const FeaturesPane = lazyWarm(loadFeatures, (m) => m.FeaturesPane);
 const HomeFilesPane = lazyWarm(loadHomeFiles, (m) => m.HomeFilesPane);
 const HomeFilePane = lazyWarm(loadHomeFile, (m) => m.HomeFilePane);
@@ -470,7 +472,7 @@ export function StandaloneChatGroup({
           type: 'chat' as PaneType,
           // Born of a new tab it keeps that tab's key, which its topic takes too.
           stableKey: conversationViewKey(id),
-          title: 'New Chat',
+          title: UNNAMED_CHAT,
           preview: false,
         };
       }
@@ -485,7 +487,7 @@ export function StandaloneChatGroup({
         // One placeholder for an as-yet-unnamed chat everywhere ("New Chat" —
         // the server's own default topic name), so a loading/draft tab never
         // flips between "Chat" and "New Chat" across surfaces.
-        title: topics[id]?.name || 'New Chat',
+        title: topics[id]?.name || UNNAMED_CHAT,
         preview: isPreview,
       };
     });
@@ -1055,6 +1057,7 @@ export function StandaloneChatGroup({
           {utilityType === 'agents' && <AgentsPane />}
           {utilityType === 'channel' && <ChannelPane />}
           {utilityType === 'system-page' && <SystemPane />}
+          {utilityType === 'settings' && <SettingsPane />}
           {utilityType === 'features' && <FeaturesPane />}
           {utilityType === 'home-files' && <HomeFilesPane />}
           {utilityType === 'home-file' && <HomeFilePane path={utilityPanelSubject(paneId) ?? ''} />}
@@ -1202,7 +1205,7 @@ export function StandaloneChatGroup({
                   one is at the top of the column (PLUS-01). */}
               <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
                 {/* The commands of the page in front (`TitleCommands`, `PaneCommands`), a project's inner one included. */}
-                <div ref={setPageCommandsSlot} className="mr-1.5 flex items-center gap-2 empty:hidden" data-testid="title-page-commands" />
+                <div ref={setPageCommandsSlot} className={`${projectInTitle ? 'mr-1.5 ' : ''}flex items-center gap-2 empty:hidden`} data-testid="title-page-commands" />
                 {projectInTitle && <div ref={setTitleSlot} className="flex items-center empty:hidden" data-testid="title-project-tools" />}
                 {inSplit && activePaneId && (
                   <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />

@@ -2,7 +2,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, laz
 import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
-import { LazyPane } from './LazyPane';
+import { LazyPane, MissingChat } from './LazyPane';
 import { getProjectLabel } from '../../lib/projectLabel';
 import { ProjectToolPane } from './ProjectToolPane';
 import { lazyWarm } from '../../lib/lazyWarm';
@@ -39,6 +39,8 @@ import { writeTypedText } from '../../lib/typedTextStorage';
 import { useConfirmTerminalStop } from '../../lib/subagentStopGuard';
 import { BrowserIsland } from '../Browser/BrowserIsland';
 import { BrowserPanel } from '../Browser/BrowserPanel';
+import '../../lib/i18n-surface-words';
+import { useT } from '../../hooks/useT';
 
 // The tiles are `lazyWarm`, not `lazy`: their chunks are asked for at boot from
 // the project's local tab record (`state/pane/panePreload`), and a warm chunk
@@ -165,6 +167,7 @@ export function ProjectWindowPane({
   onActiveTopicChange, onOpenPanesChange, onToggleFissato, isFissato, isVisible: windowVisible = true,
   chromeless = false, titleSlot = null, titleTabSlot = null, onTitleTab,
 }: ProjectWindowPaneProps) {
+  const tr = useT();
   // Load persisted state (fast-paint from localStorage; server fetch triggers onUpdate)
   const loaded = useProjectPersistenceLoad({ projectPath });
 
@@ -528,7 +531,7 @@ export function ProjectWindowPane({
     switch (pane.type) {
       case 'chat': {
         const topic = pane.topicId ? topics[pane.topicId] : null;
-        if (!topic) return <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">Topic not found</div>;
+        if (!topic) return <MissingChat />;
         const wrappedSendMessage = pane.preview ? previewSenderFor(pane.id) : sendMessage;
         // Interacting with a provisional tab keeps it: a click or a key inside
         // the chat pins it, like typing in a VS Code preview editor.
@@ -649,8 +652,7 @@ export function ProjectWindowPane({
     getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
     sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
     handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane, layout.handlers.replacePane,
-    windowVisible, startMission, browserIsland, sidebarCollapsed,
-  ]);
+    windowVisible, startMission, browserIsland, sidebarCollapsed, tr]);
 
   return (
     <>

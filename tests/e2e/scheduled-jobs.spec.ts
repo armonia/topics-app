@@ -70,6 +70,7 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
 
     await section.getByTestId("sj-new").click();
     const form = section.getByTestId("sj-form");
+    await form.getByTestId("sj-what-command").click();
     await form.getByTestId("sj-name-input").locator("input").fill("Saluto");
     await form.getByTestId("sj-command").locator("input").fill("echo ciao-lavori");
     await form.getByTestId("sj-cwd").locator("input").fill(canonicalTmpRoot());

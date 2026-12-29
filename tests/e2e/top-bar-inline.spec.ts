@@ -166,11 +166,13 @@ test.describe("tabs on top", () => {
     await expect(tab(front.id)).toHaveAttribute("data-active", "true");
     await expect(tab(front.id).getByTestId("pane-tab-address")).toHaveText(front.url);
     await expect(tab(other.id).getByTestId("pane-tab-address")).toHaveCount(0);
-    // Its width is the strip's, as before: closing in a row keeps its place.
-    expect(Math.round((await tab(front.id).boundingBox())!.width)).toBe(300);
-    // A tighter strip: the tab's own room decides, not how full the row is.
-    await page.setViewportSize({ width: 900, height: 700 });
-    await expect.poll(() => tab(front.id).getAttribute("data-tab-density")).not.toBe("full");
+    // The width is the name's (LAYOUT-TABS-01), 200 for a page with a short one: the address takes what is left of it.
+    await expect.poll(async () => Math.round((await tab(front.id).boundingBox())!.width)).toBe(200);
+    await tab(other.id).click();
+    await expect(tab(other.id)).toHaveAttribute("data-active", "true");
+    expect(Math.round((await tab(front.id).boundingBox())!.width), "a change of tab moves no width").toBe(200);
+    await tab(front.id).click();
+    await expect(tab(front.id).getByTestId("pane-tab-address")).toHaveText(front.url);
     const seen = await tab(front.id).evaluate((el) => {
       const name = el.querySelector<HTMLElement>('[data-testid="pane-tab-label"]')!;
       const address = el.querySelector<HTMLElement>('[data-testid="pane-tab-address"]')!;

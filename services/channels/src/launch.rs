@@ -117,12 +117,11 @@ impl HttpProbe {
             let token = self.token();
             req = req.header("authorization", &format!("Bearer {token}")).header("x-agent-token", &token);
         }
-        let mut r = req.call().map_err(|e| format!("Topics non risponde: {e}"))?;
-        let code = r.status().as_u16();
+        let (code, body) = crate::revalidate::get(req, &url).map_err(|e| format!("Topics non risponde: {e}"))?;
         if code != 200 {
             return Err(format!("Topics: HTTP {code} su {path}"));
         }
-        r.body_mut().read_json::<Value>().map_err(|e| format!("Topics: risposta illeggibile su {path}: {e}"))
+        body.map_err(|e| format!("Topics: risposta illeggibile su {path}: {e}"))
     }
 }
 
@@ -140,6 +139,7 @@ impl Probe for HttpProbe {
         self.get(&format!("/api/topics/{topic}/live-work"), true)
     }
     fn messages(&self, topic: &str) -> Result<Value, String> {
+        // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
         self.get(&format!("/api/topics/{topic}/messages?limit={MESSAGES_LIMIT}"), true)
     }
     fn agent_reply(&self, agent: &str) -> Result<Option<String>, String> {
@@ -151,7 +151,7 @@ impl Probe for HttpProbe {
         if self.get("/api/scripts", false).is_ok_and(|v| running_in(&v, agent)) {
             return Ok(Some(crate::store::now_ms()));
         }
-        self.get(&format!("/api/topics/{agent}/messages?limit=1"), true).map(|v| last_activity(&v))
+        self.get(&format!("/api/topics/{agent}/messages?limit=1&fit=1"), true).map(|v| last_activity(&v))
     }
     fn script_output(&self, process_id: &str) -> Result<String, String> {
         let v = self.get(&format!("/api/scripts/{process_id}/output"), false)?;

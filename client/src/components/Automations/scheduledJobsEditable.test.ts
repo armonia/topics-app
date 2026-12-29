@@ -8,9 +8,11 @@ import type { ScheduledJob } from '../../lib/scheduledJobs';
 const jobWith = (action: unknown) => ({ id: 'j', action }) as unknown as ScheduledJob;
 
 describe('which jobs the form can edit', () => {
-  test('a command can be edited, a board card cannot (the server never changes the kind of an action)', () => {
-    expect(isEditable(jobWith({ kind: 'command', argv: ['echo'], cwd: '/tmp' }))).toBe(true);
-    expect(isEditable(jobWith({ kind: 'card', text: 'x' }))).toBe(false);
-    expect(isEditable(jobWith({ kind: 'agent' }))).toBe(false);
+  test('every kind can be edited; a recurring card only on a cron, a trial of another scheduler never', () => {
+    for (const kind of ['command', 'agent', 'workflow']) expect(isEditable(jobWith({ kind }))).toBe(true);
+    const card = { id: 'j', projectId: 'p', action: { kind: 'card', text: 'x' }, schedule: { kind: 'cron' } } as unknown as ScheduledJob;
+    expect(isEditable(card)).toBe(true);
+    expect(isEditable({ ...card, schedule: { kind: 'every', minutes: 5 } })).toBe(false);
+    expect(isEditable({ ...card, shadow: true })).toBe(false);
   });
 });

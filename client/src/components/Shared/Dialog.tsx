@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref, type RefObject } from 'react';
+import { useCallback, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { MODAL_BACKDROP, MODAL_LAYER, MODAL_PANEL, MODAL_SHEET } from '../../lib/modalStyles';
 import { DIALOG_COLUMNS_H, DIALOG_MAX_H, MOBILE_SHEET_MAX_H, dialogWidthCss, type DialogWidth } from '../../lib/popoverStyles';
@@ -10,7 +10,9 @@ import { useMobile } from '../../hooks/useMobile';
 import { useSheetDrag } from '../../hooks/useSheetDrag';
 import { useT } from '../../hooks/useT';
 import { TextButton } from '../../ui/primitives/Button';
+import type { MainKey } from '../../lib/answerKeys';
 import { DialogCloseButton } from '../../ui/primitives/Dialog';
+import { MainKeyHint, mainAnswerProps } from '../../ui/primitives/MainKey';
 import { SheetGrabber } from './SheetGrabber';
 
 /** A `sheet` leaves in sight, over it, what it was opened from. */
@@ -78,12 +80,13 @@ export function Dialog({
   const [layer, setLayer] = useState<HTMLElement | null>(null);
   // Stable: a new callback on every render would set the state on every render.
   const attachLayer = useCallback((el: HTMLDivElement | null) => { layerRef.current = el; setLayer(el); }, []);
+  const bodyId = useId();
   const veilRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const confirm = useConfirm();
   const close = () => {
     if (!unsaved) { onClose(); return; }
-    void confirm({ title: tr('topic.unsaved.title'), body: tr('topic.unsaved.body'), confirmLabel: tr('topic.unsaved.confirm') })
+    void confirm({ title: tr('topic.unsaved.title'), body: tr('topic.unsaved.body'), confirmLabel: tr('topic.unsaved.confirm'), irreversible: true })
       .then((leave) => { if (leave) onClose(); });
   };
   useModalDialog({ onClose: close, panelRef, initialFocusRef, shelterRef: insidePopover ? layerRef : undefined });
@@ -107,6 +110,8 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        // The focus of a question starts on the card: its text is read with its title.
+        aria-describedby={question ? bodyId : undefined}
         tabIndex={-1}
         data-testid={testId}
         className={`relative flex min-h-0 flex-col outline-none ${low ? `w-full ${MODAL_SHEET}` : `max-h-full ${MODAL_PANEL}`}`}
@@ -133,7 +138,7 @@ export function Dialog({
             </header>
           )}
           {ownLayout || sheet ? children : (
-            <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 ${question ? 'pb-1 pt-2 text-compact leading-4 text-app-text-body' : 'py-4'}`}>
+            <div id={bodyId} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 ${question ? 'pb-1 pt-2 text-compact leading-4 text-app-text-body' : 'py-4'}`}>
               {children}
             </div>
           )}
@@ -155,9 +160,10 @@ const TONE = {
   danger: 'bg-red-600 text-white enabled:hover:bg-red-700',
 } as const;
 
-/** One of the answers in a dialog's footer. */
-export function DialogButton({ tone = 'quiet', ref, className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
+/** One of the answers in a dialog's footer. The main one says with which key it is given (`mainKey`). */
+export function DialogButton({ tone = 'quiet', mainKey, ref, className = '', children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
   tone?: keyof typeof TONE;
+  mainKey?: MainKey;
   ref?: Ref<HTMLButtonElement>;
 }) {
   return (
@@ -165,7 +171,11 @@ export function DialogButton({ tone = 'quiet', ref, className = '', ...rest }: B
       ref={ref}
       type="button"
       className={`inline-flex min-h-8 coarse:min-h-11 items-center justify-center gap-2 rounded-md px-3.5 text-prose transition-colors disabled:opacity-40 ${TONE[tone]} ${className}`}
+      {...(mainKey && mainAnswerProps(mainKey))}
       {...rest}
-    />
+    >
+      {children}
+      {mainKey && <MainKeyHint mainKey={mainKey} fill={tone !== 'quiet'} />}
+    </button>
   );
 }

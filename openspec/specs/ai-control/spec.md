@@ -82,7 +82,7 @@ modelli dei provider `ready` si possono selezionare. Un provider non-`ready`
 SHALL essere **visibile col suo stato** e con un'azione a portata: una riga del
 riquadro «collega» della sua azienda («Accedi», «Configura ›», «Aggiungi
 chiave ›»), oppure la sua scheda nel livello «Provider e chiavi» quando
-l'azienda non è nota o il riquadro è stato nascosto con «Non mi serve»
+l'azienda non è nota o il riquadro è stato nascosto con «Ignora»
 (emendamento del 04/10: prima erano righe di modelli disabilitate). Nessuna
 integrazione inventata: l'elenco è quello dello snapshot.
 

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::process::{Child, Command};
+use topics_server_shared::server::low_priority;
 
 use crate::cdp::{err, Connection};
 use crate::engine::EngineResult;
@@ -159,6 +160,12 @@ impl Launched {
             }
         };
         let launched = Arc::new(Self { pid: child.id(), connection, child: tokio::sync::Mutex::new(Some(child)), profile, holder: Default::default() });
+        // On a node only agents drive it, and it must stay below the service that answers the origin.
+        if std::env::var("TOPICS_NODE_SERVICE").as_deref() == Ok("1") {
+            if let Some(pid) = launched.pid {
+                low_priority::lower_priority(pid.into(), low_priority::platform(), low_priority::knobs());
+            }
+        }
         // The first answer proves the browser is up.
         match tokio::time::timeout(Duration::from_secs(30), launched.connection.call(None, "Browser.getVersion", serde_json::json!({}))).await {
             Ok(Ok(_)) => Ok(launched),

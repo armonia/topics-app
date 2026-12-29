@@ -24,6 +24,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Worktree, WSMessage } from '../types';
 import { worktreesApi } from '../lib/api';
+import { tNow } from './useT';
 
 interface UseWorktreesOptions {
   /** Restrict the list to one project. Omit to load all worktrees. */
@@ -55,7 +56,7 @@ export function useWorktrees(options: UseWorktreesOptions = {}): UseWorktreesRes
       const result = await worktreesApi.list(projectId ? { projectId } : undefined);
       if (mountedRef.current) setWorktrees(result.worktrees);
     } catch (err: unknown) {
-      if (mountedRef.current) setError(err instanceof Error ? err.message : 'Failed to load worktrees');
+      if (mountedRef.current) setError(err instanceof Error ? err.message : tNow('worktrees.loadFailed'));
     } finally {
       if (mountedRef.current) setLoading(false);
     }

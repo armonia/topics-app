@@ -1,7 +1,7 @@
 import { useProjectNames } from '../../lib/projectLabel';
 import { folderIdOfPin } from '../../../../shared/sidebar-folders';
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks, Folder } from 'lucide-react';
+import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks, Folder, Settings } from 'lucide-react';
 import { sidebarItemPaneId, type SidebarItem } from '../../lib/buildSidebarItems';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { AttentionTier } from '../../types';
@@ -53,7 +53,7 @@ const TYPE_ICONS: Partial<Record<SidebarItem['type'], LucideIcon>> = {
  *  PANE_CONFIG — la stessa mappa che usano la riga nell'albero e la tab, così
  *  la tessera non può mostrare una chiave inglese al posto della board. */
 const UTILITY_ICONS: Record<string, LucideIcon> = {
-  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks, HardDrive, FileText, Folder,
+  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks, HardDrive, FileText, Folder, Settings,
 };
 
 /** Il chevron di apertura — lo stesso delle righe dell'albero, stessa misura e

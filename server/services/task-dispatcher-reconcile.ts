@@ -6,7 +6,7 @@
 import { type Task } from "./tasks";
 import { logActivity } from "../db/activity-log";
 import { shouldAnnounceResume, DEAD_SESSION_NOTE } from "../lib/dead-run-note";
-import { isMirrorCard, BOOT_QUEUED_NOTE, OPEN_QUESTION_NOTE, OPEN_QUESTION_OPENINGS, rotateFrom, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES } from "./task-dispatcher-support";
+import { isMirrorCard, BOOT_QUEUED_NOTE, NO_LIVE_TURN_NOTE, REJECTION_RESUME_NOTE, OPEN_QUESTION_NOTE, OPEN_QUESTION_OPENINGS, rotateFrom, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { STUCK_SKIP_MS, sweepStuckCards } from "./stuck-card";
 
@@ -213,7 +213,12 @@ export function createReconcile(ctx: DispatcherCtx) {
       // treat it like the queue, with a deferral that puts it back where the timer finds it.
       if (t.dispatchState === "waiting") {
         try {
-          ctx.events.deferWait(t.id, "attesa dichiarata rimasta in corso", undefined, "machine");
+          const keepBranch = await deps.svc.branchToKeep?.(t.id);
+          // Git awaited: a person's comment may have started the turn, or the card moved. It is no longer the one judged above.
+          const fresh = deps.svc.get(t.id)?.task;
+          if (inFlight.has(t.id) || slotWaits.has(t.id) || fresh?.status !== t.status || fresh.dispatchState !== t.dispatchState
+            || (fresh.assignedTopicId ?? null) !== (t.assignedTopicId ?? null) || fresh.archived || deps.svc.agentBarred(t.id)) continue;
+          ctx.events.deferWait(t.id, "attesa dichiarata rimasta in corso", undefined, "machine", undefined, undefined, keepBranch);
           inCoda++;
         } catch (err) { log(`reconcile: attesa di ${t.id} non rinviata`, err); }
         continue;
@@ -391,19 +396,20 @@ export function createReconcile(ctx: DispatcherCtx) {
             } catch { /* dedupe/best-effort */ }
             continue;
           }
+          const queuedAtBoot = reason === "boot" && t.dispatchState === CHIP_QUEUED;
+          const note = rejection
+            ? REJECTION_RESUME_NOTE
+            : queuedAtBoot
+              ? `${BOOT_QUEUED_NOTE}: riprendo la stessa sessione appena c'è posto, nessun tentativo consumato.` // allow-italian: note on the card
+              : reason === "boot"
+                ? "Server ripartito a metà turno: riprendo la stessa sessione, nessun tentativo consumato." // allow-italian: note on the card
+                : NO_LIVE_TURN_NOTE;
+          // One row per card for each note a waiting card gets again and again.
+          // The mid-turn one stays a row per cut: it reports a turn that ran.
+          const slot = queuedAtBoot && !rejection ? BOOT_QUEUED_NOTE
+            : note === REJECTION_RESUME_NOTE || note === NO_LIVE_TURN_NOTE ? note : undefined;
           try {
-            deps.svc.claimInterruption({
-              taskId: t.id,
-              note: rejection
-                ? "Riprendo la stessa sessione con la tua bocciatura, che il turno precedente non aveva ancora ricevuto: nessun tentativo consumato."
-                : reason === "boot"
-                  ? (t.dispatchState === CHIP_QUEUED
-                    ? `${BOOT_QUEUED_NOTE}: riprendo la stessa sessione appena c'è posto, nessun tentativo consumato.`
-                    : "Server ripartito a metà turno: riprendo la stessa sessione, nessun tentativo consumato.")
-                  : "Nessun turno vivo su questa card (riciclato o finito senza consegna): riprendo la stessa sessione, nessun tentativo consumato.",
-              // One row per card for the queued boot note, see `BOOT_QUEUED_NOTE`.
-              slot: !rejection && reason === "boot" && t.dispatchState === CHIP_QUEUED ? BOOT_QUEUED_NOTE : undefined,
-            });
+            deps.svc.claimInterruption({ taskId: t.id, note, slot });
           } catch { /* dedupe/best-effort */ }
           // A brokerless restart starts a new turn, so its old exemption slot
           // must not remain attached to a dead run.

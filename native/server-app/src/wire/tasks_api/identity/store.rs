@@ -14,6 +14,7 @@ use topics_server_prompt::StreamRegistry;
 use topics_server_tasks_api::{Answer, PortError};
 
 use crate::wire::tasks_api::{not_wired, Env};
+use crate::App;
 use topics_server_prompt::service::PromptService;
 use topics_server_worktrees::lifecycle::{DeleteWorktree, WorktreeManager};
 
@@ -53,13 +54,16 @@ pub(super) fn topic_by_session_key(env: &Env, session_key: &str) -> Answer {
     read(env, |db| topics::topic_by_session_key(db, &Topics, session_key)).map(|t| t.unwrap_or(Value::Null))
 }
 
-/// `ctx.saveSingleTopic`.
-pub(super) fn archive_topic(env: &Env, topic: Value) -> Answer {
-    let session_key = topic["sessionKey"].as_str().unwrap_or_default().to_string();
-    let id = topic["id"].as_str().unwrap_or_default().to_string();
-    write(env, move |db| topics::save_single_topic(db, &topic))?;
-    crate::wire::tasks::close_asked_session(&env.app, &session_key, "il topic e' stato archiviato"); // allow-italian: user-facing reason shown in the chat
-    crate::wire::worktrees::chat_archived(&env.app, &id);
+/// `archiveTopicFully` for a discarded attempt, with its turn checkpoints.
+pub(super) fn archive_topic_fully(env: &Env, id: &str) -> Answer {
+    let topic = topic_by_id(env, id)?;
+    crate::wire::chat_api::archive_for_system(&env.app, id, "attempt-reap").map_err(PortError::new)?;
+    let text = |key: &str| topic[key].as_str().unwrap_or_default().to_string();
+    let (project, session) = (text("projectPath"), text("sessionKey"));
+    if !project.is_empty() {
+        // Not awaited, as the other roads do.
+        std::thread::spawn(move || topics_server_projects::drop_turn_checkpoints(&project, &session));
+    }
     Ok(Value::Null)
 }
 
@@ -151,9 +155,18 @@ pub(super) fn terminal_session_cwd(env: &Env, session_key: &str) -> Answer {
 
 /// The folders `createAppContext` allows media from.
 fn roots(env: &Env) -> Roots {
-    let state = dirs::state_dir(&env.app.root);
+    app_roots(&env.app)
+}
+
+fn app_roots(app: &App) -> Roots {
+    let state = dirs::state_dir(&app.root);
     let context = state.join("context-files");
     Roots::new(&state, context, dirs::app_data_dir(), dirs::topics_home(), dirs::home(), None)
+}
+
+/// The allowlist of attachments, for a route outside the tasks router.
+pub(crate) fn media_allowed(app: &App, path: &str) -> bool {
+    !path.is_empty() && paths::is_path_allowed(path, &app_roots(app))
 }
 
 pub(super) fn is_path_allowed(env: &Env, path: &str) -> bool {
@@ -187,7 +200,8 @@ pub(super) fn is_previewable(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::App;
+use super::*;
 
     #[test]
     fn previewable_and_blank_as_in_bun() {

@@ -129,7 +129,7 @@ const HUB_USAGE_IT: Dict = {
   'quotaUse.part.noText': 'Senza testo',
   'quotaUse.note.paused': 'In pausa: tetto {pct} di tutti gli account insieme',
   'quotaUse.note.removed': 'Tolto',
-  'quotaUse.chats': 'Chat più pesanti',
+  'quotaUse.chats': 'Chat pesanti',
   'quotaUse.speed.ask': 'Più veloce del solito?',
   'quotaUse.speed.unknown': 'Ultimi 7 giorni',
   'quotaUse.speed.unknownWhy': 'Per dire se è più del solito servono almeno due settimane di letture.',

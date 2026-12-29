@@ -13,8 +13,6 @@
 //
 // È anche una BARRA: le tre attese sono asserzioni, e lo script esce non-zero
 // se una sola non torna. `bun run scripts/job-quota-live-demo.ts`
-//
-// Il log finisce in JSON accanto al video (`scripts/job-quota-live-video.mjs`).
 
 import { Database } from "bun:sqlite";
 import os from "node:os";

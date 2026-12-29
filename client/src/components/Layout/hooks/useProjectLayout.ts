@@ -23,6 +23,7 @@
  * `applyChatReconciliation` and `reopenChatPane` are exposed for
  * `useProjectChatSync` to consume in Commit 4. They are unused this commit.
  */
+import { UNNAMED_CHAT } from '../../../../../shared/chat-name';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { TerminalAgentType } from '../../../../../shared/terminal-session-types';
 import type {
@@ -114,6 +115,7 @@ import { migrateProjectPaneIdentity } from './projectPaneIdentity';
 import { CLOSE_PROJECT_INNER_PANE_EVENT, type CloseProjectInnerPaneDetail } from '../../../lib/closedRows';
 import { isInProject } from '../../../state/projectRoots';
 import { ADOPT_TABS_EVENT, type AdoptTabsDetail } from './adoptWorktreeTabs';
+import '../../../lib/i18n-surface-words';
 
 // --- Module-local helpers (mirrors of ProjectWindow.tsx helpers) ---
 
@@ -343,7 +345,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
         id,
         type: 'chat',
         topicId,
-        title: topics[topicId]?.name || 'New Chat',
+        title: topics[topicId]?.name || UNNAMED_CHAT,
         preview: false,
       });
     }
@@ -608,7 +610,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
             id: paneId,
             type: 'chat' as PaneType,
             topicId,
-            title: topic?.name || 'New Chat',
+            title: topic?.name || UNNAMED_CHAT,
             preview: false,
           },
         ];
@@ -676,7 +678,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       onPendingFocusConsumed?.();
       return;
     }
-    reopenChatPaneRef.current?.(pendingFocusTopicId, t.name || 'New Chat', pendingFocusTargetGroupId, pendingFocusPreview);
+    reopenChatPaneRef.current?.(pendingFocusTopicId, t.name || UNNAMED_CHAT, pendingFocusTargetGroupId, pendingFocusPreview);
     onPendingFocusConsumed?.();
   }, [pendingFocusTopicId, pendingFocusTargetGroupId, pendingFocusPreview, topics, projectPath, onPendingFocusConsumed]);
 

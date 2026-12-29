@@ -1,6 +1,6 @@
 /**
- * The client of `/api/scheduled-jobs`: the jobs Topics runs on its own (a
- * command, a board card), their runs, and the preview of when a schedule fires.
+ * The client of `/api/scheduled-jobs`: the jobs Topics runs on its own (an
+ * agent, a command, a workflow, a board card), their runs, and the preview of when a schedule fires.
  * The preview is computed with `shared/schedule.ts`, the same module the server
  * schedules with, so the three occurrences shown are the ones that will happen.
  */
@@ -8,13 +8,21 @@ import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, type 
 import { requestIfChanged } from './apiBase';
 import { apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
+import type { ScheduledStatus } from '../../../shared/scheduled-cards';
+import type { TaskLabel } from '../../../shared/task-labels';
 
 export type { JobSchedule } from '../../../shared/schedule';
+import type { WorkflowAsk, WorkflowStepView } from '../../../shared/automation-workflow';
+
+export type CommandAction = { kind: 'command'; argv: string[]; cwd?: string | null; stdin?: string | null; env?: Record<string, string>; timeoutSec?: number };
+export type JobAgentAction = { kind: 'agent'; prompt?: string; chatMode?: 'fresh' | 'keep'; agentId?: string | null; model?: string | null; timeoutMs?: number };
+export interface JobStep { title: string; ask: boolean; action: CommandAction | JobAgentAction }
 
 export type JobAction =
-  | { kind: 'command'; argv: string[]; cwd?: string | null; stdin?: string | null; env?: Record<string, string>; timeoutSec?: number }
-  | { kind: 'card'; text: string; prompt?: string; model?: string | null }
-  | { kind: 'agent'; agentId?: string | null; model?: string | null };
+  | CommandAction
+  | JobAgentAction
+  | { kind: 'card'; text: string; status: ScheduledStatus; labels: TaskLabel[]; prompt?: string; model?: string | null }
+  | { kind: 'workflow'; steps: JobStep[] };
 
 export interface JobRun {
   id: string;
@@ -29,6 +37,8 @@ export interface JobRun {
   stdout: string | null;
   stderr: string | null;
   delivery: { state: string; detail: string | null } | null;
+  /** A workflow round's steps and where each stands. */
+  steps?: WorkflowStepView[];
 }
 
 export interface ScheduledJob {
@@ -44,6 +54,8 @@ export interface ScheduledJob {
   nextRunAt: string | null;
   createdBy: string;
   lastRun: JobRun | null;
+  /** The step a workflow is stopped on, waiting for the person. */
+  asks?: WorkflowAsk | null;
   /** The rounds of the last 24 hours, newest first; absent on an older server. */
   day?: Array<{ at: number; outcome: 'ok' | 'error' | 'skipped'; n?: number }>;
   /** Made without the person and never switched on: it waits for them. */
@@ -99,7 +111,8 @@ export const scheduledJobsApi = {
   update: (id: string, input: Partial<JobInput>, seen: string | undefined) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify({ ...input, seen }) }),
   remove: (id: string) => call<{ ok: boolean }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE', personGesture: true }),
   runNow: (id: string, seen: string | undefined) => call<unknown>(`${BASE}/${encodeURIComponent(id)}/run`, { method: 'POST', personGesture: true, body: JSON.stringify({ seen }) }),
-  convertToCard: (id: string, projectId: string, seen: string | undefined) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/convert-to-card`, { method: 'POST', personGesture: true, body: JSON.stringify({ projectId, seen }) }),
+  /** The person's answer to the step a workflow is stopped on; `step` is the one they were shown. */
+  answerStep: (id: string, runId: string, step: number, answer: 'approve' | 'reject') => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/${answer}`, { method: 'POST', personGesture: true, body: JSON.stringify({ step }) }),
   runs: (id: string, limit = 20) => call<{ runs: JobRun[] }>(`${BASE}/${encodeURIComponent(id)}/runs?limit=${limit}`).then((r) => r.runs),
 };
 

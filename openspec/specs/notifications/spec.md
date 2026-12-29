@@ -579,7 +579,7 @@ appeso il tocco su «Attiva»: il tocco SHALL registrarlo da sé, e una
 registrazione che fallisce SHALL essere DETTA nella card, con il rimedio, invece
 di sembrare «non iscritto».
 
-Il tocco su «Attiva su questo dispositivo» SHALL chiedere il permesso DENTRO il
+Il tocco su «Attiva qui» SHALL chiedere il permesso DENTRO il
 gesto, iscrivere il dispositivo e lasciare la riga sul server; la riga SHALL
 sopravvivere a un ricarico della app. Togliere l'iscrizione SHALL togliere
 quella riga e nessun'altra.
@@ -598,7 +598,7 @@ aggiungere il proprio banner a quella spinta.
 
 #### Scenario: il telefono su un indirizzo che non è localhost
 - **GIVEN** la app aperta su un'origine sicura diversa da `localhost`
-- **WHEN** si tocca «Attiva su questo dispositivo» e si concede il permesso
+- **WHEN** si tocca «Attiva qui» e si concede il permesso
 - **THEN** la riga SHALL comparire sul server, e dopo un ricarico il worker SHALL esserci ancora
 
 #### Scenario: nessun dispositivo iscritto
@@ -733,7 +733,7 @@ lo SHALL scrivere solo la finestra principale (ATTN-08).
 
 ### Requirement: NOTIF-PERM-01 — Il permesso di sistema si legge E si concede da dentro l'app
 
-Il livello Notifiche del menu utente (USERMENU-03), che prende il posto della
+La pagina Notifiche delle Impostazioni (USERMENU-03), che prende il posto della
 voce Notifiche del pannello Impostazioni, SHALL dire lo stato vero della catena
 dei banner nativi e SHALL offrire l'azione che quello stato consente. Uno stato
 in sola lettura lascia la persona davanti a una diagnosi senza porta: «non
@@ -763,7 +763,7 @@ vedere la stessa diagnosi di prima e' indistinguibile dal non aver fatto nulla.
 - **THEN** NON SHALL comparire nessun tasto
 
 #### Scenario: la casa del permesso
-- **WHEN** apro il menu utente sul livello Notifiche
+- **WHEN** apro la pagina Notifiche delle Impostazioni
 - **THEN** lo stato del permesso e il suo tasto sono lì
 - **AND** il pannello Impostazioni non ha una voce Notifiche
 
@@ -852,11 +852,11 @@ così due finestre, una nascosta e una visibile, alzano UN banner.
 
 Una chat, un terminale e una card SHALL avere un solo stato di «visto», l'ultima epoca
 vista sul server (ATTN-06). Guardare la pane a fuoco per la soglia, aprire una voce della
-inbox, «Segna visto» e «Segna tutte viste» SHALL passare dalla stessa porta, che alza
+inbox, «Segna visto» e «Segna viste» SHALL passare dalla stessa porta, che alza
 l'epoca vista, azzera il non-letto della chat, segna viste le sue righe di cronologia e
 lo annuncia a ogni finestra e dispositivo con `attention:updated`.
 
-Aprire la inbox NON SHALL segnare niente. «Segna tutte viste» SHALL spegnere esattamente
+Aprire la inbox NON SHALL segnare niente. «Segna viste» SHALL spegnere esattamente
 le `Finite` che la inbox mostrava, alle epoche mostrate: NON SHALL spegnere un'epoca
 arrivata dopo, e NON SHALL spegnere un `needs-you`.
 
@@ -866,7 +866,7 @@ arrivata dopo, e NON SHALL spegnere un `needs-you`.
 
 #### Scenario: una notifica più nuova della lista letta
 - **WHEN** un'epoca nuova arriva dopo che la inbox ha mostrato la lista
-- **THEN** «Segna tutte viste» NON SHALL spegnerla
+- **THEN** «Segna viste» NON SHALL spegnerla
 
 #### Scenario: il pannello aperto su una chat ferma
 - **GIVEN** una chat finita con 3 non letti e nessuna riga non vista
@@ -874,9 +874,9 @@ arrivata dopo, e NON SHALL spegnere un `needs-you`.
 - **THEN** il suo non-letto SHALL restare 3, e la chat SHALL restare nelle `Finite` e contata
 
 #### Scenario: una chat silenziata che il pannello non ha mostrato
-- **GIVEN** la inbox aperta, e il suo «Segna tutte viste» non ancora premuto
+- **GIVEN** la inbox aperta, e il suo «Segna viste» non ancora premuto
 - **WHEN** una chat silenziata finisce un turno (nessun banner)
-- **THEN** «Segna tutte viste» NON SHALL spegnerla, perché la sua epoca è arrivata dopo la lista
+- **THEN** «Segna viste» NON SHALL spegnerla, perché la sua epoca è arrivata dopo la lista
 - **AND** una chat silenziata già mostrata nelle `Finite` SHALL spegnersi come le altre
 
 #### Scenario: aprire una chat con il non-letto già a zero
@@ -919,7 +919,7 @@ quando non ce n'è nessuna.
 
 #### Scenario: una chat che ha finito, senza righe e senza non-letti
 - **WHEN** una chat senza hook finisce il turno, senza riga né non-letti
-- **THEN** il numero globale e la inbox SHALL contarla 1, e «Segna tutte viste» SHALL spegnerla su ogni dispositivo
+- **THEN** il numero globale e la inbox SHALL contarla 1, e «Segna viste» SHALL spegnerla su ogni dispositivo
 
 #### Scenario: una chat che ti aspetta, con le righe già viste
 - **WHEN** una chat è ferma su una domanda (`needs-you(question)`) e tutte le sue righe sono viste
@@ -1203,7 +1203,7 @@ numero corrente, che il service worker scrive sul badge.
 
 #### Scenario: un'epoca più nuova della lista
 - **GIVEN** la inbox mostra una chat all'epoca 4
-- **WHEN** arriva l'epoca 5 e poi la persona preme «Segna tutte viste»
+- **WHEN** arriva l'epoca 5 e poi la persona preme «Segna viste»
 - **THEN** la chat SHALL restare accesa per l'epoca 5
 
 #### Scenario: la chat davanti finisce
@@ -1704,7 +1704,7 @@ aspettano: un conto solo), senza entrare nel numero.
 
 Aprire il pannello NON SHALL segnare niente. Aprire una voce SHALL portare al soggetto nel
 punto (la chat sulla domanda, la card nel cassetto) e, per una `Finite`, segnarla vista.
-«Segna visto» su una riga e «Segna tutte viste» in fondo alle `Finite` SHALL mandare le
+«Segna visto» su una riga e «Segna viste» in fondo alle `Finite` SHALL mandare le
 epoche mostrate. «Ti aspettano» NON SHALL avere un'azione che la spegne senza rispondere.
 
 «Cronologia» SHALL elencare le ultime 100 righe del registro per giorno, in sola lettura,
@@ -1732,7 +1732,7 @@ emoji.
 
 #### Scenario: segna tutte viste
 - **GIVEN** tre `Finite` e due in «Ti aspettano»
-- **WHEN** si preme «Segna tutte viste»
+- **WHEN** si preme «Segna viste»
 - **THEN** il numero SHALL essere 2
 
 #### Scenario: niente da guardare, due al lavoro in background

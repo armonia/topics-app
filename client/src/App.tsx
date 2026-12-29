@@ -12,6 +12,8 @@ import { useProjectRootsSync } from './hooks/useProjectRootsSync';
 import { projectRootOf, useProjectRoots } from './state/projectRoots';
 import { useTaskTopicIndex } from './hooks/useTaskTopicIndex';
 import { useMenuPreferences } from './hooks/useUserMenuHost';
+import { useSettingsPageHost } from './hooks/useSettingsPageHost';
+import { SettingsPageContext } from './components/SettingsPage/settingsPageContext';
 import { SidebarToggleButton } from './components/Shared/SidebarToggleButton';
 import { TooltipDelegate } from './components/Shared/TooltipDelegate';
 import type { PaneType } from './types';
@@ -88,6 +90,7 @@ import { useSpaceGroups } from './app/useSpaceGroups';
 import { useTopicsMenu } from './app/useTopicsMenu';
 import { AppSidebar } from './app/AppSidebar';
 import { TopicsMenuPortal } from './app/TopicsMenuPortal';
+import { useForgetDeletedChats } from './hooks/useForgetDeletedChats';
 import { AppDialogs } from './app/AppDialogs';
 import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
@@ -295,6 +298,7 @@ function App() {
     applyTopicFromWS,
     ensureTopic,
     ensureArchivedTopics,
+    dropTopic,
   } = useTopics();
   // Archive affordances can outlive the render that created them (for example a
   // pending-action commit). Read the current server-projected coordinator marker
@@ -330,6 +334,7 @@ function App() {
 
 
   const { status: wsStatus, sendWS, onMessage: onWSMessage, lastConnectedAt } = useWebSocket();
+  useForgetDeletedChats(onWSMessage, dropTopic);
 
   // Live count of active (non-done) tasks across all projects, gates the
   // "General board" sidebar row and shows its badge.
@@ -436,6 +441,7 @@ function App() {
   // declared BEFORE usePanelLifecycle so the pin predicate can feed its
   // archive-on-close guards (ref-backed, stays a stable identity).
   const sidebar = useSidebarState(onWSMessage);
+  const settingsPageState = useSettingsPageHost(menuPreferences, sidebar);
 
   // The archive is not in the boot list (1,535 of 1,554 topics on the
   // workspace this was measured on): the two surfaces that draw closed chats
@@ -762,6 +768,7 @@ function App() {
   return (
     <TopicsProvider topics={topics} terminalSessions={terminalSessions} terminalRosterAuthoritative={terminals.rosterAuthoritative} workspaceProjects={workspaceProjects} topicsPending={topicsLoading && Object.keys(topics).length === 0}>
     <UnsentContext.Provider value={unsent}>
+    <SettingsPageContext.Provider value={settingsPageState}>
     <TabNotificationProvider>
     <SplitPositionProvider>
     <ToastProvider>
@@ -849,7 +856,7 @@ function App() {
     >
       {/* Skip to main content link for keyboard users */}
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:top-2 focus:left-2 focus:bg-primary focus:text-white focus:px-4 focus:py-2 focus:rounded-lg focus:text-body-lg focus:leading-5">
-        Skip to main content
+        {tr('app.skipToContent')}
       </a>
       {/* THE SCRIM of the mobile drawer. It is ALWAYS mounted (on mobile) and at
           rest CSS turns it off, `.sidebar-scrim[data-open="false"]` is opacity 0,
@@ -882,9 +889,7 @@ function App() {
         wsStatus={wsStatus}
         topicsError={topicsError}
         onWSMessage={onWSMessage}
-        sidebar={sidebar}
         menuPreferences={menuPreferences}
-        splitLayoutAvailable={splitLayoutAvailable}
         setSearchScope={setSearchScope}
         setShowSearch={setShowSearch}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
@@ -1185,9 +1190,7 @@ function App() {
       <TopicsMenuPortal
         isMobile={isMobile}
         topicsMenu={topicsMenu}
-        sidebar={sidebar}
         menuPreferences={menuPreferences}
-        splitLayoutAvailable={splitLayoutAvailable}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
       />
 
@@ -1230,6 +1233,7 @@ function App() {
     </ToastProvider>
     </SplitPositionProvider>
     </TabNotificationProvider>
+    </SettingsPageContext.Provider>
     </UnsentContext.Provider>
     </TopicsProvider>
   );

@@ -458,7 +458,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     // Sections with a title, not ten rows in a row. The first one says the
     // switch below it is GLOBAL: at the top of a flat list it read as a setting
     // of this board, which is the opposite of what it does.
-    await page.getByTitle("Impostazioni auto-dispatch").click();
+    await page.getByTitle("Impostazioni avvio automatico").click();
     const pannello = page.getByTestId("board-settings-panel");
     await expect(pannello).toBeVisible();
     await pannello.getByTestId("settings-this-board").locator("summary").first().click();
@@ -580,7 +580,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
-    await page.getByTitle("Impostazioni auto-dispatch").click();
+    await page.getByTitle("Impostazioni avvio automatico").click();
 
     const pannello = page.getByTestId("board-settings-panel");
     await expect(pannello).toBeVisible();
@@ -740,7 +740,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
-    const porta = page.getByTitle("Impostazioni auto-dispatch");
+    const porta = page.getByTitle("Impostazioni avvio automatico");
     // PAGE-wide, not `board.`: the settings are a dropdown portalled to <body>
     // (KANBAN-75), so a locator scoped to the board would count zero with the
     // panel wide open and prove nothing. Page-wide "exactly one" is the

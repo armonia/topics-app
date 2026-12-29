@@ -38,12 +38,11 @@ const GESTURES: Record<string, () => Promise<unknown>> = {
   'connection request': () => connectionsApi.answer('r', 'approve'),
   'delegated ok of a board': () => boardApi.updateSettings('p', { delegateSightOk: true }),
   'scheduled card, edited': () => scheduledCardsApi.update('p', 's', {} as never),
-  'scheduled card, switched on': () => scheduledCardsApi.setEnabled('p', 's', true),
   'scheduled job, created': () => scheduledJobsApi.create({} as never),
   'scheduled job, deleted': () => scheduledJobsApi.remove('j'),
   'scheduled job, switched on': () => scheduledJobsApi.update('j', { enabled: true }, 'v'),
   'scheduled job, run now': () => scheduledJobsApi.runNow('j', 'v'),
-  'scheduled job, made a card': () => scheduledJobsApi.convertToCard('j', 'p', 'v'),
+  'workflow step, approved': () => scheduledJobsApi.answerStep('j', 'r', 1, 'approve'),
   'chat moved': () => moveChatRequest('t', { parent: null }),
   'chat allowed to move others': () => setMoveGrant('s', true),
 };

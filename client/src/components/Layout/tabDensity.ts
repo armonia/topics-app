@@ -1,11 +1,10 @@
 export type TabDensityMode = 'full' | 'compact' | 'square' | 'scroll';
 
 export interface TabDensityTab {
-  /** The width at rest, by type. */
   naturalPx: number;
-  /** The width that says the whole name (`tabWants.ts`); taken only from the room left over. */
-  wantPx?: number;
   active: boolean;
+  /** Recency rank, 1 for the most recently used: it decides who keeps more of a long name. */
+  weight?: number;
 }
 
 export interface TabDensityResult {
@@ -16,6 +15,14 @@ export interface TabDensityResult {
 const COMPACT_INACTIVE_MIN_PX = 76;
 const COMPACT_ACTIVE_MIN_PX = 120;
 const SQUARE_ACTIVE_MIN_PX = 96;
+/** `byName`: every squeezed tab keeps this much, so changing tab moves nothing. */
+const STEADY_MIN_PX = 96;
+/** `byName`: a tab up to this wide carries a short name, cut only after the long ones. */
+const SHORT_NAME_MAX_PX = 160;
+
+/** Px a long name keeps over the common cut, per rank it is more recent than the fifth. */
+const RECENCY_STEP_PX = 8;
+const RECENCY_RANKS = 4;
 
 /** Choose stable tab widths from the strip's available space. */
 export function tabDensity(
@@ -23,6 +30,7 @@ export function tabDensity(
   gapPx: number,
   tabHeightPx: number,
   tabs: readonly TabDensityTab[],
+  byName = false,
 ): TabDensityResult {
   if (tabs.length === 0) return { mode: 'full', widths: [] };
 
@@ -35,9 +43,9 @@ export function tabDensity(
 
   if (totalNatural + gapsTotal <= available) {
     if (tabs.length === 1) {
-      return { mode: 'full', widths: [Math.min(available, Math.max(natural[0]!, height, tabs[0]!.wantPx ?? 0))] };
+      return { mode: 'full', widths: [Math.min(available, Math.max(natural[0]!, height))] };
     }
-    return { mode: 'full', widths: widened(natural, tabs.map((tab, i) => Math.max(natural[i]!, tab.wantPx ?? 0)), available - gapsTotal - totalNatural) };
+    return { mode: 'full', widths: natural };
   }
 
   // One tab has nowhere else to give up space: let its active width continue
@@ -48,11 +56,13 @@ export function tabDensity(
     return { mode, widths: [width] };
   }
 
-  const floors = tabs.map(({ active }) => active ? COMPACT_ACTIVE_MIN_PX : COMPACT_INACTIVE_MIN_PX);
+  const allSteady = byName && tabs.length * STEADY_MIN_PX + gapsTotal <= available;
+  const floors = tabs.map(({ active }) => allSteady ? STEADY_MIN_PX : active ? COMPACT_ACTIVE_MIN_PX : COMPACT_INACTIVE_MIN_PX);
   const compactMinimum = floors.reduce((sum, width) => sum + width, 0) + gapsTotal;
 
   if (compactMinimum <= available) {
     const widths = natural.map((width, index) => Math.max(width, floors[index]!));
+    if (byName) return { mode: 'compact', widths: cutLongestFirst(widths, floors, tabs, available - gapsTotal) };
     let remainingShrink = widths.reduce((sum, width) => sum + width, 0) - (available - gapsTotal);
     let shrinkable = widths
       .map((_, index) => index)
@@ -95,22 +105,48 @@ export function tabDensity(
   return { mode: 'square', widths: squareWidths };
 }
 
-/** The room to spare, in equal parts among the tabs whose name asks for more, none past what it asks. */
-function widened(widths: readonly number[], wants: readonly number[], room: number): number[] {
-  const out = [...widths];
-  let open = out.map((_, i) => i).filter((i) => wants[i]! > out[i]!);
-  while (room > 0.01 && open.length > 0) {
-    const share = room / open.length;
-    for (const i of open) {
-      const more = Math.min(share, wants[i]! - out[i]!);
-      out[i] = roundWidth(out[i]! + more);
-      room -= more;
-    }
-    const next = open.filter((i) => wants[i]! > out[i]! + 0.01);
-    if (next.length === open.length) break;
-    open = next;
+/**
+ * The long names give room first, down to 96px; only if that is not enough the
+ * short ones are cut too, down to the same 96px, and only then does anything go
+ * under it.
+ */
+function cutLongestFirst(
+  widths: readonly number[],
+  floors: readonly number[],
+  tabs: readonly TabDensityTab[],
+  roomPx: number,
+): number[] {
+  const bonus = tabs.map(({ weight }) => weight === undefined ? 0 : Math.max(0, RECENCY_RANKS - (weight - 1)) * RECENCY_STEP_PX);
+  const shortMin = widths.map((width, i) => Math.min(width, Math.max(floors[i]!, STEADY_MIN_PX)));
+  const longMin = widths.map((width, i) => width > SHORT_NAME_MAX_PX ? shortMin[i]! : width);
+  const allMin = widths.map((width, i) => Math.min(width, floors[i]!));
+  let from: readonly number[] = widths;
+  for (const to of [longMin, shortMin]) {
+    if (sum(to) <= roomPx) return commonCut(from, to, bonus, roomPx);
+    from = to;
   }
-  return out;
+  return commonCut(from, allMin, bonus, roomPx);
+}
+
+/**
+ * One common cut taken from the widest first, each tab staying between `min`
+ * and `max`. Among the tabs that are cut, the more recently used keeps a few px
+ * more.
+ */
+function commonCut(max: readonly number[], min: readonly number[], bonus: readonly number[], roomPx: number): number[] {
+  const cutAt = (level: number) => max.map((width, i) => Math.min(width, Math.max(min[i]!, level + bonus[i]!)));
+  let low = -Math.max(...bonus);
+  let high = Math.max(...max);
+  for (let step = 0; step < 32; step += 1) {
+    const level = (low + high) / 2;
+    if (sum(cutAt(level)) > roomPx) high = level;
+    else low = level;
+  }
+  return cutAt(low).map(roundWidth);
+}
+
+function sum(widths: readonly number[]): number {
+  return widths.reduce((total, width) => total + width, 0);
 }
 
 function roundWidth(width: number): number {

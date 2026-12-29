@@ -9,13 +9,14 @@
 #   sotto THRESHOLD% libero (25), fino a TARGET% (40), in ordine dal meno costoso da rifare:
 #               copie offload senza processi ne' scritture da 6 ore (dalla piu' vecchia), anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, target cargo fermi da 3 ore,
 #               cache dei runner fermi (bun, npm, pnpm, next), node_modules dei worktree Topics fermi da 7 giorni, checkout _work dei runner fermi
+# Mai, in nessuno dei due casi, una copia offload col file di vita del giro fresco (w/.vivi).
 # "Fermo" = nessun processo con cwd o eseguibile li' dentro, e per le cache nessun processo dell'utente proprietario.
 # Mai toccati: dati del nodo Topics (~topics/.topics fuori dai node_modules dei worktree e dalla cache cargo condivisa,
 # primary-precopy), /root, sistema.
 # Scrive lo stato in $STATE (lo legge il maintainer del Mac via ssh) ed esce 1 se dopo la pulizia resta sotto THRESHOLD:
 # quello e' il rosso, il guardiano da solo non basta.
 # Prove: NODE_DISK_FREE_PCT finge la percentuale libera, NODE_DISK_DRY=1 elenca senza cancellare,
-# NODE_DISK_STATE sposta lo stato. Ricetta: deploy/permanent-node/install-node-disk-guard.sh.
+# NODE_DISK_STATE sposta lo stato, NODE_DISK_OFFLOAD la cartella di offload (test-node-disk-guard-alive.sh). Ricetta: deploy/permanent-node/install-node-disk-guard.sh.
 set -u
 THRESHOLD=${NODE_DISK_SOGLIA:-25}
 TARGET=${NODE_DISK_OBIETTIVO:-40}
@@ -77,8 +78,19 @@ not_newer() {  # file days: not written in the last N days (a copy without the f
   out=$(find "$1" -mtime -"$2" 2>/dev/null) || return 1
   [ -z "$out" ]
 }
+# A copy whose run is alive (10/12): offload-hetzner on the Mac writes w/.vivi/<copy> and touches it every 2 minutes for
+# as long as the run lasts. The folder's date is not enough (rsync -a puts back the Mac's, days old) and a long run may
+# write nothing: a file touched less than ALIVE_MIN minutes ago (120) means the copy is in use.
+ALIVE_MIN=${NODE_DISK_ALIVE_MIN:-120}
+alive() {  # copy
+  local out f="$OFF/w/.vivi/${1##*/}"
+  [ -e "$f" ] || return 1
+  out=$(find "$f" -maxdepth 0 -mmin +"$ALIVE_MIN" 2>/dev/null) || return 0
+  [ -z "$out" ]
+}
 offload_copies() {  # giorni per le condivise
   for d in "$OFF"/w/*/; do d=${d%/}; [ -d "$d" ] || continue
+    alive "$d" && continue
     case "$d" in
       *_r[0-9]*) idle_min "$d" 180 && drop offload-private "$d" ;;
       *) not_newer "$d/.offload-manifest" "$1" && idle_min "$d" 180 && drop offload-copie "$d" ;;
@@ -100,7 +112,7 @@ copy_old() { [ $(( ${NODE_DISK_NOW:-$(date +%s)} - $1 )) -ge $(( COPY_IDLE_MIN *
 # Read again right before the removal: writes first (the long walk), the processes last.
 copy_free() {  # folder
   local w
-  w=$(copy_written "$1") && copy_old "$w" || return 1
+  w=$(copy_written "$1") && copy_old "$w" && ! alive "$1" || return 1
   BUSY=$(busy_list)
   ! busy "$1"
 }
@@ -112,7 +124,7 @@ offload_pressure() {  # oldest first, until the disk is back over the target
     du -xsm "$d" >/dev/null 2>&1 || continue  # drop() goes on without a size, a copy does not
     drop offload-copie "$d" copy_free "$d"
   done < <(for d in "$OFF"/w/*/; do d=${d%/}
-      [ -d "$d" ] && [ ! -L "$d" ] && ! busy "$d" || continue
+      [ -d "$d" ] && [ ! -L "$d" ] && ! alive "$d" && ! busy "$d" || continue
       w=$(copy_written "$d") && copy_old "$w" && printf '%s %s\0' "$w" "$d"
     done | sort -z -n)
 }

@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod api;
+pub mod attention_sync;
 pub mod card_action;
 pub mod cards;
 pub mod chat_door;
@@ -20,6 +21,7 @@ pub mod power;
 pub mod routes;
 pub mod store;
 pub mod time;
+pub mod workflow;
 
 #[cfg(test)]
 mod chat_switch_tests;

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { closeDatabase, getDatabase, initDatabase } from "../../server/db";
 import { agentBaseEnv } from "../../server/lib/agent-env";
 import { ASK_TRANSPORT_CEILING_MS } from "../../server/lib/ask-user-bridge";
-import { LIVE_CHECKOUT_GUARD_SETTINGS } from "../../server/lib/live-checkout-branch-guard";
+import { liveCheckoutGuardSettings } from "../../server/lib/live-checkout-branch-guard";
 import * as holds from "../../server/lib/provider-hold";
 import { thinkingGenerationOf } from "../../server/lib/thinking-generation";
 import { topicsHooksSettings, topicsWorktreeHooksSettings } from "../../server/lib/topics-hooks";
@@ -49,10 +49,12 @@ const plain = (v: unknown): any => JSON.parse(JSON.stringify(v ?? null));
 
 // ---- the driver, and Bun behind its ports
 
+const GUARD_SCRIPT = "/h/claude-hooks/live-checkout-guard.mjs";
+
 const PORTS: Record<string, (...args: any[]) => unknown> = {
   topicsHooks: (p) => topicsHooksSettings(p).hooks,
   worktreeHooks: (p) => topicsWorktreeHooksSettings(p).hooks,
-  liveGuard: () => LIVE_CHECKOUT_GUARD_SETTINGS.hooks,
+  liveGuard: () => liveCheckoutGuardSettings(GUARD_SCRIPT).hooks,
   agentBaseEnv: () => agentBaseEnv(),
   askCeiling: () => ASK_TRANSPORT_CEILING_MS,
   mcpDir: () => mcpConfigDir(),
@@ -464,7 +466,7 @@ test("chat argv over every lever", async () => {
   };
   const levers: Record<string, unknown[]> = {
     mcpStrict: [true, false], isNewSession: [true, false], effort: [null, "", "high"], toolSearch: [null, "", "1"], autoCompactWindow: [null, 0, 200000],
-    mcpOutputTokens: [null, 0, 4000], blockImageReads: [false, true], guardLiveCheckout: [false, true], noAttribution: [false, true], slimSkillListing: [false, true],
+    mcpOutputTokens: [null, 0, 4000], blockImageReads: [false, true], liveCheckoutGuardPath: [null, GUARD_SCRIPT], noAttribution: [false, true], slimSkillListing: [false, true],
     hooksScriptPath: [null, "", "/h/post-hook.sh"], delegationHookPath: [null, "/h/delegate.sh"], worktreeHooksScriptPath: [null, "/h/worktree.sh"],
     toolTrim: [null, "chat", "dispatched"], forkFrom: [null, { sessionId: "parent", atUuid: "uuid" }],
   };
@@ -472,7 +474,8 @@ test("chat argv over every lever", async () => {
   for (let i = 0; i < 600; i++) {
     const opts: any = { ...BASE };
     if (i > 0) for (const [k, values] of Object.entries(levers)) if (pick(2)) opts[k] = values[pick(values.length)];
-    expect(await rust("args", { opts })).toEqual(argv.buildClaudeArgs(opts));
+    // The Rust server builds its own guard command (the port): it takes the switch, not the path.
+    expect(await rust("args", { opts: { ...opts, guardLiveCheckout: Boolean(opts.liveCheckoutGuardPath) } })).toEqual(argv.buildClaudeArgs(opts));
   }
 });
 

@@ -238,7 +238,7 @@ export async function bench(seed: (db: Database) => void) {
         now: () => now,
         uuid: () => `id-${++ids}`,
         repoRootFor: () => ((answers as { branch?: string }).branch ? "/repo" : null),
-        branchAheadOf: () => (answers as { branch?: string }).branch ?? null,
+        branchAheadOf: async () => (answers as { branch?: string }).branch ?? null,
       }));
       return {
         pair,
