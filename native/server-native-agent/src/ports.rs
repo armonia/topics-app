@@ -289,6 +289,8 @@ pub struct SecurityOutput {
 pub trait SecurityCli: Send + Sync {
     /// 5 s deadline (`spawnSync`).
     fn run_sync(&self, args: &[String]) -> SecurityOutput;
+    /// `run_sync` with `input` on stdin: how a secret stays out of argv.
+    fn run_sync_with_input(&self, args: &[String], input: &str) -> SecurityOutput;
     /// 5 s deadline without blocking the runtime (`server/lib/bounded-spawn.ts`).
     async fn run(&self, args: &[String]) -> SecurityOutput;
 }

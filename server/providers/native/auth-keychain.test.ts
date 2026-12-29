@@ -10,14 +10,15 @@
  * @covers CHAT-REL-06, SYSTEM-03
  */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
+import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
   KEYCHAIN_SOURCE, readCredentials, readKeychainCredentials, recoverAfter401, setKeychainRunnerForTests,
-  writeCredentials, type KeychainRunResult,
+  writeCredentials, getAccessToken, setKeychainUnlockedForTests, type KeychainRunResult,
 } from "./auth";
 import { claudeLoginSource } from './login-source';
+import { securityArgs } from "../../../tests/helpers/security-stdin";
 
 const HOME_VERA = process.env.HOME;
 const FLAG_VERA = process.env.TOPICS_CREDENTIALS_KEYCHAIN;
@@ -30,7 +31,8 @@ const ITEM_ACCOUNT = "someone";
 const ORIGINAL_USER = process.env.USER;
 const ORIGINAL_LOGIN_NAME = process.env.LOGNAME;
 
-function fakeSecurity(cmd: string, args: string[]): KeychainRunResult {
+function fakeSecurity(cmd: string, argv: string[], stdin?: string): KeychainRunResult {
+  const args = securityArgs(argv, stdin);
   calls.push([cmd, ...args]);
   if (cmd !== "security") return { status: 127, stdout: "", stderr: "not found" };
   const a = args.indexOf("-a");
@@ -189,6 +191,70 @@ describe("the Keychain candidate", () => {
       item = null;
       shadows = [{ acct: "cli-wrote-this", doc: live }];
       expect(readKeychainCredentials()?.accessToken).toBe("kc-live");
+    });
+  });
+
+  // MP-AUTH-02. The platform is faked so the Linux runner drives these too.
+  describe("a Keychain that must not be touched", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    const realFetch = globalThis.fetch;
+    let renewals: number;
+
+    beforeEach(() => {
+      Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+      renewals = 0;
+      globalThis.fetch = (async () => { renewals++; return Response.json({ access_token: "new", refresh_token: "new-refresh", expires_in: 28800 }); }) as unknown as typeof fetch;
+      const db = join(homeDir, "Library", "Keychains", "login.keychain-db");
+      mkdirSync(join(db, ".."), { recursive: true });
+      writeFileSync(db, "v1");
+      utimesSync(db, new Date(1_000_000), new Date(1_000_000));
+    });
+
+    afterEach(() => {
+      Object.defineProperty(process, "platform", platform);
+      globalThis.fetch = realFetch;
+      setKeychainUnlockedForTests(null);
+    });
+
+    for (const [name, leftMs] of [["about to expire", 60_000], ["expired", -60_000]] as const) {
+      test(`warm copy, then lock, key ${name}: no \`security\`, no renewal`, async () => {
+        (item!.claudeAiOauth as Record<string, unknown>).expiresAt = Date.now() + leftMs;
+        let unlocked = true;
+        setKeychainUnlockedForTests(() => unlocked);
+        expect(readCredentials()?.accessToken).toBe("kc-live");
+        const warm = calls.length;
+        unlocked = false;
+        if (leftMs > 0) expect(await getAccessToken()).toBe("kc-live");
+        else await expect(getAccessToken()).rejects.toThrow("OAUTH_KEYCHAIN_LOCKED");
+        expect(await recoverAfter401("kc-live")).toBeNull();
+        expect(() => writeCredentials(KEYCHAIN_SOURCE, { accessToken: "a", refreshToken: "r", expiresAt: 1 })).toThrow("locked");
+        expect(readCredentials()?.accessToken).toBe("kc-live");
+        expect(calls.length).toBe(warm);
+        expect(renewals).toBe(0);
+      });
+    }
+
+    test("an item that cannot be read for another reason than \"not found\" is not rewritten", () => {
+      for (const [status, stdout] of [[36, ""], [null, ""], [0, "not json"]] as const) {
+        const seen: string[][] = [];
+        setKeychainRunnerForTests((_cmd, args) => { seen.push(args); return { status, stdout, stderr: "" }; });
+        expect(() => writeCredentials(KEYCHAIN_SOURCE, { accessToken: "a", refreshToken: "r", expiresAt: 1 })).toThrow("keychain write failed");
+        expect(seen.every((args) => args[0] === "find-generic-password")).toBe(true);
+      }
+    });
+
+    test("the pair goes to `security -i` on stdin; only a document too long for one line travels in argv", () => {
+      const argvs: string[][] = [];
+      setKeychainRunnerForTests((cmd, args, stdin) => { argvs.push(args); return fakeSecurity(cmd, args, stdin); });
+      writeCredentials(KEYCHAIN_SOURCE, { accessToken: "sk-renewed", refreshToken: 'quo"te\\d', expiresAt: 123 });
+      expect(argvs.some((a) => a.includes("-i"))).toBe(true);
+      expect(argvs.flat().join(" ")).not.toContain("sk-renewed");
+      expect((item as { claudeAiOauth: Record<string, unknown> }).claudeAiOauth.refreshToken).toBe('quo"te\\d');
+      item!.mcpOAuth = { big: "x".repeat(5000) };
+      argvs.length = 0;
+      writeCredentials(KEYCHAIN_SOURCE, { accessToken: "sk-long", refreshToken: "r", expiresAt: 123 });
+      expect(argvs.some((a) => a.includes("-i"))).toBe(false);
+      expect((item as { claudeAiOauth: Record<string, unknown> }).claudeAiOauth.accessToken).toBe("sk-long");
     });
   });
 });

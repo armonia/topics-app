@@ -33,6 +33,13 @@ const LOCK_STALE_MS: u64 = 30_000;
 const LOCK_TIMEOUT_MS: u64 = 20_000;
 const LOCK_RETRY_MS: u64 = 50;
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
+/// A renewal rotates the refresh token, and a locked Keychain cannot take the
+/// new pair back: nothing is renewed from there until it is unlocked.
+const LOCKED_RENEWAL: &str = "OAUTH_KEYCHAIN_LOCKED: the Keychain is locked, so the Claude credentials cannot be renewed. Unlock it and retry.";
+
+fn locked_out(source: &Path) -> bool {
+    keychain::is_source(source) && keychain::closed()
+}
 
 pub fn home() -> PathBuf {
     crate::platform::home_var().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
@@ -392,6 +399,9 @@ impl NoToken {
 async fn renew_serialized(client: &reqwest::Client, creds: &Creds, still_stale: impl Fn(&Creds) -> bool) -> Result<Creds, NoToken> {
     let _one = RENEWING.lock().await;
     let source = creds.path.clone();
+    if locked_out(&source) {
+        return Err(NoToken::Renewal(LOCKED_RENEWAL.into()));
+    }
     let acquired = acquire_lock(&source).await.map_err(|e| NoToken::Renewal(format!("OAUTH_REFRESH_LOCK: {e}")))?;
     let outcome = async {
         let reread = credentials_now().await.map_err(NoToken::Spent)?;
@@ -403,6 +413,10 @@ async fn renew_serialized(client: &reqwest::Client, creds: &Creds, still_stale: 
             return Err(NoToken::Renewal("OAUTH_REFRESH_LOCK_TIMEOUT: rinnovo delle credenziali già in corso; riprova tra poco.".into()));
         }
         let spent = reread.unwrap_or_else(|| creds.clone());
+        // Asked again here: it may have locked while we waited for the file lock.
+        if locked_out(&source) {
+            return Err(NoToken::Renewal(LOCKED_RENEWAL.into()));
+        }
         let mut next = refresh(client, &spent).await.map_err(NoToken::Renewal)?;
         next.path = source.clone();
         let (saved, spent) = (next.clone(), spent.refresh);
@@ -420,6 +434,9 @@ async fn renew_serialized(client: &reqwest::Client, creds: &Creds, still_stale: 
 pub async fn access_token(client: &reqwest::Client) -> Result<Option<String>, NoToken> {
     let Some(creds) = credentials_now().await.map_err(NoToken::Spent)? else { return Ok(None) };
     if creds.expires_at.saturating_sub(now_ms()) > REFRESH_MARGIN_MS || creds.refresh.is_empty() {
+        return Ok(Some(creds.access));
+    }
+    if locked_out(&creds.path) && creds.expires_at > now_ms() {
         return Ok(Some(creds.access));
     }
     let next = renew_serialized(client, &creds, |c| c.expires_at.saturating_sub(now_ms()) <= REFRESH_MARGIN_MS).await?;
@@ -505,6 +522,16 @@ pub fn user_agent(home: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_locked_keychain_is_not_renewed_from() {
+        keychain::TEST_CLOSED.with(|c| c.set(true));
+        let creds = Creds { access: "held".into(), refresh: "r0".into(), expires_at: 0, path: keychain::source_path() };
+        // Refused before the lock file, the stores and the token endpoint are touched.
+        let outcome = renew_serialized(&reqwest::Client::new(), &creds, |_| true).await;
+        assert!(outcome.err().unwrap().message().starts_with("OAUTH_KEYCHAIN_LOCKED"));
+        keychain::TEST_CLOSED.with(|c| c.set(false));
+    }
 
     #[test]
     fn folder_header_is_encoded_and_skipped_for_the_real_api() {
