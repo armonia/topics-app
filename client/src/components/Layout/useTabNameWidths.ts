@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { takeGivenName } from '../../state/inlineRename';
+import { getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
 
 const NAME_TAB_MIN_PX = 96;
 const NAME_TAB_MAX_PX = 320;
@@ -21,6 +22,21 @@ function textWidth(label: HTMLElement): number {
   range.selectNodeContents(label);
   // jsdom has no layout, and no rect on a range.
   return range.getBoundingClientRect?.().width ?? 0;
+}
+
+/**
+ * Whether a tab keeps its width when its title changes by itself. A web page and a
+ * terminal change title all the time. A chat gets a name a couple of times in its
+ * life, and takes the room for it.
+ */
+export function holdsTitleWidth(
+  pane: { id: string; type: string; title?: string; terminalSessionId?: string } | undefined,
+  sessions: readonly { id: string; name: string }[],
+): boolean {
+  if (pane?.type !== 'terminal') return pane?.type !== 'chat';
+  // Until its session has loaded, a terminal wears a stand-in.
+  const sessionId = pane.terminalSessionId ?? getTerminalSessionFromPaneId(pane.id);
+  return sessions.some((s) => s.id === sessionId && s.name === pane.title);
 }
 
 /**
@@ -43,6 +59,8 @@ export function useTabNameWidths(
   const [, setFontsReady] = useState(false);
   /** The tabs whose text width is held. */
   const heldRef = useRef<Set<string>>(new Set());
+  /** The words each tab wore at the last read. */
+  const wordsRef = useRef<Map<string, string>>(new Map());
   const orderRef = useRef(order);
   const readRef = useRef<() => void>(() => {});
 
@@ -63,7 +81,11 @@ export function useTabNameWidths(
       if (!label || label.clientWidth <= 0) continue;
       const paneId = tab.dataset.paneId!;
       const was = next.get(paneId);
-      const renamed = takeGivenName(label.textContent ?? '');
+      // Only a tab whose words changed can have taken the name just typed:
+      // another may have been wearing the same one all along.
+      const words = label.textContent ?? '';
+      const renamed = words !== wordsRef.current.get(paneId) && takeGivenName(words);
+      wordsRef.current.set(paneId, words);
       const held = was && heldRef.current.has(paneId) && !renamed;
       const textPx = held ? was.textPx : Math.ceil(textWidth(label));
       if (textPx <= 0) continue;
