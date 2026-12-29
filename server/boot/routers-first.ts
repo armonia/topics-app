@@ -19,6 +19,7 @@ import { createOrchestratorSessionsRouter } from "../routes/orchestrator-session
 import { archiveTopicFully, reopenTopicFully } from "../services/archive-topic";
 import { closeAskedTurn } from "../lib/close-asked-turn";
 import { clearRetirement, recordRetirement, type ReconcileDeps } from "../services/retirement";
+import { announceChatArchived } from "../services/card-close";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { tabCloseArchives } from "../lib/tab-close-policy";
 import { parkTopicSession } from "../lib/session-parking";
@@ -598,6 +599,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
         parkClaudeSession: parkTopicSession,
         recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, reason),
         cancelPendingAsk: (sk, why) => closeAskedTurn({ ctx, abortRoute: topicsRouter }, sk, why),
+        announceArchived: (id) => announceChatArchived(ctx.db, id),
         // The automatic sweep stops only the preview: work the session left detached survives.
         stopProcesses: reason === "finished-session" ? stopTopicPreview : stopTopicProcessesAndPreview,
       }, topicId);

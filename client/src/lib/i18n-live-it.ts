@@ -1,7 +1,7 @@
 /**
  * The Italian words of what is under way (a command, a file being written, a
  * call, the checks of a card). They come with the views that read them, not with
- * the opening page; the English ones are in `i18n-en.ts`, which is not on it either.
+ * the opening page; the English ones are in `i18n-live-en.ts`.
  */
 import type { Dict } from './i18n-types';
 

@@ -10,11 +10,7 @@ import { Dialog } from '../Shared/Dialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_ICON } from '../../lib/statusVisual';
 import { FileCode, FolderTree, GitBranch, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, HardDrive, FileText, type LucideIcon, Share2, Gauge, Folder } from 'lucide-react';
-import {
-  usePendingActionStatus,
-  useTerminalPendingStatus,
-  useBrowserPendingStatus,
-} from '../../contexts/PendingActionContext';
+import { usePendingActionStatus, useTerminalPendingStatus, useBrowserPendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
 import { NewTabButton } from '../Shared/NewTabButton';
@@ -126,7 +122,9 @@ import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolder
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { FolderArchiveHint } from './FolderArchiveHint';
-import { useArchivedProjects } from '../../state/archivedProjects';
+import { MissingFolderHint } from './MissingFolderHint';
+import { useAskBeforeArchiveProject } from './useAskBeforeArchiveProject';
+import { useArchivedProjects, useRegisteredProjects } from '../../state/archivedProjects';
 import { ProjectPauseSign } from './ProjectPauseSign';
 import { ProjectRowName } from './ProjectRowFacts';
 import { useMoveChat } from '@/hooks/useMoveChat';
@@ -558,7 +556,7 @@ export function TopicTree({
   onTopicDoubleClick,
   onTopicContextMenu,
   onArchiveTopic,
-  onArchiveProject,
+  onArchiveProject: archiveProject,
   onNewTopicInProject,
   onAddProjectPane,
   onProjectClick,
@@ -751,7 +749,8 @@ export function TopicTree({
   // buildSidebarItems reads each project's tab record from localStorage; a
   // record rewritten from the server (another device) must rebuild the tree too.
   const [projectPanesRev, setProjectPanesRev] = useState(0);
-  const archivedProjects = useArchivedProjects();
+  const onArchiveProject = useAskBeforeArchiveProject(archiveProject, terminalSessions);
+  const [archivedProjects, registeredProjects] = [useArchivedProjects(), useRegisteredProjects()];
   useEffect(() => subscribeProjectPanes(() => setProjectPanesRev((r) => r + 1)), []);
   const channels = useProjectChannels();
   const channelInFront = useChannelInFront();
@@ -775,8 +774,8 @@ export function TopicTree({
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-    archivedProjects,
-  }); }, [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, projectPanesRev, projectNames]));
+    archivedProjects, registeredProjects,
+  }); }, [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, registeredProjects, projectPanesRev, projectNames]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -2715,6 +2714,7 @@ export function TopicTree({
           )}
           {onArchiveProject && !projectContextMenu.allArchived && <FolderArchiveHint projectPath={projectContextMenu.projectPath} />}
           <MoveToFolderEntries key={`folders:${projectContextMenu.projectPath}`} entry={{ item: `project:${projectContextMenu.projectPath}` }} onDone={() => setProjectContextMenu(null)} />
+          <MissingFolderHint key={`missing:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} />
           <ProjectUsageLevel key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} lastActivity={projectContextMenu.lastActivity} hub={hubSection} />
           {/* Last, always: what is read after the menu opens is added at the end. */}
           <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
@@ -3043,6 +3043,7 @@ function TouchProjectAddMenu({ pp, allArchived, onNewTopicInProject, onAddProjec
           </button>
         )}
         {onArchiveProject && !allArchived && <FolderArchiveHint projectPath={pp} />}
+        <MissingFolderHint projectPath={pp} />
       </DropdownPortal>
     </div>
   );

@@ -13,6 +13,7 @@ import {
   ARCHIVED_CACHE_KEY,
   LIVE_CACHE_KEY,
   emptyBuckets,
+  keepAnnounced,
   mergeBuckets,
   persistBuckets,
   readTopicCaches,
@@ -28,6 +29,9 @@ import { hydrateTopicPreviews } from '../state/topicPreviews';
 import { shouldRetryTopicsLoad, topicsRetryDelayMs } from './topicsRetry';
 import { markRowLeaving, topicRowExitKey } from '../lib/rowExit';
 import { isInProject } from '../state/projectRoots';
+import { projectFolders } from '../state/projectFolders';
+import { browserPaneIdsOfFolders } from '../state/pane/adapters/browserOriginStore';
+import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 
 /**
  * The caches of this hook go through a throttled writer, and it is not a
@@ -67,6 +71,11 @@ function dropLegacyArchivedCache(): void {
   }
 }
 
+interface Announced { count: number; last: Map<string, number> }
+
+const announcedSince = (announced: Announced, asked: number): string[] =>
+  [...announced.last].filter(([, at]) => at > asked).map(([id]) => id);
+
 function getInitialBuckets(): TopicBuckets {
   try {
     return readTopicCaches(localStorage);
@@ -97,6 +106,15 @@ export function useTopics() {
   const [worktreeRoots, setWorktreeRoots] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  /**
+   * The announcements applied so far, counted, with the last one of each topic.
+   * A list is what the server read at that moment: a move announced while the
+   * answer travelled is newer, and replacing the whole list put the chat back
+   * where it was, until a reload (29/12). So a reading notes the count when it
+   * is asked for, and on arrival leaves alone the topics announced since.
+   */
+  const announcedRef = useRef<Announced>({ count: 0, last: new Map() });
 
   /** The one map every consumer reads: both halves, one lookup. */
   const topics = useMemo(() => mergeBuckets(buckets), [buckets]);
@@ -140,9 +158,11 @@ export function useTopics() {
     if (archivedLoadRef.current) return archivedLoadRef.current;
     const load = (async () => {
       try {
+        const asked = announcedRef.current.count;
         const data = await topicsApi.getArchived();
         knownRef.current.archived = true;
-        setBuckets(prev => replaceArchived(prev, data.topics));
+        const newer = announcedSince(announcedRef.current, asked);
+        setBuckets(prev => keepAnnounced(replaceArchived(prev, data.topics), prev, newer));
         // The whole topic set is known now: a history whose topic is not in it
         // belongs to a deleted topic (see `browserHistoryPrune.ts`).
         pruneBrowserHistory(new Set([...Object.keys(bucketsRef.current.live), ...Object.keys(data.topics)]));
@@ -194,6 +214,7 @@ export function useTopics() {
 
   const loadTopics = useCallback(async () => {
     const reading = ++readingRef.current.asked;
+    const asked = announcedRef.current.count;
     try {
       setLoading(true);
       setError(null);
@@ -218,7 +239,10 @@ export function useTopics() {
       // one by one - usually none - only once the archive is loaded: before
       // that the archive load itself brings them.
       const vanished = knownRef.current.archived ? vanishedFrom(bucketsRef.current, data.topics) : [];
-      const apply = () => setBuckets(prev => replaceLive(prev, data.topics));
+      const apply = () => {
+        const newer = announcedSince(announcedRef.current, asked);
+        setBuckets(prev => keepAnnounced(replaceLive(prev, data.topics), prev, newer));
+      };
       // The list can bring a chat this window is making, before the answer to its request: it waits like the server's
       // announcement of it (`tabArrivals`). Without a newcomer nothing is held: applied later, an older list would take
       // the new chat away.
@@ -342,21 +366,26 @@ export function useTopics() {
     }
   }, []);
 
-  const archiveProject = useCallback(async (projectPath: string, archived: boolean = true): Promise<boolean> => {
-    const flipProject = (prev: TopicBuckets, to: boolean): TopicBuckets => {
+  /** `false` when refused; a restore answers with what the archive had been told to `remember`. */
+  const archiveProject = useCallback(async (projectPath: string, archived: boolean = true, closedTabs: ClosedTabRecord[] = [], remember?: unknown): Promise<false | { remember?: unknown }> => {
+    const flip = (prev: TopicBuckets, ids: ReadonlySet<string>, to: boolean): TopicBuckets => {
       const now = new Date().toISOString();
-      const changed: Topic[] = [];
-      for (const topic of [...Object.values(prev.live), ...Object.values(prev.archived)]) {
-        if (isInProject(topic.projectPath, projectPath)) changed.push({ ...topic, archived: to, updatedAt: now });
-      }
+      const changed = [...Object.values(prev.live), ...Object.values(prev.archived)]
+        .filter((topic) => ids.has(topic.id))
+        .map((topic) => ({ ...topic, archived: to, updatedAt: now }));
       return upsertTopics(prev, changed);
     };
+    // Only the chats this gesture closes: a refused archive must not reopen the others.
+    const closing = new Set(archived
+      ? Object.values(bucketsRef.current.live).filter((t) => !t.archived && isInProject(t.projectPath, projectPath)).map((t) => t.id)
+      : []);
     // Restoring the row puts it back, archiving removes it: the same call, undone.
     let undoRow: (() => Promise<void>) | null = null;
+    let noRow = false;
     const setRow = async () => {
       const row = await projectsApi.byPath(projectPath);
       // No row (a folder nobody registered, or one gone from disk): the chats are all there is.
-      if (!row) return;
+      if (!row) { noRow = true; return; }
       await setProjectArchived(row.id, archived);
       markProjectArchived(projectPath, archived);
       undoRow = async () => {
@@ -365,33 +394,36 @@ export function useTopics() {
       };
     };
     try {
-      // The worktree folders of an archived project are only known from its archived chats.
-      if (!archived) await ensureArchivedTopics();
+      // The server knows what the archive closed, working copies included: one request.
+      if (!archived) {
+        const result = await topicsApi.bulkArchive(projectPath, false, { restoreGesture: true });
+        setBuckets(prev => upsertTopics(prev, result.topics));
+        await setRow();
+        return { remember: result.remember };
+      }
       // Archiving marks the row first: it is the step that can be refused.
-      if (archived) await setRow();
-      // Optimistic update: immediately set archived flag on all matching topics
-      setBuckets(prev => flipProject(prev, archived));
+      await setRow();
+      // Optimistic update: immediately set archived flag on the chats being closed
+      setBuckets(prev => flip(prev, closing, true));
       // The server matches the folder exactly: the project's worktrees are asked for one by one.
       const known = bucketsRef.current;
-      const folders = new Set([projectPath]);
-      for (const topic of [...Object.values(known.live), ...Object.values(known.archived)]) {
-        if (topic.projectPath && isInProject(topic.projectPath, projectPath)) folders.add(topic.projectPath);
-      }
+      const folders = projectFolders(projectPath, [...Object.values(known.live), ...Object.values(known.archived)]);
+      // With no row to mark, a pinned browser closed long ago would keep the entry up.
+      const unpin = noRow ? { unpinContents: true, unpinPaneIds: browserPaneIdsOfFolders(folders, closedTabs) } : undefined;
       for (const folder of folders) {
-        const result = await topicsApi.bulkArchive(folder, archived);
+        const result = await topicsApi.bulkArchive(folder, true, { ...unpin, root: projectPath, ...(folder === projectPath ? { remember } : {}) });
         // Reconcile with server response
         setBuckets(prev => upsertTopics(prev, result.topics));
       }
-      if (!archived) await setRow();
-      return true;
+      return {};
     } catch (err) {
       console.error('Failed to archive project:', err);
       // Rollback optimistic update
-      setBuckets(prev => flipProject(prev, !archived));
+      setBuckets(prev => flip(prev, closing, false));
       await (undoRow as (() => Promise<void>) | null)?.().catch((e) => console.error('Failed to put the project row back:', e));
       return false;
     }
-  }, [bucketsRef, ensureArchivedTopics]);
+  }, [bucketsRef]);
 
   const linkTopics = useCallback(async (id: string, targetId: string): Promise<boolean> => {
     try {
@@ -433,7 +465,11 @@ export function useTopics() {
   // Apply a topic update from WebSocket (cross-window sync). The flag decides
   // the half: a `topic:archived` for a chat closed elsewhere moves it over.
   const applyTopicFromWS = useCallback((topic: Topic) => {
-    whenArrivalsOpen(() => setBuckets(prev => upsertTopics(prev, [topic])));
+    whenArrivalsOpen(() => {
+      const announced = announcedRef.current;
+      announced.last.set(topic.id, ++announced.count);
+      setBuckets(prev => upsertTopics(prev, [topic]));
+    });
   }, []);
 
   useEffect(() => {

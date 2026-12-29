@@ -169,7 +169,8 @@ test.describe("Archivio della board · andata e ritorno", () => {
     await openBoardSheet(page);
     await toggle.click();
     await expect(banner).toBeVisible({ timeout: 10000 });
-    // The sheet gets out of the way of what it just changed: it closes by itself.
+    // The board is drawn again while the archive loads, and an open sheet goes with it: wait for the archived card.
+    await expect(todo.locator(`[data-task-card="${viaggia.id}"]`)).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId("board-filters-sheet")).toHaveCount(0);
     await openBoardSheet(page);
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -202,6 +203,8 @@ test.describe("Archivio della board · andata e ritorno", () => {
     // ── 5. Ritorno alla board viva: la card è di nuovo al suo posto ─────────
     await banner.getByRole("button", { name: "Torna alla board" }).click();
     await expect(banner).toHaveCount(0, { timeout: 10000 });
+    // Same here: the live board has to be back before its sheet is opened.
+    await expect(todo.locator(`[data-task-card="${viaggia.id}"]`)).toBeVisible({ timeout: 10000 });
     await openBoardSheet(page);
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await closeBoardSheet(page);

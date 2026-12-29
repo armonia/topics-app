@@ -117,6 +117,9 @@
   "client/src/components/PersonKeyNotice.tsx": {
     "code": "secret code: never saved"
   },
+  "client/src/components/Settings/PasteConnections.tsx": {
+    "source": "commands: never saved in the browser"
+  },
   "client/src/components/Settings/ConnectionsSection.tsx": {
     "name": "short name or identifier, not a sentence",
     "site": "short name or identifier, not a sentence",

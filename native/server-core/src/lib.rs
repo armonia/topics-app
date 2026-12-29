@@ -9,6 +9,7 @@ mod bun;
 mod caller;
 mod channels_db;
 mod db;
+pub mod chat_evidence;
 pub mod dirs;
 mod events;
 pub mod js;
@@ -25,6 +26,7 @@ pub mod server_jobs;
 pub mod settings;
 pub mod step_owners;
 pub mod worktree_birth;
+mod writer_watch;
 
 use std::convert::Infallible;
 use std::path::PathBuf;

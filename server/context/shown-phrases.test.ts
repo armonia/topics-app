@@ -13,7 +13,7 @@ const openPane = TOOLS.find((t) => t.name === "open_browser_pane")!.description;
 
 describe("SHOWN-04 phrases", () => {
   test.each([
-    ["the context", browserInstructionContent()],
+    ["the context", browserInstructionContent("/data/media/chat-evidence/t1")],
     ["the tool description", openPane],
   ])("%s: leaving it in the message comes first, the panel is extra", (_name, text) => {
     expect(text).toContain("left in your message");
@@ -29,7 +29,7 @@ describe("CHAT-RUN-01 phrases", () => {
   // An unlabelled block never gets Run, so the agent has to be told to label it,
   // and every label it is told about has to be one the client really runs.
   test("the context asks for a label, and names only labels that get Run", () => {
-    const text = browserInstructionContent();
+    const text = browserInstructionContent("/data/media/chat-evidence/t1");
     const line = text.split("\n").find((l) => l.includes("Run button"))!;
     expect(line).toContain("labelled `bash`");
     const labels = [...line.matchAll(/`([a-z]+)`/g)].map((m) => m[1]!);
