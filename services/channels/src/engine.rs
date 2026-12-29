@@ -1184,7 +1184,7 @@ fn drop_refused_chat(home: &Path, cfg: &EngineCfg, t: &Turn<'_>) -> String {
     });
     let Some(old) = old else { return String::new() };
     eprintln!("{conv}: chat {} rifiutata dal modello, riparte nuova", old.id);
-    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=40&fit=1", cfg.topics, old.id), None) else { return String::new() };
+    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=40", cfg.topics, old.id), None) else { return String::new() };
     carry_text(&v["messages"])
 }
 

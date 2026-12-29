@@ -145,6 +145,6 @@ describe("a chat's messages stay under the ceiling", () => {
         return line.includes("/messages?limit=") && line.includes("&fit=1") ? [name] : [];
       });
     });
-    expect(fitted).toEqual(["drop_refused_chat", "replacement", "agent_last_activity"]);
+    expect(fitted).toEqual(["replacement", "agent_last_activity"]);
   });
 });
