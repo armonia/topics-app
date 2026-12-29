@@ -8,14 +8,19 @@ revisore indipendente sulla consegna in review, anche il land automatico SHALL
 chiudere la card in `done` con la nota; una card che una persona tiene, con una
 domanda aperta, con un messaggio di una persona dopo la consegna o con il merge
 spento SHALL restare in review. Un commit entrato su main e poi annullato NON
-SHALL contare come vuoto verificato, anche se resta antenato di main. Nessuna
-prova che il lavoro è su main (antenato, merge della card, pull request unita)
-SHALL chiudere una card se oggi main non lo ha tutto: il confronto SHALL essere
+SHALL contare come vuoto verificato, anche se resta antenato di main. La prova che il lavoro è arrivato su main (antenato, merge
+della card, pull request unita) NON SHALL bastare a chiudere una card se oggi
+main non lo ha tutto, quando la usa il land, il ripasso a orario o una delle
+spazzate su pull request unita e ramo tutto su main: il confronto SHALL essere
 su tutto il lavoro del ramo dal punto in cui è partito, non sul solo ultimo
-commit, e un annullamento parziale o non leggibile tiene la card in review. Righe
-della card che main ha poi riscritto con righe nuove non sono un annullamento.
-Lo stesso vale per le spazzate che chiudono una card su una pull request unita o
-sul ramo tutto su main. Il land è
+commit, e un annullamento parziale tiene la card in review. Righe della card
+che main ha poi riscritto con righe nuove non sono un annullamento. Le altre
+strade di chiusura (corsa vuota di un nodo, ripartenza dalla coda CI, land in
+attesa di pubblicazione) non fanno ancora questo controllo. Quando git non sa
+dire se il lavoro è ancora su main, anche perché il fetch di origin fallisce,
+la card NON SHALL chiudersi né essere detta annullata: il land SHALL tenere la
+decisione di unire e riprovare al giro dopo, e dopo il tetto di attesa passare
+a una persona. Il land è
 automatico quando lo è la decisione registrata sulla card, anche se chiesto dopo
 la fase CI. Un verdetto e un «niente da atterrare» valgono per il commit che
 hanno giudicato: un commit consegnato dopo, nello stesso giro di review, NON
@@ -57,3 +62,13 @@ revisione.
 - **GIVEN** un lavoro entrato su main che nessuno ha tolto, anche se main ha poi riscritto le sue righe
 - **WHEN** viene chiesto il land della card
 - **THEN** la card SHALL passare a `done`
+
+#### Scenario: ripasso a orario su un lavoro annullato
+- **GIVEN** un commit consegnato entrato su main con un merge e poi annullato, senza alcun verdetto
+- **WHEN** passa il ripasso a orario
+- **THEN** la card SHALL restare in review, senza riga verde del ripasso
+
+#### Scenario: origin non risponde
+- **GIVEN** un lavoro su main e un origin il cui fetch fallisce
+- **WHEN** viene chiesto il land della card
+- **THEN** la card SHALL restare in review con la decisione di unire e una nota di attesa, e SHALL chiudersi quando main torna leggibile

@@ -32,6 +32,8 @@ pub struct DeliverySnapshot {
 pub enum LandSkipCode {
     /// Nothing to land, ever: the only one that leaves the card closed.
     NoBranch,
+    /// Git cannot say whether the delivered work is still on main: nothing is closed, the decision stays.
+    WorkUnclear,
     BranchMissing,
     RepoUnresolved,
     /// Which commits are the card's cannot be told.

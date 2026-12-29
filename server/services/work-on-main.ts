@@ -14,7 +14,8 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commitStatusFromRepo, filterUniqueSourceFiles, publishedMainRef } from "./branch-status";
+import { commitStatusFromRepo, filterUniqueSourceFiles, publishedMainRef, publishMainDisabled } from "./branch-status";
+import { integrationBranch } from "./integration-branch";
 import { workBaseOnMain } from "./change-undone";
 import { commitIsIn, defaultRunGit, type GitRunner } from "./own-commits";
 
@@ -106,23 +107,40 @@ export async function workOnMain(
   return answer;
 }
 
-/** The commit reached main and its change, or a part of it, was taken back afterwards. */
-export async function undoneOnMain(runGit: GitRunner, repoPath: string, sha: string, mainRef: string): Promise<boolean> {
-  if ((await commitStatusFromRepo(repoPath, sha, mainRef, runGit)) === "reverted") return true;
+/**
+ * The commit reached main and its change, or a part of it, was taken back afterwards (`gone`), or git cannot say
+ * whether it is still there (`unclear`). Null = nothing says it was taken back.
+ */
+export async function takenBackOnMain(runGit: GitRunner, repoPath: string, sha: string, mainRef: string): Promise<"gone" | "unclear" | null> {
+  if ((await commitStatusFromRepo(repoPath, sha, mainRef, runGit)) === "reverted") return "gone";
   // A partial revert leaves no "reverted": on a commit main holds, the whole work is asked.
-  return (await commitIsIn(repoPath, sha, mainRef, { runGit })) === true && (await workOnMain(repoPath, sha, mainRef, runGit)) !== "there";
+  if ((await commitIsIn(repoPath, sha, mainRef, { runGit })) !== true) return null;
+  const work = await workOnMain(repoPath, sha, mainRef, runGit);
+  return work === "there" ? null : work;
+}
+
+/** False = there is an origin to read and it did not answer: what this checkout holds of main may be old. */
+async function refreshPublishedMain(repoPath: string, runGit: GitRunner): Promise<boolean> {
+  if (await publishMainDisabled(repoPath, runGit)) return true;
+  if ((await runGit(repoPath, ["config", "--get", "remote.origin.url"])).code !== 0) return true;
+  const fetched = await runGit(repoPath, ["fetch", "--quiet", "origin", await integrationBranch(repoPath, runGit)]).catch(() => null);
+  return fetched?.code === 0;
 }
 
 /** The same question of the published main, refreshed first: a squash made on GitHub may not have been read yet. */
-export async function workOnPublishedMain(repoPath: string, tip: string): Promise<WorkOnMain> {
-  await defaultRunGit(repoPath, ["fetch", "--quiet", "origin", "main"]).catch(() => undefined);
-  return workOnMain(repoPath, tip, await publishedMainRef(repoPath));
+export async function workOnPublishedMain(repoPath: string, tip: string, runGit: GitRunner = defaultRunGit): Promise<WorkOnMain> {
+  if (!(await refreshPublishedMain(repoPath, runGit))) return "unclear";
+  return workOnMain(repoPath, tip, await publishedMainRef(repoPath, runGit), runGit);
 }
 
-/** `outside` as the branch questions answer it (null = all on main), with a delivery main took back counted as outside. */
+/**
+ * `outside` as the branch questions answer it (null = all on main, undefined = could not tell), with a delivery main
+ * took back counted as outside.
+ */
 export async function outsideOrUndone(
   outside: string | null | undefined, repoPath: string, delivered: string | null,
 ): Promise<string | null | undefined> {
   if (outside !== null || !delivered) return outside;
-  return (await workOnPublishedMain(repoPath, delivered)) === "there" ? null : delivered;
+  const work = await workOnPublishedMain(repoPath, delivered);
+  return work === "there" ? null : work === "gone" ? delivered : undefined;
 }

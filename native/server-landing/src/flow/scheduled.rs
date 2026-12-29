@@ -13,7 +13,7 @@ use super::{filled, head, lock, owned, text, Flow};
 use crate::api::same_commit;
 use crate::auto_merge::{auto_land_verdict, person_spoke_since_review, scheduled_review_cmd, SCHEDULED_REVIEW_PREFIX};
 use crate::ports::flow::*;
-use crate::ports::{PersonPath, ThreadComment};
+use crate::ports::{PersonPath, ThreadComment, WorkOnMain};
 
 const MAX_SCHEDULED_PASSES: usize = 3;
 const MAX_UNMEASURED_PASSES: u32 = 3;
@@ -277,8 +277,18 @@ impl ScheduledDoors for Doors<'_> {
     fn false_main_claims(&self) -> Result<Option<Vec<String>>, String> {
         self.flow.ports.scheduled.false_main_claims(&self.repo, &self.comments())
     }
-    fn on_main(&self) -> Result<Option<bool>, String> {
-        self.flow.ports.scheduled.on_main(&self.repo, &self.commit)
+    /// Ancestry outlives a revert: only the whole work still there closes a card.
+    fn on_main(&self) -> Result<Option<ScheduledOnMain>, String> {
+        let inside = self.flow.ports.scheduled.on_main(&self.repo, &self.commit)?;
+        Ok(match inside {
+            Some(true) => Some(match self.flow.ports.host.work_still_on_main(&self.repo, &self.commit) {
+                Some(WorkOnMain::Gone) => ScheduledOnMain::Undone,
+                Some(WorkOnMain::Unclear) => ScheduledOnMain::Unclear,
+                Some(WorkOnMain::There) | None => ScheduledOnMain::Yes,
+            }),
+            Some(false) => Some(ScheduledOnMain::No),
+            None => None,
+        })
     }
     fn bounced_before(&self) -> Option<String> {
         let marker = self.marker();

@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use crate::ports::WorkOnMain;
 use crate::api::CommitStatus;
 use crate::auto_merge::*;
 use crate::ports::*;
@@ -30,6 +31,8 @@ pub(super) struct World {
     pub reverted: bool,
     /// Part of the work was taken back: no `Reverted`, and not all there.
     pub partly_undone: bool,
+    /// Git cannot say whether the work is still there.
+    pub unreadable: bool,
     pub content_on_main: bool,
     pub content_was_on_main: bool,
     pub others: Option<Vec<String>>,
@@ -72,6 +75,7 @@ impl Default for World {
             merged_status: false,
             reverted: false,
             partly_undone: false,
+            unreadable: false,
             content_on_main: false,
             content_was_on_main: false,
             others: Some(Vec::new()),
@@ -244,8 +248,12 @@ impl CommitFacts for World {
         }
         Ok(if self.merged_status { CommitStatus::Merged } else { CommitStatus::Unmerged })
     }
-    fn work_is_there(&self, _: &str, _: &str, _: &str) -> Answer<bool> {
-        Ok(!self.reverted && !self.partly_undone)
+    fn work_on_main(&self, _: &str, _: &str, _: &str) -> Answer<WorkOnMain> {
+        Ok(match (self.unreadable, self.reverted || self.partly_undone) {
+            (true, _) => WorkOnMain::Unclear,
+            (false, true) => WorkOnMain::Gone,
+            (false, false) => WorkOnMain::There,
+        })
     }
     fn content_is_on_main(&self, _: &str, _: &str, _: &str) -> Answer<bool> {
         Ok(self.content_on_main)

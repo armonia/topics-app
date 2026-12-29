@@ -100,6 +100,17 @@ fn a_reverted_delivery_is_never_read_as_empty() {
     assert!(undone(partly.land(delivered()).0));
 }
 
+/// LAND-35: what git cannot read is neither closed nor called taken back.
+#[test]
+fn a_delivery_git_cannot_read_on_main_closes_nothing() {
+    let unclear = |r: AutoMergeResult| matches!(r, AutoMergeResult::Skipped(s) if s.code == Some(Code::WorkUnclear));
+    let level = World { on_main: true, unreadable: true, ..World::default() }.answers("rev-list --count main..", 0, "0");
+    assert!(unclear(level.land(delivered()).0));
+    let declared = Some(DeclaredDelivery { repo_path: Some("/repo".into()), ..DeclaredDelivery::default() });
+    let no_branch = World { live: None, declared, on_main: true, unreadable: true, ..World::default() };
+    assert!(unclear(no_branch.land(delivered()).0));
+}
+
 #[test]
 fn a_missing_branch_closes_nothing_without_a_proof() {
     let gone = |world: World| world.answers("rev-list --count main..", 128, "");

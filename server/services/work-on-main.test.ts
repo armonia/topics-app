@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { commitStatusFromRepo } from "./branch-status";
-import { outsideOrUndone, workOnMain } from "./work-on-main";
+import { outsideOrUndone, workOnMain, workOnPublishedMain } from "./work-on-main";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 function git(cwd: string, ...args: string[]): string {
@@ -75,5 +75,18 @@ test("a commit git does not have → unclear", async () => {
   const c = landedBranch();
   try {
     expect(await workOnMain(c.repo, "0".repeat(40), "main")).toBe("unclear");
+  } finally { c.done(); }
+});
+
+test("an origin that does not answer → unclear, and no sweep reads it either way", async () => {
+  const c = landedBranch();
+  try {
+    expect(await workOnPublishedMain(c.repo, c.tip)).toBe("there");
+    git(c.repo, "remote", "add", "origin", join(c.repo, "..", "gone.git"));
+    expect(await workOnPublishedMain(c.repo, c.tip)).toBe("unclear");
+    expect(await outsideOrUndone(null, c.repo, c.tip)).toBeUndefined();
+    // A repo whose origin does not take this main is judged on its own.
+    git(c.repo, "config", "topics.publishMain", "false");
+    expect(await workOnPublishedMain(c.repo, c.tip)).toBe("there");
   } finally { c.done(); }
 });

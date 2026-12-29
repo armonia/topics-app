@@ -95,6 +95,16 @@ pub trait Checkouts: Send + Sync {
     fn real_dirt_paths(&self, porcelain: &str) -> Answer<Vec<String>>;
 }
 
+/// `work-on-main.ts`: is everything a delivery brought still on main.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkOnMain {
+    There,
+    Gone,
+    /// Git could not say: nothing is closed, and nothing is called taken back.
+    Unclear,
+}
+
 /// `own-commits.ts`, `branch-status.ts`, `task-diff-range.ts`, `realign-collisions.ts`,
 /// `migrations-manifest-order.ts`. `None` always means "git could not say".
 pub trait CommitFacts: Send + Sync {
@@ -104,8 +114,8 @@ pub trait CommitFacts: Send + Sync {
     fn carried_branch(&self, delivery: Option<&str>, prior: Option<&str>) -> Answer<Option<String>>;
     fn commit_is_in(&self, repo: &str, sha: &str, reference: &str) -> Answer<Option<bool>>;
     fn commit_status(&self, repo: &str, sha: &str, main: &str) -> Answer<CommitStatus>;
-    /// `workOnMain`: is everything `sha` brought still on `main`. Git unable to say is no.
-    fn work_is_there(&self, repo: &str, sha: &str, main: &str) -> Answer<bool>;
+    /// `workOnMain` of what `sha` brought.
+    fn work_on_main(&self, repo: &str, sha: &str, main: &str) -> Answer<WorkOnMain>;
     fn content_is_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool>;
     fn content_was_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool>;
     fn other_local_branches(&self, repo: &str, branch: &str, main: &str, own_refs: &[String], own_prefixes: &[String]) -> Answer<Option<Vec<String>>>;

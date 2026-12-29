@@ -2,6 +2,7 @@
 //! card rows, git and GitHub turned into `CardFacts`. READ ONLY. What cannot be
 //! read is said so, never guessed.
 
+use topics_server_worktrees::api::WorkOnMain;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -56,8 +57,8 @@ pub(in crate::wire::tasks) struct Deps {
     /// Why that reviewer left the commit to a person.
     pub review_hold: Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>,
     pub run: Run,
-    /// `outsideOrUndone`: the delivered commit reached main and is not all there now.
-    pub taken_back: Box<dyn Fn(&str, &str) -> bool + Send + Sync>,
+    /// `outsideOrUndone`: whether the work of a delivered commit is all on main now.
+    pub work_on_main: Box<dyn Fn(&str, &str) -> WorkOnMain + Send + Sync>,
 }
 
 type OutsideRead = Box<dyn Fn(&str, &str, Option<&str>) -> OutsideMain + Send + Sync>;
@@ -69,7 +70,11 @@ impl Deps {
         let (Some(branch), Some(commit)) = (filled(&task.delivery_branch), filled(&task.delivery_commit)) else { return OutsideMain::Unknown };
         match (self.repo_of)(&task.id, &task.project_id) {
             Some(repo) => match (self.outside_main)(&repo, &branch, Some(&commit)) {
-                OutsideMain::Nothing if (self.taken_back)(&repo, &commit) => OutsideMain::Commit(commit),
+                OutsideMain::Nothing => match (self.work_on_main)(&repo, &commit) {
+                    WorkOnMain::There => OutsideMain::Nothing,
+                    WorkOnMain::Gone => OutsideMain::Commit(commit),
+                    WorkOnMain::Unclear => OutsideMain::Unknown,
+                },
                 found => found,
             },
             None => OutsideMain::Unknown,
