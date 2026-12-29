@@ -15,6 +15,7 @@ use crate::auto_merge::{AutoLandOptions, AutoMergeResult, BuildOutcome, Delivery
 use crate::flow::{Flow, FlowOptions, FlowPorts};
 use crate::github::node_delivery_meter::{MeterLimits, NodeDeliveryCheckout};
 use crate::github::same_red_redelivery::CommitFiles;
+use crate::history::carried::OutsideMain;
 use crate::ports::flow::*;
 use crate::ports::{Answer, Card, ConflictHost, ConflictPulls, QueueMode, Runner, StepMark, ThreadComment, ThreadRules, Thrown};
 use super::{LocalRunner, NoPulls};
@@ -429,6 +430,10 @@ impl FlowHost for World {
     fn already_landed_proof(&self, repo: &str, task_id: &str, commit: &str) -> Option<Result<Option<String>, String>> {
         self.log_call(json!(["alreadyProof", repo, task_id, commit]));
         Some(self.thrown("alreadyProof").map(|v| v.as_str().map(str::to_owned)))
+    }
+    fn branch_outside_main(&self, repo: &str, branch: &str, commit: &str) -> Option<OutsideMain> {
+        self.log_call(json!(["outside", repo, branch, commit]));
+        Some(self.thrown("outside").map_or(OutsideMain::Unknown, |v| v.as_str().map_or(OutsideMain::Nothing, |sha| OutsideMain::Commit(sha.to_owned()))))
     }
     fn delivery_files(&self, _task_id: &str, _commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         let out = self.answer("files");

@@ -27,6 +27,7 @@ use topics_server_landing::api::{Flow, FlowOptions, FlowPorts, LandingState};
 use topics_server_landing::auto_merge::{RealignOutcome, SigningRunner, TaskAutoMerge};
 use topics_server_landing::github::node_delivery_meter::{CiFirst, NodeDeliveryCheckout};
 use topics_server_landing::github::same_red_redelivery::CommitFiles;
+use topics_server_landing::history::carried::OutsideMain;
 use topics_server_landing::history::landing_files::referenced_by_the_judge;
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::flow::*;
@@ -55,6 +56,7 @@ use super::{live, records, LandingDesk};
 use crate::App;
 
 mod conflicts;
+mod outside;
 mod phase;
 mod scheduled;
 
@@ -494,6 +496,9 @@ impl FlowHost for Host {
         let merge = topics_server_tasks::side::runs::diff_range::landed_merge_range(&*board, repo, task_id, Some(&main_ref));
         let sha = merge.and_then(|found| found.range.split("..").nth(1).map(str::to_string));
         Some(Ok(sha.filter(|sha| !sha.is_empty() && trees::commit_is_ancestor(at, commit, sha) == Some(true))))
+    }
+    fn branch_outside_main(&self, repo: &str, branch: &str, commit: &str) -> Option<OutsideMain> {
+        Some(self.outside_of_main(repo, branch, commit))
     }
     fn delivery_files(&self, task_id: &str, commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         let review = self.find::<ReviewHost>()?;
