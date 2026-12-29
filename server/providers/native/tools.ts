@@ -45,7 +45,7 @@ import { heldLine, withHeldLine } from "../../../shared/held-command";
 
 import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
-import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
+import { acquireHeavySlotForCommand, sayingItIsQueued } from "../../services/heavy-slot-default";
 import { headUnits, tailUnits } from "../../lib/code-points";
 import { KEEP_ENV, chatEnv, leftBehind, newMark, ownedProcesses, recordProcesses } from "../../lib/chat-processes";
 
@@ -429,23 +429,6 @@ export function missingCwd(cwd: string): string | null {
     return `working directory is not a directory: ${cwd}`;
   } catch {
     return `working directory does not exist: ${cwd} (the session's folder was removed or moved; nothing was run)`;
-  }
-}
-
-/** A wait in the heavy line shorter than this is not shown. */
-const QUEUE_SHOWN_AFTER_MS = 1_000;
-
-/** Waits for a place in the heavy line and, past a second, says so on the row: it reads "running" already. */
-async function sayingItIsQueued<T>(place: Promise<T>, onOutput?: (tail: string) => void): Promise<T> {
-  if (!onOutput) return place;
-  const say = (tail: string) => { try { onOutput(tail); } catch { /* the viewer's problem, never the command's */ } };
-  const askedAt = Date.now();
-  let said = false;
-  const timer = setTimeout(() => { said = true; say(heldLine("queued", askedAt)); }, QUEUE_SHOWN_AFTER_MS);
-  try { return await place; }
-  finally {
-    clearTimeout(timer);
-    if (said) say("");
   }
 }
 
