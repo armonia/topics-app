@@ -47,8 +47,10 @@ async function openGoalCommands(page: Page) {
 /** How far the bar's content runs past its right edge, and how far it would without the goals. */
 const barOverflow = (page: Page) => page.getByTestId("board-toolbar").evaluate((el) => {
   const past = () => el.scrollWidth - el.clientWidth;
-  const slot = el.querySelector<HTMLElement>('[data-testid="board-goal-slot"]')!;
+  const slot = el.querySelector<HTMLElement>('[data-testid="board-goal-slot"]');
   const now = past();
+  // A tablet's bar keeps the goals in its sheet: it has no slot for them to add to.
+  if (!slot) return { now, added: 0 };
   slot.style.display = "none";
   const without = past();
   slot.style.display = "";

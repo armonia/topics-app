@@ -19,6 +19,7 @@ import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
+import { openBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 import type { TriageDecision, TriageModes } from "../../shared/triage";
 
@@ -147,11 +148,13 @@ test.describe("Versions", () => {
     const box = async (testId: string, within: typeof card) => (await within.getByTestId(testId).boundingBox())!;
     const [waiting, technical] = [await box("goal-waiting", card), await box("goal-technical", card)];
     expect([technical.y, technical.height]).toEqual([waiting.y, waiting.height]);
-    // On a phone the filters, this chip among them, are in the sheet.
-    await page.getByTestId("board-filters-open").click();
+    // A phone's filters are in the sheet of the bar, the proposals among them.
+    await openBoardSheet(page);
     const chip = (await page.getByTestId("board-proposals").boundingBox())!;
+    expect(chip.x).toBeGreaterThanOrEqual(0);
     expect(chip.x + chip.width).toBeLessThanOrEqual(375);
     await page.getByTestId("board-proposals").click();
+    await expect(page.getByTestId("triage-panel")).toBeVisible();
     await expect(page.getByTestId("board-filters-sheet")).toHaveCount(0);
   });
 
