@@ -300,14 +300,16 @@ describe("what is on main, and what is the branch's own", () => {
       chmodSync(join(bin, "git"), 0o755);
     };
     const old = `case "$*" in *ahead-behind*) echo 'fatal: unknown field name: ahead-behind:main' >&2; exit 128;; esac`;
-    const path = process.env.PATH;
-    const outer = driver;
-    process.env.PATH = `${bin}${delimiter}${path}`;
-    driver = start();
+    // Bun looks `git` up in the PATH it started with: its side is handed the wrapper.
+    const viaWrapper: own.GitRunner = async (cwd, args) => {
+      const r = Bun.spawnSync([join(bin, "git"), "-C", cwd, ...args], { env: process.env });
+      return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+    };
+    const rust = startDriver({ ...process.env, TZ: "UTC0", PATH: `${bin}${delimiter}${process.env.PATH}` });
     try {
       for (const [refusal, counters] of [["", 0], [old, expected.length]] as const) {
         wrapper(refusal);
-        for (const scan of [() => scanBranchesOutsideBase(work), () => driver.call("scanBranchesOutsideBase", { repoPath: work })]) {
+        for (const scan of [() => scanBranchesOutsideBase(work, viaWrapper), () => rust.call("scanBranchesOutsideBase", { repoPath: work })]) {
           writeFileSync(log, "");
           expect(shape(await scan())).toEqual({ kind: "ok", base: "main", branches: expected });
           const ran = readFileSync(log, "utf8");
@@ -316,9 +318,7 @@ describe("what is on main, and what is the branch's own", () => {
         }
       }
     } finally {
-      driver.stop();
-      driver = outer;
-      process.env.PATH = path;
+      rust.stop();
     }
   }, SLOW);
 });
