@@ -131,6 +131,12 @@
   "source files: server/lib/permission-widening.ts": {
     "rust": "native/server-projects/src/writes.rs#fn world_refusal"
   },
+  "source files: server/lib/primary-claim.ts": {
+    "rust": "native/server-fleet/src/primary/claim.rs#pub async fn run(self)"
+  },
+  "source files: server/lib/primary-lease-claim.ts": {
+    "rust": "native/server-fleet/src/primary/lease_claim.rs#pub async fn claim_primary_lease"
+  },
   "source files: server/lib/process-times.ts": {
     "rust": "native/server-metering/src/machine/fleet.rs#pub fn process_started_at"
   },
@@ -248,6 +254,12 @@
   "source files: server/routes/mcp.ts": {
     "rust": "native/server-app/src/wire/mcp.rs#\"/api/mcp/fleet\""
   },
+  "source files: server/routes/primary-claim-trigger.ts": {
+    "rust": "native/server-app/src/wire/fleet/machines/handover.rs#pub async fn claim("
+  },
+  "source files: server/routes/primary-switch-trigger.ts": {
+    "rust": "native/server-app/src/wire/fleet/machines/handover.rs#pub async fn switch("
+  },
   "source files: server/routes/providers.ts": {
     "rust": "native/server-app/src/wire/providers.rs#/api/providers"
   },
@@ -280,6 +292,9 @@
   },
   "source files: server/services/plan-leave.ts": {
     "rust": "native/server-tasks/src/service/write.rs#fn leave_versions"
+  },
+  "source files: server/services/primary-switch-run.ts": {
+    "rust": "native/server-fleet/src/primary/switch_run.rs#pub async fn run("
   },
   "source files: server/services/project-icon-poll.ts": {
     "rust": "native/server-projects/src/icon_watch.rs#fn check"
