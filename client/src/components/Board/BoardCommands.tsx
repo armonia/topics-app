@@ -5,9 +5,11 @@
  * button says how many filters are in force; nothing scrolls sideways.
  */
 import '../../lib/i18n-board-words';
-import type { ComponentProps, ReactNode, RefObject } from 'react';
+import { useEffect, useRef, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
+import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
 import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 import { sheetFilterCount, type BoardFilters } from './constants';
 import { FilterReset, InlineFilters } from './InlineFilters';
@@ -71,6 +73,20 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
   const braked = useBrakeShown();
   // There the board draws the search itself, on a row of its own.
   const phone = useLayoutMobile();
+  // ⌘F on the board puts the cursor in its filter, which is the board's own search (FIND-02): the board registers no
+  // finder, only this. The field is on the bar, outside the pane; on a narrow bar in the sheet, on a phone in the pane.
+  const findPaneId = useFindPaneId();
+  const searchBox = useRef<HTMLDivElement>(null);
+  const openSheet = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!findPaneId) return;
+    const field = () => (searchBox.current ?? document.querySelector(`[data-find-pane="${CSS.escape(findPaneId)}"]`))?.querySelector<HTMLInputElement>('[data-testid="filter-token-input"]');
+    return registerFindFallback(findPaneId, () => {
+      if (!field()) flushSync(() => openSheet.current?.());
+      field()?.focus();
+      field()?.select();
+    });
+  }, [findPaneId]);
   return (
     <PaneCommands tiers={mode === 'all' ? TIERS_ALL : TIERS} reserve={braked ? BRAKE_ROOM : 0}>
       {(tier, spare) => {
@@ -85,7 +101,7 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
         const resetInSheet = withProjects && tier === 3;
         const searchWidth = Math.min(SEARCH_WHOLE, from + spare);
         const rowWidth = withProjects ? SEARCH_WHOLE + FIRST_PROJECT + PROJECT_MENU + left : searchWidth;
-        const search = <div className="flex w-full" style={tier ? { width: rowWidth } : undefined}><InlineFilters filters={filters} onFiltersChange={onFiltersChange} tasks={tasks} mode={mode} searchOnly={!withProjects} resetInSheet={resetInSheet} /></div>;
+        const search = <div ref={searchBox} className="flex w-full" style={tier ? { width: rowWidth } : undefined}><InlineFilters filters={filters} onFiltersChange={onFiltersChange} tasks={tasks} mode={mode} searchOnly={!withProjects} resetInSheet={resetInSheet} /></div>;
         // The button says what is on where the bar does not show it: the projects, «For you», the cards of no version.
         const count = sheetFilterCount(withProjects ? { ...filters, projectId: [] } : filters)
           + (tier === 0 && !phone && filters.forYou ? 1 : 0) + (unversioned?.on ? 1 : 0);
@@ -98,7 +114,7 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
             {tier > 3 && draw(false)}
             {tier > 2 && <>{group(false)}{goalsOnBar && goals}{loadOnBar && load}{more(false, tier > 3)}</>}
             {!phone && <BrakeChip short={tier === 0 && spare < NAME_ROOM} />}
-            <CommandsMenu label={tr('board.sheet.title')} count={count} testId="board-filters" buttonRef={sheetButtonRef} panel={panel}>
+            <CommandsMenu label={tr('board.sheet.title')} count={count} testId="board-filters" openRef={openSheet} buttonRef={sheetButtonRef} panel={panel}>
               <div className="flex flex-col gap-4 px-3 pb-3 pt-1">
                 {tier === 0 && !phone && search}
                 <SheetSection title={tr('board.sheet.show')}>

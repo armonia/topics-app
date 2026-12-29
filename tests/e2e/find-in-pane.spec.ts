@@ -481,7 +481,8 @@ test.describe("Cerca nella pane: file, board, dashboard", () => {
     await openProject(page, request);
     await openFile(page, "guida.md");
     const pane = page.locator('[data-testid="file-pane"]').filter({ visible: true }).first();
-    await pane.getByRole("button", { name: /preview|anteprima/i }).first().click();
+    // The file's commands are on the bar that carries its name (CHROME-UNDER-04).
+    await page.getByTestId("cell-page-commands").getByRole("button", { name: /preview|anteprima/i }).first().click();
     await expect(pane.locator(".prose h1")).toHaveText("Installazione", { timeout: 10_000 });
     await pane.locator(".prose").first().click();
     await page.keyboard.press("Meta+f");
@@ -525,6 +526,12 @@ test.describe("Cerca nella pane: file, board, dashboard", () => {
     await page.keyboard.press("Meta+f");
     await expect(page.getByTestId("filter-token-input").filter({ visible: true }).first()).toBeFocused();
     await expect(page.getByTestId("file-search")).toHaveCount(0);
+    // On a bar with no room for it the field is in the sheet: the same keys open it there.
+    await page.setViewportSize({ width: 800, height: 800 });
+    await expect(page.getByTestId("filter-token-input").filter({ visible: true })).toHaveCount(0);
+    await page.keyboard.press("Meta+f");
+    await expect(page.getByTestId("board-filters-sheet").getByTestId("filter-token-input")).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     await resetPaneStore(request, [PROJECT_PANE, "__dashboard__"]);
     await goToApp(page);
