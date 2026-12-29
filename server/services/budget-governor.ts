@@ -29,6 +29,7 @@
 import type { FreezeCause } from "../../shared/freeze-cause";
 import { EMPTY_FREEZE_STATE, freezePlan, type FreezeState, type FreezeTarget } from "../../shared/board";
 import { getDescendantPids } from "../lib/process-tree";
+import { weighingCommands, type HeatRow } from "../lib/heat-jobs";
 
 /** A check run that may be paused. Registered by whoever spawned it. */
 export interface FreezableRun {
@@ -88,6 +89,12 @@ export interface GovernorDeps {
   read: () => { used: number; budget: number; at?: number } | null;
   /** SIGSTOP / SIGCONT on a whole process tree. */
   signalTree: (pid: number, sig: "SIGSTOP" | "SIGCONT") => Promise<void>;
+  /**
+   * The process table as the brakes weigh it, with the command that routes work
+   * elsewhere. Only what loads this computer is stopped, check or command; with
+   * no table (`null`) nothing new is.
+   */
+  table: () => { rows: readonly HeatRow[]; launcher: string } | null;
   log: (message: string) => void;
   /** One line in the card's thread, so the person does not read the pause as a
    *  hung agent. Best effort: a note that fails must not stop the freeze. */
@@ -108,7 +115,7 @@ export interface GovernorDeps {
    * SIGCONT, or when the stop failed.
    */
   record?: (id: string, pid: number) => Promise<void>;
-  release?: (id: string) => void;
+  release?: (id: string) => void | Promise<void>;
 }
 
 export interface BudgetGovernor {
@@ -145,16 +152,19 @@ export function createBudgetGovernor(deps: GovernorDeps): BudgetGovernor {
   /** The agent commands of the last sample that asked, by id: what `apply` signals. */
   let commandRuns = new Map<string, FreezableRun>();
 
-  const targets = (): FreezeTarget[] =>
-    freezableRuns()
-      .filter((r) => !r.queued && !immune.has(r.id))
-      .map((r) => ({ id: r.id, kind: "check" as const, startedAt: r.startedAt }));
-
-  const commandTargets = (): FreezeTarget[] =>
-    [...commandRuns.values()]
+  /** Checks and commands under one rule of weight; a frozen one stays, or nobody would continue it. */
+  function targets(over: boolean): FreezeTarget[] {
+    // Weighed only when something may be stopped.
+    const seen = over ? (() => { try { return deps.table(); } catch { return null; } })() : null;
+    const weighed = (list: readonly FreezableRun[]) =>
+      seen ? weighingCommands(list, seen.rows, seen.launcher, state.frozen) : list.filter((r) => state.frozen.includes(r.id));
+    const as = (kind: FreezeTarget["kind"]) => (r: FreezableRun): FreezeTarget => ({ id: r.id, kind, startedAt: r.startedAt });
+    return [
+      ...weighed(freezableRuns().filter((r) => (!r.queued && !immune.has(r.id)) || state.frozen.includes(r.id))).map(as("check")),
       // A frozen one stays in even when immune: the plan must still see it alive to thaw it.
-      .filter((r) => !immune.has(r.id) || state.frozen.includes(r.id))
-      .map((r) => ({ id: r.id, kind: "agent-command" as const, startedAt: r.startedAt }));
+      ...weighed([...commandRuns.values()].filter((r) => !immune.has(r.id) || state.frozen.includes(r.id))).map(as("agent-command")),
+    ];
+  }
 
   async function refreshCommands(over: boolean): Promise<void> {
     if (!deps.agentCommands) return;
@@ -188,24 +198,34 @@ export function createBudgetGovernor(deps: GovernorDeps): BudgetGovernor {
     const reading = (() => { try { return deps.read(); } catch { return null; } })();
     await releaseExpired();
     if (!reading) return;
-    await refreshCommands(reading.used > reading.budget);
-    const all = freezableRuns();
-    const plan = freezePlan({ used: reading.used, budget: reading.budget, targets: [...targets(), ...commandTargets(), ...all.filter((r) => state.frozen.includes(r.id) && (r.queued || immune.has(r.id))).map((r) => ({ id: r.id, kind: "check" as const, startedAt: r.startedAt }))], at: reading.at }, state);
+    const over = reading.used > reading.budget;
+    await refreshCommands(over);
+    const held = state.frozen;
+    const plan = freezePlan({ used: reading.used, budget: reading.budget, targets: targets(over), at: reading.at }, state);
     state = plan.state;
+    // A run that ended while stopped: what it left stopped is continued from the ledger.
+    for (const id of held) if (id !== plan.thaw && !state.frozen.includes(id)) await apply(id, "SIGCONT");
     if (plan.freeze) await apply(plan.freeze, "SIGSTOP");
     if (plan.thaw) await apply(plan.thaw, "SIGCONT");
   }
 
   async function apply(id: string, sig: "SIGSTOP" | "SIGCONT"): Promise<void> {
     const run = runs.get(id) ?? commandRuns.get(id);
-    if (!run) return;
+    if (!run) {
+      // Gone from the registry: its root has exited, its children may still be stopped.
+      if (sig === "SIGCONT") {
+        frozenSince.delete(id);
+        try { await deps.release?.(id); } catch { /* the orphan round continues them later */ }
+      }
+      return;
+    }
     if (sig === "SIGSTOP" && deps.record) {
       try { await deps.record(id, run.pid); } catch { return; }
     }
     try {
       await deps.signalTree(run.pid, sig);
     } catch {
-      if (sig === "SIGSTOP") { try { deps.release?.(id); } catch { /* nothing recorded to undo */ } }
+      if (sig === "SIGSTOP") { try { await deps.release?.(id); } catch { /* nothing recorded to undo */ } }
       // A signal that cannot be delivered (the process just exited) is not an
       // error worth a line: the next sample will find it gone from the registry.
       return;
@@ -219,7 +239,7 @@ export function createBudgetGovernor(deps: GovernorDeps): BudgetGovernor {
       deps.log(`congelo "${run.name}" per carico: Topics e' sopra il budget da due letture`);
       if (run.taskId && !noted.has(id)) { noted.add(id); try { deps.note?.(run.taskId, FROZEN_NOTE); } catch { /* the freeze holds anyway */ } }
     } else {
-      try { deps.release?.(id); } catch { /* the boot thaw finds a running pid and does nothing */ }
+      try { await deps.release?.(id); } catch { /* the boot thaw finds a running pid and does nothing */ }
       try { run.onThaw?.("cpu"); } catch { /* the deadline stays as it was */ }
       const since = frozenSince.get(id);
       frozenSince.delete(id);

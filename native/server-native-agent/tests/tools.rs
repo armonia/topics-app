@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 use topics_server_native_agent::api::{AbortSignal, ToolContext, ToolResult};
 use topics_server_native_agent::ports::{CommandRegistry, HeavyLease, HeavySlots, NativeCommand};
+use topics_server_native_agent::image_views;
 use topics_server_native_agent::tools::{deps, execute_tool, execute_tool_with, glob_files, ToolDeps};
 use topics_server_shared::server::freeze_cause::FreezeCause;
 
@@ -252,4 +253,24 @@ async fn a_program_whose_environment_shows_nothing_is_still_recorded() {
         let _ = std::process::Command::new("/bin/kill").args(["-9", &pid.to_string()]).status();
         assert!(listed.contains(&(pid, keep)), "{pid} {keep} {listed:?}");
     }
+}
+
+#[tokio::test]
+async fn an_image_read_counts_the_looks_and_the_ninth_is_refused() {
+    let dir = Scratch::new("image-views");
+    // A PNG signature and an IHDR of 3x4: the header is all the reader looks at.
+    let mut png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+    png.extend_from_slice(&[0, 0, 0, 3, 0, 0, 0, 4, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    std::fs::write(dir.ws().join("a.png"), &png).unwrap();
+    let id = image_views::content_id(&png);
+
+    let at = |views: usize| ToolContext { image_views: Some(Arc::new(move |_: &str| views)), ..dir.ctx() };
+    let first = run(&open(), "read_file", json!({"path":"a.png"}), &at(0)).await;
+    assert_eq!(first.content, format!("a.png (3x4, image attached)\n{}", image_views::view_note(&id, 0)));
+    assert!(first.images.is_some());
+
+    let ninth = run(&open(), "read_file", json!({"path":"a.png"}), &at(image_views::MAX_IMAGE_VIEWS)).await;
+    assert_eq!(ninth.content, image_views::refusal("a.png"));
+    assert_eq!(ninth.is_error, Some(true));
+    assert!(ninth.images.is_none());
 }

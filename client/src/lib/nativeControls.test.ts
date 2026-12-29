@@ -22,10 +22,9 @@ const DROPDOWN = /<(?:select|datalist)(?=[\s/>])|<input\b(?:[^<>]|=>)*?\slist=|c
 const SYSTEM_PICKER = /\btype=(?:"|'|\{')(?:time|datetime-local|month|week|color)\b/g;
 
 const DECLARED_PICKERS: Record<string, { count: number; why: string }> = {
-  'components/Automations/JobPanel.tsx': { count: 2, why: 'the hour and the single moment of a job: the kit has a calendar, no clock' },
+  'components/Automations/JobForm.tsx': { count: 2, why: 'the hour and the single moment of a job: the kit has a calendar, no clock' },
   'components/Board/CardMenu.tsx': { count: 1, why: 'until when a card sleeps: a date with its hour' },
   'components/Board/NightModeCard.tsx': { count: 1, why: 'the hour the night starts' },
-  'components/Board/ScheduledCardsControl.tsx': { count: 1, why: 'the hour of a daily or weekly card' },
   'components/Modals/TopicSettingsModal.tsx': { count: 1, why: "the colour of a chat: the system's colour picker" },
 };
 

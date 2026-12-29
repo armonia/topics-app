@@ -656,9 +656,7 @@ impl IntakePort for Ports {
     }
 
     async fn turn_ended(&self, key: &str) {
-        while self.prompt.streams().is_streaming(key).is_some() {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
+        self.stream_closed(key).await;
     }
 
     fn resume_attempt_of(&self, body: &Value) -> i64 {
@@ -930,4 +928,3 @@ impl IntakePort for Ports {
         }
     }
 }
-

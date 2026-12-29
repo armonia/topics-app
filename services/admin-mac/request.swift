@@ -15,8 +15,11 @@
 
 #if canImport(Darwin)
 import Darwin
+/// `FIONREAD`, a macro Swift does not import here: `_IOR('f', 127, int)`.
+private let bytesWaiting: UInt = 0x4004_667f
 #else
 import Glibc
+private let bytesWaiting = UInt(FIONREAD)
 #endif
 import Foundation
 
@@ -28,6 +31,9 @@ let commandLimit = 16384
 /// on the screen of a laptop.
 let windowRowLength = 30
 let windowRows = 20
+/// Rows that are surely on screen: an estimate, not measured. A longer text is
+/// opened by a notice to read the whole command in Topics first.
+let windowSeenRows = 8
 /// All of the window's text: longer than this and the run is refused.
 let windowLimit = windowRowLength * windowRows
 let refusalLine = "The confirmation window cannot show all of this command: open it in the terminal.\n"
@@ -103,9 +109,13 @@ func isShowable(_ text: String) -> Bool {
     text.unicodeScalars.allSatisfy { $0 == "\n" || (0x20...0x7e).contains($0.value) }
 }
 
-/// The command comes first; the folder can never push it out of sight.
+/// The command comes first; the folder can never push it out of sight. Past what
+/// is surely seen the notice goes above it, where no cut can reach.
 func windowText(command: String, cwd: String) -> String {
-    "run as administrator:\n\(command)\n\nin folder \(cwd)"
+    let body = "\(command)\n\nin folder \(cwd)"
+    let short = "run as administrator:\n\(body)"
+    if windowRowsTaken(short) <= windowSeenRows { return short }
+    return "run as administrator (long):\nread it all in Topics first.\n\(body)"
 }
 
 /// Rows one line takes in the window: a word that fits a row moves down whole,
@@ -127,10 +137,13 @@ func rowsTaken(_ line: Substring) -> Int {
     return rows
 }
 
+func windowRowsTaken(_ text: String) -> Int {
+    text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + rowsTaken($1) }
+}
+
 /// Would the window show all of it?
 func fitsWindow(_ text: String) -> Bool {
-    let rows = text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + rowsTaken($1) }
-    return text.count <= windowLimit && rows <= windowRows
+    text.count <= windowLimit && windowRowsTaken(text) <= windowRows
 }
 
 /// What the command runs with: the system's folders only (nothing the user can
@@ -140,6 +153,46 @@ func fitsWindow(_ text: String) -> Bool {
 func commandEnvironment(uid: uid_t) -> [String]? {
     guard let person = getpwuid(uid), let home = person.pointee.pw_dir else { return nil }
     return ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=\(String(cString: home))"]
+}
+
+/// Carries what the command prints to `client`, until the command itself has
+/// `ended`: what it left running in the background still holds the pipe, so the
+/// end of the pipe is not waited for, or nobody else would be served until that
+/// program died. `stop` ends the command when the server hangs up, never once
+/// `ended` said yes: its process group may be somebody else's by then.
+func relayOutput(_ output: Int32, to client: Int32, ended: () -> Bool, stop: () -> Void) {
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    var watched = [pollfd(fd: output, events: Int16(POLLIN), revents: 0), pollfd(fd: client, events: Int16(POLLIN), revents: 0)]
+    var over = false
+    @discardableResult
+    func carry() -> Int {
+        let n = read(output, &buffer, buffer.count)
+        // A closed pipe is no longer watched: the command may still be running.
+        if n <= 0 {
+            watched[0].fd = -1
+        } else if watched[1].fd >= 0, !send(client, "O", Array(buffer[0..<n])) {
+            if !over { stop() }
+            watched[1].fd = -1
+        }
+        return n
+    }
+    while !over {
+        let ready = poll(&watched, 2, 50)
+        if ready > 0, watched[1].revents != 0 {
+            stop()
+            watched[1].fd = -1
+        }
+        if ready > 0, watched[0].revents != 0 { carry() }
+        over = ended()
+    }
+    // What was printed before the end and is still in the pipe: all of it,
+    // however slowly the caller reads.
+    var printed: Int32 = 0
+    _ = ioctl(output, bytesWaiting, &printed)
+    while printed > 0, watched[0].fd >= 0 { printed -= Int32(carry()) }
+    // What comes after is of a program left behind, which may never stop.
+    let last = Deadline(in: 0.2)
+    while watched[0].fd >= 0, last.left > 0, poll(&watched, 1, 0) > 0 { carry() }
 }
 
 /// Opens `window`, hands it the text and waits for the person. The pipe stays

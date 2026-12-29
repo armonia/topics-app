@@ -10,6 +10,7 @@ use crate::api::{AddCommentArgs, Result, TaskError, TaskService, UpdateArgs};
 use crate::pure::plan_forecast::eta90_of;
 use crate::service::core::*;
 use crate::service::deps;
+use crate::service::version_comments::{drop_empty_milestone, leaving_loose_versions};
 
 fn invalid(message: &str) -> TaskError {
     TaskError::new("invalid_input", message)
@@ -136,6 +137,10 @@ fn milestone_in(svc: &TaskService, project: &str, area_id: &str, title: &str) ->
 
 /// Puts a card where `place` says, with nothing of where it was.
 fn put(svc: &TaskService, project: &str, task_id: &str, place: &Place) -> Result<()> {
+    leaving_loose_versions(svc.db, &[task_id], || write_place(svc, project, task_id, place))
+}
+
+fn write_place(svc: &TaskService, project: &str, task_id: &str, place: &Place) -> Result<()> {
     run(svc.db, "DELETE FROM plan_task_links WHERE task_id = ?", &[&task_id])?;
     run(svc.db, "DELETE FROM plan_loose_cards WHERE task_id = ?", &[&task_id])?;
     match (&place.milestone, &place.version) {
@@ -183,10 +188,7 @@ fn unplace(svc: &TaskService, project: &str, task_id: &str, previous: &Value) ->
 }
 
 fn drop_if_empty(svc: &TaskService, milestone: Option<&str>) -> Result<()> {
-    if let Some(id) = milestone {
-        run(svc.db, "DELETE FROM plan_milestones WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM plan_task_links WHERE milestone_id = ?1)", &[&id])?;
-    }
-    Ok(())
+    milestone.map_or(Ok(()), |id| drop_empty_milestone(svc.db, id))
 }
 
 fn set_blockers(svc: &TaskService, project: &str, task_id: &str, blockers: &[String]) -> Result<()> {

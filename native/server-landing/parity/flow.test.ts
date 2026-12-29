@@ -131,7 +131,7 @@ const base = (answers: Json = {}, over: Json = {}): Json => ({
 const CODES = ["no-branch", "branch-missing", "repo-unresolved", "unisolable", "foreign-commits", "dirty-checkout", "dirty-overlap", "untracked-collision",
   "worktree-add-failed", "base-diverged", "realign-blocked", "realign-needed", "realign-gates-red", "realign-gates-red-kept", "realign-gates-unmeasured",
   "branch-stale", "delivery-absent", "not-as-measured", "auto-land-stopped", "pull-request-land-failed", "pull-request-waiting-ci", "merge-group-red",
-  "merge-queue-ejected-red", "attribution", "base-unrefreshed", "not-on-main", "internal-error", undefined];
+  "merge-queue-ejected-red", "attribution", "base-unrefreshed", "not-on-main", "internal-error", "work-unclear", undefined];
 
 function mergeResult(d: ReturnType<typeof dice>): Json {
   return d.one<() => Json>([
@@ -159,6 +159,7 @@ function landScript(d: ReturnType<typeof dice>): Json {
     sight: [d.one([null, null, null, null, "nobody looked"])],
     repoPath: [d.one([ROOT, ROOT, null])],
     alreadyProof: [d.one([null, null, null, null, M, { throw: "no" }])],
+    workThere: [d.one([true, true, true, false, "unclear"])],
     prProof: [d.one([null, null, null, M])],
   };
   if (d.chance(0.25)) answers.streams = d.one([[], ["topic:abcdefgh"]]);

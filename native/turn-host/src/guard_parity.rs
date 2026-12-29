@@ -291,7 +291,7 @@ fn a_byte_order_mark_is_a_space_and_a_carriage_return_is_no_path() {
 }
 
 #[test]
-fn the_live_checkout_guard_reads_text_as_javascript_does() {
+fn the_live_checkout_guard_reads_quotes_and_heredocs_as_bash_does() {
     let dir = std::env::temp_dir().join(format!("turn-host-parity-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -301,21 +301,22 @@ fn the_live_checkout_guard_reads_text_as_javascript_does() {
     }
     let cwd = Path::new(&live);
     let forms = [
-        // A non ASCII word is no heredoc delimiter there: the next line runs.
+        // A quoted `<<` opens no heredoc: the next line runs.
         "echo \"<<\u{C9}\"\ngit checkout -b x\n\u{C9}",
         "echo \"<<\u{E9}t\u{E9}\"\ngit read-tree --empty\n\u{E9}t\u{E9}",
         "echo '<<\u{661}'\ngit checkout -b x\n\u{661}",
         "echo \"<<\u{85}X\"\ngit checkout -b x\nX",
-        "cat <<\u{C9}OF\ngit checkout -b x\n\u{C9}OF",
         "true &&\u{FEFF}git checkout -b x",
         "git\u{FEFF}checkout -b x",
-        // `.` stops at `\r`: a quoted value ending in one is no scratch index there.
+        // `.` stops at `\r`: a quoted value ending in one is no scratch index.
         "\"GIT_INDEX_FILE=\r\" git read-tree --empty",
         "export \"GIT_INDEX_FILE=\r\"; git update-index --add x",
     ];
     for cmd in forms {
         assert!(crate::live_checkout::refusal(cmd, cwd, &live).is_some(), "{cmd:?}");
     }
-    assert!(crate::live_checkout::refusal("cat <<EOF\ngit checkout -b x\nEOF", cwd, &live).is_none());
+    for cmd in ["cat <<EOF\ngit checkout -b x\nEOF", "cat <<\u{C9}OF\ngit checkout -b x\n\u{C9}OF"] {
+        assert!(crate::live_checkout::refusal(cmd, cwd, &live).is_none(), "{cmd:?}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

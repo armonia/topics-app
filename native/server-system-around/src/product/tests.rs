@@ -7,7 +7,8 @@ use super::big_cards::save_big_card;
 use super::browser::{blank_pane_failure, settled_url};
 use super::forecast::{blocks_at_90, eta_90_of, read_stored, Forecaster};
 use super::panes::{canonical_pane_snapshot, compute_cascade, project_pane_id};
-use super::plan_store::{create_area, create_milestone, delete_area, link_task, PlanError, PLAN_TABLES};
+use super::plan_comments::keep_allowed_media;
+use super::plan_store::{create_area, create_milestone, delete_area, link_task, unlink_task, PlanError, PLAN_TABLES};
 use super::png::{decode_png, encode_png, Raster};
 use super::ports::PlanRules;
 use super::projects::{locale_compare, project_path_tokens_in};
@@ -16,7 +17,8 @@ use super::text::*;
 const PLAN_SCHEMA: &str = concat!(
     include_str!("../../../../server/db/migrations/20261107200000-plan-hierarchy.sql"),
     include_str!("../../../../server/db/migrations/20261224151301-plan-big-cards.sql"),
-    include_str!("../../../../server/db/migrations/20261227010000-plan-version-state.sql")
+    include_str!("../../../../server/db/migrations/20261227010000-plan-version-state.sql"),
+    include_str!("../../../../server/db/migrations/20261229090000-plan-version-comments.sql")
 );
 
 #[test]
@@ -249,4 +251,41 @@ fn a_version_of_cards_with_no_area_takes_a_date_and_closes_like_the_others() {
     assert!(matches!(save(json!({ "title": "Free", "targetDate": "soon" })), Err(PlanError::Invalid(_))));
     save(json!({ "title": "Free", "closed": true, "branches": [{ "area": null, "remove": true }] })).unwrap();
     assert_eq!((count("plan_closed_versions"), count("plan_version_dates")), (0, 0));
+}
+
+#[test]
+fn an_attachment_outside_the_allowed_folders_is_dropped_before_the_write() {
+    let mut body = json!({ "content": "key", "media": ["/home/me/.ssh/id_rsa", 3, "/media/ok.png"] });
+    keep_allowed_media(&mut body, |path| path.starts_with("/media/"));
+    assert_eq!(body["media"], json!(["/media/ok.png"]));
+}
+
+#[test]
+fn the_comments_of_a_version_that_went_away_never_show_under_another() {
+    let db = big_card_board();
+    let save = |body: Value| save_big_card(&db, &Plain, "p", &body).unwrap();
+    let left = || db.query_row("SELECT COUNT(*) FROM plan_version_comments", [], |r| r.get::<_, i64>(0)).unwrap();
+    // A version with no area, held by one card, with something said on it.
+    let talk = |title: &str| {
+        save(json!({ "title": title, "branches": [{ "area": null, "cards": ["q"] }] }));
+        db.execute("INSERT INTO plan_version_comments (id, project_id, title_key, author, content, created_at) VALUES (?1, 'p', ?1, 'user', 'old talk', 'now')", [title]).unwrap();
+    };
+    let area = create_area(&db, &json!({ "projectId": "p", "name": "A" })).unwrap();
+    let other = create_milestone(&db, &json!({ "areaId": area["id"], "title": "other" })).unwrap();
+
+    talk("linked");
+    link_task(&db, "q", other.get("id")).unwrap();
+    assert_eq!(left(), 0, "moved into a milestone of another title");
+
+    talk("unlinked");
+    unlink_task(&db, "q").unwrap();
+    assert_eq!(left(), 0, "unlinked");
+
+    talk("taken");
+    save(json!({ "title": "other", "branches": [{ "area": null, "cards": ["q"] }] }));
+    assert_eq!(left(), 0, "taken by another version with no area");
+
+    db.execute("INSERT INTO plan_version_comments (id, project_id, title_key, author, content, created_at) VALUES ('stray', 'p', 'renamed', 'user', 'left over', 'now')", []).unwrap();
+    save(json!({ "title": "other", "newTitle": "Renamed" }));
+    assert_eq!(left(), 0, "a rename does not adopt what was left under the new title");
 }

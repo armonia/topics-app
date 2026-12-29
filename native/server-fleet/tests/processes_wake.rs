@@ -126,6 +126,7 @@ fn setup(name: &str, world: World) -> (Arc<Fake>, api::WakeDelivery<Fake>) {
     let fake = Arc::new(Fake { path: path.clone(), world: Mutex::new(world) });
     let mut delivery = api::WakeDelivery::new(Db::new(Some(path), []), fake.clone());
     delivery.poll = Duration::from_millis(5);
+    delivery.busy_retry = Duration::from_millis(80);
     delivery.end_grace = Duration::from_millis(20);
     (fake, delivery)
 }
@@ -152,8 +153,12 @@ async fn waits_for_the_turn_and_the_hold_then_sends_once() {
 #[tokio::test]
 async fn refusals_a_busy_session_is_retried_any_other_fails() {
     let (fake, delivery) = setup("busy", World { answers: [(409, Some("stream_in_flight"), ""), (200, None, "[]")].into(), ..Default::default() });
+    let asked = std::time::Instant::now();
     assert_eq!(delivery.deliver(&request()).await.unwrap(), api::WakeOutcome::Sent);
     assert_eq!(fake.world.lock().unwrap().sent.len(), 2);
+    // Not at the poll's pace: the route can hold a chat busy that reads as free.
+    assert!(asked.elapsed() >= Duration::from_millis(80));
+    assert_eq!(api::WakeDelivery::new(delivery.db.clone(), fake.clone()).busy_retry, Duration::from_secs(30));
     let (fake, delivery) = setup("refused", World { answers: [(409, Some("topics_routing_incompatible"), "")].into(), ..Default::default() });
     assert_eq!(delivery.deliver(&request()).await.unwrap(), api::WakeOutcome::Failed);
     assert_eq!(fake.world.lock().unwrap().log, ["p1: the chat route answered 409 topics_routing_incompatible"]);

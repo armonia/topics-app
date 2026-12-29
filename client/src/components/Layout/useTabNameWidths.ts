@@ -65,6 +65,8 @@ export function useTabNameWidths(
   enabled: boolean,
   order: string,
   isHeld: (paneId: string) => boolean = () => true,
+  /** Above zero while a divider moves: nothing is read until its release calls `remeasure`. */
+  dragDepth?: RefObject<number>,
 ) {
   const [measures, setMeasures] = useState<ReadonlyMap<string, Measure>>(() => new Map());
   const [, setFontsReady] = useState(false);
@@ -72,6 +74,8 @@ export function useTabNameWidths(
   const heldRef = useRef<Set<string>>(new Set());
   /** The words each tab wore at the last read. */
   const wordsRef = useRef<Map<string, string>>(new Map());
+  /** The widths each tab has taken with the words it wears. */
+  const seenRef = useRef<Map<string, Set<number>>>(new Map());
   const orderRef = useRef(order);
   const readRef = useRef<() => void>(() => {});
   const isHeldRef = useLatest(isHeld);
@@ -85,7 +89,7 @@ export function useTabNameWidths(
 
   const read = () => {
     const strip = stripRef.current;
-    if (!enabled || !strip) return;
+    if (!enabled || !strip || (dragDepth && dragDepth.current > 0)) return;
     const next = new Map(measures);
     let changed = false;
     for (const tab of strip.querySelectorAll<HTMLElement>('[role="tab"][data-pane-id]')) {
@@ -96,7 +100,9 @@ export function useTabNameWidths(
       // Only a tab whose words changed can have taken the name just typed:
       // another may have been wearing the same one all along.
       const words = label.textContent ?? '';
-      const renamed = words !== wordsRef.current.get(paneId) && takeGivenName(words);
+      const reworded = words !== wordsRef.current.get(paneId);
+      const renamed = reworded && takeGivenName(words);
+      if (reworded) seenRef.current.delete(paneId);
       wordsRef.current.set(paneId, words);
       const held = was && heldRef.current.has(paneId) && !renamed;
       const textPx = held ? was.textPx : Math.ceil(textWidth(label));
@@ -110,6 +116,14 @@ export function useTabNameWidths(
         ? tab.offsetWidth - room - (numbers ? numbers.offsetWidth + FULL_GAP_PX : 0)
         : was?.chromePx ?? tab.offsetWidth - room + TIGHT_PADDING_PX;
       if (was && Math.abs(was.textPx - textPx) <= 1 && Math.abs(was.chromePx - chromePx) <= 1) continue;
+      // Two readings that alternate would draw the bar forever: with the same
+      // words, a tab never goes back down to a width it already had. It stays
+      // on the wider of the two, where the name is whole.
+      const seen = seenRef.current.get(paneId) ?? new Set<number>();
+      seenRef.current.set(paneId, seen);
+      const total = textPx + chromePx;
+      if (was && seen.has(total) && total <= was.textPx + was.chromePx) continue;
+      seen.add(total);
       next.set(paneId, { textPx, chromePx });
       changed = true;
     }
@@ -119,7 +133,10 @@ export function useTabNameWidths(
   // After every commit: a tab's icons can change without anything here knowing
   // it. The measure is set only when it moved, so the next commit finds it equal.
   useLayoutEffect(() => {
-    if (orderRef.current !== order) heldRef.current.clear();
+    if (orderRef.current !== order) {
+      heldRef.current.clear();
+      seenRef.current.clear();
+    }
     orderRef.current = order;
     readRef.current = read;
     readRef.current();
@@ -127,6 +144,7 @@ export function useTabNameWidths(
 
   const remeasure = useCallback(() => {
     heldRef.current.clear();
+    seenRef.current.clear();
     readRef.current();
   }, []);
 
