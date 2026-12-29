@@ -460,3 +460,35 @@ describe("a delivery waits for a measure of the same card already running", () =
     expect(answer).toBeUndefined();
   });
 });
+
+/**
+ * A node delivery green on GitHub enters review with no check run here: the pictures of its CI run are
+ * brought onto the card by the meter, or the card keeps the shot of an earlier commit.
+ *
+ * @covers KANBAN-NODE-EVIDENCE-01
+ */
+describe("node delivery meter, CI already green", () => {
+  test("the pictures of the delivered commit are on the card before the delivery goes on to review", async () => {
+    const events: string[] = [];
+    const m = createNodeDeliveryMeter({
+      readTask: () => ({ ...inReview, status: "in_progress" }),
+      declaredChecks: () => [{ name: E2E_CI_CHECK.name, cmd: E2E_CI_CHECK.cmd }],
+      checkout: async () => { events.push("checkout"); return null; },
+      runGate: async () => null,
+      recapture: async () => undefined,
+      tryLand: async () => undefined,
+      redComment: async () => null,
+      beforeSlot: {
+        ci: async () => ({ state: "green" }),
+        wait: { read: () => null, write: () => undefined, clear: () => undefined },
+        attachEvidence: async (id, commit) => {
+          await new Promise((r) => setTimeout(r, 5));
+          events.push(`evidence ${id}@${commit}`);
+        },
+      },
+    });
+    expect(await m.measureBeforeReview(TASK)).toBeNull();
+    events.push("review");
+    expect(events).toEqual([`evidence ${TASK}@${inReview.deliveryCommit}`, "review"]);
+  });
+});
