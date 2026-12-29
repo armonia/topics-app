@@ -413,7 +413,7 @@ mod tests {
             .await
             .expect("row");
         app.services.find::<PermissionBridge>().expect("bridge").begin("asking-on-the-bridge", "tool", PERMISSION_TTL_MS, now_ms(), None);
-        let host = Host { app: Arc::downgrade(&app), cores: 12, marks: HeldFile::new(app.ctx.data_dir.join("held-turns.json")) };
+        let host = Host { app: Arc::downgrade(&app), cores: 12, marks: HeldFile::new(app.ctx.data_dir.join("held-turns.json")), waits: OncePerLook::default() };
         let open = tokio::task::block_in_place(|| host.active_sessions());
         assert_eq!(open, ["working"]);
     }
