@@ -14,8 +14,10 @@ import EN from "../../client/src/lib/i18n-chat-en";
 import IT from "../../client/src/lib/i18n-chat-it";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic } from "./helpers/fake-anthropic-api";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { seedMessage } from "./helpers/seed-messages";
+import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 
 hermetic(test);
 test.use({ hasTouch: true });
@@ -24,20 +26,29 @@ type Language = keyof typeof WORDS;
 const PROJECT = canonicalTmpDir("e2e-one-line");
 let alone = "";
 let inProject = "";
+let fake: FakeAnthropic | null = null;
+let undoFake: (() => void) | null = null;
+const native = (data: { on: boolean; workspace?: string }) => fetch(`${E2E_BASE}/api/test/native-runtime`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
 
 test.beforeAll(async ({ request }) => {
+  // The widest thing the row can say of a model: its name, and that it goes through Topics.
+  fake = await startFakeAnthropic({});
+  undoFake = installFakeAnthropic(E2E_HOME, fake.baseUrl);
+  expect((await native({ on: true, workspace: PROJECT })).ok).toBe(true);
   alone = (await createTopic(request, `Una riga ${Date.now()}`)).id;
   inProject = (await createTopic(request, `Una riga nel progetto ${Date.now()}`, { projectPath: PROJECT })).id;
   for (const id of [alone, inProject]) {
     const sessionKey = `topic:${id.slice(0, 8)}`;
     const asked = await seedMessage(request, { sessionKey, role: "user", content: "Quanto manca?" });
     await seedMessage(request, { sessionKey, role: "assistant", content: "Domani alle 9.", parentId: asked.id });
-    // Not the usual way to the model, so the row says which one it is.
-    await patchTopic(request, id, { provider: "claude-code", model: null, topicsRouting: true });
+    await patchTopic(request, id, { provider: "topics" });
   }
 });
 test.afterAll(async ({ request }) => {
   for (const id of [alone, inProject]) if (id) await deleteTopic(request, id);
+  await native({ on: false }).catch(() => {});
+  undoFake?.();
+  await fake?.close();
   removeTmpDir(PROJECT);
 });
 
@@ -54,6 +65,7 @@ async function openChat(page: Page, id: string, language: Language, width: numbe
   const field = page.getByTestId("chat-message-input");
   await expect(field).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("composer-row").getByTestId("session-profile-pill-label"), "the model is in the row").toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("composer-row").getByTestId("model-route-mark"), "a chat that goes through Topics").toHaveCount(1);
   return field;
 }
 
