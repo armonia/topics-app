@@ -113,7 +113,7 @@ async function same(op: string, input: Json, label: unknown = ""): Promise<Json>
   return ours;
 }
 
-const A = "a1".repeat(20), M = "d4".repeat(20);
+const A = "a1".repeat(20), M = "d4".repeat(20), R = "e5".repeat(20);
 const card = (over: Json = {}): Json => ({
   id: "t1", projectId: "p1", text: "A title", description: "about", status: "review", doneActor: null, deliveryBranch: "topics/x", deliveryCommit: A,
   priorBranch: null, assignedTopicId: null, dispatchState: null, checksState: "pass", checksCommit: A, checks: [{ name: "unit", cmd: "bun test", ok: true }],
@@ -161,6 +161,7 @@ function landScript(d: ReturnType<typeof dice>): Json {
     alreadyProof: [d.one([null, null, null, null, M, { throw: "no" }])],
     workThere: [d.one([true, true, true, false, "unclear"])],
     prProof: [d.one([null, null, null, M])],
+    outside: [d.one([null, null, R, { throw: "no git" }])],
   };
   if (d.chance(0.25)) answers.streams = d.one([[], ["topic:abcdefgh"]]);
   if (d.chance(0.3)) answers.attempts = [{ id: "at1", state: "running", topicId: d.one([null, "abcdefgh-1"]) }, { id: "at2", state: "failed" }];
@@ -192,6 +193,18 @@ describe("the land", () => {
     }
     expect([...results].sort()).toEqual(["error", "landed", "skipped", "unlanded", "unverifiable", "waiting"]);
   }, 60_000);
+
+  test("a delivery on main with a commit left on its branch holds the card, and says which", async () => {
+    for (const proof of [{ alreadyProof: [M] }, { alreadyProof: [null], prProof: [M] }]) {
+      for (const outside of [R, { throw: "no git" }]) {
+        const out = await same("land", base({ repoPath: [ROOT], outside: [outside], ...proof }, { landIntent: "human" }));
+        expect([out.value.outcome, out.task.status, out.task.landIntent]).toEqual(["skipped", "review", null]);
+        expect(out.calls.some((c: Json) => c[0] === "comment" && c[3].startsWith("La card non si chiude: "))).toBe(true);
+      }
+      const whole = await same("land", base({ repoPath: [ROOT], outside: [null], ...proof }));
+      expect([whole.value.outcome, whole.task.status]).toEqual(["landed", "done"]);
+    }
+  });
 
   test("a land that waits on a measure or a silent CI says so, one that was never measured queues the bar", async () => {
     const silent = { name: "ci", cmd: "github-ci:unit", ok: false, notMeasured: true };
