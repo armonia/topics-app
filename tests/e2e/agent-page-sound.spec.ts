@@ -174,49 +174,59 @@ test.describe("the sound of an agent's page", () => {
 
   for (const width of [375, 768, 1440, 3440]) {
     for (const colorScheme of ["light", "dark"] as const) {
-      test(`what it looks like: ${width} ${colorScheme}`, async ({ page, request }) => {
+      const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/visual-proof/page-sound-${name}-${width}-${colorScheme}.png` });
+      const look = async (page: Page) => {
         test.info().annotations.push({ type: "spec", description: "MEDIA-07" });
         await page.setViewportSize({ width, height: { 375: 812, 3440: 1440 }[width] ?? 900 });
         await page.emulateMedia({ colorScheme });
-        const shot = (name: string) => page.screenshot({ path: `test-results/visual-proof/page-sound-${name}-${width}-${colorScheme}.png` });
+      };
 
-        await resetPaneStore(request, []);
-        topicId = (await createTopic(request, "Galassia animata per nuova home")).id;
-        await seedWindow(request, topicId, "Just a simple tree");
-        await fakeEngine(page);
-        await openChat(page, topicId);
-        if (width >= 768) {
+      // A phone has no window over the chat.
+      if (width >= 768) {
+        test(`the minimized browser and the chat's row: ${width} ${colorScheme}`, async ({ page, request }) => {
+          await look(page);
+          await resetPaneStore(request, []);
+          topicId = (await createTopic(request, "Galassia animata per nuova home")).id;
+          await seedWindow(request, topicId, "Just a simple tree");
+          await fakeEngine(page);
+          await openChat(page, topicId);
           await expect(page.getByTestId("topic-browser-window")).toBeVisible({ timeout: 15_000 });
           await expect.poll(() => bornMuted(page, topicId), { timeout: 20_000 }).toBe(true);
           await page.mouse.move(width / 2, 300);
-          await shot("window-before");
+          await shot(page, "window-before");
           await play(page, topicId, true);
           const speaker = page.getByTestId("topic-browser-tab").getByTestId("page-sound");
           await expect(speaker).toHaveAttribute("data-sound", "tried", { timeout: 10_000 });
-          await shot("window-tried");
+          await shot(page, "window-tried");
           await speaker.click();
           await expect(speaker).toHaveAttribute("data-sound", "on");
           await page.mouse.move(width / 2, 300);
-          await shot("window-on");
-        }
+          await shot(page, "window-on");
+        });
+      }
 
+      test(`a tab of the person: ${width} ${colorScheme}`, async ({ page, request }) => {
+        await look(page);
         await seedPersonTab(request, "person-radio");
+        await fakeEngine(page);
         await goToApp(page);
         if (width < 768) await page.locator('[aria-label="Topics sidebar"]').getByText("Radio", { exact: true }).first().click();
         await expect.poll(() => bornMuted(page, "person-radio"), { timeout: 20_000 }).toBe(false);
-        await shot("tab-before");
+        await page.mouse.move(width / 2, 500);
+        await shot(page, "tab-before");
         await play(page, "person-radio", true);
         if (width >= 768) {
           const speaker = page.locator('[role="tab"][data-pane-id="browser:person-radio"]').first().getByTestId("page-sound");
           await expect(speaker).toBeVisible({ timeout: 10_000 });
-          await shot("tab-on");
+          await shot(page, "tab-on");
           return;
         }
-        await page.locator('[data-pane-id="browser:person-radio"]').first().click({ button: "right" });
+        // Where the other commands of the page are: the sheet its title opens.
+        await page.getByTestId("mobile-pane-title").click({ button: "right" });
         const row = page.getByTestId("tab-sheet-sound");
         await expect(row).toBeVisible({ timeout: 10_000 });
         expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-        await shot("tab-on");
+        await shot(page, "tab-on");
         await row.click();
         expect(await muted(page, "person-radio")).toBe(true);
       });

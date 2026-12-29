@@ -8,6 +8,7 @@
  */
 import type { KeyboardEvent, SyntheticEvent } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
+import { PressArea } from '../../ui/primitives/Bare';
 import { useT } from '../../hooks/useT';
 import { togglePageAudio, usePageAudio } from '../../state/pageAudio';
 
@@ -42,7 +43,7 @@ export function PageSoundButton({ contextId, whenQuiet = false, inButton = false
     'data-testid': 'page-sound',
     'data-sound': sound,
   };
-  if (!inButton) return <button type="button" {...props}><Glyph size={13} /></button>;
+  if (!inButton) return <PressArea {...props}><Glyph size={13} /></PressArea>;
   return (
     <span
       role="button"

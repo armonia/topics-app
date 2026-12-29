@@ -19,7 +19,7 @@ export interface MirrorAudio {
 type MediaWindow = Window & { HTMLMediaElement: typeof HTMLMediaElement };
 
 export function holdMirrorAudio(contextId: string): MirrorAudio {
-  const covered = new WeakSet<Document>();
+  const covered = new WeakSet<Window>();
   /** Muted by this module and not by the page: they are the page's sound. */
   const held = new Set<HTMLMediaElement>();
   const playing = new Set<HTMLMediaElement>();
@@ -44,29 +44,32 @@ export function holdMirrorAudio(contextId: string): MirrorAudio {
     }
   };
 
-  const onChange = (e: Event) => {
-    const el = e.target as HTMLMediaElement;
+  const onChange = (el: HTMLMediaElement) => {
     settle(el);
     if (!el.paused && el.volume > 0 && (!el.muted || held.has(el))) playing.add(el);
     else playing.delete(el);
     report();
   };
+  const onEvent = (e: Event) => onChange(e.target as HTMLMediaElement);
 
   const cover = (win: Window | null | undefined) => {
     try {
       const doc = win?.document;
       if (!win || !doc) return;
-      if (!covered.has(doc)) {
-        covered.add(doc);
+      if (!covered.has(win)) {
+        covered.add(win);
         const proto = (win as MediaWindow).HTMLMediaElement.prototype;
         const play = proto.play;
         proto.play = function playHeld(this: HTMLMediaElement) {
           settle(this);
-          return play.call(this);
+          const started = play.call(this);
+          started.then(() => onChange(this), () => {});
+          return started;
         };
-        for (const name of ['playing', 'pause', 'ended', 'emptied', 'volumechange']) {
-          win.addEventListener(name, onChange, { capture: true, signal: listening.signal });
-        }
+      }
+      // Every time: rrweb reopens the document to rebuild it, which drops them.
+      for (const name of ['pause', 'ended', 'emptied', 'volumechange']) {
+        win.addEventListener(name, onEvent, { capture: true, signal: listening.signal });
       }
       for (const frame of doc.querySelectorAll('iframe')) cover(frame.contentWindow);
     } catch { /* a frame this document may not read is not rebuilt either */ }
