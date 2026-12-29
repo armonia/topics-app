@@ -184,6 +184,10 @@ migration di dati sbagliata non ha ritorno.
   `scripts/backup-restore-check.ts` esce non-zero se la ricevuta manca, e' di un
   altro giorno, non corrisponde piu' al file locale o e' piu' vecchia di 2 giorni;
   la verifica non contatta il remoto (la rilettura avviene al momento della copia).
+  Il tempo concesso a ogni trasferimento cresce con lo snapshot (almeno 1 MB al
+  secondo, mai meno di dieci minuti); una connessione caduta si ritenta una volta
+  e la causa di un fallimento finisce in `<dati>/backups/offsite-failure.json`,
+  che la verifica riporta.
 
 Nota sulla finestra: un backup pre-migration resta il modo giusto per
 proteggere UNA migration distruttiva nota in anticipo (restore immediato, nome

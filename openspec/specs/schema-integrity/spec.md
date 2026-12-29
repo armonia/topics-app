@@ -366,4 +366,16 @@ prova del ripristino la segnala rossa.
 
 #### Scenario: la ricevuta non descrive lo snapshot di oggi
 - **GIVEN** una ricevuta mancante, di un altro snapshot, vecchia di piu' di 2 giorni, o un file locale modificato dopo la copia
-- **THEN** `verifyOffsite` SHALL rifiutare, e il messaggio SHALL nominare il file di configurazione quando manca la ricevuta
+- **THEN** `verifyOffsite` SHALL rifiutare, e il messaggio SHALL nominare il file di configurazione quando mancano sia la ricevuta sia la configurazione
+
+#### Scenario: lo snapshot e' cresciuto
+- **WHEN** un trasferimento (copia o rilettura) dura piu' di dieci minuti ma tiene almeno 1 MB al secondo
+- **THEN** SHALL riuscire: il tempo concesso dipende dalla dimensione, e una connessione muta per 60 secondi SHALL chiudersi da sola
+
+#### Scenario: la connessione cade una volta
+- **WHEN** un trasferimento perde la connessione e il computer risponde ancora
+- **THEN** SHALL essere ritentato una volta sola, e riuscire se il secondo tentativo arriva
+
+#### Scenario: la copia fallisce
+- **WHEN** il tempo scade, la connessione cade due volte o il computer smette di rispondere
+- **THEN** `backup-restore-check` SHALL uscire non-zero dicendo quella causa (con i byte arrivati, o "unknown" se non si possono chiedere)

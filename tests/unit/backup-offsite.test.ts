@@ -21,6 +21,9 @@
  * Each red test fails if its check is removed: the throw it expects comes
  * from exactly that check, and the good path beside it proves the test can
  * reach the check at all.
+ *
+ * The last group runs a fake `scp` as a real process: slow but within the time
+ * its size allows, out of time, dropped once, dropped twice, host gone.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -33,8 +36,11 @@ import {
   copyOffsite,
   loadOffsiteConfig,
   offsiteSlot,
+  scpTransfer,
+  askRemoteSize,
   sshAnswered,
   sshTarget,
+  transferTimeoutMs,
   verifyOffsite,
   waitForSsh,
   type OffsiteConfig,
@@ -89,11 +95,12 @@ function fakeRemote(): FakeRemote {
       const src = args[args.length - 2]!;
       const dest = args[args.length - 1]!;
       const slotOf = (remote: string) => remote.slice(remote.lastIndexOf("/") + 1);
-      if (dest.includes(":")) {
+      // By prefix, not by «:»: a Windows temp path has a colon too.
+      if (dest.startsWith(DEST)) {
         const bytes = Buffer.from(readFileSync(src));
         if (fake.corruptUpload) bytes[0] = ~bytes[0] & 0xff;
         writeFileSync(join(dir, slotOf(dest)), bytes);
-      } else if (src.includes(":")) {
+      } else if (src.startsWith(DEST)) {
         writeFileSync(dest, readFileSync(join(dir, slotOf(src))));
       } else {
         throw new Error("fake scp called with no remote side");
@@ -191,7 +198,22 @@ describe("verifyOffsite", () => {
 
   test("a missing receipt names the config file", () => {
     const dir = freshDir("offsite-no-receipt");
-    expect(() => verifyOffsite(dir, SNAPSHOT)).toThrow(/\.topics\/backup-offsite\.json/);
+    const home = freshDir("offsite-home-empty");
+    expect(() => verifyOffsite(dir, SNAPSHOT, new Date(), home)).toThrow(/configure ~\/\.topics\/backup-offsite\.json/);
+  });
+
+  test("with the config in place, a missing receipt does not ask to configure it", () => {
+    const home = freshDir("offsite-home-configured");
+    mkdirSync(join(home, ".topics"));
+    writeFileSync(join(home, ".topics", "backup-offsite.json"), JSON.stringify(cfg));
+    let message = "";
+    try {
+      verifyOffsite(freshDir("offsite-no-receipt-again"), SNAPSHOT, new Date(), home);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain("no off-disk copy");
+    expect(message).not.toContain("configure");
   });
 });
 
@@ -238,9 +260,9 @@ describe("waitForSsh", () => {
     const ssh = fakeSsh(3);
     // Count of ssh calls seen by each scp: both must be 3, so no scp left before the port answered.
     const seen: string[] = [];
-    const transfer: Transfer = (args) => {
+    const transfer: Transfer = (args, timeoutMs) => {
       seen.push(String(ssh.calls()));
-      return fake.transfer(args);
+      return fake.transfer(args, timeoutMs);
     };
     const receipt = copyOffsite(dir, SNAPSHOT, cfg, new Date(), transfer, {
       ...DEFAULT_SSH_WAIT,
@@ -280,9 +302,9 @@ describe("waitForSsh", () => {
 
   test("the default wait is 90 s, and the target is user@host", () => {
     expect(DEFAULT_SSH_WAIT.waitMs).toBe(90_000);
-    expect(sshTarget("zorah@100.92.197.74:E:/topics-backups")).toBe("zorah@100.92.197.74");
+    expect(sshTarget("backup@host.example.test:E:/topics-backups")).toBe("backup@host.example.test");
     const ssh = fakeSsh(1);
-    const tries = waitForSsh("zorah@100.92.197.74:E:/topics-backups", {
+    const tries = waitForSsh("backup@host.example.test:E:/topics-backups", {
       ...DEFAULT_SSH_WAIT,
       probe: ssh.probe,
       waitMs: 5_000,
@@ -296,6 +318,113 @@ describe("waitForSsh", () => {
     expect(sshAnswered(1)).toBe(true);
     expect(sshAnswered(255)).toBe(false);
     expect(sshAnswered(null)).toBe(false);
+  });
+});
+
+/**
+ * A fake `scp` run as a real process, so the timeout, the exit code and the
+ * stderr are the ones the job sees. `plan[i]` says what call number i does.
+ */
+function fakeScp(plan: ("ok" | "drop" | "denied")[], delayMs = 0): { transfer: Transfer; calls: () => string[][] } {
+  const dir = freshDir("offsite-scp");
+  const script = join(dir, "scp.js");
+  const log = join(dir, "calls");
+  writeFileSync(
+    script,
+    `const fs = require("fs");
+const path = require("path");
+const args = process.argv.slice(2);
+const log = ${JSON.stringify(log)};
+fs.appendFileSync(log, JSON.stringify(args) + "\\n");
+const step = ${JSON.stringify(plan)}[fs.readFileSync(log, "utf8").trim().split("\\n").length - 1] || "ok";
+const [src, dest] = args.slice(-2);
+const slot = (p) => path.join(${JSON.stringify(dir)}, p.slice(p.lastIndexOf("/") + 1));
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${delayMs});
+if (step === "drop") { process.stderr.write("scp: Connection closed"); process.exit(255); }
+if (step === "denied") { process.stderr.write("scp: Permission denied"); process.exit(1); }
+if (dest.startsWith("backup@")) fs.copyFileSync(src, slot(dest));
+else fs.copyFileSync(slot(src), dest);
+`,
+  );
+  return {
+    transfer: scpTransfer([process.execPath, script]),
+    calls: () => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]),
+  };
+}
+
+describe("a copy of a snapshot that keeps growing", () => {
+  const unknownSize = { remoteSize: () => null };
+
+  test("the time granted follows the size, at 1 MB per second at the least", () => {
+    expect(transferTimeoutMs(1_987_003_795)).toBeGreaterThanOrEqual(1_987_004);
+    expect(transferTimeoutMs(1_000)).toBe(600_000);
+  });
+
+  test("a transfer slower than the floor succeeds when its size allows the time", () => {
+    const dir = backupsWithSnapshot();
+    const scp = fakeScp([], 1_500);
+    // ~1 KB at 100 B/s asks for about 10 s, far over the 500 ms floor.
+    copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, {
+      ...unknownSize,
+      limits: { floorMs: 500, minBytesPerSec: 100 },
+    });
+    expect(verifyOffsite(dir, SNAPSHOT).name).toBe(SNAPSHOT);
+    expect(scp.calls()[0]).toContain("ServerAliveInterval=15");
+  }, 20_000);
+
+  test("out of time: the cause says at how many bytes, with no second try", () => {
+    const dir = backupsWithSnapshot();
+    const scp = fakeScp([], 5_000);
+    const options = { remoteSize: () => 512, limits: { floorMs: 1_000, minBytesPerSec: 1_000_000 } };
+    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, options)).toThrow(
+      `timed out after 1 s at 512 of ${SNAPSHOT_BYTES.length} bytes`,
+    );
+    expect(() => verifyOffsite(dir, SNAPSHOT)).toThrow(/timed out after 1 s at 512/);
+  }, 20_000);
+
+  test("a connection dropped once is tried again and succeeds", () => {
+    for (const plan of [["drop"], ["ok", "drop"]] as const) {
+      const dir = backupsWithSnapshot();
+      const scp = fakeScp([...plan]);
+      copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, unknownSize);
+      expect(scp.calls().length).toBe(3);
+      expect(verifyOffsite(dir, SNAPSHOT).name).toBe(SNAPSHOT);
+    }
+  });
+
+  test("dropped twice is red, and the check reports that cause", () => {
+    const dir = backupsWithSnapshot();
+    const scp = fakeScp(["drop", "drop"]);
+    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, unknownSize)).toThrow(/dropped twice/);
+    expect(scp.calls().length).toBe(2);
+    expect(() => verifyOffsite(dir, SNAPSHOT)).toThrow(/dropped twice.*Connection closed/);
+  });
+
+  test("a host gone after the drop is reported as switched off", () => {
+    const dir = backupsWithSnapshot();
+    const scp = fakeScp(["drop"]);
+    let probes = 0;
+    const goesDown: SshWait = { waitMs: 20, everyMs: 1, probe: () => (probes++ === 0 ? 0 : 255) };
+    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, goesDown, unknownSize)).toThrow(
+      /stopped answering \(switched off/,
+    );
+    expect(scp.calls().length).toBe(1);
+  });
+
+  test("a refusal that is not a dropped line is not retried", () => {
+    const dir = backupsWithSnapshot();
+    const scp = fakeScp(["denied"]);
+    expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, unknownSize)).toThrow(/Permission denied/);
+    expect(scp.calls().length).toBe(1);
+  });
+
+  test("the size on the host is read from an sftp listing", () => {
+    const script = join(freshDir("offsite-sftp"), "sftp.js");
+    writeFileSync(
+      script,
+      `process.stdout.write('sftp> ls -ln "E:/b/x"\\n-rw-rw-rw-    1 0        0        1465802402 Dec 29 07:00 E:/b/x\\n');`,
+    );
+    expect(askRemoteSize([process.execPath, script])("backup@host.example.test", "E:/b/x")).toBe(1_465_802_402);
   });
 });
 
