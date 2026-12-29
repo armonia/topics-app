@@ -254,6 +254,14 @@ pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value, asked: &WaitBranch
     put_to_wait(svc, args, task_id, asked.branch.as_deref()).map(Ok)
 }
 
+/// A wait nobody wrote is not over: a reduced database has no `mail_waits`.
+fn mail_wait_over(svc: &TaskService, wait_id: &str) -> Result<bool> {
+    if one(svc.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mail_waits'", &[])?.is_none() {
+        return Ok(false);
+    }
+    Ok(one(svc.db, "SELECT 1 FROM mail_waits WHERE id = ? AND status != 'open'", &[&wait_id])?.is_some())
+}
+
 fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&str>) -> Result<Task> {
     let by = said(args, "by").unwrap_or("agent");
     let reason = said(args, "reason");
@@ -272,6 +280,11 @@ fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&s
     let detail = js_text::trim(reason.unwrap_or("")).to_string();
     // A wait for a mail is parked on the wait itself, up to its own deadline.
     if let (Some(mail), Some(until)) = (said(args, "mailWaitId").filter(|m| !m.is_empty()), said(args, "until").filter(|u| !u.is_empty())) {
+        // While git answered the mail may have come and its wake found no card parked: parked
+        // now, the card would sleep until the deadline.
+        if mail_wait_over(svc, mail)? {
+            return Err(TaskError::new("wait_over", format!("the mail wait {mail} is no longer open")));
+        }
         let ts = svc.ports.now();
         let until_ms = ms_of(until).ok_or_else(|| invalid("until is not a date"))?;
         let head = if detail.is_empty() { "In attesa di una mail" } else { &detail };
