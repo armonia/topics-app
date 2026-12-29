@@ -9,6 +9,7 @@
  * usePaneOrdering) — eliminates the cycle and first-mount race.
  */
 
+import { UNNAMED_CHAT } from '../../../../../shared/chat-name';
 import { useEffect, useMemo, useRef } from 'react';
 import { DEFAULT_TOPIC_ICON } from '../../../lib/topicIcons';
 import type { Topic } from '../../../types';
@@ -48,7 +49,7 @@ export function useActivePaneState(args: UseActivePaneStateArgs): UseActivePaneS
       if (isDraftPaneId(id)) {
         map[id] = {
           id,
-          name: 'New Chat',
+          name: UNNAMED_CHAT,
           icon: DEFAULT_TOPIC_ICON,
           color: '#0066ff',
           sessionKey: draftSessionKey(id),

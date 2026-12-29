@@ -8,7 +8,6 @@ import { SidebarStatusBar, MobileTransportBand } from '../components/Sidebar/Sid
 import { MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
 import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
-import type { useSidebarState } from '../hooks/useSidebarState';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import { useOnScreenKeyboard } from '../lib/onScreenKeyboard';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
@@ -32,9 +31,7 @@ interface AppSidebarProps {
   wsStatus: ReturnType<typeof useWebSocket>['status'];
   topicsError: string | null;
   onWSMessage: ReturnType<typeof useWebSocket>['onMessage'];
-  sidebar: ReturnType<typeof useSidebarState>;
   menuPreferences: ReturnType<typeof useMenuPreferences>;
-  splitLayoutAvailable: boolean;
   setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
@@ -52,8 +49,8 @@ interface AppSidebarProps {
  */
 export function AppSidebar({
   sidebarRef, sidebarContentRef, isMobile, tabStrip, sidebarCollapsed, onToggleSidebar, sidebarWidth, floatingSplits,
-  topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
-  splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
+  topicsMenu, wsStatus, topicsError, onWSMessage, menuPreferences,
+  setSearchScope, setShowSearch, setShowChangelogFromMenu,
   handleQuickCreateTopic,
   boardInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
@@ -248,15 +245,10 @@ export function AppSidebar({
           <SidebarStatusBar
             // THE COMMANDS OF THE COLUMN COME DOWN HERE. On the desktop the
             // user card is the only door of the chrome: archived, view,
-            // panels, history, settings and the state of the machine live in
+            // history, settings and the state of the machine live in
             // its menu, not in a dropdown hanging off the title.
             commands={{
-              showArchived: sidebar.showArchived,
-              onToggleArchived: () => { sidebar.toggleShowArchived(); },
-              viewMode: sidebar.viewMode,
-              onViewModeChange: sidebar.setViewMode,
               preferences: menuPreferences,
-              splitLayoutAvailable,
               onOpenChangelog: (version) => setShowChangelogFromMenu(version),
             }}
           />

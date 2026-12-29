@@ -11,9 +11,20 @@ interface NoticePreferencePatch {
   sound?: Partial<NoticeSound> & { on?: boolean; quietHours?: { from: string; to: string; tz?: string | null } | null };
 }
 
+/** The person's choice for one type, as the server reads it. */
+export type NoticePreferenceView = {
+  type: NoticeType;
+  mac: boolean;
+  phone: boolean;
+  sound: NoticeSound & { on: boolean };
+};
+
 export const noticesApi = {
+  async list(): Promise<{ types: NoticePreferenceView[] }> {
+    return request('/notifications/preferences');
+  },
   /** The person's choice. Reserved route: once a key is registered the server asks for its signature. */
-  async choose(type: NoticeType, patch: NoticePreferencePatch): Promise<unknown> {
+  async choose(type: NoticeType, patch: NoticePreferencePatch): Promise<NoticePreferenceView> {
     // `personGesture` lets a refusal ask for that signature. Kept in a variable: a `RequestInit` literal may not name it.
     const init = { method: 'PUT', headers: INTERFACE, body: JSON.stringify(patch), personGesture: true as const };
     return request(`/notifications/preferences/${type}`, init);

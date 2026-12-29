@@ -747,6 +747,8 @@ export default defineConfig({
         "**/card-title-draft.spec.ts",
         // A project a sub-agent made stays in the column: the desktop shell is WebKit.
         "**/sidebar-subagent-project.spec.ts",
+        // Settings: radios, sliders and switches driven by keyboard, on the engine of the desktop shell.
+        "**/settings-page.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
         "**/system-memory-handoff.spec.ts",
         // The provisional chat tab of a project window: the clip of the gesture
@@ -755,6 +757,7 @@ export default defineConfig({
         // Every dialog: the focus, the sheet and the popover over the card, on the shell's engine.
         "**/dialog-shell.spec.ts",
         "**/dialog-guards.spec.ts",
+        "**/menu-kit.spec.ts",
         // The bell in groups, with the hub's items beside the waits of Topics.
         "**/bell-groups.spec.ts",
         // The Claude proxy's activity in the bell (the hub's Activity page), same reason as the bell.

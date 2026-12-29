@@ -1304,7 +1304,7 @@ delle sessioni Claude Code di quel progetto che nessuna chat di Topics possiede,
 dalla più recente, 20 alla volta, con: titolo (quello dato con /rename, poi quello
 generato, poi l'ultima domanda), ramo, quando, e «attiva adesso» se il transcript
 è stato toccato negli ultimi 15 minuti. Finché ce ne sono altre, l'ultima riga SHALL
-essere «Carica più vecchie», che aggiunge le 20 dopo. La parola dopo `/resume `
+essere «Carica precedenti», che aggiunge le 20 dopo. La parola dopo `/resume `
 SHALL filtrare su titolo e ramo.
 
 La lettura SHALL essere limitata: solo le cartelle dei transcript il cui nome
@@ -1337,10 +1337,10 @@ l'elenco vuoto, SHALL rispondere con una scheda che dice perché e dove guardare
 #### Scenario: più di una pagina
 - **GIVEN** un progetto con 25 transcript non posseduti da Topics
 - **WHEN** mando `/resume`
-- **THEN** l'elenco ha 20 righe e «Carica più vecchie»
+- **THEN** l'elenco ha 20 righe e «Carica precedenti»
 - **AND** le code lette sono 20
-- **WHEN** scelgo «Carica più vecchie»
-- **THEN** l'elenco ha 25 righe e «Carica più vecchie» non c'è più
+- **WHEN** scelgo «Carica precedenti»
+- **THEN** l'elenco ha 25 righe e «Carica precedenti» non c'è più
 
 #### Scenario: le cartelle degli altri progetti
 - **GIVEN** transcript recenti in una cartella di un altro progetto

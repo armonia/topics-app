@@ -354,12 +354,14 @@ const NOT_AN_OBJECT: Record<string, string> = {
   // Choices inside a picker that is open: the picker IS the menu, and a choice has one verb, «pick».
   'components/Shared/Select.tsx#option': 'a choice in an open select',
   'components/Browser/NewTabRows.tsx#option': 'a row of the new-tab field, a result or a kind of tab to create: the list is itself made of verbs',
+  'components/SettingsPage/SettingsPane.tsx#option': 'a result while searching a setting: its one verb is going there',
   'components/Board/ProjectPicker.tsx#option': 'a choice in the project picker',
   'components/Board/TaskMetadata.tsx#option': 'a choice in a metadata picker (owner, model, priority)',
   'components/Board/TaskHeader.tsx#option': 'a choice in a header picker',
   'components/Board/FloatingTaskComposer.tsx#option': 'a choice in the composer\'s picker',
   'components/Board/FilterTokenField.tsx#option': 'a suggestion while typing a filter',
   'components/Chat/ChatInput.tsx#option': 'a suggestion while typing a message',
+  'components/Shared/SuggestField.tsx#option': 'a name proposed while typing',
   'components/Chat/ResumePicker.tsx#option': 'a choice in the resume picker',
   // View switches: a tab of a segmented control is a filter on the pane, not a thing.
   'components/Features/FeaturesPane.tsx#tab': 'the view switch of the features pane',

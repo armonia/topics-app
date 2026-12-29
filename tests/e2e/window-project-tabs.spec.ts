@@ -295,7 +295,7 @@ test("a second tab of the project dropped on the window joins the first; Riporta
 
   await tabOf(torn, FILE_TAB).click();
   const back = torn.getByTestId("window-reattach");
-  await expect(back).toHaveText("Riporta");
+  await expect(back).toHaveText("Riporta qui");
   for (const width of [375, 768, 3440, 1440]) {
     await torn.setViewportSize({ width, height: 900 });
     await expect(back).toBeInViewport({ ratio: 1 });

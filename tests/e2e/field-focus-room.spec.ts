@@ -8,7 +8,7 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { haloFaults } from "./helpers/halo-room";
-import { openHomePanel, openOrganizationPage, requestUserMenuLevel } from "./helpers/user-menu";
+import { openHomePanel, openOrganizationPage, openSettingsFromMenu, openUserMenuLevel, requestUserMenuLevel } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -32,9 +32,9 @@ const SURFACES: Record<string, (page: Page) => Promise<unknown>> = {
     await page.getByTestId(`pane-tab-${chat}`).click({ button: "right" });
     await page.getByTestId("tab-sheet").getByRole("menuitem", { name: "Impostazioni della chat" }).click();
   },
-  plan: (page) => requestUserMenuLevel(page, "plan"),
-  appearance: (page) => requestUserMenuLevel(page, "appearance"),
-  notifications: (page) => requestUserMenuLevel(page, "notifications"),
+  plan: (page) => openUserMenuLevel(page, "plan"),
+  appearance: (page) => openSettingsFromMenu(page, "appearance"),
+  notifications: (page) => openSettingsFromMenu(page, "notifications"),
   devices: (page) => requestUserMenuLevel(page, "devices"),
   machines: (page) => requestUserMenuLevel(page, "nodes"),
   providers: (page) => openHomePanel(page, "providers"),
