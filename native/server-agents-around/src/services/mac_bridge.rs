@@ -11,6 +11,7 @@ use base64::Engine;
 use hmac::{Hmac, Mac};
 use regex::Regex;
 use sha2::Sha256;
+use topics_server_core::visual_proof_ask;
 use url::Url;
 
 use super::js;
@@ -323,13 +324,23 @@ fn mac_only_work(text: &str) -> bool {
     re.is_match(&text.to_ascii_lowercase())
 }
 
+/// A URL a shot may load: readable, and not on this machine or its LAN.
+fn public_url(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|u| !is_private_host(u.host_str().unwrap_or_default()))
+}
+
 /// Does the bridge cover everything that keeps this card on this machine?
-pub fn bridge_covers(cfg: &BridgeConfig, text: Option<&str>, description: Option<&str>, extra_roots: &[String]) -> bool {
+pub fn bridge_covers(cfg: &BridgeConfig, text: Option<&str>, description: Option<&str>, bar: Option<&str>, extra_roots: &[String]) -> bool {
     if !cfg.enabled {
         return false;
     }
     let all = format!("{}\n{}", text.unwrap_or_default(), description.unwrap_or_default());
     if mac_only_work(&all) || cited_card_attachments(&all).is_some() {
+        return false;
+    }
+    // A visual proof is covered only when one screenshot can give it; the bar asks too.
+    let asked = visual_proof_ask::all_text(text, description, bar);
+    if visual_proof_ask::asks_visual_proof(&asked) && !visual_proof_ask::one_shot_covers(&asked, public_url) {
         return false;
     }
     cited_mac_paths(&all).iter().all(|p| check_bridge_path(cfg, p, extra_roots).is_ok())
@@ -628,9 +639,14 @@ pub(crate) mod tests {
         assert_eq!(cited_card_attachments("see the attachments of 1a2b3c4d").as_deref(), Some("attachments of 1a2b3c4d"));
         assert_eq!(cited_card_attachments("the defaced attachments"), None);
         let cfg = config("/h", true);
-        assert!(bridge_covers(&cfg, Some("fix the css"), None, &[]));
-        assert!(!bridge_covers(&cfg, Some("open XCode"), None, &[]));
-        assert!(!bridge_covers(&config("/h", false), Some("x"), None, &[]));
+        assert!(bridge_covers(&cfg, Some("fix the css"), None, None, &[]));
+        assert!(!bridge_covers(&cfg, Some("open XCode"), None, None, &[]));
+        // `dispatch-overflow.visual-return.test.ts`: one shot of a public page, never a comparison.
+        assert!(bridge_covers(&cfg, None, Some("Screenshot di https://example.com/page"), None, &[])); // allow-italian: the words a card is written with
+        assert!(!bridge_covers(&cfg, None, Some("Screenshot di https://localhost:3000/"), None, &[])); // allow-italian: the words a card is written with
+        assert!(!bridge_covers(&cfg, None, Some("Screenshot della pagina nuova"), None, &[])); // allow-italian: the words a card is written with
+        assert!(!bridge_covers(&cfg, Some("Header"), None, Some("immagini di confronto"), &[])); // allow-italian: the words a card is written with
+        assert!(!bridge_covers(&config("/h", false), Some("x"), None, None, &[]));
     }
 
     struct Shot;

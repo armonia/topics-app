@@ -1,6 +1,8 @@
 //! `server/services/red-bounce.ts`: a red card goes back to its agent by
 //! itself. Pure: the router reads the card and executes.
 
+use topics_server_core::cloud_visual_proof::NO_PICTURES_NOTE;
+
 use crate::ports::{js_text, BoardText};
 
 pub const MAX_AUTO_BOUNCES: usize = 3;
@@ -16,7 +18,7 @@ const INHERITED_RED_CARDS: usize = 3;
 pub const INHERITED_RED_WINDOW_MS: i64 = 3 * 3_600_000;
 
 pub fn is_system_send_back(content: &str) -> bool {
-    [RED_BOUNCE_NOTE, NODE_PRE_REVIEW_RED_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE, DELIVERY_REFUSED_NOTE].iter().any(|note| content.starts_with(note))
+    [RED_BOUNCE_NOTE, NODE_PRE_REVIEW_RED_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE, DELIVERY_REFUSED_NOTE, NO_PICTURES_NOTE].iter().any(|note| content.starts_with(note))
 }
 
 pub fn node_pre_review_red_message(round: usize, red: &str) -> String {

@@ -66,3 +66,5 @@ mod resume_test;
 mod restart_test;
 #[cfg(test)]
 mod frames_test;
+#[cfg(test)]
+mod pictures_test;

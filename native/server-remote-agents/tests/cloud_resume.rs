@@ -332,3 +332,31 @@ async fn a_session_is_resumed_only_inside_the_round_it_started_in() {
     let left: Value = serde_json::from_slice(&std::fs::read(stage.root.join("state").join("runs.json")).unwrap()).unwrap();
     assert_eq!(left.as_object().unwrap().keys().collect::<Vec<_>>(), [&second]);
 }
+
+#[tokio::test]
+async fn the_pictures_committed_on_the_branch_come_back_as_attachments() {
+    let stage = Stage::new("pictures");
+    let node = stage.node();
+    let sid = stage.start(&node).await;
+    let (branch, _) = stage.work();
+    let origin = stage.root.join("origin");
+    git(&origin, &["checkout", "-q", &branch]);
+    std::fs::create_dir(origin.join(".topics-proof")).unwrap();
+    std::fs::write(origin.join(".topics-proof").join("after.png"), [0x89, 0x50, 0x00, 0xff]).unwrap();
+    git(&origin, &["add", "-f", ".topics-proof"]);
+    git(&origin, &["commit", "-q", "-m", "pictures"]);
+    git(&origin, &["rm", "-rq", ".topics-proof"]);
+    git(&origin, &["commit", "-q", "-m", "remove pictures"]);
+    git(&origin, &["checkout", "-q", "main"]);
+    stage.emit(result("r1", "done"));
+
+    node.read_run(&sid).await.unwrap();
+    let report = node.read_run(&sid).await.unwrap();
+    assert_eq!(report.dispatch_state, "delivered");
+    let note = report.comments.iter().find(|c| c.media.is_some()).expect("a comment with the pictures");
+    assert_eq!(note.content, "Immagini della sessione cloud."); // allow-italian: text a person reads
+    let paths = note.media.clone().unwrap();
+    assert_eq!(paths, [format!("cloud-proof:{sid}/after.png")]);
+    assert_eq!(node.fetch_media(&paths[0]).await, Some(vec![0x89, 0x50, 0x00, 0xff]));
+    assert_eq!(node.fetch_media("cloud-proof:other/after.png").await, None);
+}

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use serde_json::{json, Value};
 
-use super::landing::{Landing, Planted};
+use super::landing::{is_cloud_run, Landing, Planted};
 use super::*;
 use crate::core::parse_iso;
 
@@ -79,6 +79,7 @@ impl RemoteNodeLane {
                 lane.resume_transport(&id, branch.as_deref()).await;
                 lane.measuring.borrow_mut().shift_remove(&id);
             }
+            let cloud = is_cloud_run(lane.ports.base_url_of(&machine_id).as_deref());
             lane.finish_landing(Landing {
                 task_id: id.clone(),
                 name: lane.node_name(&machine_id),
@@ -92,6 +93,7 @@ impl RemoteNodeLane {
                 dispatch_error: None,
                 report_commit: commit,
                 delegated,
+                cloud,
                 machine_id,
                 node_comments: Vec::new(),
             })

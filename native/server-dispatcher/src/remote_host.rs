@@ -110,6 +110,9 @@ impl RemoteNodeHost for EngineHost {
     fn machine_fits_elsewhere(&self, task: &Value, skip: &[String]) -> Option<bool> {
         self.with(|e| e.machine_fits_elsewhere(task, skip))
     }
+    fn picture_machine_exists(&self, task: &Value, skip: &[String]) -> Option<bool> {
+        self.with(|e| e.picture_machine_exists(task, skip))
+    }
     fn has_media_save(&self) -> bool {
         self.ports.has_media_save()
     }

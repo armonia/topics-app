@@ -1,7 +1,9 @@
-//! The first message of a cloud session: the card, the branch to push and the
-//! delivery rules.
+//! `claude-cloud/session-prompt.ts`: the first message of a cloud session, the
+//! card, the branch to push and the delivery rules.
 
 use serde::Deserialize;
+use topics_server_core::cloud_visual_proof::proof_instructions;
+use topics_server_core::visual_proof_ask::{all_text, asks_visual_proof};
 
 use super::js;
 
@@ -54,6 +56,11 @@ pub fn session_prompt(body: &CreateRunBody, branch: &str, revision: &str, bridge
         // The harness may force its own name or a suffix on the branch: that one wins.
         "Se la tua sessione ti impone un altro nome di ramo, o un suffisso, usa quello. In ogni caso, prima di chiudere, fai push del ramo con `git push -u origin HEAD`: il lavoro che resta solo nella sessione si perde.".into(),
         "Non aprire pull request e non toccare altri rami.".into(),
+    ]);
+    if asks_visual_proof(&all_text(Some(&body.text), body.description.as_deref(), None)) {
+        lines.push(proof_instructions());
+    }
+    lines.extend([
         // The cloud box has no settings file of ours: the attribution is switched off by instruction.
         "Nei messaggi di commit non aggiungere mai righe `Co-Authored-By` né «Generated with Claude Code»: se la tua configurazione le aggiunge, toglile prima del commit.".into(),
     ]);
@@ -69,4 +76,23 @@ pub fn session_prompt(body: &CreateRunBody, branch: &str, revision: &str, bridge
     }
     lines.push("Chiudi con un riassunto breve: cosa hai cambiato e come l'hai verificato.".into());
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use topics_server_core::cloud_visual_proof::PROOF_DIR;
+
+    use super::*;
+
+    /// `dispatch-overflow.visual-return.test.ts`: the session is told how to send the pictures back.
+    #[test]
+    fn a_card_asking_for_pictures_is_told_how_to_send_them_back() {
+        let asking = CreateRunBody { text: "Header".into(), description: Some("Allega le immagini di confronto della pagina sul ramo.".into()), ..Default::default() }; // allow-italian: the words a card is written with
+        let prompt = session_prompt(&asking, "b", "main", "");
+        assert!(prompt.contains(PROOF_DIR));
+        // Before the attribution rule, as Bun orders the lines.
+        assert!(prompt.find(PROOF_DIR) < prompt.find("Co-Authored-By"));
+        let plain = CreateRunBody { description: Some("Rename".into()), ..asking };
+        assert!(!session_prompt(&plain, "b", "main", "").contains(PROOF_DIR));
+    }
 }

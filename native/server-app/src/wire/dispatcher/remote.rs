@@ -117,6 +117,9 @@ impl RemoteNodePorts for RemoteNodes {
     fn run_deliver_hook(&self, payload: &Value) -> PortFuture<PortResult<Value>> {
         delivery::run_deliver_hook(self, payload)
     }
+    fn is_person_word(&self, comment: &Value) -> bool {
+        delivery::is_person_word(&self.app, comment)
+    }
     fn node_pre_review_bounces(&self, comments: &[Value]) -> i64 {
         delivery::node_pre_review_bounces(self, comments)
     }

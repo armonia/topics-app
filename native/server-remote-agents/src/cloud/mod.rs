@@ -11,6 +11,7 @@ pub mod accounts;
 pub mod api;
 pub mod capacity;
 pub mod commands;
+pub mod delivery_bundle;
 pub mod creds;
 pub mod events;
 mod flight;

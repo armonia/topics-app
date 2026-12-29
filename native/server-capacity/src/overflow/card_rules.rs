@@ -5,9 +5,10 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::Deserialize;
+use topics_server_core::visual_proof_ask::asks_visual_proof;
 
 use super::machines::OverflowMachine;
-use super::text::{filled, is_space, trim, units, widened};
+use super::text::{filled, is_space, trim, units};
 use super::Overflow;
 use crate::js_compat::{fixed, SPACE};
 
@@ -94,25 +95,6 @@ static GH_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     fixed(r"(?i-u)(^|(?u-i:[^0-9A-Za-z_-]))gh (auth|run|pr|api|issue|workflow|release)\b|ci-queue-report|github actions")
 });
 
-/// A card whose own text asks for a visual proof: a node has no browser to take it.
-static VISUAL_PROOF_TEXT: LazyLock<Regex> = LazyLock::new(|| {
-    let image_word = r"\b(?:screen ?shots?|screens?|photos?|pictures?|images?|visual(?:ly)?|visiv[aeio]|videos?|captures?|cattur[ae]|side[- ]by[- ]side|affianc(?:a|are|at[aeio])|foto|immagin[ei]|schermat[ae]|(?:375|390|1440)(?:px)?)\b"; // allow-italian: the words a card is written with
-    let before_after = r"\b(?:prima\s*(?:/|e)\s*(?:il\s+)?dopo|before\s*(?:/|and)\s*after)\b"; // allow-italian: the words a card is written with
-    let near = r"[^\n]{0,40}?";
-    let parts = [
-        r"\bscreen ?shots?\b|visual[- ]proof|prova visiva".to_string(), // allow-italian: the words a card is written with
-        format!("{image_word}{near}{before_after}"),
-        format!("{before_after}{near}{image_word}"),
-        r"\b(?:a|at)\s+1440\b(?u:[^\n\r\x{2028}\x{2029}]){0,20}\b375\b".to_string(),
-        r"\b(?:foto|immagini|screens?)\s+(?:prima|before)\b".to_string(), // allow-italian: the words a card is written with
-    ];
-    fixed(&format!("(?i-u){}", pattern(&parts.join("|"))))
-});
-
-fn asks_visual_proof(text: &str) -> bool {
-    VISUAL_PROOF_TEXT.is_match(&widened(text))
-}
-
 /// Takes out every path under `root` that ends at a separator, a quote or a stop.
 fn without_repo_paths(text: &str, root: &str) -> String {
     let ends = |c: char| is_space(c) || matches!(c, '`' | '\'' | '"' | ')');
@@ -133,11 +115,18 @@ fn without_repo_paths(text: &str, root: &str) -> String {
     out + rest
 }
 
+/// The same as [`effective_requires`] without the browser the text adds: what a
+/// cloud session must have when the pictures are not a reason to keep the card
+/// off it. It has a browser of its own and its pictures come back with the branch.
+pub fn requires_without_pictures(card: &OverflowCard) -> Option<Vec<String>> {
+    card.requires.clone().or_else(|| GH_TEXT.is_match(&card.words_and_bar()).then(|| vec!["tool:gh".to_string()]))
+}
+
 /// What a card needs from a machine: its declared list, or `tool:gh` when its
 /// words call for it. A visual proof adds `tool:browser` even to a declared list.
 pub fn effective_requires(card: &OverflowCard) -> Option<Vec<String>> {
     let all = card.words_and_bar();
-    let base = card.requires.clone().or_else(|| GH_TEXT.is_match(&all).then(|| vec!["tool:gh".to_string()]));
+    let base = requires_without_pictures(card);
     let browser = "tool:browser".to_string();
     if !asks_visual_proof(&all) || base.as_ref().is_some_and(|b| b.contains(&browser)) {
         return base;

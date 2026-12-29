@@ -2978,6 +2978,7 @@ dependencies = [
  "hyper-util",
  "indexmap",
  "libc",
+ "regex",
  "rusqlite",
  "ryu-js",
  "serde",

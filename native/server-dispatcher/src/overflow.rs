@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use indexmap::{IndexMap, IndexSet};
 use serde_json::{json, Value};
+use topics_server_core::cloud_visual_proof::pictureless_rounds;
 use tokio::task::spawn_local;
 use topics_server_core::js;
 
@@ -171,7 +172,13 @@ impl Engine {
         let mute = self.ports.machine_mute(&pinned, now);
         let card = described(task);
         let requires = self.ports.effective_requires(&card);
-        let lacks_requires = !self.ports.machine_fits_requires(&pinned, requires.as_deref());
+        // A cloud card sent back for its pictures gets one more round there, to read why.
+        let needs = if str_of(&pinned, "kind") == "cloud" && self.owes_picture_round(task.id()) {
+            self.ports.requires_without_pictures(&card)
+        } else {
+            requires.clone()
+        };
+        let lacks_requires = !self.ports.machine_fits_requires(&pinned, needs.as_deref());
         let forbidden = self.ports.machine_forbidden(&pinned, &blocked);
         let lacks_model = self.ports.machine_lacks_model(&pinned, model.as_deref());
         if !(forbidden || lacks_model || lacks_requires || mute) {
@@ -502,14 +509,14 @@ impl Engine {
         let model = wanted_model(task, dispatch_model);
         let card_mb = self.predicted_mb_of(task, dispatch_model);
         let Some(Ok(machines)) = self.sent_machines() else { return false };
-        let requires = self.ports.effective_requires(&card);
+        let bridged = cloud_only && self.bridge_covers(task, &card);
         machines.iter().any(|m| {
             let id = str_of(m, "id");
             Some(id) != local.as_deref()
                 && !skip.iter().any(|s| s == id)
                 && yes(m, "online")
                 && (!cloud_only || str_of(m, "kind") == "cloud")
-                && self.ports.machine_fits_requires(m, requires.as_deref())
+                && self.fits_card(m, &card, bridged)
                 && !self.ports.machine_lacks_model(m, model.as_deref())
                 && self.has_room(m, Some(card_mb))
         })
@@ -657,7 +664,6 @@ impl Engine {
             None => return false,
         };
         let skip = string_list(task, "overflowSkipMachines");
-        let requires = self.ports.effective_requires(&card);
         let machines: Vec<Value> = listed
             .into_iter()
             .filter(|m| {
@@ -665,7 +671,7 @@ impl Engine {
                 id != local
                     && (!cloud_only || str_of(m, "kind") == "cloud")
                     && !skip.iter().any(|s| s == id)
-                    && self.ports.machine_fits_requires(m, requires.as_deref())
+                    && self.fits_card(m, &card, cloud_only)
                     && round.by_machine.get(id).copied().unwrap_or(0) < OVERFLOW_MAX_PER_ROUND
             })
             .collect();
@@ -826,16 +832,73 @@ impl Engine {
         self.ports.local_capabilities().map(|c| self.ports.missing_capabilities(&c, &requires)).unwrap_or_default()
     }
 
+    /// The wait reason of a declared card no free machine can take, naming one
+    /// that has what it needs. When the browser its text adds is what no machine
+    /// has, the line says so.
     pub fn capability_wait(self: &Rc<Self>, task: &Task, missing: &[String]) -> String {
         let local = self.local_id();
-        let requires = task.get("requires").filter(|r| r.is_array()).map(|_| string_list(task, "requires"));
-        let holder = match self.machines() {
-            Some(Ok(list)) => list
-                .iter()
-                .find(|m| Some(str_of(m, "id")) != local.as_deref() && self.ports.machine_fits_requires(m, requires.as_deref()))
-                .map(|m| str_of(m, "name").to_string()),
-            _ => None,
+        let card = described(task);
+        let others: Vec<Value> = match self.machines() {
+            Some(Ok(list)) => list.into_iter().filter(|m| Some(str_of(m, "id")) != local.as_deref()).collect(),
+            _ => Vec::new(),
         };
-        self.ports.capability_wait_reason(missing, holder.as_deref())
+        let (root, home) = self.repo_of(task);
+        let bridged = !others.is_empty() && self.ports.needs_mac_bridge(&card, root.as_deref(), &home) && self.bridge_covers(task, &card);
+        if let Some(holder) = others.iter().find(|m| self.fits_card(m, &card, bridged)) {
+            return self.ports.capability_wait_reason(missing, Some(str_of(holder, "name")));
+        }
+        let pictureless = self.ports.requires_without_pictures(&card);
+        if !others.iter().any(|m| self.ports.machine_fits_requires(m, pictureless.as_deref())) {
+            return self.ports.capability_wait_reason(missing, None);
+        }
+        let what = self.ports.describe_missing(missing);
+        format!("serve {what} e un browser, perché il testo o la barra chiede una foto: nessuna macchina ha entrambi. Per sbloccarla: dichiara il browser (TOPICS_DECLARED_TOOLS=browser) su una macchina che ha {what}, oppure togli il requisito") // allow-italian: text a person reads
+    }
+
+    /// Whether a machine has what the card needs. `bridged` = the Mac bridge
+    /// covers the card, picture included: the cloud then needs no declared browser.
+    fn fits_card(self: &Rc<Self>, machine: &Value, card: &Value, bridged: bool) -> bool {
+        let requires = if bridged && str_of(machine, "kind") == "cloud" {
+            self.ports.requires_without_pictures(card)
+        } else {
+            self.ports.effective_requires(card)
+        };
+        self.ports.machine_fits_requires(machine, requires.as_deref())
+    }
+
+    fn bridge_covers(self: &Rc<Self>, task: &Task, card: &Value) -> bool {
+        self.mac_bridge_for(task).is_some_and(|bridge| self.ports.mac_bridge_covers(card, &string_list(&bridge, "roots")).unwrap_or(false))
+    }
+
+    /// The card was sent back once for its pictures and has not read why yet.
+    fn owes_picture_round(self: &Rc<Self>, task_id: &str) -> bool {
+        let Ok(Some(found)) = self.ports.get(task_id, None) else { return false };
+        let Some(comments) = found["comments"].as_array() else { return false };
+        pictureless_rounds(comments, |c| self.ports.is_person_word(c)) == 1
+    }
+
+    /// Whether a machine outside `skip` can take this card AND photograph it: an
+    /// online node with all it needs, or this machine, whose own browser takes
+    /// the review shots whether or not it declares one.
+    pub fn picture_machine_exists(self: &Rc<Self>, task: &Value, skip: &[String]) -> bool {
+        let card = described(task);
+        let local = self.local_id();
+        let machines = match self.machines() {
+            Some(Ok(list)) => list,
+            Some(Err(_)) => return true,
+            None => Vec::new(),
+        };
+        let node_fits = machines.iter().any(|m| {
+            let id = str_of(m, "id");
+            Some(id) != local.as_deref() && str_of(m, "kind") == "node" && yes(m, "online") && !skip.iter().any(|s| s == id) && self.fits_card(m, &card, false)
+        });
+        if node_fits {
+            return true;
+        }
+        let needs = self.ports.requires_without_pictures(&card).unwrap_or_default();
+        match self.ports.local_capabilities() {
+            Some(capabilities) => self.ports.missing_capabilities(&capabilities, &needs).is_empty(),
+            None => needs.is_empty(),
+        }
     }
 }

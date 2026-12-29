@@ -8,6 +8,7 @@
 mod bun;
 mod caller;
 mod channels_db;
+pub mod cloud_visual_proof;
 mod db;
 pub mod dirs;
 mod events;
@@ -22,6 +23,7 @@ pub mod reconciler_mode;
 pub mod server_jobs;
 pub mod settings;
 pub mod step_owners;
+pub mod visual_proof_ask;
 pub mod worktree_birth;
 
 use std::convert::Infallible;

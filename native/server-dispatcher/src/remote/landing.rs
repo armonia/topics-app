@@ -6,8 +6,14 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
+use topics_server_core::cloud_visual_proof::{
+    no_pictures_message, no_pictures_move_note, no_pictures_park_reason, pictureless_rounds, returned_pictures, NO_PICTURES_SKIP_MS,
+};
+use topics_server_core::js;
+use topics_server_core::visual_proof_ask::{all_text, asks_visual_proof};
 
 use super::*;
+use crate::ports::PortError;
 use crate::remote_node_empty::return_empty_node_run_to_todo;
 use crate::support::utf16_prefix;
 
@@ -39,6 +45,8 @@ pub(super) struct Landing {
     pub dispatch_error: Option<String>,
     pub report_commit: Option<String>,
     pub delegated: bool,
+    /// The run was a session of Claude's cloud: its pictures come back with the branch.
+    pub cloud: bool,
     /// For the `task-deliver` hook.
     pub machine_id: String,
     pub node_comments: Vec<Value>,
@@ -51,6 +59,10 @@ fn node_stat(raw: Option<&Value>) -> Value {
         (Some(files), Some(insertions), Some(deletions)) => json!({ "filesChanged": files, "insertions": insertions, "deletions": deletions }),
         _ => Value::Null,
     }
+}
+
+pub(super) fn is_cloud_run(base_url: Option<&str>) -> bool {
+    base_url.is_some_and(|url| url.starts_with("claude-cloud:"))
 }
 
 fn owned(value: &Value, key: &str) -> Option<String> {
@@ -181,6 +193,7 @@ impl RemoteNodeLane {
             dispatch_error: owned(report, "dispatchError"),
             report_commit: owned(report, "deliveryCommit"),
             delegated: node.delegation.is_some(),
+            cloud: is_cloud_run(Some(&node.base_url)),
             machine_id: node.machine_id.clone(),
             node_comments: array(report, "comments").to_vec(),
         })
@@ -272,6 +285,9 @@ impl RemoteNodeLane {
                 return self.park_node_card(&card, &self.ports.node_pre_review_exhausted_reason(name, red));
             }
         }
+        if l.cloud && planted.planted && dispatch_error.is_none() && self.send_back_for_pictures(task_id, name) {
+            return;
+        }
         let commit = planted.commit.as_deref().filter(|c| !c.is_empty());
         let report_commit = l.report_commit.as_deref();
         // A run with no branch blocks the machine for this repository and goes elsewhere, a few times.
@@ -354,6 +370,51 @@ impl RemoteNodeLane {
                 });
             }
         }
+    }
+
+    /// A cloud delivery that owes pictures and brought none does not enter
+    /// review. First round: back to the session with the reason. Second: off the
+    /// cloud, to a machine with a browser, or parked when there is none.
+    /// `true` = handled.
+    fn send_back_for_pictures(&self, task_id: &str, name: &str) -> bool {
+        let Some(got) = self.host.get_task(task_id) else { return false };
+        let Some(task) = got.get("task").filter(|t| !t.is_null()) else { return false };
+        let comments = array(&got, "comments");
+        let asked = all_text(text(task, "text"), text(task, "description"), text(task, "bar"));
+        if !asks_visual_proof(&asked) || returned_pictures(comments) {
+            return false;
+        }
+        let again = pictureless_rounds(comments, |c| self.ports.is_person_word(c)) > 0;
+        let written = if !again {
+            self.host.release_and_emit(&requeue_args(task_id)).and_then(|_| {
+                self.host.add_comment(&json!({ "taskId": task_id, "author": "system", "content": no_pictures_message() }))
+            })
+        } else {
+            self.leave_the_cloud(task, task_id, name)
+        };
+        written.map_err(|err| self.log_error(&format!("node: card {task_id} without pictures not sent back"), &err)).is_ok()
+    }
+
+    /// The second round without pictures: written here and not through
+    /// `requeue_off_machine`, whose sole-machine branch would keep the card on
+    /// the cloud.
+    fn leave_the_cloud(&self, task: &Value, task_id: &str, name: &str) -> Result<(), PortError> {
+        let mut skipped = strings(task, "overflowSkipMachines");
+        skipped.extend(text(task, "machineId").map(str::to_owned));
+        if self.host.picture_machine_exists(task, &skipped) == Some(false) {
+            self.host.add_comment(&json!({ "taskId": task_id, "author": "system", "content": no_pictures_move_note(name) }))?;
+            self.park_node_card(task, &no_pictures_park_reason());
+            return Ok(());
+        }
+        self.host.release_and_emit(&requeue_args(task_id))?;
+        let mut patch = json!({ "machineId": null });
+        if let (false, Some(map)) = (skipped.is_empty(), patch.as_object_mut()) {
+            let joined = skipped.into_iter().collect::<IndexSet<_>>().into_iter().collect::<Vec<_>>().join(",");
+            map.insert("overflowSkip".into(), json!({ "machineId": joined, "until": js::iso_time(self.host.wall_ms() + NO_PICTURES_SKIP_MS) }));
+        }
+        let left = self.host.update(&json!({ "taskId": task_id, "actor": "agent", "by": "dispatcher", "patch": patch }))?;
+        self.host.emit(&left);
+        self.host.add_comment(&json!({ "taskId": task_id, "author": "system", "kind": "service", "content": no_pictures_move_note(name) }))
     }
 
     /// The checks before review and the move to it: the end of every landing.

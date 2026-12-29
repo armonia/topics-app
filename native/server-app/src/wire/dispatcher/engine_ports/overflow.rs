@@ -127,6 +127,15 @@ impl OverflowPorts for DispatcherHost {
     fn effective_requires(&self, value: &Value) -> Option<Vec<String>> {
         topics_server_capacity::api::effective_requires(&card(value)?)
     }
+    fn requires_without_pictures(&self, value: &Value) -> Option<Vec<String>> {
+        topics_server_capacity::api::requires_without_pictures(&card(value)?)
+    }
+    fn is_person_word(&self, comment: &Value) -> bool {
+        super::super::remote::delivery::is_person_word(&self.app, comment)
+    }
+    fn describe_missing(&self, missing: &[String]) -> String {
+        capabilities::describe_missing(missing)
+    }
     fn machine_fits_requires(&self, value: &Value, requires: Option<&[String]>) -> bool {
         machine(value).is_some_and(|m| RULES.fits_requires(&m, requires))
     }

@@ -184,6 +184,15 @@ pub(super) fn run_deliver_hook(lane: &RemoteNodes, payload: &Value) -> PortFutur
     })
 }
 
+/// A word a person wrote on the card (`isPersonWord`, red-bounce).
+pub(in crate::wire::dispatcher) fn is_person_word(app: &App, comment: &Value) -> bool {
+    let Some(words) = app.services.find::<SharedPorts>() else {
+        eprintln!("[node-delivery] not wired: server-app::wire::shared::SharedPorts (no word counts as a person's)");
+        return false;
+    };
+    serde_json::from_value::<RedBounceComment>(comment.clone()).is_ok_and(|c| red_bounce::is_person_word(&*words, &c))
+}
+
 pub(super) fn node_pre_review_bounces(lane: &RemoteNodes, comments: &[Value]) -> i64 {
     let Some(words) = lane.app.services.find::<SharedPorts>() else {
         eprintln!("[node-delivery] not wired: server-app::wire::shared::SharedPorts (refusals before review are not counted)");
