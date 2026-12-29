@@ -103,6 +103,7 @@ fn a_card_whose_delivery_is_being_gated_is_not_an_orphan() {
 #[test]
 fn who_waits_for_a_busy_engine_is_listed_and_does_not_stop_the_runtime() {
     use std::sync::mpsc;
+    const FROM: u32 = line!();
     const SOON: Duration = Duration::from_secs(20);
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
     let handle = Handle::spawn(Fake::new()).expect("engine thread");
@@ -128,7 +129,9 @@ fn who_waits_for_a_busy_engine_is_listed_and_does_not_stop_the_runtime() {
     let (answer, answered) = mpsc::channel();
     runtime.spawn(async move { answer.send(()) });
     let alive = answered.recv_timeout(Duration::from_secs(3)).is_ok();
-    let listed = || topics_server_core::open_paths().iter().filter(|(at, _)| at.file() == file!()).count();
+    // Only what this test asked: the tests beside it in this file wait for engines too.
+    let own = FROM..line!();
+    let listed = || topics_server_core::open_paths().iter().filter(|(at, _)| at.file() == file!() && own.contains(&at.line())).count();
     let until = std::time::Instant::now() + SOON;
     while alive && listed() < 3 && std::time::Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
@@ -166,4 +169,28 @@ fn a_brake_does_not_wait_for_a_busy_engine_and_is_heard_in_order() {
     let state = fake.state();
     let clock: Vec<&str> = state.calls.iter().filter_map(|c| c[0].as_str()).filter(|name| ["holdWork", "startWork"].contains(name)).collect();
     assert_eq!(clock, ["holdWork", "startWork", "holdWork"]);
+}
+
+/// Whoever cannot wait for ever asks for a while: no answer from a busy engine, the
+/// true one from a free engine, and the question given up on changes nothing later.
+///
+/// @covers RUSTSRV-10
+#[test]
+fn a_question_with_a_limit_gives_up_on_a_busy_engine() {
+    const SOON: Duration = Duration::from_secs(20);
+    let handle = Handle::spawn(Fake::new()).expect("engine thread");
+    handle.call(|engine| {
+        engine.begin_run("c1", "topic:one");
+    });
+    let ask = |task: &str, limit| handle.in_flight_within(task, limit);
+    assert_eq!((ask("c1", SOON), ask("c2", SOON)), (Some(true), Some(false)));
+
+    let (go_on, wait) = std::sync::mpsc::channel::<()>();
+    // Gives up by itself: a question that waits fails here instead of hanging.
+    let busy = handle.run(move |_| async move { wait.recv_timeout(SOON).is_ok() });
+    assert_eq!(ask("c1", Duration::from_millis(50)), None);
+    let _ = go_on.send(());
+    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
+    assert_eq!(runtime.block_on(busy), Some(true), "the question waited for the engine");
+    assert_eq!((ask("c1", SOON), ask("c2", SOON)), (Some(true), Some(false)));
 }
