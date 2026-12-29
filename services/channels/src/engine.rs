@@ -1408,10 +1408,27 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
             // sei?» e Jarvis, già su Opus, rispondeva «da qui non vedo la versione esatta» e «lo cambi dal selettore»; lui ne
             // ha dedotto «non stai ancora rispondendo con opus». Stanno nel prompt di sistema, non nel messaggio: lì non si
             // accumulano nella storia e la compattazione non li toglie. Topics che non risponde lascia la riga già data
-            let prompt_now = prompt_with_engine(&prompt, &c.prompt, engine_line(&agent, &cfg, &c.id));
+            let mut engine = chat_engine(&agent, &cfg, &c.id);
+            // a chat born on a numbered model moves to the family name the turn asks for, or it stays on that version
+            // for good; `activity: false` so that Topics does not lift it to the top of its list for this
+            let mut unpinned = false;
+            if let Some((current, _)) = engine.as_mut().filter(|(current, _)| pinned_to_family(current, &model)) {
+                let body = json!({"model": model, "activity": false});
+                if matches!(call(&agent, "PATCH", &format!("{}/api/topics/{}", cfg.topics, c.id), Some(&body)), Ok((code, _)) if code < 300) {
+                    *current = model.clone();
+                    unpinned = true;
+                }
+            }
+            let line = engine.map(|(model, effort)| engine_note(&model, effort.as_deref()));
+            let prompt_now = prompt_with_engine(&prompt, &c.prompt, line);
             // identità e regole cambiano (SOUL, MEMORY), o il modello della chat: la chat le riceve aggiornate
             if c.prompt != prompt_now {
-                let (code, _) = call(&agent, "PATCH", &format!("{}/api/topics/{}", cfg.topics, c.id), Some(&json!({"systemPrompt": prompt_now, "disabledContextSources": FUORI})))?;
+                let mut body = json!({"systemPrompt": prompt_now, "disabledContextSources": FUORI});
+                // the model line changes with the model: the same quiet change
+                if unpinned {
+                    body["activity"] = false.into();
+                }
+                let (code, _) = call(&agent, "PATCH", &format!("{}/api/topics/{}", cfg.topics, c.id), Some(&body))?;
                 if code == 404 {
                     state.remove(&key);
                     update_json(&state_file, |m: &mut HashMap<String, Chat>| {
@@ -1459,11 +1476,24 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
 
 /// Su che modello e con che effort risponde la chat: quelli che Topics ha per lei, non quelli della configurazione (una chat
 /// nasce col modello del primo turno e lo tiene). None se Topics non risponde o non lo dice.
-fn engine_line(agent: &ureq::Agent, cfg: &EngineCfg, id: &str) -> Option<String> {
+fn chat_engine(agent: &ureq::Agent, cfg: &EngineCfg, id: &str) -> Option<(String, Option<String>)> {
     let (code, v) = call(agent, "GET", &format!("{}/api/topics/{id}", cfg.topics), None).ok()?;
     let t = if v["topic"].is_object() { &v["topic"] } else { &v };
     let model = t["model"].as_str().filter(|m| code == 200 && !m.is_empty())?;
-    Some(engine_note(model, t["effort"].as_str().filter(|e| !e.is_empty())))
+    Some((model.to_string(), t["effort"].as_str().filter(|e| !e.is_empty()).map(str::to_string)))
+}
+
+/// `current` is a numbered version («claude-opus-5-6») of the family `wanted` names («opus»). Another family, or an id
+/// with anything more than numbers («claude-opus-5-6[1m]»), is a choice made by hand and stays.
+fn pinned_to_family(current: &str, wanted: &str) -> bool {
+    FAMILY_ALIASES.contains(&wanted)
+        && current
+            .rsplit('/')
+            .next()
+            .and_then(|m| m.strip_prefix("claude-"))
+            .and_then(|m| m.strip_prefix(wanted))
+            .and_then(|m| m.strip_prefix('-'))
+            .is_some_and(|version| version.split('-').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
 }
 
 /// Il prompt di sistema da dare alla chat: quello di base più la riga del modello. Senza la riga (Topics non ha risposto) resta
