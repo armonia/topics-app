@@ -149,7 +149,7 @@ export function CliAgentRow({
               onKeyDown={(e) => { if (e.key === 'Enter' && !saving) void submit(value); }}
               placeholder="/opt/homebrew/bin/codex"
               spellCheck={false}
-              className="flex-1 min-w-0 text-mini font-mono bg-app-bg border border-app-border rounded-md px-2 py-1 outline-none focus:border-app-accent coarse:min-h-11"
+              className="flex-1 min-w-0 text-mini font-mono bg-app-bg border border-app-border rounded-md px-2 py-1 coarse:min-h-11"
             />
             <button
               data-testid="cli-agent-path-save"

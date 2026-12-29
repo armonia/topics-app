@@ -18,7 +18,7 @@ use crate::types::{text, TaskExt};
 /// `UNASSIGNED_PROJECT_ID`, `MAX_FANOUT` and `UNRESOLVED_PROJECT_PARK_REASON`.
 const UNASSIGNED_PROJECT_ID: &str = "_none";
 const MAX_FANOUT: f64 = 5.0;
-const UNRESOLVED_PROJECT_PARK_REASON: &str = "Auto-dispatch fermato: la cartella del progetto di questa board non si trova. La card torna in Todo da sola appena si ritrova."; // allow-italian: stored reason, matched by value
+const UNRESOLVED_PROJECT_PARK_REASON: &str = "Avvio automatico fermato: la cartella del progetto di questa board non si trova. La card torna in Todo da sola appena si ritrova."; // allow-italian: stored reason, matched by value
 pub(crate) const HEAVY_BUSY_NOTE: &str = "In coda: c'è un task PESANTE al lavoro e si prende la macchina da solo. Riparto appena ha finito. Non devi fare nulla."; // allow-italian: card thread text
 
 #[derive(Default)]

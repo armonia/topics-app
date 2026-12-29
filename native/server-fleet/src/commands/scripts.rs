@@ -6,7 +6,6 @@ use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 
-use serde_json::{json, Value};
 use topics_server_core::js;
 
 use super::groups::{capture_process_group, lock, process_group_alive, process_group_identity_matches, signal_group, SIGKILL};
@@ -373,11 +372,6 @@ impl Commands {
     /// The last line a row printed, as `liveCommandsOf` and the frames show it.
     pub fn last_line(&self, row: &ScriptProcess) -> String {
         self.line_of(Some(row))
-    }
-
-    /// The `scripts:updated` payload as a value, for diagnostics and tests.
-    pub fn snapshot_value(&self) -> Value {
-        json!(self.scripts_snapshot())
     }
 }
 

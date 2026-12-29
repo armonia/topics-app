@@ -34,8 +34,14 @@ export function AttachmentStrip({ count, children }: { count: number; children: 
     settledRef.current = to;
     for (const a of running) a.cancel();
     if (Math.abs(to - from) < 0.5) return;
+    // A whole pixel at a time: the conversation above scrolls by whole pixels, and a card on a fraction of one
+    // wobbled against the last message, up to a pixel from one frame to the next (core:F13).
+    const [start, end] = [Math.floor(from), Math.floor(to)];
     // Clipped only while it moves: the corner remove buttons reach past the row at rest.
-    animateEl(outer, [{ height: `${from}px`, overflow: 'hidden' }, { height: `${to}px`, overflow: 'hidden' }], { duration: MOTION.fast });
+    animateEl(outer, [
+      { height: `${start}px`, overflow: 'hidden', easing: `steps(${Math.max(1, Math.abs(end - start))})` },
+      { height: `${end}px`, overflow: 'hidden' },
+    ], { duration: MOTION.fast });
   }, [count]);
   return <div ref={outerRef}>{children}</div>;
 }

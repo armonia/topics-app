@@ -77,6 +77,7 @@ impl IntakePort for FakePort {
     fn save_topic(&self, topic: &Value) { self.record("saveTopic", json!({ "provider": topic["provider"] })) }
     fn touch_topic_activity(&self, id: &str, updated_at: &str) -> Option<Value> { Some(json!({ "id": id })) }
     fn update_unread_count(&self, id: &str) { self.record("unread", json!(id)) }
+    fn chat_deleted(&self, session_key: &str) -> bool { self.flag("chatDeleted") }
     fn worktree_archived(&self, worktree_id: &str) -> bool { self.flag("worktreeArchived") }
     fn running_task_owns_topic(&self, topic_id: &str) -> bool { self.flag("taskOwns") }
     fn is_global_orchestrator_topic(&self, topic_id: &str) -> bool { self.flag("globalOrchestrator") }

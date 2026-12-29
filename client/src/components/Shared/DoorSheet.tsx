@@ -25,7 +25,7 @@ import { SheetGrabber } from './SheetGrabber';
 
 export interface DoorSheetProps {
   panelRef?: Ref<HTMLDivElement>;
-  role?: 'menu' | 'listbox' | 'dialog';
+  role?: 'menu' | 'listbox' | 'dialog' | 'group' | 'tooltip';
   ariaLabel?: string;
   ariaModal?: boolean;
   testId?: string;

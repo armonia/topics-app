@@ -1,3 +1,4 @@
+import { LONG_COMMAND, LONG_COMMAND_SAYS } from "../helpers/long-command";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -30,7 +31,7 @@ hermetic(test);
  * With `ROWS_SHOT_DIR` set, the page is also photographed at 1440, 768 and
  * 375 px (`ROWS_SHOT_TAG` names the files), for the before/after pictures.
  *
- * @covers CHAT-TOOL-14
+ * @covers CHAT-TOOL-14, CHAT-DOING-01
  */
 
 test.describe("Chat rows: one grid, no row without words", () => {
@@ -182,8 +183,62 @@ test.describe("Chat rows: one grid, no row without words", () => {
     // A sub-agent and a background job do not look alike.
     const [sub, cmd, bash] = m.kinds;
     expect.soft([sub.kind, cmd.kind, bash.kind]).toEqual(["subagent", "background", "background"]);
-    expect.soft([sub.label, cmd.label, bash.label]).toEqual(["Sotto-agente", "In background", "In background"]);
+    expect.soft([sub.label, cmd.label, bash.label]).toEqual(["Sotto-agente", "In background: avvia il server", "In background: server di prova"]);
     expect.soft(sub.icon, "another icon").not.toBe(cmd.icon);
 
+  });
+});
+
+/** What counts in this command is past its first 1,024 characters: the history has to carry it (CHAT-DOING-01). */
+test.describe("Chat rows: a long command", () => {
+  let topicId: string;
+  const topicName = "Long command " + Date.now();
+
+  test.beforeAll(async ({ request }) => {
+    topicId = (await createTopic(request, topicName)).id;
+    const sessionKey = `topic:${topicId.slice(0, 8)}`;
+    const now = Date.now();
+    const u = await seedMessage(request, { sessionKey, role: "user", content: "pubblica", timestamp: new Date(now - 9000).toISOString() });
+    await seedMessage(request, {
+      sessionKey, role: "assistant", parentId: u.id, content: "Ora pubblico.", timestamp: new Date(now - 8000).toISOString(),
+      blocks: [
+        { kind: "tool", toolCall: { id: "rw-read-one", name: "Read", args: { file_path: "/tmp/modulo.ts" }, status: "success", result: "export {}", startedAt: now - 6000, endedAt: now - 5800 } },
+        // Words between the two keep them out of one folded group.
+        { kind: "text", text: "Ora pubblico." },
+        { kind: "tool", toolCall: { id: "rw-long", name: "Bash", args: { command: LONG_COMMAND }, status: "success", result: "ok", startedAt: now - 5000, endedAt: now - 3800, detail: { type: "shell", command: LONG_COMMAND, output: "ok" } } },
+      ],
+    });
+  });
+
+  test.afterAll(async ({ request }) => {
+    if (topicId) await deleteTopic(request, topicId);
+  });
+
+  test.beforeEach(async ({ request }) => {
+    await resetPaneStore(request, [topicId]);
+  });
+
+  test("a long command is one row that says the piece that counts, and its card stays small", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 20_000 });
+    await page.getByRole("treeitem", { name: new RegExp(topicName) }).first().click();
+    const row = page.getByTestId("tool-call-row-rw-long");
+    await expect(row.getByTestId("tool-call-name")).toHaveText(LONG_COMMAND_SAYS, { timeout: 15_000 });
+    const height = async (id: string) => (await page.getByTestId(`tool-call-row-${id}`).boundingBox())!.height;
+    for (const width of [1440, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(async () => (await height("rw-long")) - (await height("rw-read-one")), { message: `one line at ${width}` }).toBe(0);
+      expect(await row.evaluate((el) => el.getBoundingClientRect().right <= document.documentElement.clientWidth), `inside the page at ${width}`).toBe(true);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const card = page.getByTestId("shell-command-card");
+    // The list may remount the row while it settles at the new width, and the pointer has to enter again.
+    await expect(async () => {
+      await page.mouse.move(0, 0);
+      await row.getByTestId("shell-command-hover").hover();
+      await expect(card).toContainText(LONG_COMMAND_SAYS, { timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+    expect((await card.boundingBox())!.height, "six lines of the command and its words").toBeLessThan(180);
   });
 });

@@ -37,6 +37,8 @@ export interface CarriedWorktree {
   mergeConflict?: string[];
   /** Why a previous attempt was NOT resumed (said in the kickoff); null = nothing to resume or resumed. */
   freshReason?: string | null;
+  /** The previous branch is alive and could not be reopened: said on the card, a restart from the base is never silent. */
+  cardNote?: string;
   /** `git status --short` of a reused worktree: uncommitted work the agent must see. */
   uncommitted?: string[];
 }
@@ -247,16 +249,19 @@ export async function resolveCarriedWorktree(input: {
   if (reason) return fresh(reason);
   if (facts.worktreeGone || !registeredBranch) {
     // The branch is alive and not landed: a new folder on IT, never a restart from main.
+    let cardNote: string | undefined;
     if (input.reviveWorktree) {
       try {
         const rv = await input.reviveWorktree(projectStoreId, branch, { baseBranch });
         return { worktreeId: rv.worktreeId, carriedBranch: branch, reused: false, revived: true, freshReason: null, uncommitted: [], mergeConflict: rv.mergeConflict };
       } catch (err) {
         log?.(`reviving branch ${branch} failed for ${taskId}`, err);
+        cardNote = branchNotReopenedNote(branch, baseBranch);
       }
     }
-    return fresh(`the previous worktree folder is gone; its branch \`${branch}\` is still in the repo: ` +
+    const restarted = await fresh(`the previous worktree folder is gone; its branch \`${branch}\` is still in the repo: ` +
       `inspect it with \`git log ${baseBranch}..${branch}\` and cherry-pick what is still needed`);
+    return cardNote ? { ...restarted, cardNote } : restarted;
   }
   return { worktreeId: prev.worktreeId, carriedBranch: branch, reused: true, freshReason: null, uncommitted: facts.uncommitted ?? [] };
 }
@@ -285,6 +290,11 @@ export function carryOverKickoffNote(branch: string, uncommitted: string[] = [])
 export function mergeConflictNote(branch: string, baseBranch: string, files: string[]): string {
   return `Ripreso il tuo ramo \`${branch}\`; ${baseBranch} non si fonde da solo: conflitto in ${files.map((f) => `\`${f}\``).join(", ")}, fondi tu ` +
     `(\`git merge origin/${baseBranch}\`).`;
+}
+
+/** On the card, for the person: its work is on a branch this attempt does not start from. */
+export function branchNotReopenedNote(branch: string, baseBranch: string): string {
+  return `Il ramo \`${branch}\` di questa card esiste ancora, ma non si è potuto riaprire: questo tentativo riparte da ${baseBranch}.`; // allow-italian: card thread text
 }
 
 /** Why this attempt starts from scratch although a previous one exists. */

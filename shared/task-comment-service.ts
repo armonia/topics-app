@@ -153,7 +153,8 @@ export const LEGACY_DISPATCHER_NOTES: readonly RegExp[] = [
   // the multi-line variant is not service and never folds.
   /^L'agent ha lavorato \d+ turn[^\n]*$/,
   // Dispatch could not start at all.
-  /^Auto-dispatch fermato:/,
+  // Both names of the switch: the rows written under the old one stay.
+  /^(Auto-dispatch|Avvio automatico) fermato:/,
   /^Task ambiguo o poco specificato/,
   /^Il topic dell'agent precedente non esiste pi(ù|u')/,
 ];

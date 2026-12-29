@@ -231,6 +231,12 @@ describe("claude-code · il turno che nasce da solo", () => {
     expect(h.texts.join("")).toBe("evento del monitor");
   });
 
+  test("adopting with nothing held is a NO: a yes left an empty row open", () => {
+    const { provider, pp } = makeProviderWithStubProcess("topic:woken-empty");
+    expect(provider.adoptWokenTurn("topic:woken-empty", makeHandler().handler)).toBe(false);
+    expect(pp.streamHandler).toBeFalsy();
+  });
+
   test("adottare quando qualcun altro guida già è un NO, non un doppione", () => {
     const { provider, pp } = makeProviderWithStubProcess("topic:woken7");
     ClaudeCodeProvider.observeWokenTurns(() => {});

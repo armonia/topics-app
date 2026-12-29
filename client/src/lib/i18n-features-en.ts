@@ -27,7 +27,7 @@ const FEATURES_EN: Dict = {
   'feat.status.partial': 'Partly',
   'feat.status.no': 'No',
   'feat.status.unknown': 'Unknown',
-  'feat.have': '{n} of {of} have it',
+  'feat.have': '{n} of {of}',
   'feat.newsOne': '1 news item',
   'feat.news': '{n} news items',
   'feat.withIt': 'Have it',

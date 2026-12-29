@@ -281,9 +281,10 @@ impl DispatcherHost {
         let read = self.app.ctx.db.read_blocking(|db| {
             let mut reader = reader.lock().unwrap_or_else(PoisonError::into_inner);
             let mut transcripts = transcripts.lock().unwrap_or_else(PoisonError::into_inner);
-            Ok(reader.read(db, &workspace, &mut transcripts, session_key))
+            Ok(reader.try_read(db, &workspace, &mut transcripts, session_key))
         });
-        Some(read.map_err(|e| PortError::new(e.to_string())).map(|u| usage_json(&u)))
+        let read = read.map_err(|e| PortError::new(e.to_string()));
+        Some(read.and_then(|u| u.map(|u| usage_json(&u)).ok_or_else(|| PortError::new(format!("the transcript of {session_key} cannot be read")))))
     }
 
     pub(super) fn busy_sessions(&self) -> Vec<String> {

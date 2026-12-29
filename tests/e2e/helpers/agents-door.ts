@@ -21,3 +21,9 @@ export async function openAgentPage(page: Page, name: string): Promise<void> {
 
 /** The head of an automation's row: what opens it, and what holds the focus. */
 export const automationHead = (row: Locator): Locator => row.locator("[data-automation-head]");
+
+/** The list opens by state (needs a look, coming up, off): picks another grouping, by its words on screen. */
+export async function groupBy(page: Page, words: "Per progetto" | "Per motore"): Promise<void> {
+  await page.getByTestId("automations-grouping").click();
+  await page.getByRole("option", { name: words }).or(page.getByRole("menuitemradio", { name: words })).first().click();
+}

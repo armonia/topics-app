@@ -585,7 +585,7 @@ export function componentFilesFor(testid: string | null): string[] {
     hits = sources().filter((s) => re.test(s.text)).map((s) => s.file);
     if (hits.length) return hits.slice(0, 3);
     // A shared control that suffixes the `testId` it was handed
-    // (`testId="appearance-theme"` -> `appearance-theme-light`): the caller.
+    // (`testId="appearance-theme"` -> `settings-theme-light`): the caller.
     const handed = new RegExp(`[tT]est[iI]d[=:]\\s*\\{?["'\`]${escape(stem)}["'\`]`);
     hits = sources().filter((s) => handed.test(s.text)).map((s) => s.file);
     if (hits.length) return hits.slice(0, 3);

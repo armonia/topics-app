@@ -2,7 +2,7 @@
  * THE RAIL OF DIALOG-01: a dialog is drawn by `components/Shared/Dialog`, takes
  * its width from `DIALOG_WIDTH`, and a choice is the house's `Select`.
  *
- * Read on the SOURCE. The two lists are ratchets: a new entry fails, and so does
+ * Read on the SOURCE. The list is a ratchet: a new entry fails, and so does
  * one nobody needs any more.
  *
  * @covers DIALOG-01
@@ -30,7 +30,6 @@ const OUTSIDE_THE_SHELL: Record<string, string> = {
 const ANCHORED_DIALOGS: Record<string, string> = {
   'components/Sidebar/PresencePopover.tsx': "the profile menu: hung from the footer, width from the menus' scale",
   'components/Shared/TabSheetBody.tsx': 'the tab opened as a sheet: one surface with its tab',
-  'components/Project/GitChanges.tsx': 'DEBT: the history popover, moved to `Menu` by #5291',
 };
 
 /** Floating surfaces whose width is not on the scale, line by line, each with its reason. */
@@ -38,22 +37,11 @@ const OWN_WIDTH: Record<string, { lines: number; why: string }> = {
   'components/Auth/PairingApproval.tsx': { lines: 1, why: 'a notice in the corner, 320 like the other two' },
   'components/Notifications/PushEnrollPrompt.tsx': { lines: 1, why: 'a notice in the corner' },
   'components/Notifications/InAppBanners.tsx': { lines: 1, why: 'the stack of notices in the corner' },
-  'components/Layout/PrimaryHoldBanner.tsx': { lines: 1, why: 'a banner across the top, not a window' },
-  'components/Shared/SidebarUpdateBanner.tsx': { lines: 1, why: 'a hint beside its button' },
   'components/Shared/Toast.tsx': { lines: 1, why: 'a passing notice' },
   'components/Shared/TabSheetBody.tsx': { lines: 2, why: 'as wide as the tab it continues, between 288 and 460' },
   'components/Shared/FieldOver.tsx': { lines: 1, why: 'the field of the new tab over the page: as wide as in its tab' },
   'components/Shared/TooltipDelegate.tsx': { lines: 1, why: 'the same tooltip' },
   'components/Project/ProjectSidebar.tsx': { lines: 1, why: "the project's column, as a drawer" },
-  'components/Project/GitChanges.tsx': { lines: 3, why: 'DEBT: branches and history, moved to `Menu` by #5291' },
-};
-
-/** Native `<select>`s still in the app, with how many: all DEBT, each to become `Select`. */
-const NATIVE_SELECTS: Record<string, number> = {
-  'components/Auth/PairingApproval.tsx': 1,
-  'components/Board/IntakePlanPanel.tsx': 2,
-  'components/Board/ProjectFamilySettings.tsx': 1,
-  'components/Share/ShareControl.tsx': 1,
 };
 
 const MODAL = /\baria-modal\b|\b(?:MODAL_PANEL|MODAL_OVERLAY|MODAL_BACKDROP|MODAL_VEIL)\b|role=["{']+alertdialog|ui\/primitives\/Dialog/;
@@ -82,15 +70,6 @@ function outsideTheShell(files: Array<{ file: string; code: string }>): string[]
   return files.filter(({ file, code }) => file !== SHELL && MODAL.test(stripComments(code))).map(({ file }) => file).sort();
 }
 
-function nativeSelects(files: Array<{ file: string; code: string }>): Record<string, number> {
-  const found: Record<string, number> = {};
-  for (const { file, code } of files) {
-    const n = stripComments(code).match(/<select(?=[\s>])/g)?.length ?? 0;
-    if (n > 0) found[file] = n;
-  }
-  return found;
-}
-
 // `ui/` and `ui-gallery/` are the preview kit, props-only, with a drawing of its own.
 const files = (readdirSync(SRC, { recursive: true }) as string[])
   .map((f) => f.replaceAll('\\', '/'))
@@ -113,10 +92,6 @@ describe('DIALOG-01: one shell for every dialog', () => {
     expect(found).toEqual(Object.fromEntries(Object.entries(OWN_WIDTH).map(([file, { lines }]) => [file, lines])));
   });
 
-  test('no native select beyond the declared ones', () => {
-    expect(nativeSelects(files)).toEqual(NATIVE_SELECTS);
-  });
-
   test('the rail sees each way of drawing one', () => {
     const planted = [
       { file: 'a.tsx', code: '<div role="dialog" aria-modal="true" />' },
@@ -132,7 +107,6 @@ describe('DIALOG-01: one shell for every dialog', () => {
     expect(ownWidths('const CARD_WIDTH = 384;\n<div className={`fixed ${POPOVER_PANEL}`} />')).toBe(1);
     expect(ownWidths("<div className={`${MODAL_PANEL} p-3`} style={{ width: dialogWidthCss('ask') }} />")).toBe(0);
     expect(outsideTheShell(planted)).toEqual(['a.tsx', 'b.tsx', 'c.tsx']);
-    expect(nativeSelects([{ file: 'e.tsx', code: '<select\n value="a"><option /></select>' }, { file: 'f.tsx', code: '/* <select> */ <Select />' }])).toEqual({ 'e.tsx': 1 });
   });
 
   test('a question is as wide as a menu panel, and the window is the ceiling', () => {

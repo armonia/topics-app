@@ -21,7 +21,7 @@ function Rows({ rows }: { rows: TryRow[] }) {
                 <button
                   type="button"
                   onClick={r.source.onOpen}
-                  className="ml-1.5 inline-flex h-5 items-center rounded bg-sky-500/10 px-1.5 align-[1px] text-mini font-medium text-sky-700 hover:bg-sky-500/20 hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-sky-300"
+                  className="ml-1.5 inline-flex h-5 items-center rounded bg-sky-500/10 px-1.5 align-[1px] text-mini font-medium text-sky-700 hover:bg-sky-500/20 hover:underline underline-offset-2 dark:text-sky-300"
                 >
                   {r.source.label}
                 </button>

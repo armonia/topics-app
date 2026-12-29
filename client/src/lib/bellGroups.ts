@@ -9,7 +9,7 @@ import type { HealthProblem } from '../../../shared/agents-health';
 import type { OpenQuestion } from '../../../shared/open-questions';
 import { noticeTypeOfSubject } from '../../../shared/notice-routing';
 import type { Topic } from '../types';
-import type { InboxItem } from './inboxModel';
+import { isFailedRound, type InboxItem } from './inboxModel';
 import {
   firingAlerts, quotaLines, servicesDown, waitingItems,
   type AccountEvent, type Contradiction, type FailedJob, type FiringAlert, type QuotaLine, type ServiceDown, type WaitingItem,
@@ -19,7 +19,7 @@ import { machineAlerts, quotaOutlooks, type MachineAlert, type QuotaOutlook } fr
 import type { AutomationWait } from './hubGates';
 
 /** The groups that make the number, in the order they are drawn. */
-export const COUNTED_GROUPS = ['blocked', 'account', 'ask', 'irreversible', 'chat', 'visual', 'recent'] as const;
+export const COUNTED_GROUPS = ['blocked', 'failed', 'account', 'ask', 'irreversible', 'chat', 'visual', 'recent'] as const;
 /** The groups under «Other», which ask nothing now. */
 export const OTHER_GROUPS = ['decisions', 'stale', 'cards', 'broken', 'automations', 'look', 'quota', 'system'] as const;
 export type OtherGroupKey = (typeof OTHER_GROUPS)[number];
@@ -195,16 +195,18 @@ function compareCounted(a: Counted, b: Counted): number {
 /** The waits read from Topics and the hub; each thing once, whatever number of sources says it. */
 function countedOf(
   waiting: readonly InboxItem[],
+  failedRounds: readonly InboxItem[],
   hub: BellHub,
   cards: readonly BellCard[],
   openQuestions: readonly BellOpenQuestion[],
   now: number,
 ): Counted[] {
   const out: Counted[] = [];
-  const blocked = waiting.filter((item) => item.kind !== 'job' && stopsTheTurn(item));
+  const blocked = waiting.filter(stopsTheTurn);
   const blockedCards = new Set(blocked.filter((item) => item.kind === 'card').map((item) => item.id));
   const cardsById = new Map(cards.map((c) => [c.id, c]));
   for (const item of blocked) out.push({ entry: topicsEntry(item), group: 'blocked', rank: RANK.blocked, due: null, since: item.since });
+  for (const item of failedRounds) out.push({ entry: topicsEntry(item), group: 'failed', rank: RANK.blocked, due: null, since: item.since });
   for (const a of hub.automations.filter((w) => w.gate)) out.push({ entry: automationEntry(a), group: 'blocked', rank: RANK.blocked, due: null, since: a.since ?? LATEST });
 
   // The same words already said for a chat: a blocked row of it, or the question of the card it works on.
@@ -258,7 +260,9 @@ export function bellLayout(input: {
   health?: readonly HealthProblem[];
 }): BellLayout {
   const { model, hub, cards, now = Date.now(), needsYou = null, openQuestions = [], health = [] } = input;
-  let counted = countedOf(needsYou ? [] : model.waiting, needsYou ? NO_HUB : hub, needsYou ? [] : cards, openQuestions, now);
+  // An automation stopped on the person's ok is not in the needs-you list: it is read here in either mode.
+  const failedRounds = model.finished.filter(isFailedRound);
+  let counted = countedOf(needsYou ? model.waiting.filter((i) => i.kind === 'job') : model.waiting, failedRounds, needsYou ? NO_HUB : hub, needsYou ? [] : cards, openQuestions, now);
   if (needsYou) {
     counted = [...counted, ...needsYou.map((row): Counted => ({
       entry: { source: 'needs-you', key: row.key, row }, group: 'blocked', rank: RANK.hub, due: row.due, since: row.since ?? LATEST,
@@ -274,7 +278,7 @@ export function bellLayout(input: {
   const isDecision = (c: BellCard) => !!c.humanAsk && c.humanAskClass === 'decision';
   const budget = hub.alerts.filter((a) => a.source === PROJECT_BUDGET_SOURCE);
   const pace = hub.alerts.filter((a) => a.source !== PROJECT_BUDGET_SOURCE);
-  const broken = (item: InboxItem) => noticeTypeOfSubject(item.subject, 'finished') === 'broken';
+  const broken = (item: InboxItem) => !isFailedRound(item) && noticeTypeOfSubject(item.subject, 'finished') === 'broken';
   const rows: Record<OtherGroupKey, BellEntry[]> = {
     decisions: review.filter(isDecision).map(cardEntry),
     stale: needsYou ? [] : hub.waiting.filter((i) => isStale(i, now)).sort((a, b) => a.since! - b.since!).map(waitingEntry),
@@ -282,7 +286,7 @@ export function bellLayout(input: {
     broken: [
       ...hub.failed.map((job): BellEntry => ({ source: 'failed', key: `job:${job.key}`, job })),
       // A scheduled job that broke three times in a row (R24) sits with the other failures.
-      ...[...model.waiting.filter((i) => i.kind === 'job'), ...model.finished.filter(broken)].map(topicsEntry),
+      ...model.finished.filter(broken).map(topicsEntry),
       // A parked card (the launch failed) is not a question, but it must be somewhere.
       ...(needsYou ? [] : model.waiting.filter((i) => i.kind === 'card' && i.reason === 'parked').map(topicsEntry)),
       ...hub.services.map((service): BellEntry => ({ source: 'service', key: `service:${service.id}`, service })),
@@ -308,7 +312,7 @@ export function bellLayout(input: {
     top: counted.slice(0, BELL_TOP).map((c) => c.entry),
     groups,
     other: OTHER_GROUPS.map((key) => ({ key, entries: rows[key] })).filter((g) => g.entries.length > 0),
-    finished: model.finished.filter((item) => !broken(item)),
+    finished: model.finished.filter((item) => !isFailedRound(item) && !broken(item)),
     total: counted.length,
   };
 }

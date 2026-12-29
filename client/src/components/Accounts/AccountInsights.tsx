@@ -14,8 +14,9 @@
  * - in the header, the proxy's probes of the week and its queue now.
  */
 import { useState, type ReactNode } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, ExternalLink, Radar, Rows3 } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Radar, Rows3 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
+import { useSharesOnly } from '../Shared/rowLook';
 import { hubProse } from '../../lib/accountQuotas';
 import { tokenParts } from '../../lib/hubUsage';
 import {
@@ -23,6 +24,7 @@ import {
 } from '../../lib/accountInsights';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Bar, CHIP, CHIP_TONE, CardHead, CardShell, ROW_CHIP } from './accountCardParts';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const HOUR_MS = 3_600_000;
 const SPAN_MS = { fiveH: 24 * HOUR_MS, week: 7 * 24 * HOUR_MS } as const;
@@ -49,11 +51,12 @@ function bandClass(b: AttributionBand): string {
 /** The window in slices, oldest first: the hub's strip, with each slice's own sentence on hover. */
 function Strip({ window: w }: { window: AttributionWindow }) {
   const tr = useT();
+  const shares = useSharesOnly();
   const locale = useLocale();
   const peak = Math.max(0, ...w.bands.map((b) => b.tokens));
   const when = (ms: number) => new Date(ms).toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const title = (b: AttributionBand) => (b.kind === 'mine'
-    ? tr('accounts.band.mine', { when: when(b.toMs), tokens: tokenWords(b.tokens, locale), n: b.requests })
+    ? tr(shares ? 'settingsPage.share.band' : 'accounts.band.mine', { when: when(b.toMs), tokens: tokenWords(b.tokens, locale), n: b.requests })
     : b.kind === 'outside' ? tr('accounts.band.outside', { when: when(b.toMs), pct: b.deltaPct ?? 0 })
       : tr(`accounts.band.${b.kind}`, { when: when(b.toMs) }));
   return (
@@ -96,12 +99,13 @@ function Spark({ points, span, now }: { points: TrendPoint[]; span: 'fiveH' | 'w
 /** The window's own figures: tokens through the proxy, I/O against cache, internal against external. No estimated share: the bar above is the READ one. */
 function Figures({ window: w, span }: { window: AttributionWindow; span: 'fiveH' | 'week' }) {
   const tr = useT();
+  const shares = useSharesOnly();
   const locale = useLocale();
   const v = attributionVerdict(w);
   const tip = tr('accounts.figures.title', { n: w.requests });
   return (
     <div className="mt-0.75 text-mini leading-snug tabular-nums text-app-text-secondary" data-testid="account-figures" data-verdict={v.kind} title={tip}>
-      <div>{tr('accounts.figures.tokens', { tokens: tokenWords(w.tokens, locale), period: tr(`accounts.figures.period.${span}`) })}</div>
+      <div>{tr(shares ? 'settingsPage.share.tokens' : 'accounts.figures.tokens', { tokens: tokenWords(w.tokens, locale), period: tr(`accounts.figures.period.${span}`) })}</div>
       <div>
         {v.kind === 'unmeasured' && <span>{tr('accounts.verdict.unmeasured')}</span>}
         {v.kind === 'partial' && <span>{tr('accounts.verdict.partial', { cov: v.coveragePct, ext: v.externalPct })}</span>}
@@ -172,6 +176,7 @@ export function PaceDial({ needle, zone, label }: { needle: number; zone: string
  */
 export function BoardExtras({ board: b }: { board: BoardAccount }) {
   const tr = useT();
+  const shares = useSharesOnly();
   const locale = useLocale();
   const ended = subscriptionEnded(b);
   const dial = ended ? null : b.dial;
@@ -207,7 +212,7 @@ export function BoardExtras({ board: b }: { board: BoardAccount }) {
           <Bar label={tr('accounts.bonus')} pct={b.bonus.used} testId="account-bar-bonus" />
           <div className={`${UNDER_BAR} text-mini tabular-nums text-app-text-secondary`} data-testid="account-bonus">
             {[
-              tr('accounts.bonus.left', { left: Math.round(b.bonus.left), limit: b.bonus.limit }),
+              shares ? tr('settingsPage.share.left', { pct: Math.round((b.bonus.left / Math.max(1, b.bonus.limit)) * 100) }) : tr('accounts.bonus.left', { left: Math.round(b.bonus.left), limit: b.bonus.limit }),
               b.bonus.renews ? tr('accounts.bonus.renews', { date: b.bonus.renews }) : null,
               b.bonus.stale ? tr('accounts.bonus.stale') : null,
             ].filter(Boolean).join(' · ')}
@@ -226,6 +231,7 @@ export function BoardExtras({ board: b }: { board: BoardAccount }) {
  */
 export function ApiCredit({ credit: c }: { credit: NonNullable<BoardAccount['api']> }) {
   const tr = useT();
+  const shares = useSharesOnly();
   const locale = useLocale();
   const spent = Math.min(100, Math.max(0, Math.round((1 - c.left / c.granted) * 100)));
   const end = c.expiresAtMs === null ? null : new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit' }).format(c.expiresAtMs);
@@ -236,7 +242,7 @@ export function ApiCredit({ credit: c }: { credit: NonNullable<BoardAccount['api
     <div className="mb-2" data-testid="account-api" data-expiring={c.expiring ? 'true' : 'false'} data-reset={c.reset ? 'true' : 'false'} title={hubProse(c.hint, locale) ?? undefined}>
       <Bar label={tr('accounts.api')} pct={spent} testId="account-bar-api" />
       <div className={`${UNDER_BAR} flex flex-wrap items-center gap-x-1.5 text-mini tabular-nums text-app-text-secondary`}>
-        <span className="inline-flex items-center gap-1.5">{tr('accounts.api.left', { left: dollars(c.left, locale), granted: dollars(c.granted, locale) })}<span className={`${ROW_CHIP} ${CHIP_TONE.quiet}`} data-testid="account-api-reserve" title={tr('accounts.api.reserveHint')}>{tr('accounts.api.reserve')}</span></span>
+        <span className="inline-flex items-center gap-1.5">{shares ? tr('settingsPage.share.left', { pct: 100 - spent }) : tr('accounts.api.left', { left: dollars(c.left, locale), granted: dollars(c.granted, locale) })}<span className={`${ROW_CHIP} ${CHIP_TONE.quiet}`} data-testid="account-api-reserve" title={tr('accounts.api.reserveHint')}>{tr('accounts.api.reserve')}</span></span>
         {ends && <span className={c.expiring ? `inline-flex items-center gap-1 whitespace-nowrap font-semibold ${WARNING_TEXT}` : 'whitespace-nowrap'} data-testid="account-api-ends">{c.expiring && <AlertTriangle size={11} aria-hidden="true" />}{ends}</span>}
       </div>
     </div>
@@ -248,7 +254,6 @@ export function AccessAndSpend({ board: b }: { board: BoardAccount }) {
   const tr = useT();
   const locale = useLocale();
   const [open, setOpen] = useState(false);
-  const Icon = open ? ChevronDown : ChevronRight;
   const reason = hubProse(b.reason, locale);
   const lines = b.access ? [b.access.say, b.access.fiveH, b.access.week].map((t) => hubProse(t, locale)).filter((t): t is string => !!t) : [];
   const broken = loginBroken(b);
@@ -256,7 +261,7 @@ export function AccessAndSpend({ board: b }: { board: BoardAccount }) {
     <div className="mt-2 border-t border-app-border-subtle pt-1.5">
       <button type="button" data-testid="account-more-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center gap-1 text-left text-mini font-semibold text-app-text-secondary hover:text-app-text">
-        <Icon size={12} aria-hidden="true" />{tr('accounts.access.toggle')}
+        <FoldArrow open={open} />{tr('accounts.access.toggle')}
         {broken && <AlertTriangle size={11} className={`ml-0.5 ${DANGER_TEXT}`} aria-hidden="true" />}
       </button>
       {open && (

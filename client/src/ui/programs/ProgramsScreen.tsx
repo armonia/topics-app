@@ -10,7 +10,7 @@ import { TextField } from '../primitives/Field';
 import { SectionLabel, SidePanel } from '../primitives/Panel';
 import { Spinner } from '../primitives/Progress';
 import { PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING, pressable } from '../shell/pressable';
+import { pressable } from '../shell/pressable';
 import type { ConnectionFamily, ProgramGroupModel, ProgramRowModel, ProgramStateKind } from './model';
 import { STATE_TONE } from './model';
 import { ConnectionChip, StatePill } from './Shared';
@@ -41,7 +41,7 @@ function Row({ row, copy, phone }: { row: ProgramRowModel; copy: UiCopy; phone?:
         className={clsx(
           'flex flex-col gap-2 border-b border-app-border px-4 py-3 last:border-b-0',
           row.selected ? 'bg-sky-500/[0.08]' : open && 'hover:bg-app-hover',
-          open && ['cursor-pointer transition-colors', FOCUS_RING],
+          open && ['cursor-pointer transition-colors'],
         )}
       >
         <div role="cell" className="flex items-start justify-between gap-3">
@@ -71,7 +71,7 @@ function Row({ row, copy, phone }: { row: ProgramRowModel; copy: UiCopy; phone?:
         GRID,
         'min-h-13 border-b border-app-border px-4 py-2 last:border-b-0',
         row.selected ? 'bg-sky-500/[0.08]' : open && 'hover:bg-app-hover',
-        open && ['cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60'],
+        open && ['cursor-pointer transition-colors'],
       )}
     >
       <div role="cell" className="min-w-0">
@@ -139,7 +139,6 @@ export function ProgramsScreen({
             onClick={() => onFamily(f.id)}
             className={clsx(
               'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-mini font-medium transition-colors',
-              FOCUS_RING,
               f.active ? 'bg-primary text-white' : 'bg-black/[0.05] text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]',
             )}
           >

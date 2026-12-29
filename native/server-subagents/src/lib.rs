@@ -28,7 +28,7 @@ use topics_server_core::{rusqlite, Db};
 use topics_server_native_agent::subagent::types::{ChildRef, ExitInfo};
 use topics_server_native_agent::subagent::{NativeSubagents, Runtime, TokioClock};
 
-pub use remote::{RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry};
+pub use remote::{waiting_for_node, RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry, UNREACHABLE_GIVE_UP_MS};
 pub use routes::{Answer, Call, Verb};
 pub use store::native_row;
 pub use topics_server_agents_around::shared_ports::authorized;
@@ -227,6 +227,11 @@ impl Subagents {
     /// The runtime, for the native engine to be built on: one per server.
     pub fn runtime(&self) -> Runtime {
         self.inner.runtime.clone()
+    }
+
+    /// `countChildBirths`: every parent's admissions of the last two minutes.
+    pub fn count_child_births(&self) -> usize {
+        self.inner.births.lock().unwrap_or_else(std::sync::PoisonError::into_inner).count(None, topics_server_core::js::now_ms() as f64)
     }
 
     /// The tick that reads the turns of the live children (`startChildWatch`).

@@ -146,7 +146,7 @@ async fn judged(schedule: &Arc<Schedule>, host: RouteHost, path: &str, query: &[
         let author = host.author();
         let production = me.app.upgrade().and_then(|app| crate::wire::fleet::processes::refusal::production_root(&app.root));
         let request = RouteRequest { method: &host.method, path: &path, query: &query, body: &host.body };
-        let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &host, board: me.board.as_ref() };
+        let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &host };
         let prepared = me.db.run(|db| {
             Ok(router.pending_start(db, &request).map(|subject| {
                 let policy = author.as_deref().and_then(|a| unsigned::author_policy(db, a));
@@ -195,7 +195,7 @@ async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
             if models_wanted {
                 host.models = connected_models(&me.app);
             }
-            let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &host, board: me.board.as_ref() };
+            let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &host };
             return me.db.run(|db| router.handle(db, &request));
         }
         if method == "POST" && path == "/api/cron/runs/sync" {

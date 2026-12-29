@@ -12,7 +12,7 @@ use super::deps::ImageNotes;
 use super::long_window::split_long_window;
 use super::text::{head_units, json_len, len16, tail_units};
 use super::user_words::{
-    dropped_notice, notice_chars, without_notice, words_in_history, words_not_in, PersonWord, PERSON_WORDS_BUDGET,
+    dropped_notice, notice_chars, said_words, without_notice, words_in_history, words_not_in, PersonWord, PERSON_WORDS_BUDGET,
 };
 use super::wire::text_block;
 use crate::api::{AgentMessage, Block, ChatRole, Content};
@@ -316,6 +316,7 @@ fn drop_oldest(
     let mut suffix = weights.iter().skip(2).fold((0, 0), |sum, w| (sum.0 + w.0, sum.1 + w.1));
     let head_images = weights.first().map_or(0, |w| w.1);
     let mut best = None;
+    let quoted = person_words.map(said_words);
     for i in 2..last_cut {
         // `suffix` holds the weights of `messages[i..]`.
         if i > 2 {
@@ -328,7 +329,7 @@ fn drop_oldest(
         }
         best = Some(i);
         // Weighed with every word quoted: at most what the kept request will carry.
-        let noticed = match person_words {
+        let noticed = match &quoted {
             Some(words) => with_notice(&head, before + i - 1, words, budget),
             None => with_notice(&head, before + i - 1, &removed(i), budget),
         };

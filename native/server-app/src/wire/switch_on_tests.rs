@@ -25,6 +25,11 @@ impl Drop for Scratch {
 
 /// The app, with a chat `t` working in a registered folder of its own.
 pub(crate) async fn built(name: &str) -> (Scratch, Arc<App>) {
+    built_with_front(name, 1).await
+}
+
+/// The same app, whose frames for the windows go to the front listening on `port`.
+pub(crate) async fn built_with_front(name: &str, port: u16) -> (Scratch, Arc<App>) {
     let at = Scratch(std::env::temp_dir().join(format!("topics-switch-on-{name}-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&at.0);
     let repo = at.0.join("repo");
@@ -32,7 +37,7 @@ pub(crate) async fn built(name: &str) -> (Scratch, Arc<App>) {
     let data = at.0.join("data");
     let options = OpenOptions { data_dir: data.clone(), migrations: MigrationSource::Embedded, retired: false, fenced: false };
     drop(topics_server_db::Database::open(&options, &SystemEnv).unwrap());
-    let bun = topics_server_core::Bun::new(1, "test");
+    let bun = topics_server_core::Bun::new(port, "test");
     let ctx = Ctx {
         db: topics_server_core::Db::new(Some(topics_server_db::database_file_path(&data, false)), [topics_server_core::SOLE_WRITER.to_string()]),
         home: at.0.join("home"),

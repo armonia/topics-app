@@ -331,66 +331,55 @@ nuovo nella stessa richiesta, senza che serva riavviare l'applicazione.
 - **GIVEN** una cartella che contiene la riga di comando dell'agente
 - **THEN** SHALL essere accettato il binario trovato dentro
 
-### Requirement: USERMENU-01 — Le preferenze di tutti i giorni si cambiano dentro il menu utente, con il controllo vero
+### Requirement: USERMENU-01 — Il menu utente è corto, e le preferenze stanno nelle Impostazioni
 
-Il menu utente SHALL avere un livello «Aspetto» con, nell'ordine: Tema
-(segmento a tre: chiaro, scuro, sistema), Testo (passo da 12 a 18 px),
-Larghezza chat (passo da 600 a 1300 px a 20 px, con «Piena» come passo dopo 1300), Densità
-(segmento a due), Finestre fluttuanti (interruttore, solo nel guscio desktop),
-Lingua (la `Select` dell'app) e, in fondo, il rimando alle scorciatoie da
-tastiera.
+Il menu utente SHALL tenere solo ciò che si usa ogni giorno, sotto il blocco
+dell'account: Consumi, Amici, Gruppi; UNA riga «Impostazioni» (SETPAGE-08) e i
+Terminali vivi; Attività, Dispositivi con le Macchine e la versione. Otto righe
+al massimo; nove dove c'è l'usage hub, che aggiunge «Account e quote», perché il
+limite del giorno si guarda ogni giorno. NON SHALL avere i livelli «Aspetto»,
+«Notifiche» e «Vista», il Piano, gli Strumenti degli agenti, la porta del
+Sistema, i comandi sui pannelli (che restano righe del campo), né la prima
+configurazione e il supporto. Il Piano, gli Strumenti degli agenti, il Sistema
+e lo Spazio su disco SHALL stare nella pagina «Modelli e account»; prima
+configurazione e supporto in fondo alla pagina «Aspetto». I moduli che non sono
+l'account (Provider e chiavi, Strumenti MCP, Calendario) vivono dove si usano
+(SETHOME-01).
 
-Ogni controllo SHALL applicare il valore al cambio, senza «Salva», e SHALL
-scrivere nello stesso deposito di oggi (`saveSettings`, `setTheme`,
-`pushOutputLanguage`). Il livello NON SHALL avere un'anteprima: il menu non
-copre la chat e il cambio si vede dal vivo.
+Tema, testo, larghezza chat, densità, finestre fluttuanti, lingua e scorciatoie
+SHALL stare nella pagina «Aspetto». Ogni controllo SHALL applicare il valore al
+cambio, senza «Salva».
 
-La riga del livello SHALL dire in coda come sta (per esempio «Sistema · 13
-px»), come già fa Vista.
-
-Il menu utente SHALL tenere solo chi sei e com'è l'app: l'account col suo
-Piano, le persone, i Dispositivi con le Macchine, Aspetto, Notifiche, Vista,
-Pannelli, Cronologia e Sistema. I moduli che non sono l'account (Provider e
-chiavi, Strumenti MCP, Calendario) vivono dove si usano (SETHOME-01).
-
-#### Scenario: cambiare tema dal menu
+#### Scenario: cambiare tema partendo dal menu
 - **GIVEN** il tema `system`
-- **WHEN** apro il menu utente, il livello Aspetto, e scelgo «Scuro»
-- **THEN** la pagina ha la classe `dark` senza chiudere il menu
-- **AND** la coda della riga Aspetto dice «Scuro»
+- **WHEN** apro il menu utente, la riga «Impostazioni», e scelgo «Scuro»
+- **THEN** la pagina ha la classe `dark`
 - **AND** `GET /api/ui-state/theme` rilegge `dark`
 
-#### Scenario: il testo con la tastiera
-- **GIVEN** il fuoco sul passo Testo a 13
-- **WHEN** premo freccia su due volte
-- **THEN** il valore è 15 e il `font-size` della radice dell'app (`App.tsx:1425`) è `15px`
+#### Scenario: il menu corto
+- **WHEN** apro il menu utente senza usage hub
+- **THEN** le righe sono, in ordine: Consumi, Amici, Gruppi, Impostazioni, Terminali vivi, Attività, Dispositivi, Versione, e nessun'altra
 
-#### Scenario: niente anteprima
-- **WHEN** il livello Aspetto è aperto
-- **THEN** non contiene un riquadro di anteprima dei messaggi
+### Requirement: USERMENU-02 — La pagina «Colonna» dice lo stato che c'è, non quello che verrà
 
-### Requirement: USERMENU-02 — Vista dice lo stato che c'è, non quello che verrà
-
-Il livello «Vista» SHALL avere: Archiviati (interruttore), Ordine (segmento
-Cronologico / Per stato, con quello attivo selezionato) e Riga della board
-(interruttore, spostato da Aspetto). Nessuna voce SHALL avere come etichetta il
-modo successivo al clic.
+La pagina «Colonna» SHALL avere Archiviati (interruttore), Ordine (segmento con
+quello attivo selezionato) e Riga della board (interruttore). Nessuna voce
+SHALL avere come etichetta il modo successivo al clic.
 
 #### Scenario: l'ordine attivo si legge
 - **GIVEN** la colonna in ordine cronologico
-- **THEN** il segmento «Cronologico» ha `aria-checked="true"`
-- **WHEN** scelgo «Per stato»
+- **THEN** il segmento cronologico ha `aria-checked="true"`
+- **WHEN** scelgo l'ordine per stato
 - **THEN** la colonna si raggruppa per stato e il segmento lo dice
 
 #### Scenario: la riga della board
-- **WHEN** spengo «Riga della board» in Vista
+- **WHEN** spengo «Riga della board» nella pagina Colonna
 - **THEN** la riga della board sparisce dalla colonna
-- **AND** Aspetto non ha più quell'interruttore
 
 ### Requirement: USERMENU-03 — Le preferenze delle notifiche hanno una casa sola, e il campanello ci porta
 
-Il menu utente SHALL avere un livello «Notifiche» con TUTTO quel che oggi sta
-nella voce Notifiche delle Impostazioni, e nient'altro altrove:
+La pagina «Notifiche» delle Impostazioni SHALL avere TUTTE le preferenze delle
+notifiche, e nessun altro posto:
 
 - notifiche (interruttore generale), suono e «anche sulla chat aperta»
   (interruttori, disattivati se il generale è spento);
@@ -406,25 +395,22 @@ nella voce Notifiche delle Impostazioni, e nient'altro altrove:
   presente solo se ce n'è almeno uno;
 - i progetti silenziati con «Riattiva» (l'elenco c'è solo se non è vuoto).
 
-L'ingranaggio del pannello del campanello SHALL aprire il menu utente con il
-livello Notifiche già aperto (`topics:open-user-menu`), sul desktop dalla card
-e sul telefono dal menu del titolo. Le Impostazioni NON SHALL avere una voce
-Notifiche.
+L'ingranaggio del pannello del campanello SHALL aprire la pagina «Notifiche»,
+sul desktop e sul telefono.
 
 #### Scenario: dal campanello
 - **WHEN** apro il campanello e premo l'ingranaggio
-- **THEN** è aperto il menu utente con il livello Notifiche visibile
-- **AND** nessun `settings-panel` è montato
+- **THEN** è aperta la pagina Notifiche delle Impostazioni
 
 #### Scenario: niente si perde nello spostamento
 - **GIVEN** il permesso dei banner «non ancora deciso» e questo dispositivo iscritto
-- **WHEN** apro il livello Notifiche
+- **WHEN** apro la pagina Notifiche
 - **THEN** c'è il tasto che chiede il permesso al sistema
 - **AND** il livello «Questo dispositivo» ha `push-when-open-native`, `push-when-open-in-app` e `push-unsubscribe`
 
 #### Scenario: silenziare e riattivare
 - **GIVEN** un progetto silenziato dal suo menu nella colonna
-- **THEN** il livello Notifiche lo elenca
+- **THEN** la pagina Notifiche lo elenca
 - **WHEN** premo «Riattiva»
 - **THEN** il progetto esce da `mutedProjects` e dall'elenco
 
@@ -527,15 +513,15 @@ stessa superficie non contano come porte. Un test unitario SHALL elencare le
 chiavi di `AppSettings` e fallire se una chiave non ha una casa dichiarata o ne
 ha due.
 
-NON SHALL esistere un pannello o una finestra Impostazioni, né una riga o una
-pill che ne apra uno, né una sezione «Impostazioni» in nessun posto. Le
-preferenze di tutti i giorni (Aspetto, Notifiche, Vista) e i due moduli che
-SONO l'account e le sue macchine (Piano, sotto l'account; Macchine, dentro
-Dispositivi: aggiungere un nodo, MACHINE-02, e le richieste da altri computer)
-SHALL essere livelli del menu utente: i moduli larghi quanto un pannello (420 px,
-`MENU-01`) e mai più della finestra meno i margini, con l'intestazione fissa e il corpo che scorre sotto
-l'altezza massima del menu; sul telefono prendono il posto delle righe del
-foglio, a tutta larghezza (`MENU-02`).
+La casa di Aspetto, Colonna e tab, Notifiche e Agenti SHALL essere la tab
+Impostazioni (SETPAGE-01; emendamento del 23/12, che supera il divieto del 03/10:
+quel divieto toglieva una finestra senza indirizzi né ricerca, la tab ha
+entrambi). Il Piano è un modulo della pagina «Modelli e account», e le Macchine
+stanno dentro Dispositivi, nel menu utente (aggiungere un nodo, MACHINE-02, e le
+richieste da altri computer): i moduli larghi quanto un pannello (420 px,
+`MENU-01`) e mai più della finestra meno i margini, con l'intestazione fissa e il
+corpo che scorre sotto l'altezza massima; sul telefono a tutta larghezza
+(`MENU-02`).
 Provider e chiavi, Strumenti MCP e Calendario SHALL vivere dove si usano
 (SETHOME-01).
 
@@ -560,7 +546,7 @@ da Sistema, Prestazioni).
 - **WHEN** premo ⌘,
 - **THEN** è aperto il menu utente con il fuoco sulla riga dell'account
 - **AND** non esiste nessun elemento `settings-panel` né `topics-menu-settings`
-- **AND** il menu ha la riga Piano e non le righe Provider AI, Strumenti, Calendario, Nodi
+- **AND** il menu non ha le righe Piano, Provider AI, Strumenti, Calendario, Nodi
 
 #### Scenario: ⌘, col menu aperto
 - **GIVEN** il livello Piano aperto e un gettone scritto a metà
@@ -597,20 +583,20 @@ giù, Home ed End. Nei livelli di preferenze il segmento SHALL essere un
 `radiogroup` (frecce sinistra e destra cambiano e applicano), il passo uno
 `spinbutton`, l'interruttore `role="switch"`.
 
-Sotto 768 px i livelli del menu utente (Piano, Dispositivi, Nodi, Provider AI,
-Strumenti, Calendario, Aspetto, Notifiche, Vista) SHALL essere nel menu del
+Sotto 768 px i livelli (Piano dalla sua pagina; Dispositivi, Nodi, Provider AI,
+Strumenti, Calendario) SHALL essere nel menu del
 titolo, aperti dentro il foglio a tutta larghezza con «‹ Titolo» in cima
 (`MENU-02`), con bersagli di almeno 44 px.
 
 #### Scenario: tutto da tastiera
-- **WHEN** apro il menu dalla card, scendo con le frecce fino ad Aspetto, premo freccia destra e poi freccia giù
-- **THEN** il fuoco è sul segmento del tema
-- **AND** freccia destra cambia il tema
+- **WHEN** apro il menu dalla card, scendo con le frecce fino alla riga «Impostazioni» e premo Invio
+- **THEN** è aperta la pagina Aspetto
+- **AND** sulla scelta del tema, freccia destra cambia il tema
 
 #### Scenario: telefono
 - **GIVEN** 390x844
-- **WHEN** apro il menu del titolo e tocco Aspetto
-- **THEN** il livello prende il posto delle righe del foglio, «‹ Aspetto» riporta indietro e nessun bersaglio è sotto 44 px
+- **WHEN** apro il menu del titolo e tocco Dispositivi
+- **THEN** il livello prende il posto delle righe del foglio, «‹ Dispositivi» riporta indietro e nessun bersaglio è sotto 44 px
 
 ### Requirement: USERMENU-08 — Il menu si muove poco, e con il meccanismo di tutti
 
@@ -647,7 +633,7 @@ sia sul telefono.
 Ogni riga che apre un modulo SHALL dire in coda come sta adesso, breve e in
 cifre tabellari, come la coda di Vista, lì dove la riga sta:
 
-- Piano, sotto l'account nel menu utente: il piano di Topics da
+- Piano, nella pagina «Modelli e account»: il piano di Topics da
   `/api/license`, «Gratuito» o «Team · N posti»; quando la scadenza è entro
   trenta giorni (`scadenzaVicina`) l'avviso SHALL venire PRIMA («Scade tra
   N g · Team · 5 posti», «Scaduto · …»), nel tono di avviso, perché la coda si
@@ -681,7 +667,7 @@ lingue.
 
 #### Scenario: il piano senza aprire niente
 - **GIVEN** il piano gratuito
-- **WHEN** apro il menu utente
+- **WHEN** apro la pagina «Modelli e account»
 - **THEN** la riga Piano dice «Gratuito» senza aprire il suo livello
 
 #### Scenario: il piano Claude
@@ -697,14 +683,14 @@ lingue.
 
 ### Requirement: USERMENU-11 — Supporto e community apre l'invito Discord, in un punto solo
 
-In fondo al menu utente SHALL esserci una riga «Supporto e community» che apre
+In fondo alla pagina «Aspetto» delle Impostazioni SHALL esserci una riga «Supporto e community» che apre
 l'invito Discord ufficiale del progetto in una finestra esterna (una tab
 dedicata sul web, `shell.openExternal` su desktop), mai dentro l'app. L'URL
 dell'invito SHALL vivere in un unico punto di configurazione
 (`lib/externalLinks.ts`): nessun altro file SHALL ripeterlo come stringa.
 
 #### Scenario: la riga apre l'invito configurato
-- **WHEN** apro il menu utente e premo «Supporto e community»
+- **WHEN** apro la pagina «Aspetto» e premo «Supporto e community»
 - **THEN** si apre, in una finestra esterna, l'URL dell'invito Discord configurato in `lib/externalLinks.ts`
 
 ### Requirement: SETHOME-01 — Ogni modulo vive dove si usa
@@ -729,12 +715,12 @@ col proprio nome:
   fissata di una pagina di calendario, che apre il pannello ancorato alla
   tessera; chi non ha fissato un calendario non vede niente nella colonna, e lo
   trova dalla palette;
-- Piano: sotto l'account, nel menu utente;
+- Piano: nella pagina «Modelli e account»;
 - Macchine: dentro il livello Dispositivi, col badge delle richieste sulla riga
   Dispositivi;
 - la palette SHALL avere i comandi «Provider e chiavi», «Strumenti MCP»,
   «Calendario», «Piano», «Macchine», «Aspetto», «Notifiche», ognuno verso la
-  sua casa, e NON SHALL avere una pill o un comando «Impostazioni».
+  sua casa, e il comando «Impostazioni», che apre la pagina (SETPAGE-01).
 
 I tre pannelli fuori dal menu SHALL essere disegnati da UN solo ospite
 (`Settings/HomePanelHost`): ancorati all'elemento che li ha chiesti o, senza,
@@ -798,9 +784,9 @@ fuoco SHALL tornare all'ancora.
 - **THEN** il pannello è accanto alla tessera e dice che un indirizzo è salvato
 - **AND** riaprendo il menu della tessera la riga dice «Collegato»
 
-#### Scenario: il piano sotto l'account
-- **WHEN** apro il menu utente
-- **THEN** la riga Piano è subito sotto l'account e dice «Gratuito»
+#### Scenario: il piano nella sua pagina
+- **WHEN** apro la pagina «Modelli e account»
+- **THEN** la riga Piano dice «Gratuito»
 - **WHEN** apro il livello, scrivo un gettone e premo «Installa»
 - **THEN** il gettone parte al server
 
@@ -817,8 +803,8 @@ fuoco SHALL tornare all'ancora.
 - **GIVEN** nessuna chat aperta
 - **WHEN** cerco «Provider e chiavi» nella palette e lo scelgo
 - **THEN** il pannello si apre come foglio al centro della finestra
-- **AND** «Strumenti MCP» e «Calendario» aprono i loro pannelli, «Piano», «Macchine», «Aspetto» e «Notifiche» i loro livelli del menu utente
-- **AND** la palette non ha nessuna voce «Impostazioni»
+- **AND** «Strumenti MCP» e «Calendario» aprono i loro pannelli, «Piano», «Aspetto» e «Notifiche» le loro pagine, «Macchine» il suo livello del menu utente
+- **AND** «Impostazioni» apre la pagina delle impostazioni
 
 #### Scenario: la palette con una chat aperta
 - **GIVEN** una chat aperta, col suo chip del modello

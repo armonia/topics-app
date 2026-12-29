@@ -7,7 +7,7 @@ import { Timer } from 'lucide-react';
 import { useState } from 'react';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useLocale, useT } from '../../hooks/useT';
-import { spendReset, type AccountResets, type ResetOutcome } from '../../lib/accountResets';
+import { resetsFor, spendReset, type AccountResets, type ResetOutcome } from '../../lib/accountResets';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Button } from '../../ui/primitives/Button';
 
@@ -72,4 +72,13 @@ export function ResetCredits({ entry, name, reread }: { entry: AccountResets; na
       )}
     </div>
   );
+}
+
+/** What the hook read about resets, and how to read it again. */
+export interface ResetsRead { list: AccountResets[]; at: number; reread: () => Promise<void> }
+
+/** The resets row of one account, found under its label or its name; nothing where the hub says nothing of it. */
+export function AccountReset({ resets, provider, name, also = [] }: { resets: ResetsRead; provider: string; name: string; also?: string[] }) {
+  const entry = resetsFor(resets.list, provider, name, ...also);
+  return entry ? <ResetCredits entry={entry} name={name} reread={resets.reread} /> : null;
 }

@@ -43,6 +43,7 @@ export const PANE_TYPES = [
   'agents',
   'channel',
   'system-page',
+  'settings',
   'features',
   'home-files',
   'home-file',

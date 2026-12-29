@@ -283,6 +283,11 @@ impl Inner {
             rec.pp.buffered_turn_ended = false;
             return false;
         }
+        // Nothing is held (dropped, or already folded into another turn): there is no
+        // turn to take, and a yes left the row opened for it empty and open.
+        if rec.pp.woken_buffer.is_none() {
+            return false;
+        }
         rec.pp.stream_handler = Some(sink);
         if let (Some(row), Some(from)) = (row_id.filter(|r| !r.is_empty()), rec.pp.woken_from) {
             rec.pp.io.write_stdin("", Some(&row_turn::wake_mark(row, from)));
@@ -322,6 +327,10 @@ impl Inner {
             if crate::turn::session::looks_like_failed_start(&rec.pp.spawn_meta, &error) {
                 self.mark_missing_session(rec);
             }
+        }
+        // Not the turn's end: the child exits now and the send goes again on a fresh session.
+        if rec.pp.recovering {
+            return;
         }
         // An empty result still closes the turn (a compaction has no text).
         let result = text(event, "result").unwrap_or("").to_owned();

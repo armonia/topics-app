@@ -702,7 +702,11 @@ impl Subagents {
             if remote.is_none() || live.iter().any(|a| a["agentId"] == r.id.as_str()) {
                 continue;
             }
-            live.push(json!({ "agentId": r.id, "machine": machine_of(remote), "name": r.name, "cwd": r.cwd, "branch": r.branch, "claudeSessionId": null, "busy": true, "state": "running", "phase": null }));
+            let mut entry = json!({ "agentId": r.id, "machine": machine_of(remote), "name": r.name, "cwd": r.cwd, "branch": r.branch, "claudeSessionId": null, "busy": true, "state": "running", "phase": null });
+            if let Some(since) = inner.read(|c| Ok(rows::remote_silent_since(c, &r.id))).flatten() {
+                entry["waiting"] = crate::waiting_for_node(&machine_of(remote), since, js::now_ms()).into();
+            }
+            live.push(entry);
         }
         // Ended children stay listed for 24 hours: `send_to_agent` brings them back.
         let alive: Vec<String> = live.iter().filter_map(|a| a["agentId"].as_str().map(str::to_string)).collect();
@@ -785,12 +789,35 @@ impl Subagents {
                     return Err(inner.not_found(agent_id));
                 }
                 // The unblock a ceiling refusal points at: a chat whose children all ran on nodes has no other id.
+                let mut raised = None;
                 if body.get("raiseCap") == Some(&Value::Bool(true)) {
                     let Some(natives) = inner.server.natives() else { return Err(not_wired("server-native-agent::NativeSubagents").into()) };
                     let steps = natives.spend().raise(key).await.map_err(|e| Answer::error(500, e.to_string()))?;
-                    return Ok(Answer::json(json!({ "ok": true, "sent": 0, "raised": steps > 0 })));
+                    raised = Some(steps > 0);
+                    if input.is_empty() || row.state == "running" {
+                        return Ok(Answer::json(json!({ "ok": true, "sent": 0, "raised": steps > 0 })));
+                    }
                 }
-                return Err(Answer::error(409, format!("sub-agent \"{}\" runs on a paired node: it cannot take more input mid-run, stop it and spawn a new one", row.name)));
+                if input.is_empty() {
+                    return Err(Answer::error(400, "input (string) is required"));
+                }
+                // A node run takes no input mid-run; once over, a follow-up starts a new one.
+                if row.state != "running" {
+                    // The run is the node's: its slots hold it, not this machine's memory.
+                    if let Some(refusal) = inner.limit_refusal(&inner.terminals.list()?, key, true) {
+                        return Err(refusal);
+                    }
+                }
+                let Some(remote) = inner.server.remote_children() else { return Err(not_wired("server-fleet::machines (the node client)").into()) };
+                let (machine, note) = remote.follow_up(row.clone(), input.to_string()).await.map_err(|(status, error)| Answer::error(status, format!("cannot resume sub-agent \"{}\": {error}", row.name)))?;
+                let mut out = json!({ "ok": true, "sent": input.len(), "resumed": true, "machine": machine });
+                if let Some(note) = note {
+                    out["note"] = note.into();
+                }
+                if let Some(raised) = raised {
+                    out["raised"] = raised.into();
+                }
+                return Ok(Answer::json(out));
             }
             if row.runtime == "topics" {
                 // Any session may resume it: a native child is a chat anyone can write into.

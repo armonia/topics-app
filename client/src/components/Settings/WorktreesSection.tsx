@@ -5,7 +5,8 @@ import { Select } from '../Shared/Select';
 import { TextArea } from '../../ui/primitives/Field';
 import { WorktreesPreview } from './WorktreesPreview';
 import { WorktreesMachines } from './WorktreesMachines';
-import { ApiError, appSettingsApi, type AppBehaviorSettings } from '../../lib/api';
+import { rootRefusalCode } from './rootRefusal';
+import { appSettingsApi, type AppBehaviorSettings } from '../../lib/api';
 import {
   DEFAULT_CARGO_TARGET_MODE,
   DEFAULT_GC_FOREIGN_MODE,
@@ -22,13 +23,6 @@ const MAX_CHOICES = [5, 10, 20, 40, 80];
 const FLOOR_CHOICES = [5, 12, 20, 50, 100];
 const ABANDON_CHOICES = [3, 7, 14, 30, 60];
 const QUARANTINE_CHOICES = [1, 3, 7, 14, 30];
-
-/** The reason the server gave for refusing the root, when it named one. */
-function rootRefusalCode(err: unknown): string | null {
-  if (!(err instanceof ApiError) || !Array.isArray(err.errors)) return null;
-  const hit = (err.errors as Array<{ field?: unknown; code?: unknown }>).find((e) => e.field === 'worktreeRoot' && typeof e.code === 'string');
-  return hit ? String(hit.code) : null;
-}
 
 /**
  * WORKTREES: where agents' checkouts live and how many to keep (change
@@ -100,7 +94,7 @@ export function WorktreesSection() {
             value={root}
             placeholder={t('worktrees.root.placeholder')}
             onChange={(e) => { setRoot(e.target.value); setError(null); }}
-            className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-compact text-app-text placeholder:text-app-text-muted focus:border-primary focus:outline-none coarse:min-h-11"
+            className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-compact text-app-text placeholder:text-app-text-muted coarse:min-h-11"
           />
           <button
             type="button"
@@ -216,20 +210,23 @@ function Dial({ label, hint, value, options, onChange }: {
   options: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
 }) {
+  const select = (
+    <Select
+      ariaLabel={label}
+      align="right"
+      value={value}
+      onChange={onChange}
+      className="max-w-full min-w-35 flex-shrink-0"
+      options={options}
+    />
+  );
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1">
       <span className="flex min-w-0 flex-col">
         <span className="text-compact text-app-text">{label}</span>
         <span className="text-mini break-words text-app-text-muted">{hint}</span>
       </span>
-      <Select
-        ariaLabel={label}
-        align="right"
-        value={value}
-        onChange={onChange}
-        className="max-w-full min-w-35 flex-shrink-0"
-        options={options}
-      />
+      {select}
     </div>
   );
 }

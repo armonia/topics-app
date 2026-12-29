@@ -43,7 +43,7 @@ fn held(store: &mut AttentionStore, subject: &str) -> TaskMap {
 }
 
 /// Blocking: call it off the async threads, and with no sub-agent lock held.
-pub(super) fn sync(app: &Arc<App>, session_key: &str) {
+pub(crate) fn sync(app: &Arc<App>, session_key: &str) {
     let topic = app.ctx.db.read_blocking(|db| {
         db.query_row("SELECT id FROM topics WHERE session_key = ?", [session_key], |r| r.get::<_, String>(0)).optional()
     });

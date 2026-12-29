@@ -2,7 +2,6 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import { Button, IconButton } from '../primitives/Button';
-import { FOCUS_RING } from '../shell/pressable';
 import { TONE_CHIP } from '../tone';
 import type { CalendarItemModel } from './model';
 
@@ -75,7 +74,6 @@ export function MonthCalendar({ month, today, items, selectedDay, onDay, onItem,
                     className={clsx(
                       'mb-0.5 inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-compact tabular-nums transition-colors',
                       isToday ? 'bg-primary font-semibold text-white' : picked ? 'bg-black/[0.09] font-semibold text-app-text dark:bg-white/[0.16]' : inMonth ? 'text-app-text hover:bg-black/[0.05] dark:hover:bg-white/[0.08]' : 'text-app-text-faint hover:bg-black/[0.05]',
-                      FOCUS_RING,
                     )}
                   >
                     {Number(day.slice(8))}
@@ -91,13 +89,13 @@ export function MonthCalendar({ month, today, items, selectedDay, onDay, onItem,
                       type="button"
                       onClick={() => onItem(i.id)}
                       data-tip={i.label}
-                      className={clsx('mb-0.5 block w-full truncate rounded px-1 text-left text-mini leading-4 transition-colors hover:brightness-95', TONE_CHIP[i.tone], FOCUS_RING)}
+                      className={clsx('mb-0.5 block w-full truncate rounded px-1 text-left text-mini leading-4 transition-colors hover:brightness-95', TONE_CHIP[i.tone])}
                     >
                       {i.label}
                     </button>
                   ))}
                   {!phone && list.length > shown.length && (
-                    <button type="button" onClick={() => onDay(day)} className={clsx('block w-full rounded px-1 text-left text-mini text-app-text-tertiary hover:text-app-text', FOCUS_RING)}>{t.more(list.length - shown.length)}</button>
+                    <button type="button" onClick={() => onDay(day)} className={clsx('block w-full rounded px-1 text-left text-mini text-app-text-tertiary hover:text-app-text')}>{t.more(list.length - shown.length)}</button>
                   )}
                 </div>
               );
