@@ -134,7 +134,7 @@ test("a chat opened by hand: dragged under another, it reports to it, detaches w
     const handBox = (await row(page, hand.name).boundingBox())!;
     expect(handBox.y, "the chat is not listed under its new project").toBeGreaterThan(projectBox.y);
     // Names share one column (LAYOUT-47): what says «inside» is the project's card, drawn around its rows.
-    const card = page.locator("[data-project-folder]").filter({ has: project });
+    const card = page.locator("[data-project-shell]").filter({ has: page.locator('[data-testid^="project-toggle-"]').filter({ hasText: new RegExp(projectName) }) });
     await expect(card.getByRole("treeitem", { name: hand.name, exact: true }), "the chat is not in its project's card").toBeVisible();
     const cardBox = (await card.boundingBox())!;
     expect(handBox.x, "the chat sticks out of its project's card").toBeGreaterThan(cardBox.x);
