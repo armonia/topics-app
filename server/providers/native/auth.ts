@@ -37,6 +37,9 @@ import { join } from "path";
 import { spawnSync } from "child_process";
 import { runBounded } from "../../lib/bounded-spawn";
 import { writeFileAtomic } from "../../lib/atomic-write";
+import { createSecretCache, forgetSecrets, isLastingAnswer, keychainStamp, readSecretFile } from "../../lib/secret-cache";
+import { defaultKeychainUnlocked } from "../../lib/keychain-unlocked";
+import { addKeychainItem, itemToRewrite } from "./keychain-write";
 
 /**
  * Il client id di Claude Code. Non è un segreto (sta in chiaro in ogni
@@ -151,12 +154,12 @@ const KEYCHAIN_SERVICE = "Claude Code-credentials";
 export const KEYCHAIN_SOURCE = `keychain:${KEYCHAIN_SERVICE}`;
 
 export interface KeychainRunResult { status: number | null; stdout: string; stderr: string }
-export type KeychainRunner = (cmd: string, args: string[]) => KeychainRunResult;
+export type KeychainRunner = (cmd: string, args: string[], stdin?: string) => KeychainRunResult;
 /** The same question, answered without stopping the loop: the one a turn asks. */
 export type KeychainRunnerAsync = (cmd: string, args: string[]) => Promise<KeychainRunResult>;
 
-const defaultRunner: KeychainRunner = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: "utf-8", timeout: 5_000 });
+const defaultRunner: KeychainRunner = (cmd, args, stdin) => {
+  const r = spawnSync(cmd, args, { encoding: "utf-8", timeout: 5_000, input: stdin });
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 };
 // Same command, same 5s deadline. A deadline or a missing binary reads as
@@ -174,6 +177,7 @@ let _runnerAsync: KeychainRunnerAsync = defaultAsyncRunner;
  * @internal
  */
 export function setKeychainRunnerForTests(run: KeychainRunner | null, runAsync?: KeychainRunnerAsync): void {
+  forgetSecrets();
   _runner = run ?? defaultRunner;
   _runnerAsync = runAsync ?? (run ? async (cmd, args) => run(cmd, args) : defaultAsyncRunner);
 }
@@ -222,12 +226,47 @@ function keychainLookup(account: string | null, withSecret: boolean): string[] {
   return args;
 }
 
-export function findKeychainItem(account: string | null, withSecret: boolean): KeychainRunResult {
-  return _runner("security", keychainLookup(account, withSecret));
+// One `security` per lookup and per change of the Keychain (secret-cache.ts).
+const _lookups = createSecretCache<KeychainRunResult>();
+/** A locked Keychain is not asked: `security` would open the password dialog. */
+const LOCKED: KeychainRunResult = { status: null, stdout: "", stderr: "keychain locked" };
+let _unlocked: () => boolean | null = defaultKeychainUnlocked;
+/** @internal */
+export function setKeychainUnlockedForTests(probe: (() => boolean | null) | null): void {
+  _unlocked = probe ?? defaultKeychainUnlocked;
 }
 
-function findKeychainItemAsync(account: string | null, withSecret: boolean): Promise<KeychainRunResult> {
-  return _runnerAsync("security", keychainLookup(account, withSecret));
+const keychainClosed = (): boolean => _unlocked() === false;
+
+/**
+ * A renewal rotates the refresh token, and a locked Keychain cannot take the new
+ * pair back. The files are no way around it: `~/.jcode/auth.json` mirrors the
+ * same pair, so renewing from there leaves a spent token in the Keychain. While
+ * it is locked nothing is renewed, whatever the source.
+ */
+export const keychainLockedOut = (): boolean => keychainEnabled() && keychainClosed();
+const LOCKED_RENEWAL = "OAUTH_KEYCHAIN_LOCKED: the Keychain is locked, so the Claude credentials cannot be renewed. Unlock it and retry.";
+
+function keptLookup(args: string[], stamp: string | null): KeychainRunResult | null {
+  return _lookups.get(args.join("\0"), stamp, keychainClosed) ?? (keychainClosed() ? LOCKED : null);
+}
+
+function keepLookup(args: string[], stamp: string | null, r: KeychainRunResult): KeychainRunResult {
+  if (isLastingAnswer(r.status)) _lookups.set(args.join("\0"), stamp, r);
+  return r;
+}
+
+export function findKeychainItem(account: string | null, withSecret: boolean): KeychainRunResult {
+  const args = keychainLookup(account, withSecret);
+  // The stamp is taken BEFORE the read: a change during it is seen by the next one.
+  const stamp = keychainStamp();
+  return keptLookup(args, stamp) ?? keepLookup(args, stamp, _runner("security", args));
+}
+
+async function findKeychainItemAsync(account: string | null, withSecret: boolean): Promise<KeychainRunResult> {
+  const args = keychainLookup(account, withSecret);
+  const stamp = keychainStamp();
+  return keptLookup(args, stamp) ?? keepLookup(args, stamp, await _runnerAsync("security", args));
 }
 
 /** The usable pair in one lookup's answer; `null` for no item, a blank one, or an unreadable one. */
@@ -282,10 +321,12 @@ function keychainAccount(): string {
  * `-U` updates the item in place instead of adding a duplicate.
  */
 export function writeKeychainCredentials(next: OAuthCredentials): void {
+  // Stopped before any `security`: on a locked Keychain it opens the password dialog.
+  if (keychainClosed()) throw new Error("keychain write failed: the keychain is locked");
+  // The item is rewritten whole: its sibling keys are read now, not from memory.
+  forgetSecrets();
   const account = keychainAccount();
-  const cur = findKeychainItem(account, true);
-  let doc: Record<string, unknown> = {};
-  try { doc = cur.status === 0 && cur.stdout.trim() ? JSON.parse(cur.stdout.trim()) : {}; } catch { doc = {}; }
+  const doc = itemToRewrite(findKeychainItem(account, true));
   const previous = (doc.claudeAiOauth && typeof doc.claudeAiOauth === "object" ? doc.claudeAiOauth : {}) as Record<string, unknown>;
   doc.claudeAiOauth = {
     ...previous,
@@ -293,7 +334,11 @@ export function writeKeychainCredentials(next: OAuthCredentials): void {
     refreshToken: next.refreshToken,
     expiresAt: next.expiresAt,
   };
-  const r = _runner("security", ["add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", account, "-w", JSON.stringify(doc)]);
+  const r = addKeychainItem(_runner, KEYCHAIN_SERVICE, account, JSON.stringify(doc), () => {
+    forgetSecrets();
+    return keychainItemCredentials(findKeychainItem(account, true))?.refreshToken === next.refreshToken;
+  });
+  forgetSecrets();
   if (r.status !== 0) throw new Error(`keychain write failed: ${r.stderr.trim() || `exit ${r.status}`}`);
 }
 
@@ -437,7 +482,7 @@ function fileCredentials(): Array<OAuthCredentials & { sourcePath: string }> {
   const candidates: Array<OAuthCredentials & { sourcePath: string }> = [];
   for (const path of credentialPaths()) {
     try {
-      const raw = JSON.parse(readFileSync(path, "utf-8"));
+      const raw = JSON.parse(readSecretFile(path));
       const parsed = parseAnyFormat(raw);
       if (parsed) candidates.push({ ...parsed, sourcePath: path });
     } catch {
@@ -684,7 +729,7 @@ export function unsavedCredentialsError(): string | null {
 /** The credentials stored at ONE source, whatever the other sources hold. */
 async function readSource(sourcePath: string): Promise<OAuthCredentials | null> {
   if (sourcePath === KEYCHAIN_SOURCE) return readKeychainCredentialsAsync();
-  try { return parseAnyFormat(JSON.parse(readFileSync(sourcePath, "utf-8"))); }
+  try { return parseAnyFormat(JSON.parse(readSecretFile(sourcePath))); }
   catch { return null; }
 }
 
@@ -787,6 +832,10 @@ export async function getAccessToken(): Promise<string | null> {
   if (fresh) return creds.accessToken;
   // Senza refresh token non c'è niente da rinnovare: si usa il token, e se è morto lo dice l'API.
   if (!creds.refreshToken) return creds.accessToken;
+  if (keychainLockedOut()) {
+    if (creds.expiresAt > Date.now()) return creds.accessToken;
+    throw new Error(LOCKED_RENEWAL);
+  }
 
   const next = await renewSerialized(creds, (c) => c.expiresAt - Date.now() <= REFRESH_MARGIN_MS);
   return next.accessToken;
@@ -836,6 +885,8 @@ function renewSerialized(
       }
 
       const spent = reread ?? creds;
+      // Asked again here: it may have locked while we waited for the file lock.
+      if (keychainLockedOut()) throw new Error(LOCKED_RENEWAL);
       const next = await refreshCredentials(spent);
       // Written WHERE it was read: see the header. A renewal that is not saved
       // logs the user's CLI out, so a failed write keeps the pair in memory
@@ -856,6 +907,14 @@ function renewSerialized(
 }
 
 /**
+ * After a refusal the secrets are read again. While the Keychain is locked they
+ * cannot be: the copy in memory is all there is, so it stays.
+ */
+export function forgetRefusedSecrets(): void {
+  if (!keychainLockedOut()) forgetSecrets();
+}
+
+/**
  * A 401 ON A TOKEN THAT LOOKED FRESH.
  *
  * `getAccessToken` renews on the clock, five minutes before `expiresAt`. But
@@ -873,6 +932,7 @@ function renewSerialized(
  * fixes it. The caller says so in the chat instead of retrying forever.
  */
 export async function recoverAfter401(staleToken: string): Promise<string | null> {
+  forgetRefusedSecrets();
   const onDisk = await currentCredentials();
   if (!onDisk) return null;
   if (onDisk.sourcePath) _sourcePath = onDisk.sourcePath;

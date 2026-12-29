@@ -16,6 +16,7 @@ import { projectIdForPath } from "../../shared/board-base";
 import { ALERT_KEY_PREFIX } from "../lib/machine-security-alerts";
 import type { TaskService } from "../services/tasks-service-types";
 import { githubGate } from "../services/github-gate";
+import { serverGithubToken } from "../services/github-token";
 
 export const DEPENDENCY_AUDIT_KEY = `${ALERT_KEY_PREFIX}dependency-audit`;
 const EPISODE_SEP = "@";
@@ -92,7 +93,12 @@ export async function resolveAuditSource(
 }
 
 async function githubToken(): Promise<string | null> {
-  return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || (await run("gh", ["auth", "token"])) || null;
+  const ambient = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (ambient) return ambient;
+  const held = serverGithubToken();
+  if (!held) return (await run("gh", ["auth", "token"])) || null;
+  const got = await held.get();
+  return got && "token" in got ? got.token : null;
 }
 
 interface GithubRun { id: number; conclusion: string | null; html_url: string }
@@ -142,6 +148,7 @@ export async function fetchLatestAuditRun(source: AuditSource, log: (msg: string
         signal: AbortSignal.timeout(15_000),
       },
     );
+    if (res.status === 401 && token) serverGithubToken()?.rejected(token);
     if (!res.ok) {
       log(`[dependency-audit] GitHub answered ${res.status} for ${source.repo}${token ? "" : " (no token: set GITHUB_TOKEN or sign in with gh)"}`);
       return null;

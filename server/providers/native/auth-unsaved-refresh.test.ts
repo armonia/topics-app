@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync, re
 import { tmpdir } from "os";
 import { join } from "path";
 import * as auth from "./auth";
+import { securityArgs } from "../../../tests/helpers/security-stdin";
 
 const HOME_VERA = process.env.HOME;
 const KEYCHAIN_VERA = process.env.TOPICS_CREDENTIALS_KEYCHAIN;
@@ -183,7 +184,8 @@ describe.skipIf(process.platform !== "darwin")("a renewal that could not be save
   let item: Record<string, unknown> | null;
   let locked: boolean;
   let writes: number;
-  function fakeSecurity(cmd: string, args: string[]): auth.KeychainRunResult {
+  function fakeSecurity(cmd: string, argv: string[], stdin?: string): auth.KeychainRunResult {
+    const args = securityArgs(argv, stdin);
     if (cmd !== "security") return { status: 127, stdout: "", stderr: "" };
     if (locked) return { status: 36, stdout: "", stderr: "User interaction is not allowed." };
     if (args[0] === "find-generic-password") {

@@ -33,8 +33,26 @@ const LOCK_STALE_MS: u64 = 30_000;
 const LOCK_TIMEOUT_MS: u64 = 20_000;
 const LOCK_RETRY_MS: u64 = 50;
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
+/// A renewal rotates the refresh token, and a locked Keychain cannot take the
+/// new pair back. `~/.jcode/auth.json` mirrors the same pair, so nothing is
+/// renewed from the files either until it is unlocked.
+const LOCKED_RENEWAL: &str = "OAUTH_KEYCHAIN_LOCKED: the Keychain is locked, so the Claude credentials cannot be renewed. Unlock it and retry.";
+
+fn locked_out() -> bool {
+    keychain::enabled() && keychain::closed()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's home, seen by its own thread only: `HOME` belongs to the whole process.
+    static TEST_HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
 
 pub fn home() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = TEST_HOME.with_borrow(Clone::clone) {
+        return home;
+    }
     crate::platform::home_var().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
@@ -212,6 +230,10 @@ fn current_credentials(home: &Path) -> Result<Option<Creds>, String> {
 /// Runs what reads or writes the credential stores away from the one thread every
 /// turn streams on: `security` can take seconds to answer.
 async fn off_loop<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    // A test's fakes live on its own thread.
+    if cfg!(test) {
+        return work();
+    }
     match tokio::task::spawn_blocking(work).await {
         Ok(out) => out,
         Err(e) => std::panic::resume_unwind(e.into_panic()),
@@ -392,6 +414,9 @@ impl NoToken {
 async fn renew_serialized(client: &reqwest::Client, creds: &Creds, still_stale: impl Fn(&Creds) -> bool) -> Result<Creds, NoToken> {
     let _one = RENEWING.lock().await;
     let source = creds.path.clone();
+    if locked_out() {
+        return Err(NoToken::Renewal(LOCKED_RENEWAL.into()));
+    }
     let acquired = acquire_lock(&source).await.map_err(|e| NoToken::Renewal(format!("OAUTH_REFRESH_LOCK: {e}")))?;
     let outcome = async {
         let reread = credentials_now().await.map_err(NoToken::Spent)?;
@@ -403,6 +428,10 @@ async fn renew_serialized(client: &reqwest::Client, creds: &Creds, still_stale: 
             return Err(NoToken::Renewal("OAUTH_REFRESH_LOCK_TIMEOUT: rinnovo delle credenziali già in corso; riprova tra poco.".into()));
         }
         let spent = reread.unwrap_or_else(|| creds.clone());
+        // Asked again here: it may have locked while we waited for the file lock.
+        if locked_out() {
+            return Err(NoToken::Renewal(LOCKED_RENEWAL.into()));
+        }
         let mut next = refresh(client, &spent).await.map_err(NoToken::Renewal)?;
         next.path = source.clone();
         let (saved, spent) = (next.clone(), spent.refresh);
@@ -422,12 +451,16 @@ pub async fn access_token(client: &reqwest::Client) -> Result<Option<String>, No
     if creds.expires_at.saturating_sub(now_ms()) > REFRESH_MARGIN_MS || creds.refresh.is_empty() {
         return Ok(Some(creds.access));
     }
+    if creds.expires_at > now_ms() && locked_out() {
+        return Ok(Some(creds.access));
+    }
     let next = renew_serialized(client, &creds, |c| c.expires_at.saturating_sub(now_ms()) <= REFRESH_MARGIN_MS).await?;
     Ok(Some(next.access))
 }
 
 /// `recoverAfter401`: a different token on disk is the renewal; else renew this one. `None` = only /login helps, `Err` = every account is spent.
 pub async fn recover_after_401(client: &reqwest::Client, stale: &str) -> Result<Option<String>, String> {
+    keychain::forget();
     let Some(on_disk) = credentials_now().await? else { return Ok(None) };
     if on_disk.access != stale {
         return Ok(Some(on_disk.access));
@@ -504,6 +537,65 @@ pub fn user_agent(home: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_locked_keychain_is_not_renewed_from() {
+        keychain::TEST_KEYCHAIN.set(Some((true, true)));
+        let creds = Creds { access: "held".into(), refresh: "r0".into(), expires_at: 0, path: keychain::source_path() };
+        // Refused before the lock file, the stores and the token endpoint are touched.
+        let outcome = renew_serialized(&reqwest::Client::new(), &creds, |_| true).await;
+        assert!(outcome.err().unwrap().message().starts_with("OAUTH_KEYCHAIN_LOCKED"));
+        keychain::TEST_KEYCHAIN.set(None);
+    }
+
+    /// MP-AUTH-02: a host just started holds no copy of the locked Keychain and
+    /// finds the same pair mirrored in `~/.jcode/auth.json`.
+    #[tokio::test]
+    async fn a_fresh_host_never_renews_the_mirrored_pair_while_the_keychain_is_locked() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        std::env::set_var("OAUTH_TOKEN_URL_OVERRIDE", format!("http://{}", listener.local_addr().unwrap()));
+        let renewals = std::sync::Arc::new(AtomicUsize::new(0));
+        let asked = renewals.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                asked.fetch_add(1, Ordering::SeqCst);
+                let _ = socket.read(&mut [0u8; 4096]).await;
+                let body = json!({"access_token":"new","refresh_token":"r1","expires_in":28800}).to_string();
+                let _ = socket.write_all(format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+            }
+        });
+        let home = std::env::temp_dir().join(format!("turn-host-locked-{}", std::process::id()));
+        std::fs::create_dir_all(home.join(".jcode")).unwrap();
+        let mirror = home.join(".jcode").join("auth.json");
+        let mirrored = |left_ms: i64| {
+            let expires = now_ms() as i64 + left_ms;
+            std::fs::write(&mirror, json!({"anthropic_accounts":[{"access":"held","refresh":"r0","expires":expires}]}).to_string()).unwrap();
+        };
+        TEST_HOME.set(Some(home.clone()));
+        let client = reqwest::Client::new();
+
+        keychain::TEST_KEYCHAIN.set(Some((true, true)));
+        mirrored(60_000);
+        assert_eq!(access_token(&client).await.ok().flatten().as_deref(), Some("held"));
+        mirrored(-60_000);
+        let refused = access_token(&client).await.err().map(NoToken::message);
+        assert!(refused.is_some_and(|m| m.starts_with("OAUTH_KEYCHAIN_LOCKED")));
+        assert_eq!(recover_after_401(&client, "held").await.unwrap(), None);
+        assert_eq!(renewals.load(Ordering::SeqCst), 0);
+        assert!(std::fs::read_to_string(&mirror).unwrap().contains("\"r0\""));
+
+        // Where the Keychain is off (Linux, cloud, a node) the file is renewed as before.
+        keychain::TEST_KEYCHAIN.set(Some((false, true)));
+        assert_eq!(access_token(&client).await.ok().flatten().as_deref(), Some("new"));
+        assert_eq!(renewals.load(Ordering::SeqCst), 1);
+        assert!(std::fs::read_to_string(&mirror).unwrap().contains("\"r1\""));
+
+        keychain::TEST_KEYCHAIN.set(None);
+        TEST_HOME.set(None);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn folder_header_is_encoded_and_skipped_for_the_real_api() {

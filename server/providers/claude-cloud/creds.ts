@@ -9,14 +9,32 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { cloudApiIsReal, type CloudCredentials } from "./api";
 import { runBounded } from "../../lib/bounded-spawn";
+import { createSecretCache, isLastingAnswer, keychainStamp, readSecretFile } from "../../lib/secret-cache";
+import { defaultKeychainUnlocked } from "../../lib/keychain-unlocked";
+import { keychainLockedOut } from "../native/auth";
 
 interface OAuthBlob {
   accessToken: string;
 }
 
+interface Found { exitCode: number | null; stdout: string; timedOut?: boolean }
+const found = createSecretCache<Found>();
+const keychainLocked = (): boolean => defaultKeychainUnlocked() === false;
+
+/** `security find-generic-password … -w`, run again only when the Keychain changed; never on a locked one. */
+async function findSecret(service: string): Promise<Found> {
+  const stamp = keychainStamp();
+  const hit = found.get(service, stamp, keychainLocked);
+  if (hit) return hit;
+  if (keychainLocked()) return { exitCode: null, stdout: "" };
+  const r = await runBounded(["security", "find-generic-password", "-s", service, "-w"], { stdout: "pipe", stderr: "ignore", timeoutMs: 10_000 });
+  if (isLastingAnswer(r.exitCode)) found.set(service, stamp, r);
+  return r;
+}
+
 async function keychainOAuth(): Promise<OAuthBlob> {
   if (process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") throw new Error("Portachiavi spento per questo processo (TOPICS_CREDENTIALS_KEYCHAIN=0)");
-  const r = await runBounded(["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"], { stdout: "pipe", stderr: "ignore", timeoutMs: 10_000 });
+  const r = await findSecret("Claude Code-credentials");
   if (r.exitCode !== 0) throw new Error("voce «Claude Code-credentials» assente nel Portachiavi");
   return JSON.parse(r.stdout).claudeAiOauth as OAuthBlob;
 }
@@ -25,7 +43,7 @@ const ACCOUNTS_DIR = () => join(homedir(), ".claude/account-switcher/accounts");
 
 function accountOAuth(account: string): OAuthBlob {
   const p = join(ACCOUNTS_DIR(), `${account}.json`);
-  return JSON.parse(readFileSync(p, "utf8")).claudeAiOauth as OAuthBlob;
+  return JSON.parse(readSecretFile(p)).claudeAiOauth as OAuthBlob;
 }
 
 // The sessions API wants both: an inference-only token (setup-token) gets 403 on the profile
@@ -34,7 +52,7 @@ export const SESSION_SCOPES = ["user:profile", "user:sessions:claude_code"];
 
 function scopesOf(account: string, dir: string): string[] | null {
   try {
-    const j = JSON.parse(readFileSync(join(dir, `${account}.json`), "utf8"));
+    const j = JSON.parse(readSecretFile(join(dir, `${account}.json`)));
     return (j.claudeAiOauth?.scopes ?? j.scopes ?? []) as string[];
   } catch {
     return null;
@@ -88,13 +106,21 @@ export function dirKeychainService(dir: string): string {
 
 function keychainDirBlob(dir: string): string | null {
   if (process.platform !== "darwin" || process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return null;
+  const service = dirKeychainService(dir);
+  const stamp = keychainStamp();
+  const hit = found.get(service, stamp, keychainLocked);
+  if (hit) return hit.exitCode === 0 ? hit.stdout : null;
+  if (keychainLocked()) return null;
   try {
-    return execFileSync("security", ["find-generic-password", "-s", dirKeychainService(dir), "-w"], {
+    const stdout = execFileSync("security", ["find-generic-password", "-s", dirKeychainService(dir), "-w"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 10_000,
     });
-  } catch {
+    found.set(service, stamp, { exitCode: 0, stdout });
+    return stdout;
+  } catch (e) {
+    if ((e as { status?: number }).status === 44) found.set(service, stamp, { exitCode: 44, stdout: "" });
     return null;
   }
 }
@@ -102,7 +128,7 @@ function keychainDirBlob(dir: string): string | null {
 /** `keychainDirBlob` without stopping the loop: a deadline, and `null` when the Keychain does not answer in time. */
 async function keychainDirBlobAsync(dir: string): Promise<string | null> {
   if (process.platform !== "darwin" || process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return null;
-  const r = await runBounded(["security", "find-generic-password", "-s", dirKeychainService(dir), "-w"], { stdout: "pipe", stderr: "ignore", timeoutMs: 10_000 });
+  const r = await findSecret(dirKeychainService(dir));
   if (r.timedOut) console.warn("[claude-cloud] Keychain read skipped: no answer within 10 s");
   return r.exitCode === 0 ? r.stdout : null;
 }
@@ -113,7 +139,7 @@ async function keychainDirBlobAsync(dir: string): Promise<string | null> {
 export function readDirLogin(dir: string, readKeychain: (dir: string) => string | null = keychainDirBlob): DirLogin | null {
   let text: string | null = null;
   try {
-    text = readFileSync(join(dir, ".credentials.json"), "utf8");
+    text = readSecretFile(join(dir, ".credentials.json"));
   } catch {
     text = readKeychain(dir);
   }
@@ -135,7 +161,7 @@ function parseDirLogin(dir: string, text: string | null): DirLogin | null {
 export async function readDirLoginAsync(dir: string, readKeychain: (dir: string) => Promise<string | null> = keychainDirBlobAsync): Promise<DirLogin | null> {
   let text: string | null = null;
   try {
-    text = readFileSync(join(dir, ".credentials.json"), "utf8");
+    text = readSecretFile(join(dir, ".credentials.json"));
   } catch {
     text = await readKeychain(dir);
   }
@@ -179,6 +205,8 @@ export async function renewedDirLogin(
   const l = readDirLogin(dir);
   if (!l) return null;
   if (l.expiresAt === null || l.expiresAt - now > RENEW_MARGIN_MS) return l;
+  // The CLI could not save the renewed pair in a locked Keychain either, and would open its dialog.
+  if (keychainLockedOut()) return l.expiresAt > now ? l : null;
   try { await (opts.renew ?? runClaudeStatus)(dir); } catch { /* unreadable after: the re-read below says it */ }
   return readDirLogin(dir);
 }

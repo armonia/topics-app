@@ -37,6 +37,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use axum::Router;
+use topics_server_core::github_token::{self, Auth};
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{dirs, Ctx};
 use topics_server_attention::api::{merge_message_refused, neutralize_refused_merge_message};
@@ -148,16 +149,19 @@ impl Runner for BoundedRunner {
         let argv: Vec<String> = command.argv.iter().map(|a| a.to_string()).collect();
         let extra = self.extra();
         let added = !extra.is_empty() || !command.env.is_empty();
-        let env = added.then(|| {
-            let own = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
-            own.chain(extra).chain(command.env.iter().map(|(k, v)| (k.to_string(), v.to_string()))).collect()
-        });
-        let options = SpawnOptions {
-            cwd: command.cwd.map(PathBuf::from),
-            env,
-            stdin_data: command.stdin.map(|s| s.as_bytes().to_vec()),
-            timeout: if command.timeout.is_zero() { timeouts::QUERY } else { command.timeout },
-            grace: None,
+        let options = |auth: &Auth| {
+            let env = (added || !auth.env().is_empty()).then(|| {
+                let own = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
+                let asked = command.env.iter().copied().chain(auth.env()).map(|(k, v)| (k.to_string(), v.to_string()));
+                own.chain(extra.clone()).chain(asked).collect()
+            });
+            SpawnOptions {
+                cwd: command.cwd.map(PathBuf::from),
+                env,
+                stdin_data: command.stdin.map(|s| s.as_bytes().to_vec()),
+                timeout: if command.timeout.is_zero() { timeouts::QUERY } else { command.timeout },
+                grace: None,
+            }
         };
         // The pace is GitHub's: a script of a test waits for nobody.
         let paced = is_github_call(&argv) && !(cfg!(test) && self.is_faked());
@@ -167,7 +171,14 @@ impl Runner for BoundedRunner {
                     return Output { code: QUEUE_FULL_CODE as i32, stdout: String::new(), stderr: why };
                 }
             }
-            let result = run_bounded(&argv, options).await;
+            let auth = github_token::auth_for(&argv);
+            if matches!(auth, Auth::Locked) {
+                return Output { code: github_token::LOCKED_CODE as i32, stdout: String::new(), stderr: github_token::LOCKED_WHY.into() };
+            }
+            let mut result = run_bounded(&argv, options(&auth)).await;
+            if let Some(next) = github_token::retry(&argv, &auth, i64::from(result.exit_code.unwrap_or(1)), &result.stderr) {
+                result = run_bounded(&argv, options(&next)).await;
+            }
             if result.spawn_failed {
                 return failed(result.spawn_error.as_deref().unwrap_or("the program could not start"));
             }

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use topics_server_core::github_token::{self, Auth};
 use topics_server_capacity::overflow::machines::OverflowMachine;
 use topics_server_capacity::overflow::Overflow;
 use topics_server_capacity::ports::{CitedAttachments, MachineCapabilities, ModelSelection, NodeCapabilities, TaskModels};
@@ -332,11 +333,22 @@ impl CardPorts for Board {
 
     fn run_command(&self, argv: &[String], cwd: &str) -> Ran {
         let Some((program, args)) = argv.split_first() else { return Ran { code: 1, out: String::new(), err: "empty command".into() } };
-        let mut command = Command::new(program);
-        command.args(args).current_dir(cwd).stdin(Stdio::null());
-        match super::runs::run_captured(&mut command, None, COMMAND_DEADLINE) {
-            Ok((code, out, err)) => Ran { code: i64::from(code), out, err },
-            Err(error) => Ran { code: 1, out: String::new(), err: error },
+        let once = |auth: &Auth| {
+            let mut command = Command::new(program);
+            command.args(args).current_dir(cwd).stdin(Stdio::null()).envs(auth.env());
+            match super::runs::run_captured(&mut command, None, COMMAND_DEADLINE) {
+                Ok((code, out, err)) => Ran { code: i64::from(code), out, err },
+                Err(error) => Ran { code: 1, out: String::new(), err: error },
+            }
+        };
+        let auth = github_token::auth_for(argv);
+        if matches!(auth, Auth::Locked) {
+            return Ran { code: github_token::LOCKED_CODE, out: String::new(), err: github_token::LOCKED_WHY.into() };
+        }
+        let done = once(&auth);
+        match github_token::retry(argv, &auth, done.code, &done.err) {
+            Some(next) => once(&next),
+            None => done,
         }
     }
 
