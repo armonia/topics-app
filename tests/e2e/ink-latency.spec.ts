@@ -491,6 +491,11 @@ async function measureStream(
     parsedChars.push(work.parsedChars);
     fibers.push(work.fibers);
   }
+  // Close the turn. A chat left streaming republishes its token rate every 250ms
+  // for as long as it lives, and two of them out of phase never leave the probe
+  // its quiet window while the next size is measured.
+  ws.send({ type: "stream:end", sessionKey, topicId: topic.id, messageId });
+  await expect(page.locator('[data-testid="stream-token-rate"][data-streaming="true"]')).toHaveCount(0, { timeout: 30_000 });
   return {
     messageChars: chars,
     parsedChars,
