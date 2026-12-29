@@ -39,8 +39,8 @@ function fixture() {
   const { scripts } = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> };
   write("package.json", JSON.stringify({ name: "fixture", version: "0.0.0", scripts: { postinstall: scripts.postinstall } }));
   write("client/package.json", JSON.stringify({ name: "fixture-client", version: "0.0.0" }));
-  mkdirSync(join(repo, "scripts"), { recursive: true });
-  for (const name of ["release.sh", "ensure-turn-host.sh", "release-turn-host.ts", "release-native-addon.ts", "fix-node-pty-exec-bit.ts"]) {
+  mkdirSync(join(repo, "scripts", "release"), { recursive: true });
+  for (const name of ["release.sh", "ensure-turn-host.sh", "release-turn-host.ts", "release/native-addon.ts", "fix-node-pty-exec-bit.ts"]) {
     if (existsSync(join(REPO, "scripts", name))) copyFileSync(join(REPO, "scripts", name), join(repo, "scripts", name));
   }
   write("scripts/build-node.sh", "#!/bin/bash\ncommand -v node || command -v bun\n", 0o755);

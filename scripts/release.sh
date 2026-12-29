@@ -147,7 +147,7 @@ cmd_build() {
 
   # Native artefacts git does not track (cargo builds): copied, so a rebuild in the checkout
   # never changes a release that is running.
-  # The native addon is not here: `bun install` builds it from this tree (release-native-addon.ts).
+  # The native addon is not here: `bun install` builds it from this tree (release/native-addon.ts).
   for rel in desktop-tauri/src-tauri/binaries desktop-tauri/webrtc-bridge/target/release/webrtc-bridge; do
     [ -e "$STATE/$rel" ] && [ ! -e "$d/$rel" ] && mkdir -p "$(dirname "$d/$rel")" && cp -cR "$STATE/$rel" "$d/$rel"
   done
