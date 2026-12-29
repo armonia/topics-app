@@ -102,11 +102,13 @@ export function useTabNameWidths(
       const textPx = held ? was.textPx : Math.ceil(textWidth(label));
       if (textPx <= 0) continue;
       if (isHeldRef.current(paneId)) heldRef.current.add(paneId);
+      // The address beside the name (`.tab-words`) only takes what the name leaves: it asks for no width.
+      const room = (label.closest<HTMLElement>('.tab-words') ?? label).clientWidth;
       // A squeezed tab has tighter padding: its chrome is read only when full.
       const numbers = tab.querySelector<HTMLElement>('[data-testid="tab-project-numbers"]');
       const chromePx = tab.dataset.tabDensity === 'full'
-        ? tab.offsetWidth - label.clientWidth - (numbers ? numbers.offsetWidth + FULL_GAP_PX : 0)
-        : was?.chromePx ?? tab.offsetWidth - label.clientWidth + TIGHT_PADDING_PX;
+        ? tab.offsetWidth - room - (numbers ? numbers.offsetWidth + FULL_GAP_PX : 0)
+        : was?.chromePx ?? tab.offsetWidth - room + TIGHT_PADDING_PX;
       if (was && Math.abs(was.textPx - textPx) <= 1 && Math.abs(was.chromePx - chromePx) <= 1) continue;
       next.set(paneId, { textPx, chromePx });
       changed = true;

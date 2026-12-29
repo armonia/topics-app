@@ -127,7 +127,7 @@ export function MachineProcessesPane() {
   const stale = !answering || failing;
 
   return (
-    <div className="@container h-full overflow-auto bg-app-bg" data-testid="machine-processes">
+    <div className="under-chrome under-chrome-scroll @container min-h-0 flex-1 overflow-auto bg-app-bg" data-testid="machine-processes">
       <div className="mx-auto max-w-295 px-4.5 pb-5.5 pt-3.5 @max-3xl:px-2.5 @max-3xl:pb-7">
         <header className="mb-3 flex flex-wrap items-center gap-2.5">
           <h1 className="m-0 text-title font-semibold text-app-text-heading @max-3xl:hidden">{tr('processes.title')}</h1>

@@ -66,10 +66,10 @@ export function NewTabFrame({ rootRef, listRef, testId, busy, over, tall, onPast
     );
   }
   return (
-    <div ref={rootRef} className="[container:newtab/size] relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid={testId} onPaste={onPaste} aria-busy={busy}>
-      {/* In the middle of the pane: 32rem is the page with its usual rows. Counted on the pane and
-          not on what is really below, or the field would jump when the rows land and at every letter. */}
-      <div className="mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-[max(3rem,calc((100cqh-32rem)/2))]">
+    <div ref={rootRef} data-new-tab-page="" className="under-chrome-scroll [container:newtab/size] relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid={testId} onPaste={onPaste} aria-busy={busy}>
+      {/* In the middle of what the title bar leaves of the pane: 32rem is the page with its usual rows. Counted
+          on the pane and not on what is really below, or the field would jump when the rows land and at every letter. */}
+      <div className="mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-[max(3rem,calc((100cqh-var(--chat-gutter)-32rem)/2))]">
         <div className="overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg contrast-more:border-app-text-muted max-md:bg-app-input">
           {line}
           {box}
