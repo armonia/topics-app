@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 
 use super::js;
+use super::plan_comments::leaving_loose_versions;
 use super::plan_store::{create_area, create_milestone, invalid, link_task, now, PlanError};
 use super::ports::PlanRules;
 
@@ -254,6 +255,7 @@ fn save_version_state(db: &Connection, project_id: &str, title: &str, closed: Op
         db.execute("DELETE FROM plan_version_dates WHERE project_id = ? AND title_key = ?", of)?;
     }
     if gone {
+        db.execute("DELETE FROM plan_version_comments WHERE project_id = ? AND title_key = ?", of)?;
         return Ok(());
     }
     if closed == Some(true) {
@@ -323,13 +325,14 @@ fn save_branch(
         match &milestone {
             // The place of a card is one: `link_task` drops the row of the branch with no area.
             Some(milestone) => link_task(db, id, Some(&json!(milestone)))?,
-            None => {
+            None => leaving_loose_versions(db, id, || {
                 unlink(id)?;
                 db.execute(
                     "INSERT OR REPLACE INTO plan_loose_cards (task_id, project_id, title, created_at) VALUES (?,?,?,?)",
                     params![id, project_id, title_now()?, now()],
                 )?;
-            }
+                Ok(())
+            })?,
         }
     }
     Ok(())
@@ -362,6 +365,9 @@ fn rename(db: &Connection, project_id: &str, title: &str, new_title: &str) -> Re
             db.execute(&format!("DELETE FROM {table} WHERE project_id = ? AND title_key = ?"), [project_id, &key])?;
             db.execute(&format!("UPDATE {table} SET title_key = ? WHERE project_id = ? AND title_key = ?"), [&key, project_id, &group.key])?;
         }
+        // Whatever was left under the new title is not this version's.
+        db.execute("DELETE FROM plan_version_comments WHERE project_id = ? AND title_key = ?", [project_id, &key])?;
+        db.execute("UPDATE plan_version_comments SET title_key = ? WHERE project_id = ? AND title_key = ?", [&key, project_id, &group.key])?;
     }
     Ok(())
 }

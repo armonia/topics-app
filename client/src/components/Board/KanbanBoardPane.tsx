@@ -1736,7 +1736,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           <GoalPanel
             key={shownGoal.key} goal={shownGoal} versions={goals} forecast={forecasts.get(shownGoal.key)} tree={planTree} actions={goalActions}
             hidden={!!drawerTask} onClose={closeGoal} onOpenTask={openTask}
-            onRenamed={(key) => setOpenGoal({ key })} onRetry={() => void readForecasts()}
+            onMessage={onMessage} onRenamed={(key) => setOpenGoal({ key })} onRetry={() => void readForecasts()}
           />
         )}
         </Suspense>

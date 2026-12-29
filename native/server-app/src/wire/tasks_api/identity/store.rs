@@ -14,6 +14,7 @@ use topics_server_prompt::StreamRegistry;
 use topics_server_tasks_api::{Answer, PortError};
 
 use crate::wire::tasks_api::{not_wired, Env};
+use crate::App;
 use topics_server_prompt::service::PromptService;
 use topics_server_worktrees::lifecycle::{DeleteWorktree, WorktreeManager};
 
@@ -154,9 +155,18 @@ pub(super) fn terminal_session_cwd(env: &Env, session_key: &str) -> Answer {
 
 /// The folders `createAppContext` allows media from.
 fn roots(env: &Env) -> Roots {
-    let state = dirs::state_dir(&env.app.root);
+    app_roots(&env.app)
+}
+
+fn app_roots(app: &App) -> Roots {
+    let state = dirs::state_dir(&app.root);
     let context = state.join("context-files");
     Roots::new(&state, context, dirs::app_data_dir(), dirs::topics_home(), dirs::home(), None)
+}
+
+/// The allowlist of attachments, for a route outside the tasks router.
+pub(crate) fn media_allowed(app: &App, path: &str) -> bool {
+    !path.is_empty() && paths::is_path_allowed(path, &app_roots(app))
 }
 
 pub(super) fn is_path_allowed(env: &Env, path: &str) -> bool {
@@ -190,7 +200,8 @@ pub(super) fn is_previewable(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::App;
+use super::*;
 
     #[test]
     fn previewable_and_blank_as_in_bun() {

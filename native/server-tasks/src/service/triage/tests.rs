@@ -426,3 +426,18 @@ fn the_triage_refuses_a_duplicate_of_the_owners_request_and_the_owner_accepts_it
     enact(&svc, "p", "dup", "duplicate", &value, &owner).unwrap();
     assert_eq!(column(&db, "dup", "archived").as_deref(), Some("1"), "the owner's own accept passes without a note");
 }
+
+#[test]
+fn undoing_the_last_placement_of_a_version_takes_its_conversation_with_it() {
+    let db = with_version();
+    add(&db, "new", "backlog");
+    let made = round(&db, json!([{ "id": "new", "version": name("Next"), "branch": name("Back") }]));
+    sql(&db, &format!(
+        "DELETE FROM plan_milestones WHERE id = 'm';
+         INSERT INTO plan_version_comments (id, project_id, title_key, author, content, created_at) VALUES ('c', 'p', 'next', 'user', 'old talk', '{T0}');"
+    ));
+    let ports = FakePorts::at(T0);
+    TaskService::new(&db, &ports).triage_undo("p", &of(&made, "version").id, "user").unwrap();
+    let left: i64 = db.query_row("SELECT COUNT(*) FROM plan_version_comments", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+}
