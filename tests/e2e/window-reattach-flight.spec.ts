@@ -57,7 +57,7 @@ test.afterEach(async ({ request }) => {
 test.afterAll(() => removeTmpDir(ROOT));
 
 const FLIGHT = 7;
-type Shell = Window & { __calls: { cmd: string; args: Record<string, unknown> }[]; __relay?: (args: unknown) => void; __front?: number };
+type Shell = Window & { __calls: { cmd: string; args: Record<string, unknown> }[]; __relay?: (args: unknown) => void; __front?: number; __places?: string[] };
 
 /** The tab's id in the window it comes back to: inside its project it can have another one. */
 const homeIds = (kind: Kind) => ({
@@ -96,8 +96,20 @@ async function tear(context: BrowserContext, main: Page, ids: string[]): Promise
 const watchFront = (main: Page, id: string) => main.evaluate((paneId) => {
   const look = () => {
     const tab = [...document.querySelectorAll<HTMLElement>(`[data-pane-id="${CSS.escape(paneId)}"]`)].find((el) => el.dataset.active === "true" && el.getBoundingClientRect().width > 0);
-    if (tab) (window as unknown as Shell).__front = Date.now();
-    else requestAnimationFrame(look);
+    if (!tab) { requestAnimationFrame(look); return; }
+    const w = window as unknown as Shell;
+    const start = (w.__front = Date.now());
+    const places: string[] = (w.__places = []);
+    let last = "";
+    const follow = () => {
+      const el = [...document.querySelectorAll<HTMLElement>(`[data-pane-id="${CSS.escape(paneId)}"][data-active="true"]`)].find((t) => t.getBoundingClientRect().width > 0);
+      const r = el?.getBoundingClientRect();
+      const said = el && r ? `x ${Math.round(r.x)} w ${Math.round(r.width)}${getComputedStyle(el).opacity === "0" ? " unseen" : ""}` : "gone";
+      if (said !== last) places.push(`${Date.now() - start}ms ${said}`);
+      last = said;
+      if (Date.now() - start < 1_500) requestAnimationFrame(follow);
+    };
+    follow();
   };
   look();
 }, id);
@@ -125,9 +137,12 @@ const flights = (main: Page) => calls(main, "window_fly_home") as Promise<{ flig
 /** One flight, to the tab as it is once everything has settled. */
 async function expectLanding(main: Page, id: string, empties: boolean) {
   await expect.poll(async () => (await flights(main)).length).toBe(1);
+  // Its neighbours can still be on their way: the place is the one that stays.
+  await main.waitForTimeout(800);
   const [{ flight, to, motion, empties: said }] = await flights(main);
   expect({ flight, said, motion }).toEqual({ flight: FLIGHT, said: empties, motion: { duration: 400, curve: [0.32, 0.72, 0, 1] } });
   await waitForLayoutSettled(main);
+  console.log(`[reattach] places: ${(await main.evaluate(() => (window as unknown as Shell).__places ?? [])).join(" | ")}`);
   const box = (await tabOf(main, id).first().boundingBox())!;
   const off = Math.max(Math.abs(to.x - box.x), Math.abs(to.y - box.y), Math.abs(to.w - box.width), Math.abs(to.h - box.height));
   expect(off, `asked for ${JSON.stringify(to)}, the tab is at ${JSON.stringify(box)}`).toBeLessThanOrEqual(2);
