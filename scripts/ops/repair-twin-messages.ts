@@ -8,7 +8,7 @@
  * order it already had. Real versions (different branch numbers) stay versions and keep their numbers:
  * at most their common parent moves. The whole chat is numbered again only from the first twin on.
  *
- *   bun run scripts/repair-twin-messages.ts --db PATH [--dry]
+ *   bun run scripts/ops/repair-twin-messages.ts --db PATH [--dry]
  *
  * It clones the database next to itself first, with the write lock held: safe while the server runs.
  * DELETE THIS SCRIPT and its test once the production database has been repaired.
@@ -126,7 +126,7 @@ function main(argv: string[]): number {
   const path = argv[argv.indexOf("--db") + 1];
   const dry = argv.includes("--dry");
   if (!argv.includes("--db") || !path || !existsSync(path)) {
-    console.error("usage: bun run scripts/repair-twin-messages.ts --db PATH [--dry]");
+    console.error("usage: bun run scripts/ops/repair-twin-messages.ts --db PATH [--dry]");
     return 2;
   }
   const db = new Database(path, { readwrite: true });
