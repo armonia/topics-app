@@ -69,6 +69,23 @@ describe("PATCH /api/topics/:id", () => {
     expect(sent?.topic?.isGlobalOrchestrator).toBeUndefined();
   });
 
+  // @covers CHANNELS-MODEL-01
+  test("`activity: false` changes the chat without moving its last update", async () => {
+    const h = await rig("quiet");
+    const before = "2026-01-01T00:00:00.000Z";
+    getDatabase().run("UPDATE topics SET updated_at = ? WHERE id = ?", [before, h.a.id]);
+
+    const res = await h.patch(h.a.id, { model: "opus", activity: false });
+    expect(res.status).toBe(200);
+    expect(h.ctx.getTopicById(h.a.id)?.model).toBe("opus");
+    expect(h.ctx.getTopicById(h.a.id)?.updatedAt).toBe(before);
+    expect(h.broadcasts.find((m) => m.type === "topic:updated")?.topic?.updatedAt).toBe(before);
+
+    // Any other PATCH still counts as activity.
+    await h.patch(h.a.id, { model: "sonnet" });
+    expect(h.ctx.getTopicById(h.a.id)?.updatedAt).not.toBe(before);
+  });
+
   test("an unknown id is still a 404", async () => {
     const h = await rig("missing");
     expect((await h.patch("rename-nope", { name: "x" })).status).toBe(404);

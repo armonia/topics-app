@@ -367,3 +367,97 @@ async fn walled_cli() {
     }
 
 }
+
+/// A fake Topics holding one chat on `model`: it keeps what a PATCH sets, answers each turn and records every request
+/// that writes, as (request line, body).
+fn model_topics(model: &str) -> (String, std::sync::Arc<std::sync::Mutex<Vec<(String, Value)>>>) {
+    use std::io::{BufRead, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let writes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (seen, current) = (writes.clone(), std::sync::Arc::new(std::sync::Mutex::new(model.to_string())));
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let (seen, current) = (seen.clone(), current.clone());
+            std::thread::spawn(move || {
+                let mut reader = std::io::BufReader::new(stream);
+                let (mut first, mut line, mut len) = (String::new(), String::new(), 0);
+                reader.read_line(&mut first).unwrap();
+                while reader.read_line(&mut line).unwrap() > 2 {
+                    if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = n.trim().parse().unwrap();
+                    }
+                    line.clear();
+                }
+                let mut raw = vec![0; len];
+                reader.read_exact(&mut raw).unwrap();
+                let body: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+                let request = first.trim_end().trim_end_matches(" HTTP/1.1").to_string();
+                if !request.starts_with("GET ") {
+                    seen.lock().unwrap().push((request.clone(), body.clone()));
+                }
+                let mut ctype = "application/json";
+                let reply = if request == "POST /api/topics" {
+                    json!({"id": "folder", "sessionKey": "topic:folder"}).to_string()
+                } else if request == "POST /api/chat" {
+                    ctype = "text/event-stream";
+                    "data: {\"turn\":{\"messageId\":\"m1\"}}\n\ndata: [DONE]\n\n".to_string()
+                } else if request.starts_with("GET /api/topics/c1/messages/") {
+                    json!({"message": {"content": "risposta", "endReason": "done"}}).to_string()
+                } else if request == "GET /api/topics/c1" {
+                    json!({"id": "c1", "model": *current.lock().unwrap()}).to_string()
+                } else {
+                    if let Some(m) = body["model"].as_str().filter(|_| request == "PATCH /api/topics/c1") {
+                        *current.lock().unwrap() = m.to_string();
+                    }
+                    "{}".to_string()
+                };
+                let _ = write!(reader.get_mut(), "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+            });
+        }
+    });
+    (url, writes)
+}
+
+/// Two turns asked on `opus` in a chat Topics already has on `stored`; returns what each turn wrote to Topics.
+async fn two_turns_on_a_chat_born_on(stored: &str, name: &str) -> [Vec<(String, Value)>; 2] {
+    let (url, writes) = model_topics(stored);
+    let home = std::env::temp_dir().join(format!("jc-model-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    write_file(&home.join("engine.json"), &json!({"agents": {"main": {"workspace": home.display().to_string()}}, "topics": url}).to_string());
+    write_file(&home.join("topics.json"), &json!({"lib:model:": {"id": "c1", "sessionKey": "topic:c1"}}).to_string());
+    let meta = Meta { agent: "main".into(), model: Some("opus".into()), sender_id: "Prova".into(), ..Default::default() };
+    let mut turns = [Vec::new(), Vec::new()];
+    for (id, wrote) in (1..).zip(turns.iter_mut()) {
+        let t = Turn { id, key: "lib:model:", channel: "-", chat: "prova", thread: None, chat_type: "group", text: "ciao", meta: &meta };
+        assert_eq!(run_turn(&home, &t).await, "risposta");
+        *wrote = std::mem::take(&mut *writes.lock().unwrap());
+    }
+    let _ = std::fs::remove_dir_all(&home);
+    turns
+}
+
+fn model_changes(wrote: &[(String, Value)]) -> Vec<&Value> {
+    wrote.iter().filter(|(_, body)| !body["model"].is_null() && body["name"].is_null()).map(|(_, body)| body).collect()
+}
+
+/// @covers CHANNELS-MODEL-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_born_on_a_numbered_model_moves_to_the_family_once_before_the_turn() {
+    let [first, second] = two_turns_on_a_chat_born_on("claude-opus-5-6", "numbered").await;
+    assert_eq!(model_changes(&first), [&json!({"model": "opus", "activity": false})], "{first:?}");
+    let at = |want: &dyn Fn(&(String, Value)) -> bool| first.iter().position(want).unwrap_or_else(|| panic!("{first:?}"));
+    assert!(at(&|(_, b)| b["model"] == "opus") < at(&|(r, _)| r == "POST /api/chat"), "before the turn: {first:?}");
+    // nothing the first turn writes to the chat lifts it in the list, and its model line already names the family
+    let patches: Vec<&Value> = first.iter().filter(|(r, b)| r == "PATCH /api/topics/c1" && b["name"].is_null()).map(|(_, b)| b).collect();
+    assert!(patches.iter().all(|b| b["activity"] == false), "{patches:?}");
+    assert!(patches.iter().any(|b| b["systemPrompt"].as_str().is_some_and(|p| p.contains("l'ultima versione di opus"))), "{patches:?}");
+    assert!(model_changes(&second).is_empty(), "a second turn changes nothing: {second:?}");
+}
+
+/// @covers CHANNELS-MODEL-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_of_another_family_stays() {
+    let [first, second] = two_turns_on_a_chat_born_on("claude-sonnet-5-6", "other").await;
+    assert!(model_changes(&first).is_empty() && model_changes(&second).is_empty(), "{first:?} {second:?}");
+}

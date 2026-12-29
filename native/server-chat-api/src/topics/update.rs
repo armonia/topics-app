@@ -299,7 +299,11 @@ pub fn patch(ports: &dyn TopicsPorts, db: &Connection, req: &Request, id: &str) 
         };
         js::set(&mut topic, "initialMessage", Some(next));
     }
-    js::set(&mut topic, "updatedAt", Some(json!(iso_time(ports.now_ms()))));
+    // `activity: false`: upkeep by a program (the channels moving a chat to a
+    // model family), which must not lift the chat to the top of the list.
+    if field("activity") != Some(&Value::Bool(false)) {
+        js::set(&mut topic, "updatedAt", Some(json!(iso_time(ports.now_ms()))));
+    }
     ports.save_topic(&topic);
     let presented = ports.present_orchestrator_topic(topic.clone());
     ports.broadcast(json!({ "type": "topic:updated", "topic": presented }));

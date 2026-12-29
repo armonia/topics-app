@@ -331,7 +331,9 @@ export function createTopicUpdateRoutes(
             topic.initialMessage = cleaned;
           }
         }
-        topic.updatedAt = new Date().toISOString();
+        // `activity: false`: upkeep by a program (the channels moving a chat to a
+        // model family), which must not lift the chat to the top of the list.
+        if (body.activity !== false) topic.updatedAt = new Date().toISOString();
         saveSingleTopic(topic);
         // The registry marker `loadTopics()` used to set comes from the same
         // projection the response uses, so subscribers see what they saw.

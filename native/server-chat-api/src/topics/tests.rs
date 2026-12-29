@@ -52,6 +52,23 @@ fn patch_refuses_cycles_the_archive_flag_and_a_looser_autonomy() {
     assert_eq!(call(&fake, &db, "PATCH", "/api/topics/zz", "{}").0, 404);
 }
 
+// @covers CHANNELS-MODEL-01
+#[test]
+fn activity_false_changes_the_chat_without_moving_its_last_update() {
+    let before = "2026-01-01T00:00:00.000Z";
+    let mut chat = topic("a");
+    chat["updatedAt"] = json!(before);
+    let (fake, db) = (Fake::new(json!({ "topics": { "a": chat } })), db());
+
+    let quiet = call(&fake, &db, "PATCH", "/api/topics/a", "{\"model\":\"opus\",\"activity\":false}").1;
+    assert_eq!(quiet["model"], "opus");
+    assert_eq!(quiet["updatedAt"], before);
+
+    // Any other PATCH still counts as activity.
+    let loud = call(&fake, &db, "PATCH", "/api/topics/a", "{\"model\":\"sonnet\"}").1;
+    assert_ne!(loud["updatedAt"], before);
+}
+
 #[test]
 fn a_limited_chat_and_a_board_agent_keep_their_engine_and_model() {
     let mut limited = topic("a");
