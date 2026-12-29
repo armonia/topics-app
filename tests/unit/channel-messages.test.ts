@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01, CHANNELS-JOINED-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -125,4 +125,9 @@ test("the outcome cut by a restart keeps its Rust test and its grace", () => {
   const src = readFileSync(join(SRC, "wake.rs"), "utf8");
   expect(wake).toContain("fn the_21_dec_case_a_restart_cut_that_topics_never_resumes_hands_the_result_back_after_the_grace");
   expect(src).toContain("RESUME_GRACE_MS: i64 = 6 * 60_000");
+});
+
+test("the answer to a message joined to another turn keeps its Rust test", () => {
+  const file = readFileSync(join(SRC, "../tests/joined_send.rs"), "utf8");
+  expect(file).toContain("fn an_answer_to_a_joined_message_reaches_the_chat_under_the_turn_that_took_it");
 });

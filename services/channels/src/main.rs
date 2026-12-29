@@ -873,6 +873,8 @@ async fn send_cmd(home: &Path, args: &[String]) {
         let (job, drained) = take_opt(&args, "--job");
         args = drained;
         let db = store::open(home.join("channels.sqlite").to_str().unwrap()).expect("channels.sqlite");
+        // a message merged into another turn is answered under the number of the turn that took it
+        let n = store::taking_turn(&db, &n);
         // a turn closed for over an hour does not take a bare send: the agent names the destination (or the job of that turn)
         if let Some(t) = store::stale_turn(&db, &n, job.as_deref(), store::now_ms()) {
             let place = match (t.title.as_deref(), t.thread.as_deref()) {
