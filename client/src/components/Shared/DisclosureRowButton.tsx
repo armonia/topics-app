@@ -4,15 +4,17 @@
  */
 import type { ReactNode } from 'react';
 
-export function DisclosureRowButton({ open, onClick, testId, className, children }: {
+export function DisclosureRowButton({ open, onClick, testId, label, className, children }: {
   open: boolean;
   onClick: () => void;
   testId?: string;
+  /** What it is called when all it draws is the arrow. */
+  label?: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <button type="button" data-testid={testId} aria-expanded={open} onClick={onClick} className={className}>
+    <button type="button" data-testid={testId} aria-expanded={open} aria-label={label} onClick={onClick} className={className}>
       {children}
     </button>
   );
