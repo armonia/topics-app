@@ -8,6 +8,7 @@
  * fake script. No real job is read, run, or changed.
  * @covers CRON-01
  * @covers CRONRPC-01
+ * @covers AUTO-06
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { createCronRouter, jarvisChannelsCron, readJobList, type CronCliResult } from "./cron";
+import RECORDED from "../../tests/fixtures/jarvis-cron-list.json";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -75,8 +77,8 @@ const RAW = {
 };
 const LIST_OUT = JSON.stringify(RAW);
 const VIEW = [
-  { id: "j1", name: "Giornata nel calendario", enabled: true, schedule: { kind: "every", everyMs: 1_800_000 }, nextRunAt: new Date(1794055060137).toISOString(), lastRunAt: new Date(1794053260137).toISOString(), lastStatus: "ok" },
-  { id: "j2", name: "Brief del mattino", enabled: false, schedule: { kind: "cron", expr: "30 7 * * *", tz: "Europe/Rome" }, nextRunAt: null, lastRunAt: null, lastStatus: null },
+  { id: "j1", name: "Giornata nel calendario", enabled: true, source: null, engineEnabled: null, schedule: { kind: "every", everyMs: 1_800_000 }, nextRunAt: new Date(1794055060137).toISOString(), lastRunAt: new Date(1794053260137).toISOString(), lastStatus: "ok" },
+  { id: "j2", name: "Brief del mattino", enabled: false, source: null, engineEnabled: null, schedule: { kind: "cron", expr: "30 7 * * *", tz: "Europe/Rome" }, nextRunAt: null, lastRunAt: null, lastStatus: null },
 ];
 const ok = (stdout = ""): CronCliResult => ({ ok: true, stdout });
 const listOr = (other: CronCliResult) => (args: string[]) => (args[0] === "list" ? ok(LIST_OUT) : other);
@@ -84,6 +86,10 @@ const listOr = (other: CronCliResult) => (args: string[]) => (args[0] === "list"
 describe("readJobList", () => {
   test("the CLI's jobs in the panel's shape, times in ISO", () => {
     expect(readJobList(LIST_OUT)).toEqual(VIEW);
+  });
+
+  test("the recorded list keeps where each job lives and whether Jarvis runs it (AUTO-06)", () => {
+    expect({ jobs: readJobList(JSON.stringify(RECORDED.cli)) }).toEqual(RECORDED.route);
   });
 
   test("an answer that is not a list is null, never an empty list", () => {

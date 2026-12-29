@@ -43,6 +43,10 @@ export interface CronJobView {
   id: string;
   name: string;
   enabled: boolean;
+  /** `clock`: Topics holds a copy, and `enabled` is the copy's. `topics`: the job lives in Topics only. */
+  source: string | null;
+  /** Whether Jarvis runs a `clock` job itself; null when the binary in service does not say. */
+  engineEnabled: boolean | null;
   schedule: Record<string, unknown> | null;
   nextRunAt: string | null;
   lastRunAt: string | null;
@@ -69,6 +73,8 @@ export function readJobList(stdout: string): CronJobView[] | null {
       id: j.id,
       name: typeof j.name === "string" && j.name ? j.name : j.id,
       enabled: j.enabled !== false,
+      source: typeof j.source === "string" ? j.source : null,
+      engineEnabled: typeof j.engineEnabled === "boolean" ? j.engineEnabled : null,
       schedule: j.schedule && typeof j.schedule === "object" ? j.schedule : null,
       nextRunAt: isoOf(state.nextRunAtMs),
       lastRunAt: isoOf(state.lastRunAtMs),

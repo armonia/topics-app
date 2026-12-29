@@ -10,6 +10,7 @@
    "jobs": [
     {
      "enabled": true,
+     "engineEnabled": null,
      "id": "nightly",
      "lastRunAt": null,
      "lastStatus": "ok",
@@ -18,7 +19,8 @@
      "schedule": {
       "expr": "0 3 * * *",
       "kind": "cron"
-     }
+     },
+     "source": null
     }
    ]
   }

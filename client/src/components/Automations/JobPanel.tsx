@@ -25,7 +25,7 @@ const DELIVERY_STATES = new Set(['delivered', 'delivering', 'delivery_failed', '
 const BAD_STATUS = new Set(['error', 'timeout', 'failed_to_start', 'interrupted', 'missed']);
 
 /** An opened job of Topics: its steps, its commands, the form in place, and its rounds. */
-export function JobPanel({ job, data, held, onRemoved }: { job: ScheduledJob; data: ScheduledJobsData; held: boolean; onRemoved(): void }) {
+export function JobPanel({ job, data, held, onRemoved }: { job: ScheduledJob; data: ScheduledJobsData; held: string | null; onRemoved(): void }) {
   const tr = useT();
   const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
@@ -36,7 +36,7 @@ export function JobPanel({ job, data, held, onRemoved }: { job: ScheduledJob; da
   if (editing) return <JobForm initial={draftOf(job)} id={job.id} data={data} onDone={() => setEditing(false)} />;
   return (
     <div data-testid="sj-panel">
-      {held && <p className={`m-0 mb-2 text-compact ${WARNING_TEXT}`} data-testid="sj-held">{tr('auto.jarvisUnread')}</p>}
+      {held && <p className={`m-0 mb-2 text-compact ${WARNING_TEXT}`} data-testid="sj-held">{held}</p>}
       {job.waitsForSwitchOn && <p className={`m-0 mb-2 text-compact ${WARNING_TEXT}`} data-testid="sj-waits">{tr('sj.waits')}</p>}
       {data.error && <p role="alert" className="m-0 mb-2 text-mini text-red-600 dark:text-red-400" data-testid="sj-error">{data.error}</p>}
       {job.action.kind === 'workflow' && <JobSteps job={job} data={data} />}

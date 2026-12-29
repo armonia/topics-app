@@ -38,6 +38,8 @@ const AUTOMATIONS_IT: Dict = {
   'auto.readOnly': 'sola lettura',
   'auto.twice': 'Accesa sia in Topics sia in Jarvis: parte due volte. Spegnila.',
   'auto.jarvisUnread': 'Manca l’elenco di Jarvis: fermo, o partirebbe due volte.',
+  'auto.jarvisUnknown': 'Jarvis non dice se la esegue: comandi fermi finché non si aggiorna.',
+  'auto.unknown': 'stato ignoto',
   'auto.gatewayOff': 'Il pianificatore di Jarvis non risponde: esegui, accendi ed elimina sono spenti.',
   'auto.off': 'spenta',
   'auto.cmd.run': 'Esegui ora',
