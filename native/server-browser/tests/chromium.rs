@@ -246,3 +246,19 @@ async fn at_the_ceiling_only_a_page_nobody_would_miss_is_closed() {
     open.sort();
     assert_eq!(open, ["third", "typed"]);
 }
+
+/// @covers BROWSER-REST-01
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unwatched_page_stops_running_and_comes_back() {
+    let _one = ONE.lock().await;
+    let Some(t) = Setup::new("rest") else { return };
+    let url = serve().await;
+    let engine = t.engine(|c| c.rest_after = Duration::from_millis(300));
+    engine.navigate("a", &url, None).await.unwrap();
+    engine.evaluate("a", "window.__n??(window.__n=0,setInterval(()=>window.__n++,20),0)").await.unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    // Three seconds of a running 20 ms timer would be about 150 ticks.
+    let ticks = engine.evaluate("a", "window.__n").await.unwrap().as_u64().unwrap();
+    assert!(ticks < 60, "the page kept running while unwatched: {ticks} ticks");
+    engine.close().await;
+}

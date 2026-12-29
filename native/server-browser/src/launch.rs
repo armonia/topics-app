@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -123,6 +124,8 @@ pub struct Launched {
     pub connection: Arc<Connection>,
     child: tokio::sync::Mutex<Option<Child>>,
     pid: Option<u32>,
+    /// Whether its processes are in the background band now.
+    pub background: AtomicBool,
     profile: PathBuf,
     /// Set for a browser on the PC (`remote_pc.rs`): no process of it is here.
     holder: tokio::sync::Mutex<Option<Holder>>,
@@ -158,7 +161,7 @@ impl Launched {
                 return Err(e);
             }
         };
-        let launched = Arc::new(Self { pid: child.id(), connection, child: tokio::sync::Mutex::new(Some(child)), profile, holder: Default::default() });
+        let launched = Arc::new(Self { pid: child.id(), background: Default::default(), connection, child: tokio::sync::Mutex::new(Some(child)), profile, holder: Default::default() });
         // The first answer proves the browser is up.
         match tokio::time::timeout(Duration::from_secs(30), launched.connection.call(None, "Browser.getVersion", serde_json::json!({}))).await {
             Ok(Ok(_)) => Ok(launched),
@@ -170,7 +173,7 @@ impl Launched {
     }
 
     pub fn remote(connection: Arc<Connection>, holder: Holder) -> Arc<Self> {
-        Arc::new(Self { connection, child: Default::default(), pid: None, profile: PathBuf::new(), holder: tokio::sync::Mutex::new(Some(holder)) })
+        Arc::new(Self { connection, child: Default::default(), pid: None, background: Default::default(), profile: PathBuf::new(), holder: tokio::sync::Mutex::new(Some(holder)) })
     }
 
     pub fn is_on_pc(&self) -> bool {
