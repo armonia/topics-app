@@ -76,6 +76,14 @@ function ofJob(job: ScheduledJob, { projects, agents, jobAgents }: ListSources):
 }
 
 /**
+ * An off copy brought over from Jarvis, before Jarvis has said whether it runs
+ * the job: switching it on or running it could start a second engine (AUTO-06).
+ */
+export function waitsForJarvisList(job: ScheduledJob | null, listed: boolean): boolean {
+  return !listed && job !== null && !job.enabled && !job.shadow && job.createdBy === 'importer';
+}
+
+/**
  * A job two engines know has one state and one switch: the ones of who runs it.
  * Topics runs it when its copy is on and records nothing only (shadow);
  * otherwise it is Jarvis's, and the Topics copy is left out, so that no command

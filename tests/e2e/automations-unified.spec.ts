@@ -186,6 +186,17 @@ test.describe("the one panel of automations", () => {
       const sites = "Siti dei clienti: avviso se uno è giù";
       await createJob(page, sites, echo("siti"), { id: "e2e-sites", enabled: false, schedule: { kind: "every", minutes: 15 } });
       let jarvisOn = true;
+      // The list of Jarvis is held back until the case lets it through.
+      let answerList!: () => void;
+      const listAnswers = new Promise<void>((resolve) => { answerList = resolve; });
+      // Only the importer writes this author, and the case has no way to run it: said on the way to the page.
+      await page.route((url) => url.pathname === "/api/scheduled-jobs", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const response = await route.fetch();
+        const body = await response.json() as { jobs: Array<{ id: string; createdBy: string }> };
+        for (const job of body.jobs) if (job.id === "e2e-sites") job.createdBy = "importer";
+        await route.fulfill({ response, json: body });
+      });
       const patched: unknown[] = [];
       await page.route("**/api/cron/jobs**", async (route) => {
         const request = route.request();
@@ -194,11 +205,33 @@ test.describe("the one panel of automations", () => {
           jarvisOn = (request.postDataJSON() as { enabled: boolean }).enabled;
           return route.fulfill({ json: { ok: true } });
         }
+        await listAnswers;
         return route.fulfill({ json: { jobs: [{ id: "e2e-sites", name: sites, enabled: jarvisOn, schedule: { kind: "every", everyMs: 900_000 } }] } });
       });
       const failed = await createJob(page, "Copia di sicurezza del database", { kind: "command", argv: ["false"], cwd: canonicalTmpRoot() });
       expect((await page.request.post(`${E2E_BASE}/api/scheduled-jobs/${failed}/run`, { headers: PERSON, data: {} })).ok()).toBe(true);
       await stoppedWorkflow(page);
+
+      // Before Jarvis has answered, the off copy of Topics cannot be switched on, and the row says why.
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await goToApp(page);
+      const early = await openAutomations(page);
+      const copy = early.getByTestId("automation-row").filter({ hasText: sites });
+      for (const width of [375, 1440]) {
+        await page.setViewportSize({ width, height: 2400 });
+        for (const dark of [false, true]) {
+          await setTheme(page, dark);
+          await expect(async () => {
+            for (const more of await early.getByTestId("automations-more").all()) if (await more.getAttribute("aria-expanded") === "false") await more.click({ timeout: 2_000 });
+            await expect(copy.getByTestId("automation-toggle")).toBeDisabled({ timeout: 2_000 });
+            await expect(copy.getByTestId("automation-warn")).toContainText("Manca l’elenco di Jarvis", { timeout: 2_000 });
+            expect(await copy.getByTestId("automation-warn").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+          }).toPass({ timeout: 30_000 });
+          await keep(testInfo, `states-held-${width}${dark ? "-dark" : ""}.jpg`, await page.screenshot({ type: "jpeg", quality: 80, animations: "disabled" }));
+        }
+      }
+      await setTheme(page, false);
+      answerList();
 
       await page.setViewportSize({ width: 1440, height: 900 });
       await goToApp(page);

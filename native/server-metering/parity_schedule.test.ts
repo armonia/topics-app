@@ -465,8 +465,11 @@ describe("the door of the jobs", () => {
       "enable --id x": "", "rm --id x": "", "run --id x --json": "{\"ok\":true}", "run --id y --json": "{\"ok\":false,\"reason\":\"busy\"}",
     };
     const cli: CronCli = async (a) => (a.join(" ") in script ? { ok: true, stdout: script[a.join(" ")]! } : { ok: false, status: 502, message: "unscripted" });
+    // AUTO-06: `mine` is on in Topics, `broken` has a copy that is switched off there.
     addJob(t, "mine", { kind: "every", minutes: 5 }, COMMAND, t.state.now);
+    addJob(t, "broken", { kind: "every", minutes: 5 }, COMMAND, t.state.now);
     for (const { db } of [t.theirs, t.ours]) {
+      db.run("UPDATE scheduled_jobs SET enabled = 0 WHERE id = 'broken'");
       db.run("INSERT INTO topics VALUES ('s', 'X')");
       db.run("INSERT INTO messages VALUES ('s','assistant','2026-01-01T00:00:30.000Z', 100, 7, 12.5), ('s','assistant','2026-01-01T00:00:40.000Z', 1, 1, NULL)");
     }
@@ -484,7 +487,8 @@ describe("the door of the jobs", () => {
     };
     process.env.NODE_ENV = "test";
     const router = createCronRouter({ db: t.theirs.db, json, matchRoute, readJSON: (r: Request) => r.json().catch(() => null), broadcastToAll: (f: unknown) => frames.push(f) } as any, cli);
-    for (const [method, path, body] of [["GET", "/api/cron/jobs"], ["GET", "/api/cron/runs"], ["POST", "/api/cron/runs/sync"], ["PATCH", "/api/cron/jobs/x", "{}"], ["PATCH", "/api/cron/jobs/x", "{\"enabled\":true}"], ["PATCH", "/api/cron/jobs/x", "{\"enabled\":false}"], ["PATCH", "/api/cron/jobs/mine", "{\"enabled\":true}"],
+    for (const [method, path, body] of [["GET", "/api/cron/jobs"], ["GET", "/api/cron/runs"], ["POST", "/api/cron/runs/sync"], ["PATCH", "/api/cron/jobs/x", "{}"], ["PATCH", "/api/cron/jobs/x", "{\"enabled\":true}"], ["PATCH", "/api/cron/jobs/x", "{\"enabled\":false}"], ["PATCH", "/api/cron/jobs/mine", "{\"enabled\":true}"], ["PATCH", "/api/cron/jobs/mine", "{\"enabled\":false}"],
+      ["PATCH", "/api/cron/jobs/broken", "{\"enabled\":true}"], ["POST", "/api/cron/jobs/broken/run"], ["DELETE", "/api/cron/jobs/broken"],
       ["POST", "/api/cron/jobs/x/run"], ["POST", "/api/cron/jobs/y/run"], ["POST", "/api/cron/jobs/mine/run"], ["DELETE", "/api/cron/jobs/x"], ["DELETE", "/api/cron/jobs/mine"], ["DELETE", "/api/cron/jobs/z"], ["GET", "/api/cron/jobs/x"]] as const) {
       frames.length = 0;
       const url = new URL(`http://x${path}`);

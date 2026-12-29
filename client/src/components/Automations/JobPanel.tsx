@@ -25,7 +25,7 @@ const DELIVERY_STATES = new Set(['delivered', 'delivering', 'delivery_failed', '
 const BAD_STATUS = new Set(['error', 'timeout', 'failed_to_start', 'interrupted', 'missed']);
 
 /** An opened job of Topics: its steps, its commands, the form in place, and its rounds. */
-export function JobPanel({ job, data, onRemoved }: { job: ScheduledJob; data: ScheduledJobsData; onRemoved(): void }) {
+export function JobPanel({ job, data, held, onRemoved }: { job: ScheduledJob; data: ScheduledJobsData; held: boolean; onRemoved(): void }) {
   const tr = useT();
   const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
@@ -36,14 +36,15 @@ export function JobPanel({ job, data, onRemoved }: { job: ScheduledJob; data: Sc
   if (editing) return <JobForm initial={draftOf(job)} id={job.id} data={data} onDone={() => setEditing(false)} />;
   return (
     <div data-testid="sj-panel">
+      {held && <p className={`m-0 mb-2 text-compact ${WARNING_TEXT}`} data-testid="sj-held">{tr('auto.jarvisUnread')}</p>}
       {job.waitsForSwitchOn && <p className={`m-0 mb-2 text-compact ${WARNING_TEXT}`} data-testid="sj-waits">{tr('sj.waits')}</p>}
       {data.error && <p role="alert" className="m-0 mb-2 text-mini text-red-600 dark:text-red-400" data-testid="sj-error">{data.error}</p>}
       {job.action.kind === 'workflow' && <JobSteps job={job} data={data} />}
       <RunHistory job={job} data={data} />
       {!job.shadow && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {job.waitsForSwitchOn && <Button variant="primary" className="coarse:min-h-11" testId="sj-switch-on" onClick={() => { void data.update(job.id, { enabled: true }); }}>{tr('sj.switchOnShort')}</Button>}
-          <Button icon={Zap} variant="outline" className="coarse:min-h-11" testId="sj-run" onClick={() => { void data.runNow(job.id); }}>{tr('sj.runNow')}</Button>
+          {job.waitsForSwitchOn && <Button variant="primary" className="coarse:min-h-11" testId="sj-switch-on" onClick={held ? false : () => { void data.update(job.id, { enabled: true }); }}>{tr('sj.switchOnShort')}</Button>}
+          <Button icon={Zap} variant="outline" className="coarse:min-h-11" testId="sj-run" onClick={held ? false : () => { void data.runNow(job.id); }}>{tr('sj.runNow')}</Button>
           {isEditable(job) && <Button icon={Pencil} variant="outline" className="coarse:min-h-11" testId="sj-edit" onClick={() => { data.clearError(); setEditing(true); }}>{tr('sj.editShort')}</Button>}
           <MoreActions testId="sj" items={[{ id: 'delete', label: tr('sj.delete'), icon: Trash2, danger: true, run: remove }]} />
         </div>

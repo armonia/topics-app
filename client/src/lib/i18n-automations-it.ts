@@ -37,6 +37,7 @@ const AUTOMATIONS_IT: Dict = {
   'auto.empty': 'Nessuna automazione con questo nome.',
   'auto.readOnly': 'sola lettura',
   'auto.twice': 'Accesa sia in Topics sia in Jarvis: parte due volte. Spegnila.',
+  'auto.jarvisUnread': 'Manca l’elenco di Jarvis: fermo, o partirebbe due volte.',
   'auto.gatewayOff': 'Il pianificatore di Jarvis non risponde: esegui, accendi ed elimina sono spenti.',
   'auto.off': 'spenta',
   'auto.cmd.run': 'Esegui ora',

@@ -728,6 +728,11 @@ pub fn owned_by_topics(db: &Connection, id: &str) -> Result<bool, Fail> {
     exists(db, "SELECT 1 FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL AND shadow = 0", [id])
 }
 
+/// The Topics copy is switched on for real: only then does an old route refuse a second engine (AUTO-06).
+pub fn running_in_topics(db: &Connection, id: &str) -> Result<bool, Fail> {
+    exists(db, "SELECT 1 FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL AND shadow = 0 AND enabled = 1", [id])
+}
+
 pub fn owned_by_topics_message(id: &str) -> String {
     format!("Job {id} runs in Topics: manage it at /api/scheduled-jobs/{}.", encode_uri_component(id))
 }

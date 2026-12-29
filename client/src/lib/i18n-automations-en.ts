@@ -37,6 +37,7 @@ const AUTOMATIONS_EN: Dict = {
   'auto.empty': 'No automation by that name.',
   'auto.readOnly': 'read-only',
   'auto.twice': 'On both in Topics and in Jarvis: it starts twice. Switch it off.',
+  'auto.jarvisUnread': 'No Jarvis list yet: held, or it could start twice.',
   'auto.gatewayOff': 'The Jarvis scheduler does not answer: run, switch on and delete are off.',
   'auto.off': 'off',
   'auto.cmd.run': 'Run now',

@@ -56,11 +56,15 @@ An automation stopped on a step's ok, waiting to be switched on, or whose last r
 - **THEN** neither server lists it as waiting
 
 ### Requirement: AUTO-06 — Stato e interruttore sono di chi esegue
-A job that both Jarvis and Topics know SHALL show the state of the one that runs it, and its switch and commands SHALL reach that one. Topics runs it when its copy is on and not in shadow mode; otherwise Jarvis does. The panel SHALL NOT offer a command that switches a second engine on for the same job. A job on in both SHALL be shown as broken, and switching it off SHALL switch both off.
+A job that both Jarvis and Topics know SHALL show the state of the one that runs it, and its switch and commands SHALL reach that one. Topics runs it when its copy is on and not in shadow mode; otherwise Jarvis does. The panel SHALL NOT offer a command that switches a second engine on for the same job. A job on in both SHALL be shown as broken, and switching it off SHALL switch both off. The old routes (`/api/cron/jobs`) SHALL list the jobs Topics knows too, with their state; they SHALL refuse to switch on, run or delete one only while its Topics copy is on (not in shadow mode), and SHALL always switch it off. Until Jarvis has listed its jobs, the switch and the run of an off copy brought over from Jarvis SHALL be held, and the row SHALL say why.
 
 #### Scenario: On in Jarvis, off in Topics
 - **WHEN** a job brought over from Jarvis is off in Topics and on in Jarvis
 - **THEN** it reads as on, and its switch turns the Jarvis job off, leaving the Topics copy off
+
+#### Scenario: Jarvis has not answered yet
+- **WHEN** the panel is open and the list of Jarvis jobs is still loading or failed
+- **THEN** an off copy brought over from Jarvis cannot be switched on or run, and its row says why
 
 ### Requirement: AUTO-07 — «Annulla» annulla
 Cancelling the form of an automation SHALL drop the text typed in it. A kept text whose saved value changed meanwhile SHALL NOT be written over it until the person chooses.

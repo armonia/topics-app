@@ -62,7 +62,7 @@ export function AutomationRows({ items, page, openId, onOpen }: { items: Automat
                 commands={!item.job && row.jobId !== null ? { off: actions.blocked(item) !== null, run: () => actions.run(item), remove: () => actions.remove(item) } : null}
               />
             )}
-            {item.job && <JobPanel job={item.job} data={jobs} onRemoved={() => onOpen(null)} />}
+            {item.job && <JobPanel job={item.job} data={jobs} held={actions.held(item)} onRemoved={() => onOpen(null)} />}
           </AutomationItemRow>
         );
       })}

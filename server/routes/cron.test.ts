@@ -34,7 +34,7 @@ function matchRoute(pathname: string, pattern: string): Record<string, string> |
 /** An engine table with no job in it: nothing here belongs to Topics. */
 function noTopicsJobs() {
   const db = new Database(":memory:");
-  db.run("CREATE TABLE scheduled_jobs (id TEXT PRIMARY KEY, deleted_at TEXT, shadow INTEGER NOT NULL DEFAULT 0)");
+  db.run("CREATE TABLE scheduled_jobs (id TEXT PRIMARY KEY, deleted_at TEXT, shadow INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1)");
   return db;
 }
 

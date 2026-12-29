@@ -272,6 +272,28 @@
    "error": "Job contract-job runs in Topics: manage it at /api/scheduled-jobs/contract-job."
   }
  },
+ "PATCH cron switch off the other copy of a job on in Topics": {
+  "request": "PATCH /api/cron/jobs/contract-job",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST cron run a job whose Topics copy is off": {
+  "request": "POST /api/cron/jobs/contract-job/run",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
  "GET cron run history, then the stub scheduler goes down": {
   "request": "GET /api/cron/runs",
   "status": 200,
