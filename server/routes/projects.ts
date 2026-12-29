@@ -51,6 +51,7 @@ import { projectIdOfFolder } from "../usage/project-folders";
 import { setProjectLimit } from "../usage/project-limit";
 import { QUOTA_LIMIT_CHOICES } from "../../shared/usage-shapes";
 import { unpinProjectFromUiState } from "./topics-ui-state";
+import { unpinArchivedProject } from "./topics-project-archive";
 import { parseSessionDefaultsPatch, projectSessionDefaults, sessionDefaultsView, writeProjectSessionDefaults } from "../lib/session-defaults";
 import { listProviders } from "../providers";
 import { resolveRequestSigner } from "../lib/request-signer";
@@ -773,8 +774,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         { const looser = await worldRefusal(req, ctx.db as never, { dropProjectId: params.id }, "archiving a project that tightens its chats' permissions"); if (looser) return looser; }
         const project = projectStore.archive(params.id);
         if (!project) return errorResponse(404, "Project not found");
-        // An archived project must leave the sidebar: its pin would keep the row alive.
-        unpinProjectFromUiState(db, broadcastToAll, project.path);
+        unpinArchivedProject(db, broadcastToAll, project.path);
         emit("project:archived", project);
         return json(project);
       }

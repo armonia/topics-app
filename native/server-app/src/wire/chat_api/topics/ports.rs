@@ -379,7 +379,7 @@ impl TopicsPorts for Ports<'_> {
             None
         })
     }
-    fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str) -> Option<String>) -> Result<Vec<UiStateRow>, String> {
+    fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str, &str) -> Option<String>) -> Result<Vec<UiStateRow>, String> {
         let rows: Vec<(String, String)> = self
             .0
             .read(|db| {
@@ -388,7 +388,7 @@ impl TopicsPorts for Ports<'_> {
                     .collect()
             })
             .ok_or("ui_state not read")?;
-        let changed: Vec<(String, String, String)> = rows.into_iter().filter_map(|(key, value)| rewrite(&value).map(|next| (key, value, next))).collect();
+        let changed: Vec<(String, String, String)> = rows.into_iter().filter_map(|(key, value)| rewrite(&key, &value).map(|next| (key, value, next))).collect();
         if changed.is_empty() {
             return Ok(Vec::new());
         }
@@ -411,6 +411,37 @@ impl TopicsPorts for Ports<'_> {
                 transaction.commit()?;
                 Ok(out)
             })
+            .ok_or_else(|| "ui_state not written".to_string())
+    }
+    fn ui_state_rows(&self) -> Result<Vec<(String, String)>, String> {
+        self.0
+            .read(|db| {
+                db.prepare("SELECT key, value FROM ui_state")?
+                    .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default())))?
+                    .collect()
+            })
+            .ok_or_else(|| "ui_state not read".to_string())
+    }
+    fn ui_state_put(&self, key: &str, value: &str) -> Result<i64, String> {
+        let (key, value) = (key.to_string(), value.to_string());
+        self.0
+            .write(move |db| {
+                let transaction = db.unchecked_transaction()?;
+                let seq: i64 = transaction.query_row("SELECT COALESCE(MAX(server_seq), 0) + 1 FROM ui_state", [], |r| r.get(0))?;
+                transaction.execute(
+                    "INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at) VALUES (?, ?, 2, ?, datetime('now'))
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, payload_version = 2, server_seq = excluded.server_seq, updated_at = datetime('now')",
+                    params![key, value, seq],
+                )?;
+                transaction.commit()?;
+                Ok(seq)
+            })
+            .ok_or_else(|| "ui_state not written".to_string())
+    }
+    fn ui_state_delete(&self, key: &str) -> Result<(), String> {
+        let key = key.to_string();
+        self.0
+            .write(move |db| db.execute("DELETE FROM ui_state WHERE key = ?", params![key]).map(|_| ()))
             .ok_or_else(|| "ui_state not written".to_string())
     }
     fn purge_topic_browser_state(&self, topic_id: &str) {
