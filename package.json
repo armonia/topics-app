@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.181",
+  "version": "2.5.182",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -35,6 +35,7 @@
     "bump": "bash scripts/bump-version.sh",
     "changelog": "node scripts/gen-changelog.mjs",
     "og": "bun scripts/og-image.mjs",
+    "check:rust-twin": "bun run scripts/check-rust-twin.ts",
     "check:scroll-fluidity": "bun run scripts/check-scroll-fluidity.ts",
     "landing:vividness": "node scripts/landing-vividness.mjs",
     "landing:serve": "cd landing/dist && python3 -m http.server 4321 --bind 127.0.0.1",

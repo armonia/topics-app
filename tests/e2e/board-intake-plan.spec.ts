@@ -62,7 +62,8 @@ async function clearBoards(request: Api) {
     for (let round = 0; round < 5; round++) {
       const left = await boardTasks(request, boardId);
       if (!left.length) break;
-      for (const t of left) await request.delete(`${BASE}/api/boards/${boardId}/tasks/${t.id}?withChildren=1`).catch(() => {});
+      // As the person: these cards count as the owner's, and an agent may not archive them (KANBAN-OWNER-ARCHIVE-01).
+      for (const t of left) await request.delete(`${BASE}/api/boards/${boardId}/tasks/${t.id}?withChildren=1`, { headers: { "X-Topics-Action-Origin": "interface" } }).catch(() => {});
     }
     expect(await boardTasks(request, boardId)).toHaveLength(0);
   }
