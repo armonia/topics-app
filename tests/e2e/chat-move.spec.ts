@@ -161,14 +161,14 @@ test("a list read before a move and arrived after it leaves the chat where it wa
   let answered = () => {};
   const read = new Promise<void>((resolve) => { answered = resolve; });
   let deliver = () => {};
-  const travelling = new Promise<void>((resolve) => { deliver = resolve; });
+  const released = new Promise<void>((resolve) => { deliver = resolve; });
   await page.route((url) => url.pathname === "/api/topics" && url.search === "", async (route) => {
     if (route.request().method() !== "GET" || ++readings !== 2) return route.fallback();
     const response = await route.fetch();
     const list = (await response.json()) as { topics: Record<string, ApiTopic> };
     list.topics[witness.id]!.name = landed;
     answered();
-    await travelling;
+    await released;
     await route.fulfill({ response, json: list });
   });
 
