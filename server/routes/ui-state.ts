@@ -721,6 +721,8 @@ export const UI_STATE_INIT_EXCLUDED_PREFIXES = [
   // topics it has in cache on reconnect (`reloadTopicWindowsFromServer`). It
   // would otherwise ride in every snapshot, which is the 30,8% measured above.
   "topic-browser:",
+  // What «Archive project» closed (`topics-project-archive.ts`): read by the server alone.
+  "project-archive:",
   // The RESULTS of the dev probes (`client/src/lib/dev*Probe.ts`): written by
   // one window with a PUT and read back with curl on the single-key GET, never
   // from the snapshot. One heap probe run on 27/08 left 31,766 B, 26% of every
