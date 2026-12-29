@@ -17,6 +17,7 @@ without a bounce, as the system's Quick Look panel goes back to the icon of its 
 - the picture SHALL wait for the tab 700 ms at most, then leave;
 - a window with other tabs SHALL stay where it is, and its picture SHALL go all the same;
 - a window that gave up its last tab SHALL go out of sight as its picture sets off;
+- from a window in full screen nothing SHALL fly: the system slides that display away;
 - the main window SHALL be brought forward as before: covered, in full screen, in the
   Dock or on another display;
 - with less motion asked of the system nothing SHALL fly and nothing SHALL fade.
