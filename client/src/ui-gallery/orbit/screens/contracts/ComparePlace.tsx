@@ -15,7 +15,6 @@ import { EmptyState } from '../../../../ui/primitives/EmptyState';
 import { ComparePane } from '../../../../ui/contracts/ComparePane';
 import type { CompareRowModel } from '../../../../ui/contracts/model';
 import { TONE_TEXT } from '../../../../ui/tone';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import type { ScreenCtx } from '../../../app/kit';
 import { liveContractById } from '../../model/live';
 import { actionLabel, compareVersions, currentVersion, formatMoney, formatShare, variantShare, versionOf, versionValue } from '../../model/contracts';
@@ -127,7 +126,6 @@ export function ComparePlace({ ctx, id, from, to }: { ctx: ScreenCtx; id: string
                   className={clsx(
                     'inline-flex h-6 max-w-full items-center gap-1 rounded-full border px-2 text-compact font-medium transition-colors',
                     i === index ? 'border-primary/40 bg-primary/10 text-app-text' : 'border-app-border text-app-text-secondary hover:bg-app-hover hover:text-app-text',
-                    FOCUS_RING,
                   )}
                 >
                   <span aria-hidden="true" className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', r.status === 'added' ? 'bg-emerald-500' : r.status === 'removed' ? 'bg-rose-500' : 'bg-amber-500')} />

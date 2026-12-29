@@ -9,6 +9,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { cleanupAll, createTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { goToApp } from "./helpers";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
+import { openNotices } from "./helpers/system-notice";
 
 hermetic(test);
 
@@ -227,8 +228,9 @@ test("DIALOG-01m: the signing key starts off the close button, and a code being 
   // Offered after a refused gesture of the person.
   await expect(async () => {
     await page.evaluate(() => fetch("/api/app-settings", { method: "PUT", body: "{}", personGesture: true } as RequestInit).then((r) => r.status));
-    await expect(page.getByTestId("person-key-action")).toBeVisible({ timeout: 1000 });
+    await expect(page.getByTestId("person-key-notice")).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 15_000 });
+  await openNotices(page);
   await page.getByTestId("person-key-action").click();
 
   const dialog = page.getByRole("dialog", { name: "Serve un codice" });

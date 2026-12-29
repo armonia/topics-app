@@ -50,7 +50,7 @@ export function InlineTextArea({ value, onDone, label, placeholder, draftKey }: 
       }}
       aria-label={label}
       placeholder={placeholder}
-      className="block w-full resize-none overflow-hidden rounded-sm bg-app-inset px-1.5 py-0.5 text-body-lg leading-5 text-app-text-heading outline-none"
+      className="block w-full resize-none overflow-hidden rounded-sm bg-app-inset px-1.5 py-0.5 text-body-lg leading-5 text-app-text-heading"
     />
     </>
   );

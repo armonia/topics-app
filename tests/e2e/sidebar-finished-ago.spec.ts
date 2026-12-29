@@ -10,9 +10,8 @@ hermetic(test);
 
 const SIDEBAR = '[aria-label="Topics sidebar"]';
 
-// A finished chat's row ends with "· 34m ago". The receipt lives outside the
-// truncating span of the preview, so a very long last message must not push it
-// out of view, on a phone and on a desktop.
+// A finished chat's row ends with its sign and how long ago it finished. A very
+// long last message must not push them out of view, on a phone and on a desktop.
 for (const width of [375, 1440]) {
   test(`finished-ago stays visible next to a long preview at ${width}px`, async ({ browser, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHAT-06" });
@@ -33,9 +32,11 @@ for (const width of [375, 1440]) {
       await page.locator(SIDEBAR).waitFor({ state: "attached", timeout: 20_000 });
       const box0 = await page.locator(SIDEBAR).boundingBox();
       if (!box0 || box0.width <= 0 || box0.x + box0.width <= 0) await page.keyboard.press("ControlOrMeta+b");
-      const ago = page.getByTestId("finished-ago").first();
+      const row = page.locator(`${SIDEBAR} [data-order-id="${topic.id}"]`);
+      await expect(row.getByTestId("topic-preview")).toContainText("a very long last message", { timeout: 20_000 });
+      const ago = row.locator(".row-end-time");
       await expect(ago).toBeVisible({ timeout: 20_000 });
-      await expect(ago).toHaveText(/^ · \d+ \w+ (ago|fa)$/);
+      await expect(ago).toHaveText(/^(now|ora|\d+ \w+( ago| fa)?)$/);
       const box = await ago.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.width).toBeGreaterThan(0);

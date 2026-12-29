@@ -136,7 +136,7 @@ export function DataGrid({ columns, rows, ariaLabel, className }: { columns: Gri
             className={clsx(
               'col-span-full grid min-h-11 grid-cols-subgrid items-center border-b border-app-border last:border-b-0',
               r.selected ? 'bg-sky-500/[0.08]' : r.onOpen && 'hover:bg-app-hover',
-              r.onOpen && 'cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60',
+              r.onOpen && 'cursor-pointer transition-colors',
             )}
           >
             {columns.map((c) => <div key={c.id} role="cell" className="min-w-0 px-3 py-2 text-app-text [overflow-wrap:break-word]">{r.cells[c.id]}</div>)}

@@ -18,6 +18,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { unfoldProfile } from "./helpers/profile-panel";
 import type { ProvidersSnapshot, ProviderSnapshotEntry } from "../../shared/types";
 import { videoIfAllowed } from "./helpers/recording";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 hermetic(test);
 test.use({ video: videoIfAllowed("on") });
@@ -75,13 +76,13 @@ async function openChat(page: Page, request: APIRequestContext, id = topicId, na
     await openTopic(page, new RegExp(name));
   }
   const pill = page.getByTestId("session-profile-pill");
-  await pill.waitFor({ state: "visible", timeout: 10_000 });
+  await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
   return pill;
 }
 
 async function openPanel(page: Page) {
   const pill = page.getByTestId("session-profile-pill");
-  if ((await pill.getAttribute("aria-expanded")) !== "true") await pill.click();
+  if ((await pill.getAttribute("aria-expanded")) !== "true") await clickModel(page);
   const panel = page.getByTestId("session-profile-panel");
   await panel.waitFor({ state: "visible", timeout: 10_000 });
   // With little room the profile sections fold under one row: open it.
@@ -100,7 +101,7 @@ async function nonDefaultTier(page: Page) {
 
 async function shotRow(page: Page, info: TestInfo, width: number) {
   const path = info.outputPath(`composer-row-${width}.png`);
-  await page.getByTestId("composer-controls").screenshot({ path });
+  await page.getByTestId("composer-row").screenshot({ path });
   await info.attach(`composer-row-${width}`, { path, contentType: "image/png" });
 }
 
@@ -166,10 +167,11 @@ test.describe("session profile pill", () => {
   test("(h) with little room the profile folds under one row, and opens in place", async ({ page, request }) => {
     await openChat(page, request);
     const pill = page.getByTestId("session-profile-pill");
-    const room = await pill.evaluate((el) => { const r = el.getBoundingClientRect(); return Math.max(r.top, window.innerHeight - r.bottom); });
-    await pill.click();
+    await clickModel(page);
     const panel = page.getByTestId("session-profile-panel");
     await panel.waitFor({ state: "visible", timeout: 10_000 });
+    // Read with the panel open: before, an empty chat may still be settling its field in the middle.
+    const room = await pill.evaluate((el) => { const r = el.getBoundingClientRect(); return Math.max(r.top, window.innerHeight - r.bottom); });
     const more = panel.getByTestId("session-profile-more");
     if (room >= 560) {
       await expect(more).toHaveCount(0);
@@ -242,7 +244,7 @@ for (const width of [360, 768, 1440] as const) {
     test(`(e) every control sits inside the row at ${width}px`, async ({ page, request }, testInfo) => {
       await patchTopic(request, topicId, { provider: "claude-code", model: "claude-opus-5-5", effort: "max", fastMode: true });
       await openChat(page, request);
-      const controlsRow = page.getByTestId("composer-controls");
+      const controlsRow = page.getByTestId("composer-row");
       await expect(controlsRow).toBeVisible();
       await shotRow(page, testInfo, width);
       const m = await controlsRow.evaluate((el) => {
@@ -327,7 +329,7 @@ test.describe("older default on a phone", () => {
     await page.goto(`${E2E_BASE}/topic/${topicId}`);
     const pill = page.getByTestId("session-profile-pill");
     await expect(pill).toHaveAttribute("data-model", "claude-sonnet-4-6");
-    await pill.tap();
+    await clickModel(page);
     const panel = page.getByTestId("session-profile-panel");
     await expect(panel).toBeVisible();
     // Shot first, so a red run still shows the menu.

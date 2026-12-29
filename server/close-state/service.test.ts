@@ -143,6 +143,14 @@ describe("with no declaration", () => {
     expect(["quiet", "needs"].map((id) => w.of(id))).toEqual([{ phase: "undeclared", waits: [], handoff: null }, { phase: "undeclared", waits: [], handoff: null }]);
     expect(w.swept()).toEqual([]);
   });
+  test("undeclared is never archived by itself nor handed over, even with another chat open beside it", () => {
+    const w = world();
+    w.chat("quiet", ["user", "Which port?"], ["assistant", "It listens on 3001."]);
+    w.chat("other", ["user", "x"], ["assistant", "ok"]);
+    expect([w.of("quiet"), w.archivable("quiet"), w.swept()]).toEqual([{ phase: "undeclared", waits: [], handoff: null }, false, []]);
+    expect(() => w.states.handOff("quiet", "other")).toThrow("does not follow");
+    expect(w.of("quiet")?.phase).toBe("undeclared");
+  });
   test("a card it opened and never named leaves it undeclared when it is done, not closable", () => {
     const w = world();
     w.chat("a", ["user", "Open a card"], ["assistant", "Opened."]);

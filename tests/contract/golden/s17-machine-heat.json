@@ -86,5 +86,39 @@
   "body": {
    "ok": true
   }
+ },
+ "POST resume everything from no person": {
+  "request": "POST /api/machine/heat/resume",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "resuming work held for load is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "POST resume everything that is held": {
+  "request": "POST /api/machine/heat/resume",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST resume everything, not said with a true": {
+  "request": "POST /api/machine/heat/resume",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "sessionKey required"
+  }
  }
 }

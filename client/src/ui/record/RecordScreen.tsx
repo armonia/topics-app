@@ -84,7 +84,7 @@ export function RecordScreen({
       type="button"
       onClick={onOpenDeadline}
       data-tip={copy.preview.whereFrom}
-      className="inline-flex rounded hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+      className="inline-flex rounded hover:brightness-95"
     >
       {deadline}
     </button>

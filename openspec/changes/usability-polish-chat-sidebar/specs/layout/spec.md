@@ -98,15 +98,15 @@ breadcrumb (LAYOUT-USAB-03), non al posto del titolo. Oggi, con i File aperti, l
 - **THEN** la testata mostra ancora «Rifinitura usabilità chat e sidebar»
 - **AND** «notte» compare come segmento del breadcrumb
 
-### Requirement: LAYOUT-USAB-08 — Nelle righe della sidebar l'ora sta sulla riga del titolo
+### Requirement: LAYOUT-USAB-08 — Nelle righe della sidebar la fine sta a metà della riga
 
-Nelle righe della sidebar l'ora relativa («ora», «7 min fa») SHALL stare sulla stessa linea di base
-del titolo, allineata a destra.
+Nelle righe della sidebar il segno dello stato e l'ora relativa («ora», «7 min fa») SHALL stare sulla
+mezzeria della riga, allineati a destra (dal 27/12, LAYOUT-47: prima stavano sulla linea del titolo).
 
 #### Scenario: Ora allineata
 - **GIVEN** una riga della sidebar con titolo e anteprima
 - **WHEN** la riga è mostrata
-- **THEN** la linea di base dell'ora coincide con quella del titolo entro 1 px
+- **THEN** il centro della fine coincide con quello della riga entro 1 px
 
 ### Requirement: LAYOUT-USAB-09 — Un sotto-argomento sta sotto il suo genitore nella sidebar
 

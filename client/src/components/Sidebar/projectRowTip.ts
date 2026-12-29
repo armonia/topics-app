@@ -4,7 +4,7 @@ import { formatPoints } from '../../lib/projectQuotaMeter';
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-/** The project's quota in words, or null when there is nothing to say (the same cases as `ProjectQuotaMeter`). */
+/** The project's quota in words, or null when there is nothing to say. */
 function quotaWords(tr: Translate, projectPath: string, quota: ProjectQuotaResponse | null | undefined): string | null {
   const id = boardIdForPath(projectPath);
   const row = quota?.projects.find((p) => p.projectId === id);
@@ -15,7 +15,7 @@ function quotaWords(tr: Translate, projectPath: string, quota: ProjectQuotaRespo
   return tr('projectQuota.meterShare', { used, points: formatPoints(measured), limit: formatPoints(row.limit) });
 }
 
-/** What the row may have given up for the name: the quota and the last activity, as sentences. */
+/** What the row does not say: the quota and the last activity, as sentences. */
 export function projectRowFacts(tr: Translate, projectPath: string, quota: ProjectQuotaResponse | null | undefined, lastActivity: number | string | null | undefined): string[] {
   const at = typeof lastActivity === 'string' ? Date.parse(lastActivity) : lastActivity;
   const time = typeof at === 'number' && Number.isFinite(at) && at > 0 ? tr('sidebar.projectLastActivity', { when: new Date(at).toLocaleString() }) : null;

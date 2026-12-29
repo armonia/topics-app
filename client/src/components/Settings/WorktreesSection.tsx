@@ -100,7 +100,7 @@ export function WorktreesSection() {
             value={root}
             placeholder={t('worktrees.root.placeholder')}
             onChange={(e) => { setRoot(e.target.value); setError(null); }}
-            className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-compact text-app-text placeholder:text-app-text-muted focus:border-primary focus:outline-none coarse:min-h-11"
+            className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-compact text-app-text placeholder:text-app-text-muted coarse:min-h-11"
           />
           <button
             type="button"

@@ -16,11 +16,6 @@
  * frozen ring, and a receipt keeps the quiet, still tone the surface already
  * gives it. Movement is the distinction; colour is spent only on the one state
  * that is asking something of the reader.
- *
- * `onFill` is the exception that keeps it legible: on an attention fill (amber
- * or blue) the row already paints its text white, and a gradient clipped to the
- * text would fight that white with the theme's own greys. There the caller's
- * on-fill tone wins and this returns nothing.
  */
 
 /** What the number is measuring, from the surface's point of view. */
@@ -28,10 +23,9 @@ export type TimeVoice = 'live' | 'waiting' | 'past';
 
 /**
  * The extra classes for a time readout, or `null` when the surface should keep
- * its own quiet tone (a receipt, or any number sitting on an attention fill).
+ * its own quiet tone (a receipt).
  */
-export function timeToneClass(voice: TimeVoice, onFill = false): string | null {
-  if (onFill) return null;
+export function timeToneClass(voice: TimeVoice): string | null {
   if (voice === 'live') return 'time-live';
   if (voice === 'waiting') return 'text-amber-600 dark:text-amber-400';
   return null;

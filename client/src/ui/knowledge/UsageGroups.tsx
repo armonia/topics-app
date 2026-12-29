@@ -2,7 +2,6 @@ import { ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import { SectionLabel } from '../primitives/Panel';
-import { FOCUS_RING } from '../shell/pressable';
 import type { UsageGroupModel } from './model';
 
 /**
@@ -27,7 +26,7 @@ export function UsageGroups({ groups, copy, onOpen }: {
                 <button
                   type="button"
                   onClick={() => onOpen(g.id, r.id)}
-                  className={clsx('-mx-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-app-hover', FOCUS_RING)}
+                  className={clsx('-mx-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-app-hover')}
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block text-prose font-semibold text-app-text">{r.title}</span>

@@ -127,6 +127,14 @@ export function replaceArchived(b: TopicBuckets, archived: Record<string, Topic>
   return { live: live ?? b.live, archived };
 }
 
+/**
+ * A list just put in place of `prev`, except on `ids`: the server announced
+ * those after the list was asked for, so the copy `prev` holds is the newer one.
+ */
+export function keepAnnounced(fresh: TopicBuckets, prev: TopicBuckets, ids: readonly string[]): TopicBuckets {
+  return upsertTopics(fresh, ids.flatMap((id) => prev.live[id] ?? prev.archived[id] ?? []));
+}
+
 function parseMap(raw: string | null): Record<string, Topic> | null {
   if (!raw) return null;
   try {

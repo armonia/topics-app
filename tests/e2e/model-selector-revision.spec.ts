@@ -19,6 +19,7 @@ import { hermetic } from "./fixtures/hermetic";
 import type { ProvidersSnapshot } from "../../shared/types";
 import { JCODE_IDS, KEYS, NO_KEYS, claudeCode, engine, mockSnapshot, row, snapshotOf } from "./fixtures/model-panels-fleet";
 import { unfoldProfile } from "./helpers/profile-panel";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 hermetic(test);
 // On WebKit a page the service worker controls (from its second load on) sends
@@ -46,8 +47,8 @@ async function openSelector(page: Page, request: Parameters<typeof resetPaneStor
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(topicName));
   const picker = page.getByTestId("session-profile-pill");
-  await picker.waitFor({ state: "visible", timeout: 10_000 });
-  await picker.click();
+  await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
+  await clickModel(page);
   await expect(panel(page)).toBeVisible();
   return picker;
 }
@@ -273,7 +274,7 @@ test.describe("desktop 1440 × 900, with keys", () => {
     await expect(full.locator(`[id="${await fullAutomatic.getAttribute("aria-describedby")}"]`)).toBeVisible();
     await fullAutomatic.click();
     await expect(trigger).toHaveText(automaticText);
-    await expect(picker).toBeVisible();
+    await expect(modelDoor(page)).toBeVisible();
   });
 
   test("the panel's text: the band says who goes direct, no «≈», nothing under 10 px (AC-12, AC-32, AC-36)", async ({ page, request }) => {
@@ -397,14 +398,14 @@ test.describe("without keys, 1440 × 900", () => {
     await expect(panel(page)).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __terminal: unknown[] }).__terminal)).toEqual([{ command: "codex login" }]);
 
-    await page.getByTestId("session-profile-pill").click();
+    await clickModel(page);
     await section(page, "openai").getByTestId("model-connect-hide").click();
     await expect(section(page, "openai")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.reload();
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
-    await page.getByTestId("session-profile-pill").click();
+    await clickModel(page);
     await expect(panel(page)).toBeVisible();
     await expect(section(page, "openai")).toHaveCount(0);
     await expect(section(page, "google")).toBeVisible();
@@ -553,12 +554,12 @@ test.describe("Automatico, named with the app's default (revision §3.7)", () =>
     await page.getByTestId("new-tab-button").first().click();
     await page.getByTestId("new-tab-create-new-chat").click();
     const picker = page.getByTestId("session-profile-pill").last();
-    await picker.waitFor({ state: "visible", timeout: 10_000 });
-    await picker.click();
+    await modelDoor(page).waitFor({ state: "visible", timeout: 10_000 });
+    await clickModel(page);
     await section(page, "google").getByTestId("model-row-automatic-within").click();
     await expect(panel(page)).toHaveCount(0);
     await expect(picker.getByTestId("session-profile-pill-label")).not.toHaveText(/Automatico|·/);
-    await picker.click();
+    await clickModel(page);
     await expect(section(page, "google").getByTestId("model-row-automatic-within")).toHaveAttribute("aria-pressed", "true");
     await expect(panel(page).getByTestId("model-row-automatic")).toHaveAttribute("aria-pressed", "false");
     expect(draftPatches).toEqual([]);

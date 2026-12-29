@@ -7,8 +7,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { mount, type Harness, type HostNode } from '../../test/reactHarness';
+import { useTopicChanges } from '../../hooks/useTopicChanges';
+import type { Topic } from '../../types';
 import { ChangedFilesStrip } from './ChangedFilesStrip';
 import type { TopicChanges } from '../../../../shared/topic-changes';
+
+/** The strip fed as the chat feeds it: the list is read once, by the hook its row counts from. */
+function Strip({ topic, onWSMessage }: { topic: Pick<Topic, 'id' | 'projectPath' | 'worktreeId'>; onWSMessage: Parameters<typeof useTopicChanges>[1] }) {
+  return createElement(ChangedFilesStrip, { topic, changes: useTopicChanges(topic.id, onWSMessage) });
+}
 
 const g = globalThis as unknown as Record<string, unknown>;
 const saved = { window: g.window, fetch: g.fetch };
@@ -45,7 +52,7 @@ async function draw(worktreeId: string | null, git: TopicChanges['git'], taskId?
     revs: null,
     ...(taskId ? { taskId } : {}),
   };
-  const h = mount(createElement(ChangedFilesStrip, {
+  const h = mount(createElement(Strip, {
     topic: { id: 't', projectPath: '/p', worktreeId },
     onWSMessage: () => () => {},
   }));
