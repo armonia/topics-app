@@ -1,4 +1,0 @@
-# Every tab is as wide as its name: the only tab of these two screens now shows
-# «Preventivo cliente» whole instead of cutting it (card 93dab86d).
-visual-desktop/chat.png
-visual-desktop/home.png
