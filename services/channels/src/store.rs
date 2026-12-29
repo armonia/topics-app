@@ -415,9 +415,35 @@ pub struct TurnRow {
     pub meta: Option<String>,
 }
 
+/// The turn that took the message of turn `id`, or `id` itself when the row was not joined to another one. A merged row
+/// never runs, so whoever names it («jc s -t N» with the number of the latest message) means the turn that answers it.
+/// Merged while queued it says which one (`turno:N`); joined into the turn in flight (`steer:…`) it is the last row of
+/// the same conversation before it that was not joined itself. 29/12: the answer to turn 1003555, joined to 1003554
+/// six minutes before, was refused as «does not exist» and lost.
+pub fn taking_turn(db: &Db, id: &str) -> String {
+    let c = db.lock().unwrap();
+    let mut id = id.to_string();
+    // a chain only goes back to earlier rows: the bound is for a damaged table
+    for _ in 0..8 {
+        let Ok((row, key, error)) = c.query_row("SELECT id, key, error FROM turns WHERE id = ?1 AND status = 'unito'", [&id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))) else { break };
+        let error = error.unwrap_or_default();
+        let taker = match error.strip_prefix("turno:") {
+            Some(n) => n.parse::<i64>().ok(),
+            None if error.starts_with("steer:") => c.query_row("SELECT MAX(id) FROM turns WHERE key = ?1 AND id < ?2 AND status != 'unito'", (&key, row), |r| r.get::<_, Option<i64>>(0)).ok().flatten(),
+            None => None,
+        };
+        match taker.filter(|t| *t < row) {
+            Some(t) => id = t.to_string(),
+            None => break,
+        }
+    }
+    id
+}
+
 /// L'unico posto che risolve «il turno N»: vale per i turni in corso (sempre) e per quelli chiusi (fatti o falliti)
 /// da non più di `max_age_ms`. `turn_dest` e la registrazione dei lavori passano di qui, la regola è una.
 pub fn turn_row(db: &Db, id: &str, max_age_ms: i64) -> Option<TurnRow> {
+    let id = taking_turn(db, id);
     db.lock()
         .unwrap()
         .query_row(
