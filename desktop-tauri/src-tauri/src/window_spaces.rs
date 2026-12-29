@@ -145,14 +145,15 @@ pub(crate) fn window_space_forget(app: tauri::AppHandle, space: String) {
 /// Bring `label` to the front and show `pane` in it. `adopt` moves the tab into
 /// that window's group first; `data` is the tab itself, for one the other page
 /// cannot know (a project's terminal, file or browser). Called for a gesture of the user, never by itself.
-/// `flight`: show the way from the window that asks (WINDOW-10).
+/// `flight`: show the way from the window that asks (WINDOW-10); when the person
+/// asked, in ms since 1970.
 /// `false`: no such window on this machine.
 #[tauri::command]
-pub(crate) fn window_show_pane(app: tauri::AppHandle, window: tauri::Window, label: String, pane: String, adopt: bool, data: Option<serde_json::Value>, flight: Option<bool>) -> bool {
+pub(crate) fn window_show_pane(app: tauri::AppHandle, window: tauri::Window, label: String, pane: String, adopt: bool, data: Option<serde_json::Value>, flight: Option<f64>) -> bool {
     use tauri::Manager;
     no_abort("window_show_pane", || {
         let (Some(win), Some(page)) = (app.get_window(&label), app.get_webview(&label)) else { return Ok(false) };
-        let flight = flight.unwrap_or(false).then(window_flight::announce);
+        let flight = flight.map(window_flight::announce);
         let detail = serde_json::json!({ "paneId": pane, "adopt": adopt, "pane": data, "flight": flight });
         page.eval(format!("window.dispatchEvent(new CustomEvent('topics:show-pane',{{detail:{detail}}}))"))
             .map_err(|e| e.to_string())?;
