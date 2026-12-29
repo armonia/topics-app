@@ -16,6 +16,7 @@
  * Guests never get here: `isGuestAllowedPath` is an allowlist and this path is not in it.
  */
 import { conditionalJson } from "../lib/conditional-json";
+import { parseFrom, takePage } from "../../shared/list-page";
 import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
 import { readJsonObject } from "../lib/json-body";
@@ -117,7 +118,14 @@ export function createScheduledJobsRouter(
     const parts = pathname.slice("/api/scheduled-jobs".length).split("/").filter(Boolean);
     try {
       if (parts.length === 0) {
-        if (method === "GET") return conditionalJson(req, { jobs: jobs.list({ projectId: url.searchParams.get("projectId") ?? undefined }), ...state() });
+        if (method === "GET") {
+          const all = jobs.list({ projectId: url.searchParams.get("projectId") ?? undefined });
+          // `?from=N`: one page of the list (FEEDCOST-06).
+          const from = parseFrom(url.searchParams.get("from"));
+          if (from === undefined) return conditionalJson(req, { jobs: all, ...state() });
+          const page = takePage(all, from);
+          return conditionalJson(req, { jobs: page.rows, ...state(), next: page.next });
+        }
         if (method === "POST") {
           const input = await body(req);
           // The service decides, with the owner's `agentJobs` setting, whether an unsigned job starts or waits for them.

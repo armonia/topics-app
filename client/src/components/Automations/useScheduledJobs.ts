@@ -1,7 +1,7 @@
 /**
  * The jobs Topics runs itself, read from `/api/scheduled-jobs` and nowhere
  * else: no hub and no jarvis-channels in the way. The list is read when the
- * view opens, every few seconds while it is on screen (a list that did not
+ * view opens, every 15 s while it is on screen (a list that did not
  * change is answered with no body), and again after each
  * write, so the screen shows what the server answered.
  */
@@ -9,7 +9,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { scheduledJobsApi, shownVersion, type JobInput, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
 
-const REFRESH_MS = 4000;
+// No frame says that a run started or ended (the server announces writes only), so the list is still read on a
+// round while it is on screen. A write made here reads again at once.
+const REFRESH_MS = 15_000;
 
 export interface ScheduledJobsData {
   jobs: ScheduledJob[] | null;

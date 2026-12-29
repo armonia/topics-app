@@ -749,8 +749,11 @@ pub(crate) fn http(secs: u64) -> ureq::Agent {
 
 pub(crate) fn call(agent: &ureq::Agent, method: &str, url: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
     crate::prod_guard::check_url(url)?;
+    if method == "GET" {
+        let (code, v) = crate::revalidate::get(agent.get(url), url).map_err(|e| format!("Topics non risponde: {e}"))?;
+        return Ok((code, v.unwrap_or(Value::Null)));
+    }
     let r = match (method, body) {
-        ("GET", _) => agent.get(url).call(),
         ("POST", Some(b)) => agent.post(url).send_json(b),
         ("DELETE", _) => agent.delete(url).call(),
         ("PATCH", Some(b)) => agent.patch(url).send_json(b),
@@ -1140,6 +1143,7 @@ fn follow_resume(cfg: &EngineCfg, c: &Chat, since: i64, turn_id: i64) -> Result<
     let start = Instant::now();
     let mut quiet: Option<i64> = None;
     loop {
+        // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
         if let Ok((code, v)) = call(&agent, "GET", &format!("{}/api/topics/{}/messages?limit=60", cfg.topics, c.id), None) {
             if code == 404 {
                 return Err(format!("Topics: HTTP 404 chat {} not found", c.id));
@@ -1180,7 +1184,7 @@ fn drop_refused_chat(home: &Path, cfg: &EngineCfg, t: &Turn<'_>) -> String {
     });
     let Some(old) = old else { return String::new() };
     eprintln!("{conv}: chat {} rifiutata dal modello, riparte nuova", old.id);
-    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=40", cfg.topics, old.id), None) else { return String::new() };
+    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=40&fit=1", cfg.topics, old.id), None) else { return String::new() };
     carry_text(&v["messages"])
 }
 
@@ -2051,11 +2055,12 @@ fn replacement_of(messages: &[Value], started_ms: i64) -> Option<Value> {
 }
 
 fn replacement(cfg: &EngineCfg, c: &Chat, started_ms: i64) -> Option<Value> {
-    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=20", cfg.topics, c.id), None) else { return None };
+    let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=20&fit=1", cfg.topics, c.id), None) else { return None };
     replacement_of(v["messages"].as_array()?, started_ms)
 }
 
 fn continuation(cfg: &EngineCfg, c: &Chat, cut_id: &str) -> Option<String> {
+    // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
     let Ok((200, v)) = call(&http(30), "GET", &format!("{}/api/topics/{}/messages?limit=20", cfg.topics, c.id), None) else { return None };
     continuation_of(v["messages"].as_array()?, cut_id)
 }
@@ -2139,6 +2144,7 @@ fn wait_done(cfg: &EngineCfg, c: &Chat, msg: &str, start: Instant) -> Result<Str
 fn wait_after(cfg: &EngineCfg, c: &Chat, user_msg: &str, start: Instant) -> Result<String, String> {
     let agent = http(30);
     while start.elapsed() < max_turn() {
+        // No `fit=1`: a page cut by weight can leave out the message looked for (FEEDCOST-09).
         if let Ok((200, v)) = call(&agent, "GET", &format!("{}/api/topics/{}/messages?limit=20", cfg.topics, c.id), None) {
             let msgs = v["messages"].as_array().cloned().unwrap_or_default();
             if let Some(i) = msgs.iter().position(|m| m["id"] == user_msg) {
