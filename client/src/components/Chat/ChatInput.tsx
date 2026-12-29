@@ -10,7 +10,7 @@ import { policyLabelKey, topicOverridesPolicy } from '../../lib/permissionPolicy
 import { readableAnswers } from '../../../../shared/open-questions';
 import { decideComposerAction } from './composerAction';
 import type { ComposerFieldHeight } from './useComposerFieldHeight';
-import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA } from './composerStyles';
+import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA, ONE_LINE_PLACEHOLDER } from './composerStyles';
 import { offeredSlashCommands } from './slashCommands';
 import { engineRow } from './commandMap';
 import { ResumePicker } from './ResumePicker';
@@ -1694,7 +1694,7 @@ export function ChatInput({
                 aria-label={tr('chat.composer.inputAria', { name: topic.name })}
                 aria-describedby="chat-input-hint"
                 placeholder={awaitingAnswer ? tr('chat.answerPlaceholder') : replyingTo ? tr('chat.composer.placeholderReply') : topic.projectPath && !isMobile ? tr('chat.composer.placeholderProject') : tr('chat.composer.placeholder')}
-                className={`${COMPOSER_TEXTAREA} ${isMobile ? 'text-title' : 'text-prose'}`}
+                className={`${COMPOSER_TEXTAREA} ${ONE_LINE_PLACEHOLDER} ${isMobile ? 'text-title' : 'text-prose'}`}
                 style={{ minHeight: '32px' }}
                 rows={1}
                 disabled={uploading}
