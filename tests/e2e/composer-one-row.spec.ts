@@ -85,9 +85,12 @@ for (const width of [1440, 390]) {
     await shoot("scritto");
 
     // With words in the field the voice is still one step away: dictation adds to them.
-    await page.getByTestId("composer-add-menu").click();
-    await expect(page.getByTestId("composer-dictation")).toBeVisible();
-    await page.keyboard.press("Escape");
+    // Only where the browser has a microphone at all: Playwright's WebKit has none.
+    if (await page.evaluate(() => !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined")) {
+      await page.getByTestId("composer-add-menu").click();
+      await expect(page.getByTestId("composer-dictation")).toBeVisible();
+      await page.keyboard.press("Escape");
+    }
 
     await field.fill("");
     await expect(voice).toBeVisible();
