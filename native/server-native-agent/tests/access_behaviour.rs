@@ -215,6 +215,9 @@ async fn the_keychain_is_asked_again_only_when_it_changes_or_after_a_401() {
             let doc = json!({ "claudeAiOauth": { "accessToken": token, "refreshToken": "r", "expiresAt": 9_000_000_000_000u64 } });
             SecurityOutput { status: Some(0), stdout: doc.to_string(), stderr: String::new() }
         }
+        fn run_sync_with_input(&self, _: &[String], _: &str) -> SecurityOutput {
+            SecurityOutput::default()
+        }
         async fn run(&self, args: &[String]) -> SecurityOutput {
             self.run_sync(args)
         }
@@ -249,4 +252,68 @@ async fn the_keychain_is_asked_again_only_when_it_changes_or_after_a_401() {
     settle("v2+", 2_000);
     assert_eq!(auth.access_token().await.unwrap().as_deref(), Some("three"));
     assert_eq!(keychain.asked.load(Ordering::SeqCst), 6);
+}
+
+/// MP-AUTH-02: a warm copy, then the Keychain locks, then the pair runs out.
+/// Nothing is renewed from there and `security` is never started.
+#[tokio::test]
+async fn a_locked_keychain_is_neither_asked_nor_renewed_from() {
+    static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    struct Keychain {
+        asked: AtomicUsize,
+        expires_at: i64,
+    }
+    impl Keychain {
+        fn answer(&self) -> SecurityOutput {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            let doc = json!({ "claudeAiOauth": { "accessToken": "held", "refreshToken": "r0", "expiresAt": self.expires_at } });
+            SecurityOutput { status: Some(0), stdout: doc.to_string(), stderr: String::new() }
+        }
+    }
+    #[async_trait::async_trait]
+    impl SecurityCli for Keychain {
+        fn run_sync(&self, _: &[String]) -> SecurityOutput {
+            self.answer()
+        }
+        fn run_sync_with_input(&self, _: &[String], _: &str) -> SecurityOutput {
+            self.answer()
+        }
+        async fn run(&self, _: &[String]) -> SecurityOutput {
+            self.answer()
+        }
+    }
+
+    // Inside the renewal margin, then past expiry.
+    for (name, left_ms, expected) in [("locked-expiring", 60_000, Some("held")), ("locked-expired", -60_000, None)] {
+        OPEN.store(true, Ordering::SeqCst);
+        let home = temp_home(name);
+        let db = home.join("Library").join("Keychains").join("login.keychain-db");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        std::fs::write(&db, "v1").unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&db).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_000)).unwrap();
+        let (url, renewals) = serve(|_, _| token_answer(Duration::ZERO)).await;
+        let vars = HashMap::from([
+            ("HOME".to_string(), home.to_string_lossy().into_owned()),
+            ("USER".to_string(), "me".to_string()),
+            ("OAUTH_TOKEN_URL_OVERRIDE".to_string(), url),
+        ]);
+        let env = Env::new(move |name| vars.get(name).cloned(), true);
+        let keychain = Arc::new(Keychain { asked: AtomicUsize::new(0), expires_at: topics_server_core::js::now_ms() + left_ms });
+        let auth = Auth::new(env, Arc::new(CliUserAgent::under(home.clone())), Arc::new(fakes::Files), keychain.clone());
+        auth.set_keychain_probe(|| Some(OPEN.load(Ordering::SeqCst)));
+        // Warm the copy in memory while unlocked, without renewing.
+        assert!(auth.read_credentials_off_loop().await.is_some());
+        let warm = keychain.asked.load(Ordering::SeqCst);
+
+        OPEN.store(false, Ordering::SeqCst);
+        match expected {
+            Some(token) => assert_eq!(auth.access_token().await.unwrap().as_deref(), Some(token)),
+            None => assert!(auth.access_token().await.unwrap_err().to_string().starts_with("OAUTH_KEYCHAIN_LOCKED")),
+        }
+        assert_eq!(auth.recover_after_401("held").await.unwrap(), None);
+        assert!(auth.write_credentials(topics_server_native_agent::access::auth::KEYCHAIN_SOURCE, &Default::default()).is_err());
+        assert_eq!(keychain.asked.load(Ordering::SeqCst), warm);
+        assert_eq!(renewals.load(Ordering::SeqCst), 0);
+    }
 }

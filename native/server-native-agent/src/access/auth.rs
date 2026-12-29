@@ -31,6 +31,16 @@ const KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
 pub const KEYCHAIN_SOURCE: &str = "keychain:Claude Code-credentials";
 pub const EXHAUSTED_FALLBACK_MS: i64 = 30 * 60_000;
 const KEYCHAIN_PRESENCE_TTL: Duration = Duration::from_secs(30);
+/// A renewal rotates the refresh token, and a locked Keychain cannot take the
+/// new pair back: nothing is renewed from there until it is unlocked.
+const LOCKED_RENEWAL: &str = "OAUTH_KEYCHAIN_LOCKED: the Keychain is locked, so the Claude credentials cannot be renewed. Unlock it and retry.";
+/// One line of `security -i` is cut at a fixed buffer (4096 bytes): stay under.
+const SECURITY_MAX_LINE: usize = 3500;
+
+/// A double-quoted word of `security -i`'s own tokenizer.
+fn quoted(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
 
 /// The lock and renewal deadlines; only tests change them.
 #[derive(Debug, Clone, Copy)]
@@ -369,8 +379,7 @@ impl Auth {
     /// The kept answer, or the one a locked Keychain gets without any child.
     fn kept_lookup(&self, args: &[String], stamp: Option<&Stamp>) -> Option<SecurityOutput> {
         self.inner.lookups.get(&args.join("\0"), stamp).or_else(|| {
-            let locked = (lock(&self.inner.unlocked))() == Some(false);
-            locked.then(|| SecurityOutput { status: None, stdout: String::new(), stderr: "keychain locked".into() })
+            self.keychain_closed().then(|| SecurityOutput { status: None, stdout: String::new(), stderr: "keychain locked".into() })
         })
     }
 
@@ -380,6 +389,10 @@ impl Auth {
             self.inner.lookups.set(&args.join("\0"), stamp, r.clone());
         }
         r
+    }
+
+    fn keychain_closed(&self) -> bool {
+        (lock(&self.inner.unlocked))() == Some(false)
     }
 
     /// @internal Tests stand in for the Security framework.
@@ -471,23 +484,27 @@ impl Auth {
 
     /// The CLI's sibling keys are preserved: only the rotating pair changes.
     pub fn write_keychain(&self, next: &Credentials) -> Result<(), String> {
+        // Stopped before any `security`: on a locked Keychain it opens the password dialog.
+        if self.keychain_closed() {
+            return Err("keychain write failed: the keychain is locked".into());
+        }
         // The item is rewritten whole: its sibling keys are read now, not from memory.
         self.forget_secrets();
         let account = self.keychain_account();
         let current = self.find_keychain_item(Some(&account), true);
-        let mut doc = match serde_json::from_str::<Value>(current.stdout.trim()) {
-            Ok(value) if current.status == Some(0) => value,
-            _ => json!({}),
+        // Only "no such item" starts from nothing: an item that could not be read
+        // is left alone, or every key of the CLI's we did not see would be lost.
+        let mut doc = match current.status {
+            Some(44) => json!({}),
+            Some(0) => serde_json::from_str::<Value>(current.stdout.trim()).unwrap_or(Value::Null),
+            status => return Err(format!("keychain write failed: the item could not be read (exit {status:?})")),
         };
         let Some(map) = doc.as_object_mut() else {
             return Err("keychain write failed: the item is not a JSON object".into());
         };
         let previous = map.get("claudeAiOauth").and_then(Value::as_object).cloned().unwrap_or_default();
         map.insert("claudeAiOauth".into(), Value::Object(with_pair(previous, next, ["accessToken", "refreshToken", "expiresAt"])));
-        let args: Vec<String> = ["add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", &account, "-w", &js::stringify(&doc)]
-            .map(String::from)
-            .to_vec();
-        let r = self.inner.security.run_sync(&args);
+        let r = self.add_keychain_item(&account, &js::stringify(&doc), &next.refresh_token);
         self.forget_secrets();
         if r.status == Some(0) {
             return Ok(());
@@ -498,6 +515,27 @@ impl Auth {
             stderr => stderr.to_string(),
         };
         Err(format!("keychain write failed: {why}"))
+    }
+
+    /// The document goes to `security -i` on stdin, so `ps` never shows the
+    /// tokens. That mode cuts a long line, and non-ASCII reads back as hex: such
+    /// a document still travels in argv rather than be lost.
+    fn add_keychain_item(&self, account: &str, doc: &str, refresh: &str) -> SecurityOutput {
+        let line = format!("add-generic-password -U -s {} -a {} -w {}\n", quoted(KEYCHAIN_SERVICE), quoted(account), quoted(doc));
+        if line.len() > SECURITY_MAX_LINE || !line.trim_end_matches('\n').bytes().all(|b| (0x20..0x7f).contains(&b)) {
+            let args = ["add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", account, "-w", doc].map(String::from);
+            return self.inner.security.run_sync(&args);
+        }
+        let r = self.inner.security.run_sync_with_input(&["-i".to_string()], &line);
+        if r.status != Some(0) {
+            return r;
+        }
+        // Read back: the pair is only safe once the item really holds it.
+        self.forget_secrets();
+        match Self::item_credentials(&self.find_keychain_item(Some(account), true)) {
+            Some(back) if back.creds.refresh_token == refresh => r,
+            _ => SecurityOutput { status: Some(1), stdout: String::new(), stderr: "the item did not read back as written".into() },
+        }
     }
 
     // ---- reading -----------------------------------------------------------
@@ -815,8 +853,12 @@ impl Auth {
         self.state().source_path = Some(found.source.clone());
         let c = &found.creds;
         // Without a refresh token there is nothing to renew: the API will say.
-        let token = if c.expires_at - js::now_ms() as f64 > REFRESH_MARGIN_MS || c.refresh_token.is_empty() {
+        let locked = found.source == KEYCHAIN_SOURCE && self.keychain_closed();
+        let left = c.expires_at - js::now_ms() as f64;
+        let token = if left > REFRESH_MARGIN_MS || c.refresh_token.is_empty() || (locked && left > 0.0) {
             c.access_token.clone()
+        } else if locked {
+            return Err(AuthError::Failed(LOCKED_RENEWAL.into()));
         } else {
             self.renew_serialized(found.creds, Stale::Margin).await?.access_token
         };
@@ -869,6 +911,10 @@ impl Auth {
             return Err(AuthError::Failed("OAUTH_REFRESH_LOCK_TIMEOUT: rinnovo delle credenziali già in corso; riprova tra poco.".into())); // allow-italian: error of auth.ts
         }
         let spent = reread.unwrap_or(creds);
+        // Asked again here: it may have locked while we waited for the file lock.
+        if source == KEYCHAIN_SOURCE && self.keychain_closed() {
+            return Err(AuthError::Failed(LOCKED_RENEWAL.into()));
+        }
         let next = self.refresh_credentials(&spent).await?;
         match self.write_credentials(source, &next) {
             Ok(()) => self.state().unsaved = None,
@@ -880,7 +926,10 @@ impl Auth {
     /// The API refused a token that looked fresh: re-read, and renew only if the
     /// sources still carry it. `Ok(None)` means a new `/login` is needed.
     pub async fn recover_after_401(&self, stale: &str) -> Result<Option<String>, AuthError> {
-        self.forget_secrets();
+        // While locked nothing can be read again: the copy in memory is all there is.
+        if !(self.keychain_enabled() && self.keychain_closed()) {
+            self.forget_secrets();
+        }
         let Some(on_disk) = self.current_credentials().await? else { return Ok(None) };
         self.state().source_path = Some(on_disk.source.clone());
         if on_disk.creds.access_token != stale {
