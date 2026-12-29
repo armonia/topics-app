@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Terminal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { stripMarkdown } from '../../lib/stripMarkdown';
+import '../../lib/i18n-card-words';
 
 /**
  * A machine's note, folded under the «show» toggle. It is never the card's body on its

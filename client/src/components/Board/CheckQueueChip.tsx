@@ -2,6 +2,7 @@ import { useGlobalDispatchCap } from '../../state/globalDispatchCap';
 import { useT } from '../../hooks/useT';
 import type { WithCardWeights } from '../../../../shared/card-live-weight';
 import { fmtMem } from './liveWeight';
+import '../../lib/i18n-card-words';
 
 /** Heavy checks waiting for a place, with the memory they would take; absent when nothing waits. */
 export function CheckQueueChip() {

@@ -15,6 +15,7 @@ import { NO_VALUE } from './boardGrouping';
 import { LaneCounts, ProjectGroupHeader } from './ProjectGroupHeader';
 import { DraftCard } from './DraftCard';
 import type { DraftPreview } from './draftPreview';
+import '../../lib/i18n-card-words';
 
 /** A group's cards per column, for the header counts. */
 function countsOf(node: GroupNode, columns: readonly WorkflowColumn[]): { counts: Record<string, number>; total: number } {

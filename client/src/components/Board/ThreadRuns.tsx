@@ -30,6 +30,7 @@ import { useMemo, type ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
 import { foldsAway, groupServiceRuns, groupStatusRuns, type ThreadComment } from '../../../../shared/task-comment-service';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /** A thread row this component can render: whatever it takes to classify, plus a key. */
 export type ThreadRunsRow = ThreadComment & { id: string };

@@ -96,6 +96,7 @@ import { VirtualizedCards } from './VirtualizedCards';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
+import '../../lib/i18n-card-words';
 
 // ── Column ────────────────────────────────────────────────────────────────
 // The droppable SHELL, for the same reason as `Card` below: during a drag the

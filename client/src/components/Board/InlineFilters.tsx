@@ -7,6 +7,7 @@ import { runInitiatorName } from './taskFilter';
 import { FilterTokenField } from './FilterTokenField';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
 import { useSearchRoom } from './useSearchRoom';
+import '../../lib/i18n-card-words';
 
 interface FilterPanelProps {
   filters: BoardFilters;

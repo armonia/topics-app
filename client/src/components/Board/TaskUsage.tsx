@@ -18,6 +18,7 @@ import { ConsumptionTree, type TreeFigures } from '../Processes/ConsumptionTree'
 import { UsageAmount } from '../Shared/UsageAmount';
 import { fmtTok } from './format';
 import { fmtMem } from './liveWeight';
+import '../../lib/i18n-card-words';
 
 const HEAD = 'mb-1.5 text-compact font-semibold text-app-text-heading';
 
