@@ -1,3 +1,0 @@
-# The settings are split into small pages (card a933d2e6): the tools page has its
-# own heading and shorter rows.
-visual-phone/settings-tools.png
