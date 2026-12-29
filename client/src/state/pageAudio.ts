@@ -1,0 +1,222 @@
+/**
+ * WHICH BROWSER PAGE MAY BE HEARD, and which one is making a sound (MEDIA-07).
+ *
+ * A page an agent opened is muted until the person presses its speaker. The
+ * choice belongs to the tab, not to the site: it ends when the page is born
+ * again, and when the agent takes the tab to another site.
+ *
+ * Who opened a page is written down here because no surface knows it for all of
+ * them: a tab of the layout carries no `openedBy`, and a page keeps its context
+ * when it goes from the chat's window to the layout. `localStorage` so that the
+ * other windows of the app hear of a choice, and a reload keeps it.
+ *
+ * What a page plays comes from whoever renders it: the shell for a native page
+ * (`browser_audio_states`), the mirror for a page of the server
+ * (`lib/mirrorAudio`). A page nobody reports on has no sound of its own here,
+ * and no speaker.
+ *
+ * Eager on purpose: the agent's opening is announced on the socket before the
+ * chunk that draws the page is asked for.
+ */
+import { useSyncExternalStore } from 'react';
+import { isTauri } from '../lib/shell';
+import { tauriInvoke } from '../lib/shell/tauri';
+import { startVisibilityGatedPoll } from '../lib/shell/visibilityPoll';
+import { subscribeFrames } from '../lib/wsFrameBus';
+
+interface PageRecord {
+  agent?: true;
+  origin?: string;
+  /** The person's choice; absent = the page is as it was born. */
+  on?: boolean;
+}
+
+export interface PageAudio {
+  muted: boolean;
+  playing: boolean;
+  /** It played while muted: there is a sound to turn on. */
+  tried: boolean;
+}
+
+type PageSound = Omit<PageAudio, 'muted'>;
+
+const KEY = 'topics:page-audio';
+/** Far more pages than anybody keeps; the oldest go first. */
+const MAX_RECORDS = 300;
+const POLL_MS = 1000;
+
+let records = readRecords();
+/** By the shell, all at once; by the mirrors of this document, one each. */
+let native: ReadonlyMap<string, PageSound> = new Map();
+const mirrored = new Map<string, PageSound>();
+let shown: ReadonlyMap<string, PageAudio> = new Map();
+const listeners = new Set<() => void>();
+
+function readRecords(): Map<string, PageRecord> {
+  try {
+    return new Map(Object.entries(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, PageRecord>));
+  } catch {
+    return new Map();
+  }
+}
+
+function mutedIn(record: PageRecord | undefined): boolean {
+  return record?.on === undefined ? !!record?.agent : !record.on;
+}
+
+export function isPageMuted(contextId: string): boolean {
+  return mutedIn(records.get(contextId));
+}
+
+/** How a new view starts: what the person turned on was the page before it. */
+export function isPageBornMuted(contextId: string): boolean {
+  const record = records.get(contextId);
+  return !!record?.agent || record?.on === false;
+}
+
+function publish(): void {
+  const heard = new Map([...native, ...mirrored]);
+  const next = new Map<string, PageAudio>();
+  let changed = heard.size !== shown.size;
+  for (const [id, sound] of heard) {
+    const muted = isPageMuted(id);
+    const before = shown.get(id);
+    const tried = muted && (sound.tried || sound.playing);
+    if (before && before.muted === muted && before.playing === sound.playing && before.tried === tried) {
+      next.set(id, before);
+    } else {
+      next.set(id, { muted, playing: sound.playing, tried });
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  shown = next;
+  for (const listener of [...listeners]) listener();
+}
+
+function write(contextId: string, change: (record: PageRecord) => PageRecord): void {
+  const before = records.get(contextId) ?? {};
+  const after = change(before);
+  if (before.agent === after.agent && before.origin === after.origin && before.on === after.on) return;
+  records.delete(contextId);
+  records.set(contextId, after);
+  for (const oldest of records.keys()) {
+    if (records.size <= MAX_RECORDS) break;
+    records.delete(oldest);
+  }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(records)));
+  } catch { /* storage full or denied: the choice holds until a reload */ }
+  if (mutedIn(before) !== mutedIn(after)) {
+    if (isTauri) void tauriInvoke('browser_set_muted', { id: contextId, muted: mutedIn(after) }).catch(() => {});
+    publish();
+  }
+}
+
+function siteOf(url: string | undefined): string {
+  try {
+    const { origin } = new URL(url ?? '');
+    return origin === 'null' ? '' : origin;
+  } catch {
+    return '';
+  }
+}
+
+/** An agent opened this page, or took its own page somewhere else. */
+export function noteAgentPage(contextId: string, url?: string): void {
+  const origin = siteOf(url);
+  write(contextId, (r) => ({
+    agent: true,
+    origin: origin || r.origin,
+    on: origin && origin !== r.origin ? undefined : r.on,
+  }));
+}
+
+/** An agent's command on its own page: another site is silent again until asked. */
+export function noteAgentOp(contextId: string, tool: string, args: unknown): void {
+  const url = (args as { url?: unknown } | null)?.url;
+  if (tool === 'browser_open' && typeof url === 'string' && isAgentPage(contextId)) noteAgentPage(contextId, url);
+}
+
+export function isAgentPage(contextId: string): boolean {
+  return !!records.get(contextId)?.agent;
+}
+
+/** The person opened a page under a context an agent had used. */
+export function notePersonPage(contextId: string): void {
+  if (isAgentPage(contextId)) write(contextId, () => ({}));
+}
+
+/** `browser_open` answered. A page made anew is not the one the person had turned on. */
+export function notePageBorn(contextId: string, answer?: unknown): void {
+  if ((answer as { reused?: boolean } | null | undefined)?.reused) return;
+  if (records.get(contextId)?.on) write(contextId, (r) => ({ ...r, on: undefined }));
+}
+
+/** The speaker, and nothing else: no agent reaches this. */
+export function togglePageAudio(contextId: string): void {
+  const on = isPageMuted(contextId);
+  write(contextId, (r) => ({ ...r, on }));
+}
+
+/** What a page rendered in this document plays; null when it is gone. */
+export function reportPageSound(contextId: string, sound: PageSound | null): void {
+  if (sound) mirrored.set(contextId, sound);
+  else mirrored.delete(contextId);
+  publish();
+}
+
+export function subscribePageAudio(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** Undefined = this page has no sound of its own here. */
+export function usePageAudio(contextId: string | undefined): PageAudio | undefined {
+  const read = () => (contextId ? shown.get(contextId) : undefined);
+  return useSyncExternalStore(subscribePageAudio, read, read);
+}
+
+/** The pages of `contextIds` that can be heard right now, as one stable string. */
+export function useAudiblePages(contextIds: readonly string[]): string[] {
+  const read = () => contextIds.filter((id) => { const a = shown.get(id); return !!a?.playing && !a.muted; }).join('\n');
+  const ids = useSyncExternalStore(subscribePageAudio, read, read);
+  return ids ? ids.split('\n') : [];
+}
+
+subscribeFrames((frame) => {
+  const { contextId, url } = frame as { contextId?: string; url?: string };
+  if (contextId) noteAgentPage(contextId, url);
+}, { types: ['browser:navigate', 'browser:open-task-tab'] });
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    records = readRecords();
+    publish();
+  });
+}
+
+if (isTauri) {
+  startVisibilityGatedPoll({
+    intervalMs: POLL_MS,
+    prime: true,
+    tick: () => {
+      void tauriInvoke<Array<{ id: string; playing: boolean; tried: boolean }>>('browser_audio_states')
+        .then((states) => {
+          if (!Array.isArray(states)) return;
+          native = new Map(states.map((s) => [s.id, { playing: s.playing, tried: s.tried }]));
+          publish();
+        })
+        .catch(() => { /* a shell from before the speaker: no page reports, none is drawn */ });
+    },
+  });
+}
+
+/** Tests only: forget every page. */
+export function __resetPageAudio(): void {
+  records = readRecords();
+  native = new Map();
+  mirrored.clear();
+  shown = new Map();
+}

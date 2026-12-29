@@ -675,7 +675,7 @@ pub(crate) static POPUP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 /// Closed ones are dropped when the list is next read, so no close hook is needed.
 static PANE_POPUPS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
-fn pane_popups() -> std::sync::MutexGuard<'static, Vec<(String, String)>> {
+pub(crate) fn pane_popups() -> std::sync::MutexGuard<'static, Vec<(String, String)>> {
     PANE_POPUPS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -1687,8 +1687,8 @@ pub(crate) fn browser_open(
     // pop-out, non di `main`. Optional per compatibilità coi bundle vecchi (None
     // = `main`, il vecchio comportamento).
     window_label: Option<String>,
-    // Born without sound: an agent opened it (browser_audio.rs). None = an older
-    // client: a live pane keeps what it had, a new one plays.
+    // Born without sound: an agent opened it (browser_audio.rs). A view that is
+    // alive keeps the state it has, which the person may have chosen.
     muted: Option<bool>,
 ) -> Result<BrowserOpenAnswer, String> {
     let (tx, rx) = std::sync::mpsc::channel::<Result<BrowserOpenAnswer, String>>();
@@ -1794,9 +1794,6 @@ pub(crate) fn browser_open_inner(
 ) -> Result<BrowserOpenAnswer, String> {
     use tauri::Manager;
     let label = browser_label(&id);
-    if let Some(muted) = muted {
-        crate::browser_audio::note_muted(&id, muted);
-    }
     let live = app.get_webview(&label);
     let requested_window = window_label.as_deref().and_then(|l| app.get_window(l));
     let plan = plan_browser_open(
@@ -1835,9 +1832,6 @@ pub(crate) fn browser_open_inner(
         #[cfg(target_os = "windows")]
         let known = wv.url().ok().map(|u| u.to_string()).or_else(|| last_pane_url(&label));
         let current = reused_view_url(known, &url);
-        if let Some(muted) = muted {
-            crate::browser_audio::apply(&wv, muted);
-        }
         // No radius and no island here: the client sends both with its next
         // bounds, as it always did for the radius.
         browser_set_bounds(app, id, x, y, width, height, None, None)?;
@@ -2078,7 +2072,9 @@ pub(crate) fn browser_open_inner(
         .map_err(|e| e.to_string())?;
     // Same main-thread turn as the creation: the page has not run a line yet.
     if let Some(wv) = app.get_webview(&label) {
-        crate::browser_audio::apply(&wv, crate::browser_audio::is_muted(&id));
+        let muted = muted.unwrap_or_else(|| crate::browser_audio::is_muted(&id));
+        crate::browser_audio::note_muted(&id, muted);
+        crate::browser_audio::apply(&wv, muted);
         crate::browser_audio::watch(&wv, &id);
     }
     // Windows: the app's own chords (Ctrl+W, Ctrl+1-9, Ctrl+Shift+Tab, Esc,
@@ -4744,32 +4740,6 @@ pub(crate) async fn browser_try_suspend(app: tauri::AppHandle, id: String) -> Re
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-/// The speaker button: the sound of a pane and of the popups it opened. Asked
-/// before the pane exists, it is the state the pane is born with.
-// ENGINES: wkwebview, webview2, webkitgtk - per-engine arms in browser_audio.rs: the page mute of each engine.
-#[tauri::command]
-pub(crate) fn browser_set_muted(app: tauri::AppHandle, id: String, muted: bool) -> Result<(), String> {
-    no_abort("browser_set_muted", move || {
-        use tauri::Manager;
-        crate::browser_audio::note_muted(&id, muted);
-        let popups = pane_popups().iter().filter(|(_, pane)| *pane == id).map(|(label, _)| label.clone()).collect::<Vec<_>>();
-        for label in std::iter::once(browser_label(&id)).chain(popups) {
-            if let Some(wv) = app.get_webview(&label) {
-                crate::browser_audio::apply(&wv, muted);
-            }
-        }
-        Ok(())
-    })
-}
-
-/// Who is muted, who plays, who tried to: every pane of the app, whatever window
-/// it is in. Reads what the engines reported, no view is asked.
-// ENGINES: wkwebview, webview2, webkitgtk - one body: each engine reports its changes to browser_audio.rs.
-#[tauri::command]
-pub(crate) fn browser_audio_states() -> Vec<crate::browser_audio::SoundMsg> {
-    crate::browser_audio::states()
 }
 
 /// Return AppKit first-responder to the MAIN webview (the React chrome). A native

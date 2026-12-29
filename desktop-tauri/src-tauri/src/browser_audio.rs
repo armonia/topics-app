@@ -82,7 +82,7 @@ pub(crate) fn apply(wv: &tauri::Webview, muted: bool) {
             mac::set_muted(platform.inner() as crate::mac::id, muted);
         }
         #[cfg(target_os = "windows")]
-        crate::browser_win::set_muted(&platform, muted);
+        win::set_muted(&platform, muted);
         #[cfg(target_os = "linux")]
         {
             use webkit2gtk::WebViewExt;
@@ -100,13 +100,40 @@ pub(crate) fn watch(wv: &tauri::Webview, id: &str) {
             mac::watch(platform.inner() as crate::mac::id, id);
         }
         #[cfg(target_os = "windows")]
-        crate::browser_win::watch_audio(&platform, move |playing| note_playing(&id, playing));
+        win::watch(&platform, move |playing| note_playing(&id, playing));
         #[cfg(target_os = "linux")]
         {
             use webkit2gtk::WebViewExt;
             platform.inner().connect_is_playing_audio_notify(move |view| note_playing(&id, view.is_playing_audio()));
         }
     });
+}
+
+/// The speaker button: the sound of a pane and of the popups it opened. Asked
+/// before the pane exists, it is the state the pane is born with.
+// ENGINES: wkwebview, webview2, webkitgtk - per-engine arms in `apply`: the page mute of each engine.
+#[tauri::command]
+pub(crate) fn browser_set_muted(app: tauri::AppHandle, id: String, muted: bool) -> Result<(), String> {
+    crate::browser_panes::no_abort("browser_set_muted", move || {
+        use crate::browser_panes;
+        use tauri::Manager;
+        note_muted(&id, muted);
+        let popups = browser_panes::pane_popups().iter().filter(|(_, pane)| *pane == id).map(|(label, _)| label.clone()).collect::<Vec<_>>();
+        for label in std::iter::once(browser_panes::browser_label(&id)).chain(popups) {
+            if let Some(wv) = app.get_webview(&label) {
+                apply(&wv, muted);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Who is muted, who plays, who tried to: every pane of the app, whatever window
+/// it is in. Reads what the engines reported, no view is asked.
+// ENGINES: wkwebview, webview2, webkitgtk - one body: each engine reports its changes through `watch`.
+#[tauri::command]
+pub(crate) fn browser_audio_states() -> Vec<SoundMsg> {
+    states()
 }
 
 #[cfg(target_os = "macos")]
@@ -197,6 +224,37 @@ mod mac {
         for view in views {
             let _: () = unsafe { msg_send![view as id, removeObserver: observer(), forKeyPath: &*key] };
         }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod win {
+    use crate::browser_win::core;
+    use webview2_com::IsDocumentPlayingAudioChangedEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows::core::{Interface, BOOL};
+
+    /// The page mute, all frames and Web Audio included. A runtime without
+    /// `ICoreWebView2_8` leaves the page as it is.
+    pub(super) fn set_muted(platform: &tauri::webview::PlatformWebview, muted: bool) {
+        if let Ok(view) = core(platform).and_then(|c| c.cast::<ICoreWebView2_8>().map_err(|e| e.to_string())) {
+            let _ = unsafe { view.SetIsMuted(muted) };
+        }
+    }
+
+    /// `IsDocumentPlayingAudio` is true for a muted page that plays, like on macOS.
+    pub(super) fn watch(platform: &tauri::webview::PlatformWebview, on_change: impl Fn(bool) + 'static) {
+        let Ok(view) = core(platform).and_then(|c| c.cast::<ICoreWebView2_8>().map_err(|e| e.to_string())) else { return };
+        let handler = IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |sender, _| {
+            let mut playing = BOOL(0);
+            if let Some(view) = sender.and_then(|s| s.cast::<ICoreWebView2_8>().ok()) {
+                unsafe { view.IsDocumentPlayingAudio(&mut playing) }?;
+            }
+            on_change(playing.as_bool());
+            Ok(())
+        }));
+        let mut token = Default::default();
+        let _ = unsafe { view.add_IsDocumentPlayingAudioChanged(&handler, &mut token) };
     }
 }
 

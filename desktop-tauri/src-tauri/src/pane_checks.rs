@@ -13,12 +13,12 @@ pub fn open_muted(app: &AppHandle, id: &str, url: &str) -> Result<(), String> {
 }
 
 pub fn set_muted(app: &AppHandle, id: &str, muted: bool) -> Result<(), String> {
-    panes::browser_set_muted(app.clone(), id.into(), muted)
+    crate::browser_audio::browser_set_muted(app.clone(), id.into(), muted)
 }
 
 /// (muted, playing, tried) of a pane, as the client reads it.
 pub fn sound(id: &str) -> Option<(bool, bool, bool)> {
-    panes::browser_audio_states().into_iter().find(|s| s.id == id).map(|s| (s.muted, s.playing, s.tried))
+    crate::browser_audio::browser_audio_states().into_iter().find(|s| s.id == id).map(|s| (s.muted, s.playing, s.tried))
 }
 
 pub fn eval(app: &AppHandle, id: &str, js: &str) -> String {
