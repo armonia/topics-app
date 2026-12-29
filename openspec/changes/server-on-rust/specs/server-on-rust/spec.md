@@ -129,7 +129,9 @@ release. While it is missing the release in service SHALL stay, the release log
 SHALL say what is awaited, and the next round SHALL try again. The supervisor
 SHALL start no program that says another key. The health answer SHALL give the
 commit of the release and the commit the program was compiled from. With the Rust
-server off a release SHALL behave as it did before.
+server off a release SHALL behave as it did before. On a Mac with a signing
+identity (`TOPICS_SERVER_SIGN_IDENTITY`, or the one of the installed Topics app)
+every version SHALL carry the same signing requirement and run from the same path.
 
 #### Scenario: a release that changes none of the three trees
 - **WHEN** it is switched to
@@ -147,6 +149,14 @@ server off a release SHALL behave as it did before.
 - **WHEN** the supervisor launches the server
 - **THEN** it SHALL refuse the program, say both keys and start Bun
 
+#### Scenario: a new version on a Mac with a signing identity
+- **WHEN** its program is installed and started
+- **THEN** it SHALL be signed once, after the download said the right key, and run from the path of the version before it
+
+#### Scenario: a Mac without a signing identity, or one that cannot sign
+- **WHEN** a program is installed and started
+- **THEN** it SHALL stay as it was downloaded and run from the folder of its key
+
 #### Scenario: the Rust server is off
 - **WHEN** a release with a new key is switched to
 - **THEN** it SHALL go live and nothing SHALL ask for a program
@@ -160,3 +170,21 @@ server off a release SHALL behave as it did before.
 - **GIVEN** a run where the Linux tests, a contract or the build of this system failed
 - **WHEN** the release is switched on
 - **THEN** the release in service SHALL stay and the log SHALL name that job
+
+### Requirement: RUSTSRV-12 - A change to the Bun server comes with its twin in Rust
+
+While Bun is the fallback server, a pull request and a merge group that change
+production code under `server/` (tests, fixtures and migrations are not) and no
+`.rs` file under `native/` or `server-rs/` SHALL fail, naming the files and the
+Rust files that cite them, unless a commit of the range carries
+`Bun-only: <reason>` on a line of its own. The merge queue SHALL run the two
+contracts of the Rust server when a group changes `server/` or `shared/`, and
+build no system for it beside them.
+
+#### Scenario: a Bun change alone
+- **WHEN** a pull request changes `server/services/x.ts` and no `.rs` file
+- **THEN** the gate SHALL exit non-zero and name the file
+
+#### Scenario: what Rust does not do
+- **WHEN** a commit of that pull request says `Bun-only: the sidecar of the installed app`
+- **THEN** the gate SHALL pass

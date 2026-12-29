@@ -485,6 +485,17 @@ export function subscribeProjectPanes(listener: () => void): () => void {
   };
 }
 
+/** Drop every tab write still waiting for this project: it has been archived,
+ *  and the server has emptied its record. */
+export function discardProjectSync(projectPath: string): void {
+  const key = projectPanesKey(projectPath);
+  clearTimeout(debounceTimers.get(key));
+  debounceTimers.delete(key);
+  pendingValues.delete(key);
+  unackedJsonByKey.delete(key);
+  lastSyncedJsonByKey.delete(key);
+}
+
 /**
  * Load the project layout.
  *

@@ -245,7 +245,12 @@ impl Handle {
         Ok(Handle { jobs })
     }
 
-    /// Runs `f` on the engine thread and waits for its answer.
+    /// Runs `f` on the engine thread and waits for its answer, off the async threads and
+    /// in the list of what is open: a card in hand keeps the engine for seconds.
+    ///
+    /// Never from inside a write of the database: the engine writes too, and would wait
+    /// for the writer the caller holds.
+    #[track_caller]
     pub fn call<T: Send + 'static>(&self, f: impl FnOnce(&Rc<Engine>) -> T + Send + 'static) -> Option<T> {
         if let Some(engine) = current_engine() {
             return Some(f(&engine));
@@ -255,7 +260,7 @@ impl Handle {
             let _ = answer.send(f(&engine));
         });
         self.jobs.send(job).ok()?;
-        wait.recv().ok()
+        topics_server_core::off_the_loop(|| wait.recv()).ok()
     }
 
     /// Posts an async job now (order is the order of the calls) and hands back its answer.

@@ -192,6 +192,8 @@ pub trait Triage {
     fn update(&self, change: &Value) -> Result<(), String>;
     fn add_comment(&self, comment: &Value) -> Result<(), String>;
     fn archive(&self, task_id: &str) -> Result<(), String>;
+    /// `ownerWordsOf(db, id).length > 0`: the card descends from a request of the owner.
+    fn owner_asked(&self, task_id: &str) -> Result<bool, String>;
 }
 
 /// `splitSentences` and `isTranslatableSentence` of `shared/reasoning-sentences.ts`.
