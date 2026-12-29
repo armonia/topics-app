@@ -20,7 +20,6 @@ import { fleetLoadSync, getFleetUsage, registerFleetProjectSource, procFootprint
 import { treeFootprintKB } from "../lib/card-memory-peaks";
 import { machineCores } from "../lib/machine-cores";
 import { heatRows, machinePersonalShells, offloadCommand, wireMachineHeat } from "./machine-heat-wiring";
-import { weighingCommands } from "../lib/heat-jobs";
 import { sharedMachineHeat } from "../services/machine-heat";
 import { createBudgetGovernor, freezableRuns, liveCheckTreeGB, setActiveBudgetGovernor, signalProcessTree } from "../services/budget-governor";
 import { createSwapBrake, killCheckTree } from "../services/review-checks-brakes";
@@ -72,8 +71,8 @@ export function bootGovernor(scope: AfterListen) {
 
   /**
    * The commands the agents run inside their own tree, screened by the swap
-   * freezer's own rules and by what they load this computer (a wait or a launch
-   * elsewhere is never stopped), as targets for the CPU governor. A native command has a
+   * freezer's own rules, as targets for the CPU governor and the heat ladder (each
+   * stops only what loads this computer). A native command has a
    * deadline that must stop counting while it is stopped; a background shell has
    * none. The "frozen for swap" line in the shell's output is NOT written: it names
    * a cause that is not this one.
@@ -82,11 +81,7 @@ export function bootGovernor(scope: AfterListen) {
     // What the heat ladder holds stopped is not offered: another brake's thaw would resume it.
     const held = sharedMachineHeat()?.pausedIds() ?? [];
     const commands = (await swapFreezer.freezableCommands()).filter(({ root }) => !held.includes(`cmd:${root.pid}`));
-    // Without a table nothing can be weighed: the governor keeps its last list.
-    const table = lastFleetTable();
-    if (!table) throw new Error("no process table yet");
-    const listed = commands.map(({ root, startedAt }) => ({ root, startedAt, id: `cmd:${root.pid}`, pid: root.pid }));
-    return weighingCommands(listed, heatRows(table), offloadCommand(), budgetGovernor.frozenIds()).map(({ root, startedAt }) => ({
+    return commands.map(({ root, startedAt }) => ({
       id: `cmd:${root.pid}`,
       pid: root.pid,
       name: oneLine(root.command, 60),
@@ -110,7 +105,9 @@ export function bootGovernor(scope: AfterListen) {
 
   /** Writes a tree to the freezer's ledger before it is stopped: a boot continues what is left in it. */
   async function recordFrozenTree(treeId: string, pid: number): Promise<void> {
-    const pids = [pid, ...(await getDescendantPids(pid, { fresh: true }))];
+    // The group too: a member reparented to init is nobody's descendant, and the group is skipped once its leader is gone.
+    const members = ((await readProcessTable()) ?? []).flatMap((r) => (r.pgid === pid ? [r.pid] : []));
+    const pids = [...new Set([pid, ...(await getDescendantPids(pid, { fresh: true })), ...members])];
     const starts = await readStartTimes(pids);
     const rootLstart = starts?.get(pid);
     if (!starts || !rootLstart) throw new Error(`no identity for pid ${pid}`);
@@ -139,6 +136,10 @@ export function bootGovernor(scope: AfterListen) {
       } catch { return null; }
     },
     signalTree: signalProcessTree,
+    table: () => {
+      const table = lastFleetTable();
+      return table ? { rows: heatRows(table), launcher: offloadCommand() } : null;
+    },
     agentCommands: agentCommandsForGovernor,
     // Same ledger as the swap freezer: a tree the governor stopped is continued
     // at the next boot if this server dies first (`thawLedgerAtBoot`).

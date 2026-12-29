@@ -1,4 +1,5 @@
 /** @covers TURN-CEILING-05, TURN-CEILING-06 */
+import { ofPersonalShell } from "./orphan-thaw";
 import { describe, expect, test } from "bun:test";
 import { agentProcesses, createPersonalShells, type HeatRow } from "../lib/heat-jobs";
 import { heatTargets } from "../lib/heat-targets";
@@ -532,5 +533,71 @@ describe("a build left behind by a shell a person has closed", () => {
     personal();
     agents = ["term:a"];
     expect(personal().has("term:a")).toBe(false);
+  });
+});
+
+// @covers TURN-CEILING-06
+describe("a build a subshell left in its command's group", () => {
+  /** The agent's command waits; what it started through a subshell is init's child by now. */
+  const rows = (command: string): HeatRow[] => [
+    { pid: 100, ppid: 1, pgid: 100, command: "bun server.ts", cpuPct: 1 },
+    { pid: 200, ppid: 100, pgid: 200, command: "claude --resume chat", cpuPct: 1 },
+    { pid: 210, ppid: 200, pgid: 210, command: "/bin/zsh -c (make &); sleep 600", cpuPct: 0 },
+    { pid: 211, ppid: 210, pgid: 210, command: "sleep 600", cpuPct: 0 },
+    { pid: 212, ppid: 1, pgid: 210, command, cpuPct: 300 },
+  ];
+  const targets = (table: HeatRow[]) => heatTargets({
+    rows: table,
+    processes: agentProcesses(table, { serverPid: 100, sessions: new Map([["topic:chat", [200]]]), roots: [] }),
+    commands: [{ id: "cmd:210", pid: 210, name: "command", startedAt: 0 }],
+    detached: new Map(),
+    hobbies: [],
+    stoppable: async () => true,
+  });
+
+  test("weighs on the job, under its own name", async () => {
+    const [job] = await targets(rows("cargo build"));
+    expect(job).toMatchObject({ name: "cargo", cpuPct: 300, sessionKey: "topic:chat" });
+  });
+
+  test("and a test run among them still keeps the job from being paused", async () => {
+    expect(await targets(rows("bun test ./server"))).toEqual([]);
+  });
+});
+
+// @covers TURN-CEILING-06
+describe("a terminal of a person where an agent's CLI starts afterwards", () => {
+  test("what the person had left running stays theirs; what the CLI starts is the agent's", () => {
+    let cli = false;
+    const table = [
+      { pid: 600, ppid: 100, command: "-zsh" },
+      { pid: 601, ppid: 600, command: "cargo build" },
+      // `nohup` in a subshell: init's child, on the shell's account.
+      { pid: 602, ppid: 1, command: "make -j8" },
+    ];
+    const rows = [{ pid: 100, ppid: 1, command: "bun server.ts" }, ...table];
+    const shells = createPersonalShells(() => ({
+      terminals: [{ id: "term:mine", parentSessionKey: null, pid: 600 }],
+      agents: cli ? ["term:mine"] : [],
+      agentPids: cli ? [700] : [],
+      rows,
+      detached: new Map([["term:mine", [602]]]),
+    }));
+    shells(); // the person's own, while it is
+    // The CLI is seen for a beat before it is known to be one.
+    rows.push({ pid: 700, ppid: 600, command: "claude" });
+    shells();
+    cli = true;
+    rows.push({ pid: 701, ppid: 700, command: "tsc -p ." }, { pid: 603, ppid: 601, command: "rustc main.rs" });
+    const personal = shells();
+    expect(personal.has("term:mine")).toBe(false);
+
+    const heat = agentProcesses(rows.map((r) => ({ ...r, cpuPct: 90 })), {
+      serverPid: 100, sessions: new Map([["term:mine", [600, 602]]]), personal, personalJobs: shells.jobs(), roots: [],
+    });
+    expect(heat.map((p) => p.pid).filter((pid) => pid !== 600).sort()).toEqual([700, 701]);
+    // And the round for stopped orphans never closes them.
+    const i = { detached: new Map([["term:mine", [602]]]), personal, jobs: shells.jobs(), sessionKeyOf: () => null };
+    expect([601, 602, 603, 700, 701].map((pid) => ofPersonalShell(pid, i))).toEqual([true, true, false, false, false]);
   });
 });

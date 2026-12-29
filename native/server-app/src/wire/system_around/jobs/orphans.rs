@@ -62,8 +62,10 @@ impl OrphanWorld for World {
 
 fn round(app: &Arc<App>) {
     let by_session = app.services.find::<Fleet>().map(|fleet| fleet.detached_pids()).unwrap_or_default();
-    let shells = see_personal_shells(app);
-    let detached_from_shells = by_session.iter().filter(|(key, _)| shells.contains(*key)).flat_map(|(_, pids)| pids.iter().copied()).collect();
+    let theirs = see_personal_shells(app);
+    let shells = theirs.sessions;
+    let mut detached_from_shells: HashSet<i64> = by_session.iter().filter(|(key, _)| shells.contains(*key)).flat_map(|(_, pids)| pids.iter().copied()).collect();
+    detached_from_shells.extend(theirs.jobs);
     let detached = by_session.into_values().flatten().collect();
     let world = World { app: app.clone(), detached, shells, detached_from_shells };
     sweep_orphans(&world, Duration::from_secs(30), Duration::from_secs(5));

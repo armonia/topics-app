@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 
 pub use jobs::{
     agent_processes, cause_kind_of, classify_command, heat_targets, heaviest_app, tool_name, weighing_commands, CauseKind, HeatKind, HeatOwners, HeatProcess, HeatRow, PausableJob,
-    PersonalShells, TargetsInput,
+    PersonalShells, ShellProcesses, TargetsInput,
 };
 pub use ladder::{judge_heat, HeatSample, OwnShare, Verdict};
 pub use sensors::{parse_gpu_percent, parse_thermal_state};

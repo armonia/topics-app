@@ -19,13 +19,19 @@ import {
   freezableRuns,
   registerFreezableRun,
   setActiveBudgetGovernor,
+  signalProcessTree,
   type FreezableRun,
 } from "./budget-governor";
-import { weighingCommands, type HeatRow } from "../lib/heat-jobs";
+import { type HeatRow } from "../lib/heat-jobs";
+import { heatRows } from "../boot/machine-heat-wiring";
+import { readProcessStates, readProcessTable } from "../lib/process-snapshot";
 
 afterEach(() => { _resetFreezableRuns(); });
 
-function harness(reading: { used: number; budget: number } | null, agentCommands?: () => Promise<FreezableRun[]>) {
+/** Every pid these tests use, busy: who is light is the last two groups' subject. */
+const BUSY: HeatRow[] = Array.from({ length: 300 }, (_, i) => ({ pid: i + 1, ppid: 0, command: "busy", cpuPct: 100 }));
+
+function harness(reading: { used: number; budget: number } | null, agentCommands?: () => Promise<FreezableRun[]>, rows: () => HeatRow[] = () => BUSY) {
   const signals: string[] = [];
   const logs: string[] = [];
   const notes: { taskId: string; text: string }[] = [];
@@ -33,6 +39,7 @@ function harness(reading: { used: number; budget: number } | null, agentCommands
   const governor = createBudgetGovernor({
     read: () => box.reading,
     signalTree: async (pid, sig) => { signals.push(`${sig}:${pid}`); },
+    table: () => ({ rows: rows(), launcher: "" }),
     log: (m) => logs.push(m),
     note: (taskId, text) => notes.push({ taskId, text }),
     agentCommands,
@@ -279,6 +286,7 @@ describe("the ledger: nothing is stopped unless it is on disk first", () => {
     const governor = createBudgetGovernor({
       read: () => ({ used: 12, budget: 9.6 }),
       signalTree: async (pid, sig) => { events.push(`${sig}:${pid}`); },
+      table: () => ({ rows: BUSY, launcher: "" }),
       log: () => {},
       record: async (id, pid) => { if (failRecord) throw new Error("disk"); events.push(`record:${id}:${pid}`); },
       release: (id) => { events.push(`release:${id}`); },
@@ -320,10 +328,9 @@ describe("the oldest keeps running", () => {
 // @covers TURN-CEILING-06
 describe("the budget stops only what loads this computer", () => {
   const row = (pid: number, command: string, cpuPct: number): HeatRow => ({ pid, ppid: 1, command, cpuPct });
-  /** Commands screened by the rule both brakes share; the higher pid is the newer. */
+  /** The commands as the screen lists them, unweighed; the higher pid is the newer. */
   function spending(rows: HeatRow[]) {
-    const h: ReturnType<typeof harness> = harness({ used: 12, budget: 9.6 }, async () =>
-      weighingCommands(rows.map((r) => ({ id: `cmd:${r.pid}`, pid: r.pid, name: r.command, startedAt: r.pid })), rows, "", h.governor.frozenIds()));
+    const h = harness({ used: 12, budget: 9.6 }, async () => rows.map((r) => ({ id: `cmd:${r.pid}`, pid: r.pid, name: r.command, startedAt: r.pid })), () => rows);
     const sample = async (times: number) => { for (let i = 0; i < times; i++) await h.governor.sampleOnce(); };
     return { ...h, sample };
   }
@@ -350,5 +357,91 @@ describe("the budget stops only what loads this computer", () => {
     h.box.reading = { used: 1, budget: 9.6 };
     await h.sample(3);
     expect(h.signals).toEqual(["SIGSTOP:10", "SIGCONT:10"]);
+  });
+});
+
+// @covers TURN-CEILING-06
+describe("a card's check is weighed like a command", () => {
+  const rows: HeatRow[] = [
+    { pid: 10, ppid: 1, command: "swift build", cpuPct: 400 },
+    { pid: 20, ppid: 1, command: "bun run scripts/wait-for-slot.ts", cpuPct: 0 },
+  ];
+
+  it("a check that loads nothing is not stopped beside a heavy build", async () => {
+    const h = harness({ used: 30, budget: 9.6 }, undefined, () => rows);
+    addRun("build", 10, 1000);
+    addRun("idle", 20, 2000);
+    for (let i = 0; i < 8; i++) await h.governor.sampleOnce();
+    expect(h.signals).toEqual(["SIGSTOP:10"]);
+  });
+
+  it("with no table to weigh with, nothing new is stopped", async () => {
+    const signals: string[] = [];
+    const governor = createBudgetGovernor({
+      read: () => ({ used: 30, budget: 9.6 }),
+      signalTree: async (pid, sig) => { signals.push(`${sig}:${pid}`); },
+      table: () => null,
+      log: () => {},
+    });
+    addRun("build", 10, 1000);
+    for (let i = 0; i < 4; i++) await governor.sampleOnce();
+    expect(signals).toEqual([]);
+  });
+});
+
+// @covers TURN-CEILING-06
+describe("a check whose root dies while stopped", () => {
+  it("has what was recorded for it continued at once", async () => {
+    const released: string[] = [];
+    const governor = createBudgetGovernor({
+      read: () => ({ used: 30, budget: 9.6 }),
+      signalTree: async () => {},
+      table: () => ({ rows: BUSY, launcher: "" }),
+      log: () => {},
+      record: async () => {},
+      release: (id) => { released.push(id); },
+    });
+    const run = addRun("lint", 100, 1000);
+    await governor.sampleOnce();
+    await governor.sampleOnce();
+    expect(governor.frozenIds()).toEqual(["lint"]);
+    run.off();
+    await governor.sampleOnce();
+    expect(released).toEqual(["lint"]);
+    expect(governor.frozenIds()).toEqual([]);
+  });
+});
+
+// @covers TURN-CEILING-06
+describe.skipIf(process.platform === "win32")("a build left in the group by a subshell, with real processes", () => {
+  it("weighs on its command and is stopped with it", async () => {
+    // The subshell exits at once: the loop is reparented to init and keeps the command's group.
+    const shell = Bun.spawn(["/bin/sh", "-c", "(sh -c 'while :; do :; done' &); sleep 30"], { detached: true, stdout: "ignore", stderr: "ignore" });
+    try {
+      let orphan: number | undefined;
+      for (let i = 0; i < 100 && orphan === undefined; i++) {
+        await Bun.sleep(20);
+        const now = (await readProcessTable())!;
+        // Reparented: its parent is no longer a process of the group.
+        orphan = now.find((r) => r.pid !== shell.pid && r.pgid === shell.pid && r.command.includes("while")
+          && !now.some((p) => p.pid === r.ppid && p.pgid === shell.pid))?.pid;
+      }
+      expect(orphan, "no child reparented").toBeDefined();
+      const table = (await readProcessTable())!;
+      // The real rows, groups included; only the CPU is stated.
+      const rows = heatRows({ at: 0, rows: table as never, instantCpu: (r) => (r.pid === orphan ? 100 : 0), ticks: null, probed: null });
+      const governor = createBudgetGovernor({
+        read: () => ({ used: 30, budget: 9.6 }),
+        signalTree: signalProcessTree,
+        table: () => ({ rows, launcher: "" }),
+        agentCommands: async () => [{ id: `cmd:${shell.pid}`, pid: shell.pid, name: "build", startedAt: 0 }],
+        log: () => {},
+      });
+      await governor.sampleOnce();
+      await governor.sampleOnce();
+      expect((await readProcessStates([orphan!]))!.get(orphan!)).toStartWith("T");
+    } finally {
+      for (const sig of ["SIGCONT", "SIGKILL"] as const) { try { process.kill(-shell.pid, sig); } catch { /* gone */ } }
+    }
   });
 });

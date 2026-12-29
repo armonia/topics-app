@@ -161,8 +161,9 @@ const BOOT_DELAY_MS = 15_000;
  */
 export function ofPersonalShell(
   pid: number,
-  i: { detached: ReadonlyMap<string, readonly number[]>; personal: ReadonlySet<string>; sessionKeyOf: (pid: number) => string | null },
+  i: { detached: ReadonlyMap<string, readonly number[]>; personal: ReadonlySet<string>; jobs?: ReadonlySet<number>; sessionKeyOf: (pid: number) => string | null },
 ): boolean {
+  if (i.jobs?.has(pid)) return true;
   if ([...i.personal].some((key) => i.detached.get(key)?.includes(pid))) return true;
   const key = i.sessionKeyOf(pid);
   return key !== null && i.personal.has(key);
@@ -173,7 +174,7 @@ export function startOrphanThaw(i: {
   /** Pids the fleet saw under a chat before they were detached from it. */
   detached: () => ReadonlyMap<string, readonly number[]>;
   /** The sessions that are a person's own shell (`lib/heat-jobs.ts`). */
-  personal: () => ReadonlySet<string>;
+  personal: (() => ReadonlySet<string>) & { jobs(): ReadonlySet<number> };
   log: (line: string) => void;
 }): void {
   if (process.platform === "win32") return;
@@ -185,7 +186,7 @@ export function startOrphanThaw(i: {
     void sweepOrphans({
       table: readOrphanTable,
       originOf: (pid) => readEnvOrigin(pid) ?? (seen.has(pid) ? "agent" : null),
-      personal: (pid) => ofPersonalShell(pid, { detached: i.detached(), personal: i.personal(), sessionKeyOf: readEnvSessionKey }),
+      personal: (pid) => ofPersonalShell(pid, { detached: i.detached(), personal: i.personal(), jobs: i.personal.jobs(), sessionKeyOf: readEnvSessionKey }),
       held: () => heldByLedger(i.ledger.snapshot(), Date.now()),
       signal: (pid, sig) => { process.kill(pid, sig); },
       sleep: (ms) => Bun.sleep(ms),

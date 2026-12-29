@@ -11,7 +11,14 @@
  * slow machine into a red result that means nothing.
  */
 
-export interface HeatRow { pid: number; ppid: number; command: string; cpuPct: number }
+export interface HeatRow {
+  pid: number;
+  ppid: number;
+  /** Process group, when the table's reader could tell. */
+  pgid?: number;
+  command: string;
+  cpuPct: number;
+}
 
 export interface HeatOwners {
   /** The server's own pid: everything below it was started by Topics. */
@@ -22,6 +29,8 @@ export interface HeatOwners {
   roots: readonly string[];
   /** The sessions that are a person's own shell: nothing below them is an agent's. */
   personal?: ReadonlySet<string>;
+  /** What the person left running in a shell that now runs an agent: still theirs, with all below it. */
+  personalJobs?: ReadonlySet<number>;
 }
 
 export type HeatKind = "compile" | "test" | "other";
@@ -67,9 +76,13 @@ export const ON_CPU_PCT = 20;
 /** Whether stopping work of this weight would give this computer anything back. */
 export const loadsThisComputer = (localCpu: number): boolean => localCpu >= ON_CPU_PCT;
 
-/** A pid and everything below it. */
+/**
+ * A pid, everything below it, and the group it leads: a child left behind by a
+ * subshell is reparented to init, and a stop to the group still reaches it.
+ */
 export function treeOf(rows: readonly HeatRow[], root: number): Set<number> {
   const tree = new Set([root]);
+  for (const r of rows) if (r.pgid === root) tree.add(r.pid);
   for (let grew = true; grew;) {
     grew = false;
     for (const r of rows) if (tree.has(r.ppid) && !tree.has(r.pid)) { tree.add(r.pid); grew = true; }
@@ -171,15 +184,19 @@ export function agentProcesses(rows: readonly HeatRow[], owners: HeatOwners): He
     let underServer = false;
     let underTest = false;
     let root: string | null = null;
+    let theirs = false;
     let at: HeatRow | undefined = row;
     for (let depth = 0; at && depth < 32; depth++) {
+      if (owners.personalJobs?.has(at.pid)) { theirs = true; break; }
       sessionKey ??= sessionOfPid.get(at.pid) ?? null;
       const command = at.command;
       root ??= owners.roots.find((r) => command.includes(`${r}/`)) ?? null;
       if (at.pid === owners.serverPid) { underServer = true; break; }
       if (classifyCommand(command) === "test") underTest = true;
-      at = at.ppid > 1 ? byPid.get(at.ppid) : undefined;
+      // Reparented to init, it is still its group leader's work.
+      at = at.ppid > 1 ? byPid.get(at.ppid) : at.pgid !== undefined && at.pgid !== at.pid ? byPid.get(at.pgid) : undefined;
     }
+    if (theirs) continue;
     if (sessionKey ? owners.personal?.has(sessionKey) : !underServer) continue;
     out.push({
       pid: row.pid,
@@ -195,25 +212,69 @@ export function agentProcesses(rows: readonly HeatRow[], owners: HeatOwners): He
 }
 
 export interface TerminalList {
-  terminals: readonly { id: string; parentSessionKey: string | null }[];
+  terminals: readonly { id: string; parentSessionKey: string | null; pid?: number | null }[];
   /** The terminals running an agent CLI. */
   agents: readonly string[];
+  /** The pid of each of those CLIs. */
+  agentPids?: readonly number[];
+  /** The process table, to see what is running in a person's shell. */
+  rows?: readonly { pid: number; ppid: number; command: string }[];
+  /** Session key → what it left detached. */
+  detached?: ReadonlyMap<string, readonly number[]>;
+}
+
+export interface PersonalShells {
+  /** Looks at the terminals open now and answers with every shell seen so far. */
+  (): ReadonlySet<string>;
+  /** What was seen running in them and is still alive. */
+  jobs(): ReadonlySet<number>;
+}
+
+/** Every pid below the given ones. */
+function below(rows: readonly { pid: number; ppid: number }[], roots: Iterable<number>): Set<number> {
+  const seen = new Set(roots);
+  const out = new Set<number>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const r of rows) if (seen.has(r.ppid) && !seen.has(r.pid)) { seen.add(r.pid); out.add(r.pid); grew = true; }
+  }
+  return out;
 }
 
 /**
  * The sessions that are a person's own shell: opened by no agent, running no
  * agent CLI. Remembered after they close, because what was left in one with
- * `nohup` stays on its account and is still the person's. A server restart
+ * `nohup` stays on its account and is still the person's. What runs in one is
+ * remembered process by process too: an agent's CLI started there later takes
+ * the session, not the jobs the person had already started. A server restart
  * forgets them and the lineage with them, so nothing is attributed to them either.
  */
-export function createPersonalShells(list: () => TerminalList): () => ReadonlySet<string> {
+export function createPersonalShells(list: () => TerminalList): PersonalShells {
   const seen = new Set<string>();
-  return () => {
-    const { terminals, agents } = list();
+  /** Pid → command, which tells a recycled pid. */
+  const jobs = new Map<number, string>();
+  const alive = new Set<number>();
+  const look = (): ReadonlySet<string> => {
+    const { terminals, agents, agentPids = [], rows = [], detached } = list();
     const running = new Set(agents);
     for (const t of terminals) if (!t.parentSessionKey && !running.has(t.id)) seen.add(t.id);
     // Listed before its CLI was known: an agent's after all.
     for (const id of running) seen.delete(id);
+    if (rows.length > 0) {
+      const byPid = new Map(rows.map((r) => [r.pid, r.command]));
+      for (const [pid, command] of jobs) if (byPid.get(pid) !== command) jobs.delete(pid);
+      const shells = terminals.flatMap((t) => (t.pid && seen.has(t.id) ? [t.pid] : []));
+      const left = [...seen].flatMap((id) => detached?.get(id) ?? []);
+      for (const pid of [...below(rows, shells), ...left]) {
+        const command = byPid.get(pid);
+        if (command !== undefined) jobs.set(pid, command);
+      }
+      // A CLI seen before it was known as one is nobody's job.
+      for (const pid of [...agentPids, ...below(rows, agentPids)]) jobs.delete(pid);
+      alive.clear();
+      for (const pid of jobs.keys()) alive.add(pid);
+    }
     return seen;
   };
+  return Object.assign(look, { jobs: (): ReadonlySet<number> => alive });
 }

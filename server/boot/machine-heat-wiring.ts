@@ -15,7 +15,8 @@ import os from "node:os";
 import { join } from "node:path";
 import { writeFileAtomic } from "../lib/atomic-write";
 import { detachedSessionPids, lastFleetTable } from "../lib/fleet-usage";
-import { agentProcesses, createPersonalShells, heaviestApp, type HeatProcess, type HeatRow } from "../lib/heat-jobs";
+import { groupOf } from "../lib/process-group";
+import { agentProcesses, createPersonalShells, heaviestApp, type HeatProcess, type HeatRow, type PersonalShells } from "../lib/heat-jobs";
 import { createHeatSensors } from "../lib/heat-sensors";
 import { heatTargets } from "../lib/heat-targets";
 import { parseOffloadGuardConfig } from "../lib/offload-guard";
@@ -66,7 +67,7 @@ export function offloadCommand(): string {
 
 /** The fleet's table as the brakes weigh it: each process with its CPU since the previous reading. */
 export function heatRows(table: NonNullable<ReturnType<typeof lastFleetTable>>): HeatRow[] {
-  return table.rows.map((r) => ({ pid: r.pid, ppid: r.ppid, command: r.command, cpuPct: table.instantCpu?.(r) ?? 0 }));
+  return table.rows.map((r) => ({ pid: r.pid, ppid: r.ppid, pgid: groupOf(r.pid), command: r.command, cpuPct: table.instantCpu?.(r) ?? 0 }));
 }
 
 /** Session key → every pid Topics knows it owns. */
@@ -85,11 +86,17 @@ function sessionPids(): Map<string, number[]> {
 }
 
 /** The shells of the person, remembered for as long as the server runs. */
-export function machinePersonalShells(): () => ReadonlySet<string> {
-  return createPersonalShells(() => ({
-    terminals: listTerminalOwners(),
-    agents: getAgentPtyCliPids().map((p) => p.sessionId),
-  }));
+export function machinePersonalShells(): PersonalShells {
+  return createPersonalShells(() => {
+    const clis = getAgentPtyCliPids();
+    return {
+      terminals: listTerminalOwners(),
+      agents: clis.map((p) => p.sessionId),
+      agentPids: clis.map((p) => p.pid),
+      rows: lastFleetTable()?.rows ?? [],
+      detached: detachedSessionPids(),
+    };
+  });
 }
 
 export function wireMachineHeat(deps: {
@@ -102,7 +109,7 @@ export function wireMachineHeat(deps: {
   pause: (run: FreezableRun) => Promise<void>;
   resume: (run: FreezableRun) => Promise<void>;
   /** The person's own shells, shared with the round for stopped orphans. */
-  personalShells: () => ReadonlySet<string>;
+  personalShells: PersonalShells;
   /** The freezer's screen for a tree that is not one of its commands. */
   stoppable: (pid: number) => Promise<boolean>;
   /** Where a slowed process is written down, so a restart gives it back its speed. */
@@ -124,7 +131,7 @@ export function wireMachineHeat(deps: {
     const table = lastFleetTable();
     if (!table) return [];
     rows = heatRows(table);
-    processes = agentProcesses(rows, { serverPid: process.pid, sessions: sessionPids(), personal: personalShells(), roots: [...roots(), ...hobbyRoots()] });
+    processes = agentProcesses(rows, { serverPid: process.pid, sessions: sessionPids(), personal: personalShells(), personalJobs: personalShells.jobs(), roots: [...roots(), ...hobbyRoots()] });
     return processes;
   }
 

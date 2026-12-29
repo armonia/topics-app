@@ -28,7 +28,7 @@ use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_metering::api::{signal_process_tree, BudgetGovernor, Fleet, Signal};
 use topics_server_metering::machine::heat::{
     agent_processes, heat_signal_it, heat_targets, heaviest_app, parse_gpu_percent, parse_thermal_state, Choice, HeatHost, HeatOwners, HeatProcess, HeatRow,
-    HeatSample, HeatSnapshot, MachineHeat, PausableJob, PersonalShells, TargetsInput,
+    HeatSample, HeatSnapshot, MachineHeat, PausableJob, PersonalShells, ShellProcesses, TargetsInput,
 };
 use topics_server_metering::machine::fleet::FleetTable;
 use topics_server_metering::machine::ports::GovernorHost;
@@ -91,21 +91,43 @@ impl Sensors {
     }
 }
 
-/// The person's own shells, remembered for as long as the server runs: the
-/// ladder never touches them and the round for stopped orphans never closes them.
+/// The person's own shells and what was left running in them, remembered for as
+/// long as the server runs: the ladder never touches them and the round for
+/// stopped orphans never closes them.
 #[derive(Default)]
 struct Shells(Mutex<PersonalShells>);
 
-/// Looks at the terminals open now and answers with every shell seen so far.
-pub(in crate::wire) fn see_personal_shells(app: &App) -> HashSet<String> {
-    let Some(shells) = app.services.find::<Shells>() else { return HashSet::new() };
-    let Some(terminals) = app.services.find::<Terminals>() else { return lock(&shells.0).see(&[], &[]).clone() };
-    let port: &dyn TerminalPort = &*terminals;
-    let id = |v: &Value, name: &str| v[name].as_str().filter(|s| !s.is_empty()).map(str::to_string);
-    let open: Vec<(String, bool)> = port.owners().iter().filter_map(|t| Some((id(t, "id")?, id(t, "parentSessionKey").is_some()))).collect();
-    let agents: Vec<String> = terminals.agent_cli_pids().iter().filter_map(|p| id(p, "sessionId")).collect();
-    let seen = lock(&shells.0).see(&open, &agents).clone();
-    seen
+/// The shells seen so far, and the processes of theirs still alive.
+#[derive(Default)]
+pub(in crate::wire) struct Theirs {
+    pub sessions: HashSet<String>,
+    pub jobs: HashSet<i64>,
+}
+
+/// Looks at the terminals open now.
+pub(in crate::wire) fn see_personal_shells(app: &App) -> Theirs {
+    let Some(shells) = app.services.find::<Shells>() else { return Theirs::default() };
+    let fleet = app.services.find::<Fleet>();
+    let rows = fleet.as_ref().and_then(|fleet| fleet.last_table()).map(|table| heat_rows(&table)).unwrap_or_default();
+    let detached: Vec<(String, Vec<i64>)> = fleet.map(|fleet| fleet.detached_pids()).unwrap_or_default().into_iter().collect();
+    let (mut open, mut heads, mut agents, mut agent_pids) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    if let Some(terminals) = app.services.find::<Terminals>() {
+        let port: &dyn TerminalPort = &*terminals;
+        let id = |v: &Value, name: &str| v[name].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+        for t in port.owners().iter() {
+            let Some(name) = id(t, "id") else { continue };
+            heads.extend(t["pid"].as_i64().map(|pid| (name.clone(), pid)));
+            open.push((name, id(t, "parentSessionKey").is_some()));
+        }
+        for cli in terminals.agent_cli_pids().iter() {
+            agents.extend(id(cli, "sessionId"));
+            agent_pids.extend(cli["pid"].as_i64());
+        }
+    }
+    let mut shells = lock(&shells.0);
+    let sessions = shells.see(&open, &agents).clone();
+    let jobs = shells.jobs(&ShellProcesses { rows: &rows, terminals: &heads, agent_pids: &agent_pids, detached: &detached });
+    Theirs { sessions, jobs }
 }
 
 struct Host {
@@ -192,7 +214,19 @@ impl Host {
 /// The fleet's table as the brakes weigh it: each process with its CPU since the previous reading.
 pub(super) fn heat_rows(table: &FleetTable) -> Vec<HeatRow> {
     let cpu = |pid: i64| table.instant_cpu.get(&pid).copied().unwrap_or(0.0);
-    table.rows.iter().map(|r| HeatRow { pid: r.pid, ppid: r.ppid, command: r.command.clone(), cpu_pct: cpu(r.pid) }).collect()
+    table.rows.iter().map(|r| HeatRow { pid: r.pid, ppid: r.ppid, pgid: group_of(r.pid), command: r.command.clone(), cpu_pct: cpu(r.pid) }).collect()
+}
+
+/// The process group of a live pid, 0 when there is none to tell: the fleet's
+/// table has no column for it.
+fn group_of(pid: i64) -> i64 {
+    #[cfg(unix)]
+    // SAFETY: reads one kernel field; 0 would ask for the caller's own group.
+    if let Some(pid) = i32::try_from(pid).ok().filter(|pid| *pid > 0) {
+        return i64::from(unsafe { libc::getpgid(pid) }.max(0));
+    }
+    let _ = pid;
+    0
 }
 
 /// The command this user routes work elsewhere with; empty when none is set.
@@ -228,11 +262,13 @@ impl HeatHost for Host {
         let Some(app) = self.app.upgrade() else { return Vec::new() };
         let Some(table) = app.services.find::<Fleet>().and_then(|fleet| fleet.last_table()) else { return Vec::new() };
         let rows = heat_rows(&table);
+        let theirs = see_personal_shells(&app);
         let owners = HeatOwners {
             server_pid: i64::from(std::process::id()),
             sessions: Self::session_pids(&app),
             roots: self.roots(&app),
-            personal: app.services.find::<Shells>().map(|shells| lock(&shells.0).see(&[], &[]).clone()).unwrap_or_default(),
+            personal: theirs.sessions,
+            personal_jobs: theirs.jobs,
         };
         let processes = agent_processes(&rows, &owners);
         *lock(&self.table) = (rows, processes.clone());
