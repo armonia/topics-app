@@ -26,6 +26,9 @@ import type { SessionUsageResponse } from "../../shared/usage-shapes";
 import type { Database } from "bun:sqlite";
 import { computeCalls, peopleUsage, personDetail, type Computed } from "../usage/person-usage";
 import { quotaPointsPerUsd, sharedProjectQuotaAsync, withLimits } from "../usage/project-quota";
+import { dropQuotaUse, sharedQuotaUse } from "../usage/quota-use-shared";
+import { dayStoreOf } from "../usage/quota-use-days";
+import { parseQuotaUseDays, type QuotaUse } from "../../shared/quota-use";
 import { weeklyBudgetsRoute } from "./weekly-budgets";
 import { backfillCardActions, readCardActions } from "../usage/card-actions";
 import type { ProjectQuotaResponse } from "../../shared/usage-shapes";
@@ -204,10 +207,23 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
         const r = mergeChannelPerson(db, from, into);
         if (!r.ok) return json({ error: r.error }, r.status);
         peopleCache = null;
+        dayStoreOf(db.filename)?.clear();
+        dropQuotaUse(db);
         return json({ into, moved: r.moved });
       } catch (err) {
         console.error("[Usage] people merge failed:", err);
         return ctx.errorResponse(500, err instanceof Error ? err.message : "Failed to merge people");
+      }
+    }
+
+    // GET /api/usage/quota?days=1|7|30: the Usage page's one reading (USAGE-40).
+    if (method === "GET" && pathname === "/api/usage/quota") {
+      try {
+        const body: QuotaUse = (await sharedQuotaUse(db))[parseQuotaUseDays(url.searchParams.get("days"))];
+        return json(body);
+      } catch (err) {
+        console.error("[Usage] quota use failed:", err);
+        return ctx.errorResponse(500, err instanceof Error ? err.message : "Failed to count the quota used");
       }
     }
 
