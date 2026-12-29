@@ -48,6 +48,7 @@ function harness(opts: { topic?: Topic | null; purgeFails?: string } = {}): Harn
     deps: {
       parkClaudeSession: (sk) => { parked.push(sk); },
       cancelPendingAsk: (sk) => { cancelAskCalls.push(sk); },
+      announceArchived: () => {},
       getTopicById: (id) => (topic && topic.id === id ? topic : null),
       saveSingleTopic: (t) => { saved.push(t); },
       loadUnread: () => unread,
