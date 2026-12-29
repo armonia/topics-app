@@ -90,6 +90,8 @@ export const PROJECT_WORDS = new Set([
   "addon",
   // getpgid: the POSIX call for the process group of a pid (`server/lib/process-group.ts`).
   "getpgid",
+  // releasing: present participle of "release"; the dictionary has only the stem spelled with its "e".
+  "releasing",
   // codesign: the macOS tool that signs the Rust server (`scripts/lib/server-program-signature.ts`).
   "codesign",
   // woken: past participle of "wake", the turn the CLI opens on its own (`server/providers/claude/woken-turn.ts`).

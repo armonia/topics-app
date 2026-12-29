@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::server_launch::UPDATING;
 use crate::sidecar_boot::{log_hot_reload_decision, user_config_dir, BUNDLE_IDENTIFIER};
 
 /// Default minutes of inactivity before a staged update relaunches the app.
@@ -100,7 +101,11 @@ pub(crate) async fn stage(update: &tauri_plugin_updater::Update) -> Result<(), S
     }
     let result = async {
         let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
-        update.install(bytes).map_err(|e| e.to_string())
+        // On Windows the installer ends the server and then this process: not a failure of the server.
+        UPDATING.store(true, Ordering::SeqCst);
+        let installed = update.install(bytes).map_err(|e| e.to_string());
+        UPDATING.store(false, Ordering::SeqCst);
+        installed
     }
     .await;
     STAGING.store(false, Ordering::SeqCst);

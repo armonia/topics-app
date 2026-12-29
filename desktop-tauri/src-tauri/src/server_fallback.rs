@@ -1,11 +1,13 @@
 //! Which server the app starts, and the one way back to Bun.
 //!
-//! A build with the Rust server carries the Bun server too. If the Rust one ends
-//! or says nothing within a limit, the shell closes it, waits until it is gone
-//! and starts Bun, once, and remembers that for this version of the app.
+//! A build with the Rust server carries the Bun server too. If the Rust one does
+//! not start, or dies later, the shell closes it, waits until it is gone, starts
+//! Bun, once, and remembers that for this version of the app. A server ended on
+//! purpose (quit, update, a stop it was asked for) is not a failure.
 
 use std::future::Future;
 use std::path::Path;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,32 +26,114 @@ impl Program {
     }
 }
 
+/// What the Rust server ends with when another server holds the data
+/// (`server-rs/src/boot.rs`, the same number).
+pub(crate) const LOCK_HELD: i32 = 75;
+
+/// The line the Rust server prints once the copy and the migrations of the
+/// database are done (`server-rs/src/solo.rs`, the same words).
+pub(crate) const DATABASE_READY: &str = "[solo] database ready";
+
+/// How a server ended.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Exit {
+    pub(crate) code: Option<i32>,
+    pub(crate) signal: Option<i32>,
+}
+
+impl Exit {
+    /// Ended by somebody's choice. The server answers a stop with code 0; the
+    /// rest is HUP, INT, TERM and what Windows gives a process at logoff.
+    fn asked_to_stop(self) -> bool {
+        const WINDOWS_LOGOFF: [i32; 2] = [0x4001_0004, 0xC000_013A_u32 as i32];
+        matches!(self.signal, Some(1 | 2 | 15)) || self.code.is_some_and(|code| code == 0 || WINDOWS_LOGOFF.contains(&code))
+    }
+}
+
 /// A server the shell started.
 pub(crate) trait Running {
-    fn has_exited(&mut self) -> bool;
-    /// Asks the system to end it: `has_exited` says when it has.
+    /// `None` while it runs.
+    fn exit(&mut self) -> Option<Exit>;
+    /// Asks the system to end it: `exit` says when it has.
     fn kill(&mut self);
+    /// Has it said `DATABASE_READY`?
+    fn database_ready(&mut self) -> bool;
+    /// Is the app itself closing it, for a quit or an update?
+    fn closing(&self) -> bool;
 }
+
+pub(crate) type Server = Box<dyn Running + Send>;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Limits {
-    /// The first answer of the Rust server. It copies the database once and runs
-    /// the migrations before it listens, so this is generous.
+    /// Until the Rust server says the database is ready (see `prepare_limit`).
+    pub(crate) prepare: Duration,
+    /// From there to its first answer.
     pub(crate) rust: Duration,
     pub(crate) bun: Duration,
     pub(crate) end: Duration,
     pub(crate) pause: Duration,
+    /// Between two looks at a server that has answered.
+    pub(crate) watch: Duration,
+    /// How many times to try again while another server holds the data.
+    pub(crate) busy_tries: u32,
+    pub(crate) busy_pause: Duration,
 }
 
 pub(crate) const LIMITS: Limits = Limits {
+    prepare: Duration::from_secs(600),
     rust: Duration::from_secs(90),
     bun: Duration::from_secs(20),
     end: Duration::from_secs(30),
     pause: Duration::from_millis(300),
+    watch: Duration::from_secs(1),
+    busy_tries: 12,
+    busy_pause: Duration::from_secs(5),
 };
+
+/// The time for the copy and the migrations grows with the database: ten
+/// minutes, and one second more for every 2 MB.
+pub(crate) fn prepare_limit(data_dir: &Path) -> Duration {
+    let size: u64 = ["topics.db", "topics.db-wal"]
+        .iter()
+        .filter_map(|name| std::fs::metadata(data_dir.join(name)).ok())
+        .map(|file| file.len())
+        .sum();
+    LIMITS.prepare + Duration::from_secs(size / (2 * 1024 * 1024))
+}
 
 /// The file that remembers the way back, beside the data of the server.
 pub(crate) const MARKER: &str = "server-fallback";
+
+/// What the person has to be told, read by the `server_notice` command.
+static NOTICE: AtomicU8 = AtomicU8::new(0);
+const NOTICES: [Option<&str>; 3] = [None, Some("bun"), Some("busy")];
+
+/// `{ state }`: `"bun"` after the way back, `"busy"` while another server holds
+/// the data, `null` otherwise.
+#[tauri::command]
+pub(crate) fn server_notice() -> serde_json::Value {
+    serde_json::json!({ "state": NOTICES[usize::from(NOTICE.load(Ordering::SeqCst))] })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Event {
+    /// The server gave its first answer.
+    Answered(Program),
+    FellBack,
+    Busy,
+}
+
+/// What the app does with an event, beside telling the person.
+pub(crate) fn note(event: Event) {
+    let state = match event {
+        Event::Answered(Program::Rust) => 0,
+        Event::Answered(Program::Bun) => return,
+        Event::FellBack => 1,
+        Event::Busy => 2,
+    };
+    NOTICE.store(state, Ordering::SeqCst);
+}
 
 /// The server to start first: what the build carries, unless this version of the
 /// app already gave up on it. A new version tries again.
@@ -62,27 +146,88 @@ fn first_choice(built: Program, marker: &Path, version: &str) -> Program {
     }
 }
 
-async fn answered<P, F>(server: &mut (dyn Running + Send), probe: &P, limit: Duration, pause: Duration) -> bool
+fn give_up(marker: &Path, version: &str) {
+    eprintln!("[sidecar] the Rust server failed: going back to Bun");
+    if let Err(error) = std::fs::write(marker, version) {
+        eprintln!("[sidecar] could not remember it ({}): {error}", marker.display());
+    }
+}
+
+/// A server just started.
+pub(crate) struct Started {
+    program: Program,
+    server: Server,
+    /// Bun, in a build that carries the Rust server.
+    fell_back: bool,
+}
+
+/// Starts the first server, at once. `None`: neither program could be started.
+pub(crate) fn begin<S>(built: Program, marker: &Path, version: &str, launch: &mut S) -> Option<Started>
+where
+    S: FnMut(Program) -> Option<Server>,
+{
+    if first_choice(built, marker, version) == Program::Rust {
+        if let Some(server) = launch(Program::Rust) {
+            return Some(Started { program: Program::Rust, server, fell_back: false });
+        }
+        give_up(marker, version);
+    }
+    let server = launch(Program::Bun)?;
+    Some(Started { program: Program::Bun, server, fell_back: built == Program::Rust })
+}
+
+enum First {
+    Answered,
+    Failed,
+    Busy,
+    Closed,
+}
+
+/// `prepare` counts from the start, `answer` from the moment the database is ready.
+async fn first_answer<P, F>(server: &mut Server, probe: &P, prepare: Duration, answer: Duration, pause: Duration) -> First
 where
     P: Fn() -> F,
     F: Future<Output = bool>,
 {
-    let deadline = Instant::now() + limit;
-    while !server.has_exited() {
-        if probe().await {
-            return true;
+    let started = Instant::now();
+    let mut ready = None;
+    loop {
+        if let Some(exit) = server.exit() {
+            return if server.closing() {
+                First::Closed
+            } else if exit.code == Some(LOCK_HELD) {
+                First::Busy
+            } else {
+                First::Failed
+            };
         }
+        if probe().await {
+            return First::Answered;
+        }
+        if ready.is_none() && server.database_ready() {
+            ready = Some(Instant::now());
+        }
+        let deadline = ready.map_or(started + prepare, |at: Instant| at + answer);
         if Instant::now() >= deadline {
-            break;
+            return First::Failed;
         }
         tokio::time::sleep(pause).await;
     }
-    false
 }
 
-async fn ended(server: &mut (dyn Running + Send), limit: Duration, pause: Duration) -> bool {
+/// Looks at a server that answers until it ends: did it fail?
+async fn failed_later(server: &mut Server, every: Duration) -> bool {
+    loop {
+        if let Some(exit) = server.exit() {
+            return !server.closing() && !exit.asked_to_stop();
+        }
+        tokio::time::sleep(every).await;
+    }
+}
+
+async fn ended(server: &mut Server, limit: Duration, pause: Duration) -> bool {
     let deadline = Instant::now() + limit;
-    while !server.has_exited() {
+    while server.exit().is_none() {
         if Instant::now() >= deadline {
             return false;
         }
@@ -91,35 +236,59 @@ async fn ended(server: &mut (dyn Running + Send), limit: Duration, pause: Durati
     true
 }
 
-/// Starts the server and waits for its first answer: the program that gave it.
-pub(crate) async fn start<S, P, F>(built: Program, marker: &Path, version: &str, limits: Limits, mut launch: S, probe: P) -> Option<Program>
+/// Waits for the first answer of the server and, for the Rust one, looks after
+/// it for as long as it runs.
+pub(crate) async fn supervise<S, P, F, N>(started: Started, marker: &Path, version: &str, limits: Limits, mut launch: S, probe: P, mut tell: N)
 where
-    S: FnMut(Program) -> Option<Box<dyn Running + Send>>,
+    S: FnMut(Program) -> Option<Server>,
     P: Fn() -> F,
     F: Future<Output = bool>,
+    N: FnMut(Event),
 {
-    if first_choice(built, marker, version) == Program::Rust {
-        let mut server = launch(Program::Rust);
-        if let Some(server) = server.as_deref_mut() {
-            if answered(server, &probe, limits.rust, limits.pause).await {
-                return Some(Program::Rust);
-            }
-        }
-        eprintln!("[sidecar] the Rust server did not start: going back to Bun");
-        if let Err(error) = std::fs::write(marker, version) {
-            eprintln!("[sidecar] could not remember it ({}): {error}", marker.display());
-        }
-        if let Some(server) = server.as_deref_mut() {
-            server.kill();
-            // Two servers on one database is what must never happen.
-            if !ended(server, limits.end, limits.pause).await {
-                eprintln!("[sidecar] the Rust server is still running: Bun waits for the next launch");
-                return None;
-            }
-        }
+    let Started { program, mut server, fell_back } = started;
+    if fell_back {
+        tell(Event::FellBack);
     }
-    let mut server = launch(Program::Bun)?;
-    answered(server.as_mut(), &probe, limits.bun, limits.pause).await.then_some(Program::Bun)
+    if program == Program::Rust {
+        let mut busy = 0;
+        loop {
+            match first_answer(&mut server, &probe, limits.prepare, limits.rust, limits.pause).await {
+                First::Answered => {
+                    tell(Event::Answered(Program::Rust));
+                    if !failed_later(&mut server, limits.watch).await {
+                        return;
+                    }
+                    break;
+                }
+                First::Failed => break,
+                First::Closed => return,
+                // Not its fault, and Bun would meet the same lock.
+                First::Busy => {
+                    tell(Event::Busy);
+                    if busy == limits.busy_tries {
+                        return;
+                    }
+                    busy += 1;
+                    tokio::time::sleep(limits.busy_pause).await;
+                    let Some(again) = launch(Program::Rust) else { return };
+                    server = again;
+                }
+            }
+        }
+        give_up(marker, version);
+        server.kill();
+        // Two servers on one database is what must never happen.
+        if !ended(&mut server, limits.end, limits.pause).await {
+            eprintln!("[sidecar] the Rust server is still running: Bun waits for the next launch");
+            return;
+        }
+        let Some(bun) = launch(Program::Bun) else { return };
+        server = bun;
+        tell(Event::FellBack);
+    }
+    if let First::Answered = first_answer(&mut server, &probe, limits.bun, limits.bun, limits.pause).await {
+        tell(Event::Answered(Program::Bun));
+    }
 }
 
 #[cfg(test)]

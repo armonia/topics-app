@@ -35,6 +35,21 @@ pub(super) fn keep(database: &Path) -> Result<Option<PathBuf>, String> {
     Ok(copy)
 }
 
+/// One copy stays: any other one of this database goes.
+fn drop_older(database: &Path, kept: &Path) {
+    let prefix = beside(database, ".before-rust-");
+    let (Some(folder), Some(prefix)) = (database.parent(), prefix.file_name()) else { return };
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for path in entries.flatten().map(|entry| entry.path()) {
+        let older = path != kept && path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(&*prefix.to_string_lossy()));
+        if older {
+            if let Err(error) = std::fs::remove_file(&path) {
+                eprintln!("[solo] the older copy {} stays: {error}", path.display());
+            }
+        }
+    }
+}
+
 /// `VACUUM INTO` reads the write-ahead log too, which a copy of the file alone
 /// would leave behind. Under its final name only once it is whole.
 fn copy_of(database: &Path) -> Result<PathBuf, String> {
@@ -48,6 +63,7 @@ fn copy_of(database: &Path) -> Result<PathBuf, String> {
     let connection = Connection::open(database).map_err(|e| e.to_string())?;
     connection.execute("VACUUM INTO ?1", [partial.to_string_lossy().as_ref()]).map_err(|e| e.to_string())?;
     std::fs::rename(&partial, &copy).map_err(|e| e.to_string())?;
+    drop_older(database, &copy);
     Ok(copy)
 }
 
