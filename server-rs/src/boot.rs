@@ -16,8 +16,8 @@
 //! 7. requests are accepted and `daemon-state.json` is written.
 //!
 //! The end: tell the clients, stop accepting, run what the services registered
-//! (`ShutdownHooks`), checkpoint and close the database, remove the state file
-//! and the lock.
+//! (`ShutdownHooks`), let the writes already asked for end, checkpoint and close
+//! the database, remove the state file and the lock.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,7 +25,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
-use topics_server_core::dirs;
+use topics_server_core::{asked_writes_end, dirs};
+use topics_server_db::rusqlite::{self, Connection};
 use topics_server_db::Database;
 use topics_server_fleet::ports::primary::{InstanceEntry, InstanceFiles};
 use topics_server_fleet::primary::fence::receive_checks_for;
@@ -42,7 +43,8 @@ use crate::upstream::Upstream;
 use crate::{assets, daemon, gate, listen, proxy, slices, solo, App, Error};
 
 /// How long one registered step of the shutdown may take: the widest window a
-/// provider of Bun gives its children (`stopAllProviders`), with room.
+/// provider of Bun gives its children (`stopAllProviders`), with room. The
+/// writes still open get as long, all together.
 const STEP_LIMIT: Duration = Duration::from_secs(5);
 
 /// Everything that changes the environment of the process. Call it from `main`
@@ -331,21 +333,42 @@ async fn shutdown(app: &topics_server_app::App, doors: Vec<tokio::task::JoinHand
     if let Some(hooks) = app.services.find::<ShutdownHooks>() {
         hooks.run(STEP_LIMIT).await;
     }
-    if let Some(handle) = app.services.find::<Mutex<Option<Database>>>() {
-        let database = handle.lock().unwrap_or_else(|p| p.into_inner()).take();
-        if let Some(database) = database {
-            close(database);
-        }
-    }
+    let handle = app.services.find::<Mutex<Option<Database>>>();
+    end_database(handle.as_deref(), STEP_LIMIT).await;
     daemon_state::release_lock(home);
 }
 
-/// Every page in the main file and an empty log, then the handle goes.
+/// The process exits right after this, and a write still open goes with it: those
+/// already asked for get `limit` to end, then the handle closes.
+async fn end_database(handle: Option<&Mutex<Option<Database>>>, limit: Duration) {
+    let open = asked_writes_end(limit).await;
+    if !open.is_empty() {
+        let asked_at: Vec<_> = open.iter().map(|at| format!("{}:{}", at.file(), at.line())).collect();
+        eprintln!("[Shutdown] {} database writes still open after {} ms, going on without them: {}", open.len(), limit.as_millis(), asked_at.join(", "));
+    }
+    let database = handle.and_then(|h| h.lock().unwrap_or_else(|p| p.into_inner()).take());
+    if let Some(database) = database {
+        close(database);
+    }
+}
+
+/// Moves what the log holds into the main file, as far as its readers let it, and says
+/// whether that was all. PASSIVE because it waits for nobody: TRUNCATE stops every write
+/// until the readers are gone, and the replication always keeps one open.
+fn checkpoint(db: &Connection) -> rusqlite::Result<bool> {
+    // Stopped halfway by a reader it is not `busy`: only the two counts of pages say it.
+    db.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| {
+        let (busy, in_the_log, moved): (i64, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        Ok(busy == 0 && in_the_log == moved)
+    })
+}
+
+/// A last checkpoint, then the handle goes. The log is not emptied: the next start
+/// recovers by itself what is still in it.
 fn close(database: Database) {
-    let checkpoint = database.connection().query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0));
-    match checkpoint {
-        Ok(0) => {}
-        Ok(_) => eprintln!("[DB] checkpoint left work behind: the next start recovers it from the log"),
+    match checkpoint(database.connection()) {
+        Ok(true) => {}
+        Ok(false) => eprintln!("[DB] checkpoint left work behind: the next start recovers it from the log"),
         Err(error) => eprintln!("[DB] checkpoint failed: {error}"),
     }
     if let Err(error) = database.close(&topics_server_db::SystemEnv) {
@@ -356,6 +379,90 @@ fn close(database: Database) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
+    use std::time::Instant;
+    use topics_server_core::{Db, SOLE_WRITER};
+    use topics_server_db::{OpenOptions, SystemEnv};
+
+    const LONG: Duration = Duration::from_secs(20);
+
+    fn database(name: &str) -> (PathBuf, Database) {
+        let data_dir = std::env::temp_dir().join(format!("boot-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data_dir);
+        let database = Database::open(&OpenOptions { data_dir, ..OpenOptions::default() }, &SystemEnv).unwrap();
+        database.connection().execute_batch("CREATE TABLE probe (v INTEGER)").unwrap();
+        (database.opened().path.clone(), database)
+    }
+
+    fn probes(path: &Path) -> i64 {
+        Connection::open(path).unwrap().query_row("SELECT COUNT(*) FROM probe", [], |r| r.get(0)).unwrap()
+    }
+
+    /// A write in the middle of its transaction, until the sender speaks or is dropped.
+    fn write_underway(db: &Db) -> mpsc::Sender<()> {
+        let (told, inside) = mpsc::channel();
+        let (go_on, wait) = mpsc::channel();
+        tokio::spawn(db.write(move |c| {
+            c.execute_batch("BEGIN IMMEDIATE; INSERT INTO probe VALUES (1)")?;
+            told.send(()).unwrap();
+            let _ = wait.recv();
+            c.execute_batch("COMMIT")
+        }));
+        inside.recv_timeout(LONG).unwrap();
+        go_on
+    }
+
+    /// @covers RUSTSRV-10
+    #[test]
+    fn the_database_closes_at_once_beside_a_reader_and_a_write() {
+        let (path, database) = database("close");
+        let [reader, writer] = [(); 2].map(|()| Connection::open(&path).unwrap());
+        reader.execute_batch("BEGIN").unwrap();
+        assert_eq!(reader.query_row("SELECT COUNT(*) FROM probe", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        writer.execute_batch("INSERT INTO probe VALUES (1); BEGIN IMMEDIATE; INSERT INTO probe VALUES (2)").unwrap();
+        let began = Instant::now();
+        assert!(!checkpoint(database.connection()).unwrap(), "the reader keeps a page in the log");
+        close(database);
+        assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
+        writer.execute_batch("COMMIT").unwrap();
+        assert_eq!(probes(&path), 2);
+    }
+
+    /// One write underway, one in line behind it, one of another `Db` of the same file.
+    ///
+    /// @covers RUSTSRV-10
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_writes_asked_before_the_end_are_in_the_file() {
+        let (path, database) = database("asked");
+        let handle = Mutex::new(Some(database));
+        let [one, other] = [(); 2].map(|()| Db::new(Some(path.clone()), [SOLE_WRITER.to_string()]));
+        let go_on = write_underway(&one);
+        for db in [&one, &other] {
+            tokio::spawn(db.write(|c| c.execute("INSERT INTO probe VALUES (2)", [])));
+        }
+        let mut ending = std::pin::pin!(end_database(Some(&handle), LONG));
+        let early = tokio::select! { biased; () = &mut ending => true, () = std::future::ready(()) => false };
+        if !early {
+            go_on.send(()).unwrap();
+            ending.await;
+        }
+        assert_eq!(probes(&path), 3, "ended before the writes: {early}");
+        assert!(handle.lock().unwrap().is_none());
+    }
+
+    /// @covers RUSTSRV-10
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_write_that_never_ends_does_not_hold_the_end() {
+        let (path, database) = database("stuck");
+        let handle = Mutex::new(Some(database));
+        let stuck = write_underway(&Db::new(Some(path), [SOLE_WRITER.to_string()]));
+        let (limit, began) = (Duration::from_millis(200), Instant::now());
+        end_database(Some(&handle), limit).await;
+        let took = began.elapsed();
+        assert!(took >= limit && took < Duration::from_secs(5), "{took:?}");
+        assert!(handle.lock().unwrap().is_none());
+        drop(stuck);
+    }
 
     #[test]
     fn only_a_marker_with_both_ids_makes_a_worktree_of_ours() {
