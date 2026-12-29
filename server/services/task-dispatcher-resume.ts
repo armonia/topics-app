@@ -10,7 +10,7 @@ import { type ResourceFloorKind } from "./dispatch-capacity";
 import { daySpendSentence, heldResumeBlock, MACHINE_HOT, MACHINE_TURNS_FULL, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { runWithDelegatedDeadline } from "./task-dispatcher-delegated";
-import { isMirrorCard, userClockLine, WAITING_MEMORY, RESUME_SLOT_RETRY_MS, HELD_RESUME_REFRESH_MS, holdKey, RESUME_WAIT_OPENINGS, CHIP_QUEUED, CHIP_WORKING } from "./task-dispatcher-support";
+import { isMirrorCard, userClockLine, WAITING_MEMORY, RESUME_SLOT_RETRY_MS, HELD_RESUME_REFRESH_MS, HELD_WORKTREE_REREAD_MS, holdKey, RESUME_WAIT_OPENINGS, CHIP_QUEUED, CHIP_WORKING } from "./task-dispatcher-support";
 import { cloudPaceReleaseMs } from "./task-dispatcher-remote-node";
 import { warnIfBusy } from "../lib/sqlite-busy";
 import { onProjectResumed, type TurnOrigin } from "./turn-gate";
@@ -21,8 +21,8 @@ export function createResume(ctx: DispatcherCtx) {
 
   /** Cards whose pending resume carries a person's message: the pause never holds it. */
   const personWrote = new Set<string>();
-  /** When each resume was first seen held by memory, pressure or the local cap; gone with the hold. */
-  const heldResumeSince = new Map<string, number>();
+  /** Each resume held by memory, pressure or the local cap: since when, and the last reading of its worktree. Gone with the hold. */
+  const heldResumes = new Map<string, { since: number; readAt?: number; live: { dirty: boolean | null; branch: string | null } | null }>();
   const PAUSED_SENTENCE = "In pausa: limite del progetto";
 
   // When a pause closes, the held resumes of that project retry NOW instead of
@@ -259,26 +259,38 @@ export function createResume(ctx: DispatcherCtx) {
       // A resume held by memory, pressure or the local cap for longer than the release window
       // takes a free seat elsewhere, from its pushed branch (`overflowCardToFreeSeat` keeps the Mac-only cards here).
       const movable = !rampWait && (floorBlock ? hold?.kind === "resources" || hold?.kind === "pressure" : capFull);
-      if (!movable) heldResumeSince.delete(taskId);
+      if (!movable) heldResumes.delete(taskId);
       else {
-        const since = heldResumeSince.get(taskId) ?? clock();
-        heldResumeSince.set(taskId, since);
-        if (clock() - since >= cloudPaceReleaseMs()) {
+        const held = heldResumes.get(taskId) ?? { since: clock(), live: null };
+        heldResumes.set(taskId, held);
+        if (clock() - held.since >= cloudPaceReleaseMs()) {
           let moved = false;
           try {
             // The worktree stays on this Mac: dirty (or unreadable) work keeps the card here, and the
             // branch the worktree is on, not the recorded one, is what the node starts from.
-            const live = deps.liveWorktree ? await deps.liveWorktree(taskId) : null;
-            if (!live || live.dirty === false) {
+            // A recent reading only asks for a seat; with one found the worktree is read again, then the card leaves.
+            let reread = held.readAt === undefined || clock() - held.readAt >= HELD_WORKTREE_REREAD_MS;
+            for (;;) {
+              if (reread) {
+                held.readAt = clock();
+                // Until git answers, whoever looks here finds a worktree that cannot be read.
+                held.live = { dirty: null, branch: null };
+                held.live = deps.liveWorktree ? await deps.liveWorktree(taskId) : null;
+              }
+              const live = held.live;
+              if (live && live.dirty !== false) break;
               const settings = deps.svc.getBoardSettings(t.projectId);
               // The probe awaited: a second resume may have started the local turn, or the card left its topic.
               const fresh = deps.svc.get(taskId)?.task;
               if (inFlight.has(taskId) || !fresh || fresh.status !== "in_progress" || !fresh.assignedTopicId || fresh.assignedTopicId !== t.assignedTopicId) return;
-              moved = ctx.overflow.overflowCardToFreeSeat(fresh, settings, { no: ctx.overflow.beginOverflowRound(t.projectId), moved: 0 }, live?.branch ?? null);
+              const round = { no: ctx.overflow.beginOverflowRound(t.projectId), moved: 0, onlyAsk: !reread, seatFound: false };
+              moved = ctx.overflow.overflowCardToFreeSeat(fresh, settings, round, live?.branch ?? null);
+              if (!round.seatFound) break;
+              reread = true;
             }
           } catch (err) { log(`resume overflow of ${taskId} failed`, err); }
           if (moved) {
-            heldResumeSince.delete(taskId);
+            heldResumes.delete(taskId);
             ctx.runs.clearSlotWait(taskId, false);
             personWrote.delete(taskId);
             setHeldResumeBlock(taskId, null);
@@ -393,7 +405,7 @@ export function createResume(ctx: DispatcherCtx) {
     // C'è posto: questo turno parte e si prende anche l'eredità di un'attesa
     // ancora pendente su questo task (il suo messaggio, non il suo timer).
     ctx.runs.clearSlotWait(taskId, true);
-    heldResumeSince.delete(taskId);
+    heldResumes.delete(taskId);
     personWrote.delete(taskId);
     const sessionKey = "topic:" + t.assignedTopicId.slice(0, 8);
     let delegatedDeadlineAt: number | undefined;
