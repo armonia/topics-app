@@ -45,6 +45,7 @@ import { useCardLiveWeights } from '../../state/cardLiveWeights';
 import { fmtCostPct, fmtMem, liveWeightTotal } from './liveWeight';
 import type { DispatchCapacity, GlobalDispatchCap } from '../../lib/board';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 /** Heavy checks waiting for a place: the board draws it as a row below the column header, not inside it. */
 export { CheckQueueChip } from './CheckQueueChip';
 

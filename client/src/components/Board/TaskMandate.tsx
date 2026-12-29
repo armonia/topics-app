@@ -15,6 +15,7 @@ import { ChatMarkdown } from '../ChatMarkdown';
 import { InlineTextArea } from '../Shared/InlineTextArea';
 import { COMPACT_MD_CLS } from './constants';
 import { fmtCount } from './format';
+import '../../lib/i18n-card-words';
 
 type Save = (patch: UpdateTaskBody) => Promise<boolean>;
 type Editing = 'bar' | 'description' | null;

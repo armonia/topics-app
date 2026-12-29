@@ -1,4 +1,5 @@
 import type { TaskStatus } from '../../lib/board';
+import '../../lib/i18n-card-words';
 
 /**
  * COSA DICE UN THREAD VUOTO.

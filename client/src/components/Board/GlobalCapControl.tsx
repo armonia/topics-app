@@ -75,6 +75,7 @@ import {
   useGlobalDispatchCap,
 } from '../../state/globalDispatchCap';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /** The text tone of each band. The three pairs are the ones measured AA on both
  *  themes in `popoverStyles`; a colour picked here by eye would fail one of them. */

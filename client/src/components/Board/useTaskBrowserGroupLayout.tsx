@@ -33,6 +33,7 @@ import {
   paneIdToContextId,
   canAutoActivateTaskPane,
 } from '../../state/taskBrowserLayout';
+import '../../lib/i18n-card-words';
 
 const BROWSER_ONLY: PaneType[] = ['browser'];
 

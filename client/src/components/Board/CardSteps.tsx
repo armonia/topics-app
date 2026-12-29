@@ -5,6 +5,7 @@ import { useT } from '../../hooks/useT';
 import { checklistWindow } from './checklistWindow';
 import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
+import '../../lib/i18n-card-words';
 
 const MOST_PIPS = 10;
 
