@@ -233,15 +233,25 @@ async fn a_returned_steer_is_sent_again_and_gives_up_after_five_refusals() {
     assert_eq!(replay_returned_steer(&port, &state, &route, "topic:t1", &item()).await, ReplayOutcome::Sent);
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_held_turn_waits_for_the_busy_chat() {
+/// @covers TURN-CEILING-01
+#[tokio::test]
+async fn a_held_turn_is_over_when_the_route_answers_not_while_the_chat_is_busy() {
     let route = FakeRoute::default();
-    if let Ok(mut answers) = route.answers.lock() {
-        answers.push(Ok(Answer::json(409, json!({ "code": "stream_in_flight" }))));
-        answers.push(Ok(Answer::json(202, json!({}))));
+    let cases = [
+        (Ok(Answer::json(409, json!({ "code": "stream_in_flight" }))), Ok(false)),
+        (Ok(Answer::json(409, json!({ "code": "duplicate_message" }))), Ok(true)),
+        (Ok(Answer::json(202, json!({}))), Ok(true)),
+        (Ok(Answer::Sse { body: String::new() }), Ok(true)),
+        (Ok(Answer::json(403, json!({}))), Ok(true)),
+        (Ok(Answer::Thrown("closing".into())), Err("closing".to_string())),
+        (Err("closing".into()), Err("closing".to_string())),
+    ];
+    for (answer, over) in cases {
+        if let Ok(mut answers) = route.answers.lock() {
+            answers.push(answer);
+        }
+        assert_eq!(resend_held_chat(&route, "topic:t1", "{\"sessionKey\":\"topic:t1\"}", None).await, over);
     }
-    resend_held_chat(&route, "topic:t1", "{\"sessionKey\":\"topic:t1\"}", None).await;
-    assert_eq!(route.asked.lock().map(|a| a.len()).unwrap_or(0), 2);
 }
 
 #[test]
