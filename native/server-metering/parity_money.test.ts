@@ -13,6 +13,7 @@ import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, read
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { startDriver } from "./driver";
+import { HOUR, assistant, foldersAt, line, sec, seeded, wire } from "./parity-kit";
 
 import { projectIdForPath } from "../../shared/board";
 import { modelPrice, ownModelPrice } from "../../shared/model-pricing";
@@ -57,18 +58,12 @@ afterAll(() => {
 });
 
 const rust = <T = any>(op: string, args: unknown) => driver.call<T>(`money.${op}`, args);
-/** Through JSON, as the driver's answers come: `undefined` keys gone, -0 is 0. */
-const wire = <T>(v: T): T => (v === undefined ? null : JSON.parse(JSON.stringify(v))) as T;
 const same = async (op: string, args: unknown, bun: unknown) => {
   const got = await rust(op, args);
   expect(got, `${op} ${JSON.stringify(args).slice(0, 400)}`).toEqual(wire(bun));
 };
 
-/** A seeded generator: the same inputs on every run. */
-let seed = 7;
-const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
-const pick = <T>(list: readonly T[]) => list[Math.floor(rnd() * list.length)]!;
-const int = (max: number) => Math.floor(rnd() * max);
+const { rnd, pick, int } = seeded(7);
 
 const MODELS = [
   "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5",
@@ -292,8 +287,6 @@ describe("usage store", () => {
 });
 
 const NOW = Date.parse("2026-11-26T12:00:00Z");
-const HOUR = 3_600_000;
-const sec = (ms: number) => Math.floor(ms / 1000);
 
 /** A history with several accounts, resets, noise, missing `r`, foreign keys. */
 function randomHistory(now: number): QuotaHistorySample[] {
@@ -326,6 +319,15 @@ const writeHistory = (name: string, samples: unknown[]) => {
 };
 
 describe("quota history", () => {
+  test("a false zero is no reset: the week is not charged again", async () => {
+    const at = Math.floor(NOW / 1000) - 7200;
+    const samples: QuotaHistorySample[] = [55, 0, 56, 3].map((v, i) => ({ t: at + i * 60, s: { "claude|a@example.com|7d": v } }));
+    // The last drop never climbs back: that one is the real reset.
+    const { points } = await rust<{ points: Array<[number, number]> }>("history", { samples, since: 0, now: NOW });
+    expect(points).toEqual(wire([...pointsPerHour(samples, 0, NOW)]));
+    expect(points.reduce((sum, [, p]) => sum + p, 0)).toBe(4);
+  });
+
   test("points per hour, latest readings and account weeks", async () => {
     for (let i = 0; i < 80; i++) {
       const samples = randomHistory(NOW);
@@ -430,10 +432,6 @@ describe("cloud", () => {
     for (const message of messages) await same("weeklyLimit", { message, now: NOW }, parseCloudWeeklyLimit(message, NOW));
   });
 });
-
-const line = (o: object) => JSON.stringify(o);
-const assistant = (id: string | undefined, usage: object, extra: { model?: string; ts?: string; cwd?: string; speed?: string } = {}) =>
-  line({ type: "assistant", uuid: id, timestamp: extra.ts ?? "2026-11-17T15:05:00.000Z", cwd: extra.cwd ?? "/w", message: { id, model: extra.model ?? "claude-haiku-5-5", usage: extra.speed ? { ...usage, speed: extra.speed } : usage } });
 
 describe("transcripts", () => {
   test("calls and usage, read incrementally", async () => {
@@ -570,18 +568,7 @@ const quotaSchema = `${peopleSchema}
   CREATE TABLE app_settings (id INTEGER PRIMARY KEY, quota_default_limit REAL, quota_default_unit TEXT);
   CREATE TABLE project_quota (project_id TEXT PRIMARY KEY, limit_24h_pct REAL, limit_none INTEGER NOT NULL DEFAULT 0, limit_unit TEXT, continued_until_pct REAL, paused_at TEXT, hold_until INTEGER, updated_at TEXT NOT NULL);`;
 
-/** Folders on disk: two projects, a worktree, a home, an agent home. */
-function folders() {
-  const base = join(root, `ws-${++dbs}`);
-  const dirs = {
-    alpha: join(base, "code", "alpha"), beta: join(base, "code", "beta"), tree: join(base, "trees", "alpha", "feature"),
-    gone: join(base, "trees", "beta", "gone"), agent: join(base, ".topics", "agents", "j"), loose: join(base, "loose"), outside: "/nowhere/else",
-  };
-  for (const [k, d] of Object.entries(dirs)) if (k !== "gone" && k !== "outside") mkdirSync(d, { recursive: true });
-  const ids: Record<string, string> = {};
-  for (const d of Object.values(dirs)) ids[d] = projectIdForPath(d);
-  return { base, dirs, ids, worktreesRoot: join(base, "trees") };
-}
+const folders = () => foldersAt(join(root, `ws-${++dbs}`));
 
 function seedProjects(db: Database, w: ReturnType<typeof folders>) {
   for (const [name, path] of [["alpha", w.dirs.alpha], ["beta", w.dirs.beta], ["agent", w.dirs.agent]] as const) {

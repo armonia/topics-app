@@ -1,0 +1,112 @@
+[
+  {
+    "component": "client/src/components/Dashboard/DashboardPane.tsx",
+    "widths": {
+      "375": "page-375.jpg",
+      "768": "page-768.jpg",
+      "1440": "page-1440.jpg",
+      "3440": "page-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/HubUsageBoxes.tsx",
+    "widths": {
+      "375": "details-375.jpg",
+      "768": "details-768.jpg",
+      "1440": "details-1440.jpg",
+      "3440": "details-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/HubUsageMore.tsx",
+    "widths": {
+      "375": "details-375.jpg",
+      "768": "details-768.jpg",
+      "1440": "details-1440.jpg",
+      "3440": "details-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/HubUsageSection.tsx",
+    "widths": {
+      "375": "page-375.jpg",
+      "768": "page-768.jpg",
+      "1440": "page-1440.jpg",
+      "3440": "page-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/UsageDetails.tsx",
+    "widths": {
+      "375": "details-375.jpg",
+      "768": "details-768.jpg",
+      "1440": "details-1440.jpg",
+      "3440": "details-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/UsageLeft.tsx",
+    "widths": {
+      "375": "page-375.jpg",
+      "768": "page-768.jpg",
+      "1440": "page-1440.jpg",
+      "3440": "page-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/UsageRows.tsx",
+    "widths": {
+      "375": "page-375.jpg",
+      "768": "page-768.jpg",
+      "1440": "page-1440.jpg",
+      "3440": "page-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/UsageSpeed.tsx",
+    "widths": {
+      "375": "page-375.jpg",
+      "768": "page-768.jpg",
+      "1440": "page-1440.jpg",
+      "3440": "page-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/UsageWho.tsx",
+    "widths": {
+      "375": "page-375.jpg",
+      "768": "page-768.jpg",
+      "1440": "page-1440.jpg",
+      "3440": "page-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Dashboard/hubUsageUi.tsx",
+    "widths": {
+      "375": "details-375.jpg",
+      "768": "details-768.jpg",
+      "1440": "details-1440.jpg",
+      "3440": "details-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/RowButton.tsx",
+    "widths": {
+      "375": "details-375.jpg",
+      "768": "details-768.jpg",
+      "1440": "details-1440.jpg",
+      "3440": "details-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]

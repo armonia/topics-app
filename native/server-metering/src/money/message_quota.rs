@@ -139,7 +139,7 @@ pub fn quota_rates(spend: &[Spend], points: &HourPoints, hours: &QuotaHours, sin
 
 /// `onClaudePlan` (`shared/provider-labels.ts`): a GPT turn, an API key or a
 /// direct endpoint took nothing from a Claude account's week.
-fn on_claude_plan(provider: Option<&str>, model: Option<&str>) -> bool {
+pub(super) fn on_claude_plan(provider: Option<&str>, model: Option<&str>) -> bool {
     let name = provider.unwrap_or("");
     if matches!(name, "claude" | "openai") || is_direct_provider_name(name) {
         return false;
