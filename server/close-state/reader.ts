@@ -8,7 +8,7 @@
 import type { Database } from "bun:sqlite";
 import { cardWaitKey, prWaitKey, type CloseDeclaration, type CloseWait, type PendingFact } from "../../shared/close-state";
 import { readClosePhrase, type ClosePhraseReading } from "../../shared/close-phrase";
-import { CARD_NOTICE_SQL, hasMachineMark, MACHINE_ROW_SQL } from "../../shared/prompt-number";
+import { AUDIT_NOTICE_SQL, CARD_NOTICE_SQL, hasMachineMark, isAgentBlock, MACHINE_ROW_SQL } from "../../shared/prompt-number";
 import type { AttentionTaskMap } from "../../shared/attention";
 
 export interface OpenTopic {
@@ -87,7 +87,7 @@ export function openerOf(content: string | null, blocks: string | null): Opener 
   const nudge = marks.find((b) => b?.kind === "hook-nudge");
   if (nudge) return nudge.byPerson ? "person" : nudge.endOfWork === true ? "end-of-work" : "news";
   if (marks.some((b) => b?.kind === "dispatched-envelope") && content?.includes(CHANNEL_AUTHOR)) return "person";
-  if (hasMachineMark(marks) || marks.some((b) => b?.kind === "agent-message")) return "news";
+  if (hasMachineMark(marks) || marks.some((b) => b && isAgentBlock(b))) return "news";
   return marks.some((b) => b?.kind === "tool-budget-resume") ? "continued" : "person";
 }
 
@@ -97,13 +97,16 @@ interface TailRow {
   marks: string | null;
   /** The card's service line: no words of the agent's and nothing that reached the chat. */
   cardNotice: number;
+  /** The line of the request check: a machine row, though it is stored as a finished answer. */
+  auditNotice: number;
 }
 
 // `INDEXED BY`: by `session_key` alone SQLite reads and sorts the whole chat for its last three rows.
 // The index is as old as the table (001-initial.sql).
 const ROWS_BACK = `SELECT rowid, role, content, timestamp AS at, sort_order AS position, COALESCE(partial, 0) AS partial, end_reason AS ended,
          CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END AS marks,
-         CASE WHEN role = 'assistant' THEN ${CARD_NOTICE_SQL} END AS cardNotice
+         CASE WHEN role = 'assistant' THEN ${CARD_NOTICE_SQL} END AS cardNotice,
+         CASE WHEN role = 'assistant' THEN ${AUDIT_NOTICE_SQL} END AS auditNotice
     FROM messages INDEXED BY idx_messages_session_order WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?`;
 
 /** What an assistant row is when no turn closed it: its blocks are asked for the few that decide. */
@@ -140,7 +143,7 @@ export function readTail(db: Database, sessionKey: string, phrases: readonly str
       }
       if (m.role !== "assistant") continue;
       if (m.partial) { tail.unsettled = true; if (!turnEnd) tail.cutShort = turnEnd = true; continue; }
-      const notice = m.ended === null ? noticeKind(db, m.rowid) : null;
+      const notice = m.auditNotice ? "notice" : m.ended === null ? noticeKind(db, m.rowid) : null;
       if (notice === "stop-line") continue;
       if (notice === "notice") { broke(m.at); if (words) return tail; continue; }
       if (!turnEnd && (m.ended !== null || notice === "failure")) { turnEnd = true; tail.cutShort = notice === "failure" || CUT_SHORT.has(m.ended!); }

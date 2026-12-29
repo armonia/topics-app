@@ -553,7 +553,9 @@ describe("the scheduled review: the real sense door, with the PR read and the mo
       await Bun.sleep(100);
     };
     const left = () => svc.get(id)!.task.status !== "review";
-    return { deliver, left, prompts, pr, read: () => svc.get(id)! };
+    const say = (author: string, content: string, kind: "comment" | "service") => { svc.addComment({ taskId: id, author, content, kind }); };
+    const leftAt = () => (db.query("SELECT ai_review_person_commit AS at FROM tasks WHERE id = ?").get(id) as { at: string | null }).at;
+    return { deliver, left, prompts, pr, say, leftAt, read: () => svc.get(id)! };
   }
 
   test("the same commit is judged again only when the PR body changed", async () => {
@@ -568,6 +570,29 @@ describe("the scheduled review: the real sense door, with the PR read and the mo
     await d.deliver(d.left);
     expect(d.prompts).toHaveLength(2);
     expect(d.prompts[1]).toContain("and the reason");
+  }, 60_000);
+
+  test("with the three send-backs spent the card says so, and the model is not asked again until a person speaks", async () => {
+    const d = await setup({ kind: "reject", why: "the export is missing" });
+    for (let round = 1; round <= 3; round++) d.say("system", `Rimandata dal ripasso a orario (giro ${round} di 3).`, "service");
+    const notes = () => d.read().comments.filter((c) => c.content.startsWith("Ripasso a orario fermo sul commit"));
+    await d.deliver(() => notes().length > 0);
+    expect(d.prompts).toHaveLength(1);
+    expect(notes().map((c) => c.content)).toEqual([expect.stringContaining("the export is missing")]);
+    expect(d.leftAt()).toBe(sha);
+    for (let pass = 0; pass < 2; pass++) await d.deliver(() => true);
+    expect(d.prompts).toHaveLength(1);
+    d.say("user", "try again", "comment");
+    await d.deliver(d.left);
+    expect(d.prompts).toHaveLength(2);
+  }, 60_000);
+
+  test("an ok with no list of the requests clears nothing", async () => {
+    for (const note of ["il diff fa ciò che chiede la card", "fatta: a\nnon fatta: b"]) { // allow-italian: the reviewer's vocabulary
+      const d = await setup({ kind: "ok", note });
+      await d.deliver(() => d.prompts.length > 0);
+      expect(d.read().task.checks?.some((r) => r.cmd.startsWith("scheduled-review:"))).toBeFalsy();
+    }
   }, 60_000);
 
   test("the row of an ok verdict keeps the whole list", async () => {

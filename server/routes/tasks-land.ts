@@ -9,7 +9,7 @@ import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
 import { commitCiGreen, createSharedCommitCi } from "../services/commit-ci-green";
 import { githubRedMessage, sqliteReviewWaitStore, type DeliveryCi } from "../services/node-review-gate";
-import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
+import { REVIEWER_ANSWER_NOTE, REVIEW_CAPPED_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, type CheckRun } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
@@ -50,9 +50,9 @@ import { commentAuthorLabel, isAgentAuthor } from "../../shared/comment-author";
 import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { isHeldByBounceCap } from "../services/tasks/review-bounce";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
-import { buildSensePrompt, deliveryClaimWords, deliveryDiff, deliveryPrBody, earlierSendBack, prMark, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
+import { buildSensePrompt, readCardVerdict, deliveryClaimWords, deliveryDiff, deliveryPrBody, earlierSendBack, prMark, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
 import { cardWorkDirs } from "../services/card-work-dirs";
-import { cardRequestSources } from "../services/request-audit";
+import { cardOriginLost, cardRequestSources } from "../services/request-audit";
 import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
 import { isReconcilerOn } from "../services/bounce-rounds"; import { inCiPhase, MAX_SENSE_TEXT, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
@@ -379,7 +379,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return ciPhase.afterDelivery(projectId, taskId);
   };
 
-  const { conflictStep, returnConflict, landConflict } = createLandConflicts({
+  const { conflictStep, returnConflict, landConflict, cappedOut } = createLandConflicts({
     db, svc, opts, capture: capturaConsegna, turnIsLive: cardTurnIsLive, broadcast: broadcastToAll,
     onNode: (task) => isNodeCard(ctx.machineStore, task),
     bounce: (projectId, taskId, message) => ciPhase.bounceWithReason(projectId, taskId, message),
@@ -548,12 +548,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           const lines = thread().map((m) => `${commentAuthorLabel(m.author).kind}: ${m.content}`).join("\n\n");
           const nonce = newSenseNonce();
           const prBody = await readPrBody(c);
-          const prompt = buildSensePrompt({ prBody, title: t.text, description: t.description ?? "", thread: lines, humanAsk: c.humanAsk ?? "", diff: shown, nonce, options: o, workDirs: cardWorkDirs(t.description), origin: cardRequestSources(db, t.id) });
+          const origin = cardRequestSources(db, t.id);
+          const prompt = buildSensePrompt({ prBody, title: t.text, description: t.description ?? "", thread: lines, humanAsk: c.humanAsk ?? "", diff: shown, nonce, options: o, workDirs: cardWorkDirs(t.description), origin });
           // The writer is the card's own model, or the board's dispatch model when the card has none.
           let boardModel: string | null = null;
           try { const m = svc.getBoardSettings(t.projectId).dispatchModel; boardModel = m && m !== "auto" ? m : null; } catch { /* no board settings: the card's own model decides */ }
           const model = senseModelFor((t as { model?: string | null }).model ?? boardModel, readWorkflowRules(db, t.projectId).reviewerModels);
-          const verdict = await (doors.runSense ?? runSense)(prompt, model, cwd, nonce);
+          const verdict = readCardVerdict(await (doors.runSense ?? runSense)(prompt, model, cwd, nonce), { origin: !!origin, originLost: cardOriginLost(db, t.id) });
           if (verdict.kind === "reject") return { ...verdict, mark: prMark(prBody) };
           // A diff cut by the prompt's limit was not seen whole: it can be bounced or handed to a person, never cleared.
           // With pieces (`chunk`) each one was seen whole, and the pass clears only when every piece is ok.
@@ -581,6 +582,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       turnIsLive: () => cardTurnIsLive(t),
       decidedSince: (c) => { const f = svc.get(c.id, { projectId: c.projectId })?.task; return !f || f.status !== "review" || inCiPhase(f); },
       bounce: (c, why) => ciPhase.bounceWithReason(c.projectId, c.id, why, { as: "scheduled" }),
+      roundsSpent: (c) => cappedOut(c.id),
+      // Left to a person on this very commit: no more model calls until they speak, which resets the rounds.
+      leftAtCap: (c) => cappedOut(c.id) && !!c.deliveryCommit
+        && (db.query("SELECT ai_review_person_commit AS at FROM tasks WHERE id = ?").get(c.id) as { at?: string | null } | null)?.at === c.deliveryCommit,
+      sayCapped: (c, why) => {
+        const head = `${REVIEW_CAPPED_NOTE} \`${(c.deliveryCommit ?? "").slice(0, 8)}\``;
+        svc.addComment({ taskId: c.id, author: "system", kind: "service", content: `${head}: i rimandi automatici sono finiti, serve una persona. Motivo: ${why}`, replaces: head, once: true });
+      },
       // The question stays on the card until the send-back happened: the review decision clears it, a refusal leaves it with the person.
       answer: (c, text) => ciPhase.bounceWithReason(c.projectId, c.id, `${REVIEWER_ANSWER_NOTE}: ${text}`, { as: "answer" }),
       close: (c, proof) => {

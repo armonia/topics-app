@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use topics_server_core::{js, reconciler_mode, rusqlite, step_owners};
 
-use super::words::REVIEWER_ANSWER_NOTE;
+use super::words::{REVIEWER_ANSWER_NOTE, REVIEW_CAPPED_NOTE};
 use super::{filled, head, lock, owned, text, Flow};
 use crate::api::same_commit;
 use crate::auto_merge::{auto_land_verdict, person_spoke_since_review, scheduled_review_cmd, SCHEDULED_REVIEW_PREFIX};
@@ -377,6 +377,29 @@ impl ScheduledDoors for Doors<'_> {
     }
     fn answer(&self, answer: &str) -> bool {
         self.flow.ports.ci.bounce_with_reason(&self.scheduled.project_id, &self.scheduled.id, &format!("{REVIEWER_ANSWER_NOTE}: {answer}"), "answer")
+    }
+    fn rounds_spent(&self) -> bool {
+        self.flow.capped_out(&self.scheduled.project_id, &self.scheduled.id)
+    }
+    /// The person speaking resets the rounds: the model is then asked again.
+    fn left_at_cap(&self) -> bool {
+        if self.commit.is_empty() || !self.rounds_spent() {
+            return false;
+        }
+        let mut left = false;
+        self.flow.ports.store.with(&mut |db| {
+            let read = db.query_row("SELECT ai_review_person_commit FROM tasks WHERE id = ?", [&self.scheduled.id], |r| r.get::<_, Option<String>>(0));
+            left = read.ok().flatten().as_deref() == Some(self.commit.as_str());
+        });
+        left
+    }
+    fn say_capped(&self, why: &str) {
+        let start = format!("{REVIEW_CAPPED_NOTE} `{}`", head(&self.commit, 8));
+        let content = format!("{start}: i rimandi automatici sono finiti, serve una persona. Motivo: {why}"); // allow-italian: note on the card
+        let note = FlowNote { task_id: &self.scheduled.id, author: "system", kind: Some("service"), content: &content, replaces: Some(&start), once: true };
+        if let Err(error) = self.flow.ports.cards.add_comment(&note) {
+            self.flow.log(&format!("[scheduled-review] {}: {error}", head(&self.scheduled.id, 8)));
+        }
     }
     fn close(&self, proof: &str) -> bool {
         let Some(bundle) = self.flow.bundle(&self.scheduled.id, Some(&self.scheduled.project_id)) else { return false };

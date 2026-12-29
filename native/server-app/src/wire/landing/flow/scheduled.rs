@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-use topics_server_chat::external::request_audit::card_request_sources;
+use topics_server_chat::external::request_audit::{card_origin_lost, card_request_sources};
 use topics_server_core::js;
 use topics_server_landing::ports::flow::{FlowCards, FlowHost, FlowNote, FlowScheduled, OutcomeRecord, ScheduledCard, ScheduledDoors, SenseAsk};
 use topics_server_landing::records::card_work_dirs;
@@ -137,6 +137,15 @@ impl ReviewDoors for Pass<'_> {
     fn answer(&mut self, _: &Card, text: &str) -> bool {
         self.doors.answer(text)
     }
+    fn rounds_spent(&mut self, _: &Card) -> bool {
+        self.doors.rounds_spent()
+    }
+    fn left_at_cap(&mut self, _: &Card) -> bool {
+        self.doors.left_at_cap()
+    }
+    fn say_capped(&mut self, _: &Card, why: &str) {
+        self.doors.say_capped(why);
+    }
     fn clear(&mut self, _: &Card, note: &str) {
         self.doors.clear(note);
     }
@@ -205,7 +214,8 @@ impl FlowScheduled for Host {
         let nonce = review::new_sense_nonce().ok_or("the system gave no randomness for a nonce")?;
         let options: Option<review::SenseOptions> = ask.options.map(|o| reshape!(o)).transpose()?;
         let task = ask.task_id.to_string();
-        let origin = self.app()?.ctx.db.read_blocking(move |db| card_request_sources(db, &task)).map_err(|e| e.to_string())?;
+        let (origin, origin_lost) = self.app()?.ctx.db.read_blocking(move |db| Ok((card_request_sources(db, &task)?, card_origin_lost(db, &task)?))).map_err(|e| e.to_string())?;
+        let from_message = origin.is_some();
         let pr_body = self.pr_body(ask.repo, ask.branch);
         let mark = review::pr_mark(pr_body.as_deref());
         let input = review::SenseInput {
@@ -223,7 +233,8 @@ impl FlowScheduled for Host {
         let models = review::SenseModels { primary: ask.reviewer_models.primary.clone(), fallback: ask.reviewer_models.fallback.clone() };
         let model = review::sense_model_for(ask.card_model, &models, &Policy);
         let prompt = review::build_sense_prompt(&input, &Policy);
-        let mut verdict = json!(review::run_sense(&prompt, &model, Path::new(ask.cwd), &nonce, &self.machine()?));
+        let answered = review::run_sense(&prompt, &model, Path::new(ask.cwd), &nonce, &self.machine()?);
+        let mut verdict = json!(review::read_card_verdict(answered, from_message, origin_lost));
         if verdict["kind"] == "reject" {
             verdict["mark"] = json!(mark);
         }

@@ -4,3 +4,4 @@
 - [x] the original message of a card in the review prompt (`request-audit.ts`)
 - [x] the gate of the automatic archive (`request-audit.ts`, `routers-first.ts`)
 - [x] the same in `native/`, with the parity cases
+- [x] second reading (29/12): the seven points, both servers

@@ -38,6 +38,9 @@ export const MACHINE_ROW_SQL = `(typeof(blocks) = 'text' AND (${MACHINE_ROW_KIND
  */
 export const CARD_NOTICE_SQL = `(typeof(blocks) = 'text' AND blocks LIKE '%"kind":"card-born"%')`;
 
+/** The line the request check writes in a chat it leaves open (`services/request-audit.ts`), whatever ended its row. */
+export const AUDIT_NOTICE_SQL = `(typeof(blocks) = 'text' AND blocks LIKE '%"kind":"request-audit"%')`;
+
 /** The gateway's context envelope: a user-role row that is not a prompt (exported for the SQL twin of this test). */
 export const CONTEXT_PREFIX = "[Chat messages since your last reply";
 
@@ -60,7 +63,7 @@ export const MACHINE_TEXT_PREFIXES: readonly string[] = [
 const opensLikeMachine = (content: string): boolean => MACHINE_TEXT_PREFIXES.some((p) => content.startsWith(p));
 
 /** A row another session wrote (an agent, a channel): shown as a message, but not the person's. */
-const isAgentBlock = (b: { kind?: unknown; byAgent?: unknown; route?: unknown }): boolean =>
+export const isAgentBlock = (b: { kind?: unknown; byAgent?: unknown; route?: unknown }): boolean =>
   b.kind === "agent-message" || (b.kind === "steered" && (b.byAgent === true || !!b.route));
 
 /** The rows `isPersonPrompt` refuses by their blocks, as SQL (same guard as `MACHINE_ROW_SQL`). */
