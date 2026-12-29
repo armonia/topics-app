@@ -51,6 +51,11 @@ export interface ParentSnapshotInput {
   snapshotBranch: string;
   /** Commits of origin's default to carry along for a receiver that has not fetched lately (`bundleBranch`). */
   marginCommits?: number;
+  /**
+   * Bundle this commit as it is, instead of `HEAD` plus the working tree: a follow-up
+   * starts from the branch the child's earlier run brought home.
+   */
+  startFrom?: string;
   run?: GitRunner;
 }
 
@@ -89,7 +94,7 @@ export async function snapshotParentAsBundle(input: ParentSnapshotInput): Promis
   if (!isPlainBranchName(snapshotBranch)) return null;
   const head = await run(repoPath, ["rev-parse", "--verify", "-q", "HEAD"]);
   if (head.code !== 0) return null; // no commit yet: nothing to snapshot
-  const snapshotSha = await workingTreeCommit(repoPath, head.stdout.trim(), run);
+  const snapshotSha = input.startFrom ?? await workingTreeCommit(repoPath, head.stdout.trim(), run);
   if (!snapshotSha) return null;
   const tempRef = `refs/heads/${snapshotBranch}`;
   // The empty old value makes `update-ref` refuse when the ref already exists:

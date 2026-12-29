@@ -162,8 +162,12 @@ impl Server {
 
     /// `demoteAgentCli` with `lowerPriority`: an agent's CLI gives way to the person's work.
     pub fn demote_agent_cli(&self, session_key: &str, workspace: &str, pid: u32) {
-        if pid == 0 || cfg!(windows) || !(self.is_dispatched(session_key) || self.is_agent_cwd(workspace)) {
+        if pid == 0 || !(self.is_dispatched(session_key) || self.is_agent_cwd(workspace)) {
             return;
+        }
+        if cfg!(windows) {
+            use topics_server_shared::server::low_priority;
+            return low_priority::lower_priority(i64::from(pid), low_priority::platform(), low_priority::knobs());
         }
         let run = |bin: &str, args: &[&str]| {
             if !Path::new(bin).exists() {
