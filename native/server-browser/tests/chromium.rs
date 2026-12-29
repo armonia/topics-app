@@ -276,10 +276,13 @@ async fn an_unwatched_page_stops_running_and_comes_back() {
     let url = serve().await;
     let engine = t.engine(|c| c.rest_after = Duration::from_millis(300));
     engine.navigate("a", &url, None).await.unwrap();
-    engine.evaluate("a", "window.__n??(window.__n=0,setInterval(()=>window.__n++,20),0)").await.unwrap();
+    engine.evaluate("a", "(window.__n=0,function f(){window.__n++;requestAnimationFrame(f)}(),0)").await.unwrap();
     tokio::time::sleep(Duration::from_secs(3)).await;
-    // Three seconds of a running 20 ms timer would be about 150 ticks.
-    let ticks = engine.evaluate("a", "window.__n").await.unwrap().as_u64().unwrap();
-    assert!(ticks < 60, "the page kept running while unwatched: {ticks} ticks");
+    // Three seconds of a running page would be about 180 frames.
+    let frames = engine.evaluate("a", "window.__n").await.unwrap().as_u64().unwrap();
+    assert!(frames < 90, "the page kept animating while unwatched: {frames} frames");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let after = engine.evaluate("a", "window.__n").await.unwrap().as_u64().unwrap();
+    assert!(after > frames, "the woken page did not animate again");
     engine.close().await;
 }
