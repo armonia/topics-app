@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "fs";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectPanesKey } from "../../shared/project-keys";
+import { boardIdForPath } from "../../client/src/lib/board";
 import { addPaneInProject, openProjectFromSidebar, projectWindow } from "./helpers/project-window";
 import { randomUUID } from "crypto";
 import { execFileSync } from "child_process";
@@ -115,6 +116,9 @@ test.describe("Project archive", () => {
       data: { projectPath: PROJECT_PATH, archived: false },
     });
     expect(restored.ok()).toBe(true);
+    // Restoring the chats opens nothing, and the archive left no tab to hold the
+    // row: the project tab comes back the way the sidebar gesture opens it.
+    await seedProjectPane(page.request, PROJECT_PATH);
 
     // Same page, no reload: the page memory is still there to be read.
     await openTestProject(page);
@@ -343,6 +347,269 @@ test.describe("Project archive: the project, not only its chats", () => {
     await shot(page, testInfo, "refused");
   });
 
+  async function twoChats(request: APIRequestContext, name: string): Promise<string[]> {
+    const made: string[] = [];
+    for (const n of [1, 2]) {
+      made.push((await createTopic(request, `shelf-${name}-${n}-${STAMP}`, { projectPath: pathOf(name) })).id);
+    }
+    chats.push(...made);
+    return made;
+  }
+
+  /** One by one and with the page open, as a person does: the client only knows
+   *  the archived chats it has seen. */
+  async function archiveEach(page: Page, ids: string[]): Promise<void> {
+    for (const id of ids) {
+      const res = await page.request.delete(`${E2E_BASE}/api/topics/${id}`, { data: { archived: true } });
+      expect(res.ok(), await res.text()).toBe(true);
+    }
+    // The chats leave the client's live cache once it has taken the archive in.
+    await expect
+      .poll(() => page.evaluate((wanted) => {
+        const live = localStorage.getItem("topics-cache") ?? "";
+        return wanted.some((id) => live.includes(id));
+      }, ids), { timeout: 15_000 })
+      .toBe(false);
+  }
+
+  const paneRecord = async (request: APIRequestContext, name: string) =>
+    (await (await request.get(`${E2E_BASE}/api/ui-state/${projectPanesKey(pathOf(name))}`)).text());
+
+  /** A browser pane left in the project's tab record: it alone keeps the row up. */
+  async function leaveBrowserPane(request: APIRequestContext, name: string): Promise<void> {
+    const res = await request.put(`${E2E_BASE}/api/ui-state/${projectPanesKey(pathOf(name))}`, {
+      data: { nonChatPanes: [{ id: `browser:${name}`, type: "browser", title: "Left behind" }], openChatTopicIds: [] },
+    });
+    expect(res.ok()).toBe(true);
+  }
+
+  test("PROJECT-16h: a project whose chats are all archived offers «Archive», not «Restore»", async ({ page, request }, testInfo) => {
+    const [name, anchor] = ["e2e-shelf-done", "e2e-shelf-done-keeper"];
+    await register(request, name);
+    await register(request, anchor);
+    const made = await twoChats(request, name);
+    await showArchivedRows(page, false);
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, pathOf(anchor));
+    await seedProjectPane(page.request, pathOf(name));
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toBeVisible();
+    await archiveEach(page, made);
+
+    await projectRow(page, exactly(name)).click({ button: "right" });
+    await expect(page.getByRole("button", { name: "Archivia il progetto", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ripristina il progetto", exact: true })).toHaveCount(0);
+    await expect(page.getByTestId("project-folder-missing")).toHaveCount(0);
+    await shot(page, testInfo, "all-archived-menu");
+    await page.getByRole("button", { name: "Archivia il progetto", exact: true }).click();
+    await committed(request, name, true);
+    await expect(projectRow(page, exactly(name))).toHaveCount(0);
+    await expect
+      .poll(async () => (await (await request.get(`${E2E_BASE}/api/ui-state/pane-store-v2`)).text()), { timeout: 15_000 })
+      .not.toContain(`"id":"project:${encodeURIComponent(pathOf(name))}"`);
+    await page.reload();
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toHaveCount(0);
+
+    // Really archived now: with archived rows shown it offers «Restore».
+    await showArchivedRows(page, true);
+    await page.reload();
+    await open(page, anchor);
+    await projectRow(page, exactly(name)).click({ button: "right" });
+    await expect(page.getByRole("button", { name: "Ripristina il progetto", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Archivia il progetto", exact: true })).toHaveCount(0);
+
+    // Restored, it stays on screen: its tab opens, no chat does.
+    await page.getByRole("button", { name: "Ripristina il progetto", exact: true }).click();
+    await committed(request, name, false);
+    await expect
+      .poll(async () => (await (await request.get(`${E2E_BASE}/api/ui-state/pane-store-v2`)).text()), { timeout: 15_000 })
+      .toContain(`project:${encodeURIComponent(pathOf(name))}`);
+    await showArchivedRows(page, false);
+    await page.reload();
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toBeVisible();
+  });
+
+  test("PROJECT-16i: an entry with no projects row and no folder on disk is archived for good", async ({ page, request }, testInfo) => {
+    const [name, anchor] = ["e2e-shelf-gone", "e2e-shelf-gone-keeper"];
+    await register(request, anchor);
+    mkdirSync(pathOf(name), { recursive: true });
+    const made = await twoChats(request, name);
+    removeTmpDir(pathOf(name));
+    await showArchivedRows(page, false);
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, pathOf(anchor));
+    await seedProjectPane(page.request, pathOf(name));
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toBeVisible();
+    await archiveEach(page, made);
+
+    await projectRow(page, exactly(name)).click({ button: "right" });
+    await expect(page.getByRole("button", { name: "Archivia il progetto", exact: true })).toBeVisible();
+    await expect(page.getByTestId("project-folder-missing")).toHaveText("La cartella non esiste più sul disco.");
+    await shot(page, testInfo, "missing-folder-menu");
+    await page.getByRole("button", { name: "Archivia il progetto", exact: true }).click();
+    await expect(projectRow(page, exactly(name))).toHaveCount(0, { timeout: 15_000 });
+    await expect
+      .poll(async () => (await (await request.get(`${E2E_BASE}/api/ui-state/pane-store-v2`)).text()), { timeout: 15_000 })
+      .not.toContain(`"id":"project:${encodeURIComponent(pathOf(name))}"`);
+    await page.reload();
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toHaveCount(0);
+  });
+
+  test("PROJECT-16j: a row held only by a left browser pane is archived from its own button", async ({ page, request }, testInfo) => {
+    const [name, anchor] = ["e2e-shelf-held", "e2e-shelf-held-keeper"];
+    await register(request, anchor);
+    mkdirSync(pathOf(name), { recursive: true });
+    const made = await twoChats(request, name);
+    removeTmpDir(pathOf(name));
+    await showArchivedRows(page, false);
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, pathOf(anchor));
+    await leaveBrowserPane(request, name);
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toBeVisible();
+    await archiveEach(page, made);
+
+    await projectRow(page, exactly(name)).click({ button: "right" });
+    await expect(page.getByRole("button", { name: "Archivia il progetto", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ripristina il progetto", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await projectRow(page, exactly(name)).hover();
+    await shot(page, testInfo, "held-row-button");
+    await page.getByRole("button", { name: `Archivia progetto ${pathOf(name)}`, exact: true }).click();
+    await expect(projectRow(page, exactly(name))).toHaveCount(0, { timeout: 15_000 });
+    await expect.poll(() => paneRecord(request, name), { timeout: 15_000 }).not.toContain(`browser:${name}`);
+    await page.reload();
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toHaveCount(0);
+    expect(await paneRecord(request, name)).not.toContain(`browser:${name}`);
+  });
+
+  test("PROJECT-16l: a pinned browser closed long ago does not keep an entry with no projects row", async ({ page, request }, testInfo) => {
+    const [name, anchor] = ["e2e-shelf-pinned", "e2e-shelf-pinned-keeper"];
+    const context = `shelf-pinned-${STAMP}`;
+    await register(request, anchor);
+    mkdirSync(pathOf(name), { recursive: true });
+    const made = await twoChats(request, name);
+    removeTmpDir(pathOf(name));
+    await request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, {
+      data: { viewMode: "timeline", showArchived: false, expandedNodes: [], pinnedItems: [`browser:${context}`], pinnedLayout: [] },
+    });
+    // What a project browser leaves once its tab is closed: the pin and its origin.
+    await page.addInitScript(({ id, projectPath }) => {
+      localStorage.setItem("topics-browser-origin-v1", JSON.stringify({
+        [id]: { projectPath, url: "https://example.test/", title: "Pinned and closed", ts: Date.now() },
+      }));
+    }, { id: context, projectPath: pathOf(name) });
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, pathOf(anchor));
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toBeVisible();
+    await archiveEach(page, made);
+
+    await choose(page, name, "Archivia il progetto");
+    await expect(projectRow(page, exactly(name))).toHaveCount(0, { timeout: 15_000 });
+    await expect
+      .poll(async () => (await (await request.get(`${E2E_BASE}/api/ui-state/sidebar-state`)).text()), { timeout: 15_000 })
+      .not.toContain(`browser:${context}`);
+    await page.reload();
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(name))).toHaveCount(0);
+    await shot(page, testInfo, "pinned-browser-gone");
+  });
+
+  test("PROJECT-16m: open work is said before archiving, and restoring gives back exactly what the archive closed", async ({ page, request }, testInfo) => {
+    const [name, anchor] = ["e2e-shelf-whole", "e2e-shelf-whole-keeper"];
+    await register(request, name);
+    await register(request, anchor);
+    const [old, live] = await twoChats(request, name);
+    const card = await request.post(`${E2E_BASE}/api/boards/${boardIdForPath(pathOf(name))}/tasks`, { data: { text: `Still to do ${STAMP}` } });
+    expect(card.ok(), await card.text()).toBe(true);
+    const shell = await request.post(`${E2E_BASE}/api/terminal/sessions`, { data: { cwd: pathOf(name), cols: 80, rows: 24 } });
+    expect(shell.ok(), await shell.text()).toBe(true);
+    const terminalId = ((await shell.json()) as { id: string }).id;
+    const panesKey = projectPanesKey(pathOf(name));
+    const pinned = [`project:${pathOf(name)}`];
+    await page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, {
+      data: { viewMode: "timeline", showArchived: false, expandedNodes: [], pinnedItems: pinned, pinnedLayout: [] },
+    });
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, pathOf(anchor));
+    await seedProjectPane(page.request, pathOf(name));
+    const tabs = await request.put(`${E2E_BASE}/api/ui-state/${panesKey}`, {
+      data: {
+        nonChatPanes: [{ id: `terminal:${terminalId}`, type: "terminal", title: "Shell" }, { id: `browser:${name}`, type: "browser", title: "Left behind" }],
+        openChatTopicIds: [],
+      },
+    });
+    expect(tabs.ok()).toBe(true);
+
+    const stored = async <T>(key: string) => ((await (await request.get(`${E2E_BASE}/api/ui-state/${key}`)).json()) as { value: T }).value;
+    const archivedChat = async (id: string) =>
+      ((await (await request.get(`${E2E_BASE}/api/topics/${id}`)).json()) as { topic?: { archived?: boolean }; archived?: boolean });
+    const isArchived = async (id: string) => { const b = await archivedChat(id); return !!(b.topic ?? b).archived; };
+    const state = async () => ({
+      tabs: ((await stored<{ nonChatPanes?: { id: string }[] }>(panesKey))?.nonChatPanes ?? []).map((p) => p.id).sort(),
+      pins: (await stored<{ pinnedItems?: string[] }>("sidebar-state")).pinnedItems,
+      chats: [await isArchived(old!), await isArchived(live!)],
+    });
+
+    // Pinned, the project is a tile of the «Fissati» group and not a row.
+    const tile = page.getByRole("treeitem", { name: exactly(name) });
+    const chooseOnTile = async (entry: "Archivia il progetto" | "Ripristina il progetto") => {
+      await tile.click({ button: "right" });
+      await page.getByRole("button", { name: entry, exact: true }).click();
+    };
+
+    await open(page, anchor);
+    await archiveEach(page, [old!]);
+    await expect(tile).toBeVisible();
+    const before = await state();
+    expect(before.chats).toEqual([true, false]);
+    expect(before.tabs).toContain(`browser:${name}`);
+
+    const ask = page.getByTestId("archive-project-open-work");
+    await chooseOnTile("Archivia il progetto");
+    await expect(ask).toContainText("Ha 1 card aperta.");
+    await expect(ask).toContainText("Ha 1 terminale aperto");
+    await shot(page, testInfo, "open-work-asked");
+    await page.getByRole("button", { name: "Annulla", exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    expect(await rowArchived(request, name)).toBe(false);
+    expect(await state()).toEqual(before);
+
+    await chooseOnTile("Archivia il progetto");
+    await page.getByRole("dialog").getByRole("button", { name: "Archivia il progetto", exact: true }).click();
+    await committed(request, name, true);
+    await expect.poll(state, { timeout: 15_000 }).toEqual({ tabs: [], pins: [], chats: [true, true] });
+
+    await expect(tile).toHaveCount(0);
+    await expect(projectRow(page, exactly(name))).toHaveCount(0);
+    // Restored from the archived rows, after a reload: nothing comes from the page's memory.
+    await page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, {
+      data: { viewMode: "timeline", showArchived: true, expandedNodes: [], pinnedItems: [], pinnedLayout: [] },
+    });
+    await page.reload();
+    await open(page, anchor);
+    await choose(page, name, "Ripristina il progetto");
+    await committed(request, name, false);
+    await expect.poll(state, { timeout: 15_000 }).toEqual(before);
+    await page.reload();
+    await open(page, anchor);
+    await expect(tile).toBeVisible();
+    expect(await state()).toEqual(before);
+    const sessions = (await (await request.get(`${E2E_BASE}/api/terminal/sessions`)).json()) as { id: string }[];
+    expect(sessions.map((s) => s.id)).toContain(terminalId);
+    await tile.click({ button: "right" });
+    await expect(page.getByRole("button", { name: "Archivia il progetto", exact: true })).toBeVisible();
+    await shot(page, testInfo, "whole-restored");
+    await request.delete(`${E2E_BASE}/api/terminal/sessions/${terminalId}`);
+  });
+
   async function folderWithOneProject(request: APIRequestContext, box: string, kid: string) {
     const boxId = await register(request, box);
     const kidId = await register(request, kid);
@@ -405,6 +672,30 @@ test.describe("Project archive: the project, not only its chats", () => {
       });
       await expect(page.getByTestId("archive-folder-note")).toHaveText("Il progetto al suo interno resta e passa al primo livello.");
       await shot(page, testInfo, "folder-menu-touch");
+    });
+
+    test("PROJECT-16k: the touch menu offers the same «Archive» over archived chats", async ({ page, request }, testInfo) => {
+      const name = "e2e-shelf-finger";
+      await register(request, name);
+      const made = await twoChats(request, name);
+      await showArchivedRows(page, false);
+      await resetPaneStore(page.request, []);
+      await seedProjectPane(page.request, pathOf(name));
+      await page.addInitScript(() => {
+        const cur = JSON.parse(localStorage.getItem("app-settings") ?? "{}") as Record<string, unknown>;
+        localStorage.setItem("app-settings", JSON.stringify({ ...cur, sidebarCollapsed: false }));
+      });
+      await page.goto(E2E_BASE);
+      const row = projectRow(page, exactly(name));
+      await expect(row).toBeVisible({ timeout: 15_000 });
+      await archiveEach(page, made);
+      await row.locator("xpath=..").getByTitle("Aggiungi nel progetto").tap();
+      await expect(page.getByRole("button", { name: "Archivia il progetto", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Ripristina il progetto", exact: true })).toHaveCount(0);
+      await shot(page, testInfo, "all-archived-touch");
+      await page.getByRole("button", { name: "Archivia il progetto", exact: true }).tap();
+      await committed(request, name, true);
+      await expect(projectRow(page, exactly(name))).toHaveCount(0);
     });
   });
 });

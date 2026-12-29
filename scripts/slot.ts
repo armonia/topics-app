@@ -46,9 +46,11 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { acquireSlot, defaultNameMaxWaitMs, reclaimAfterStop, slotCount, GATE_HELD_ENV, slotAcquiredLine, type SlotHold } from "./gate-slot.ts";
+import { acquireSlot, slotDir, defaultNameMaxWaitMs, reclaimAfterStop, slotCount, GATE_HELD_ENV, slotAcquiredLine, type SlotHold } from "./gate-slot.ts";
 import { slotQueuedAgainLine, slotWaitingLine } from "../shared/slot-acquired.ts";
 import { shellInvocation } from "./shell-invocation.ts";
+import { createThawGuard } from "../server/lib/thaw-guard.ts";
+import { join } from "node:path";
 
 /**
  * THE LOCK PROTOCOL LIVES IN `gate-slot.ts`, not here any more: the same
@@ -160,6 +162,19 @@ function signalTree(sig: NodeJS.Signals): void {
   try { process.kill(-pid, sig); } catch { try { child.kill(sig); } catch { /* già morto */ } }
 }
 
+/**
+ * The stop of the command is written down and guarded like a server freeze: a
+ * `slot.ts` killed while it queues would leave the command stopped for ever.
+ */
+const pauseGuard = createThawGuard(join(slotDir(), "thaw"), { log: (line) => console.error(line) });
+function guardPause(stopped: boolean): void {
+  const pid = child.pid;
+  if (pid == null || process.platform === "win32") return;
+  if (!stopped) return pauseGuard.drop(`slot-${process.pid}`);
+  const lstart = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" } }).stdout?.toString().trim();
+  if (lstart) pauseGuard.watch(`slot-${process.pid}`, [{ pid, lstart }]);
+}
+
 const finish = (code: number): never => {
   if (!done) { done = true; if (timer) clearTimeout(timer); release?.(); }
   process.exit(code);
@@ -209,7 +224,7 @@ function onContinue(): void {
   const since = Date.now();
   pauseCap();
   console.error(slotQueuedAgainLine(label, RUN, process.pid, child.pid ?? 0));
-  void reclaimAfterStop(release, slots, label, (sig) => { paused = sig === "SIGSTOP"; signalTree(sig); }, {
+  void reclaimAfterStop(release, slots, label, (sig) => { paused = sig === "SIGSTOP"; guardPause(paused); signalTree(sig); }, {
     nameMaxWaitMs: defaultNameMaxWaitMs(),
     queuesAgainOnContinue: true,
     aborted: () => done || stopping,

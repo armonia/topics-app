@@ -17,6 +17,7 @@ export const ERROR_STATUS: Record<string, number> = {
   agent_cannot_complete: 409,
   open_subtasks: 409,
   blocks_live_dependent: 409,
+  archive_needs_owner_quote: 409,
   review_needs_summary: 409,
   review_unanswered_feedback: 409,
   review_zone_changed: 409,

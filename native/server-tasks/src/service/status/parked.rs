@@ -150,7 +150,19 @@ fn descendant_ids(svc: &TaskService, task_id: &str) -> Result<Vec<String>> {
     .collect())
 }
 
+/// Without a note of its own, an archive is checked as a note of nothing: the owner's words must be quoted.
 pub(crate) fn resolve_parked_children(svc: &TaskService, task_id: &str, decision: &str, by: Option<&str>) -> Result<Option<ParkedResolution>> {
+    resolve_parked_children_quoted(svc, task_id, decision, by, Some(""))
+}
+
+/// `archive_note` is the note of the request (KANBAN-OWNER-ARCHIVE-01); `None` skips the check (exempt).
+pub(crate) fn resolve_parked_children_quoted(
+    svc: &TaskService,
+    task_id: &str,
+    decision: &str,
+    by: Option<&str>,
+    archive_note: Option<&str>,
+) -> Result<Option<ParkedResolution>> {
     let row = required(svc, task_id)?;
     // The question lives in review and dies when the card leaves it.
     if text(&row, "status").as_deref() != Some("review") {
@@ -172,6 +184,12 @@ pub(crate) fn resolve_parked_children(svc: &TaskService, task_id: &str, decision
         }
         for child in &parked {
             assert_no_live_dependents(svc, &child.id, &batch, false)?;
+        }
+        // Every parked child is checked before the first write: a request of the owner needs their words quoted.
+        if let Some(note) = archive_note {
+            for child in &parked {
+                crate::service::owner_request::check_archive_owner_quote(svc.db, &child.id, true, note)?;
+            }
         }
     }
     for child in &parked {

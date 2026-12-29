@@ -90,11 +90,13 @@ export function createRunDelivery(options: RunDeliveryOptions) {
   async function deliverRuns() {
     const since = new Date(now().getTime() - FRESH_MS).toISOString();
     const cardSince = new Date(now().getTime() - CARD_FRESH_MS).toISOString();
-    const rows = db.query(`SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-      WHERE j.deliver_json IS NOT NULL AND r.finished_at IS NOT NULL AND (r.finished_at > ? OR (r.task_id IS NOT NULL AND r.finished_at > ?))
+    // From the jobs that deliver to their runs, and CROSS JOIN keeps that order: from the dates,
+    // this read the whole week of every job, 80 thousand rows for none, at every run that ended (28/12).
+    const rows = db.query(`SELECT r.* FROM scheduled_jobs j CROSS JOIN scheduled_job_runs r ON r.job_id = j.id
+      WHERE j.deliver_json IS NOT NULL AND r.finished_at > ? AND (r.finished_at > ? OR r.task_id IS NOT NULL)
         AND r.status IN ('ok','error','timeout','cancelled')
         AND j.awaiting_owner = 0 AND (j.deliver_since IS NULL OR r.finished_at > j.deliver_since)
-        AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.key = r.id) ORDER BY r.finished_at, r.rowid`).all(since, cardSince) as RunRow[];
+        AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.key = r.id) ORDER BY r.finished_at, r.rowid`).all(cardSince, since) as RunRow[];
     const settings = options.settings();
     for (const run of rows) {
       const job = db.query("SELECT * FROM scheduled_jobs WHERE id = ?").get(run.job_id) as ScheduledJobRow;

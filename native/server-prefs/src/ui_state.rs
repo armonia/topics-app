@@ -196,8 +196,15 @@ pub fn all_served(db: &Connection, prefix: &str, home: &Path, now: i64) -> Resul
 
 /// Rows the `ui-state:init` frame leaves out: one per task or topic, or a dev
 /// probe's result, each read back by its own GET.
-pub const INIT_EXCLUDED_PREFIXES: [&str; 6] =
-    ["task-browser-tabs:", "task-browser-layout:", "topic-browser:", "dev-heap-probe-result", "dev-layout-probe-result", "dev-storage-probe-result"];
+pub const INIT_EXCLUDED_PREFIXES: [&str; 7] = [
+    "task-browser-tabs:",
+    "task-browser-layout:",
+    "topic-browser:",
+    "project-archive:",
+    "dev-heap-probe-result",
+    "dev-layout-probe-result",
+    "dev-storage-probe-result",
+];
 
 /// `loadAllUiState`: the `{ data, meta }` a new socket receives. It never fails:
 /// an unreadable table is an empty one.
