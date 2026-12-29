@@ -52,7 +52,7 @@ async fn fixture_with(name: &str, trash: Option<TrashDoor>) -> Fixture {
     app.services.put(Arc::new(PersonKeys::new(root.clone(), None, None)));
     // Nothing of the machine that runs the test: every folder is inside `root`.
     let folders = Folders {
-        files: FileRoots { uploads: root.join("uploads"), context: root.join("context-files"), media: vec![root.join("media")], home: root.clone(), startup: root.join("launch-agents") },
+        files: FileRoots { uploads: root.join("uploads"), context: root.join("context-files"), media: vec![root.join("media")], home: root.clone(), startup: root.join("launch-agents"), channels: root.join("engine") },
         topic_memory: root.join("memory"),
         legacy_sessions: root.join("sessions"),
         legacy_messages: root.join("messages"),
@@ -659,6 +659,20 @@ async fn a_file_the_machine_starts_on_its_own_stays_and_is_listed_with_the_reaso
     assert!(listed(&files, "files", "keep-the-mirror-running.sh").is_none());
     assert_eq!(f.remove(json!({ "token": token })).await.0, 200);
     assert!(started.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_a_scheduled_job_of_the_channel_engine_runs_stays_and_one_it_does_not_name_goes() {
+    let f = fixture("channel-jobs").await;
+    let [used, loose] = ["send-the-daily-report.sh", "try-the-report-once.sh"].map(|name| f.app.ctx.home.join("media/s").join(name));
+    made(&f, &[used.clone(), loose.clone()]).await;
+    let jobs = json!([{ "id": "j1", "name": "report", "paused": false, "schedule": { "kind": "cron", "expr": "0 9 * * *" }, "run": { "kind": "command", "argv": ["/bin/sh", text(&used)] }, "deliver": null }]);
+    file(f.app.ctx.home.join("engine/jobs.json"), &jobs.to_string());
+    let (token, files) = answered(&f).await;
+    assert_eq!(listed(&files, "sharedFiles", "send-the-daily-report.sh").map(|x| &x["reason"]), Some(&json!("startup")), "{files}");
+    assert!(listed(&files, "files", "try-the-report-once.sh").is_some(), "{files}");
+    assert_eq!(f.remove(json!({ "token": token })).await.0, 200);
+    assert!(used.exists() && !loose.exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

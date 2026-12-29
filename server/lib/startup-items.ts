@@ -1,7 +1,7 @@
 /**
- * The text of what the person's machine starts on its own (macOS LaunchAgents):
- * a file named there is used outside Topics, and "delete forever" leaves it.
- * A machine without the folder has none.
+ * The text of what the person's machine starts on its own (macOS LaunchAgents,
+ * the scheduled jobs of the channel engine): a file named there is used outside
+ * Topics, and "delete forever" leaves it. A machine without them has none.
  *
  * Same rules in `native/server-chat-api/src/deletion/startup.rs`.
  */
@@ -43,5 +43,26 @@ export function startupTexts(dir: string): string[] {
     }
     const text = decodeXml(bytes.toString("utf8"));
     return bytes.subarray(0, 6).toString("latin1") === "bplist" ? [text, utf16be(bytes, 0), utf16be(bytes, 1)] : [text];
+  });
+}
+
+/**
+ * The scheduled jobs of the channel engine whose home is `home`, paused ones too.
+ * The engine runs its last good copy when it refuses `jobs.json`, so both count.
+ * A file that is there and cannot be read as a list throws: in doubt nothing goes.
+ */
+export function channelJobTexts(home: string): string[] {
+  return ["jobs.json", "jobs.last-good.json"].flatMap((name) => {
+    const path = join(home, name);
+    let jobs: unknown;
+    try {
+      jobs = JSON.parse(readFileSync(path, "utf8"));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw new Error(`${path}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    }
+    if (!Array.isArray(jobs)) throw new Error(`${path}: not a list of jobs`);
+    // Written again: no character is left behind a \u escape.
+    return [JSON.stringify(jobs)];
   });
 }

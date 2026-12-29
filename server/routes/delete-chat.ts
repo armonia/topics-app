@@ -17,6 +17,7 @@ import { clearWatches } from "../lib/chat-rows";
 import { moveToTrash, type TrashResult } from "../lib/trash";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import type { AIProvider } from "../providers";
+import { registryHome } from "../agents/registry";
 import { agentAuthOk } from "../lib/agent-auth";
 import { internalRequest, isInternalRequest } from "../lib/abort-cause";
 import { cancelAsk } from "../lib/ask-user-bridge";
@@ -114,6 +115,7 @@ export function createDeleteChatRoutes(
       contextDir: ctx.CONTEXT_DIR,
       mediaDirs: [...new Set([join(ctx.APP_DATA_DIR, "media"), join(topicsHome(), "media")])],
       startupDir: startupDirForTests ?? join(homedir(), "Library", "LaunchAgents"),
+      channelsHome: registryHome(),
     },
     topicMemoryDir: instanceEntryPath(TOPIC_MEMORY, { stateDir: ctx.STATE_DIR }),
     legacySessionsDir: ctx.SESSIONS_DIR,
@@ -140,6 +142,8 @@ export function createDeleteChatRoutes(
       parkClaudeSession: parkTopicSession,
       recordRetirement: (id, at) => recordRetirement(db, "topic", id, at, "delete"),
       cancelPendingAsk: cancelAsk,
+      // Its files were judged one by one: what stayed in the evidence folder must not follow it to the Trash.
+      announceArchived: () => {},
     }, topicId),
     forget: async (topic) => {
       clearSnapshots(topic.id);

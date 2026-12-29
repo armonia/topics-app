@@ -1,12 +1,14 @@
 //! `server/lib/startup-items.ts`: the text of what the person's machine starts on
-//! its own (macOS LaunchAgents). A file named there is used outside Topics, and
-//! "delete forever" leaves it. A machine without the folder has none.
+//! its own (macOS LaunchAgents, the scheduled jobs of the channel engine). A file
+//! named there is used outside Topics, and "delete forever" leaves it. A machine
+//! without them has none.
 
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
+use serde_json::Value;
 
 #[allow(clippy::unwrap_used)] // A constant pattern, compiled by the tests.
 static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&(amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);").unwrap());
@@ -56,6 +58,25 @@ pub(super) fn startup_texts(dir: &Path) -> Result<Vec<String>, String> {
         if bytes.starts_with(b"bplist") {
             out.extend([utf16be(&bytes, 0), utf16be(&bytes, 1)]);
         }
+    }
+    Ok(out)
+}
+
+/// The scheduled jobs of the channel engine whose home is `home`, paused ones too.
+/// The engine runs its last good copy when it refuses `jobs.json`, so both count.
+/// A file that is there and cannot be read as a list is an error: in doubt nothing goes.
+pub(super) fn channel_job_texts(home: &Path) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for name in ["jobs.json", "jobs.last-good.json"] {
+        let path = home.join(name);
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        };
+        let jobs: Vec<Value> = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        // Written again: no character is left behind a `\u` escape.
+        out.push(Value::Array(jobs).to_string());
     }
     Ok(out)
 }

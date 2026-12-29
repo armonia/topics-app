@@ -14,17 +14,19 @@ import { createTopicsRouter } from "./topics";
 import { setDeleteChatTrashForTests } from "./delete-chat";
 import * as deletionRoutes from "./delete-chat";
 import { beginWatch } from "../lib/chat-rows";
+import { onChatArchived } from "../services/card-close";
 import { personKeyStore, setRootAnchorForTests } from "../lib/person-key-store";
 import type { AppContext, Topic } from "../types";
 import type { DeletionFiles, DeletionPreview } from "../../shared/delete-chat";
 
 const ROOT = testTmpDir("delete-chat");
-const before = { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME, home: process.env.TOPICS_HOME };
+const before = { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME, home: process.env.TOPICS_HOME, channels: process.env.JARVIS_CHANNELS_HOME };
 beforeAll(() => {
   setupTestDataDir(`${ROOT}/data`);
   process.env.CLAUDE_CONFIG_DIR = `${ROOT}/claude`;
   process.env.CODEX_HOME = `${ROOT}/codex`;
   process.env.TOPICS_HOME = `${ROOT}/home`;
+  process.env.JARVIS_CHANNELS_HOME = `${ROOT}/channels`;
   // Never the Trash of whoever runs the tests.
   setDeleteChatTrashForTests(null);
   // Nor the LaunchAgents of their machine.
@@ -33,7 +35,7 @@ beforeAll(() => {
 afterAll(() => {
   setDeleteChatTrashForTests(undefined);
   deletionRoutes.setDeleteChatStartupDirForTests?.(null);
-  for (const [key, value] of [["CLAUDE_CONFIG_DIR", before.claude], ["CODEX_HOME", before.codex], ["TOPICS_HOME", before.home]] as const) {
+  for (const [key, value] of [["CLAUDE_CONFIG_DIR", before.claude], ["CODEX_HOME", before.codex], ["TOPICS_HOME", before.home], ["JARVIS_CHANNELS_HOME", before.channels]] as const) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
@@ -531,6 +533,55 @@ describe("delete a chat forever", () => {
       expect(existsSync(started)).toBe(true);
     } finally {
       rmSync(plist);
+    }
+  });
+
+  /** A job as the channel engine stores it (`services/channels/src/cron.rs`). */
+  const jobRunning = (argv: string[]) => ({
+    id: "j1", name: "report", paused: false, schedule: { kind: "cron", expr: "0 9 * * *" }, run: { kind: "command", argv }, deliver: null,
+  });
+
+  test("a script a scheduled job of the channel engine runs stays, one it does not name goes", async () => {
+    const f = await fixture("30");
+    const [used, loose, good] = ["send-the-daily-report.sh", "try-the-report-once.sh", "send-the-weekly-report.sh"]
+      .map((name) => join(`${ROOT}/home`, "media", "s30", name)) as [string, string, string];
+    madeBy(f.ctx, f.chat.sessionKey, [used, loose, good]);
+    const jobs = [
+      file(join(`${ROOT}/channels`, "jobs.json"), JSON.stringify([jobRunning(["/bin/sh", used])])),
+      // What the engine runs when it refuses `jobs.json`.
+      file(join(`${ROOT}/channels`, "jobs.last-good.json"), JSON.stringify([jobRunning(["/bin/sh", good])])),
+    ];
+    try {
+      // Archiving sends the chat's evidence folder to the Trash, with what the deletion keeps in it.
+      const evidenceGone: string[] = [];
+      onChatArchived(f.ctx.db, (id) => evidenceGone.push(id));
+      const shown = await preview(f.ctx, f.chat.id);
+      for (const kept of [used, good]) {
+        expect(shown.listed.sharedFiles).toContainEqual(expect.objectContaining({ name: basename(kept), reason: "startup" }));
+        expect(shown.files).not.toContain(basename(kept));
+      }
+      expect(shown.files).toContain(basename(loose));
+      expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+      expect([used, loose, good].map((p) => existsSync(p))).toEqual([true, false, true]);
+      expect(evidenceGone).toEqual([]);
+    } finally {
+      for (const path of jobs) rmSync(path);
+    }
+  });
+
+  test.each([["cut short", '[{"id":"j1","run":{"kind":"comm'], ["not a list", "{}"]])("with the scheduled jobs %s nothing goes", async (_, broken) => {
+    const f = await fixture(broken.length > 2 ? "31" : "32");
+    const script = join(`${ROOT}/home`, "media", "s31", "send-the-daily-report.sh");
+    madeBy(f.ctx, f.chat.sessionKey, [script]);
+    const shown = await preview(f.ctx, f.chat.id);
+    const jobs = file(join(`${ROOT}/channels`, "jobs.json"), broken);
+    try {
+      const outcome = await remove(f.ctx, f.chat.id, { token: shown.token });
+      expect(outcome.body.failures).toEqual([expect.objectContaining({ part: "files", detail: expect.stringContaining("jobs.json") })]);
+      expect(existsSync(script)).toBe(true);
+      expect(existsSync(f.mine)).toBe(true);
+    } finally {
+      rmSync(jobs);
     }
   });
 

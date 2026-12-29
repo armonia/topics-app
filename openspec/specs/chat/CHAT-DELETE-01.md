@@ -35,8 +35,10 @@ database SHALL be read for this, one added later too, and a file under a
 project's folder or under another chat's working or context folder SHALL stay
 (a chat born as a sub-agent of this one too),
 named or not (a folder that holds every folder of the app, like the home, says
-nothing). A file named by something the person's machine starts on its own SHALL
-stay, listed with that reason. Accepted limit: a file cited only by a note on disk or by a script is removed;
+nothing). A file named by something the person's machine starts on its own, a
+LaunchAgent or a scheduled job of the channel engine (paused too, and its last
+good copy), SHALL stay, listed with that reason; when one of these is there and
+cannot be read, nothing SHALL be removed. Accepted limit: a file cited only by a note on disk or by a script is removed;
 it goes to the Trash, where there is one, and is recovered from there. A link to
 nowhere SHALL be left, listed as such,
 and SHALL NOT stop the deletion. What is written while the deletion runs SHALL
@@ -107,6 +109,19 @@ be refused, and no agent tool offers it.
 - **WHEN** the confirmation lists the files
 - **THEN** the script is among those that stay, with that reason
 - **AND** it is still on disk after the deletion
+
+#### Scenario: a file a scheduled job of the channel engine runs
+
+- **GIVEN** a script the chat created that a job in the engine's `jobs.json` runs, and one no job names
+- **WHEN** the person confirms
+- **THEN** the first is listed among those that stay, with that reason, and is still on disk
+- **AND** the second is gone
+
+#### Scenario: the scheduled jobs cannot be read
+
+- **GIVEN** a chat with a script it created, and a `jobs.json` cut short
+- **WHEN** the person confirms
+- **THEN** no file is removed
 
 #### Scenario: a link to nowhere
 
