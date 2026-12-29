@@ -49,3 +49,7 @@ una tab che sta ancora caricando il suo nome non conta come titolo.
 #### Scenario: la persona rinomina una tab
 - **WHEN** la persona dà a una tab un nome più lungo
 - **THEN** la tab prende subito la larghezza del nome nuovo
+
+#### Scenario: il divisore fra due pannelli si muove
+- **WHEN** la persona trascina il divisore e la barra cambia larghezza a ogni movimento
+- **THEN** le tab si stringono con la barra senza un ridisegno per movimento, nessun nome esce dalla sua tab, e al rilascio le larghezze sono quelle della barra ferma
