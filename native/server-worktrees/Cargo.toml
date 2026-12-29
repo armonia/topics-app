@@ -25,6 +25,8 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["rt"] }
 topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
+# `blocks` and `tool_calls` are zstd blobs above 512 bytes (shared/message-blob.ts).
+zstd = { version = "0.13", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
