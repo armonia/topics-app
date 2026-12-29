@@ -173,9 +173,9 @@ export function Menu({
     const cut = parseFloat(panel.style.maxHeight) || null;
     if (cut === null) wholeRef.current = { height: p.height, max: parseFloat(getComputedStyle(panel).maxHeight) || Infinity };
     const height = naturalHeight({ height: p.height, scroll: panel.scrollHeight + panel.offsetHeight - panel.clientHeight }, cut, wholeRef.current);
-    const { maxHeight, ...at } = placePanel(anchor.getBoundingClientRect(), { width: p.width, height }, { align, side, gap });
+    const { maxHeight, ...at } = placePanel(anchor.getBoundingClientRect(), { width: p.width, height }, { align, side, gap, cuts: keyboardUp || side === 'top' });
     setPos({ ...toFixed(at), maxHeight });
-  }, [anchorRef, align, side, gap]);
+  }, [anchorRef, align, side, gap, keyboardUp]);
 
   // Measure the real panel and place it BEFORE paint; keep it placed while open.
   useLayoutEffect(() => {
