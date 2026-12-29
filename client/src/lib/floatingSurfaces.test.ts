@@ -47,7 +47,7 @@ const EXIT = /\buseExitGhost\(/;
 const NOT_A_FLOATING_SURFACE: Record<string, string> = {
   'components/Layout/PaneStage.tsx': 'moves a mounted pane into its cell, nothing opens',
   'components/Sidebar/PinnedTiles.tsx': 'the drag ghost under the pointer',
-  'components/Shared/SidebarUpdateBanner.tsx': 'a status row portalled into its slot, in flow',
+  'components/System/SystemNotice.tsx': 'a line and an explanation portalled into the bar and its Menu, in flow',
   'components/Shared/Toast.tsx': 'the corner notices, with an entrance and an exit of their own per notice',
   'components/Layout/GroupLayout.tsx': "the front browser's tab portalled into the title row, in flow",
   'components/Browser/SelectElementOverlay.tsx': 'the highlight box that follows the picked element',

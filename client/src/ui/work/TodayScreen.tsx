@@ -6,7 +6,6 @@ import { Button } from '../primitives/Button';
 import { Card } from '../primitives/Card';
 import { Chip } from '../primitives/Chip';
 import { EmptyState } from '../primitives/EmptyState';
-import { FOCUS_RING } from '../shell/pressable';
 import { PaneHeader } from '../shell/PaneHeader';
 import type { DeadlineRowModel, TodayModel, TodayTaskModel } from './model';
 
@@ -87,7 +86,7 @@ export function TodayScreen({ today, copy, onOpenTask, onOpenDeadline, onOpenRec
                             <button
                               type="button"
                               onClick={() => onOpenDeadline?.(d.id)}
-                              className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-app-hover', FOCUS_RING)}
+                              className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-app-hover')}
                             >
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-prose text-app-text">{d.label}</span>
@@ -110,7 +109,7 @@ export function TodayScreen({ today, copy, onOpenTask, onOpenDeadline, onOpenRec
                     <button
                       type="button"
                       onClick={() => onOpenAgenda?.(a.id)}
-                      className={clsx('-mx-2 flex w-[calc(100%+1rem)] gap-3 rounded-md px-2 py-1.5 text-left hover:bg-app-hover', FOCUS_RING)}
+                      className={clsx('-mx-2 flex w-[calc(100%+1rem)] gap-3 rounded-md px-2 py-1.5 text-left hover:bg-app-hover')}
                     >
                       <span className="w-11 shrink-0 text-prose tabular-nums text-app-text-tertiary">{a.time}</span>
                       <span className="min-w-0 flex-1">
@@ -133,7 +132,7 @@ export function TodayScreen({ today, copy, onOpenTask, onOpenDeadline, onOpenRec
                         <button
                           type="button"
                           onClick={() => onOpenRecent?.(r.id)}
-                          className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-app-hover', FOCUS_RING)}
+                          className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-app-hover')}
                         >
                           <span className="min-w-0 flex-1 truncate text-prose text-app-text">{r.text}</span>
                           <span className="shrink-0 text-mini tabular-nums text-app-text-tertiary">{r.when}</span>

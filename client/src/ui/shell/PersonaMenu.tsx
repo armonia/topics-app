@@ -52,7 +52,7 @@ export function PersonaMenu({ title, personas, onSelect, onClose, exampleLabel, 
             }}
             className={clsx(
               'mx-1 flex min-h-11 w-[calc(100%-8px)] items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors',
-              'hover:bg-black/[0.05] focus-visible:bg-black/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 dark:hover:bg-white/[0.08] dark:focus-visible:bg-white/[0.08]',
+              'hover:bg-black/[0.05] focus-visible:bg-black/[0.06] dark:hover:bg-white/[0.08] dark:focus-visible:bg-white/[0.08]',
             )}
           >
             <Avatar text={p.monogram} color={p.color} size={26} />

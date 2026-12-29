@@ -4,7 +4,6 @@ import clsx from 'clsx';
 import type { CrumbModel } from '../types';
 import { PaneHeader } from '../shell/PaneHeader';
 import { SectionLabel } from '../primitives/Panel';
-import { FOCUS_RING } from '../shell/pressable';
 
 export interface SettingsSectionModel {
   id: string;
@@ -45,7 +44,7 @@ export function SettingsLayout({ crumbs, groups, activeId, onSelect, actions, ph
               role="tab"
               aria-selected={s.id === activeId}
               onClick={() => onSelect(s.id)}
-              className={clsx('h-7 shrink-0 rounded-full px-3 text-mini font-medium', FOCUS_RING, s.id === activeId ? 'bg-primary text-white' : 'bg-black/[0.05] text-app-text dark:bg-white/[0.08]')}
+              className={clsx('h-7 shrink-0 rounded-full px-3 text-mini font-medium', s.id === activeId ? 'bg-primary text-white' : 'bg-black/[0.05] text-app-text dark:bg-white/[0.08]')}
             >
               {s.label}
             </button>
@@ -69,7 +68,6 @@ export function SettingsLayout({ crumbs, groups, activeId, onSelect, actions, ph
                       onClick={() => onSelect(s.id)}
                       className={clsx(
                         'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-prose transition-colors',
-                        FOCUS_RING,
                         on ? 'bg-black/[0.06] font-medium text-app-text dark:bg-white/[0.10]' : 'text-app-text-secondary hover:bg-black/[0.04] hover:text-app-text dark:hover:bg-white/[0.06]',
                       )}
                     >

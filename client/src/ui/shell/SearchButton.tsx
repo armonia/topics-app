@@ -1,7 +1,6 @@
 import { Search } from 'lucide-react';
 import clsx from 'clsx';
 import { KeyHint } from '../primitives/Chip';
-import { FOCUS_RING } from './pressable';
 
 /**
  * The search pill of the top bar: 28px like the chrome buttons, the same
@@ -27,7 +26,6 @@ export function SearchButton({ label, shortcut, onClick, compact, className }: {
       data-tip={compact ? `${label} ${shortcut}` : undefined}
       className={clsx(
         'raised-control inline-flex h-7 shrink-0 items-center rounded-lg text-app-text-secondary transition-colors hover:text-app-text',
-        FOCUS_RING,
         compact ? 'w-7 justify-center' : 'w-60 min-w-37.5 max-w-full shrink gap-2 pl-2.5 pr-1.5',
         className,
       )}

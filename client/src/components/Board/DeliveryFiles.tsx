@@ -1,11 +1,12 @@
 import { useState, useCallback, useMemo } from 'react';
-import { ChevronDown, FileDiff } from 'lucide-react';
+import { FileDiff } from 'lucide-react';
 import { boardApi, type DiffFileStat } from '../../lib/board';
 import { useT } from '../../hooks/useT';
 import { ChangedFileList } from '../Git/ChangedFileList';
 import { rowFromDiffStat } from '../Git/changedFiles';
 import { deliveryMeasure, showsGitChangesChip } from '../../lib/gitVisibility';
 import { diffFocusFor, type OpenTask } from './constants';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * THE CARD'S GIT CHANGES, as a chip that opens.
@@ -127,6 +128,7 @@ export function DeliveryFiles({ projectId, taskId, files, insertions, deletions,
           : tr('board.card.gitChangesLiveTitle')}
         className="flex items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-heading hover:bg-black/10 dark:hover:bg-white/15"
       >
+        <FoldArrow open={aperto} />
         <FileDiff className="h-3 w-3 shrink-0" />
         {misura
           ? tr('board.card.deliveryFiles', { n: misura.files })
@@ -136,10 +138,6 @@ export function DeliveryFiles({ projectId, taskId, files, insertions, deletions,
             delivery that adds from one that deletes. */}
         {misura && <span className="text-emerald-400">+{misura.insertions}</span>}
         {misura && <span className="text-rose-400">-{misura.deletions}</span>}
-        <ChevronDown
-          className={`h-3 w-3 shrink-0 transition-transform ${aperto ? 'rotate-180' : ''}`}
-          aria-hidden
-        />
       </button>
 
       {aperto && (

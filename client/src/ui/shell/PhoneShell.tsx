@@ -3,7 +3,6 @@ import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { Count } from '../primitives/Chip';
 import { focusSurface } from '../primitives/overlay';
-import { FOCUS_RING } from './pressable';
 
 export interface PhoneNavItemModel {
   id: string;
@@ -62,7 +61,6 @@ export function PhoneShell({ title, leading, actions, nav, onNav, children, draw
                 aria-current={n.active ? 'page' : undefined}
                 className={clsx(
                   'flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-mini font-medium transition-colors',
-                  FOCUS_RING, 'focus-visible:ring-inset',
                   n.active ? 'text-primary dark:text-primary-dark' : 'text-app-text-secondary',
                 )}
               >

@@ -34,6 +34,22 @@ pub fn model_max_output_tokens(model: &str) -> u64 {
     SMALLER.iter().find(|(re, _)| re.is_match(bare)).map_or(128_000, |(_, max)| *max)
 }
 
+/// Did the API, or a gateway in front of it, refuse `eager_input_streaming`? From
+/// then on this process asks without it: a command shows whole, and the turn runs.
+static EAGER_INPUT_REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const EAGER_INPUT: &str = "eager_input_streaming";
+
+fn without_eager_input(tools: &mut [Value]) {
+    for tool in tools.iter_mut().filter_map(Value::as_object_mut) {
+        tool.shift_remove(EAGER_INPUT);
+    }
+}
+
+/// Is this failure that refusal, seen for the first time?
+fn refused_eager_input(failure: &Failure) -> bool {
+    matches!(failure, Failure::Http { status: 400, body, .. } if body.contains(EAGER_INPUT)) && !EAGER_INPUT_REFUSED.swap(true, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The request body of one round (`buildRoundRequest`): the keys in its order,
 /// the system and tool marks set here, the message mark already in place
 /// (`cache::mark_history`). The tools are this history's deferred list.
@@ -64,6 +80,9 @@ pub fn build_body(spec: &Value, history: &[Value], max_tokens: u64) -> (Value, b
         body["output_config"] = o;
     }
     let mut tools = crate::deferral::offer(spec, history);
+    if EAGER_INPUT_REFUSED.load(std::sync::atomic::Ordering::Relaxed) {
+        without_eager_input(&mut tools);
+    }
     crate::cache::mark_list(&mut tools, crate::cache::mark_for(spec));
     if !tools.is_empty() {
         body["tools"] = Value::Array(tools);
@@ -311,6 +330,10 @@ pub async fn round_with_retry(
         };
         if let Some(cause) = ctl.aborted() {
             return Err(RoundErr::Aborted(cause));
+        }
+        if refused_eager_input(&failure) {
+            log(&format!("{EAGER_INPUT} refused: asking again without it, commands will show whole"));
+            continue;
         }
         let max = retry::MAX_ATTEMPTS;
         match attempts.on_failure(&failure, started.elapsed().as_millis() as u64, jitter()) {

@@ -73,6 +73,7 @@ export function createLaunch(ctx: DispatcherCtx) {
     let carriedUncommitted: string[] = [];
     let carriedConflict: string[] = [];
     let freshReason: string | null = null;
+    let cardNote: string | null = null;
     // LO STORICO DEL TENTATIVO. `task_attempts` esisteva con diciannove colonne
     // e ZERO righe: la scriveva solo il fan-out, e il dispatch normale — cioe'
     // la quasi totalita' dei lanci — non lasciava traccia. Il costo si e' visto
@@ -238,6 +239,7 @@ export function createLaunch(ctx: DispatcherCtx) {
         carriedUncommitted = carried.uncommitted ?? [];
         carriedConflict = carried.mergeConflict ?? [];
         freshReason = carried.freshReason ?? null;
+        cardNote = carried.cardNote ?? null;
         if (ctx.hold.deferHeldLaunch(task, chosenModel)) {
           await releaseDeferredWorktree(carried, (id) => ctx.fanout.cleanupWorktree(id, { preserveWork: true }));
           return;
@@ -251,6 +253,8 @@ export function createLaunch(ctx: DispatcherCtx) {
         const started = chosenProvider && chosenModel ? taskModelValue(chosenProvider, chosenModel) : chosenModel ?? "automatico";
         try { deps.svc.addComment({ taskId, author: "system", content: `${pinFallbackNote} Modello partito: ${started}.` }); } catch { /* the note never blocks the launch */ }
       }
+
+      if (cardNote) try { deps.svc.addComment({ taskId, author: "system", content: cardNote }); } catch { /* the note never blocks the launch */ }
 
       let kickoff = ctx.kickoff.buildKickoff(task);
       if (carriedBranch) kickoff = carryOverKickoffNote(carriedBranch, carriedUncommitted) + kickoff;

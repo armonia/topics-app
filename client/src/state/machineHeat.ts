@@ -62,6 +62,11 @@ export async function resumeNow(sessionKey: string): Promise<boolean> {
   return (await post('/api/machine/heat/resume', { sessionKey }))?.ok ?? false;
 }
 
+/** «Resume now» for everything that is held. */
+export async function resumeAllNow(): Promise<boolean> {
+  return (await post('/api/machine/heat/resume', { all: true }))?.ok ?? false;
+}
+
 /** The owner's answer after ten minutes of heat. False when nothing could be done. */
 export async function chooseForHeat(choice: 'pause' | 'leave'): Promise<boolean> {
   const res = await post('/api/machine/heat/choice', { choice });

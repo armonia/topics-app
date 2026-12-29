@@ -4,7 +4,6 @@ import type { UiCopy } from '../copy/types';
 import { Chip, Count } from '../primitives/Chip';
 import { EmptyState } from '../primitives/EmptyState';
 import { StageIcon } from '../kanban/parts';
-import { FOCUS_RING } from '../shell/pressable';
 import { TONE_CHIP, TONE_TEXT } from '../tone';
 import type { StatusColumnModel } from './model';
 
@@ -35,7 +34,6 @@ export function StatusBoard({ columns, copy, onOpen }: {
                 className={clsx(
                   'relative flex flex-col gap-1 rounded-lg border bg-surface p-2.5 text-left transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.04]',
                   c.stuck?.tone === 'red' ? 'border-rose-500/40' : c.stuck ? 'border-amber-500/45' : 'border-app-border hover:border-app-border-light',
-                  FOCUS_RING,
                 )}
               >
                 {c.stuck && <span aria-hidden="true" className={clsx('absolute bottom-2 left-0 top-2 w-0.75 rounded-r-full', c.stuck.tone === 'red' ? 'bg-rose-500' : 'bg-amber-500')} />}

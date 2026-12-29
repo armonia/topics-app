@@ -93,7 +93,7 @@ export function Slider({ value, min, max, step = 1, onChange, label, valueText, 
       </span>
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-white bg-primary shadow-[0_1px_3px_rgba(0,0,0,0.2)] group-focus-visible:ring-2 group-focus-visible:ring-primary/60 dark:border-[var(--border-input)]"
+        className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-white bg-primary shadow-[0_1px_3px_rgba(0,0,0,0.2)] group-focus-visible:focus-mark dark:border-[var(--border-input)]"
         style={{ left: `calc((100% - ${KNOB}px) * ${ratio})` }}
       />
     </div>

@@ -7,7 +7,7 @@ import type { ClassificationFieldModel } from './model';
 /** Under this confidence a proposed value reads amber: look at it before confirming. */
 const SURE = 85;
 
-const ICON_BUTTON = 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-app-text-secondary transition-colors hover:bg-black/[0.06] hover:text-app-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:hover:bg-white/[0.08]';
+const ICON_BUTTON = 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-app-text-secondary transition-colors hover:bg-black/[0.06] hover:text-app-text dark:hover:bg-white/[0.08]';
 
 /**
  * A proposed value: its label above, the value in a field, the confidence on
@@ -60,7 +60,7 @@ export function ClassificationField({ field, focused, copy, onExplain, onEdit, e
       ? 'border border-amber-500/70 bg-amber-500/10'
       : 'bg-black/[0.04] dark:bg-white/[0.06]',
     focused && 'ring-2 ring-primary/50',
-    onExplain && 'cursor-pointer text-left hover:ring-2 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+    onExplain && 'cursor-pointer text-left hover:ring-2 hover:ring-primary/30',
   );
   const box = (
     <>
@@ -94,7 +94,7 @@ export function ClassificationField({ field, focused, copy, onExplain, onEdit, e
               if (e.key === 'Enter') save();
               if (e.key === 'Escape') stop();
             }}
-            className="h-9 min-w-0 flex-1 rounded-md border border-primary/60 bg-surface px-3 text-prose text-app-text outline-none ring-2 ring-primary/20"
+            className="h-9 min-w-0 flex-1 rounded-md border border-app-border-input bg-surface px-3 text-prose text-app-text"
           />
           <button type="button" onClick={save} aria-label={copy.work.inbox.saveValue} data-tip={copy.work.inbox.saveValue} className={ICON_BUTTON}>
             <Check size={15} aria-hidden="true" />

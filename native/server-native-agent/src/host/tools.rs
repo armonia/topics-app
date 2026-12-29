@@ -71,6 +71,8 @@ fn spec(tool: &Value) -> Option<ToolSpec> {
         name: tool["name"].as_str()?.to_string(),
         description: tool["description"].as_str().unwrap_or("").to_string(),
         input_schema: tool["inputSchema"].clone(),
+        // Its command shows while it is written, like `bash`'s (CHAT-TOOL-17).
+        eager_input_streaming: tool["name"] == "run_command",
     })
 }
 
@@ -187,7 +189,7 @@ impl CommandRegistry for Commands {
             command,
             started_at: started_at as f64,
             on_freeze: Arc::from(on_freeze),
-            on_thaw: Arc::new(move |ms: f64| on_thaw(ms.max(0.0) as u64)),
+            on_thaw: Arc::new(move |ms: f64, cause| on_thaw(ms.max(0.0) as u64, cause)),
         });
         let registry = Arc::clone(&self.0);
         Box::new(move || crate::lock(&registry).deregister(pid))

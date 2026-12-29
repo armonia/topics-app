@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import clsx from 'clsx';
-import { FOCUS_RING } from '../shell/pressable';
 import { Menu, type MenuItemModel } from '../primitives/Menu';
 
 /**
@@ -30,8 +29,7 @@ export function RowMenu({ label, items, onSelect, className }: {
           setAt(at ? null : { x: Math.max(8, r.right - 190), y: r.bottom + 4 });
         }}
         className={clsx(
-          'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-app-text-secondary transition-colors hover:bg-black/[0.06] hover:text-app-text dark:hover:bg-white/[0.1]',
-          FOCUS_RING, className,
+          'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-app-text-secondary transition-colors hover:bg-black/[0.06] hover:text-app-text dark:hover:bg-white/[0.1]', className,
         )}
       >
         <MoreHorizontal size={15} aria-hidden="true" />

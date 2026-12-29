@@ -9,7 +9,7 @@ import { Chip } from '../primitives/Chip';
 import { EmptyState } from '../primitives/EmptyState';
 import { Checkbox, TextArea } from '../primitives/Field';
 import { Avatar } from '../shell/SidebarRows';
-import { FOCUS_RING, pressable } from '../shell/pressable';
+import { pressable } from '../shell/pressable';
 import { TONE_TEXT } from '../tone';
 import { StateChip } from './StateChip';
 import type { ActorModel, AttachmentModel, CommentModel, LinkModel, ObligationModel, VersionModel } from './model';
@@ -52,7 +52,7 @@ function ObligationItem({ o, onFocus, onClose, closeDenied, onOpenCard, copy }: 
         role="button"
         aria-pressed={o.focused}
         {...pressable(() => onFocus(o.id))}
-        className={clsx('-mx-1 -mt-0.5 cursor-pointer rounded-md px-1 py-0.5 hover:bg-app-hover', FOCUS_RING)}
+        className={clsx('-mx-1 -mt-0.5 cursor-pointer rounded-md px-1 py-0.5 hover:bg-app-hover')}
       >
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip tone={o.kindTone}>{o.kindText}</Chip>
@@ -129,7 +129,7 @@ function CommentThread({ c, onReply, onResolve, denied, onOpenClause, copy }: {
         {c.here ? (
           <span aria-current="true" className="shrink-0"><Chip>{c.clauseLabel}</Chip></span>
         ) : (
-          <button type="button" onClick={() => onOpenClause(c.id)} className={clsx('shrink-0 rounded', FOCUS_RING)}><Chip>{c.clauseLabel}</Chip></button>
+          <button type="button" onClick={() => onOpenClause(c.id)} className={clsx('shrink-0 rounded')}><Chip>{c.clauseLabel}</Chip></button>
         )}
       </div>
       {c.changedNote && <p className="mt-1.5 flex items-start gap-1 text-mini leading-4 text-amber-700 dark:text-amber-400"><GitCompareArrows size={12} className="mt-0.5 shrink-0" aria-hidden="true" />{c.changedNote}</p>}
@@ -222,7 +222,6 @@ export function VersionList({ items, comparing, picked, onToggleCompare, onPick,
           className={clsx(
             'inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-prose font-medium transition-colors',
             comparing ? 'bg-primary text-white hover:bg-primary-hover' : 'bg-black/[0.05] text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]',
-            FOCUS_RING,
           )}
         >
           <GitCompareArrows size={14} aria-hidden="true" />{t.compareToggle}
@@ -281,7 +280,7 @@ export function AttachmentList({ items, onOpen, copy }: { items: AttachmentModel
     <ul className="space-y-1.5">
       {items.map((a) => (
         <li key={a.id}>
-          <button type="button" onClick={() => onOpen(a.id)} className={clsx('flex w-full items-start gap-2.5 rounded-lg border border-app-border bg-surface px-3 py-2 text-left transition-colors hover:bg-app-hover', FOCUS_RING)}>
+          <button type="button" onClick={() => onOpen(a.id)} className={clsx('flex w-full items-start gap-2.5 rounded-lg border border-app-border bg-surface px-3 py-2 text-left transition-colors hover:bg-app-hover')}>
             <FileText size={15} className="mt-0.5 shrink-0 text-app-text-tertiary" aria-hidden="true" />
             <span className="min-w-0 flex-1">
               <span className="block text-prose font-medium leading-5 text-app-text">{a.name}</span>
@@ -306,7 +305,7 @@ export function LinkList({ flows, cards, onOpen, copy }: { flows: LinkModel[]; c
           const RowIcon = l.icon ?? Icon;
           return (
           <li key={`${l.kind}:${l.id}`}>
-            <button type="button" onClick={() => onOpen(l)} className={clsx('flex w-full items-start gap-2.5 rounded-lg border border-app-border bg-surface px-3 py-2 text-left transition-colors hover:bg-app-hover', FOCUS_RING)}>
+            <button type="button" onClick={() => onOpen(l)} className={clsx('flex w-full items-start gap-2.5 rounded-lg border border-app-border bg-surface px-3 py-2 text-left transition-colors hover:bg-app-hover')}>
               <RowIcon size={15} className="mt-0.5 shrink-0 text-app-text-tertiary" aria-hidden="true" />
               <span className="min-w-0 flex-1">
                 <span className="block text-prose font-medium leading-5 text-app-text">{l.title}</span>

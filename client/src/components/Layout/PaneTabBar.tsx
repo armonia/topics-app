@@ -1207,10 +1207,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // a tier too when the server lights them (a hook-less finished turn).
         //
         // A PROJECT has no subject of its own: its tier is the rollup of its
-        // lit children (`projectAttention`), and it keeps one local valve, as
-        // before: the project tab you are looking at does not pulse a blue or
-        // red at you (`attentionFillFor` with "selected"), while an amber
-        // child is never hidden.
+        // lit children (`projectAttention`). The one in front is neutral with
+        // its number, like the open project in the column: the colour is on the
+        // rows under it, and the fill stays for the tabs you are not looking at.
         const rawTier: AttentionTier | null =
           pane.type === 'chat'
             ? (pane.topicId ? litTierOf(attention, topicSubject(pane.topicId)) : null)
@@ -1219,7 +1218,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               : pane.type === 'project'
                 ? (pane.projectPath ? projectAttention(attention, pane.projectPath, topics, terminalSessions).tier : null)
                 : null;
-        const attentionTier = pane.type === 'project' ? attentionFillFor(rawTier, isFullyActive) : rawTier;
+        const attentionTier = pane.type === 'project' ? (isSelected ? null : attentionFillFor(rawTier, false)) : rawTier;
         const onFill = attentionTier !== null;
         // Le utility (`__board__`, `__dashboard__`, `__cron__`) non si
         // rinominano: il loro `title` è solo una COPIA dell'etichetta congelata
