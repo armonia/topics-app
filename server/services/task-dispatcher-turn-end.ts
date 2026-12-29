@@ -17,7 +17,7 @@ import type { DispatcherCtx } from "./task-dispatcher-context";
 import { clockHM } from "../lib/device-time-zone";
 
 export function createTurnEnd(ctx: DispatcherCtx) {
-  const { attemptCap, backoffMs, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
+  const { attemptCap, backoffMs, carriedAnswers, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
 
   /**
    * Did the agent leave a summary comment for THIS turn — one made after the
@@ -188,7 +188,11 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     // (chip "serve te"): there it reopens, and it says so out loud. Otherwise
     // the delivery stands and the message waits in the thread for the person
     // who is about to open it anyway.
-    const queued = pendingResume.get(taskId) ?? [];
+    // The answers given on the card meanwhile come from their rows, not from memory: a restart keeps them. The ones
+    // this very turn started with are not sent again at once (its error path has its own pace).
+    const owed = deps.svc.owedAnswers(taskId);
+    const answers = owed && carriedAnswers.get(taskId) !== owed.ids.join() ? [{ text: owed.text, at: Date.now(), commentIds: owed.commentIds }] : [];
+    const queued = [...(pendingResume.get(taskId) ?? []), ...answers];
     pendingResume.delete(taskId);
     // Taken mid-turn (the take cut it): the card stays as it is, with its topic and worktree.
     if (cur.status === "in_progress" && deps.svc.agentBarred(taskId)) {
@@ -197,7 +201,7 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     }
     if (queued.length && cur.assignedTopicId) {
       if (cur.status === "review") {
-        const answering = reviewChipFor(taskId) === CHIP_NEEDS_INPUT;
+        const answering = answers.length > 0 || reviewChipFor(taskId) === CHIP_NEEDS_INPUT;
         let reopened: Task | null = null;
         if (answering) {
           try { reopened = deps.svc.reviewDecision({ taskId, by: "system", decision: "reject" }); }

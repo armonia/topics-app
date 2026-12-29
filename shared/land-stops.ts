@@ -39,6 +39,8 @@ export interface AutoLandCard {
   deliveryBranch: string | null;
   deliveryCommit: string | null;
   humanAsk?: string | null;
+  /** What its agent asked while it worked and nobody answered yet: the answer can change the work. */
+  openQuestions?: readonly unknown[];
   /** Holds the question line of the bounce cap (`tasks/review-bounce.ts`). */
   description?: string | null;
   /** The class the question was asked under (`shared/ask-class.ts`). */
@@ -208,7 +210,7 @@ export function landStops(
   stop(isHeldByBounceCap(card.description), "bounce_cap");
   stop((card.dispatchError ?? "").trim(), "run_error");
   stop(personSpokeSinceReview(card.reviewAt ?? null, thread), "person_spoke");
-  stop(agentAskInThread(thread), "agent_asks");
+  stop(agentAskInThread(thread) || card.openQuestions?.length, "agent_asks");
   stop((card.subtaskCount ?? 0) > (card.subtaskDoneCount ?? 0), "open_steps");
   return stops;
 }

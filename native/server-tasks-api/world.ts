@@ -4,6 +4,9 @@
  * to the TypeScript of today, so Bun's router and the Rust crate meet the same
  * neighbours.
  */
+import { OPEN_QUESTIONS_DDL } from "../../server/db/test-schema";
+import { readGivenAnswers } from "../../server/services/card-answers";
+import { questionsAnswered, recordAnswers } from "../../server/services/card-questions";
 import { Database } from "bun:sqlite";
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -105,6 +108,7 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
   seed.run("ALTER TABLE board_settings ADD COLUMN deploy_command TEXT");
   seed.run("CREATE TABLE grants (subject_type TEXT, subject_id TEXT, resource_type TEXT, resource_id TEXT, level TEXT, granted_at TEXT)");
   seed.run("CREATE TABLE IF NOT EXISTS messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER)");
+  seed.run(OPEN_QUESTIONS_DDL);
   // A board with no folder is a destination only when somebody configured it.
   seed.run("INSERT OR IGNORE INTO board_settings (project_id, max_agents) VALUES ('contract', 3)");
   writeFileSync(dbPath, seed.serialize());
@@ -140,6 +144,7 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     onBlockerDone: (t: string) => note("blockerDone", t),
     onEnterReview: (t: string) => note("enterReview", t),
     resume: async (t: string, message: string) => note("resume", t, message),
+    deliverAnswers: async (t: string) => note("deliverAnswers", t),
     busyCount: () => 0,
     admissionPreview: () => null,
     nodeStatus: () => [],
@@ -209,6 +214,9 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     svc_bound_root_of: (id) => svc.boundRootOf(id),
     svc_board_project_for_topic: (id) => svc.boardProjectForTopic(id),
     svc_begin_deploy: (input) => svc.beginDeploy(input),
+    answers_are_given: (raw) => readGivenAnswers(raw) !== null,
+    svc_questions_answered: (id, given) => questionsAnswered(db, id, readGivenAnswers(given)!),
+    svc_record_answers: (_id, given, commentId) => recordAnswers(db, readGivenAnswers(given)!, commentId),
 
     attempts_list: (id) => attempts.list(id),
     attempts_get: (id) => attempts.get(id),
@@ -222,6 +230,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     delivery_bounces: (comments) => bouncesSinceHuman(comments ?? []),
     task_merged_pr_note: () => null,
     dispatcher_resume: (t, message) => dispatcher.resume(t, message),
+    dispatcher_deliver_answers: (t) => dispatcher.deliverAnswers(t),
     dispatcher_busy_count: () => dispatcher.busyCount(),
     dispatcher_admission_preview: () => dispatcher.admissionPreview(),
     dispatcher_node_status: () => dispatcher.nodeStatus(),

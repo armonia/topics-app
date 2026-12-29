@@ -460,3 +460,13 @@ export const STEP_OWNERS_DDL = readFileSync(join(import.meta.dir, "migrations", 
   .split(";")
   .filter((statement) => /^\s*CREATE /.test(statement))
   .join(";");
+
+/** `open_questions` as its migrations make it: read from them, never copied. */
+export const OPEN_QUESTIONS_DDL = readdirSync(join(import.meta.dir, "migrations"))
+  .filter((file) => file.includes("-open-questions"))
+  .sort()
+  .map((file) => readFileSync(join(import.meta.dir, "migrations", file), "utf8"))
+  .join("\n");
+
+/** For a harness with chats and no board: the columns a question reads of the card that asked it. */
+export const NO_CARDS_DDL = "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER, assigned_topic_id TEXT, updated_at TEXT)";

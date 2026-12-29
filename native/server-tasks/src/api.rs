@@ -243,6 +243,12 @@ pub struct Task {
     pub subtask_work: Option<Value>,
     pub waiting_on_count: i64,
     pub awaiting_answer: bool,
+    /// What its agent asks while it goes on working: answered on the card.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub open_questions: Vec<Value>,
+    /// Answers given on the card that its agent has not received yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub owed_answers: Vec<Value>,
     /// Whose turn a card in review is (`CardReviewPlace`), decided once by the server.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review_place: Option<Value>,
@@ -533,6 +539,24 @@ impl TaskService<'_> {
     /// card's agent has not been handed yet.
     pub fn pending_reopen(&self, task_id: &str) -> Result<Option<Value>> {
         crate::service::comments::pending_reopen(self, task_id)
+    }
+    /// The answers its agent has not received, as the one message that hands them over.
+    pub fn owed_answers(&self, task_id: &str) -> Option<topics_server_core::card_questions::OwedMessage> {
+        topics_server_core::card_questions::owed_answers_message(self.db, task_id)
+    }
+    /// Somebody else hands these over: the node that runs the card, or the brief of a new run.
+    pub fn answers_handed_over(&self, task_id: &str, ids: &[String]) -> Result<Option<Task>> {
+        topics_server_core::card_questions::set_delivered(self.db, ids)?;
+        self.questions_changed(task_id)
+    }
+    /// The questions of a card at work on a node, as the node lists them. The card when something changed.
+    pub fn mirror_questions(&self, task_id: &str, listed: &[Value]) -> Result<Option<Task>> {
+        if topics_server_core::card_questions::mirror_node_questions(self.db, task_id, listed)? { self.questions_changed(task_id) } else { Ok(None) }
+    }
+    /// What the card asks has changed: the card as it is now, for the frame.
+    pub fn questions_changed(&self, task_id: &str) -> Result<Option<Task>> {
+        let Some(row) = crate::service::core::get_task_row(self, task_id)? else { return Ok(None) };
+        crate::service::mapping::row_to_task(self, &row).map(Some)
     }
     pub fn get(&self, task_id:&str, project_id:Option<&str>) -> Result<Option<TaskDetail>> {
         crate::service::query::get(self, task_id, project_id)

@@ -8,6 +8,7 @@
  *   cargo build --release --manifest-path native/server-attention/Cargo.toml
  *   bun test ./native/server-attention/parity/attention.test.ts
  */
+import type { OpenQuestion } from "../../../shared/open-questions";
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import crypto from "node:crypto";
@@ -595,11 +596,13 @@ describe("the pure pieces, Rust against Bun", () => {
       }));
 
       const ids = () => r.pick(["1", "2", "3"]);
-      const cards = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), text: "card", waitOnPerson: r.pick([null, { reason: "review" }, { reason: "parked" }, { reason: "machine" }]), humanAskClass: r.pick([undefined, "money"]), since: iso() }));
+      const asks = (id: string, question: string, taskId?: string) => plain({ id, topicId: "t", taskId, question, class: r.pick([undefined, "visual"]), options: r.pick([[], [{ label: "A" }, { label: "B", recommended: true }]]), createdAt: "2026-12-29T10:00:00.000Z" }) as OpenQuestion;
+      const questions = r.pick([[], [asks("q3", "From a chat?"), asks("q4", "Of a card?", "9")]]);
+      const cards = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), text: "card", waitOnPerson: r.pick([null, { reason: "question", detail: "Ask one?" }, { reason: "question", detail: "Stopped on this?" }, { reason: "review" }, { reason: "parked" }, { reason: "machine" }]), humanAskClass: r.pick([undefined, "money"]), since: iso(), openQuestions: r.pick([undefined, [asks("q1", "Ask one?")], [asks("q1", "Ask one?"), asks("q2", "Ask two?")]]) }));
       const entries = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), tipo: r.pick([...WAITING_KINDS, "other"]), title: "entry", link: null, at: r.pick([1, 2]), due: r.maybe(r.pick([5, 9])), taskId: r.maybe(ids()), recommended: r.maybe("yes") }));
       const snapshots = Array.from({ length: Math.floor(r.next() * 3) }, () => ({ subject: r.pick(["topic:1", "terminal:2", "task:1"]), state: r.pick(["needs-you", "working"]), detail: r.pick([null, "d"]), since: iso() ?? "" }));
       const names: Record<string, string> = { "topic:1": "One" };
-      expect(await ask("needsYou", { cards, entries, snapshots, names })).toEqual(plain(needsYou.collectNeedsYou({ cards, entries, snapshots: snapshots as never, nameOf: (s: string) => names[s] ?? null })));
+      expect(await ask("needsYou", { cards, entries, snapshots, questions, names })).toEqual(plain(needsYou.collectNeedsYou({ cards, entries, questions, snapshots: snapshots as never, nameOf: (s: string) => names[s] ?? null })));
     }
   }, 60_000);
 });

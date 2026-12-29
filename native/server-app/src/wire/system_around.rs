@@ -262,7 +262,8 @@ impl GoalsStore for Goals<'_> {
             options: Value::Array(questions::normalize_options(&Pictures, options.unwrap_or(&Value::Null))),
             declared: false,
         };
-        sql(questions::ask_open_question(self.db, &Pictures, topic, question, &body))
+        let card = sql(topics_server_core::card_questions::open_card_of_topic(self.db, topic))?;
+        sql(questions::ask_card_question(self.db, &Pictures, topic, card.as_deref(), question, &body))
     }
     fn close_open_question(&self, topic: &str, id: &str, reason: &str) -> Result<bool, String> {
         sql(questions::close_open_question(self.db, &Pictures, topic, id, reason)).map(|q| q.is_some())

@@ -105,6 +105,16 @@ const bind = (name: string, status: string): Before => (side) => {
   db.run("UPDATE tasks SET assigned_topic_id = ?, status = ?, dispatch_state = ? WHERE id = ?", [`top-${name}`, status, status === "in_progress" ? "running" : null, kept[side][name]!]);
 };
 
+/** Its agent asked these without stopping. */
+const asks = (name: string, ...ids: string[]): Before => (side) => {
+  for (const id of ids.length ? ids : ["q1", "q2"]) {
+    worlds[side].db.run(
+      "INSERT INTO open_questions (id, topic_id, task_id, question, options_json, created_at) VALUES (?, ?, ?, ?, ?, '2026-01-01T00:00:00.000Z')",
+      [id, `top-${name}`, kept[side][name]!, `Question ${id}?`, JSON.stringify({ class: "visual", options: [{ label: "Warm", recommended: true }, { label: "Cool" }] })],
+    );
+  }
+};
+
 /** Two attempts of the card, in this state. */
 const attempts = (name: string, state: string): Before => (side) => {
   const { db } = worlds[side];
@@ -375,6 +385,13 @@ const steps: Step[] = [
   { name: "resume on comment", method: "POST", path: b("/tasks/{live}/comments"), body: { content: "also this", media: ["/allowed/b.png"] }, headers: interfaceMark, before: bind("live", "in_progress") },
   { name: "resume on reject", method: "POST", path: b("/tasks/{live}/review"), body: { decision: "reject", comment: "again" }, headers: interfaceMark, before: bind("live", "review") },
   { name: "comment on a review: resume", method: "POST", path: b("/tasks/{live}/comments"), body: { content: "one more" }, headers: interfaceMark, before: bind("live", "review") },
+  { name: "answer what a card asks while it works", method: "POST", path: b("/tasks/{live}/answers"), body: { answers: [{ id: "q1", answer: " Cool " }, { id: "q2", answer: "Big" }] }, headers: interfaceMark, before: both(bind("live", "in_progress"), asks("live")) },
+  { name: "answer a question that is gone", method: "POST", path: b("/tasks/{live}/answers"), body: { answers: [{ id: "q1", answer: "Warm" }] }, headers: interfaceMark },
+  { name: "answers that are not answers", method: "POST", path: b("/tasks/{live}/answers"), body: { answers: [{ id: "q1" }] }, headers: interfaceMark },
+  { name: "an agent answers for a person", method: "POST", path: b("/tasks/{live}/answers"), body: { answers: [{ id: "q1", answer: "Warm" }] } },
+  { name: "answer on a card that is not there", method: "POST", path: b("/tasks/nope/answers"), body: { answers: [{ id: "q1", answer: "Warm" }] }, headers: interfaceMark },
+  { name: "answer on a delivered card: back to work", method: "POST", path: b("/tasks/{live}/answers"), body: { answers: [{ id: "q3", answer: "Cool" }] }, headers: interfaceMark, before: both(bind("live", "review"), asks("live", "q3")) },
+  { name: "the board after the answers", method: "GET", path: b("/tasks") },
   { name: "add a step under a review", method: "POST", path: b("/tasks"), body: { text: "One more step to take", parentTaskId: "{live}" }, headers: interfaceMark, before: bind("live", "review") },
   { name: "peek a card with a session", method: "GET", path: "/api/all-boards/tasks/{live}/peek" },
   { name: "card of the topic", method: "GET", path: "/api/all-boards/tasks/by-topic/top-live" },

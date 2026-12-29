@@ -10,6 +10,7 @@ import { freshDb, PID } from "./tasks-test-db";
 import { TOPICS_APP_KICKOFF_RULES, formatKickoffRules } from "../../shared/board";
 import { createKickoff } from "./task-dispatcher-kickoff";
 import type { DispatcherCtx } from "./task-dispatcher-context";
+import { TOOL_HANDLERS, isToolAllowedForProfile } from "../mcp/topics-mcp-server";
 
 function kickoff(rules?: string) {
   const db = freshDb();
@@ -24,6 +25,14 @@ function kickoff(rules?: string) {
 }
 
 describe("kickoffRules", () => {
+  /** A brief that names a tool its reader does not have is an order nobody can follow. */
+  test("every tool the brief names is one a card's agent has", () => {
+    const text = kickoff(TOPICS_APP_KICKOFF_RULES);
+    const named = Object.keys(TOOL_HANDLERS).filter((name) => new RegExp(`\\b${name}\\b`).test(text));
+    expect(named).toContain("ask_open_question");
+    expect(named.filter((name) => !isToolAllowedForProfile("dispatch", name))).toEqual([]);
+  });
+
   test("a board without kickoffRules carries nothing specific to the Topics repository", () => {
     const text = kickoff();
     for (const s of ["board-protocol", "check:", "gates:deliver", "bun run bump", "no-personal-data", "knip.jsonc"]) {

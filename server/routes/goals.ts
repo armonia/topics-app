@@ -23,6 +23,9 @@ import {
   setGoalLoop,
 } from "../services/goals";
 import { cleanImageRefs } from "../../shared/ask-images";
+import { cardQuestionRefusal } from "../../shared/open-questions";
+import { openCardOfTopic } from "../services/card-questions";
+import { createTaskService } from "../services/tasks";
 import {
   askOpenQuestion,
   closeOpenQuestion,
@@ -74,8 +77,11 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
     broadcast({ type: "goal:updated", topicId, goal: getActiveGoal(db, topicId) });
   }
 
-  function announceQuestions(topicId: string): void {
+  /** The chat's list, and the card when a card asks: both are drawn from one row. */
+  function announceQuestions(topicId: string, taskId?: string | null): void {
     broadcast({ type: "open-questions:updated", topicId, questions: listOpenQuestions(db, topicId) });
+    const task = taskId ? createTaskService(db).questionsChanged(taskId) : null;
+    if (task) broadcast({ type: "task:updated", projectId: task.projectId, task });
   }
 
   return async function goalsRouter(
@@ -108,7 +114,7 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
         if (method === "DELETE" && sessionItemParams) {
           const closed = closeOpenQuestion(db, topic.id, sessionItemParams.qid, "withdrawn");
           if (!closed) return errorResponse(404, "no open question with this id: it was already answered or withdrawn, or the id is wrong");
-          announceQuestions(topic.id);
+          announceQuestions(topic.id, closed.taskId);
           return json({ ok: true });
         }
         const body = await readJSON(req);
@@ -116,8 +122,12 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
         if (!question) return errorResponse(400, "question required");
         const askClass = parsePersonAskClass(body?.class);
         if (!askClass) return errorResponse(400, USER_ASK_REFUSAL);
-        const created = askOpenQuestion(db, { topicId: topic.id, question, class: askClass, images: cleanImageRefs(body?.images), options: normalizeOptions(body?.options) });
-        announceQuestions(topic.id);
+        const options = normalizeOptions(body?.options);
+        const taskId = openCardOfTopic(db, topic.id);
+        const refusal = taskId ? cardQuestionRefusal(options) : null;
+        if (refusal) return errorResponse(400, refusal);
+        const created = askOpenQuestion(db, { topicId: topic.id, taskId, question, class: askClass, images: cleanImageRefs(body?.images), options });
+        announceQuestions(topic.id, taskId);
         return json({ question: created }, 201);
       }
     }

@@ -120,6 +120,12 @@ ports! {
     fn svc_set_delivery_branch(task_id, branch);
     fn svc_record_landing_state(input);
     fn svc_begin_deploy(input);
+    /// `readGivenAnswers(raw) !== null` (`services/card-answers.ts`).
+    fn answers_are_given(raw);
+    /// `questionsAnswered(db, taskId, given)` (`services/card-questions.ts`): the questions, or `null` when one is no longer open.
+    fn svc_questions_answered(task_id, given);
+    /// `recordAnswers(db, given, commentId)`.
+    fn svc_record_answers(task_id, given, comment_id);
     fn svc_propose_deploy(input);
     fn svc_finish_deploy(input);
     fn svc_assert_archivable(input);
@@ -159,6 +165,8 @@ ports! {
     fn dispatcher_on_enter_review(task_id);
     /// `dispatcher.resume(id, message, opts)`: STARTS it and returns, never waits for the turn.
     fn dispatcher_resume(task_id, message, opts);
+    /// `dispatcher.deliverAnswers(id)`: STARTS it and returns.
+    fn dispatcher_deliver_answers(task_id);
     /// `dispatcher.deferWait(id, reason, minutes, by, deadline, untilTaskId)`.
     fn dispatcher_defer_wait(task_id, reason, minutes, by, deadline, until_task_id);
     /// `cancelRemoteRun`: STARTS the cancel of the run on another machine and returns.

@@ -78,6 +78,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         "/api/nodes/runs/{id}",
         "/api/nodes/runs/{id}/bundle",
         "/api/nodes/runs/{id}/media",
+        "/api/nodes/runs/{id}/answers",
         "/api/nodes/worktrees",
         "/api/nodes/worktrees/gc",
         "/api/nodes/worktree-policy",

@@ -19,7 +19,8 @@ export interface AttentionHold {
 
 /** The board card's state, when it waits on the person. */
 export interface AttentionCard {
-  status: "review" | "parked";
+  /** `question`: its agent asks and goes on working (`ask_open_question`). */
+  status: "review" | "parked" | "question";
   since: string;
   detail?: string | null;
 }
@@ -114,7 +115,7 @@ const IDLE: AttentionComposition = { state: "idle", reason: null, outcome: null,
  *   1. archived, deleted or closed      -> idle
  *   2. topic of a board agent           -> idle (the card is the subject)
  *   3. a wait open                      -> needs-you(question|permission|plan)
- *   4. card in review / parked          -> needs-you(review|parked)
+ *   4. card in review / parked / asking -> needs-you(review|parked|question)
  *   5. turn open                        -> working
  *   6. last turn error, not seen        -> finished(error)
  *   7. a task in flight that counts     -> working

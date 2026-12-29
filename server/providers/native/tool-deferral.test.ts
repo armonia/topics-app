@@ -239,6 +239,8 @@ describe("Topics tools deferred (CTX-FIRST-01)", () => {
     const byName = new Map(offered.map((t) => [t.name, t]));
     expect(byName.get("spawn_agent")?.defer_loading).toBeUndefined();
     expect(byName.get("bash")?.defer_loading).toBeUndefined();
+    // A card's brief tells its agent to ask with it: deferred, a real model never did.
+    expect(byName.get("ask_open_question")?.defer_loading).toBeUndefined();
     expect(byName.get("browser_observe")?.defer_loading).toBe(true);
     expect(byName.get(TOOL_SEARCH_NAME)?.description).toContain("browser_observe");
     // The loaded part of the prefix is a fraction of the fleet.

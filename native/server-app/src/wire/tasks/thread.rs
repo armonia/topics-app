@@ -136,6 +136,10 @@ pub(super) fn wait_on_person(input: &Value, comments: &Value, owners: &[String],
     if input["awaitingAnswer"] == Value::Bool(true) {
         return said("question", None);
     }
+    // Asked without stopping (`ask_open_question`).
+    if let Some(open) = text("openQuestion").filter(|q| !q.is_empty()) {
+        return said("question", Some(open));
+    }
     if let Some(ask) = text("human_ask").map(str::trim).filter(|a| !a.is_empty()) {
         let class = text("human_ask_class").map(|c| c.trim().to_lowercase()).unwrap_or_default();
         // The system settles a technical question: it waits for no person.

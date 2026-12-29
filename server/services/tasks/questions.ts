@@ -1,0 +1,21 @@
+/** The questions a card asks while its agent works, for whoever holds the service (`services/card-questions.ts`). */
+import type { Database } from "bun:sqlite";
+import { mirrorNodeQuestions, owedAnswersMessage, setDelivered } from "../card-questions";
+import type { TaskService } from "../tasks-service-types";
+import type { createTasksShared } from "./shared";
+
+export function createQuestionMethods(db: Database, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "questionsChanged" | "owedAnswers" | "answersHandedOver" | "mirrorQuestions"> {
+  const fresh = (taskId: string) => {
+    const row = shared.getTaskRow(taskId);
+    return row ? shared.rowToTask(row) : null;
+  };
+  return {
+    questionsChanged: fresh,
+    owedAnswers: (taskId) => owedAnswersMessage(db, taskId),
+    answersHandedOver(taskId, ids) {
+      setDelivered(db, ids);
+      return fresh(taskId);
+    },
+    mirrorQuestions: (taskId, listed) => (mirrorNodeQuestions(db, taskId, listed) ? fresh(taskId) : null),
+  };
+}

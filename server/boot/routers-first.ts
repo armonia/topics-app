@@ -54,7 +54,8 @@ import { isThisServerPrimary } from "../lib/primary-role";
 import { createWaitingStore } from "../attention/waiting-items";
 import { collectNeedsYou, type NeedsYouCard } from "../attention/needs-you";
 import { badgeCount } from "../attention/dock-badge";
-import { ageFinishedSubjects, listAttentionSnapshots, litSubjectCount, setBadgeSource, setClosed } from "../attention/store";
+import { ageFinishedSubjects, listAttentionSnapshots, setBadgeSource, setClosed } from "../attention/store";
+import { listChatQuestions } from "../services/open-questions";
 import { createNeedsYouRouter } from "../routes/needs-you";
 import type { NeedsYouRow } from "../../shared/needs-you";
 import { resolveDockCount, resolveFinishedSeenAfterHours, resolveFinishedSessionPhrases } from "../services/attention-settings";
@@ -344,11 +345,11 @@ export function bootRoutersFirst(scope: AfterTracker) {
     const cards: NeedsYouCard[] = [];
     for (const status of ["review", "backlog", "todo", "in_progress"] as const) {
       for (const t of service.list({ scope: "all", status })) {
-        if (cardWaitsOnPerson(t)) cards.push({ id: t.id, text: t.text, waitOnPerson: t.waitOnPerson, reviewPlace: t.reviewPlace, humanAskClass: t.humanAskClass ?? null, since: t.reviewAt ?? t.updatedAt });
+        if (cardWaitsOnPerson(t)) cards.push({ id: t.id, text: t.text, waitOnPerson: t.waitOnPerson, reviewPlace: t.reviewPlace, humanAskClass: t.humanAskClass ?? null, openQuestions: t.openQuestions, since: t.reviewAt ?? t.updatedAt });
       }
     }
     return collectNeedsYou({
-      cards, entries: waiting.list(), snapshots: listAttentionSnapshots(),
+      cards, entries: waiting.list(), snapshots: listAttentionSnapshots(), questions: listChatQuestions(ctx.db),
       nameOf: (subject) => {
         if (!subject.startsWith("topic:")) return null;
         const row = ctx.db.query("SELECT name FROM topics WHERE id = ?").get(subject.slice("topic:".length)) as { name?: string } | null;
@@ -357,7 +358,8 @@ export function bootRoutersFirst(scope: AfterTracker) {
     });
   };
   const needsYouRouter = createNeedsYouRouter(ctx, { list: needsYouList });
-  setBadgeSource(() => badgeCount(resolveDockCount(), { lit: litSubjectCount(true), needsYou: resolveDockCount() === "needs-you" ? needsYouList().length : 0 }));
+  // The phone's badge comes from the same list the bell and the board count.
+  setBadgeSource(() => badgeCount(resolveDockCount(), needsYouList(), Date.now()));
   // A finished subject nobody opens ages into seen, when the setting says so (0 = never).
   setInterval(() => {
     try { ageFinishedSubjects(resolveFinishedSeenAfterHours()); } catch (err) { console.warn("[attention] aging failed:", (err as Error)?.message || err); }

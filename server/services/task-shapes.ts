@@ -18,6 +18,7 @@ import type { CardWorkFields } from "../../shared/work-measure";
 import type { AutoMergeIntent, CardOwnership } from "../../shared/step-owners";
 import type { WaitOnPerson } from "../../shared/waits-on-person";
 import type { CardReviewPlace } from "../../shared/review-place-field";
+import type { CardAsks } from "../../shared/open-questions";
 import type { ChannelKind, ChannelPlace } from "../../shared/channel-origin";
 import type { CheckRun } from "./review-checks";
 import type { CheckStep } from "../../shared/check-steps";
@@ -32,7 +33,7 @@ import type {
   DispatchMemoryQueueCard,
 } from "../../shared/board";
 
-export interface Task extends CardWorkFields {
+export interface Task extends CardWorkFields, CardAsks {
   id: string;
   projectId: string;
   text: string;

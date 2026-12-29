@@ -23,6 +23,7 @@ import { parseReviewChecks } from "../review-checks";
 import { delegatedSightOfCard } from "../visual-ok-gate";
 import { parseChecksJson } from "../tasks-checks";
 import { reviewSignalsOf } from "./review-signals";
+import type { CardQuestions } from "../card-questions";
 
 /** A raw `tasks` row: the columns read here are optional, a reduced schema may lack any of them. */
 export type ReviewRow = Record<string, any> & { id: string; project_id: string }; // allow-any: a raw SQL row
@@ -54,6 +55,8 @@ export interface ReviewReading {
 }
 
 export interface ReviewBatch {
+  /** What the cards ask while they work (`card-questions.ts`). */
+  questions?: ReadonlyMap<string, CardQuestions>;
   labels: ReadonlyMap<string, ReadonlyArray<{ label: string }>>;
   ownership: ReadonlyMap<string, CardOwnership>;
   openChildren: ReadonlyMap<string, number>;
@@ -200,6 +203,8 @@ export function readReviewPlaces(db: Database, rows: readonly ReviewRow[], batch
     // A question its own delivery summary follows is still open; "Landa su main" and a bare "ok?" are the delivery. // allow-italian: the board's action label
     const block = parseQuestionBlock(pendingQuestionComment(thread)?.content ?? "");
     const blockAsk = block && questionAsksHuman(block) && !isApprovalOnly(block) ? block.question : null;
+    // Asked while it worked, and delivered before anybody answered: the answer sends it back to its agent.
+    const asks = batch.questions?.get(r.id)?.open[0]?.question ?? null;
     const mainRed = signals?.mainRed(r.project_id) === true && !String(r.claude_task_id ?? "").startsWith("main-ci-red:");
     const red = checksState === "fail" && !turnLive
       ? redBounceVerdict(
@@ -224,7 +229,8 @@ export function readReviewPlaces(db: Database, rows: readonly ReviewRow[], batch
       leftToPerson: waits === "" || same(own.personLookCommit, commit) || same(r.ai_review_person_commit, commit),
       conflicting: same(own.conflictCommit, commit), conflictStuck: same(own.conflictStuckCommit, commit),
       mainRed, landFailed: !mainRed && signals?.landFell(asked) === true,
-      question: blockAsk ?? waits,
+      question: blockAsk ?? asks ?? waits,
+      openQuestions: batch.questions?.get(r.id)?.open,
     };
     const d = decideReview(facts, b.board, thread);
     if (!d) continue;
@@ -233,7 +239,7 @@ export function readReviewPlaces(db: Database, rows: readonly ReviewRow[], batch
       continue;
     }
     const place: CardReviewPlace = { section: "you", reason: { key: `board.review.ask.${d.code}`, vars: { ...(d.question ? { question: d.question } : {}), ...(d.tries ? { tries: d.tries } : {}) } }, lands: d.lands };
-    out.set(r.id, { place, wait: waitOf(d.code, d.question, facts, blockAsk ?? agentAskInThread(thread)) });
+    out.set(r.id, { place, wait: waitOf(d.code, d.question, facts, blockAsk ?? agentAskInThread(thread) ?? asks) });
   }
   return out;
 }

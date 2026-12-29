@@ -17,6 +17,8 @@
  * sends the person to the wrong machine, and that is the defect MACHINE-02 is
  * written against.
  */
+import type { NodeRunReport } from "./node-run-report";
+import type { NodeAnswerOutcome } from "./node-questions";
 import type { ProvidersSnapshot } from "../../shared/types";
 import { CLAUDE_CODING_PROVIDERS } from "../../shared/task-coding-models";
 import { stripCtrl } from "../lib/strip-ctrl";
@@ -196,49 +198,7 @@ export type NodeRunBinding = Pick<
   "capabilityId" | "subjectPersonId" | "subjectDeviceId"
 >;
 
-export interface NodeRunComment {
-  id: string;
-  author: string;
-  content: string;
-  kind: string;
-  createdAt: string;
-  /** Absolute paths on the NODE's own disk. Fetched back by `fetchMedia`, one at a time. */
-  media?: string[];
-}
-
-export interface NodeRunReport {
-  status: string;
-  dispatchState: string | null;
-  dispatchError: string | null;
-  comments: NodeRunComment[];
-  deliveryBranch: string | null;
-  deliveryCommit: string | null;
-  baseSha: string | null;
-  stat: unknown;
-  /**
-   * Why a run in review brings no branch, in words for the card. A paired node never sends
-   * it; the Claude cloud does (error, silence, refused origin), and without it the card
-   * would read «the node delivered no branch» over a session that failed.
-   */
-  reason?: string | null;
-  /** The Claude cloud only: the login that launched this session (a weekly limit belongs to it). */
-  account?: string | null;
-  /**
-   * The run's card was ARCHIVED on the node (its board DELETE archives the subtree and
-   * leaves the status alone, so an archived run still reports `in_progress`). Without this
-   * bit a reattach after a restart follows a card nobody will ever move again. An older
-   * node, or the Claude cloud, does not send it: absent reads as "not archived", which is
-   * what every caller assumed before.
-   */
-  archived?: boolean;
-  requires?: string[] | null; // the node card's declared needs, absent from an older node
-  /**
-   * What the run has spent on the node so far, absolute (a floor, like the local
-   * counters). An older node does not send it: absent reads as "unknown".
-   */
-  usage?: { tokens: number; cacheReadTokens: number; costCents: number } | null;
-  aliveAt?: number | null; // last sign of life, ms (`node-run-liveness.ts`, or the last cloud event); absent from an older node
-}
+export type { NodeRunComment, NodeRunReport } from "./node-run-report";
 
 export type BundleResult = { empty: true; baseSha?: string | null } | { empty: false; bytes: Uint8Array };
 
@@ -281,6 +241,8 @@ export interface NodeClient {
   /** One attachment's bytes, by the exact path the node's own comment declared. `null` = the node has nothing there (gone, or never had it). */
   fetchMedia(input: { baseUrl: string; token: string; runId: string; path: string; delegation?: NodeRunBinding }): Promise<Uint8Array | null>;
   cancelRun(input: { baseUrl: string; token: string; runId: string; delegation?: NodeRunBinding }): Promise<void>;
+  /** The person's answers to what the run's agent asked, without stopping it. */
+  answerRun?(input: { baseUrl: string; token: string; runId: string; answers: { id: string; answer: string }[] }): Promise<NodeAnswerOutcome>;
   /** The Claude ids the node's ready Claude coding runtimes list: what its cards can run. */
   codingModels(input: { baseUrl: string; token: string }): Promise<string[]>;
   codingRuntimes?(input: { baseUrl: string; token: string }): Promise<string[]>; // ready runtimes (`codex`, `jcode`...); a fake client may omit it
@@ -670,6 +632,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         reason: typeof out.reason === "string" ? out.reason : null,
         archived: out.archived === true, requires: requiresFromWire(out.requires),
         usage: parseRunUsage(out.usage),
+        ...(Array.isArray(out.questions) ? { questions: out.questions } : {}),
         aliveAt: typeof out.aliveAt === "number" && Number.isFinite(out.aliveAt) ? out.aliveAt : null,
       };
     },
@@ -722,6 +685,22 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         { method: "DELETE", headers: headersFor(token, delegatedHeaders(delegation)) },
         "cancel run",
       );
+    },
+
+    async answerRun({ baseUrl, token, runId, answers }) {
+      try {
+        await call(
+          `${runUrl(baseUrl, runId, false)}/answers`,
+          { method: "POST", headers: { ...headersFor(token), "content-type": "application/json" }, body: JSON.stringify({ answers }) },
+          "answer run",
+        );
+        return "taken";
+      } catch (err) {
+        // 409: the question is gone over there. 403 and 404: a node built before this route, whose gate or router does not know it.
+        if (isNodeError(err) && err.status === 409) return "closed";
+        if (isNodeError(err) && (err.status === 403 || err.status === 404)) return "no_road";
+        throw err;
+      }
     },
 
     async readVersion({ baseUrl, token }) {

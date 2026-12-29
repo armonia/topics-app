@@ -98,6 +98,10 @@ pub fn wait_on_person(t: &Value, comments: &[Value], owner_names: &[String], now
     if truthy(t.get("awaitingAnswer")) {
         return answer("question", None);
     }
+    // Asked without stopping (`ask_open_question`).
+    if let Some(open) = text(t, "openQuestion").filter(|q| !q.is_empty()) {
+        return answer("question", Some(open.to_string()));
+    }
     if let Some(ask) = text(t, "human_ask").map(js_trim).filter(|a| !a.is_empty()) {
         let ask_class = t.get("human_ask_class").and_then(parse_ask_class);
         // A `technical` doubt is the system's to settle: it is never quoted to a person.
