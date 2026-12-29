@@ -14,6 +14,7 @@ mod delegated;
 mod grants;
 pub(super) mod signer;
 pub(crate) use signer::request_author;
+pub(crate) use store::media_allowed;
 pub(in crate::wire::tasks_api) mod store;
 
 pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {

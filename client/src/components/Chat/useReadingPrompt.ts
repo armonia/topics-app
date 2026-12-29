@@ -10,11 +10,13 @@ const CURSOR_MOVED_PX = 8;
 export interface Reading {
   /** Number of the prompt whose answer is under the edge; 0 = none. */
   n: number;
-  /** That prompt has left the view by the top. */
+  /** What is under the edge is the answer to it, not the prompt itself. */
   out: boolean;
+  /** Nothing of that prompt is left on screen, not even behind the title bar. */
+  gone: boolean;
 }
 
-const NOTHING: Reading = { n: 0, out: false };
+const NOTHING: Reading = { n: 0, out: false, gone: false };
 
 /** The first row whose bottom is under `edge` (rows are in order, so a binary search); -1 when all are above. */
 export function firstRowBelow(rows: ArrayLike<{ getBoundingClientRect(): { bottom: number } }>, edge: number): number {
@@ -83,9 +85,17 @@ export function useReadingPrompt({ scrollerEl, lineRef, edgePx, numberAt, lastNu
       if (el!.clientHeight >= MIN_READING_PX && s.lastNumber > 0 && list.children.length > 0) {
         const at = firstRowBelow(list.children, line.getBoundingClientRect().top + s.edgePx);
         const row = at < 0 ? s.numberAt.length : Number((list.children[at] as HTMLElement).dataset.index);
-        next = { n: row < s.numberAt.length ? s.numberAt[row]! : s.lastNumber, out: !s.isPromptRow(row) };
+        const out = !s.isPromptRow(row);
+        // The rows drawn above the edge, up to the prompt: past the first one that ends over the top of the view there is no more to see.
+        const top = el!.getBoundingClientRect().top;
+        let i = at < 0 ? list.children.length - 1 : at - 1;
+        let gone = out;
+        for (; gone && i >= 0 && list.children[i]!.getBoundingClientRect().bottom > top + 0.5; i--) {
+          if (s.isPromptRow(Number((list.children[i] as HTMLElement).dataset.index))) gone = false;
+        }
+        next = { n: row < s.numberAt.length ? s.numberAt[row]! : s.lastNumber, out, gone };
       }
-      setReading((prev) => (prev.n === next.n && prev.out === next.out ? prev : next));
+      setReading((prev) => (prev.n === next.n && prev.out === next.out && prev.gone === next.gone ? prev : next));
 
       if (s.cursorRow === null || s.cursorRow < 0) return;
       const target = list.querySelector(`:scope > [data-index="${s.cursorRow}"]`);

@@ -10,7 +10,7 @@ import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { addCatalogue, t as translate } from '../../lib/i18n';
+import { addCatalogue } from '../../lib/i18n';
 import ACCOUNTS_IT from '../../lib/i18n-accounts-it';
 import AGENTS_IT from '../../lib/i18n-agents-it';
 import AUTOMATIONS_IT from '../../lib/i18n-automations-it';
@@ -20,12 +20,11 @@ import { mount, type Harness } from '../../test/reactHarness';
 import { NowView } from '../Agents/NowView';
 import { AutomationsView } from '../Automations/AutomationsView';
 import { HubState } from '../Automations/AutomationsHead';
-import { ByProject } from '../Dashboard/HubUsageBoxes';
+import { UsageWho } from '../Dashboard/UsageWho';
 import { SelfProfile } from '../Profile/SelfProfile';
 import { PrivacySection } from '../Profile/PrivacySection';
 
 for (const words of [ACCOUNTS_IT, AGENTS_IT, AUTOMATIONS_IT, HUB_USAGE_IT, SETTINGS_IT]) addCatalogue('it', words);
-const tr = (key: string, vars?: Record<string, string | number>) => translate(key, 'it', vars);
 
 type State = 'reading' | 'ok' | 'failed';
 const STATES: State[] = ['reading', 'failed', 'ok'];
@@ -69,9 +68,10 @@ describe('reading, not read and empty are three different things', () => {
     });
 
     test(`the projects of Consumi, ${state}`, () => {
-      const props = { live: state === 'ok' ? { projects: [] } : null, source: source(state), details: new Map(), tr };
-      const html = renderToStaticMarkup(createElement(ByProject, props as unknown as ComponentProps<typeof ByProject>));
-      expect(html.includes('Nessun progetto ha consumato')).toBe(state === 'ok');
+      const use = { read: true, total: 0, days: 7, pendingDays: 0, readFromMs: 0, sinceMs: 0, week: [], views: { project: [], account: [], model: [], person: [] } };
+      const props = { use: state === 'ok' ? use : null, source: source(state), days: 7, onDays: () => {}, projects: [], activeAccount: null, knownAccounts: null, usage: null };
+      const html = renderToStaticMarkup(createElement(UsageWho, props as unknown as ComponentProps<typeof UsageWho>));
+      expect(html.includes('Nessuno, negli ultimi 7 giorni')).toBe(state === 'ok');
       expect(html.includes('Riprova')).toBe(state === 'failed');
     });
   }
@@ -119,7 +119,7 @@ test('the automations say their freshness with the one formula', () => {
 describe('small text in Consumi and Account uses the approved tones', () => {
   const read = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8');
   // `.dark .text-primary` never matches it: the text stayed #0066ff, 3.26 on dark.
-  for (const path of ['Dashboard/HubUsageSection.tsx', 'Dashboard/HubUsageBoxes.tsx', 'Dashboard/HubUsageMore.tsx', 'Accounts/accountCardParts.tsx', '../lib/popoverStyles.ts']) {
+  for (const path of ['Dashboard/HubUsageSection.tsx', 'Dashboard/HubUsageBoxes.tsx', 'Dashboard/HubUsageMore.tsx', 'Dashboard/UsageLeft.tsx', 'Dashboard/UsageWho.tsx', 'Dashboard/UsageSpeed.tsx', 'Accounts/accountCardParts.tsx', '../lib/popoverStyles.ts']) {
     test(path, () => {
       expect(read(path)).not.toMatch(/text-[\w/-]+ dark:text-primary(?!-)/);
       expect(read(path)).not.toContain('text-emerald-600');

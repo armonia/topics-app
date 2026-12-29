@@ -376,6 +376,7 @@ async fn run(state: &mut State, op: &str, i: &Value) -> Value {
                 title: i["title"].as_str(),
                 body: &i["body"],
                 known_dirs: strings(&i["knownDirs"]),
+                author: i["author"].as_str().unwrap_or(""),
             };
             match plan_store::handle(&db, request, &Fake, &Fake) {
                 None => Value::Null,

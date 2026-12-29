@@ -17,17 +17,18 @@ import { CompactQuestion } from './CompactQuestion';
 describe('CompactQuestion', () => {
   test('shows the question and one button per reply', () => {
     const html = renderToStaticMarkup(
-      <CompactQuestion question="Procedo con **la migrazione**?" options={['Si', 'No', 'Dopo']} busy={false} onAnswer={() => {}} />,
+      <CompactQuestion question="Procedo con **la migrazione**?" options={['Si', 'No', 'Dopo']} busy={false} consent={false} onAnswer={() => {}} />,
     );
     expect(html).toContain('data-testid="card-compact-question"');
     expect(html).toContain('Procedo con la migrazione?');
     expect(html.match(/data-testid="card-compact-reply"/g)?.length).toBe(3);
-    expect(html).toContain('>Si</button>');
-    expect(html).toContain('>Dopo</button>');
+    // The keys live in attributes: the words of a reply are only its own.
+    const words = [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ''));
+    expect(words).toEqual(['Si', 'No', 'Dopo']);
   });
 
   test('a busy card disables the replies but keeps the question', () => {
-    const html = renderToStaticMarkup(<CompactQuestion question="Procedo?" options={['Si']} busy onAnswer={() => {}} />);
+    const html = renderToStaticMarkup(<CompactQuestion question="Procedo?" options={['Si']} busy consent={false} onAnswer={() => {}} />);
     expect(html).toContain('Procedo?');
     expect(html).toContain('disabled');
   });
@@ -35,7 +36,7 @@ describe('CompactQuestion', () => {
   test('no usable reply: the question is still drawn, with no buttons', () => {
     // A question whose only option is the card's own «land» choice is filtered
     // out of the replies; the card must still say what it is waiting on.
-    const html = renderToStaticMarkup(<CompactQuestion question="Fatto: colonna slots. Landa su main?" options={[]} busy={false} onAnswer={() => {}} />);
+    const html = renderToStaticMarkup(<CompactQuestion question="Fatto: colonna slots. Landa su main?" options={[]} busy={false} consent={false} onAnswer={() => {}} />);
     expect(html).toContain('data-testid="card-compact-question"');
     expect(html).toContain('Fatto: colonna slots. Landa su main?');
     expect(html).not.toContain('card-compact-reply');
