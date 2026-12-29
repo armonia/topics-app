@@ -13,10 +13,12 @@ no checkout under it.
 
 If the Rust server ends, or gives no answer within a limit, the shell SHALL close
 it, wait until it has ended and start Bun, once. The same SHALL happen when it
-dies after it has answered. A server ended by a quit of the app, by an update or
-by a stop asked of it SHALL NOT count as a failure. The shell SHALL remember the
-way back for this version of the app, and a new version SHALL try the Rust server
-again.
+dies after it has answered, or stays alive and leaves several health checks in a
+row with no answer. A server that ends with code 0 after it has answered asked to
+be started again, and the shell SHALL start it. A server ended by a quit of the
+app, by an update or by a signal of the system SHALL be neither a failure nor a
+restart. The shell SHALL remember the way back for this version of the app, and a
+new version SHALL try the Rust server again.
 
 The wait for the first answer SHALL count from the moment the server says the
 database is ready; the wait before that SHALL grow with the size of the database.
@@ -25,7 +27,8 @@ When another server holds the data, the Rust server SHALL end with a code of its
 own, and the shell SHALL try it again without starting Bun.
 
 The person SHALL be told in the app, in both languages, that the previous server
-runs in place of the new one, or that another server holds the data.
+runs in place of the new one, once that server answers, or that another server
+holds the data.
 
 With the switch off, a Bun server that cannot be started SHALL leave the app
 pointing at the default port.
@@ -50,6 +53,16 @@ the one the shell passes.
 - **GIVEN** a build with `rust`
 - **WHEN** the Rust server has answered and then dies
 - **THEN** the shell SHALL start Bun and the person SHALL be told
+
+#### Scenario: the Rust server stays alive and stops answering
+- **GIVEN** a build with `rust`
+- **WHEN** the Rust server has answered and then goes silent
+- **THEN** the shell SHALL close it, start Bun and tell the person
+
+#### Scenario: a restart is asked of the Rust server
+- **GIVEN** a build with `rust`
+- **WHEN** the Rust server has answered and then ends with code 0
+- **THEN** the shell SHALL start it again and SHALL NOT remember a failure
 
 #### Scenario: another server holds the data
 - **WHEN** the Rust server ends saying the data is held

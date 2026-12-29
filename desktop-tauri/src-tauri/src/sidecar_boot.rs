@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::server_fallback::Program;
-use crate::server_launch::{self, QUITTING};
+use crate::server_launch::{self, SERVER_CLOSING};
 use std::sync::atomic::Ordering;
 
 /// Loopback port the WKWebView reaches the data server through (plain HTTP/WS).
@@ -1029,7 +1029,7 @@ pub(crate) async fn watch_upstream(app: tauri::AppHandle) {
 /// Kill the sidecar if we spawned one. Called on app exit so no orphan server
 /// process survives the shell. Idempotent (the slot is taken).
 pub(crate) fn kill_sidecar() {
-    QUITTING.store(true, Ordering::SeqCst);
+    SERVER_CLOSING.store(true, Ordering::SeqCst);
     if let Ok(mut slot) = SIDECAR_CHILD.lock() {
         if let Some(child) = slot.take() {
             eprintln!("[sidecar] killing on exit");

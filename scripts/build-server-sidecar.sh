@@ -37,10 +37,6 @@ ENTRY="./server/sidecar-entry.ts"
 # censusWorkerSpec). They resolve relative to the entrypoints' common root, server/.
 WORKERS=(./server/lib/external-sessions-worker.ts ./server/lib/home-files-worker.ts ./server/usage/project-quota-worker.ts ./server/usage/quota-use-worker.ts ./server/services/card-autonomy-worker.ts)
 
-# Keep the embedded migrations manifest current before compiling — a stale manifest
-# would ship an out-of-date schema into the sidecar.
-[ -n "${SMOKE_BIN:-}" ] || bun run scripts/gen-migrations-manifest.ts
-
 OS="${1:-}"
 if [ -z "$OS" ]; then
   case "$(uname -s)" in
@@ -58,6 +54,13 @@ case "$PROGRAM" in
   bun|rust) ;;
   *) echo "unknown server program '$PROGRAM' (want bun|rust)" >&2; exit 1 ;;
 esac
+
+# Keep the embedded migrations manifest current before compiling — a stale manifest
+# would ship an out-of-date schema into the sidecar. The Rust smoke compiles no
+# Bun program, and its job has no Bun at all.
+if [ -z "${SMOKE_BIN:-}" ] && [ "$OS:$PROGRAM" != "smoke:rust" ]; then
+  bun run scripts/gen-migrations-manifest.ts
+fi
 
 # $1 = target triple, $2 = `.exe` or empty. The Rust server, and beside it the
 # daemon of the Claude Code chats (tauri.rust-server.conf.json ships both).
