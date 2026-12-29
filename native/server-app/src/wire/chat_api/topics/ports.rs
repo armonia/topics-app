@@ -157,6 +157,9 @@ impl DefaultsHost for Defaults<'_> {
 }
 
 impl ArchiveHost for &Host {
+    fn drop_evidence(&self, topic_id: &str) {
+        crate::wire::worktrees::chat_archived(&self.app, topic_id);
+    }
     fn topic_by_id(&self, id: &str) -> Option<Value> {
         Host::topic_by_id(self, id)
     }
@@ -336,6 +339,9 @@ impl TopicsPorts for Ports<'_> {
     fn bind_claude_session(&self, session: &AdoptedSession) {
         let session = session.clone();
         self.0.write(move |db| bind_session(db, &session));
+    }
+    fn drop_evidence(&self, id: &str) {
+        crate::wire::worktrees::chat_archived(&self.0.app, id);
     }
     fn save_topics_and_unread(&self, topics: &[Value], unread: &[String], now: &str) {
         let (topics, unread, now) = (topics.to_vec(), unread.to_vec(), now.to_string());

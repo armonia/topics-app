@@ -32,6 +32,7 @@ import { askOpenQuestion, listOpenQuestions, openQuestionsContextContent } from 
 import { declaredWindowForModel } from "../../../server/usage/declared-windows";
 import type { Topic } from "../../../server/types";
 import { startDriver } from "./run";
+import { evidenceFolderOfChat } from "../../../server/services/chat-evidence";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-context-")));
 const home = join(root, "home");
@@ -157,6 +158,7 @@ function world(extra: Record<string, unknown> = {}) {
     memoryDir: instanceEntryPath(TOPIC_MEMORY, { stateDir: state }),
     declared: Object.fromEntries(topics.flatMap((t) => (t.model && declaredWindowForModel(t.model) ? [[t.model, declaredWindowForModel(t.model)]] : []))),
     home: homedir(),
+    evidenceDirs: Object.fromEntries(topics.map((t) => [t.id, evidenceFolderOfChat(db, t)])),
     ...extra,
   };
 }
