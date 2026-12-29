@@ -1,0 +1,42 @@
+[
+  {
+    "component": "client/src/components/Accounts/ResetCredits.tsx",
+    "widths": {
+      "375": "review-375-light.jpg",
+      "768": "review-768-light.jpg",
+      "1440": "review-1440-light.jpg",
+      "3440": "review-3440-light.jpg"
+    },
+    "reference": "review-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Accounts/AccountQuotasPane.tsx",
+    "widths": {
+      "375": "review-375-light.jpg",
+      "768": "review-768-light.jpg",
+      "1440": "review-1440-light.jpg",
+      "3440": "review-3440-light.jpg"
+    },
+    "reference": "review-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Accounts/ClaudeAccountCard.tsx",
+    "widths": {
+      "375": "review-375-light.jpg",
+      "768": "review-768-light.jpg",
+      "1440": "review-1440-light.jpg",
+      "3440": "review-3440-light.jpg"
+    },
+    "reference": "review-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Accounts/AccountInsights.tsx",
+    "widths": {
+      "375": "review-375-light.jpg",
+      "768": "review-768-light.jpg",
+      "1440": "review-1440-light.jpg",
+      "3440": "review-3440-light.jpg"
+    },
+    "reference": "review-1440-dark.jpg"
+  }
+]

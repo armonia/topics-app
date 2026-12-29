@@ -1,5 +1,47 @@
 [
   {
+    "version": "2.5.182",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "one git counts every branch outside main (#6408)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.181",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a reader who climbs slowly is not taken back to the bottom (#6337)",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.180",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "text": "replies are short, plain and say what is up to the person (#6208)",
+          "scope": "context"
+        }
+      ],
+      "fixes": [],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.179",
     "date": "2026-12-28",
     "sections": {

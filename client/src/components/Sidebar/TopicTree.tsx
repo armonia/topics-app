@@ -1,3 +1,4 @@
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
 import { NEW_TAB_LABEL } from '../../lib/browserTabLabel';
 import { createPortal } from 'react-dom';
@@ -8,12 +9,8 @@ import { boardIdForPath } from '../../lib/board';
 import { Dialog } from '../Shared/Dialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_ICON } from '../../lib/statusVisual';
-import { FileCode, FolderTree, GitBranch, ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, HardDrive, FileText, type LucideIcon, Share2, Gauge } from 'lucide-react';
-import {
-  usePendingActionStatus,
-  useTerminalPendingStatus,
-  useBrowserPendingStatus,
-} from '../../contexts/PendingActionContext';
+import { FileCode, FolderTree, GitBranch, ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, HardDrive, FileText, type LucideIcon, Share2, Gauge, Folder } from 'lucide-react';
+import { usePendingActionStatus, useTerminalPendingStatus, useBrowserPendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
 import { NewTabButton } from '../Shared/NewTabButton';
@@ -112,12 +109,22 @@ import { useArchivedSidebarPages } from './useArchivedSidebarPages';
 import { ProjectUsageLevel } from './ProjectUsageLevel';
 import { RowTail } from './RowTail';
 import { useFoldMergedProjects, useMergedParentPath } from './useFoldMergedProjects';
+import { useSidebarFolderRows } from './useSidebarFolderRows';
+import { useSidebarFolderDrag } from './useSidebarFolderDrag';
+import { SidebarFolders } from './SidebarFolders';
+import { MoveToFolderEntries } from './MoveToFolderEntries';
+import { FolderDialogHost } from './FolderDialogHost';
+import { withoutFiled } from '../../lib/sidebarFolderRows';
+import { revealSidebarFolder, useSidebarFolders } from '../../lib/sidebarFoldersStore';
+import { folderIdOfPin, folderPinKey } from '../../../../shared/sidebar-folders';
 import { useProjectFolderDrag } from './useProjectFolderDrag';
 import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolderState';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { FolderArchiveHint } from './FolderArchiveHint';
-import { useArchivedProjects } from '../../state/archivedProjects';
+import { MissingFolderHint } from './MissingFolderHint';
+import { useAskBeforeArchiveProject } from './useAskBeforeArchiveProject';
+import { useArchivedProjects, useRegisteredProjects } from '../../state/archivedProjects';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
 import { ProjectRowName } from './ProjectRowFacts';
 import { useMoveChat } from '@/hooks/useMoveChat';
@@ -182,6 +189,11 @@ function describeChildAttention(children: SidebarItem[] | undefined): string | u
   return `${total} da guardare: ${shown.join(' · ')}${rest > 0 ? ` · +altri ${rest}` : ''}`;
 }
 
+/** A pinned folder as a tile: a shortcut that opens the folder where it is. */
+function folderItem(folder: { id: string; name: string }): SidebarItem {
+  return { id: folderPinKey(folder.id), type: 'utility', name: folder.name, icon: 'Folder', lastActivity: 0, notificationCount: 0, archived: false, pinned: true };
+}
+
 // Utility-row glyphs, keyed by the icon NAME the builder lifts from
 // PANE_CONFIG — one lookup shared with the tab bar's config, no re-mapping
 // per utility type at the call sites.
@@ -189,6 +201,8 @@ const UTILITY_ROW_ICONS: Record<string, LucideIcon> = {
   Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, HardDrive, FileText,
   // A project's own views, when one is in another window (WINDOW-06).
   FileCode, FolderTree, GitBranch, Terminal: TerminalSquare,
+  // A pinned folder (`folderItem`).
+  Folder,
 };
 
 /** La pane della Board generale. È anche la sua chiave di fissaggio: al
@@ -543,7 +557,7 @@ export function TopicTree({
   onTopicDoubleClick,
   onTopicContextMenu,
   onArchiveTopic,
-  onArchiveProject,
+  onArchiveProject: archiveProject,
   onNewTopicInProject,
   onAddProjectPane,
   onProjectClick,
@@ -736,11 +750,13 @@ export function TopicTree({
   // buildSidebarItems reads each project's tab record from localStorage; a
   // record rewritten from the server (another device) must rebuild the tree too.
   const [projectPanesRev, setProjectPanesRev] = useState(0);
-  const archivedProjects = useArchivedProjects();
+  const onArchiveProject = useAskBeforeArchiveProject(archiveProject, terminalSessions);
+  const [archivedProjects, registeredProjects] = [useArchivedProjects(), useRegisteredProjects()];
   useEffect(() => subscribeProjectPanes(() => setProjectPanesRev((r) => r + 1)), []);
   const channels = useProjectChannels();
   const channelInFront = useChannelInFront();
-  const allItems = useFoldMergedProjects(useMemo(() => buildSidebarItems({
+  const projectNames = useProjectNames();
+  const allItems = useFoldMergedProjects(useMemo(() => { void projectNames; return buildSidebarItems({
     topics,
     channels,
     workspaceProjects,
@@ -759,8 +775,8 @@ export function TopicTree({
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-    archivedProjects,
-  }), [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, projectPanesRev]));
+    archivedProjects, registeredProjects,
+  }); }, [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, registeredProjects, projectPanesRev, projectNames]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -813,6 +829,8 @@ export function TopicTree({
       return next;
     });
   }, []);
+
+  const personFolderDrag = useSidebarFolderDrag(topics);
 
   // ── Fissati partition (render-side; the builder's sort stays untouched) ──
   // The pinned block lists EVERY pinned item — top-level rows AND project
@@ -921,6 +939,7 @@ export function TopicTree({
   // synthetic "closed tab" fallback.
   const openBrowserContextIds = useMemo(() => new Set(browserContexts.map(bc => bc.id)), [browserContexts]);
 
+  const folderTree = useSidebarFolders();
   const pinnedBlock = useMemo(() => {
     if (pinnedItems.length === 0) return [];
     const byId = new Map<string, SidebarItem>();
@@ -934,6 +953,11 @@ export function TopicTree({
     // utility dalle tab aperte, e la board ha già una riga dedicata sua — da lì
     // nascerebbero due «Board generale» nel momento in cui apri la tab. Fissata
     // vive nella griglia, non fissata nella sua riga in cima: mai in due posti.
+    const needle = searchQuery.trim().toLowerCase();
+    for (const folder of folderTree.folders) {
+      const pinned = pinnedItems.includes(folderPinKey(folder.id));
+      if (pinned && folder.name.toLowerCase().includes(needle)) byId.set(folderPinKey(folder.id), folderItem(folder));
+    }
     if (pinnedItems.includes(BOARD_ID)) {
       const q = searchQuery.trim().toLowerCase();
       if (q === '' || BOARD_LABEL.toLowerCase().includes(q)) {
@@ -951,13 +975,16 @@ export function TopicTree({
       const item = byId.get(id);
       return item && !stripPaneIds?.has(sidebarItemPaneId(item)) ? [item] : [];
     });
-  }, [filteredItems, pinnedItems, boardTaskCount, showBoardRow, searchQuery, stripPaneIds]);
+  }, [filteredItems, pinnedItems, boardTaskCount, showBoardRow, searchQuery, stripPaneIds, folderTree]);
   // The closed rows of no project close the list as one block of their own,
   // so none of them lands under a project row it has nothing to do with.
-  const unpinnedItems = useMemo(() => {
+  const unpinnedAll = useMemo(() => {
     const { rows, closedAppRows } = closedAppRowsLast(filteredItems.filter(i => !i.pinned && !stripPaneIds?.has(sidebarItemPaneId(i))));
     return [...rows, ...closedAppRows];
   }, [filteredItems, stripPaneIds]);
+  // The person's folders take their rows out of the list; a pinned one is in both.
+  const folderRows = useSidebarFolderRows(filteredItems, { query: searchQuery, topics, terminalSessions, attention });
+  const unpinnedItems = useMemo(() => withoutFiled(unpinnedAll, folderRows.filed), [unpinnedAll, folderRows.filed]);
 
   /**
    * Sfissare, con la rete quando serve.
@@ -1011,8 +1038,10 @@ export function TopicTree({
   // own background work is never under «Ti aspetta» (BG-4).
   const stateGroups = useMemo(() => {
     if (viewMode !== 'state') return null;
-    return groupSidebarItemsByState(unpinnedItems, attention);
-  }, [unpinnedItems, viewMode, attention]);
+    // A filed chat that waits or works still shows under its state; at rest it stays in its folder.
+    const groups = groupSidebarItemsByState(unpinnedAll, attention);
+    return { ...groups, rest: withoutFiled(groups.rest, folderRows.filed) };
+  }, [unpinnedAll, viewMode, attention, folderRows.filed]);
 
   // ── ⌘J: the next row waiting for your answer (CHAT-WAIT-03) ──────────────
   // The queue is built from `allItems` in every view, not from the rows drawn:
@@ -2015,6 +2044,8 @@ export function TopicTree({
     // its kind: a project or browser tile left out opened its pane inside a
     // group the window was not showing. The board alone knows its own way to
     // its window (`onOpenBoard`), and a second detour there would be a double.
+    const folderId = folderIdOfPin(item.id);
+    if (folderId !== null) { void revealSidebarFolder(folderId); return; }
     if (!(item.type === 'utility' && item.id === BOARD_ID && onOpenBoard)) goToHomeSpaceOf(item);
     switch (item.type) {
       case 'project':
@@ -2063,7 +2094,8 @@ export function TopicTree({
     const out = list.map(orderRow);
     if (!unpinPreview) return out;
     const tessera = pinnedBlock.find(i => i.id === unpinPreview);
-    if (!tessera) return out;
+    // A folder is already drawn where it is: unpinned, no row joins the list.
+    if (!tessera || folderIdOfPin(tessera.id) !== null) return out;
     // Se il pin è l'unica ancora, la riga di dopo NON esiste, e disegnarla
     // sarebbe la promessa che ha fatto sparire «edm contratto»: si vede la
     // riga posarsi al suo posto, si lascia, e al suo posto non c'è niente.
@@ -2095,6 +2127,17 @@ export function TopicTree({
     ));
     return out;
   };
+
+  const renderFolders = () => (
+    <SidebarFolders
+      nodes={folderRows.roots}
+      countsOf={folderRows.countsOf}
+      searching={!!searchQuery.trim()}
+      pinned={pinnedIds}
+      onTogglePin={onTogglePin}
+      renderRow={(item) => (item.type === 'project' ? renderProjectItem(item) : renderItem(item, 1))}
+    />
+  );
 
   const renderPinnedTiles = () => (
     <PinnedTiles
@@ -2166,6 +2209,8 @@ export function TopicTree({
       // superiore. E la board, che una riga nell'albero non ce l'ha.
       resolveItem={key => {
         if (key === BOARD_ID) return boardSidebarItem(boardTaskCount);
+        const folder = folderTree.folders.find((f) => folderPinKey(f.id) === key);
+        if (folder) return folderItem(folder);
         const stack = [...filteredItems];
         while (stack.length > 0) {
           const item = stack.pop()!;
@@ -2356,7 +2401,10 @@ export function TopicTree({
         // blocco dei fissati non conta — lì il drop è un riordino, e servirlo
         // due volte vorrebbe dire riordinare e sfissare nello stesso gesto.
         // A project row dragged in or out of a folder (capture: it wins over the rows' own targets).
-        {...folderDrag}
+        onDragStartCapture={personFolderDrag.onDragStartCapture}
+        onDragOverCapture={e => { if (personFolderDrag.onDragOver(e)) folderDrag.onDragEndCapture(); else folderDrag.onDragOverCapture(e); }}
+        onDropCapture={e => { if (!personFolderDrag.onDrop(e)) folderDrag.onDropCapture(e); }}
+        onDragEndCapture={() => { personFolderDrag.onDragEnd(); folderDrag.onDragEndCapture(); }}
         onDragOver={e => {
           if (!(onUnpinToList ?? onTogglePin) || !e.dataTransfer.types.includes(DND_TYPES.PINNED_TILE)) return;
           // Sopra i fissati l'anteprima si SPEGNE, e lo decide questo stesso
@@ -2464,6 +2512,7 @@ export function TopicTree({
                 sarebbe una seconda linea sopra la prima. I blocchi qui sono già
                 delimitati; a mancare è il confine fra le RIGHE dentro la card,
                 ed è lì che il separatore va (vedi sotto). */}
+            {renderFolders()}
             <div data-testid="sidebar-groups">
             {spaceCards.map(card => {
               const rows = bySpace.get(card.id) ?? [];
@@ -2502,6 +2551,7 @@ export function TopicTree({
                 {unpinnedItems.length > 0 && <div data-testid="pinned-divider" className="h-px bg-app-border mx-1.5 mt-1.5 mb-0.75" />}
               </>
             )}
+            {renderFolders()}
             <SidebarRowList data-testid="sidebar-timeline" className="relative" {...orderListProps('timeline', unpinnedItems)}>
               {pagedRows('timeline', unpinnedItems, withUnpinPreview)}
               {orderLine('timeline')}
@@ -2530,6 +2580,7 @@ export function TopicTree({
                 di attivo, e ti compare un'intestazione che sembra un gruppo.
                 Zero chrome quando non c'è niente da distinguere, come per il
                 gruppo unico. */}
+            {renderFolders()}
             {(() => {
               const soloIlResto = STATE_SECTIONS.every(({ key }) => key === 'rest' || stateGroups[key].length === 0);
               if (soloIlResto) {
@@ -2572,7 +2623,7 @@ export function TopicTree({
           </div>
         )}
 
-        {filteredItems.length === 0 && (
+        {filteredItems.length === 0 && folderRows.roots.length === 0 && (
           <div className="px-4 py-8 text-center text-compact text-app-text-muted">
             {tr(searchQuery ? 'sidebar.noResults' : 'sidebar.empty')}
           </div>
@@ -2640,6 +2691,7 @@ export function TopicTree({
       )}
 
       {/* Project context menu */}
+      <FolderDialogHost />
       {projectContextMenu && (
         <ContextMenuPortal
           open
@@ -2735,6 +2787,8 @@ export function TopicTree({
             </button>
           )}
           {onArchiveProject && !projectContextMenu.allArchived && <FolderArchiveHint projectPath={projectContextMenu.projectPath} />}
+          <MoveToFolderEntries key={`folders:${projectContextMenu.projectPath}`} entry={{ item: `project:${projectContextMenu.projectPath}` }} onDone={() => setProjectContextMenu(null)} />
+          <MissingFolderHint key={`missing:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} />
           <ProjectUsageLevel key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} lastActivity={projectContextMenu.lastActivity} hub={hubSection} />
           {/* Last, always: what is read after the menu opens is added at the end. */}
           <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
@@ -3080,6 +3134,7 @@ function TouchProjectAddMenu({ pp, allArchived, onNewTopicInProject, onAddProjec
           </button>
         )}
         {onArchiveProject && !allArchived && <FolderArchiveHint projectPath={pp} />}
+        <MissingFolderHint projectPath={pp} />
       </DropdownPortal>
     </div>
   );
@@ -3204,7 +3259,7 @@ function ProjectRowActions({
         )
       )}
       {onCloseTab || onForgetClosed ? (
-        <TabStateRing paneId={paneId} name={pp.split('/').filter(Boolean).pop() ?? pp} onCloseTab={onCloseTab} onForgetClosed={onForgetClosed} />
+        <TabStateRing paneId={paneId} name={getProjectLabel(pp)} onCloseTab={onCloseTab} onForgetClosed={onForgetClosed} />
       ) : onArchiveProject && (
         <ProjectArchiveButton
           projectPath={pp}

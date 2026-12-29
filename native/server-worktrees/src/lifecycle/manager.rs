@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
+use topics_server_core::worktree_birth;
 use topics_server_files::paths;
 
 use super::owner::{list_repo_worktrees, mark_owned, path_key, read_lock_off_disk, unlock_owned, worktree_admin_dir};
@@ -153,9 +154,18 @@ fn git_crypt_dir(project: &Path) -> Option<PathBuf> {
     Some(project.join(common.stdout.trim()).join("git-crypt")).filter(|dir| dir.exists())
 }
 
-/// `git worktree add`. The checkout of a git-crypt repository needs the key in
-/// the git dir of the worktree first, or its filter fails.
+/// `git worktree add`, by the turn host when there is one (`worktree_birth`,
+/// which handles git-crypt too). Without it: the checkout of a git-crypt
+/// repository needs the key in the git dir of the worktree first, or its filter
+/// fails.
 fn add_worktree(project: &Path, path: &str, add: &[&str]) -> Result<()> {
+    if let Some(born) = worktree_birth::by_turn_host(project, Path::new(path), add) {
+        if born.code == 0 {
+            return Ok(());
+        }
+        let message = format!("git worktree failed (exit {})", born.code);
+        return Err(WorktreeError::Operation { message, stderr: born.stderr.trim().to_owned(), code: Some(born.code) });
+    }
     let with = |first: &[&'static str]| must(project, &worktree_git_args(&[first, add].concat(), cfg!(windows)));
     let Some(key) = git_crypt_dir(project) else { return with(&["worktree", "add"]).map(|_| ()) };
     with(&["worktree", "add", "--no-checkout"])?;

@@ -9,6 +9,7 @@ import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { freshDb, makeCtx } from "../../server/routes/tasks-test-support";
 import { createTaskService, commentAsksHuman, isLandActionLabel, isPublishActionLabel, projectIdForPath, AUTO_PROJECT_ID, UNASSIGNED_PROJECT_ID } from "../../server/services/tasks";
+import { assertArchiveQuote } from "../../server/services/owner-request";
 import { createTaskAttemptStore } from "../../server/services/task-attempts";
 import { makeSheetWriter } from "../../server/services/delivery-sheet";
 import { branchAheadOfMain } from "../../server/services/own-branch";
@@ -204,6 +205,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     svc_merge: (input) => svc.merge(input),
     svc_review_decision: (input) => svc.reviewDecision(input),
     svc_assert_archivable: (input) => svc.assertArchivable(input),
+    svc_check_archive_owner_quote: ({ taskId, withChildren, note }) => assertArchiveQuote(world.db, taskId, { withChildren: withChildren === true, note: typeof note === "string" ? note : "" }),
     svc_detach_open_children: (input) => svc.detachOpenChildren(input),
     svc_archive: (input) => svc.archive(input),
     svc_bound_root_of: (id) => svc.boundRootOf(id),

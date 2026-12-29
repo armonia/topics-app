@@ -31,7 +31,9 @@ import { dragLeftHost } from '../../lib/dragLeave';
 import { errMessage } from '../../lib/errMessage';
 import { BAND_OWN_PROPERTY, CHAT_NOTICE_PROPERTY, chatNoticeHeight } from '../../lib/selectionStyles';
 import { sendFocusTopic } from '../../lib/focusMessaging';
-import type { MentionedFile } from './FileMentionMenu';
+import { useMentionDraft } from '../../hooks/useMentionDraft';
+import { mentionsPresent } from '../../lib/mentionSearch';
+import { encodeMentions, plainMentions } from '../../../../shared/mention';
 import { PinnedMessages } from './PinnedMessages';
 import { MessageList } from './MessageList';
 import { invokedName } from './commandMap';
@@ -52,6 +54,7 @@ import { findDeckAsk } from '../../state/pendingAsk';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
 import { answerOpenQuestion, parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
+import { traceViewAfterAnswer } from '../../lib/answerViewTrace';
 import { joinOpenQuestionParts, readableAnswers, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { LocalWaitBanner } from '../LocalWaits/LocalWaitBanner';
@@ -82,7 +85,7 @@ import { useSessionMessages } from '../../state/useSessionMessages';
 import { SideQuestionPanel } from './SideQuestionPanel';
 import { useSideQuestion } from './useSideQuestion';
 import { useSessionFlagValue } from '../../state/sessionFlags';
-import { uploadImages, withAttachedFiles, withContextFiles } from '../../lib/messageAttachments';
+import { uploadImages, withAttachedFiles } from '../../lib/messageAttachments';
 import { loadDraftAttachments, saveDraftAttachments } from '../../state/draftAttachments';
 import { useServedFromCache } from '../../state/historyFromCache';
 import { holdTopic } from '../../state/topicSubscriptions';
@@ -310,7 +313,7 @@ function ChatPaneComponent({
       if (!ok) toast.error(tr('chat.attachment.tooLarge'));
     });
   }, [topic.id, pendingImages, pendingFiles, toast, tr]);
-  const [mentionedFiles, setMentionedFiles] = useState<MentionedFile[]>([]);
+  const [mentions, setMentions] = useMentionDraft(topic.id);
   // Una BOZZA vuota si chiude da sé quando smetti di guardarla, e questa riga
   // è la sola cosa che le impedisce di portarsi via del lavoro: allegati e
   // immagini incollate vivono in memoria, non su localStorage, quindi chi
@@ -325,9 +328,9 @@ function ChatPaneComponent({
     if (!topic.id.startsWith('draft:') && !isProjectNewChat(topic.id)) return;
     setDraftDirty(
       topic.id,
-      message.trim().length > 0 || pendingFiles.length > 0 || pendingImages.length > 0 || mentionedFiles.length > 0,
+      message.trim().length > 0 || pendingFiles.length > 0 || pendingImages.length > 0,
     );
-  }, [topic.id, message, pendingFiles.length, pendingImages.length, mentionedFiles.length]);
+  }, [topic.id, message, pendingFiles.length, pendingImages.length]);
   const [uploading, setUploading] = useState(false);
   const [fileDragOver, setFileDragOver] = useState(false);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
@@ -386,7 +389,7 @@ function ChatPaneComponent({
   // Niente sfratto mentre c'è roba non ancora salvata da nessuna parte. Bozza,
   // coda e scroll sono già persistiti e sopravvivono da soli; questi no, e
   // uno smontaggio li perderebbe in silenzio.
-  usePaneHold(pendingImages.length > 0 || pendingFiles.length > 0 || mentionedFiles.length > 0
+  usePaneHold(pendingImages.length > 0 || pendingFiles.length > 0
     || editingMessage !== null || replyingTo !== null || uploading);
   const { fastMode, providerOverride, providerOnly, effort, topicsRouting, autonomy, setAutonomy, isDraftTopic, handleTopicsRoutingChange, handleProviderOverrideChange, handleProviderOnlyChange, handleEffortChange, defaultProviderLabel, pinnedModel, toggleFastMode, handlePermissionPolicyChange } = useComposerPicks({ topic, onUpdateTopic, toast });
   const [othersTyping, setOthersTyping] = useState(false);
@@ -813,16 +816,19 @@ function ChatPaneComponent({
   const handleCancelEdit = useCallback(() => {
     setEditingMessage(null);
     setMessage('');
-  }, [setMessage]);
+    setMentions(() => []);
+  }, [setMessage, setMentions]);
 
   const handleSubmitEdit = useCallback(async () => {
     if (!editingMessage || !editMessage || !message.trim()) return;
     const [answered] = parseOpenQuestionAnswer(editingMessage.content) ? splitOpenQuestionAnswers(editingMessage.content) : [];
-    const content = answered?.kind === 'answer' ? joinOpenQuestionParts([{ ...answered, answer: message.trim() }]) : message.trim();
+    const words = encodeMentions(message.trim(), mentionsPresent(message, mentions));
+    const content = answered?.kind === 'answer' ? joinOpenQuestionParts([{ ...answered, answer: words }]) : words;
     setEditingMessage(null);
     setMessage('');
+    setMentions(() => []);
     await editMessage(topic.sessionKey, editingMessage.id, content);
-  }, [editingMessage, editMessage, message, topic.sessionKey, setMessage]);
+  }, [editingMessage, editMessage, message, topic.sessionKey, setMessage, mentions, setMentions]);
 
   const handleSwitchBranch = useCallback(async (messageId: string, branchIndex: number) => {
     if (!switchBranch) return;
@@ -849,8 +855,8 @@ function ChatPaneComponent({
     if (!isGlobalOrchestrator) return;
     setPendingFiles([]);
     setPendingImages([]);
-    setMentionedFiles([]);
-  }, [isGlobalOrchestrator]);
+    setMentions(() => []);
+  }, [isGlobalOrchestrator, setMentions]);
 
   const resizeImageToBase64 = useCallback((file: File, maxDim = 1568): Promise<{ dataUrl: string; mimeType: string }> => {
     return new Promise((resolve, reject) => {
@@ -931,8 +937,10 @@ function ChatPaneComponent({
     // into prose (measured: `> first message\n\n/new` reached the CLI). The
     // quote stays armed for the next message.
     const invocation = invokedName(finalMessage) !== null;
-    const curFiles = [...pendingFiles], curImages = [...pendingImages], curReply = invocation ? null : replyingTo, curMentioned = [...mentionedFiles];
-    setMessage(''); setPendingFiles([]); setPendingImages([]); setMentionedFiles([]); if (!invocation) setReplyingTo(null);
+    const curFiles = [...pendingFiles], curImages = [...pendingImages], curReply = invocation ? null : replyingTo, curMentions = mentionsPresent(message, mentions);
+    setMessage(''); setPendingFiles([]); setPendingImages([]); setMentions(() => []); if (!invocation) setReplyingTo(null);
+    // The words first: what is wrapped around them below is not searched for `@`.
+    finalMessage = encodeMentions(finalMessage, curMentions);
     // The sizes of the attached pictures, read while they upload: the bubble draws them in their box (`attachmentSizes.ts`).
     const sized: PendingSize[] = [];
     if (curFiles.length > 0 || curImages.length > 0) {
@@ -947,8 +955,7 @@ function ChatPaneComponent({
         }
       } finally { setUploading(false); }
     }
-    if (curMentioned.length > 0) finalMessage = await withContextFiles(curMentioned.map((mf) => mf.path), finalMessage);
-    if (curReply) { const said = readableAnswers(curReply.content), qt = said.length > 120 ? said.slice(0, 120) + '...' : said; finalMessage = qt.split('\n').map(l => `> ${l}`).join('\n') + '\n\n' + finalMessage; }
+    if (curReply) { const said = plainMentions(readableAnswers(curReply.content)), qt = said.length > 120 ? said.slice(0, 120) + '...' : said; finalMessage = qt.split('\n').map(l => `> ${l}`).join('\n') + '\n\n' + finalMessage; }
 
     // A provisional name, the first words, until the AI gives the real one.
     if (finalMessage && currentMessages.length === 0 && topic.nameSource === 'auto') {
@@ -1152,6 +1159,7 @@ function ChatPaneComponent({
           blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
           onAnswer={async (q, answer) => {
             // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the server closes the question when it stores it.
+            traceViewAfterAnswer(topic.id, () => paneRootRef.current);
             const sent = await answerOpenQuestion(q, topic.sessionKey, answer, sendMessage);
             if (!sent) {
               toast.error(tr('openQuestion.failed'));
@@ -1339,7 +1347,7 @@ function ChatPaneComponent({
           // command does the same thing and shows its status and its outcome.
           if (c.startsWith('/') && (await handleSlashCommand(c))) return true;
           return sendMessage(topic.sessionKey, c, options);
-        }} othersTyping={othersTyping} othersTypingText={othersTypingText} mentionedFiles={mentionedFiles} setMentionedFiles={setMentionedFiles} fastMode={fastMode} onToggleFastMode={toggleFastMode} editingMessage={editingMessage} onCancelEdit={handleCancelEdit} onExportConversation={currentMessages.length > 0 ? handleExportConversation : undefined} providerOverride={providerOverride} onProviderOverrideChange={handleProviderOverrideChange} onProviderOnlyChange={handleProviderOnlyChange} topicsRouting={topicsRouting} onTopicsRoutingChange={handleTopicsRoutingChange} effort={effort} onEffortChange={handleEffortChange} defaultProviderLabel={defaultProviderLabel} pinnedModel={pinnedModel} onUpdateTopic={onUpdateTopic} onMessage={onWSMessage} controlsRef={composerControlsRef} />
+        }} othersTyping={othersTyping} othersTypingText={othersTypingText} mentions={mentions} setMentions={setMentions} fastMode={fastMode} onToggleFastMode={toggleFastMode} editingMessage={editingMessage} onCancelEdit={handleCancelEdit} onExportConversation={currentMessages.length > 0 ? handleExportConversation : undefined} providerOverride={providerOverride} onProviderOverrideChange={handleProviderOverrideChange} onProviderOnlyChange={handleProviderOnlyChange} topicsRouting={topicsRouting} onTopicsRoutingChange={handleTopicsRoutingChange} effort={effort} onEffortChange={handleEffortChange} defaultProviderLabel={defaultProviderLabel} pinnedModel={pinnedModel} onUpdateTopic={onUpdateTopic} onMessage={onWSMessage} controlsRef={composerControlsRef} />
         {/* The phone's button row, when this chat owns its band (`bandOwned` in
             App): a box at the foot of the block and not a padding, because the
             block's height is read from `contentRect`, which leaves padding out.

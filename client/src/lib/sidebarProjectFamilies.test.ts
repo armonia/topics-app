@@ -6,6 +6,7 @@
 import { describe, expect, test } from 'bun:test';
 import { projectIdForPath } from '../../../shared/board';
 import type { SidebarItem } from './buildSidebarItems';
+import { setProjectNames } from './projectLabel';
 import { foldMergedProjects } from './sidebarProjectFamilies';
 
 const PARENT = '/w/Shop/shopcms';
@@ -32,6 +33,16 @@ describe('foldMergedProjects', () => {
     const parent = out.find((i) => i.projectPath === PARENT)!;
     expect(parent.children!.map((c) => c.id)).toEqual(['c1', 'p1', 'c2']);
     expect(parent.children!.map((c) => c.viaProject)).toEqual(['shopcms-moduli', undefined, 'shopcms-moduli']);
+  });
+
+  test('a registered checkout still tags its topics with its folder, which tells the copy apart', () => {
+    setProjectNames([{ projectId: projectIdForPath(CHILD), name: 'Modules', path: CHILD }]);
+    try {
+      const out = foldMergedProjects([project(PARENT, [chat('p1', 10)]), project(CHILD, [chat('c1', 30)])], parentOf);
+      expect(out[0]!.children!.map((c) => c.viaProject)).toEqual(['shopcms-moduli', undefined]);
+    } finally {
+      setProjectNames([]);
+    }
   });
 
   test('separa (no link in the map) leaves everything as it was', () => {

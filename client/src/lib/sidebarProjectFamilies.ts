@@ -11,12 +11,13 @@
  * it becomes a project row INSIDE the parent's, listed even with nothing open.
  *
  * What stays as it was: `separa` links (the caller only passes merging ones), a
- * merged project the person pinned (they asked for its own row), and every row
- * whose parent has no entry and no known path (nothing to fold into).
+ * merged checkout the person pinned (they asked for its own row), and every row
+ * whose parent has no entry and no known path (nothing to fold into). A pinned
+ * project of a folder keeps its pin AND its place inside: the pin is a shortcut.
  */
 import { projectIdForPath } from '../../../shared/board';
 import { byAttentionThenActivity, type SidebarItem } from './buildSidebarItems';
-import { getProjectLabel } from './projectLabel';
+import { folderName, getProjectLabel } from './projectLabel';
 
 export interface FoldDeps {
   /** The folder of a board id, for a parent that has no entry yet (a parent with no topics of its own). */
@@ -29,7 +30,8 @@ export interface FoldDeps {
   orphans?: readonly string[];
 }
 
-const emptyProject = (path: string, archived: boolean): SidebarItem => ({
+/** The row of a project with nothing open. */
+export const emptyProject = (path: string, archived: boolean): SidebarItem => ({
   id: `project:${path}`,
   type: 'project',
   name: getProjectLabel(path),
@@ -66,14 +68,15 @@ export function foldMergedProjects(
   for (const item of items) {
     const board = boardOf(item);
     const parentBoard = board ? parentOf.get(board) : undefined;
-    const canFold = parentBoard !== undefined && !item.pinned && (entryOfBoard.has(parentBoard) || deps.pathOfBoard?.(parentBoard) !== undefined);
+    const member = !!board && !!deps.isFolderMember?.(board);
+    const canFold = parentBoard !== undefined && (!item.pinned || member) && (entryOfBoard.has(parentBoard) || deps.pathOfBoard?.(parentBoard) !== undefined);
     if (canFold) {
       const list = folded.get(parentBoard!) ?? [];
-      list.push(item);
+      list.push(item.pinned ? { ...item, pinOnly: undefined } : item);
       folded.set(parentBoard!, list);
-    } else {
-      kept.push(item);
     }
+    // The pinned one stays on the first level too, for the pinned block.
+    if (!canFold || item.pinned) kept.push(item);
   }
   // A folder lists every member, also the ones with no row of their own to move.
   for (const [childBoard, parentBoard] of parentOf) {
@@ -95,7 +98,8 @@ export function foldMergedProjects(
     const isMember = (kid: SidebarItem) => !!deps.isFolderMember?.(boardOf(kid)!);
     const members = kids.filter(isMember).map((kid) => ({ ...named(kid), inFolder: true })).sort((a, b) => a.name.localeCompare(b.name));
     const moved = kids.filter((kid) => !isMember(kid)).flatMap((kid) => {
-      const label = getProjectLabel(kid.projectPath ?? kid.name);
+      // A checkout is told by its folder: its registered name would not say which copy it is.
+      const label = folderName(kid.projectPath ?? kid.name);
       return (kid.children ?? []).map((row) => ({ ...row, viaProject: row.viaProject ?? label }));
     });
     // The folder's projects first, in a stable order; the chats after them.

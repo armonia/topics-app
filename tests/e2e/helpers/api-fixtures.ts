@@ -710,13 +710,18 @@ export async function deleteTask(
   projectId: string,
   taskId: string
 ): Promise<void> {
-  await request
+  // As the person: an agent may not archive a card the owner asked for (KANBAN-OWNER-ARCHIVE-01),
+  // and a card created by a test counts as one. A refusal left the card behind for the next test.
+  const res = await request
     .delete(`${BASE}/api/boards/${projectId}/tasks/${taskId}`, {
       ignoreHTTPSErrors: true,
+      headers: { "X-Topics-Action-Origin": "interface" },
     })
-    .catch((err) =>
-      console.warn(`[cleanup] deleteTask ${projectId}/${taskId}:`, err.message)
-    );
+    .catch((err) => {
+      console.warn(`[cleanup] deleteTask ${projectId}/${taskId}:`, err.message);
+      return null;
+    });
+  if (res && !res.ok() && res.status() !== 404) console.warn(`[cleanup] deleteTask ${projectId}/${taskId}: HTTP ${res.status()}`);
 }
 
 // --- Terminal session fixtures ---

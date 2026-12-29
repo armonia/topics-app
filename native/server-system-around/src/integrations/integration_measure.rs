@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use topics_server_core::worktree_birth;
 
 use super::jsx;
 use super::ports::{GitOut, IntegrationHost};
@@ -82,10 +83,16 @@ pub fn measure_integration(host: &dyn IntegrationHost, repo: &str, cards: &[Inte
     git(repo, &["worktree", "prune"], &[])?;
     let dir = super::temp_dir_in(&host.scratch_root()?, "topics-integrazione-").map_err(|e| e.to_string())?;
     let dir = dir.to_string_lossy().into_owned();
-    let added = git(repo, &["worktree", "add", "--detach", "--quiet", &dir, &base], &[])?;
-    if added.code != 0 {
+    let (code, stderr) = match worktree_birth::by_turn_host(Path::new(repo), Path::new(&dir), &["--detach", "--quiet", &dir, &base]) {
+        Some(born) => (born.code, born.stderr),
+        None => {
+            let added = git(repo, &["worktree", "add", "--detach", "--quiet", &dir, &base], &[])?;
+            (added.code, added.stderr)
+        }
+    };
+    if code != 0 {
         let _ = std::fs::remove_dir_all(&dir);
-        let why = format!("il checkout di integrazione non si crea: {}", jsx::head16(jsx::trim(&added.stderr), 200)); // allow-italian: card text Bun writes
+        let why = format!("il checkout di integrazione non si crea: {}", jsx::head16(jsx::trim(&stderr), 200)); // allow-italian: card text Bun writes
         return Ok(unmeasured(&measured, &conflicts, why, None, None));
     }
     let mut branch = String::new();
