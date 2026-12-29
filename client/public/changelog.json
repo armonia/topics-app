@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.182",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-e3439ee4-d82e-fotrz2 (card e3439ee4) (#6404)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.181",
     "date": "2026-12-28",
     "sections": {
