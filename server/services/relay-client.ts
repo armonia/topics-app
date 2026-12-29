@@ -981,6 +981,9 @@ const HEARTBEAT_TICK_MS = 1_000;
 const PING_EVERY_TICKS = 20;
 /** How many beats of silence make a thread dead. */
 const PONG_DEADLINE_TICKS = 10;
+/** A confirmed thread that lived this many beats did work: when the far side
+ *  drops it, the next attempt starts from the shortest wait. */
+const STABLE_TICKS = 5;
 
 export function creaRelayClient(deps: RelayDeps) {
   const now = deps.now ?? (() => Date.now());
@@ -1014,6 +1017,10 @@ export function creaRelayClient(deps: RelayDeps) {
   let beats = 0;
   /** A question is out and nothing has come back on this thread since. */
   let asking = false;
+  /** Beats lived by the current thread since its confirmation. */
+  let age = 0;
+  /** This side is closing the thread because the beat went unanswered. */
+  let silent = false;
   let sentShareRefs: string | null = null;
 
   /**
@@ -1073,6 +1080,8 @@ export function creaRelayClient(deps: RelayDeps) {
    *  its own wait. */
   function startHeartbeat(s: WebSocket): void {
     stopHeartbeat();
+    age = 0;
+    silent = false;
     const arm = (): void => {
       const t = setTimeout(tick, HEARTBEAT_TICK_MS);
       // Asking whether the relay is alive must not keep the process alive.
@@ -1082,6 +1091,7 @@ export function creaRelayClient(deps: RelayDeps) {
     const tick = (): void => {
       if (ws !== s || fermato) return;
       beats += 1;
+      age += 1;
       if (asking) {
         // Only silence closes. There is no "this relay is too old to answer"
         // exemption: every relay deployed since the first one (ffed59ad5)
@@ -1089,6 +1099,7 @@ export function creaRelayClient(deps: RelayDeps) {
         // answer is proof of life like any other (see `s.onmessage`).
         if (beats >= PONG_DEADLINE_TICKS) {
           log(`[relay] battito senza risposta: rifaccio il filo`);
+          silent = true;
           try { s.close(); } catch { /* already closed: `onclose` handles it */ }
           return;
         }
@@ -1186,7 +1197,8 @@ export function creaRelayClient(deps: RelayDeps) {
       // The backoff is NOT reset here, nor on `ready`: both happen on every
       // thread, including the ones a replaced meeting point accepts and then
       // leaves silent, and resetting on them pins the wait at one second
-      // forever. Only an answer to a beat resets it (`s.onmessage`).
+      // forever. An answer to a beat resets it (`s.onmessage`), and so does
+      // the drop of a thread that had lived a while (`riprova`).
       confermato = false;
       sentShareRefs = null;
       // The thread is open, but we do not yet know whether anyone is on the
@@ -1229,7 +1241,7 @@ export function creaRelayClient(deps: RelayDeps) {
       // for good on a relay that had never answered: exactly where the
       // 2026-09-13 zombie comes back.
       //
-      // The backoff is reset here and only here: a thread that answered a
+      // The backoff is reset here: a thread that answered a
       // question worked, so the next failure starts from the shortest wait.
       if (asking) { asking = false; beats = 0; tentativo = 0; }
       const m = leggiMessaggio((() => { try { return JSON.parse(String(e.data)); } catch { return null; } })());
@@ -1251,6 +1263,10 @@ export function creaRelayClient(deps: RelayDeps) {
       if (timerConfirmation) { clearTimeout(timerConfirmation); timerConfirmation = null; }
       // The beat belonged to this thread too: the next one starts its own.
       stopHeartbeat();
+      // A drop can come before the first question (20 beats in). Without this
+      // the waits climb past what the meeting point holds a request for. Not
+      // for a thread we closed for silence: that one had stopped working.
+      if (confermato && !silent && age >= STABLE_TICKS) tentativo = 0;
       confermato = false;
       // Le sessioni ospiti vivevano su QUESTO filo: alla riconnessione il relay
       // ne assegna di nuove, e tenere le vecchie vorrebbe dire leggere corpi
