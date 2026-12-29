@@ -63,3 +63,31 @@ it began and since when.
 #### Scenario: the server stops answering
 - **WHEN** all the async threads are taken for more than 15 seconds
 - **THEN** stderr SHALL name the blocking work that is open
+
+Two pieces of work of the Rust server SHALL NOT wait for each other without an
+end. Who holds the writer of the database, the turn of the sub-agents, the state
+of the freezer or the place of a project in the worktree queue SHALL NOT ask the
+dispatcher and wait for ever. Who holds the writer SHALL always find a reader. A
+write asked from inside another write of the same database SHALL be refused at
+once, with the lines of both. A question about a card that gets no answer in time SHALL count the card as at
+work, and its folder SHALL stay.
+
+#### Scenario: a sub-agent starts while the dispatcher wakes a chat
+- **GIVEN** a dispatcher that waits for the turn of the sub-agents
+- **WHEN** a sub-agent asks to start
+- **THEN** both SHALL go on
+
+#### Scenario: a closed card is cleaned up while the dispatcher is busy
+- **GIVEN** a dispatcher that does not answer
+- **WHEN** the cleanup asks whether the agent of the card is still at work
+- **THEN** the question SHALL end within its limit and the folder SHALL stay
+
+#### Scenario: every reader waits to write
+- **GIVEN** all the readers of the database held by work that waits for the writer
+- **WHEN** the work that holds the writer asks for a reader
+- **THEN** it SHALL get one, and every other work SHALL go on
+
+#### Scenario: a write is asked from inside a write
+- **GIVEN** a write that holds the writer of a database
+- **WHEN** its own work asks for another write of the same database
+- **THEN** the inner write SHALL be refused at once, and the outer one SHALL go on
