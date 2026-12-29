@@ -58,6 +58,8 @@ const NAME_CHAR = /[\p{L}\p{N}_-]/u;
 const SEGMENT = /^[^/\s"'`;&|<>()]*/;
 /** Long enough for a list of many chats in braces. */
 const SEGMENT_MAX = 4000;
+/** A piece in the middle of a pattern says which chat from this length on: a dash or one letter is in every id. */
+const PIECE_MIN = 4;
 const VARIABLE = /\$(?:\{[^}]*\}?|[a-z0-9_]*)/g;
 
 /** How `text` names the folder `key`: itself, through a pattern, or not (a file or folder inside it is another thing). */
@@ -87,9 +89,12 @@ function citationOf(text: string, key: string): Citation {
 function meansChat(c: Citation, reading: string, lines: boolean, chat: string): boolean {
   if (!c.bare && c.patterns.length === 0) return false;
   if (lines && reading.includes(`${chat}/`)) return true;
-  return c.patterns.some((p) =>
-    (p.includes("$") && reading.includes(chat))
-    || p.replace(VARIABLE, "*").split(/[*?[\]{},]/).some((piece) => piece !== "" && chat.includes(piece)));
+  return c.patterns.some((p) => {
+    if (p.includes("$") && reading.includes(chat)) return true;
+    const [start = "", ...inner] = p.replace(VARIABLE, "*").split(/[*?[\]{},]/);
+    return (start !== "" && chat.startsWith(start))
+      || inner.some((piece) => piece.length >= PIECE_MIN && /[\p{L}\p{N}]/u.test(piece) && chat.includes(piece));
+  });
 }
 
 const inside = (path: string, dir: string): boolean => {
