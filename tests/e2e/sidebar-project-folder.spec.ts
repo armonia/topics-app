@@ -20,6 +20,7 @@ import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { E2E_BASE } from "./helpers/test-server";
 import { videoAt } from "./video-evidence";
+import { shoot } from "./helpers/visual-proof";
 
 const test = base;
 hermetic(test);
@@ -346,6 +347,46 @@ test.describe("Sidebar folders", () => {
     expect(third.status()).toBe(409);
     const cycle = await page.request.post(`${api}/move`, { data: { ref: { folder: top }, folderId: inner.id } });
     expect(cycle.status()).toBe(409);
+  });
+
+  /** A folder with a project and, inside, a folder with another project. */
+  async function makeWrapped(request: APIRequestContext) {
+    const [one, two] = KEPT.map((name) => `project:${projects[name]!.path}`);
+    const top = await makeFolder(request, "e2e-wrap", { items: [one!] });
+    await makeFolder(request, "e2e-wrap-in", { parentId: top, items: [two!] });
+  }
+
+  test("TOPIC-FOLDER-03l: an open folder wraps what it holds, at both levels", async ({ page }) => {
+    const [one, two] = KEPT;
+    await makeWrapped(page.request);
+    await open(page);
+    await expect(within(page, "e2e-wrap-in", two!)).toBeVisible();
+
+    /** The card drawn right around a folder's header: how much it paints, and whether it holds the row. */
+    const card = (folder: string, row: string) => page.evaluate(([f, r]) => {
+      const header = document.querySelector(`[data-testid="sidebar-folder-${f}"] [data-sidebar-folder-head]`)!;
+      const box = header.parentElement!;
+      const held = box.querySelector(`[data-testid="project-toggle-${r}"]`)?.getBoundingClientRect();
+      const own = box.getBoundingClientRect();
+      const ground = getComputedStyle(box, "::before");
+      return {
+        painted: ground.content !== "none" && ground.backgroundColor !== "rgba(0, 0, 0, 0)" ? Number(ground.opacity) : 0,
+        holds: !!held && held.height > 0 && held.top >= own.top && held.bottom <= own.bottom && held.left >= own.left && held.right <= own.right,
+      };
+    }, [folder, row] as const);
+    await expect.poll(() => card("e2e-wrap", one!)).toEqual({ painted: 1, holds: true });
+    await expect.poll(() => card("e2e-wrap-in", two!)).toEqual({ painted: 1, holds: true });
+
+    // Shut, the inner one is a plain row again: a ground says «open».
+    await page.getByTestId("folder-toggle-e2e-wrap-in").click();
+    await expect.poll(async () => (await card("e2e-wrap-in", two!)).painted).toBe(0);
+  });
+
+  test("TOPIC-FOLDER-03m: pictures of the open folders at the four widths", async ({ page }) => {
+    test.slow();
+    await makeWrapped(page.request);
+    await open(page);
+    await shoot(page, "folder-wrap", folderBox(page, "e2e-wrap-in"), () => open(page));
   });
 
   test("TOPIC-FOLDER-03c: a project with an archived worktree goes into a folder", async ({ page }) => {

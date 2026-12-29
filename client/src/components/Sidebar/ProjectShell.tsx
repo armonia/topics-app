@@ -1,6 +1,6 @@
 import { useRef, type CSSProperties, type HTMLAttributes } from 'react';
 import { useFoldAlong } from '@/lib/foldMotion';
-import { COLUMN_GAP, PROJECT_ISLAND, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
+import { COLUMN_GAP, NESTED_ISLAND, PROJECT_ISLAND, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
 
 const ground = (share: number): Keyframe => ({ opacity: share });
 
@@ -25,6 +25,17 @@ function OwnShell({ open, children, ...rest }: ShellProps) {
       className={PROJECT_ISLAND}
       style={{ '--row-gap': `${COLUMN_GAP}px` } as CSSProperties}
     >
+      {children}
+    </div>
+  );
+}
+
+/** A folder inside a folder: open, it wraps what it holds like its parent does. */
+export function NestedFolderShell({ open, children, ...rest }: ShellProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFoldAlong(ref, open, ground, { pseudoElement: '::before' });
+  return (
+    <div {...rest} ref={ref} data-sidebar-flip="" data-project-island={open ? '' : undefined} className={NESTED_ISLAND}>
       {children}
     </div>
   );
