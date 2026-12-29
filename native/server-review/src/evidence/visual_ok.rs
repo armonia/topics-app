@@ -129,15 +129,14 @@ pub struct SightAsk<'a> {
     pub thread: &'a [VisualOkComment],
 }
 
-/// The sight-ok given by an independent reviewer: a standing merge verdict of an
-/// agent that did not write the delivery, with a proof, and nobody asking for a
-/// person's eye.
-pub fn delegated_sight_ok(
-    authors: &impl CommentAuthors,
-    ask: SightAsk<'_>,
-    delivery_authors: &[Option<String>],
-    preview_image: Option<&str>,
-) -> Option<DelegatedSightOk> {
+/// The merge verdicts standing on this review round, one per independent reviewer.
+struct Standing<'a> {
+    verdicts: Vec<(String, &'a VisualOkComment)>,
+    after: Vec<&'a VisualOkComment>,
+}
+
+/// `None` when any reviewer says otherwise, none spoke, or somebody asks for a person's eye.
+fn standing_merge_verdicts<'a>(authors: &impl CommentAuthors, ask: SightAsk<'a>, delivery_authors: &[Option<String>]) -> Option<Standing<'a>> {
     if is_match(&HUMAN_EYE, &replace_all(&QUOTED, ask.brief, |_| " ")) {
         return None;
     }
@@ -164,17 +163,31 @@ pub fn delegated_sight_ok(
             None => standing.push((who, comment, word)),
         }
     }
-    if standing.iter().any(|(.., word)| !MERGE_WORDS.contains(&word.as_str())) {
+    if standing.is_empty() || standing.iter().any(|(.., word)| !MERGE_WORDS.contains(&word.as_str())) {
         return None;
     }
-    let (reviewer, verdict, _) = standing.last()?;
+    let verdicts = standing.into_iter().map(|(who, comment, _)| (who.to_owned(), comment)).collect();
+    Some(Standing { verdicts, after })
+}
+
+/// The sight-ok given by an independent reviewer: a standing merge verdict of an
+/// agent that did not write the delivery, with a proof, and nobody asking for a
+/// person's eye.
+pub fn delegated_sight_ok(
+    authors: &impl CommentAuthors,
+    ask: SightAsk<'_>,
+    delivery_authors: &[Option<String>],
+    preview_image: Option<&str>,
+) -> Option<DelegatedSightOk> {
+    let Standing { verdicts, after } = standing_merge_verdicts(authors, ask, delivery_authors)?;
+    let (reviewer, verdict) = verdicts.last()?;
     let mut proofs = Vec::new();
     let media = after.iter().flat_map(|c| c.media.iter().flatten()).map(String::as_str);
     media.chain(preview_image.filter(|p| !p.is_empty())).filter(|m| is_match(&VISUAL_PROOF, m)).for_each(|m| push_new(&mut proofs, m));
-    for (_, comment, _) in &standing {
+    for (_, comment) in &verdicts {
         non_visual_evidence_of(comment.content.as_deref()).iter().for_each(|e| push_new(&mut proofs, e));
     }
-    (!proofs.is_empty()).then(|| DelegatedSightOk { verdict_id: verdict.id.clone(), reviewer: (*reviewer).to_owned(), proofs })
+    (!proofs.is_empty()).then(|| DelegatedSightOk { verdict_id: verdict.id.clone(), reviewer: reviewer.clone(), proofs })
 }
 
 /// The reason to hold the land, or `None` when it may go ahead.
@@ -226,6 +239,34 @@ fn commit_of(raw: Option<&str>) -> String {
     trim(raw.unwrap_or_default()).to_lowercase()
 }
 
+fn delivery_authors_of(authors: &impl CommentAuthors, card: &HoldCard) -> Vec<Option<String>> {
+    let mut all = vec![Some(authors.agent_author(card.task.assigned_topic_id.as_deref()))];
+    all.extend(card.comments.iter().filter(|c| c.kind.as_deref() == Some("delivery")).map(|c| c.author.clone()));
+    all
+}
+
+/// True when independent reviewers said "unire" on the delivery now in review, and none said otherwise.
+pub fn merge_verdict_stands(authors: &impl CommentAuthors, card: &HoldCard) -> bool {
+    let task = &card.task;
+    if commit_of(task.delivery_commit.as_deref()).is_empty() || task.review_at.as_deref().is_none_or(str::is_empty) {
+        return false;
+    }
+    let ask = SightAsk { brief: &task.brief(), review_at: task.review_at.as_deref(), thread: &card.comments };
+    standing_merge_verdicts(authors, ask, &delivery_authors_of(authors, card)).is_some()
+}
+
+/// How the note of a land that found nothing to merge opens.
+const NOTHING_TO_LAND_HEAD: &str = "Niente da atterrare:"; // allow-italian: the text a person reads on the card
+
+/// The delivery now in review was judged "unire" and its land found nothing to merge: no other review is owed on it.
+pub fn judged_with_nothing_to_land(authors: &impl CommentAuthors, card: &HoldCard) -> bool {
+    let since_review = card.task.review_at.as_deref().unwrap_or_default();
+    let found = card.comments.iter().any(|c| {
+        c.content.as_deref().is_some_and(|t| t.starts_with(NOTHING_TO_LAND_HEAD)) && c.created_at.as_deref().unwrap_or_default() >= since_review
+    });
+    found && merge_verdict_stands(authors, card)
+}
+
 /// The delegated sight-ok of a card in review, read from the card alone. Checks
 /// red on the delivered commit deny it; checks not measured yet do not.
 pub fn delegated_sight_of_card(authors: &impl CommentAuthors, card: &HoldCard) -> Option<DelegatedSightOk> {
@@ -240,8 +281,7 @@ pub fn delegated_sight_of_card(authors: &impl CommentAuthors, card: &HoldCard) -
             return None;
         }
     }
-    let mut delivery_authors = vec![Some(authors.agent_author(task.assigned_topic_id.as_deref()))];
-    delivery_authors.extend(card.comments.iter().filter(|c| c.kind.as_deref() == Some("delivery")).map(|c| c.author.clone()));
+    let delivery_authors = delivery_authors_of(authors, card);
     let ask = SightAsk { brief: &task.brief(), review_at: task.review_at.as_deref(), thread: &card.comments };
     delegated_sight_ok(authors, ask, &delivery_authors, task.preview_image.as_deref())
 }

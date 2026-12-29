@@ -145,7 +145,7 @@ impl<'a> Landing<'a> {
         }
         if ports.commits.content_was_on_main(&self.repo, &self.branch, &self.base)? {
             eprintln!("[task-automerge] {}: content already in {} history (squash-merged), nothing to land", self.branch, self.base);
-            return Ok(Some(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main: None }));
+            return Ok(Some(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main: None, empty_against_main: false }));
         }
         // In GitHub's queue the merge group decides: no realign, no local gate, no push.
         if let Some(held) = self.queue_hold()? {
@@ -282,7 +282,15 @@ impl<'a> Landing<'a> {
                 }
             }
         }
-        Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main })
+        // Verified against main itself, never deduced from the empty merge: a delivery with no commit proves nothing.
+        let empty_against_main = match self.delivered() {
+            Some(sha) => {
+                let commits = self.ports.commits.as_ref();
+                commits.commit_is_in(&self.repo, sha, &self.main_ref)? == Some(true) || commits.content_is_on_main(&self.repo, sha, &self.main_ref)?
+            }
+            None => false,
+        };
+        Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main, empty_against_main })
     }
 
     /// A branch is pruned after a good land, so a missing one is not a loss by

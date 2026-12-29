@@ -114,7 +114,7 @@ export type AutoMergeResult =
        */
       realignConflict?: { behind: number; files: string[] };
     }
-  | { status: "nothing"; branch: string; deliveryDrift?: string | null; onMain?: OnMainProof }
+  | { status: "nothing"; branch: string; deliveryDrift?: string | null; onMain?: OnMainProof; emptyAgainstMain?: boolean }
   | { status: "skipped"; reason: string; code?: LandSkipCode; /** A sentence for the card's thread even though nothing failed (a pull request put back in the merge queue). */ note?: string };
 
 /**
@@ -1329,7 +1329,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       const sha = delivery?.commit?.trim() ?? "";
       const missing = sha ? await notOnMain(repoPath, sha, mainRef, branch) : null;
       const onMain = missing ? await contentProof(runGit, repoPath, sha, mainRef, taskId) : null;
-      return missing && !onMain ? { status: "skipped", code: "not-on-main", reason: missing } : { status: "nothing", branch, deliveryDrift: drift, ...(onMain && { onMain }) };
+      if (missing && !onMain) return { status: "skipped", code: "not-on-main", reason: missing };
+      // Verified against main itself, never deduced from the empty merge: a delivery with no commit proves nothing.
+      const empty = !!sha && ((await commitIsIn(repoPath, sha, mainRef, { runGit })) === true || await branchContentIsOnMain(repoPath, sha, mainRef, runGit));
+      return { status: "nothing", branch, deliveryDrift: drift, ...(onMain && { onMain }), ...(empty && { emptyAgainstMain: true }) };
     }
 
     /** The full sha the bar measured (`noRealign` only), set by the pin check below. The merge takes THIS, never the branch name: a name is read again at the merge. */

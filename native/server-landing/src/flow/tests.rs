@@ -368,3 +368,34 @@ fn a_decided_land_is_asked_about_its_conflict_before_the_measure() {
     c.flow.sweep_auto_land().unwrap();
     assert_eq!(c.called("remeasure"), 1);
 }
+
+fn judged_case(answers: Value, comments: Value) -> Case {
+    let mut all = json!({ "settings": { "reviewChecks": [{ "name": "unit", "cmd": "bun test" }], "dispatchAutoMerge": true }, "confirm": [true], "mergeVerdict": [true] });
+    merge(&mut all, answers);
+    let world = World::new(&json!({ "task": card(json!({ "reviewAt": "2026-12-29T00:00:00.000Z" })), "comments": comments, "answers": all, "rows": {} })).unwrap();
+    let flow = world.flow(World::quick(), LandingQueue::default());
+    Case { world, flow }
+}
+
+/// LAND-35: a node has no checkout here, so the land's own reading of the repository is the proof.
+#[test]
+fn an_empty_node_delivery_with_a_standing_verdict_closes_on_the_automatic_land() {
+    let nothing = json!({ "status": "nothing", "branch": "topics/x", "deliveryDrift": null, "emptyAgainstMain": true });
+    let c = judged_case(json!({ "merge": [nothing] }), json!([]));
+    let recheck: BeforeMerge = Arc::new(|_| Ok(None));
+    c.flow.land_task("p1", "t1", LandRunOpts { recheck: Some(recheck), ..LandRunOpts::default() }).unwrap();
+    assert_eq!(c.status(), "done");
+    assert!(c.said("Niente da fondere"));
+}
+
+/// LAND-35: a commit judged and found empty of work to merge is not reviewed again.
+#[test]
+fn a_judged_delivery_with_nothing_to_land_gets_no_second_review() {
+    let note = json!([{ "content": "Niente da atterrare: nothing.", "createdAt": "2026-12-29T01:00:00.000Z" }]);
+    let mut answers = pass_answers("sense");
+    merge(&mut answers, json!({ "sense": [{ "kind": "person", "why": "again" }] }));
+    let c = judged_case(answers, note);
+    c.flow.start_scheduled_pass(&c.world.task(), true);
+    assert_eq!(c.called("review"), 0);
+    assert_eq!(c.called("door"), 0);
+}

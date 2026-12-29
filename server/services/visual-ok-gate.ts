@@ -130,20 +130,14 @@ export interface DelegatedSightOk {
   proofs: string[];
 }
 
-/**
- * The sight-ok given by an independent reviewer, when the board allows it.
- * It needs, together: a verdict "unire" written by an agent signature that is a real session and NOT one of the
- * delivery's authors, a proof (an image or video on the thread or the card preview, OR non-visual evidence named
- * in the verdict: tests, mutations, `file:line`), no request for a person's eye in the brief, and no reviewer
- * saying a human eye is needed. CI stays the business of the land's other gates.
- */
-export function delegatedSightOk(args: {
+/** The merge verdicts standing on this review round (one per independent reviewer), or null when any of them
+ * says otherwise, none spoke, or somebody asks for a person's eye. */
+function standingMergeVerdicts(args: {
   brief: string;
   reviewAt?: string | null;
   thread: ReadonlyArray<VisualOkComment>;
   deliveryAuthors: ReadonlyArray<string | null | undefined>;
-  previewImage?: string | null;
-}): DelegatedSightOk | null {
+}): { standing: { c: VisualOkComment; word: string }[]; after: VisualOkComment[]; reviewerOf: (c: VisualOkComment) => string | null } | null {
   if (HUMAN_EYE_RE.test(args.brief.replace(QUOTED_RE, " "))) return null;
   const mine = new Set(args.deliveryAuthors.map((a) => canonicalAgentAuthor(a)).filter((a): a is string => !!a));
   const after = args.thread.filter((c) => !args.reviewAt || (!!c.createdAt && c.createdAt >= args.reviewAt));
@@ -165,6 +159,26 @@ export function delegatedSightOk(args: {
   }
   const standing = [...lastOf.values()];
   if (standing.length === 0 || standing.some((v) => !MERGE_WORDS.has(v.word))) return null;
+  return { standing, after, reviewerOf };
+}
+
+/**
+ * The sight-ok given by an independent reviewer, when the board allows it.
+ * It needs, together: a verdict "unire" written by an agent signature that is a real session and NOT one of the
+ * delivery's authors, a proof (an image or video on the thread or the card preview, OR non-visual evidence named
+ * in the verdict: tests, mutations, `file:line`), no request for a person's eye in the brief, and no reviewer
+ * saying a human eye is needed. CI stays the business of the land's other gates.
+ */
+export function delegatedSightOk(args: {
+  brief: string;
+  reviewAt?: string | null;
+  thread: ReadonlyArray<VisualOkComment>;
+  deliveryAuthors: ReadonlyArray<string | null | undefined>;
+  previewImage?: string | null;
+}): DelegatedSightOk | null {
+  const found = standingMergeVerdicts(args);
+  if (!found) return null;
+  const { standing, after, reviewerOf } = found;
   const verdict = standing[standing.length - 1]!.c;
   const visual = [...after.flatMap((c) => c.media ?? []), ...(args.previewImage ? [args.previewImage] : [])].filter((m) => VISUAL_PROOF_RE.test(m));
   const evidence = standing.flatMap((v) => nonVisualEvidenceOf(v.c.content));
@@ -208,9 +222,30 @@ export function delegatedSightOfCard(got: { task: HoldTask; comments?: ReadonlyA
     brief: `${got.task.text}\n${got.task.description ?? ""}`,
     reviewAt: got.task.reviewAt ?? null,
     thread: got.comments ?? [],
-    deliveryAuthors: [agentAuthor(got.task.assignedTopicId), ...(got.comments ?? []).filter((c) => c.kind === "delivery").map((c) => c.author)],
+    deliveryAuthors: deliveryAuthorsOf(got.task, got.comments ?? []),
     previewImage: got.task.previewImage ?? null,
   });
+}
+
+const deliveryAuthorsOf = (task: HoldTask, comments: ReadonlyArray<VisualOkComment>) =>
+  [agentAuthor(task.assignedTopicId), ...comments.filter((c) => c.kind === "delivery").map((c) => c.author)];
+
+/** True when independent reviewers said "unire" on the delivery now in review, and none said otherwise. */
+export function mergeVerdictStands(got: { task: HoldTask; comments?: ReadonlyArray<VisualOkComment> }): boolean {
+  const { task } = got;
+  if (!task.deliveryCommit || !task.reviewAt) return false;
+  const thread = got.comments ?? [];
+  return !!standingMergeVerdicts({ brief: `${task.text}\n${task.description ?? ""}`, reviewAt: task.reviewAt, thread, deliveryAuthors: deliveryAuthorsOf(task, thread) });
+}
+
+/** How the note of a land that found nothing to merge opens. */
+export const NOTHING_TO_LAND_HEAD = "Niente da atterrare:"; // allow-italian: the text a person reads on the card
+
+/** The delivery now in review was judged "unire" and its land found nothing to merge: no other review is owed on it. */
+export function judgedWithNothingToLand(got: { task: HoldTask; comments?: ReadonlyArray<VisualOkComment> }): boolean {
+  const since = got.task.reviewAt ?? "";
+  const found = (got.comments ?? []).some((c) => (c.content ?? "").startsWith(NOTHING_TO_LAND_HEAD) && (c.createdAt ?? "") >= since);
+  return found && mergeVerdictStands(got);
 }
 
 /**
