@@ -45,7 +45,7 @@ describe("the machine ceiling and chats waiting for a person", () => {
 });
 
 describe("the cost of counting the places", () => {
-  // @covers TURN-CEILING-06
+  // @covers TURN-CEILING-07
   test("twenty turns asking at once read each open chat once", () => {
     let reads = 0;
     const db = { query: () => ({ get: () => { reads += 1; return null; } }) } as unknown as Database;
