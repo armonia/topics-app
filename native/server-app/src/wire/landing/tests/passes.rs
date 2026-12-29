@@ -65,6 +65,8 @@ async fn a_merged_pull_request_closes_its_card_and_a_silent_github_changes_nothi
     let repo = folder.0.join("repo");
     repository(&repo);
     git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
+    // Nobody can fetch that address here: this main is its own truth, or no card would close on it.
+    git(&repo, &["config", "topics.publishMain", "false"]);
     delivered_card(&app, &repo);
     let (desk, bin) = (desk(&app), folder.0.join("bin"));
     program(&bin, "gh", "exit 1");
@@ -698,4 +700,58 @@ async fn a_merge_moves_every_wait_to_the_survivor_without_closing_a_ring() {
     let blockers = |id: &str| value(&app, &format!("SELECT group_concat(blocker_id, ',') FROM (SELECT blocker_id FROM task_dependencies WHERE task_id = '{id}' ORDER BY blocker_id)"));
     assert_eq!(blockers("w").as_deref(), Some("k,new"), "the wait follows the survivor");
     assert_eq!(blockers("up").as_deref(), Some("old"), "repointed it would ring with the survivor");
+}
+
+/// `t1` merged into `main` for real and pushed, green on its commit and due for the hourly pass.
+fn merged_and_due(folder: &Folder, app: &Arc<App>, reverted: bool) {
+    let (repo, _) = published(folder, app);
+    land_by_hand(&repo);
+    if reverted {
+        git(&repo, &["revert", "--no-edit", "-m", "1", "HEAD"]);
+    }
+    git(&repo, &["push", "-q", "origin", "main"]);
+    let head = git(&repo, &["rev-parse", "topics/card"]);
+    let board = topics_server_usage::projects::project_id_for_path(&repo.to_string_lossy());
+    sql(
+        app,
+        format!(
+            r#"INSERT INTO board_settings (project_id, max_agents, dispatch_auto_merge, review_checks) VALUES ('{board}', 2, 1, '[{{"name":"t","cmd":"true"}}]');
+               INSERT INTO board_workflow_rules (scope, scheduled_review_minutes, updated_at) VALUES ('*', 10, 'x');
+               UPDATE tasks SET checks_state = 'pass', checks_commit = '{head}', checks_json = '[{{"name":"t","cmd":"true","ok":true}}]', review_at = '2026-01-01T00:00:00.000Z' WHERE id = 't1';"#
+        ),
+    );
+    dispatcher(app);
+}
+
+async fn hourly_pass(app: &Arc<App>) -> String {
+    blocking(&desk(app), |desk| desk.sweep_auto_land()).await.unwrap();
+    let until = std::time::Instant::now() + LANDS;
+    loop {
+        if let Some(outcome) = value(app, "SELECT (SELECT outcome FROM scheduled_review_outcomes WHERE task_id = 't1' LIMIT 1)") {
+            return outcome;
+        }
+        assert!(std::time::Instant::now() < until, "the pass never ended");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// LAND-35: the hourly pass asks the real question of main, not ancestry alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hourly_pass_does_not_close_a_merge_that_was_reverted() {
+    let folder = Folder::new("pass-reverted");
+    let app = app(&folder);
+    merged_and_due(&folder, &app, true);
+    assert_eq!(hourly_pass(&app).await, "person");
+    assert_eq!(status_of_card(&app), "review");
+    let rows = value(&app, "SELECT checks_json FROM tasks WHERE id = 't1'").unwrap();
+    assert!(!rows.contains(topics_server_landing::auto_merge::SCHEDULED_REVIEW_PREFIX), "{rows}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hourly_pass_closes_work_that_is_still_on_main() {
+    let folder = Folder::new("pass-there");
+    let app = app(&folder);
+    merged_and_due(&folder, &app, false);
+    assert_eq!(hourly_pass(&app).await, "landed");
+    assert_eq!(status_of_card(&app), "done");
 }
