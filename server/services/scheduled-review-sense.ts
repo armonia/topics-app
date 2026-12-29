@@ -200,15 +200,19 @@ export function parseSense(raw: string, nonce: string): SenseVerdict {
     const envelope = JSON.parse(raw) as { result?: unknown };
     if (typeof envelope.result === "string") text = envelope.result;
   } catch { /* not an envelope: read the text as it is */ }
-  let v: { nonce?: unknown; verdict?: unknown; note?: unknown; why?: unknown; text?: unknown; class?: unknown; missing?: unknown };
+  let v: { nonce?: unknown; verdict?: unknown; note?: unknown; why?: unknown; text?: unknown; class?: unknown; missing?: unknown; requests?: unknown };
   try { v = JSON.parse(text.trim()); } catch { return { kind: "unmeasured", why: "the reviewer's answer is not a single JSON object" }; }
   if (!v || typeof v !== "object" || Array.isArray(v)) return { kind: "unmeasured", why: "the reviewer's answer is not a single JSON object" };
   if (v.nonce !== nonce) return { kind: "unmeasured", why: "the reviewer's answer does not carry this pass's nonce" };
   // A list is taken line by line: a reviewer that sends the requests as an array must not lose them.
   const str = (x: unknown) => (typeof x === "string" ? x : Array.isArray(x) ? x.filter((l) => typeof l === "string").join("\n") : "").trim();
-  if (v.verdict === "ok") return { kind: "ok", note: str(v.note) || "il diff fa ciò che chiede la card" };
+  const lines = (x: unknown) => str(x).split("\n").map((l) => l.trim()).filter(Boolean);
+  if (v.verdict === "ok") {
+    const requests = lines(v.requests);
+    return { kind: "ok", note: str(v.note) || "il diff fa ciò che chiede la card", ...(requests.length > 0 ? { requests } : {}) };
+  }
   if (v.verdict === "reject" && str(v.why)) {
-    const missing = str(v.missing).split("\n").map((l) => l.trim()).filter(Boolean);
+    const missing = lines(v.missing);
     return { kind: "reject", why: str(v.why), ...(missing.length > 0 ? { missing } : {}) };
   }
   if (v.verdict === "answer" && str(v.text)) return { kind: "answer", text: str(v.text) };

@@ -100,7 +100,12 @@ pub enum InspectionReport {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SenseVerdict {
-    Ok { note: String },
+    Ok {
+        note: String,
+        /// The list the chat check writes, one line per request (request-audit.ts).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        requests: Vec<String>,
+    },
     Reject {
         why: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -321,7 +326,7 @@ fn sense_covered<D: ReviewDoors + ?Sized>(
     let mut notes = Vec::new();
     for index in 1..=chunks {
         match one(SenseOptions { chunk: Some(Chunk { index, of: chunks }), technical_ask: technical, ..Default::default() })? {
-            SenseVerdict::Ok { note } => notes.push(note),
+            SenseVerdict::Ok { note, .. } => notes.push(note),
             other => return Ok(Sensed::Verdict(other)),
         }
     }
@@ -333,7 +338,7 @@ fn sense_covered<D: ReviewDoors + ?Sized>(
         }));
     }
     let note = if chunks == 1 { notes.swap_remove(0) } else { js::head(&format!("giudicata in {chunks} pezzi: {}", notes.join("\n")), MAX_SENSE_TEXT).into_owned() };
-    Ok(Sensed::Verdict(SenseVerdict::Ok { note }))
+    Ok(Sensed::Verdict(SenseVerdict::Ok { note, requests: Vec::new() }))
 }
 
 /// A card in review with no branch and no commit: closed only on the proof in its thread.
@@ -508,7 +513,7 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
         SenseVerdict::Answer { text } => {
             return if deps.answer(card, &text) { verdict(Outcome::Answered, "a technical question answered") } else { skipped() };
         }
-        SenseVerdict::Ok { note } => note,
+        SenseVerdict::Ok { note, .. } => note,
     };
     if open_question(card, policy).is_some() {
         return verdict(Outcome::Person, "the card carries a question");

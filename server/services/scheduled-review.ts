@@ -120,7 +120,8 @@ export type InspectionReport =
  * on the same mistaken idea).
  */
 export type SenseVerdict =
-  | { kind: "ok"; note: string }
+  /** `requests` is the list the chat check writes, one line per request (request-audit.ts). */
+  | { kind: "ok"; note: string; requests?: string[] }
   /** `missing` quotes the person's words of each request a reading found unanswered (request-audit.ts). */
   | { kind: "reject"; why: string; mark?: string; missing?: string[] }
   /** A technical question the agent put to a person, answered by the reviewer. */

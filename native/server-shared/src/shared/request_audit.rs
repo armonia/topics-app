@@ -28,11 +28,12 @@ const MAX_DELIVERED: usize = 32_000;
 const MIN_COMMAND: usize = 80;
 
 /// The statuses every request gets. Both callers judge with the same words.
-pub const REQUEST_RULES: [&str; 8] = [
+pub const REQUEST_RULES: [&str; 9] = [
     r#"Requests (MESSAGE): list EVERY explicit request the person made, one line each: "done (proof)", "covered by <card id>" (a card in OTHER-CARDS asks for it), "superseded by <the person's newer words>" (LATER or a later message decides otherwise; quote it) or "missing"."#,
     r#"A request is a thing the person wants done, changed or answered, and each separate thing is its own request. How to do it (constraints, style, tools, what not to touch), background, and the details or examples of a request are not requests: they get no line of their own and never make one missing."#,
     r#"A constraint or a condition put on a request ("without X", "only if Y", "keep W as it is", "do not touch Z") is never a line of the list, not even when it was not respected."#,
-    r#"A request the agent really tried and that someone else refused (a permission, a service, a person) is "done (tried, refused: the refusal)" when the agent told the person, even though the result they wanted did not happen: what was asked was the action. Never tried, or only the agent saying it cannot be done, is "missing"."#,
+    r#"A request the agent really tried and that someone else refused (a permission, a service, a person) is "done (tried, refused: the refusal)" when the agent told the person, even though the result they wanted did not happen: what was asked was the action. So is every further step that could only follow if that one had worked. Never tried, or only the agent saying it cannot be done, is "missing"."#,
+    r#"When what was asked was to check, look for, stop or fix something, a card outcome or an answer saying there was nothing to find, to stop or to change is that request done: a result that is "none" is a result."#,
     r#"Dates in [brackets] are when the person wrote: count "today", "yesterday" or "the last N days" in a request from that date, never from now."#,
     r#"A [done] card with an "outcome:" covers only what that outcome says was delivered: a request the outcome leaves out, or says was not done, is not covered by that card, whatever its title says."#,
     r#"Only "missing" blocks. A request covered or superseded never does. An agent saying it is done is not a proof on its own; a question or a request to explain is done when the agent's words answer it."#,
@@ -153,6 +154,8 @@ pub struct Stretch {
     pub requests: String,
     pub delivered: String,
     pub later: String,
+    /// The #N of the messages in `requests`.
+    pub asks: Vec<usize>,
 }
 
 /// The chat cut into stretches one reading can hold, newest first: every message
@@ -188,7 +191,10 @@ pub fn stretches_of(exchanges: &[Exchange]) -> Vec<Stretch> {
         .map(|mut group| {
             group.reverse();
             let (first, last) = (group[0].0, group[group.len() - 1].0);
+            let mut asks: Vec<usize> = group.iter().map(|(at, _)| at + 1).collect();
+            asks.dedup();
             Stretch {
+                asks,
                 requests: group.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>().join("\n\n"),
                 delivered: delivered_from(exchanges, first),
                 later: exchanges[last + 1..].iter().flat_map(|e| e.asked.iter().map(String::as_str)).collect::<Vec<_>>().join("\n\n"),
@@ -238,7 +244,7 @@ pub fn build_chat_audit(sources: &RequestSources, delivered: &str, nonce: &str) 
     ];
     lines.extend(REQUEST_RULES.map(String::from));
     lines.push(CHAT_RULE.to_string());
-    lines.push(r#"Outcomes, with the keys in this order, so that the list is written before the verdict: {"nonce":"...","requests":["<request>: done (proof) | covered by <id> | superseded by <words> | missing"],"verdict":"ok"} when no line says missing; {"nonce":"...","requests":[...],"verdict":"reject","missing":["..."],"why":"..."} when at least one does. Never "reject" with no missing line. "missing" holds one entry per missing request: the words of that request alone, copied exactly from MESSAGE. "why" is ONE line, in the language of the person's messages: the chat stays open, each missing request in their words, and an offer to open a card for them."#.to_string());
+    lines.push(r##"Outcomes, with the keys in this order, so that the list is written before the verdict. Every line starts with the #N of its message and every #N of MESSAGE has at least one line ("#N: no request" when it asks for nothing): an "ok" that skips a number is discarded. {"nonce":"...","requests":["#N <request>: done (proof) | covered by <id> | superseded by <words> | missing"],"verdict":"ok"} when no line says missing; {"nonce":"...","requests":[...],"verdict":"reject","missing":["..."],"why":"..."} when at least one does. Never "reject" with no missing line. "missing" holds one entry per missing request: the words of that request alone, copied exactly from MESSAGE. "why" is ONE line, in the language of the person's messages: the chat stays open, each missing request in their words, and an offer to open a card for them."##.to_string());
     lines.push(String::new());
     lines.extend(source_blocks(sources, nonce));
     lines.push(fence("DELIVERED", nonce, delivered));

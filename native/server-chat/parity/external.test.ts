@@ -709,9 +709,13 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
   db.run("INSERT INTO task_comments VALUES ('c4', 'agent:t1', ?, 'comment')", [`added  the\n${"ask 🎉 ".repeat(100)}end`]);
   db.run("UPDATE tasks SET assigned_topic_id = 'w' WHERE id = 'c3'");
   db.run("INSERT INTO task_comments VALUES ('c3', 'agent:w', ?, 'comment'), ('c3', 'agent:r', 'merge', 'comment')", [`delivered  the\n${"row 🎉 ".repeat(200)}end`]);
-  // One entry per reading, in the order the gate asks: `missing:<quote>|<quote>:<line>`.
+  // One entry per reading, in the order the gate asks: `missing:<quote>|<quote>:<line>` or `ok:<line>|<line>`.
+  const ok = "ok:#1 blue button: done|- #2 forget the csv: superseded by the newer words";
+  // An "ok" that skips a message, and one whose list leaves a request open.
+  const skips = "ok:#1 blue button: done";
+  const open2 = "ok:#1 export csv: Missing.|#2 the last item: done";
   const open = `missing:export csv|the last item:Still open:\n\t"export csv" ${"é".repeat(700)}`;
-  const answers = ["not json", "ok", "ok", open, "ok", "ok", "ok", open, "missing:Export, CSV!:csv is open", "missing:the button:button", "missing:the banner:banner", "missing::nothing", "x", "x", "x", "x", "x", "x", "ok", "ok"];
+  const answers = ["not json", ok, ok, open, ok, skips, open2, open, "missing:Export, CSV!:csv is open", "missing:the button:button", "missing:the banner:banner", "missing::nothing", "x", "x", "x", "x", "x", "x", ok, ok];
   const passes = 7;
   const prompts: string[] = [];
   const said: string[] = [];
@@ -722,7 +726,8 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
       prompts.push(prompt);
       const answer = answers[turn++ % answers.length]!;
       const [, quotes, why] = /^missing:([^:]*):([\s\S]*)$/.exec(answer) ?? [];
-      return why !== undefined ? { kind: "reject", why, missing: quotes!.split("|").filter(Boolean) } : answer === "ok" ? { kind: "ok", note: "" } : { kind: "unmeasured", why: answer };
+      if (why !== undefined) return { kind: "reject", why, missing: quotes!.split("|").filter(Boolean) };
+      return answer.startsWith("ok:") ? { kind: "ok", note: "", requests: answer.slice(3).split("|") } : { kind: "unmeasured", why: answer };
     },
   });
   const held: boolean[] = [];
