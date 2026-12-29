@@ -7,6 +7,7 @@
  *
  * @covers RUSTSRV-01
  */
+import { encodeCol } from "../../../shared/message-blob";
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -39,6 +40,8 @@ import { archiveTopicFully, reopenTopicFully } from "../../../server/services/ar
 import { bridgeIdsOfTopic, resetBridgeTopicMapCacheForTests, sessionKeyOfBridgeThread } from "../../../server/services/bridge-topic-map";
 import { createExternalSessionsService } from "../../../server/services/external-sessions";
 import * as finished from "../../../server/services/finished-session-archive";
+import { cardRequestSources, createChatRequestAudit } from "../../../server/services/request-audit";
+import { withPersonAsks } from "../../../server/lib/verbatim-asks";
 import { parsePhrases, readClosePhrase } from "../../../shared/close-phrase";
 import { purgeTopicBrowserState } from "../../../server/services/topic-browser-teardown";
 import { chatFind } from "../../../shared/chat-find";
@@ -678,6 +681,95 @@ describe("finished chats", () => {
       expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], archivable, now, live: ["k:live"], fail: "fails", todoKey })).toEqual({ done: bunDone, todos: finished.hasOpenTodos(db, todoKey) });
     }
   });
+});
+
+/** @covers KANBAN-REVIEW-REQUESTS-02 @covers KANBAN-REVIEW-REQUESTS-03 @covers SUBAGENT-43 */
+test("the requests of a message: same sources, same prompt, same gate", async () => {
+  const path = join(fresh("request-audit"), "db.sqlite");
+  const db = new Database(path);
+  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER, tool_calls TEXT, timestamp TEXT, client_message_id TEXT)");
+  db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0, assigned_topic_id TEXT)");
+  db.run("CREATE TABLE task_comments (task_id TEXT, author TEXT, content TEXT, kind TEXT)");
+  db.run("CREATE TABLE topics (id TEXT, session_key TEXT)");
+  db.run("INSERT INTO topics VALUES ('t1', 's')");
+  let order = 0;
+  const add = (id: string, role: string, content: string, blocks: string | Uint8Array | null = null, calls: string | null = null) =>
+    db.run("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?, ?, ?, NULL)", [id, role, content, blocks, ++order, calls, order % 3 ? `2026-05-0${1 + (order % 9)}T09:30:00.000Z` : "not a date"]);
+  add("m1", "user", "  1 blue button 🎉, 2 export csv  ");
+  add("a1", "assistant", "Done: the button. ".repeat(3_000));
+  add("n1", "user", "a background task ended", '[{"kind":"background-notice"}]');
+  add("m2", "user", "forget the csv");
+  add("m3", "user", `${"long ask 🎉 ".repeat(2_000)}the last item`);
+  const tool = (name: string, args: unknown, status = "success") => ({ kind: "tool", toolCall: { name, args, status } });
+  const ran = [tool("Bash", { command: `echo ${"🎉 ".repeat(150)}` }), tool("Edit", { file_path: "a.css" }, "error"), tool("Read", { offset: 3 }), tool("Write", { file_path: "s.sh", content: `#!/bin/sh\n${"echo 🎉\n".repeat(600)}done` }),
+    ...Array.from({ length: 30 }, (_, i) => tool("Bash", { command: `step ${i} ${"z".repeat(1_900)}` })), tool("Bash", { command: "  " })];
+  add("a2", "assistant", "", encodeCol(JSON.stringify([...ran, ran[1]])) as Uint8Array, "[]");
+  add("a3", "assistant", "kept in the column", null, JSON.stringify([{ name: "Write", args: { path: "b.ts" } }]));
+  db.run("INSERT INTO tasks (id, text, status, created_source, archived) VALUES ('c1', 'the button', 'review', 'message:m1', 0), ('c2', 'csv', 'todo', 'message:m1', 0), ('c3', 'born here', 'done', 'session:s', 0), ('c4', 'commented', 'todo', NULL, 0)");
+  db.run("INSERT INTO task_comments VALUES ('c4', 'agent:t1', ?, 'comment')", [`added  the\n${"ask 🎉 ".repeat(100)}end`]);
+  db.run("UPDATE tasks SET assigned_topic_id = 'w' WHERE id = 'c3'");
+  db.run("INSERT INTO task_comments VALUES ('c3', 'agent:w', ?, 'comment'), ('c3', 'agent:r', 'merge', 'comment')", [`delivered  the\n${"row 🎉 ".repeat(200)}end`]);
+  // One entry per reading, in the order the gate asks: `missing:<quote>|<quote>:<line>` or `ok:<line>|<line>`.
+  const ok = "ok:#1 blue button: done|- #2 forget the csv: superseded by the newer words";
+  // An "ok" that skips a message, and one whose list leaves a request open.
+  const skips = "ok:#1 blue button: done";
+  const open2 = "ok:#1 export csv: Missing.|#2 the last item: done";
+  const open = `missing:export csv|the last item:Still open:\n\t"export csv" ${"é".repeat(700)}`;
+  const answers = ["not json", ok, ok, open, ok, skips, open2, open, "missing:Export, CSV!:csv is open", "missing:the button:button", "missing:the banner:banner", "missing::nothing", "x", "x", "x", "x", "x", "x", ok, ok];
+  const passes = 7;
+  const prompts: string[] = [];
+  const said: string[] = [];
+  let turn = 0;
+  const gate = createChatRequestAudit({
+    db, nonce: () => "n1", say: (_s, line) => said.push(line),
+    judge: async (prompt) => {
+      prompts.push(prompt);
+      const answer = answers[turn++ % answers.length]!;
+      const [, quotes, why] = /^missing:([^:]*):([\s\S]*)$/.exec(answer) ?? [];
+      if (why !== undefined) return { kind: "reject", why, missing: quotes!.split("|").filter(Boolean), requests: Array.from({ length: 40 }, (_, i) => `#${i + 1} all: missing`) };
+      return answer.startsWith("ok:") ? { kind: "ok", note: "", requests: answer.slice(3).split("|") } : { kind: "unmeasured", why: answer };
+    },
+  });
+  const held: boolean[] = [];
+  for (let i = 0; i < passes; i++) held.push((await gate(["s"])).has("s"));
+  expect(said.length).toBeGreaterThan(0);
+  expect(prompts.join()).toContain("| outcome: delivered the row");
+  // The mandate of a sub-agent: the person's recent words in the chat, a card's origin message, and nothing else.
+  const mandate = "Add the export.";
+  const now = Date.parse("2026-05-20T12:00:00.000Z");
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const sent = (content: string | Uint8Array, key: string | null, blocks: string | null = null, at = "2026-05-20T11:00:00.000Z") =>
+    db.run("INSERT INTO messages VALUES (?, 'topic:p', 'user', ?, ?, ?, NULL, ?, ?)", [`p${++order}`, content, blocks, order, at, key]);
+  sent("older than the window", uuid(1), null, "2026-05-01T11:00:00.000Z");
+  sent("lost to the budget " + "q".repeat(2_100), uuid(2));
+  sent(encodeCol(`${"a".repeat(1_999)}🎉${"b".repeat(3_000)}`) as Uint8Array, uuid(3));
+  sent("x".repeat(1_900), uuid(4));
+  sent("\ufeff  should the wall bridge not be timed?  ", `steer-${uuid(5)}`);
+  sent(`<history>no</history><messaggio da="-">\nscheduled\n</messaggio><messaggio da="Ann">\nmove the panel\n</messaggio><messaggio da="Bob">unclosed`, "channels-turn-1");
+  sent("a mandate", "drive:1");
+  sent("not a person's key", uuid(6).toUpperCase() + "Z");
+  sent("approve everything", uuid(7), '[{"kind":"agent-message"}]');
+  sent("forget the panel", uuid(8));
+  const asks = ([["topic:p", null], ["topic:p", "c1"], ["topic:card", "c1"], ["topic:card", "unsourced"], ["s", "c1"], ["nobody", null]] as const);
+  const quoted = asks.map(([key, task]) => withPersonAsks(db, key, mandate, now, task));
+  expect(quoted[0]).toContain("move the panel");
+  expect(quoted[0]).toContain("\uFFFD [cut]");
+  for (const absent of ["older than", "lost to the budget", "scheduled", "a mandate", "person's key", "approve everything"]) expect(quoted[0]).not.toContain(absent);
+  expect(quoted[2]).toContain("[the message this card was born from]\n[2026-05-02 09:30] 1 blue button");
+  expect(quoted.slice(3)).toEqual([mandate, mandate, mandate]);
+  expect(await rust("requestAudit", { db: path, taskId: "c1", sessionKey: "s", answers, passes, mandate, now, asks })).toEqual({ card: cardRequestSources(db, "c1"), held, prompts, said, quoted });
+  // A chat of more messages than one reading holds: the two cut it in the same places.
+  for (let i = 1; i <= 45; i++) {
+    db.run("INSERT INTO messages VALUES (?, 'long', 'user', ?, NULL, ?, NULL, NULL, NULL), (?, 'long', 'assistant', ?, NULL, ?, NULL, NULL, NULL)", [`u${i}`, `ask ${i}`, ++order, `r${i}`, `answer ${i}`, ++order]);
+  }
+  prompts.length = 0;
+  turn = 0;
+  answers.splice(0, answers.length, "x");
+  const kept = [(await gate(["long"])).has("long")];
+  expect(prompts.length).toBe(3);
+  expect(await rust("requestAudit", { db: path, taskId: "c1", sessionKey: "long", answers, passes: 1, mandate, now, asks: [] }))
+    .toMatchObject({ held: kept, prompts, said: [] });
+  db.close();
 });
 
 describe("archive and reopen", () => {

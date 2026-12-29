@@ -709,6 +709,11 @@ impl FlowScheduled for World {
     fn false_main_claims(&self, _repo: &str, _thread: &[Value]) -> Result<Option<Vec<String>>, String> {
         Ok(None)
     }
+    fn earlier_send_back(&self, thread: &[Value], marker: &str, _repo: &str, _branch: &str) -> Option<String> {
+        let said = thread.iter().filter_map(|c| c["content"].as_str()).rfind(|c| c.contains(marker))?;
+        let rest = &said[said.find(marker)? + marker.len()..];
+        Some(rest.strip_prefix(':').map_or(rest, str::trim_start).split('\n').next().unwrap_or("").to_string())
+    }
     fn on_main(&self, _repo: &str, _commit: &str) -> Result<Option<bool>, String> {
         Ok(self.answer("onMain").as_bool())
     }

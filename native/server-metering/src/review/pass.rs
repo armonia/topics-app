@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use topics_server_core::js::iso_time;
 
-use super::js;
+use super::js::{self, pattern};
 use super::nocode::{judge_no_code, NoCodeDecision, NoCodeInput};
 use super::ports::{OnMain, PrCi, ReviewDoors, ReviewPolicy};
 
@@ -100,8 +100,23 @@ pub enum InspectionReport {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SenseVerdict {
-    Ok { note: String },
-    Reject { why: String },
+    Ok {
+        note: String,
+        /// The list the chat check writes, one line per request (request-audit.ts).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        requests: Vec<String>,
+    },
+    Reject {
+        why: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark: Option<String>,
+        /// The person's words of each request a reading found unanswered (request-audit.ts).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missing: Vec<String>,
+        /// The list the chat check writes with a rejection too.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        requests: Vec<String>,
+    },
     Answer { text: String },
     Person {
         why: String,
@@ -138,6 +153,12 @@ impl ScheduledReviewOutcome {
         }
     }
 }
+
+/// A reviewer's note or reason lists every request of the card: this is how much of it is kept.
+pub const MAX_SENSE_TEXT: usize = 4_000;
+
+// Last line of a send-back the sense reviewer wrote: which PR body it had read.
+pattern!(pub(super) PR_MARK, r"\[pr:([0-9a-f]{12}|unread)\]");
 
 /// The most pieces a diff is cut in.
 pub const MAX_DIFF_CHUNKS: u32 = 4;
@@ -195,7 +216,14 @@ pub fn scheduled_review_message(commit: &str, report: &InspectionReport) -> Opti
 }
 
 pub fn redelivery_message(commit: &str, earlier: &str) -> String {
-    format!("Ripasso a orario su `{}`: è lo stesso commit già rimandato, senza modifiche. Il rosso resta: {earlier} Cambia il codice, non rimettere in review lo stesso commit.", short(commit))
+    let mark = PR_MARK.find(earlier).map(|m| m.as_str());
+    let todo = if mark.is_some() { "Cambia il codice, o scrivi nella PR ciò che manca, prima di rimettere in review." } else { "Cambia il codice, non rimettere in review lo stesso commit." };
+    let said = PR_MARK.replace(earlier, "");
+    let message = format!("Ripasso a orario su `{}`: è lo stesso commit già rimandato, senza modifiche. Il rosso resta: {} {todo}", short(commit), js::trim(&said));
+    match mark {
+        Some(mark) => format!("{message}\n\n{mark}"),
+        None => message,
+    }
 }
 
 pub fn split_message(commit: &str, chunks: u32) -> String {
@@ -256,7 +284,7 @@ pub fn review_scheduled(card: &ScheduledReviewCard, doors: &mut (impl ReviewDoor
     if let Some(commit) = some(&card.delivery_commit) {
         guarded.0.log(&format!("[scheduled-review] {id} {} {}", short(commit), outcome.as_str()));
     }
-    let entry = OutcomeRecord { task_id: card.id.clone(), commit: card.delivery_commit.clone(), outcome, reason: js::head(&reason, 400).into_owned(), at: iso_time(now_ms) };
+    let entry = OutcomeRecord { task_id: card.id.clone(), commit: card.delivery_commit.clone(), outcome, reason: js::head(&reason, MAX_SENSE_TEXT).into_owned(), at: iso_time(now_ms) };
     if let Err(error) = guarded.0.record(entry) {
         guarded.0.log(&format!("[scheduled-review] {id} esito non registrato: {error}"));
     }
@@ -301,7 +329,7 @@ fn sense_covered<D: ReviewDoors + ?Sized>(
     let mut notes = Vec::new();
     for index in 1..=chunks {
         match one(SenseOptions { chunk: Some(Chunk { index, of: chunks }), technical_ask: technical, ..Default::default() })? {
-            SenseVerdict::Ok { note } => notes.push(note),
+            SenseVerdict::Ok { note, .. } => notes.push(note),
             other => return Ok(Sensed::Verdict(other)),
         }
     }
@@ -312,8 +340,8 @@ fn sense_covered<D: ReviewDoors + ?Sized>(
             _ => SenseVerdict::Person { why: "a technical question the reviewer did not answer".into(), class: None },
         }));
     }
-    let note = if chunks == 1 { notes.swap_remove(0) } else { js::head(&format!("giudicata in {chunks} pezzi: {}", notes.join(" | ")), 400).into_owned() };
-    Ok(Sensed::Verdict(SenseVerdict::Ok { note }))
+    let note = if chunks == 1 { notes.swap_remove(0) } else { js::head(&format!("giudicata in {chunks} pezzi: {}", notes.join("\n")), MAX_SENSE_TEXT).into_owned() };
+    Ok(Sensed::Verdict(SenseVerdict::Ok { note, requests: Vec::new() }))
 }
 
 /// A card in review with no branch and no commit: closed only on the proof in its thread.
@@ -486,14 +514,15 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
                 None => why,
             });
         }
-        SenseVerdict::Reject { why } => {
-            let message = format!("Ripasso a orario su `{}`: {why}", short(commit));
+        SenseVerdict::Reject { why, mark, .. } => {
+            let mark = mark.map(|m| format!("\n\n{m}")).unwrap_or_default();
+            let message = format!("Ripasso a orario su `{}`: {why}{mark}", short(commit));
             return if deps.bounce(card, &message) { verdict(Outcome::Bounced, why) } else { skipped() };
         }
         SenseVerdict::Answer { text } => {
             return if deps.answer(card, &text) { verdict(Outcome::Answered, "a technical question answered") } else { skipped() };
         }
-        SenseVerdict::Ok { note } => note,
+        SenseVerdict::Ok { note, .. } => note,
     };
     if open_question(card, policy).is_some() {
         return verdict(Outcome::Person, "the card carries a question");

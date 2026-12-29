@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use super::api::*;
+use super::sense::{earlier_send_back, pr_mark};
 use super::ports::*;
 
 fn read<T: DeserializeOwned + Default>(value: &Value) -> T {
@@ -322,6 +323,11 @@ pub fn call(op: &str, args: &Value) -> Option<Value> {
                 "spoke": person_spoke_after_delivery(&input.thread, input.review_at.as_deref()),
                 "proof": proof_line(content),
             })
+        }
+        "earlierSendBack" => {
+            let comments: Vec<ReplayComment> = read(&args["comments"]);
+            let body = args["body"].as_str().map(String::from);
+            json!({ "standing": earlier_send_back(&comments, text(&args["marker"]), || body.clone(), &table()), "mark": pr_mark(body.as_deref()) })
         }
         "parseSense" => json!(parse_sense(text(&args["raw"]), text(&args["nonce"]))),
         "prompt" => json!(build_sense_prompt(&read(&args["input"]), &table())),
