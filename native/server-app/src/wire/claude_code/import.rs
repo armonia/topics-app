@@ -12,7 +12,6 @@ use topics_server_chat_around::utils::topics::topic_by_session_key;
 use topics_server_claude_code::api::Error;
 use topics_server_claude_code::ports::session::{ImportSink, ToolResolution};
 use topics_server_core::rusqlite::{self, Connection};
-use topics_server_core::write_transaction;
 use topics_server_prompt::service::PromptService;
 use topics_server_prompt::thread::{LoadOpts, Thread, ThreadError};
 
@@ -79,7 +78,7 @@ impl ImportSink for Sink {
             .collect::<Result<_, _>>()?;
         let key = session_key.to_owned();
         self.write(move |t| {
-            write_transaction(t.db, || {
+            t.append_transaction(&key, || {
                 // The parent was read before this write had its turn: a row may have come since.
                 if let Some(first) = rows.first_mut() {
                     first.insert("parentId".into(), t.last_active_id(&key)?.into());

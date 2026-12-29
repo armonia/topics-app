@@ -2,7 +2,7 @@
 /**
  * Puts back in line the messages that were born twins between 27 and 29/12/2026, when the Rust server
  * read the place of a new message before the transaction that wrote it (CHAT-PERSIST-04): same parent,
- * same branch 0, so the chat showed «1/2» under a message nobody had edited and hid the other one.
+ * same branch 0, so the chat marked both «1/2», with arrows that led nowhere, in an order that could change.
  *
  * Twins become a chain by order, then timestamp, then rowid; what hung from any of them follows in the
  * order it already had. Real versions (different branch numbers) stay versions and keep their numbers:
