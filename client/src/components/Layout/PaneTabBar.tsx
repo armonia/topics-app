@@ -58,7 +58,7 @@ import { useActiveTabInView } from '../../hooks/useActiveTabInView';
 import { chatApi } from '../../lib/apiChat';
 import { isResident } from '../../state/pane/residency/registry';
 import { tabDensity, type TabDensityMode, type TabDensityTab } from './tabDensity';
-import { useTabNameWidths } from './useTabNameWidths';
+import { holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
 import { ProjectTabNumbers } from './ProjectTabNumbers';
 import { shareLeftover, type ProjectTabWant } from './projectTabFit';
 
@@ -559,15 +559,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   // The phone keeps its fixed widths, the title tab its own rule.
   const byName = !isMobile && !asTitle;
   const paneKey = panes.map((pane) => pane.id).join();
-  // A web page and a terminal change title all the time. A chat gets a name a
-  // couple of times in its life, and takes the room for it.
-  const holdsWidth = (paneId: string): boolean => {
-    const pane = panes.find((p) => p.id === paneId);
-    if (pane?.type !== 'terminal') return pane?.type !== 'chat';
-    // Until its session has loaded, a terminal wears a stand-in.
-    const sessionId = pane.terminalSessionId ?? getTerminalSessionFromPaneId(pane.id);
-    return terminalSessions.some((s) => s.id === sessionId && s.name === pane.title);
-  };
+  const holdsWidth = (paneId: string) => holdsTitleWidth(panes.find((p) => p.id === paneId), terminalSessions);
   const { widthOf: nameWidth, isCut: nameIsCut, remeasure: remeasureNames } = useTabNameWidths(scrollContainerRef, byName, paneKey, holdsWidth);
   const naturalTabs = useMemo(() => panes.map((pane) => {
     const fallback = pane.type === 'browser'
