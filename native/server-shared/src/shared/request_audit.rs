@@ -52,7 +52,7 @@ pub const CARD_DELIVERED_RULE: &str = r#"DELIVERED is what the chat of MESSAGE a
 pub const OUTSIDE_CARD_NOTE: &str = "Una richiesta del messaggio che non è di questa card si chiude nominando la card che la porta (l'id), o aprendone una, nella consegna o nel thread."; // allow-italian: the agent-facing wording is the data
 
 const OPEN_WORDS: [&str; 2] = ["non fatta", "missing"]; // allow-italian: the reviewer's vocabulary
-const LEADING_WORDS: [&str; 4] = ["non fatta", "fatta", "scartata", "non visto qui"]; // allow-italian: the reviewer's vocabulary
+const LEADING_WORDS: [&str; 7] = ["non fatta", "fatta", "scartata", "non visto qui", "done", "covered by", "superseded by"]; // allow-italian: the reviewer's vocabulary
 const STATUS_WORDS: [&str; 8] = ["non fatta", "fatta", "scartata", "non visto qui", "done", "covered by", "superseded by", "missing"]; // allow-italian: the reviewer's vocabulary
 
 /// What follows `word` when `text` opens with it as a whole word.
@@ -83,7 +83,7 @@ pub fn unread_card_ok(note: &str, requests: &[String]) -> Option<&'static str> {
         let (leading, after) = status_places(line);
         let closes = |rest: &str| {
             let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '.'));
-            rest.is_empty() || rest.starts_with('(')
+            rest.is_empty() || rest.starts_with(['(', ',', '-', '–', '—'])
         };
         OPEN_WORDS.iter().any(|w| after_word(leading, w).is_some()) || after.iter().any(|rest| OPEN_WORDS.iter().any(|w| after_word(rest, w).is_some_and(closes)))
     };
