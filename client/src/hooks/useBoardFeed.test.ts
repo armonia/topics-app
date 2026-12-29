@@ -355,7 +355,8 @@ describe('il feed globale ha un lettore solo', () => {
   test('the board pane does not read the global feed itself', () => {
     // `useGlobalBoard` already owns and coalesces exactly this feed and
     // publishes it in `boardTasksStore`. A second reader is a second answer.
-    const s = src('../components/Board/KanbanBoardPane.tsx');
+    const s = ['KanbanBoardPane.tsx', 'useBoardLiveEvents.ts', 'useBoardLanding.ts', 'useBoardDrawerSync.ts']
+      .map((f) => src(`../components/Board/${f}`)).join('\n');
     expect(s.includes('boardApi.listAll(')).toBe(false);
     // The project/archive read stays local (nobody else wants it), but it goes
     // through the same hook, so the coalescing and the ordering guard are not

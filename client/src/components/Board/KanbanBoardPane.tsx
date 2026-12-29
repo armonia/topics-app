@@ -30,12 +30,8 @@ import type { Topic, WSMessage } from '../../types';
 import { Menu } from '../Shared/Menu';
 import { BrakeChip } from './BrakeChip';
 import { useTaskModelCatalog } from '../../hooks/useTaskModelCatalog';
-import { currentTaskTarget, reflectTaskOpen, reflectTaskClose, reflectTaskFocus, subscribePopstateTask } from '../../lib/openTaskLink';
 import { useTaskDeepLink } from './useTaskDeepLink';
-import { DEAD_TAB_MESSAGE } from '../../lib/tabLink';
 import { useToast } from '../Shared/Toast';
-import { usePaneStore } from '../../state/pane/store';
-import { parseUtilityPanelType } from '../Layout/UtilityPanel';
 import { useTaskSessionResolver } from '../../hooks/useTaskSession';
 import { useBoardFeed } from '../../hooks/useBoardFeed';
 import {
@@ -44,8 +40,10 @@ import {
   type BoardTask, type TaskStatus, type BoardSettings, type BoardWorkflowView,
 } from '../../lib/board';
 import { applyPendingWrites, groupByStatus, manualStatusTarget, type OrderScope } from '../../lib/boardOrder';
-import { COLUMN_FLASH_MS, landedInColumn, statusSnapshot } from '../../lib/columnFlash';
 import { useBoardMotion } from './useBoardMotion';
+import { useBoardLiveEvents } from './useBoardLiveEvents';
+import { useBoardLanding } from './useBoardLanding';
+import { useBoardDrawerSync } from './useBoardDrawerSync';
 import { useDrawerPresence } from './useDrawerPresence';
 import { useRowSnapHold } from './useRowSnapHold';
 import { scrollEdgesRef, trackScrollEdges } from './useScrollEdges';
@@ -78,12 +76,11 @@ import { BoardTable } from './BoardTable';
 import { ownerLabel } from './ownerChip';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { useColumnClearance } from './columnClearance';
-import { scrollDelta } from '../../lib/scrollDelta';
 import { projectNamesForBoard, useBoardFamilies, useBoardProjectLabels } from '../../lib/boardProjectsStore';
 import { mergedParentMap } from '../../../../shared/project-family';
 import { MergedBoardsContext } from './mergedBoards';
 import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
-import { CREATED_FLASH_MS, PRIORITY_DOT, PRIORITY_LABEL, TOOLBAR_CONTROL_H, sheetFilterCount, toolbarGlyphClass, type BoardFilters, type LiveUsage, type OpenTask } from './constants';
+import { PRIORITY_DOT, PRIORITY_LABEL, TOOLBAR_CONTROL_H, sheetFilterCount, toolbarGlyphClass, type BoardFilters, type OpenTask } from './constants';
 import { BOARD_PRESET_STORAGE_KEY, initialBoardFilters, presetFilters, taskMatchesFilters } from './taskFilter';
 import { boardCollision } from './boardCollision';
 import { FloatingTaskComposer } from './FloatingTaskComposer';
@@ -476,105 +473,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // Che il refetch sia una raffica sola, che la risposta superata non vinca e
   // che le righe restino ferme mentre una card è in mano lo garantisce
   // `useBoardFeed`: qui si dice solo QUANDO rileggere.
-  // Live per-turn usage (model · execution-time · tokens) keyed by task id,
-  // fed by `task:usage-live` and dropped when the turn ends. Drives the ticking
-  // chip on working cards; the persisted agent_ms/agent_tokens take over after.
-  const [liveUsage, setLiveUsage] = useState<Map<string, LiveUsage>>(new Map());
-  // «Questo task aspetta TE», mentre il turno e' ancora vivo: un pannello di
-  // domanda o un permesso aperti a meta' turno. Transitorio come liveUsage, e
-  // per una ragione in piu': l'attesa vive nelle mappe in memoria del server, e
-  // a server riavviato NON esiste piu'. Persisterla in dispatch_state la farebbe
-  // sopravvivere a cio' che la sostiene — ed e' gia' costata un task congelato.
-  const [awaitingHuman, setAwaitingHuman] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    if (!onMessage) return;
-    return onMessage((msg) => {
-      const m = msg as { type?: string; projectId?: string; settings?: BoardSettings; autoDispatch?: boolean; task?: BoardTask; dispatchModel?: string;
-        taskId?: string; turnStartedAt?: number; baseMs?: number; liveTokens?: number; model?: string | null;
-        triage?: boolean; held?: boolean; waiting?: boolean; ended?: boolean;
-        lastTool?: LiveUsage['lastTool']; retry?: LiveUsage['retry'] };
-      // The rows of a `task:*` frame are written by the feed (`useBoardFeed`,
-      // `useGlobalBoard`): nothing is read here.
-      if (m.type === 'task:created' || m.type === 'task:updated' || m.type === 'task:deleted') {
-        // Il lampo è il segnale «è nato un task», e non ha un autore
-        // privilegiato: qui passano anche le creazioni remote (agent, MCP, un
-        // altro device), che sono proprio quelle che altrimenti comparirebbero
-        // in silenzio. L'eco della propria POST rientra da qui ed è innocua.
-        if (m.type === 'task:created' && typeof m.task?.id === 'string'
-          && (mode === 'all' || m.projectId === undefined || m.projectId === projectId || mergedChildren.has(m.projectId))) {
-          flashCreated(m.task.id);
-        }
-        // A turn that ended (or a task that left 'working') drops its live chip;
-        // the refetched task then carries the final agent_ms/agent_tokens.
-        if (m.task && m.task.dispatchState !== 'working') {
-          setLiveUsage((prev) => { if (!prev.has(m.task!.id)) return prev; const n = new Map(prev); n.delete(m.task!.id); return n; });
-        }
-      }
-      // Live per-turn preview from the dispatcher: model + tokens-so-far +
-      // execution-time-so-far, ticked on the card while the agent works.
-      if (m.type === 'task:usage-live' && typeof m.taskId === 'string'
-        && (mode === 'all' || m.projectId === undefined || m.projectId === projectId || mergedChildren.has(m.projectId))) {
-        setLiveUsage((prev) => {
-          const n = new Map(prev);
-          // "The turn ended": drop the chip NOW. Waiting for a `task:updated`
-          // whose chip is not `working` let the stopwatch run over a dead turn
-          // the dispatcher retries, because on that branch the chip never
-          // changes.
-          if (m.ended === true) { if (!n.has(m.taskId!)) return prev; n.delete(m.taskId!); return n; }
-          n.set(m.taskId!, {
-            turnStartedAt: m.turnStartedAt ?? Date.now(), baseMs: m.baseMs ?? 0, liveTokens: m.liveTokens ?? 0,
-            model: m.model ?? null, held: m.held === true, triage: m.triage === true,
-            lastTool: m.lastTool ?? null, retry: m.retry ?? null,
-          });
-          return n;
-        });
-      }
-      if (m.type === 'task:awaiting-human' && typeof m.taskId === 'string'
-        && (mode === 'all' || m.projectId === undefined || m.projectId === projectId || mergedChildren.has(m.projectId))) {
-        setAwaitingHuman((prev) => {
-          const has = prev.has(m.taskId!);
-          if (m.waiting === has) return prev; // nessun cambio: niente re-render
-          const n = new Set(prev);
-          if (m.waiting) n.add(m.taskId!); else n.delete(m.taskId!);
-          return n;
-        });
-      }
-      if (m.type === 'board:settings' && m.projectId === projectId && m.settings) setSettings(m.settings);
-      // A global default was written: this board may inherit it, so re-read.
-      if (m.type === 'board:global-cap' && m.dispatchModel !== undefined) {
-        if (hasProject) void boardApi.getSettings(projectId).then(setSettings).catch(() => {});
-        refetch();
-      }
-      // Accorpa / separa changes which projects this board reads: a project row
-      // update (the only frame it travels in) re-reads a single-project board.
-      if (m.type === 'project:updated' && mode !== 'all') refetch();
-      // Global switch flipped anywhere (any board, any client) → this pill too.
-      // E anche le CARD: da quando ognuna porta la ragione per cui è ferma
-      // (`queueReason`, risolta dal server), l'interruttore è un ingrediente di
-      // quella frase. Senza il refetch le card resterebbero a «ferma · dispatch
-      // spento» dopo che l'hai riacceso — nessuna riga di task è cambiata,
-      // quindi nessun `task:updated` arriva a correggerle, e la board direbbe
-      // una bugia proprio nell'istante in cui la guardi per vedere l'effetto.
-      if (m.type === 'board:dispatch' && typeof m.autoDispatch === 'boolean') {
-        setDispatchOn(m.autoDispatch);
-        refetch();
-      }
-    });
-  }, [onMessage, projectId, hasProject, refetch, mode, flashCreated, mergedChildren]);
-
-  // Wake-up refresh: a window coming back from sleep/background has yesterday's
-  // board (WS events happened while it slept) — and the live "ci sta mettendo"
-  // Ticker recomputes from Date.now(), so a stale 'working' card reads hours of
-  // agent work that never happened. Any return to visibility refetches.
-  useEffect(() => {
-    const onWake = () => { if (document.visibilityState === 'visible') refetch(); };
-    document.addEventListener('visibilitychange', onWake);
-    window.addEventListener('focus', onWake);
-    return () => {
-      document.removeEventListener('visibilitychange', onWake);
-      window.removeEventListener('focus', onWake);
-    };
-  }, [refetch]);
+  // Live overlays and the re-reads the wire asks for (`useBoardLiveEvents`).
+  const { liveUsage, awaitingHuman } = useBoardLiveEvents({
+    onMessage, projectId, hasProject, refetch, mode, flashCreated, mergedChildren, setSettings, setDispatchOn,
+  });
 
   // Task chiusi la cui consegna NON risulta su main (verdetto dell'audit
   // periodico). Deliberatamente NON filtrato dai filtri di header: è un allarme
@@ -665,231 +567,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     () => TASK_STATUSES.map((s) => byStatus[s].map((t) => t.id).join(',')).join('|'),
     [byStatus],
   );
-  // Le card che hanno appena cambiato COLONNA, e in quale sono arrivate: il
-  // lampo prende il colore di quella colonna, quindi qui serve la destinazione,
-  // non solo l'elenco. Si guarda `tasks` (la lista grezza), non `byStatus`: un
-  // filtro attivo può nascondere la card, e il lampo non deve dipendere da cosa
-  // si sta guardando — quando riappare l'ha già consumato, che è giusto, ma la
-  // transizione resta registrata una volta sola.
-  //
-  // Vale per OGNI via di spostamento, perché nessuna passa di qui direttamente:
-  // il trascinamento, l'approvazione dal drawer, un agente che consegna e un
-  // altro device finiscono tutti nello stesso refetch. Il confronto è con lo
-  // stato precedente (vedi `lib/columnFlash`), non con la freschezza di una data.
-  const [justMoved, setJustMoved] = useState<Map<string, TaskStatus>>(() => new Map());
-  const prevStatusRef = useRef<Map<string, TaskStatus> | null>(null);
-  const flashTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  useEffect(() => {
-    const landed = landedInColumn(prevStatusRef.current, tasks);
-    prevStatusRef.current = statusSnapshot(tasks);
-    if (landed.size === 0) return;
-    setJustMoved((prev) => {
-      const next = new Map(prev);
-      // Due passaggi in meno di 2,4 s (todo → in corso → review, un agente
-      // veloce): vince l'ULTIMO, ed è giusto — il colore che si vede è quello
-      // della colonna dove la card è adesso, non di quella da cui è ripartita.
-      for (const [id, status] of landed) next.set(id, status);
-      return next;
-    });
-    for (const [id] of landed) {
-      clearTimeout(flashTimers.current.get(id));
-      flashTimers.current.set(id, setTimeout(() => {
-        flashTimers.current.delete(id);
-        setJustMoved((prev) => {
-          if (!prev.has(id)) return prev;
-          const next = new Map(prev);
-          next.delete(id);
-          return next;
-        });
-      }, COLUMN_FLASH_MS));
-    }
-  }, [tasks]);
-  // Smontando la pane a lampo acceso i timer resterebbero appesi a chiamare un
-  // setState su un componente che non c'è più.
-  useEffect(() => {
-    const timers = flashTimers.current;
-    return () => { for (const t of timers.values()) clearTimeout(t); timers.clear(); };
-  }, []);
-
-  // …e portare Done DOVE SI GUARDA. Il lampo da solo non bastava: nel layout
-  // normale — sidebar più cinque colonne, con Review più larga delle altre —
-  // Done sta oltre il bordo destro. Misurato: a 1600×900 il bordo destro della
-  // card appena chiusa cadeva a 2195px, cioè quasi 600 fuori dalla finestra. La
-  // card arrivava, lampeggiava e si spegneva senza che nessuno la vedesse.
-  //
-  // Si scorre la riga delle colonne per la sua PROPRIA `scrollLeft`, mai
-  // `element.scrollIntoView()`: la sua risalita automatica degli antenati può
-  // uscire da questa preoccupazione (orizzontale) e portarsi dietro un antenato
-  // verticale — vedi la nota sull'effetto della selezione qui sopra.
-  //
-  // Solo per DONE, anche adesso che il lampo vale per ogni colonna: gli altri
-  // passaggi li fa quasi sempre la mano di chi guarda (un drag finisce dove
-  // l'occhio è già), mentre chiudere si fa da un bottone e la colonna in cui la
-  // card atterra è dall'altra parte della board. Inseguire ogni transizione
-  // vorrebbe dire strappare via la colonna che si sta leggendo a ogni evento di
-  // un agente.
-  useEffect(() => {
-    if (![...justMoved.values()].includes('done')) return;
-    // rAF: l'effetto parte nello stesso commit in cui la card entra in colonna,
-    // e il rettangolo di Done va misurato a layout fatto.
-    const raf = requestAnimationFrame(() => {
-      const container = columnsScrollRef.current;
-      const col = container?.querySelector('[data-testid="kanban-column-done"]');
-      if (!container || !col) return;
-      const cRect = container.getBoundingClientRect();
-      const dRect = col.getBoundingClientRect();
-      if (dRect.left >= cRect.left && dRect.right <= cRect.right) return; // già in vista
-      container.scrollBy({ left: dRect.right - cRect.right, behavior: 'smooth' });
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [justMoved]);
-
-  // …e lo stesso all'altro capo: la card appena creata va PORTATA A SCHERMO.
-  // Il lampo da solo non basta per la nascita ancora meno che per la chiusura —
-  // un task nuovo prende `kanban_order = max + 1`, cioè atterra in FONDO alla
-  // colonna, che su una colonna piena è già fuori dal corpo scrollabile; e se la
-  // colonna di destinazione è a sua volta oltre il bordo della riga, la card
-  // nasce, lampeggia e si spegne in un pezzo di DOM che nessuno sta guardando.
-  //
-  // DUE assi, DUE contenitori distinti, ed è il punto: la riga delle colonne
-  // scorre in orizzontale, il corpo della colonna in verticale. `scrollIntoView`
-  // li farebbe entrambi da sola — ma anche parecchi altri, risalendo gli
-  // antenati fin dove non deve (vedi la nota sull'effetto della selezione).
-  // Quindi ognuno per la sua `scrollBy`, con il delta calcolato da `scrollDelta`.
-  //
-  // In orizzontale si inquadra la COLONNA, non la card: sono `snap-center` e
-  // portare a filo la sola card lascerebbe la colonna tagliata a metà. In
-  // verticale la card, che è esattamente ciò che si vuole leggere.
-  useEffect(() => {
-    if (!scrollTarget) return;
-    // La card entra nel DOM solo quando il refetch ha rimpiazzato `tasks`: fino
-    // ad allora questo effetto non trova niente e riprova al giro dopo. Se un
-    // filtro attivo la tiene fuori, non arriva nessun giro — ci pensa la
-    // scadenza qui sotto a non lasciare un bersaglio appeso.
-    if (!tasks.some((t) => t.id === scrollTarget)) return;
-    // DUE frame, non uno. L'effetto parte nello stesso commit in cui la card
-    // entra in colonna, e i rettangoli vanno letti a layout FATTO — ma il primo
-    // frame non basta: la card esiste già e la colonna sta ancora assestando la
-    // propria altezza (chip, anteprime, il resto del contenuto della card che
-    // prende posto). Misurato lì, il rettangolo era ~55px più in alto del vero,
-    // lo scorrimento partiva corto di altrettanto e la card si fermava dietro al
-    // composer una volta su due — un rosso a intermittenza che non parlava del
-    // meccanismo ma di QUANDO lo si era interrogato. Il secondo frame legge
-    // numeri che non si muovono più, e lo scorrimento morbido parte una volta
-    // sola dalla posizione giusta.
-    let raf2 = 0;
-    // Vive OLTRE questo effetto: la sorveglianza qui sotto continua dopo che
-    // `setScrollTarget(null)` ha fatto ripulire l'effetto, quindi il suo
-    // spegnimento sta in un ref e non nel cleanup del turno.
-    const raf = requestAnimationFrame(() => { raf2 = requestAnimationFrame(() => {
-      const row = columnsScrollRef.current;
-      const card = row?.querySelector(`[data-task-card="${CSS.escape(scrollTarget)}"]`);
-      setScrollTarget(null);
-      if (!row || !card) return;
-      const cardRect = card.getBoundingClientRect();
-      const column = card.closest('[data-testid^="kanban-column-"]');
-      if (column) {
-        const rowRect = row.getBoundingClientRect();
-        const colRect = column.getBoundingClientRect();
-        const dx = scrollDelta({ start: rowRect.left, end: rowRect.right }, { start: colRect.left, end: colRect.right });
-        if (dx !== 0) {
-          // Quanto scorrere non è «il minimo per rientrare»: la riga è un
-          // carosello `snap-x snap-mandatory`, e i suoi punti di riposo sono le
-          // colonne CENTRATE. Chiedendo il minimo, lo snap corregge di sua
-          // iniziativa verso il punto più vicino — che è la colonna ACCANTO — e
-          // quella appena inquadrata torna fuori, tagliata dal lato da cui era
-          // arrivata. Quindi si chiede direttamente una posizione che lo snap
-          // accetta: la colonna al centro. `scrollDelta` qui decide SE muoversi,
-          // non di quanto. Una colonna più larga della riga (Review in una pane
-          // stretta) non ha un centro utile: lì vale il minimo, e lo snap si
-          // rilassa da solo perché nessun punto di riposo la conterrebbe.
-          const centered = (colRect.left + colRect.right - rowRect.left - rowRect.right) / 2;
-          row.scrollBy({ left: colRect.width >= rowRect.width ? dx : centered, behavior: 'smooth' });
-        }
-      }
-      const body = card.closest('[data-testid^="kanban-column-body-"]');
-      if (body) {
-        const bodyRect = body.getBoundingClientRect();
-        // Il fondo UTILE della colonna non è il suo bordo inferiore. Il composer
-        // («Descrivi un task per l'agent…») è un overlay ancorato in basso
-        // sull'area della board, e la fascia che copre è esattamente dove un
-        // task nuovo atterra: prende `kanban_order = max + 1`, quindi va in
-        // fondo alla colonna. Fermarsi al bordo mette la card appena creata
-        // DIETRO al riquadro in cui l'hai scritta — rettangolo giusto, e non la
-        // vedi. È lo stesso motivo per cui il corpo colonna porta `pb-16`.
-        //
-        // Il composer si MISURA invece di ricopiarne l'altezza in una costante:
-        // cresce col testo, si alza quando è a fuoco, e sparisce del tutto in
-        // alcuni stati (`hidden`, drawer a tutto schermo sotto lg) — un numero
-        // fisso sarebbe sbagliato in tutti e tre i casi. Nascosto ha un rect di
-        // zeri, ed è l'unico caso da scartare: `height > 0`.
-        //
-        // NIENTE test di sovrapposizione orizzontale, per quanto sembri la cosa
-        // giusta da fare. Qui siamo in un rAF che parte quando la card entra nel
-        // DOM: lo scorrimento orizzontale è stato CHIESTO due righe sopra, ma è
-        // morbido e non è ancora avvenuto, quindi la colonna sta ancora dov'era
-        // — fuori schermo, che è tutto il motivo per cui la stiamo spostando.
-        // Un `compRect.left < bodyRect.right` letto in quell'istante confronta
-        // il composer con una posizione che sta per non esistere più e risponde
-        // sempre «non si sovrappongono»: misurato, la card tornava esattamente a
-        // `bordo - 8`, cioè dietro al composer. E la domanda è comunque oziosa,
-        // perché la colonna la stiamo CENTRANDO — cioè portando esattamente
-        // dove il composer, anche lui centrato, sta.
-        const usableBottom = () => {
-          const composer = document.querySelector('[data-testid="board-task-composer"]');
-          const compRect = composer?.getBoundingClientRect();
-          const covers = !!compRect && compRect.height > 0;
-          return covers ? Math.min(body.getBoundingClientRect().bottom, compRect.top) : body.getBoundingClientRect().bottom;
-        };
-        // Un filo di margine: appoggiata al bordo la card è tecnicamente in
-        // vista e sembra tagliata.
-        const dy = scrollDelta({ start: bodyRect.top, end: usableBottom() }, { start: cardRect.top, end: cardRect.bottom }, 8);
-        if (dy !== 0) body.scrollBy({ top: dy, behavior: 'smooth' });
-        // …e poi si RESTA liberi, perché il composer che abbiamo appena misurato
-        // non ha ancora l'altezza che avrà. Il gesto che crea la card è un invio
-        // DAL composer: quello si svuota, la sua textarea torna a una riga e
-        // subito dopo riprende il fuoco e si riapre (`min-h-[4.5rem]`, più il
-        // mezzo passo di `-translate-y-2`) con una transizione di 200ms. I due
-        // frame di attesa qui sopra cadono dentro quella transizione, non dopo:
-        // misurato, il bordo superiore del composer passava da 625 a 578 — 47px
-        // di fascia coperta in più — e la card, parcheggiata correttamente sopra
-        // al 625 di allora, finiva dietro al riquadro in cui l'avevi scritta.
-        // La corsa non c'entrava: `pb-36` lasciava ancora 91px di scorrimento
-        // inutilizzato.
-        //
-        // Quindi la posizione non si decide una volta sola: si ricontrolla a
-        // ogni cambio di misura di composer e card, finché dura il lampo. Solo
-        // in DISCESA (`d > 0`): risalire vorrebbe dire riprendersi lo
-        // scorrimento che intanto ha fatto chi guarda.
-        const ro = new ResizeObserver(() => {
-          const c = card.getBoundingClientRect();
-          const d = scrollDelta({ start: body.getBoundingClientRect().top, end: usableBottom() }, { start: c.top, end: c.bottom }, 8);
-          if (d > 0) body.scrollBy({ top: d, behavior: 'smooth' });
-        });
-        const composerEl = document.querySelector('[data-testid="board-task-composer"]');
-        if (composerEl) ro.observe(composerEl);
-        ro.observe(card);
-        keepClearRef.current?.();
-        let stop = 0 as unknown as ReturnType<typeof setTimeout>;
-        keepClearRef.current = () => { clearTimeout(stop); ro.disconnect(); keepClearRef.current = null; };
-        stop = setTimeout(() => keepClearRef.current?.(), CREATED_FLASH_MS);
-      }
-    }); });
-    return () => { cancelAnimationFrame(raf); cancelAnimationFrame(raf2); };
-    // keepClearRef is a ref returned by useCreatedFlash — stable object, intentionally omitted.
-    // setScrollTarget is the useState setter from useCreatedFlash — stable, intentionally omitted.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scrollTarget, tasks]);
-  // Un bersaglio che non atterra (filtro attivo, creazione in un'altra board)
-  // non resta armato per sempre: scorrere mezzo minuto dopo sarebbe uno
-  // strattone che non risponde a niente di quello che stai facendo ORA.
-  useEffect(() => {
-    if (!scrollTarget) return;
-    const t = setTimeout(() => setScrollTarget(null), CREATED_FLASH_MS);
-    return () => clearTimeout(t);
-    // setScrollTarget is the useState setter from useCreatedFlash — stable, intentionally omitted.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scrollTarget]);
+  // The flash on the column a card landed in, and the scrolls that bring it on screen.
+  const justMoved = useBoardLanding({ tasks, columnsScrollRef, scrollTarget, setScrollTarget, keepClearRef });
 
   // Task lookup by id for the parent chip ("⤴ epic…"). Best effort: a parent
   // not in the current fetch just shows the generic label.
@@ -1143,117 +822,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // board can be another than this pane's, whose settings are loaded above.
   const cardSettings = useCardBoardSettings(selected?.projectId, projectId, settings);
 
-  // L'id che il drawer deve mostrare: la selezione, o il deep-link ancora in
-  // volo. Uno solo dei due è valorizzato nel caso normale.
-  const wantId = selectedId ?? pendingSelect;
-  const inFeed = !!wantId && tasks.some((t) => t.id === wantId);
-
-  // Promote a deep-link target to the selection once the task lands in the
-  // loaded list (the global board loads every project's tasks, so it will).
-  useEffect(() => {
-    if (!pendingSelect) return;
-    if (tasks.some((t) => t.id === pendingSelect)) promote(pendingSelect);
-  }, [pendingSelect, promote, tasks]);
-
-  // Un id fuori dal feed passa comunque: la porta unica lo risolve e il drawer
-  // si apre. Rigira a ogni cambio di `tasks` — la board rifetcha su ogni evento
-  // `task:*`, quindi è anche il battito che tiene fresco `updatedAt` (il `bump`
-  // con cui il drawer ricarica il suo thread) per un task che nel feed non c'è.
-  const resolvedRef = useRef<{ id: string; feed: readonly BoardTask[] } | null>(null);
-  useEffect(() => {
-    if (!wantId) { setOutsider(null); resolvedRef.current = null; return; }
-    if (inFeed) return; // il feed ce l'ha: nessuna porta da aprire
-    // Una sola richiesta per (id, feed): sciogliere il deep-link cambia
-    // `pendingSelect`, e senza questo la rifarebbe subito a vuoto.
-    if (resolvedRef.current?.id === wantId && resolvedRef.current.feed === tasks) return;
-    resolvedRef.current = { id: wantId, feed: tasks };
-    // Vero solo se stiamo sciogliendo un deep-link, non un click su uno step:
-    // `topics:task-opened` rilascia l'intento di fuoco della board, e va emesso
-    // per quello e basta.
-    const deepLink = pendingSelect === wantId;
-    let alive = true;
-    boardApi.resolve(wantId)
-      .then((t) => {
-        if (!alive) return;
-        if (t) {
-          setOutsider(t);
-          if (deepLink) promote(wantId);
-          return;
-        }
-        // Quell'id non esiste: chiudere è l'unica risposta onesta — restare
-        // appesi in attesa di un task che non arriverà è il guasto di prima.
-        // E il vicolo cieco va DETTO: `topics:task-opened` non significa «il
-        // drawer si è aperto», significa «la corsa del deep-link è finita».
-        // Senza questa riga l'intento di fuoco restava armato e riportava la
-        // finestra sulla board a ogni mutazione dello store, per tutta la
-        // sessione.
-        if (deepLink) {
-          setPendingSelect(null);
-          window.dispatchEvent(new CustomEvent('topics:task-opened'));
-          // AND IT IS SAID. Until this card the dead end was mute: the drawer
-          // did not open, `reflectTaskClose` wiped the path a heartbeat later,
-          // and what had been asked for left no trace at all. `notify` was
-          // wired for every other kind of permalink and never reached this
-          // branch, because `case 'task'` of `openTabInApp` hands the route to
-          // the board instead of resolving it itself.
-          toast.warning(DEAD_TAB_MESSAGE);
-        }
-        setSelectedId((s) => (s === wantId ? null : s));
-      })
-      .catch(() => {
-        resolvedRef.current = null; /* trasporto caduto: il prossimo refetch riprova */
-        // Il refetch riproverà ad aprire il drawer, ma l'intento di fuoco no:
-        // quello si rilascia comunque, perché una rete caduta non è una buona
-        // ragione per tenere l'utente inchiodato alla board.
-        if (deepLink) window.dispatchEvent(new CustomEvent('topics:task-opened'));
-      });
-    return () => { alive = false; };
-    // `outsider` fuori dalle dipendenze di proposito: lo SCRIVE questo effetto.
-  }, [wantId, inFeed, tasks, pendingSelect, setPendingSelect, setSelectedId, promote, toast]);
-
-  // URL ⇄ drawer reflection (GLOBAL board only — `/task/<id>` points at the
-  // global board, matching buildTaskLink). Opening a drawer pushes `/task/<id>`;
-  // closing it returns to '/' — so every open drawer has a copyable,
-  // refresh-survivable URL and Back closes it. While a deep-link is still
-  // resolving (pendingSelect set, task not yet loaded) leave the URL alone so
-  // the incoming path isn't wiped before the drawer opens.
-  //
-  // ONLY WHILE THE BOARD IS THE TAB ON SCREEN. Reported 2026-09-03: drawer open,
-  // switch to a project tab, reload: back on the kanban. The `/task/<id>` had
-  // stayed in the URL after the switch, and the boot read it as a deep-link.
-  // So the focus of the global board pane is part of what the URL mirrors: on
-  // losing it the path goes back to '/', on regaining it the open drawer is
-  // written again — both by REPLACING the entry, because changing tab is not a
-  // navigation Back should walk through. Focus is device-local, so a detached
-  // window mirrors its own board, not another window's.
-  const boardFocused = usePaneStore((s) => parseUtilityPanelType(s.focusedPaneId ?? '') === 'board');
-  const wasBoardFocused = useRef(boardFocused);
-  useEffect(() => {
-    if (!global) return;
-    const focusChanged = wasBoardFocused.current !== boardFocused;
-    wasBoardFocused.current = boardFocused;
-    if (!boardFocused) {
-      if (currentTaskTarget()) reflectTaskFocus(null);
-      return;
-    }
-    if (selected) {
-      if (focusChanged) reflectTaskFocus({ taskId: selected.id }, selected.text);
-      else reflectTaskOpen({ taskId: selected.id }, selected.text);
-      return;
-    }
-    if (pendingSelect) return; // deep-link mid-flight — keep the URL
-    reflectTaskClose();
-    // Depend on selectedId (primitive), NOT the `selected` object: its reference
-    // churns on every board refetch while the id is what actually gates the URL.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [global, selectedId, pendingSelect, boardFocused]);
-
-  // Back/forward drive the drawer from history: the value-equality guard in
-  // reflect* means setting the selection here won't re-push a duplicate entry.
-  useEffect(() => {
-    if (!global) return;
-    return subscribePopstateTask((target) => setSelectedId(target?.taskId ?? null));
-  }, [global, setSelectedId]);
+  // Deep-link promotion, the off-feed task and the `/task/<id>` URL: `useBoardDrawerSync`.
+  useBoardDrawerSync({
+    global, tasks, selected, selectedId, setSelectedId, pendingSelect, setPendingSelect, promote, setOutsider, toast,
+  });
 
   useEffect(() => {
     const el = toolbarScrollRef.current;

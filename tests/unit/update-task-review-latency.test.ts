@@ -230,11 +230,11 @@ describe("update_task toward review does not block on the preview boot", () => {
   });
 });
 
-describe("settleDelivery waits on the preview gate wired in tasks-guards.ts, through the real router", () => {
+describe("settleDelivery waits on the preview gate wired in tasks-delivery-gate.ts, through the real router", () => {
   // Goes through `createTasksRouter` itself (not a hand-built delivery
   // service): the gate registration this covers is the ACTUAL
   // `late.registerDeliveryGate((id) => previewGate.isRunning(id))` line in
-  // tasks-guards.ts, not a stand-in that calls `registerDeliveryGate` itself.
+  // tasks-delivery-gate.ts, not a stand-in that calls `registerDeliveryGate` itself.
   // `hooks.settleDelivery`, captured via `onChecksGate`, is the exact callback
   // production wires as `late.resumeHeldDelivery` (server/boot/tasks-router.ts)
   // — the boot-side caller that resumes a round from OUTSIDE the preview leg.
@@ -303,7 +303,7 @@ describe("settleDelivery waits on the preview gate wired in tasks-guards.ts, thr
 });
 
 describe("settleDelivery waits for every gate `registerDeliveryGate` added, not only the checks one", () => {
-  // The leg that boots a preview (tasks-guards.ts) registers itself as a gate
+  // The leg that boots a preview (tasks-delivery-gate.ts) registers itself as a gate
   // `settleDelivery` must also wait on: a round resumed from a BOOT (not from
   // the leg's own "I just finished" callback) only knows about `checksGate` on
   // its own, and would reissue the remembered PATCH mid-boot otherwise.
