@@ -6,8 +6,8 @@
 # NEVER BESIDE A TOPICS THAT IS RUNNING. The shell looks for a server on 3333 and
 # keeps its own door on 13333: a copy started beside the real app joins the real
 # server, home or not, and the clicks below land in the person's own tabs (it
-# happened on 29/12/2026). So it refuses while either door answers. The place for it
-# is a Mac of the CI, or one where Topics is off.
+# happened on 29/12/2026). So it refuses on a Mac that has Topics, running or not,
+# and while either door answers. The place for it is a Mac of the CI.
 #
 # Each app is copied, and the copy gets its own home, its own server and invented
 # chats. A script added to the copy of its pages does the clicking, so the pointer
@@ -16,7 +16,13 @@
 # somebody is back. With "-" as the second app it films the first one alone.
 set -euo pipefail
 
-[ $# -ge 2 ] || { sed -n '2,18p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,17p' "$0"; exit 2; }
+for installed in "/Applications/Topics.app" "$HOME/Applications/Topics.app" "$HOME/.topics/daemon-state.json"; do
+  if [ -e "$installed" ]; then
+    echo "Topics lives on this Mac ($installed): nothing was opened"
+    exit 75
+  fi
+done
 server=3333
 for door in "$server" "1$server"; do
   if nc -z 127.0.0.1 "$door" 2> /dev/null; then
