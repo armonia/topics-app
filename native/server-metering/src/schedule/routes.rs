@@ -1,6 +1,7 @@
 //! `routes/scheduled-jobs.ts` and `routes/cron.ts` with no transport: the answer
 //! is `(status, body)`; `None` leaves the request to whoever is next.
 
+use topics_server_core::page;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::Connection;
 
@@ -211,7 +212,15 @@ impl ScheduledJobsRouter<'_> {
                 "GET" => {
                     let list = self.jobs.list(db, req.query("projectId"))?;
                     let (paused, running) = self.state(db)?;
-                    Ok(Some((200, json!({ "jobs": list, "startsPaused": paused, "inFlight": running }))))
+                    let mut body = json!({ "jobs": list, "startsPaused": paused, "inFlight": running });
+                    // `?from=N`: one page of the list (FEEDCOST-06).
+                    if let Some(from) = page::parse_from(req.query("from")) {
+                        let all = body["jobs"].as_array().cloned().unwrap_or_default();
+                        let (rows, next) = page::take_page(&all, from);
+                        body["jobs"] = json!(rows);
+                        body["next"] = json!(next);
+                    }
+                    Ok(Some((200, body)))
                 }
                 "POST" => {
                     let input = req.object();

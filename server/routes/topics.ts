@@ -1,6 +1,8 @@
 import { topicIdsForRef } from "../lib/topic-id-ref";
 import { blocksForGuest } from "../lib/message-route";
 import { archiveTopicFully } from "../services/archive-topic";
+import { conditionalJson } from "../lib/conditional-json";
+import { fitNewest } from "../../shared/list-page";
 import { hasGrant } from "../lib/grants-query";
 import { resolvePrincipals } from "../lib/principals";
 import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
@@ -1326,7 +1328,10 @@ export function createTopicsRouter(
           : window;
         const result = leanMessagesForWire(readable).map((m) => ({ ...m, ...messageQuotaField(db, m, topic.provider) }));
 
-        return json({ messages: result, total, topicName: topic.name });
+        // Revalidated: whoever waits for an answer re-reads this every few seconds.
+        // `?fit=1`: the newest rows that fit one page (FEEDCOST-06).
+        const fitted = urlParams.get("fit") === "1" ? fitNewest(result) : result;
+        return conditionalJson(req, { messages: fitted, total, topicName: topic.name });
       }
     }
 
