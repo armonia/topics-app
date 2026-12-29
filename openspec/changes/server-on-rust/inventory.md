@@ -1114,7 +1114,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | MUSE_BIN | server/providers/index.ts:699 | native/server-agents-around/src/machine/muse_bin.rs:12 | native/server-app/src/wire/chat/engine_tests.rs:133 |
 | MUSE_MODEL | server/services/app-settings.ts:539 | native/server-providers/src/host/settings.rs:115 | native/server-shared/parity/g4.test.ts:245 |
 | MUSE_WORKSPACE | server/providers/index.ts:493 | native/server-providers/src/registry/init.rs:96 | native/server-providers/parity/registry-oracle.ts:120 |
-| NO_COLOR | server/routes/processes-commands.ts:371 | native/server-app/src/wire/fleet/processes/routes.rs:325 | native/server-review/parity/checks.test.ts:109 |
+| NO_COLOR | server/routes/processes-commands.ts:371 | native/server-app/src/wire/fleet/processes/routes.rs:325 | native/server-agents-around/tests/work_ref_declare.rs:28 |
 | NO_TLS | server/boot/http.ts:19 | native/server-app/src/wire/browser_api.rs:266 | native/server-claude-code/parity-turn.test.ts:134 |
 | NODE_ENV | server/context/assemble.ts:377 | native/server-agents-around/src/machine/agent_env.rs:12 | native/server-app/src/wire/native_agent/tests.rs:119 |
 | NODE_OPTIONS | server/lib/agent-env.ts:55 | native/server-agents-around/src/machine/agent_env.rs:38 | native/server-agents-around/src/machine/agent_env.rs:73 |
