@@ -49,12 +49,18 @@ test.describe("Keys that answer", () => {
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
   }
 
-  /** Every message the chat sends, answered with an empty turn. */
-  async function sentMessages(page: Page) {
+  /**
+   * Every message the chat sends, answered with an empty turn. The stub stands in
+   * for the server, which closes the open question a stored message answers.
+   */
+  async function sentMessages(page: Page, request: APIRequestContext) {
     const sent: string[] = [];
-    await page.route(/\/api\/chat$/, (route) => {
+    await page.route(/\/api\/chat$/, async (route) => {
       if (route.request().method() !== "POST") return route.fallback();
-      sent.push(route.request().postData() ?? "");
+      const body = route.request().postData() ?? "";
+      sent.push(body);
+      const answered = /Answer to open question ([0-9a-f]{8})/.exec(body)?.[1];
+      if (answered) expect((await request.delete(`${questionsUrl()}/${answered}`)).ok()).toBe(true);
       return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "data: [DONE]\n\n" });
     });
     return sent;
@@ -190,7 +196,7 @@ test.describe("Keys that answer", () => {
 
   test("the chat field wins while it holds words, and lends its keys when empty", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "ASK-16" });
-    const sent = await sentMessages(page);
+    const sent = await sentMessages(page, request);
     await pose(request, "Which region?", [{ label: "Paris" }, { label: "Milan", recommended: true }, { label: "Dublin" }]);
     await openChat(page, chatPage);
     const question = page.getByTestId("open-question");
@@ -214,6 +220,8 @@ test.describe("Keys that answer", () => {
     await page.keyboard.press("2");
     await expect(chatPage.messageInput).toHaveValue("2");
     await page.keyboard.press("Backspace");
+    // Words were just in the field: the keys stay the message's until the reflex guard is past.
+    await settle(page);
     await page.keyboard.press("ArrowDown");
     await expect(option(1)).toBeFocused();
     await page.keyboard.press("ArrowDown");
@@ -225,7 +233,7 @@ test.describe("Keys that answer", () => {
 
   test("nobody recommends: Enter in the empty chat field answers nothing, a number on the question does", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "ASK-16" });
-    const sent = await sentMessages(page);
+    const sent = await sentMessages(page, request);
     await pose(request, "Which region?", [{ label: "Paris" }, { label: "Milan" }]);
     await openChat(page, chatPage);
     const question = page.getByTestId("open-question");
@@ -244,7 +252,7 @@ test.describe("Keys that answer", () => {
 
   test("a question about money takes Cmd+Enter", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "ASK-16" });
-    const sent = await sentMessages(page);
+    const sent = await sentMessages(page, request);
     await pose(request, "Buy the yearly plan?", [{ label: "Buy", recommended: true }, { label: "Wait" }], "money");
     await openChat(page, chatPage);
     const question = page.getByTestId("open-question");
