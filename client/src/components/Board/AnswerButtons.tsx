@@ -1,7 +1,7 @@
 import '../../lib/i18n-board-words';
 import { useState, type ReactNode } from 'react';
 import { Maximize2, Play } from 'lucide-react';
-import { Button } from '../../ui/primitives/Button';
+import { Button, RowButton } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { getMediaUrl } from '../../lib/api';
 import { isVideoPath } from '../../lib/mediaKind';
@@ -31,10 +31,10 @@ function KeyMark({ keys }: { keys: string }) {
   return <span aria-hidden="true" data-testid="answer-key" className={KEY}>{keys}</span>;
 }
 
-function Answer({ answer, at, enterKey, busy, className }: { answer: CardAnswer; at: number; enterKey: string | null; busy: boolean; className: string }) {
+function Answer({ answer, at, enterKey, keys, busy, className }: { answer: CardAnswer; at: number; enterKey: string | null; keys: boolean; busy: boolean; className: string }) {
   return (
     <span className={`relative flex min-w-0 max-w-full ${className}`}>
-      <KeyMark keys={`${at + 1}${enterKey ?? ''}`} />
+      {keys && <KeyMark keys={`${at + 1}${enterKey ?? ''}`} />}
       <Button
         testId={answer.testId ?? `review-answer-${answer.id}`} title={answer.title} answerAt={at} keyShortcuts={String(at + 1)} expanded={answer.open}
         variant={answer.quiet ? 'ghost' : answer.recommended ? 'confirm' : 'outline'} onClick={busy ? false : answer.onPick}
@@ -50,22 +50,24 @@ function Answer({ answer, at, enterKey, busy, className }: { answer: CardAnswer;
 }
 
 /** Every answer of a card. `marked`: where the arrows are, and `enter` the key that gives that one. */
-export function AnswerButtons({ answers, marked, enter, busy, onPicture }: {
+export function AnswerButtons({ answers, marked, enter, keys = true, busy, onPicture }: {
   answers: readonly CardAnswer[];
   marked: number | null;
   enter: string;
+  /** The numbers answer here: not while words are being written. */
+  keys?: boolean;
   busy: boolean;
   onPicture: (at: number) => void;
 }) {
   const one = (a: CardAnswer, at: number, className = '') => (
-    <Answer key={a.id} answer={a} at={at} busy={busy} className={className} enterKey={at === marked ? enter : null} />
+    <Answer key={a.id} answer={a} at={at} keys={keys} busy={busy} className={className} enterKey={at === marked ? enter : null} />
   );
   if (answers.some((a) => a.picture)) {
     return (
       <div className="flex flex-wrap items-end gap-2">
         {answers.map((a, i) => (a.quiet ? one(a, i) : (
           <div key={a.id} className="flex min-w-24 max-w-32 flex-1 flex-col gap-1.5">
-            {a.picture && <Thumb path={a.picture} name={a.label} className="h-12 w-full" onOpen={() => onPicture(i)} />}
+            {a.picture && <Thumb path={a.picture} name={a.label} className="h-14 w-full coarse:h-16" onOpen={() => onPicture(i)} />}
             {one(a, i, 'w-full')}
           </div>
         )))}
@@ -102,14 +104,14 @@ export function Thumb({ path, name, more = 0, className, onOpen }: { path: strin
     );
   } else picture = <img src={getMediaUrl(path)} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover object-top" />;
   return (
-    <button
-      type="button" data-testid="review-picture" aria-label={label} title={label} onClick={onOpen}
+    <RowButton
+      data-testid="review-picture" aria-label={label} title={label} onClick={onOpen}
       className={`relative shrink-0 cursor-zoom-in overflow-hidden rounded-md border border-app-border bg-app-inset ${className}`}
     >
       {picture}
       <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded bg-black/60 px-0.5 text-mini leading-4 text-white">
         {more > 0 ? `+${more}` : <Maximize2 className="h-2.5 w-2.5" aria-hidden="true" />}
       </span>
-    </button>
+    </RowButton>
   );
 }

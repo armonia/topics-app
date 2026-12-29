@@ -58,13 +58,10 @@ export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, ren
                 // `data-task-card`: the board's motion follows it, so a card that starts asking travels to the part above.
                 <li key={card.id} data-task-card={card.id}>
                   {renderMenu(card, (target) => (
-                    <button
-                      {...target} type="button" data-testid="review-moving-row" onClick={() => onOpen(card.id)}
-                      className="block w-full px-2.5 py-2 text-left hover:bg-app-hover coarse:min-h-11"
-                    >
+                    <RowButton {...target} data-testid="review-moving-row" onClick={() => onOpen(card.id)} className="block px-2.5 py-2">
                       <span className="block break-words text-body-lg leading-5 text-app-text">{card.text}</span>
                       {place && <span data-testid="review-at" className="block break-words text-compact leading-4 text-app-text-secondary">{reviewPlaceText(place, tr)}</span>}
-                    </button>
+                    </RowButton>
                   ))}
                 </li>
               );
@@ -143,9 +140,9 @@ export function DecideWhenChoice({ value, onChange, everyProject }: { value: Dec
         {CHOICES.map((choice) => {
           const on = choice === value;
           return (
-            <button
-              key={choice} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-testid={`review-when-${choice}`} onClick={() => pick(choice)}
-              className={`flex w-full items-start gap-2.5 rounded-md px-2 py-2 text-left coarse:min-h-11 ${on ? 'bg-app-hover' : 'hover:bg-app-hover'}`}
+            <RowButton
+              key={choice} role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-testid={`review-when-${choice}`} onClick={() => pick(choice)}
+              className={`flex items-start gap-2.5 rounded-md px-2 py-2 ${on ? 'bg-app-hover' : ''}`}
             >
               <span aria-hidden="true" className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border ${on ? 'border-primary bg-primary' : 'border-app-text-muted'}`}>
                 {on && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
@@ -154,7 +151,7 @@ export function DecideWhenChoice({ value, onChange, everyProject }: { value: Dec
                 <span className="block text-body-lg leading-5 text-app-text">{tr(`board.review.when.${choice}`)}</span>
                 <span className="block text-compact leading-4 text-app-text-secondary">{tr(`board.review.when.${choice}Why`)}</span>
               </span>
-            </button>
+            </RowButton>
           );
         })}
       </div>
