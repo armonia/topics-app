@@ -117,6 +117,9 @@ export function questionKey(press: KeyPress, s: QuestionState): QuestionAct {
     if (press.repeat || s.openForMs < REFLEX_MS || s.busy) return SWALLOW;
     return { do: at === s.fieldAt || (s.consent && s.leaves) ? 'move' : 'pick', at };
   }
+  // The space bar would press the option the arrows brought the focus to: a
+  // sentence begun after them would give the consent at its first space.
+  if (press.key === ' ' && s.focus === 'option' && s.consent && s.leaves) return SWALLOW;
   if (press.key !== 'Enter') return PASS;
   if (!press.mod && s.focus === 'text') return PASS;
   // Words in the field were typed after the question appeared: that Enter is no reflex.
@@ -142,6 +145,16 @@ export function questionKey(press: KeyPress, s: QuestionState): QuestionAct {
 /** The classes a plain Enter never answers. */
 const CONSENT_CLASSES: ReadonlySet<string> = new Set(['money', 'public', 'people', 'irreversible']);
 export const isConsentClass = (askClass: string | null | undefined): boolean => !!askClass && CONSENT_CLASSES.has(askClass);
+
+interface AskedQuestion {
+  class?: string | null;
+  confirmation?: boolean;
+  options: readonly { approve_task_ids?: readonly string[]; enable_job_ids?: readonly string[] }[];
+}
+
+/** Its answer commits the person: its class says so, it confirms a send, or an option releases cards or switches jobs on. */
+export const isConsentQuestion = (q: AskedQuestion): boolean =>
+  !!q.confirmation || isConsentClass(q.class) || q.options.some((o) => !!o.approve_task_ids?.length || !!o.enable_job_ids?.length);
 
 const NOT_A_LINE = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image']);
 

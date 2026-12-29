@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePaneRoom } from '../../hooks/usePaneRoom';
 import { useAnswerKeys } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
-import { isConsentClass } from '../../lib/answerKeys';
+import { isConsentQuestion } from '../../lib/answerKeys';
 import { ARIA_MOD_ENTER, MOD_ENTER } from '../../lib/shortcutLabel';
 import { ButtonKey } from '../../ui/primitives/Chip';
 import { OptionEnter, OptionNumber, SendAnswer } from './AnswerHints';
@@ -306,7 +306,7 @@ function QuestionsForm({
   }
 
   // The last step sends every answer: it is a consent when any of them is.
-  const consent = isPlanApprovalSchema({ kind: 'questions', questions }) || (isLast ? questions : [current]).some((q) => q.confirmation || isConsentClass(q.class));
+  const consent = isPlanApprovalSchema({ kind: 'questions', questions }) || (isLast ? questions : [current]).some(isConsentQuestion);
   const marked = selections[current.question] ?? [];
   const markedAt = marked[0] === OTHER ? current.options.length : current.options.findIndex((o) => o.label === marked[0]);
   const recommended = current.options.findIndex((o) => readRecommendation(o).isRecommended);

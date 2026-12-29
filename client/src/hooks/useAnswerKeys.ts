@@ -15,7 +15,7 @@
  * the keys of a picture viewer too, through its portal.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { keyFocusOf, keyPress, questionKey } from '../lib/answerKeys';
+import { REFLEX_MS, keyFocusOf, keyPress, questionKey } from '../lib/answerKeys';
 
 interface AnswerKeysOptions {
   /** The question. Another one starts over: highlight, and the time since it appeared. */
@@ -56,8 +56,13 @@ function questionOf(pane: Element | null | undefined): Surface | undefined {
   return here.find((s) => s.blocking()) ?? here[0];
 }
 
-/** A key pressed in the EMPTY chat field. True: a question took it. */
-export function answerFromComposer(e: KeyboardEvent, field: HTMLElement): boolean {
+/** When a chat field last had something in it: a double Enter empties it with the first and must not answer with the second. */
+let filledAt = -Infinity;
+
+/** A key pressed in the chat field. True: a question took it, which happens only while the field is `empty`. */
+export function answerFromComposer(e: KeyboardEvent, field: HTMLElement, empty: boolean): boolean {
+  if (!empty) filledAt = performance.now();
+  if (performance.now() - filledAt < REFLEX_MS) return false;
   return questionOf(field.closest(PANE))?.handle(e, true) ?? false;
 }
 

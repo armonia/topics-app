@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { REFLEX_MS, dialogKey, isConsentClass, keyFocusOf, keyPress, questionKey, type KeyFocus, type KeyPress, type MainKey } from './answerKeys';
+import { REFLEX_MS, dialogKey, isConsentClass, isConsentQuestion, keyFocusOf, keyPress, questionKey, type KeyFocus, type KeyPress, type MainKey } from './answerKeys';
 
 /** @covers DIALOG-02 */
 /** @covers ASK-16 */
@@ -113,6 +113,15 @@ describe('questionKey', () => {
     expect(q(enter, { at: 0, consent: true, focus: 'button' })).toEqual({ do: 'pass' });
   });
 
+  test('consent: the space bar does not press the option the arrows brought the focus to', () => {
+    // A plan, a permission, money: down from the chat field, then a sentence with a space in it.
+    expect(q(press(' '), { at: 0, consent: true })).toEqual({ do: 'swallow' });
+    expect(q(press(' '), { at: 0 })).toEqual({ do: 'pass' });
+    // Where the option is only marked, and in the free answer, a space is what it always was.
+    expect(q(press(' '), { at: 0, consent: true, leaves: false })).toEqual({ do: 'pass' });
+    expect(q(press(' '), { at: 3, consent: true, focus: 'text' })).toEqual({ do: 'pass' });
+  });
+
   test('multiple choice: Enter does nothing, Cmd+Enter sends what is marked', () => {
     const marking = { multi: true, leaves: false, at: 1 };
     expect(q(enter, marking)).toEqual({ do: 'swallow' });
@@ -150,6 +159,16 @@ describe('questionKey', () => {
 test('the consent classes', () => {
   expect(['money', 'public', 'people', 'irreversible'].every(isConsentClass)).toBe(true);
   expect([undefined, null, 'visual', 'gesture'].some(isConsentClass)).toBe(false);
+});
+
+test('a question that releases cards or switches jobs on is a consent, whatever its class', () => {
+  const plain = { class: 'decision', options: [{}, {}] };
+  expect(isConsentQuestion(plain)).toBe(false);
+  expect(isConsentQuestion({ ...plain, options: [{ approve_task_ids: [] }, { enable_job_ids: [] }] })).toBe(false);
+  expect(isConsentQuestion({ ...plain, options: [{}, { approve_task_ids: ['a1b2c3d4'] }] })).toBe(true);
+  expect(isConsentQuestion({ ...plain, options: [{ enable_job_ids: ['e5f6a7b8'] }, {}] })).toBe(true);
+  expect(isConsentQuestion({ ...plain, confirmation: true })).toBe(true);
+  expect(isConsentQuestion({ ...plain, class: 'money' })).toBe(true);
 });
 
 test('Ctrl counts as Cmd, and 229 is a composition', () => {
