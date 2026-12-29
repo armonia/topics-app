@@ -205,6 +205,9 @@ async fn main() {
     let client = reqwest::Client::builder().build().expect("http client");
     let turns: Turns = Arc::default();
     let killed: Arc<Mutex<HashSet<String>>> = Arc::default();
+    // The broker never gives a tag twice: a spec under one already served is a resend
+    // that crossed the turn's end, and running it would do the work again.
+    let mut served: HashSet<String> = HashSet::new();
     let mut running = tokio::task::JoinSet::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
 
@@ -244,17 +247,19 @@ async fn main() {
             }
             continue;
         }
-        if lock(&killed).contains(id) {
+        if served.contains(id) || lock(&killed).contains(id) {
             continue;
         }
         // A control line is never a spec.
         if msg["t"].is_string() {
             if let Some(Control::Abort(cause)) = control_of(&msg) {
+                served.insert(id.to_string());
                 stopped_before_the_spec(&cause).iter().for_each(|ev| write_line(id, &ev.to_string()));
                 write_line(id, &format!("{FRAME}exit 0"));
             }
             continue;
         }
+        served.insert(id.to_string());
         let (tx, rx) = mpsc::unbounded_channel();
         lock(&turns).insert(id.to_string(), tx);
         let (id, client, turns, killed) = (id.to_string(), client.clone(), turns.clone(), killed.clone());

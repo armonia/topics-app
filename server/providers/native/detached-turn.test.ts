@@ -533,6 +533,24 @@ describe("a turn whose spec never reached its host", () => {
     expect(await resyncDetachedTurn(sk)).toBe(false);
   }, 30_000);
 
+  test("a probe while the host is being started does not end the turn", async () => {
+    const sk = "topic:mute0005";
+    const r = recorder();
+    const client = getAiBridgeClient();
+    await client.ensureConnected();
+    const spawn = client.spawn;
+    let probed: boolean | null = null;
+    client.spawn = async (id, opts) => {
+      client.spawn = spawn;
+      probed = await resyncDetachedTurn(sk);
+      return spawn.call(client, id, opts);
+    };
+    const run = runDetachedTurn(spec(sk, "short"), r.handler, {});
+    expect(await within(run, 10_000)).not.toBe(never);
+    expect(probed as boolean | null).toBe(false);
+    expect(r.events).toEqual(["text:subito", "done"]);
+  }, 30_000);
+
   test.skipIf(process.platform === "win32")("a turn at work in silence is never sent again nor closed, however long it says nothing", async () => {
     const sk = "topic:mute0004";
     const host = scriptedHost("turn-host-silent", `printf '%s\\t{"e":"start","v":1}\\n' "$tag"`);

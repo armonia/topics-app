@@ -252,7 +252,7 @@ impl Follow {
         *lock(&self.opening) = Opening { line: Some(line), sent_at: js::now_ms(), resends: 0 };
     }
 
-    /// Safe to repeat: a host already running the turn ignores a second spec.
+    /// Safe to repeat: a host runs one spec per tag, also after its turn ended.
     fn resend_opening(&self, owner: &Inner, now: i64) {
         let mut opening = lock(&self.opening);
         if let Some(line) = &opening.line {
@@ -273,6 +273,10 @@ impl Follow {
         // Whoever asks meanwhile has its answer in the one under way.
         let Ok(_one) = self.resyncing.try_lock() else { return true };
         let Some(owner) = self.owner.upgrade().filter(|_| !self.is_settled()) else { return false };
+        // Before the spawn's ack a probe finds the session missing too: see `arm_reconnect`.
+        if lock(&self.undo.reconnect).is_none() {
+            return false;
+        }
         let consumed = lock(&self.bytes).consumed;
         let attached = match owner.broker.attach_probe(&self.id, consumed).await {
             Ok(attached) => attached,

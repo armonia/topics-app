@@ -2583,6 +2583,7 @@ lì il danno è totale, perché la riadozione l'ha già svuotata per riusarla.
 #### Scenario: la richiesta del turno si perde col collegamento
 - **GIVEN** un turno nativo la cui richiesta è andata persa mentre il collegamento con l'intermediario cadeva: il processo è vivo e il giornale è vuoto
 - **THEN** la richiesta SHALL ripartire da sola appena il collegamento torna
+- **AND** la stessa richiesta arrivata due volte SHALL far lavorare il turno una volta sola, anche se la seconda arriva a turno finito
 - **AND** se il processo continua a non dire di averla ricevuta, dopo due nuovi invii il turno SHALL chiudersi con un avviso che dice di rimandare il messaggio
 - **AND** un turno che ha detto di essere partito NON SHALL mai essere chiuso per il suo silenzio
 

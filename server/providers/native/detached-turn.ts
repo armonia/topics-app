@@ -125,7 +125,7 @@ export const NEVER_STARTED_MESSAGE = "The message never reached the process that
  * while the session reads alive: four chats stayed mute for hours on 28/12.
  * The host's first act on a spec is its `start` line, so an empty journal means
  * exactly that, never a turn at work in silence. The opening line is then sent
- * again, which is safe: a host already running the turn ignores a second spec.
+ * again, which is safe: a host runs one spec per tag, also after its turn ended.
  */
 function follow(
   id: string,
@@ -203,6 +203,8 @@ function follow(
     try { client.write(id, opening); openingSentAt = now; }
     catch { /* the socket went again: its reconnect comes back here */ }
   };
+  // Before the spawn's ack a probe finds the session `missing` too: see `armReconnect`.
+  let armed = false;
   let resyncing: Promise<boolean> | null = null;
   const resyncNow = async (now: number): Promise<boolean> => {
     // One attempt: a probe never recycles the socket under everybody else's turns.
@@ -222,12 +224,13 @@ function follow(
     return true;
   };
   const resync = (now: number): Promise<boolean> => {
-    if (settled) return Promise.resolve(false);
+    if (settled || !armed) return Promise.resolve(false);
     resyncing ??= resyncNow(now).finally(() => { resyncing = null; });
     return resyncing;
   };
   const armReconnect = () => {
     if (settled) return;
+    armed = true;
     offReconnect();
     offReconnect = client.onReconnect(() => {
       if (settled) return;

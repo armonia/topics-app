@@ -112,6 +112,20 @@ async fn a_host_that_never_starts_gets_the_turn_twice_more_then_the_chat_reads_w
 }
 
 #[tokio::test]
+async fn a_probe_while_the_host_is_being_started_does_not_end_the_turn() {
+    let w = World::new();
+    w.broker.answer_with(vec![answer("hi")]);
+    w.broker.slow_spawn();
+    let heard = Heard::new();
+    let (detached, handler) = (w.detached.clone(), heard.clone());
+    let running = tokio::spawn(async move { detached.run(&spec(), handler, RunOptions::default()).await });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert!(!w.detached.resync("topic:t1", topics_server_core::js::now_ms()).await);
+    soon(running).await.unwrap();
+    assert_eq!(heard.names(), ["onTextDelta", "onDone"]);
+}
+
+#[tokio::test]
 async fn a_turn_at_work_in_silence_is_never_sent_again_nor_closed() {
     let w = World::new();
     let heard = Heard::new();
