@@ -114,3 +114,8 @@ under them.
 - **GIVEN** a card an agent is putting to wait, whose git has not answered yet
 - **WHEN** a person takes it in hand
 - **THEN** it SHALL keep its status and its chat, a mail wait asked for it SHALL be withdrawn, and the agent SHALL be told that the card is not waiting
+
+#### Scenario: the mail comes while git is slow
+- **GIVEN** a card an agent is putting to wait for a mail, whose git has not answered yet
+- **WHEN** the mail comes, or the wait is withdrawn
+- **THEN** the card SHALL NOT be parked on that wait, and the agent SHALL be told that the mail came, or that the wait is over

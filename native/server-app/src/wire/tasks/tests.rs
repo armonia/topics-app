@@ -477,3 +477,25 @@ async fn a_card_already_taken_before_git_is_asked_is_put_to_wait() {
     let kept = wait_from("wait-held", Some(take), |c, id| c.execute("UPDATE tasks SET priority = 2 WHERE id = ?", [id]).map(drop)).await;
     assert_eq!(kept, waiting_on("card/one"));
 }
+
+/// The door the routes use without a dispatcher: nothing is written of a wait that is over.
+///
+/// @covers RUSTSRV-10
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_is_not_parked_on_a_mail_wait_that_is_over() {
+    let board = board("wait-over");
+    let db = connection(&board);
+    let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+    db.execute(
+        "INSERT INTO mail_waits (id, owner_kind, owner_id, mailbox, from_match, since, expires_at, created_at) VALUES ('w', 'card', ?, 'work', 'them@example.org', 'x', '2999-01-01T00:00:00.000Z', 'x')",
+        [&id],
+    )
+    .unwrap();
+    let ask = || board.defer_for_wait(&json!({ "taskId": id, "reason": "mail", "until": "2999-01-01T00:00:00.000Z", "mailWaitId": "w" }));
+    db.execute("UPDATE mail_waits SET status = 'matched', wake_state = 'delivered'", []).unwrap();
+    assert_eq!(tokio::task::block_in_place(ask).unwrap_err().code, "wait_over");
+    let left = |sql: &str| db.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+    assert_eq!((left("SELECT status FROM tasks"), left("SELECT COUNT(*) || '' FROM task_comments")), ("backlog".into(), "0".into()));
+    db.execute("UPDATE mail_waits SET status = 'open', wake_state = 'none'", []).unwrap();
+    assert_eq!(tokio::task::block_in_place(ask).unwrap().wait_reason.as_deref(), Some("mail-wait:w"));
+}
