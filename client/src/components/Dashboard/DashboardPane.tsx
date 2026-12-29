@@ -79,15 +79,18 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   );
   // WHAT EACH PROJECT HAS COST in Topics' own chats and board: it left the
   // System level and lives here, hub or not (HUBBR-12).
+  const usagePanel = (
+    <Suspense fallback={<div className="p-3 text-mini text-app-text-muted">{tr('common.loading')}</div>}>
+      <ProjectUsagePanel range={usageRange} onRange={setUsageRange} />
+    </Suspense>
+  );
   const projectUsage = (
     <section data-testid="dashboard-project-usage" className="bg-surface border border-app-border rounded-lg">
       <div className="flex items-center gap-1.75 border-b border-app-border-subtle px-3 py-2.25">
         <Gauge size={13} className="text-app-text-muted" aria-hidden="true" />
         <h2 className="m-0 flex-1 text-compact font-semibold text-app-text">{tr('usage.perProject')}</h2>
       </div>
-      <Suspense fallback={<div className="p-3 text-mini text-app-text-muted">{tr('common.loading')}</div>}>
-        <ProjectUsagePanel range={usageRange} onRange={setUsageRange} />
-      </Suspense>
+      {usagePanel}
     </section>
   );
 
@@ -98,18 +101,14 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
     </Suspense>
   );
 
-  // WITH THE HUB the Dashboard is «Consumi»: the hub's sections first, the
-  // board's numbers in one compact box, then the two cards above.
+  // WITH THE HUB the Dashboard is «Consumi»: three answers, and what is drawn
+  // above waits inside its closed technical details (USAGE-40).
   if (hubPresent) {
     return (
       <div data-testid="dashboard-pane" className="scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
         {bodyReady && (
           <Suspense fallback={null}>
-            <HubUsageSection kpis={kpis}>
-              {chartCard}
-              {peopleUsage}
-              {projectUsage}
-            </HubUsageSection>
+            <HubUsageSection kpis={kpis} slots={{ chart: chartCard, people: peopleUsage, projects: usagePanel }} />
           </Suspense>
         )}
       </div>
