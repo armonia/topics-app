@@ -16,6 +16,11 @@ fn plain(value: ValueRef<'_>) -> Result<Option<String>, String> {
 
 /// The scan of a chat with two scripts of its own, with these files in the engine's home.
 fn scan(name: &str, engine: &[(&str, &str)]) -> Result<ChatFiles, String> {
+    scan_of(name, engine, |_| {})
+}
+
+/// The same, after `more` has put its files in the root.
+fn scan_of(name: &str, engine: &[(&str, &str)], more: fn(&Path)) -> Result<ChatFiles, String> {
     let root = std::env::temp_dir().join(format!("deletion-files-{name}-{}", std::process::id()));
     let (context, channels) = (root.join("context-files"), root.join("engine"));
     for dir in [&context.join("gone"), &channels] {
@@ -27,6 +32,7 @@ fn scan(name: &str, engine: &[(&str, &str)]) -> Result<ChatFiles, String> {
     for (file, content) in engine {
         std::fs::write(channels.join(file), content).expect("jobs");
     }
+    more(&root);
     let db = Connection::open_in_memory().expect("db");
     db.execute_batch(
         "CREATE TABLE messages (session_key TEXT, role TEXT, content, media, blocks, tool_calls);
@@ -34,7 +40,7 @@ fn scan(name: &str, engine: &[(&str, &str)]) -> Result<ChatFiles, String> {
          CREATE TABLE topics (id TEXT PRIMARY KEY);",
     )
     .expect("schema");
-    let roots = FileRoots { uploads: root.join("uploads"), context, media: vec![], home: root.clone(), startup: root.join("launch-agents"), channels };
+    let roots = FileRoots { uploads: root.join("uploads"), context, media: vec![root.join("media")], home: root.clone(), startup: root.join("launch-agents"), channels };
     let found = collect(&db, plain, &roots, &ChatRef { topic_id: "gone", session_key: "topic:gone", browser_context: None });
     std::fs::remove_dir_all(&root).expect("cleanup");
     found.map(|scan| scan.files)
@@ -69,4 +75,30 @@ fn with_scheduled_jobs_that_cannot_be_read_nothing_goes() {
         let told = scan(name, &[("jobs.json", broken)]).expect_err(name);
         assert!(told.contains("jobs.json"), "{told}");
     }
+}
+
+#[test]
+fn a_job_that_runs_through_every_evidence_folder_keeps_the_script() {
+    let jobs = json!([{ "id": "j1", "run": { "kind": "command", "argv": ["/bin/sh", "-c", "for s in ~/media/chat-evidence/*/run.sh; do sh $s; done"] } }]);
+    let files = scan_of("spanning", &[("jobs.json", &jobs.to_string())], |root| {
+        let evidence = root.join("media/chat-evidence/gone");
+        std::fs::create_dir_all(&evidence).expect("folder");
+        std::fs::write(evidence.join("run.sh"), "x").expect("script");
+    })
+    .expect("scan");
+    assert_eq!(names(&files.startup), ["run.sh"]);
+    assert_eq!(files.own.len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_evidence_folder_that_is_a_link_is_left_alone() {
+    let files = scan_of("linked", &[], |root| {
+        let evidence = root.join("media/chat-evidence");
+        std::fs::create_dir_all(evidence.join("other")).expect("folder");
+        std::fs::write(evidence.join("other/photo-of-another-chat.png"), "x").expect("photo");
+        std::os::unix::fs::symlink(evidence.join("other"), evidence.join("gone")).expect("link");
+    })
+    .expect("scan");
+    assert_eq!(files.own.len(), 2);
 }

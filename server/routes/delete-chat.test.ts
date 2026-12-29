@@ -595,7 +595,8 @@ describe("delete a chat forever", () => {
     const [used, cited, theirs] = [join(evidence, "send-the-evidence-report.sh"), join(evidence, "cited-elsewhere.png"), join(media, "chat-evidence", f.other.id, "theirs.png")]
       .map((p) => file(p)) as [string, string, string];
     // Naming the folder of every chat's evidence says nothing about this one's.
-    f.ctx.appendLocalMessage(f.other.sessionKey, "user", `see ${cited}, the evidence is in ${join(media, "chat-evidence")}/<chat id>, ls ${media}/*.webm ${media}/chat-evidence/*/*.png`);
+    f.ctx.appendLocalMessage(f.other.sessionKey, "user", `the evidence is in ${join(media, "chat-evidence")}/<chat id>, ls ${media}/*.webm ${media}/chat-evidence/*/*.png`);
+    f.ctx.appendLocalMessage(f.other.sessionKey, "user", `see ${cited}`);
     const jobs = file(join(`${ROOT}/channels`, "jobs.json"), JSON.stringify([jobRunning(["/bin/sh", used])]));
     try {
       const shown = await preview(f.ctx, f.chat.id);
@@ -618,6 +619,28 @@ describe("delete a chat forever", () => {
     const photo = file(join(evidence, f.chat.id, "photo-named-by-a-pattern.png"));
     f.ctx.appendLocalMessage(f.other.sessionKey, "user", `open ${evidence}/${f.chat.id.slice(0, 5)}*/`);
     expect(await survivors(f, [photo])).toEqual([photo]);
+    // The database is shared: this pattern would keep the evidence of the next cases.
+    f.ctx.db.run("DELETE FROM messages WHERE session_key = ?", [f.other.sessionKey]);
+  });
+
+  test("a job that runs through every evidence folder keeps the script in this one", async () => {
+    const f = await fixture("35");
+    const evidence = join(`${ROOT}/home`, "media", "chat-evidence");
+    const script = file(join(evidence, f.chat.id, "run.sh"));
+    const jobs = file(join(`${ROOT}/channels`, "jobs.json"), JSON.stringify([jobRunning(["/bin/sh", "-c", `for s in ${evidence}/*/run.sh; do sh $s; done`])]));
+    try {
+      expect(await survivors(f, [script])).toEqual([script]);
+    } finally {
+      rmSync(jobs);
+    }
+  });
+
+  test("an evidence folder that is a link leaves what it leads to", async () => {
+    const f = await fixture("36");
+    const evidence = join(`${ROOT}/home`, "media", "chat-evidence");
+    const theirs = file(join(evidence, f.other.id, "photo-behind-a-link.png"));
+    symlinkSync(join(evidence, f.other.id), join(evidence, f.chat.id));
+    expect(await survivors(f, [theirs])).toEqual([theirs]);
   });
 
   test("an attachment cited by the name the person sees stays", async () => {
