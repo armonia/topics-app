@@ -205,23 +205,11 @@ pub fn reap_attempt_workspace(ports: &dyn Ports, attempt: &Value) {
     }
     let Some(topic_id) = str_of(attempt, "topicId").filter(|t| !t.is_empty()) else { return };
     let archive = || -> Result<(), PortError> {
-        let mut topic = ports.topic_by_id(json!(topic_id))?;
+        let topic = ports.topic_by_id(json!(topic_id))?;
         if !topic.is_object() || truthy(&topic["archived"]) {
             return Ok(());
         }
-        let at = topics_server_core::js::iso_time(topics_server_core::js::now_ms());
-        topic["archived"] = json!(true);
-        topic["updatedAt"] = json!(at);
-        ports.archive_topic(topic.clone())?;
-        if let Err(error) = ports.stop_topic_processes(topic["id"].clone()) {
-            eprintln!("[attempts] stop topic processes {topic_id}: {error}");
-        }
-        if let Err(error) = ports.stop_session_processes(topic["sessionKey"].clone()) {
-            eprintln!("[attempts] stop chat processes {topic_id}: {error}");
-        }
-        ports.broadcast(json!({ "type": "topic:archived", "topic": topic }))?;
-        ports.set_closed_topic(topic["id"].clone())?;
-        ports.record_retirement(topic["id"].clone(), json!(at))?;
+        ports.archive_topic_fully(topic["id"].clone())?;
         Ok(())
     };
     if let Err(error) = archive() {
