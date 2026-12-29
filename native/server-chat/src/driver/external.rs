@@ -197,6 +197,9 @@ impl ArchiveHost for ArchiveWorld<'_> {
             None => Ok(()),
         }
     }
+    fn drop_evidence(&self, id: &str) {
+        self.note(json!(["evidence", id]));
+    }
     fn restore_in_ui_state(&self, id: &str) {
         self.note(json!(["restore", id]));
     }
