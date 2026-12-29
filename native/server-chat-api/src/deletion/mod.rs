@@ -238,19 +238,29 @@ pub fn delete_forever(
         }
     };
     let ids: HashSet<&str> = sessions.iter().map(|s| s.session_id.as_str()).collect();
+    let trash = host.trash();
+    let seen = file_chat(chat);
+    let watch = host.begin_watch();
+    // Read before anything goes: a scan that cannot tell who else names a file leaves the whole chat as it is.
+    let mut scan = match watch.clone().and_then(|_| files::collect(db, host.decode(), &folders.files, &seen)) {
+        Ok(scan) => scan,
+        Err(why) => {
+            if let Ok(id) = watch {
+                host.end_watch(id);
+            }
+            progress.fail("files", &why);
+            let untouched: Vec<&str> = ORDER.into_iter().filter(|part| *part != "files").collect();
+            return Err(progress.outcome(&untouched, false));
+        }
+    };
     progress.step("memoryCards", remove_cards(host, &ids, cards));
 
-    let trash = host.trash();
-    let watch = host.begin_watch();
-    let mut going: Vec<PathBuf> = Vec::new();
-    let gone = watch.clone().and_then(|_| {
-        let seen = file_chat(chat);
-        let mut scan = files::collect(db, host.decode(), &folders.files, &seen)?;
-        going = scan.files.own.iter().filter(|p| confirmed.contains(*p)).cloned().collect();
-        // Asked right before each file: what was written meanwhile may name it.
-        let kept = disk::remove_files(trash.as_ref(), &going, |path| Ok(scan.recheck(db, host.decode(), &seen)?.contains(path)))?;
+    let mut going: Vec<PathBuf> = scan.files.own.iter().filter(|p| confirmed.contains(*p)).cloned().collect();
+    // Asked right before each file: what was written meanwhile may name it.
+    let gone = disk::remove_files(trash.as_ref(), &going, |path| Ok(scan.recheck(db, host.decode(), &seen)?.contains(path)));
+    let gone = gone.and_then(|kept| {
         going.retain(|p| !kept.contains(p));
-        disk::remove_empty_folders(&folders.files.context.join(chat.id))?;
+        folders.files.of_chat(chat.id).iter().try_for_each(|dir| disk::remove_empty_folders(dir))?;
         Ok(!going.is_empty())
     });
     if let Ok(id) = watch {
