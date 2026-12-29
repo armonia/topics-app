@@ -1010,6 +1010,19 @@
    "projectId": "string"
   }
  },
+ "POST an attachment outside the allowed folders": {
+  "request": "POST /api/plan/comments",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "content": "keys",
+   "media": [],
+   "projectId": "contract"
+  }
+ },
  "GET the conversation of the version": {
   "request": "GET /api/plan/comments",
   "status": 200,

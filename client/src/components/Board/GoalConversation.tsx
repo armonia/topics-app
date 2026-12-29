@@ -14,14 +14,13 @@ import { req, type TaskComment } from '../../lib/board';
 import { restoreCursor, writeCursor } from '../../lib/composerCursor';
 import { subscribeReconnect } from '../../lib/wsFrameBus';
 import { autoGrow } from './format';
+import { Button } from '../../ui/primitives/Button';
 import { CommentBubble } from './TaskComments';
+import { goalDrafts } from './goalDrafts';
 import { TaskComposer } from './TaskThread';
 import type { Goal } from './goals';
 
 export type MessageSubscribe = (handler: (msg: unknown) => void) => (() => void) | void;
-
-// What was typed and not sent survives closing the panel, as long as the window does.
-const drafts = new Map<string, string>();
 
 const asComment = (c: PlanComment): TaskComment => ({
   id: c.id, taskId: '', author: c.author, content: c.content, media: c.media, createdAt: c.createdAt, kind: 'comment', mentions: [],
@@ -39,26 +38,27 @@ export function GoalConversation({ goal, hidden, onMessage, children }: {
   const ownerName = useOwnerName();
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [comments, setComments] = useState<PlanComment[]>([]);
-  const [loadFailed, setLoadFailed] = useState<string | null>(null);
+  // A failed read after a send is the card's «it went through» warning; any other is said as a read.
+  const [loadFailed, setLoadFailed] = useState<{ reason: string; afterSend: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [draft, setDraftState] = useState(() => drafts.get(goal.key) ?? '');
-  const setDraft = useCallback((next: string | ((prev: string) => string)) => {
-    setDraftState((prev) => {
-      const value = typeof next === 'function' ? next(prev) : next;
-      drafts.set(goal.key, value);
-      return value;
-    });
-  }, [goal.key]);
+  const [draft, setDraft] = useState(() => goalDrafts.get(goal.key)?.text ?? '');
   const failure = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
-  const files = useStagedAttachments(failure, () => setError(null));
+  const files = useStagedAttachments(failure, () => setError(null), goalDrafts.get(goal.key)?.attachments);
+  useEffect(() => {
+    if (draft || files.attachments.length > 0) goalDrafts.set(goal.key, { text: draft, attachments: files.attachments });
+    else goalDrafts.delete(goal.key);
+  }, [goal.key, draft, files.attachments]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (afterSend = false) => {
     try {
       const res = await req<{ comments?: PlanComment[] }>(`/plan/comments?${new URLSearchParams({ projectId: goal.projectId, title: goal.title })}`);
       setComments(res?.comments ?? []);
       setLoadFailed(null);
-    } catch (e) { setLoadFailed(e instanceof Error ? e.message : String(e)); }
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      setLoadFailed((prev) => ({ reason, afterSend: afterSend || !!prev?.afterSend }));
+    }
   }, [goal.projectId, goal.title]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -105,11 +105,13 @@ export function GoalConversation({ goal, hidden, onMessage, children }: {
         method: 'POST',
         body: JSON.stringify({ projectId: goal.projectId, title: goal.title, content, media: files.attachments.map((a) => a.path) }),
       });
+      // Said to the map too: the panel may be closed by now.
+      goalDrafts.delete(goal.key);
       setDraft('');
       files.setAttachments([]);
       setError(null);
       sent.current = true;
-      await load();
+      await load(true);
     } catch (e) { failure(e); } // what was typed stays
     finally { setSending(false); }
   };
@@ -122,6 +124,12 @@ export function GoalConversation({ goal, hidden, onMessage, children }: {
           <h3 className="text-compact font-semibold text-app-text">{tr('board.goal.conversation')}</h3>
           {comments.length === 0 && !loadFailed && <p className="text-compact leading-4 text-app-text-muted">{tr('board.goal.conversationEmpty')}</p>}
           {comments.map((c) => <CommentBubble key={c.id} comment={asComment(c)} ownerName={ownerName} />)}
+          {loadFailed && !loadFailed.afterSend && (
+            <div role="alert" data-testid="goal-comments-unread" className="flex flex-wrap items-center gap-2 text-compact text-rose-800 dark:text-rose-300">
+              <span className="min-w-0 flex-1 break-words">{tr('board.goal.commentsUnread', { reason: loadFailed.reason })}</span>
+              <Button variant="ghost" size="compact" className="coarse:min-h-11" onClick={() => { void load(); }}>{tr('board.task.loadRetry')}</Button>
+            </div>
+          )}
         </section>
       </div>
       {!hidden && (
@@ -133,7 +141,7 @@ export function GoalConversation({ goal, hidden, onMessage, children }: {
           saveCommentCursor={() => { const ta = commentRef.current; if (ta) writeCursor(cursorKey, ta.selectionStart, ta.selectionEnd); }}
           composerPlaceholder={tr('board.goal.commentPlaceholder')} composerSendTitle={tr('board.goal.commentSend')}
           draft={draft} setDraft={setDraft} send={send} sending={sending} error={error} setError={setError}
-          load={load} loadFailedMessage={loadFailed} stopAgent={async () => {}}
+          load={() => load()} loadFailedMessage={loadFailed?.afterSend ? loadFailed.reason : null} stopAgent={async () => {}}
           onOpenTopic={undefined} sessionState="never" sessionTopic={undefined}
           isMobile={isMobile} tr={tr} twoCol={false} workspaceOpen={false}
         />

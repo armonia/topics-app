@@ -66,7 +66,7 @@ export function createPlanRouter(ctx: AppContext, opts?: { listProjectDirs?: () 
       }
       if (pathname === "/api/plan/comments" && method === "POST") {
         const input = await body(req);
-        const { comment, title } = addVersionComment(db, resolveRequestSigner(req, db).author, input);
+        const { comment, title } = addVersionComment(db, resolveRequestSigner(req, db).author, input, ctx.isPathAllowed);
         ctx.broadcastToAll({ type: "plan:comment", projectId: comment.projectId, title });
         return json(comment, 201);
       }

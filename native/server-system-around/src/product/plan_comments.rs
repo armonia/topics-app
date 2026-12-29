@@ -36,6 +36,26 @@ pub(super) fn settle_version_comments(db: &Connection, project_id: &str, title: 
     Ok(())
 }
 
+/// Runs a write that may take these cards out of a version with no area, then
+/// settles the comments of the versions nothing holds any more.
+pub(super) fn leaving_loose_versions(db: &Connection, task_id: &str, write: impl FnOnce() -> Result<(), PlanError>) -> Result<(), PlanError> {
+    let mut query = db.prepare("SELECT project_id, title FROM plan_loose_cards WHERE task_id = ?")?;
+    let left = query.query_map([task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+    write()?;
+    for (project, title) in &left {
+        settle_version_comments(db, project, title, None)?;
+    }
+    Ok(())
+}
+
+/// The filter of a card's attachments over the `media` of a comment's body.
+/// The caller applies it before the write: asking about a path may read the disk.
+pub fn keep_allowed_media(body: &mut Value, allowed: impl Fn(&str) -> bool) {
+    if let Some(list) = body.get_mut("media").and_then(Value::as_array_mut) {
+        list.retain(|path| path.as_str().is_some_and(&allowed));
+    }
+}
+
 /// The project and title of the milestones of an area (`a.id`) or of one of them (`m.id`).
 pub(super) fn versions_of(db: &Connection, column: &str, id: &str) -> Result<Vec<(String, String)>, PlanError> {
     let mut query = db.prepare(&format!("SELECT a.project_id, m.title FROM plan_milestones m JOIN plan_areas a ON a.id = m.area_id WHERE {column} = ?"))?;

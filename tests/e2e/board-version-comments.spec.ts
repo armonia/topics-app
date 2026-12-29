@@ -92,4 +92,25 @@ test.describe("Version comments", () => {
       });
     });
   }
+
+  test("a first read that fails is said as a read, not as an action that went through", async ({ page }) => {
+    await page.route(/\/api\/plan\/comments\?/, (route) => route.abort());
+    await openVersion(page, 1440, 900);
+    const panel = page.getByTestId("goal-panel");
+    await expect(panel.getByTestId("goal-comments-unread")).toBeVisible();
+    await expect(panel.getByTestId("task-stale-warning")).toHaveCount(0);
+  });
+
+  // Last: it renames the version the others open.
+  test("an unsent comment follows the version's new name", async ({ page }) => {
+    await openVersion(page, 1440, 900);
+    const panel = page.getByTestId("goal-panel");
+    await panel.getByTestId("task-reply-input").fill("Not sent yet");
+    await panel.getByTestId("goal-rename").click();
+    const name = panel.getByRole("textbox").and(panel.locator("input")).first();
+    await name.fill(`${VERSION} final`);
+    await name.press("Enter");
+    await expect(panel.getByRole("heading", { name: `${VERSION} final` })).toBeVisible();
+    await expect(panel.getByTestId("task-reply-input")).toHaveValue("Not sent yet");
+  });
 });

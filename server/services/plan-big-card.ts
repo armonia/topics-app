@@ -5,7 +5,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { resolveTaskIdRef } from "../lib/task-id-prefix";
-import { PlanError, createArea, createMilestone, linkTask, titleKey } from "./plan";
+import { PlanError, createArea, createMilestone, leavingLooseVersions, linkTask, titleKey } from "./plan";
 
 export { titleKey };
 
@@ -156,9 +156,11 @@ export function saveBigCard(db: Database, projectId: string, input: Record<strin
       for (const id of wanted) {
         if (current?.taskIds.includes(id)) continue;
         if (milestoneId) { linkTask(db, id, milestoneId); continue; }
-        db.query(`DELETE FROM plan_task_links WHERE task_id = ?`).run(id);
-        db.query(`INSERT OR REPLACE INTO plan_loose_cards (task_id, project_id, title, created_at) VALUES (?,?,?,?)`)
-          .run(id, projectId, find()?.title ?? title, new Date().toISOString());
+        leavingLooseVersions(db, [id], () => {
+          db.query(`DELETE FROM plan_task_links WHERE task_id = ?`).run(id);
+          db.query(`INSERT OR REPLACE INTO plan_loose_cards (task_id, project_id, title, created_at) VALUES (?,?,?,?)`)
+            .run(id, projectId, find()?.title ?? title, new Date().toISOString());
+        });
       }
     }
     if (newTitle) rename(db, projectId, title, newTitle);
@@ -207,6 +209,8 @@ function rename(db: Database, projectId: string, title: string, newTitle: string
       db.query(`DELETE FROM ${table} WHERE project_id = ? AND title_key = ?`).run(projectId, key);
       db.query(`UPDATE ${table} SET title_key = ? WHERE project_id = ? AND title_key = ?`).run(key, projectId, group.key);
     }
+    // Whatever was left under the new title is not this version's.
+    db.query(`DELETE FROM plan_version_comments WHERE project_id = ? AND title_key = ?`).run(projectId, key);
     db.query(`UPDATE plan_version_comments SET title_key = ? WHERE project_id = ? AND title_key = ?`).run(key, projectId, group.key);
   }
 }

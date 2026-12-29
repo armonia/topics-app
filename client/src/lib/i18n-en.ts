@@ -2395,6 +2395,7 @@ const EN = {
   'board.goal.hours': '{hours} h',
   'board.goal.dissolve': 'Delete version',
   'board.goal.dissolveBody': '«{name}» is deleted, with its comments. Its cards stay on the board.',
+  'board.goal.commentsUnread': 'The comments could not be read: {reason}',
   'board.goal.conversation': 'Conversation',
   'board.goal.conversationEmpty': 'No comments yet. What you write stays on this version.',
   'board.goal.commentPlaceholder': 'Write a comment',
