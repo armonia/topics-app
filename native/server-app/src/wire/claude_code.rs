@@ -1092,6 +1092,15 @@ impl TurnTranscripts for Around {
     }
 }
 
+/// The bridge as a second run of `server`. A program that cannot name itself
+/// leaves a command the CLI reports as failed to start.
+fn own_bridge_launch(flags: &[String], server: Option<PathBuf>) -> (String, Vec<String>) {
+    let server = server.map(|path| path.to_string_lossy().into_owned()).unwrap_or_else(|| "topics-server".into());
+    let mut args = vec![crate::MCP_BRIDGE_FLAG.to_string()];
+    args.extend_from_slice(flags);
+    (server, args)
+}
+
 impl McpHost for Around {
     fn topics_home(&self) -> String {
         dirs::topics_home().to_string_lossy().into_owned()
@@ -1108,9 +1117,8 @@ impl McpHost for Around {
                 return (command, args);
             }
         }
-        // The CLI reports a server that does not start: better than a second Topics server.
-        not_wired("the Topics MCP bridge without bun: server-rs/src/main.rs must answer --topics-mcp-bridge with topics_server_mcp::run_stdio");
-        ("topics-mcp-bridge-not-wired".into(), flags.to_vec())
+        // No Bun or no source tree: this program is the bridge itself.
+        own_bridge_launch(flags, std::env::current_exe().ok())
     }
     fn resolve_inherited_mcp(&self) -> InheritedMcp {
         let found = Inheritance.resolve();
@@ -1285,5 +1293,19 @@ mod tests {
         assert_eq!(launch.cmd, "node");
         assert!(launch.args[0].ends_with("ai-bridge.mjs"));
         assert!(daemon_launch(Path::new("/nonexistent")).is_none());
+    }
+}
+
+#[cfg(test)]
+mod bridge_tests {
+    use super::*;
+
+    /// @covers RUSTSRV-13
+    #[test]
+    fn without_bun_the_server_program_is_the_bridge() {
+        let flags = ["--base-url".to_string(), "http://x".to_string()];
+        let (command, args) = own_bridge_launch(&flags, Some(PathBuf::from("/app/topics-server")));
+        assert_eq!(command, "/app/topics-server");
+        assert_eq!(args, ["--topics-mcp-bridge", "--base-url", "http://x"]);
     }
 }

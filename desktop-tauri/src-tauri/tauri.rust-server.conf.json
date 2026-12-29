@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "externalBin": [
+      "binaries/topics-server",
+      "binaries/pty-bridge",
+      "binaries/webrtc-bridge",
+      "binaries/turn-host",
+      "binaries/topics-ai-bridge"
+    ]
+  }
+}
