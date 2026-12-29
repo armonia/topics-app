@@ -14,6 +14,7 @@ import { Select } from '../Shared/Select';
 import { COLUMNS_MODES, type ColumnsMode } from './columnsMode';
 import { DETAIL_LEVELS, type DetailLevel } from './detailLevel';
 import { densityStopForDrag, densityStopForPress } from './densityStops';
+import '../../lib/i18n-card-words';
 
 const VIEW_ICON = { grid: SquareKanban, list: List, table: Table2, plan: UsersRound, workflow: Workflow } as const;
 

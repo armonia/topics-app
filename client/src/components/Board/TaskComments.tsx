@@ -19,6 +19,7 @@ import { questionToProse } from '../../../../shared/question-prose';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
 import { commentTime } from './format';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /**
  * Renders one LIGHT task surface full-height (media viewer / plan). The browser

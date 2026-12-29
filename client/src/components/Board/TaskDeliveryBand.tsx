@@ -17,6 +17,7 @@ import type { LandingBand } from './landingBand';
 import { ChecksSection } from './TaskChecks';
 import { TaskChoiceRow } from './TaskChoiceRow';
 import { TaskChangesSection, TaskAttemptsSection } from './TaskFiles';
+import '../../lib/i18n-card-words';
 
 /** Hostname of a URL for a compact tab label, or empty if it does not parse. */
 function hostLabel(url: string): string {

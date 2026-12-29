@@ -16,6 +16,7 @@ import { PRIORITY_LABEL } from './constants';
 import { taskActionErrorMessage } from './taskActionError';
 import type { useBoardMotion } from './useBoardMotion';
 import type { useRowSnapHold } from './useRowSnapHold';
+import '../../lib/i18n-card-words';
 
 /** Identity stable for "no write in flight": a fresh Map on every render
  *  would redo the memo that overlays the patches, and with it every column. */

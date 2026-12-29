@@ -31,6 +31,7 @@ import { brokenCards, chartMax, overflowedCards, queuedCards, rowReason, waiting
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { admissionVerdictText, verdictSentence } from './dispatchLoad';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 const LOCALE = 'it-IT';
 const gb = (n: number) => `${n.toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB`;

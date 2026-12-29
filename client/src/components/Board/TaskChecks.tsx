@@ -8,6 +8,7 @@ import { CheckStepList } from './CheckStepList';
 import '../../lib/i18n-live-words';
 import { X, Check, CircleHelp } from 'lucide-react';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /**
  * Outcome of the pre-review checks, next to the decision buttons.

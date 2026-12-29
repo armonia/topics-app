@@ -54,6 +54,7 @@ import type { Topic } from '../../types';
 import { StatusTrail, CommentBubble } from './TaskComments';
 import { TaskSessionUserRow } from './TaskSessionUserRow';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /**
  * ONE STEP OF THE AGENT, drawn exactly as the topic chat draws it.

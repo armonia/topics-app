@@ -402,8 +402,9 @@
     },
 
     "client/src/lib/i18n-it.ts": {
-      "lines": 3140,
+      "lines": 2544,
       "why": [
+        "2026-12-29: 2544 measured, down from 3140. The words only the board's cards say moved to `i18n-card-it.ts`, which travels with the board.",
         "2026-11-29, merged with main (card be63c357): 4240 measured. +6 over the 4234 ceiling are the readable-view strings of this card.",
         "2026-10-15, live-terminals-launchd: 3393 measured on main 703294a85. The last +12 (over the 3381 ceiling) are the liveTerminals.* strings of #331, the menu of the terminals live on the Mac; the other +161 came in under the ceiling through D5f, D6a and D6d. Recorded by hand, this row only.",
         "2026-10-03, commands-ui: +56 on main (3147), the strings of the three menu groups, /resume, the command card, /fast /rename /export, the week bar, the pinned line and the board hint.",

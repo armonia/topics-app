@@ -9,6 +9,7 @@ import { POPOVER_ITEM, POPOVER_ITEM_DANGER } from '../../lib/popoverStyles';
 import type { TaskChoice, TaskChoiceId } from './taskChoices';
 import { useTaskChoiceRunner } from './useTaskChoiceRunner';
 import { TASK_ACTION_ICON, TASK_ACTION_ICON_TONE } from './taskActionIcons';
+import '../../lib/i18n-card-words';
 
 /**
  * Le SCELTE di una card che non è chiusa, in due forme.

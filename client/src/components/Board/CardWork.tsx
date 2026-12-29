@@ -7,6 +7,7 @@ import { cardIsMetered, cardWork } from '../../lib/meterReading';
 import { useChildrenOf } from '../../state/childWork';
 import { ContextShare } from './ContextShare';
 import { WorkMeter } from './WorkMeter';
+import '../../lib/i18n-card-words';
 
 /**
  * Where a card's work stands: its time, and under it only what a glance can

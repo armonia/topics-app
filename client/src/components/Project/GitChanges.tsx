@@ -791,8 +791,9 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
       width="list"
       unmanagedFocus
       bare
+      shrinks
       testId="git-branch-popover"
-      className="max-h-80 overflow-y-auto overscroll-contain"
+      className={`${compact ? 'max-h-55' : 'max-h-80'} overflow-y-auto overscroll-contain`}
     >
       <BranchList
         projectPath={projectPath}
@@ -1178,6 +1179,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
           width="list"
           unmanagedFocus
           bare
+          shrinks
           testId="git-history-popover"
           className="flex max-h-80 flex-col overflow-hidden"
         >

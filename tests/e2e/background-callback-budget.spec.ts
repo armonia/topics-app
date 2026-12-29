@@ -6,10 +6,16 @@ import { test } from './fixtures/chat.fixture';
 import { goToApp, openTestChat } from './helpers';
 import { openPerfPanel } from './helpers/open-perf-panel';
 import { hermetic } from './fixtures/hermetic';
+import { REOPEN_SECOND_MS } from '../../client/src/state/streamingRefresh';
 
 hermetic(test);
 
 const WINDOW_MS = 10_000;
+/**
+ * A page that just opened still owes one-off reads, the last one `REOPEN_SECOND_MS` after its
+ * socket: they are the boot, not a timer left awake. The count starts when they are over.
+ */
+const BOOT_OVER_MS = REOPEN_SECOND_MS + 1_000;
 /**
  * Measured 12 in 10 s with the app hidden (clip run 38671941978); the build with the visibility
  * gate removed measured 620 (run 38671981581). 16 is the measure plus room for one timer's jitter:
@@ -113,12 +119,13 @@ test('timer callbacks sleep while the app is hidden, and the data is fresh on re
   await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe('hidden');
 
   const mode = 'visibilityState driven by the test, visibilitychange dispatched';
-  await page.evaluate(() => {
+  await page.evaluate(async (bootMs) => {
     const state = (window as unknown as { __callbackProbe: CallbackProbe }).__callbackProbe;
+    await state.sleep(bootMs);
     state.count = 0;
     state.sources = {};
     state.enabled = true;
-  });
+  }, BOOT_OVER_MS);
   // The measuring window itself: callbacks are counted for exactly this long, inside the page.
   const probe = await page.evaluate(async (windowMs) => {
     const state = (window as unknown as { __callbackProbe: CallbackProbe }).__callbackProbe;
