@@ -17,6 +17,7 @@ import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { longChat } from "./helpers/long-chat";
 import { E2E_BASE } from "./helpers/test-server";
+import { quotaUseAnswer } from "./helpers/quota-use-answer";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -327,6 +328,8 @@ for (const dark of [true, false]) {
   test(`CHROME-UNDER-02-${dark ? "dark" : "light"}: the title stays readable over the worst that passes behind it`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
     await page.setViewportSize({ width: 900, height: 700 });
+    // Names and numbers in the usage page, or it is empty where its title stands.
+    await page.route("**/api/usage/quota?*", (route) => route.fulfill({ json: quotaUseAnswer(7) }));
     for (const pane of [{ id: ids.chat!, type: "chat", topicId: ids.chat! }, { id: "__dashboard__", type: "dashboard" }] as SeededPane[]) {
       await leave(page);
       await seed(request, [pane]);

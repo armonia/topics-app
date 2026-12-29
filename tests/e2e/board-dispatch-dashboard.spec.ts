@@ -87,7 +87,6 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
-const gear = (page: Page) => page.getByTitle("Impostazioni auto-dispatch");
 
 async function stubQueue(page: Page) {
   // Sixty minutes of free memory and working cards, like the server's series.
