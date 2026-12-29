@@ -53,7 +53,7 @@ function archive(topic: Topic) {
     loadUnread: () => unread,
     saveUnreadEntries: (e) => { unread = { ...unread, ...e }; },
     broadcastToAll: () => {},
-    cancelPendingAsk: () => {}, purgeFromUiState: () => ({ ok: true }),
+    cancelPendingAsk: () => {}, announceArchived: () => {}, purgeFromUiState: () => ({ ok: true }),
     parkClaudeSession: () => {},
   }, topic.id);
 }
