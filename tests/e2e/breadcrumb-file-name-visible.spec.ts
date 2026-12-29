@@ -7,7 +7,7 @@
  * in a strip, the tab says the name and the folders stand on the bar.
  *
  * CRUMB-NAME-01  375px: deep file, name whole inside the opened path
- * CRUMB-NAME-02  1440px: every folder on the bar, none truncated
+ * CRUMB-NAME-02  1520px: every folder on the bar, none truncated
  */
 import { expect } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "fs";
@@ -95,7 +95,8 @@ test.describe("Breadcrumb: file name always visible", () => {
   });
 
   test.describe("desktop", () => {
-    test.use({ viewport: { width: 1440, height: 900 } });
+    // Room for four long folders beside the line and the column in words (LAYOUT-42 gives the tab its own first).
+    test.use({ viewport: { width: 1520, height: 900 } });
 
     test("CRUMB-NAME-02: the full path shows, nothing truncated", async ({ fileExplorerPage, page }) => {
       test.info().annotations.push({ type: "spec", description: "FILE-01" });
