@@ -138,3 +138,27 @@ fn archiving_a_whole_project_stops_what_its_chats_left_running() {
         assert!(effects.contains(&json!({ "stopSessionProcesses": key })), "{effects:?}");
     }
 }
+
+/// Twin of `topics.message-by-id.test.ts`: the short id of a chat.
+#[test]
+fn messages_are_read_with_the_first_8_characters_of_the_id() {
+    let ids = ["3d82e9af-1111-4111-8111-111111111111", "aaaaaaaa-1111-4111-8111-111111111111", "aaaaaaaa-2222-4222-8222-222222222222"];
+    let topics: serde_json::Map<String, Value> = ids.iter().map(|id| ((*id).to_owned(), topic(id))).collect();
+    let fake = Fake::new(json!({ "topics": topics }));
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE topics (id TEXT PRIMARY KEY, created_at TEXT)").unwrap();
+    for id in ids {
+        db.execute("INSERT INTO topics VALUES (?, '2026-12-28')", [id]).unwrap();
+    }
+    let get = |reference: &str| call(&fake, &db, "GET", &format!("/api/topics/{reference}/messages"), "");
+
+    let (status, body) = get("3d82e9af");
+    assert_eq!((status, body["topicName"].as_str()), (200, Some("A")));
+    assert_eq!(get("3D82E9AF").0, 200);
+    assert_eq!(get(ids[0]).0, 200);
+    let (status, body) = get("aaaaaaaa");
+    assert_eq!((status, body["code"].as_str()), (409, Some("ambiguous_topic_id")));
+    assert!(body["error"].as_str().unwrap().contains(ids[2]), "{body}");
+    assert_eq!(get("3d82e9a").0, 404);
+    assert_eq!(get("bbbbbbbb").0, 404);
+}

@@ -844,13 +844,12 @@ export class ClaudeCodeProvider implements AIProvider {
     // "never kill a turn whose child is alive" policy (chat.ts handleHardTimeout).
     this.clearInactivityTimer(pp);
 
-    // Resilience: if the process was respawned fresh (e.g. after a doomed
-    // `--resume`) and the DB carries prior turns, prepend a markdown recap
+    // Resilience: if the CLI session does not hold the chat (fresh after a doomed
+    // `--resume`, or interrupted before it recorded its first message), prepend a markdown recap
     // so the model picks up the conversation thread on its very first stdin
-    // write. One-shot — clear the flag so subsequent turns flow normally.
+    // write. One-shot: the flag is cleared at the write, not before it.
     let prologue: string | undefined;
     if (pp.needsHistoryReplay) {
-      pp.needsHistoryReplay = false;
       try {
         // The shared handoff first (tool calls included, sized by budget);
         // the prose-only replay only when the store cannot rebuild the thread.
@@ -964,6 +963,7 @@ export class ClaudeCodeProvider implements AIProvider {
       // the flag exists for is unaffected: there the CLI prints the
       // notification after reading this write, so it arms after this line.
       pp.notificationTurnPending = false;
+      pp.needsHistoryReplay = false;
       pp.io.writeStdin(input, rowId);
     });
 
@@ -1795,7 +1795,7 @@ export class ClaudeCodeProvider implements AIProvider {
     // fresh-feeling conversation that contradicts the visible chat history.
     if (needsHistoryReplay) {
       console.log(
-        `[claude-code] Session for ${sessionKey} respawned fresh but DB has prior turns — next message will include a recap prologue`,
+        `[claude-code] Session for ${sessionKey} does not hold the chat's prior turns — next message will include a recap prologue`,
       );
     }
 
@@ -3051,6 +3051,10 @@ export class ClaudeCodeProvider implements AIProvider {
       // other error result.
       const errText = readResultErrorText(event);
       if (errText !== null && looksLikeFailedStart(pp.spawnMeta, errText)) this.markMissingSessionRecovery(pp);
+      // Not the turn's end: the child exits now, and the close handler rejects
+      // the send as SESSION_RESET, which sends the message again on a fresh
+      // session. Ending the turn here left the message with no answer.
+      if (pp.recovering) return;
 
       // UN `result` VUOTO CHIUDE IL TURNO LO STESSO — e non chiuderlo è quello
       // che ha rotto `/compact`.
