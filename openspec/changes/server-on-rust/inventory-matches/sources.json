@@ -334,5 +334,8 @@
   },
   "source files: server/services/disk-space-rust-checkouts.ts": {
     "rust": "native/server-app/src/wire/fleet/machines/ports.rs#pub fn rust_places"
+  },
+  "source files: server/lib/desktop-handoff.ts": {
+    "rust": "server-rs/src/solo_hub.rs#async fn open_in_app"
   }
 }

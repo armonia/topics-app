@@ -118,3 +118,16 @@ mod public_dir_tests {
         assert_eq!(super::public_dir_of(root, None), root.join("public"));
     }
 }
+
+/// `buildTabPath(parseTabRef(x))`: the permalink of a reference to a tab, or `None`.
+pub fn canonical_tab_path(reference: &str) -> Option<String> {
+    use topics_server_shared::shared::tab_link::{build_tab_path, parse_tab_ref};
+
+    struct Slugs;
+    impl topics_server_shared::ports::TaskSlug for Slugs {
+        fn task_id_from_segment(&self, segment: &str) -> String {
+            topics_server_tasks::pure::task_slug::task_id_from_segment(segment).to_string()
+        }
+    }
+    build_tab_path(&parse_tab_ref(&Slugs, reference)?)
+}

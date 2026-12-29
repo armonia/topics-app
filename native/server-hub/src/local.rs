@@ -94,6 +94,8 @@ pub struct Admission {
     pub principals: Option<Principals>,
     /// The peer is not this computer: frames are worth compressing.
     pub remote: bool,
+    /// The desktop app's own window on this computer (OSLINK-02).
+    pub desktop_shell: bool,
     /// The peer fails compressed fragmented messages ([`inflates_fragments_badly`]).
     pub webkit: bool,
     /// The extension was negotiated.
@@ -372,6 +374,19 @@ impl LocalHub {
         Self { inner: Arc::new(Inner { world, sockets: Mutex::default() }) }
     }
 
+    /// The windows of the desktop app on this computer that are still open.
+    pub fn desktop_shells(&self) -> usize {
+        lock(&self.inner.sockets).by_seq.values().filter(|s| s.desktop_shell && !s.closing).count()
+    }
+
+    /// A frame for those windows alone.
+    pub fn send_to_desktop_shells(&self, message: &Value) {
+        let frame = Bytes::from(wire::encode(wire::TEXT, js::stringify(message).as_bytes(), false, false));
+        for socket in lock(&self.inner.sockets).by_seq.values_mut().filter(|s| s.desktop_shell && !s.closing) {
+            socket.push(frame.clone());
+        }
+    }
+
     // --- what `server/utils.ts` offers.
 
     /// One fan-out: chooses the recipients, queues the frame, then tells the observers.
@@ -554,6 +569,7 @@ impl LocalHub {
             sockets.by_seq.insert(seq, Socket {
                 visitor: visitor.clone(),
                 remote: admission.remote,
+                desktop_shell: admission.desktop_shell,
                 webkit: admission.webkit,
                 deflate: admission.deflate,
                 closing: false,

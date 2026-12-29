@@ -16,7 +16,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | settings columns | 20 | 0 | 0 | 0 |
 | periodic work | 59 | 3 | 1 | 0 |
 | startup | 33 | 0 | 0 | 0 |
-| source files | 1718 | 5 | 14 | n/a |
+| source files | 1717 | 5 | 12 | n/a |
 
 ## routes
 
@@ -1763,7 +1763,7 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/lib/delegated-board-delete.ts | server/lib/delegated-board-delete.ts | native/server-tasks |  |
 | server/lib/delegation-policy.ts | server/lib/delegation-policy.ts | native/server-agents-around/src/agents/delegation_policy.rs:2 |  |
 | server/lib/deletable-folders.ts | server/lib/deletable-folders.ts | native/server-agents-around/src/machine/deletable_folders.rs:1 |  |
-| server/lib/desktop-handoff.ts | server/lib/desktop-handoff.ts | **missing** |  |
+| server/lib/desktop-handoff.ts | server/lib/desktop-handoff.ts | server-rs/src/solo_hub.rs:72 |  |
 | server/lib/detached-lineage.ts | server/lib/detached-lineage.ts | native/server-metering/src/machine/detached_lineage.rs:1 |  |
 | server/lib/detect-agents.ts | server/lib/detect-agents.ts | native/server-agents-around/src/machine/detect_agents.rs:1 |  |
 | server/lib/detect-project-path.ts | server/lib/detect-project-path.ts | native/server-chat-around/src/detect_project_path.rs:2 |  |
@@ -2181,8 +2181,8 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/lib/worktree-root-setting.ts | server/lib/worktree-root-setting.ts | native/server-app/src/wire/prefs/settings/rules/worktree_root.rs:1 |  |
 | server/lib/worktree-roots.ts | server/lib/worktree-roots.ts | native/server-worktrees/src/cleanup/root.rs:2 |  |
 | server/lib/ws-compression.ts | server/lib/ws-compression.ts | native/server-hub/src/lib.rs:5 |  |
-| server/lib/ws-send.ts | server/lib/ws-send.ts | native/server-hub/src/local.rs:236 |  |
-| server/lib/ws-topic-routing.ts | server/lib/ws-topic-routing.ts | native/server-hub/src/local.rs:286 |  |
+| server/lib/ws-send.ts | server/lib/ws-send.ts | native/server-hub/src/local.rs:238 |  |
+| server/lib/ws-topic-routing.ts | server/lib/ws-topic-routing.ts | native/server-hub/src/local.rs:288 |  |
 | server/lib/ws-upgrade.ts | server/lib/ws-upgrade.ts | native/server-browser/src/socket/mod.rs:67 |  |
 | server/lib/xpc-attribution.ts | server/lib/xpc-attribution.ts | native/server-system-around/src/processes/probes.rs:2 |  |
 | server/local-waits/probe.ts | server/local-waits/probe.ts | native/server-attention/src/local_waits/probe.rs:1 |  |
@@ -2969,7 +2969,6 @@ job has no name a test can ask for, so its row stays open until a reason or a pr
 | server/services/session-consumption-wiring.ts | server/services/session-consumption-wiring.ts | native/server-chat/src/checks/session_consumption_wiring.rs:1 |  |
 | server/services/session-consumption.ts | server/services/session-consumption.ts | native/server-chat/src/checks/session_consumption.rs:1 |  |
 | server/services/sidebar-folder-migration.ts | server/services/sidebar-folder-migration.ts | native/server-db/src/steps.rs:104 |  |
-| server/services/sidebar-folder-restore.ts | server/services/sidebar-folder-restore.ts | **missing** |  |
 | server/services/sidebar-folder-windows.ts | server/services/sidebar-folder-windows.ts | native/server-db/src/container_records.rs:1 |  |
 | server/services/sidebar-folders.ts | server/services/sidebar-folders.ts | native/server-projects/src/folders.rs:1 |  |
 | server/services/sight-ok-delegation.ts | server/services/sight-ok-delegation.ts | native/server-agents-around/src/services/sight_ok_delegation.rs:2 |  |

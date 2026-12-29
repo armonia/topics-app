@@ -18,7 +18,7 @@ import { paneReducer } from "../../client/src/state/pane/reducers/panes";
 import { blankPaneState, overTheWire } from "../../client/src/state/pane/testSupport";
 import { runMigrations } from "../../server/db";
 import { loadFolderTree } from "../../server/services/sidebar-folders";
-import { restoreSidebarFolders } from "../../server/services/sidebar-folder-restore";
+import { restoreSidebarFolders } from "../../scripts/lib/sidebar-folder-restore";
 import { projectPaneId } from "../../server/lib/canonical-pane-state";
 
 const MIGRATIONS = join(import.meta.dir, "../../server/db/migrations");

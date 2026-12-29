@@ -3,12 +3,14 @@
 //!
 //! The terminal, browser and voice sockets are not here.
 
+use std::future::Future;
+use std::net::IpAddr;
 use std::sync::{Arc, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
-use axum::extract::State;
-use axum::routing::get;
+use axum::extract::{ConnectInfo, State};
+use axum::routing::{get, post};
 use axum::Router;
 use hyper::header::{HeaderMap, HeaderName, HeaderValue, ACCESS_CONTROL_ALLOW_ORIGIN, CONNECTION, CONTENT_TYPE, ORIGIN, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_EXTENSIONS, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_PROTOCOL, SEC_WEBSOCKET_VERSION, UPGRADE, USER_AGENT, VARY};
 use hyper::{Method, Request, Response, StatusCode};
@@ -19,6 +21,7 @@ use topics_server_core::Ctx;
 use topics_server_hub::local::{self, Admission, Grantee, LocalHub, Principals};
 use topics_server_hub::wire;
 
+use crate::channel::{Caller, Via};
 use crate::gate::{Judged, Verdict};
 use crate::proxy::plain;
 use crate::App;
@@ -40,7 +43,61 @@ pub fn router(app: &Arc<App>) -> Router {
         }
         Err(_) => eprintln!("[solo] the channel secret is no header value: events will not be delivered"),
     }
-    Router::new().route("/ws", get(open)).with_state(app.clone())
+    Router::new().route("/ws", get(open)).route(OPEN_IN_APP_PATH, post(open_in_app)).with_state(app.clone())
+}
+
+/// `shared/desktop-handoff.ts`.
+const OPEN_IN_APP_PATH: &str = "/api/tabs/open-in-app";
+const BUNDLE_ID: &str = "io.armonia.topics.tauri";
+/// Shorter than the page's own wait (2.5 s): past it the page has already booted in the browser.
+const ACTIVATE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Loopback, or an address one of this machine's interfaces holds: only those can be bound.
+fn is_this_machine(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
+    ip.is_loopback() || (!ip.is_unspecified() && std::net::UdpSocket::bind((ip, 0)).is_ok())
+}
+
+/// Brings the running app to the front. `false` where there is no app to bring.
+async fn activate_desktop_app() -> bool {
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
+    let open = tokio::process::Command::new("open").args(["-b", BUNDLE_ID]).kill_on_drop(true).status();
+    tokio::time::timeout(ACTIVATE_TIMEOUT, open).await.is_ok_and(|s| s.is_ok_and(|s| s.success()))
+}
+
+/// OSLINK-02: a Topics link clicked in the browser of this machine opens in the
+/// desktop app. `{ opened: false }` means the browser keeps the page.
+async fn open_in_app(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, body: axum::body::Bytes) -> Response<Body> {
+    let hub = app.solo.as_ref().and_then(|s| s.services.find::<LocalHub>());
+    let from_here = caller.via != Via::Tunnel && is_this_machine(caller.addr.ip());
+    let shells = hub.as_ref().map_or(0, |h| h.desktop_shells());
+    let send = |frame: &Value| {
+        if let Some(hub) = &hub {
+            hub.send_to_desktop_shells(frame);
+        }
+    };
+    handoff(if from_here { shells } else { 0 }, &body, activate_desktop_app, send).await
+}
+
+/// `shells`: the desktop windows that may take it, none when the asker is elsewhere.
+async fn handoff<F: Future<Output = bool>>(shells: usize, body: &[u8], activate: impl FnOnce() -> F, send: impl FnOnce(&Value)) -> Response<Body> {
+    let json = |status: StatusCode, value: Value| {
+        let mut res = Response::new(Body::from(value.to_string()));
+        *res.status_mut() = status;
+        res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        res
+    };
+    let asked: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let Some(path) = asked["path"].as_str().and_then(topics_server_app::canonical_tab_path) else {
+        return json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": "path must be a Topics permalink" }));
+    };
+    if shells == 0 || !activate().await {
+        return json(StatusCode::OK, serde_json::json!({ "opened": false }));
+    }
+    send(&serde_json::json!({ "type": "open-tab", "path": path }));
+    json(StatusCode::OK, serde_json::json!({ "opened": true }))
 }
 
 /// Equal, without saying by how long it takes where they differ.
@@ -147,6 +204,9 @@ async fn open(State(app): State<Arc<App>>, mut req: Request<Body>) -> Response<B
         principals,
         // `isRemotePeer`: the address alone; a tunnel arrives on loopback.
         remote: !judged.caller.is_loopback(),
+        desktop_shell: judged.caller.is_loopback()
+            && !req.extensions().get::<ConnectInfo<Caller>>().is_some_and(|c| c.0.via == Via::Tunnel)
+            && req.headers().get(ORIGIN).and_then(|v| v.to_str().ok()).is_some_and(is_desktop_shell),
         webkit: req.headers().get(USER_AGENT).and_then(|v| v.to_str().ok()).is_some_and(local::inflates_fragments_badly),
         deflate,
     };
@@ -183,7 +243,6 @@ async fn open(State(app): State<Arc<App>>, mut req: Request<Body>) -> Response<B
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::channel::{Caller, Via};
 
     #[test]
     fn a_wrong_or_missing_secret_is_not_the_secret() {
@@ -207,5 +266,30 @@ mod tests {
         let p = principals(&serde_json::json!({ "principals": [{ "kind": "device", "id": "d" }], "rev": 3 })).unwrap();
         assert!(p.confined && p.list.len() == 1 && p.rev == 3.0);
         assert!(principals(&Value::Null).is_none());
+    }
+
+    async fn said(res: Response<Body>) -> (u16, Value) {
+        let status = res.status().as_u16();
+        let body = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    /// `desktop-handoff.test.ts`: a permalink opens in the app only from this machine,
+    /// with a desktop window connected and an app that comes forward.
+    #[tokio::test]
+    async fn a_permalink_is_handed_to_the_desktop_window_of_this_machine_only() {
+        assert!(is_this_machine("127.0.0.1".parse().unwrap()) && is_this_machine("::ffff:127.0.0.1".parse().unwrap()));
+        assert!(!is_this_machine("203.0.113.9".parse().unwrap()) && !is_this_machine("0.0.0.0".parse().unwrap()));
+        let link = br#"{"path":"/task/t-42"}"#;
+        let yes = || async { true };
+        let sent = std::sync::Mutex::new(Vec::new());
+        let send = |frame: &Value| sent.lock().unwrap().push(frame.clone());
+        let closed = (200, serde_json::json!({ "opened": false }));
+        assert_eq!(said(handoff(1, br#"{"path":"https://elsewhere/x"}"#, yes, send).await).await.0, 400);
+        assert_eq!(said(handoff(0, link, yes, send).await).await, closed, "no window, or another machine");
+        assert_eq!(said(handoff(1, link, || async { false }, send).await).await, closed, "no app to bring");
+        assert!(sent.lock().unwrap().is_empty());
+        assert_eq!(said(handoff(1, link, yes, send).await).await, (200, serde_json::json!({ "opened": true })));
+        assert_eq!(*sent.lock().unwrap(), [serde_json::json!({ "type": "open-tab", "path": "/tab/task/t-42" })]);
     }
 }

@@ -18,6 +18,7 @@ const MIN_COMPRESS_BYTES: usize = 1400;
 pub(crate) struct Socket {
     pub(crate) visitor: Visitor,
     pub(crate) remote: bool,
+    pub(crate) desktop_shell: bool,
     pub(crate) webkit: bool,
     pub(crate) deflate: bool,
     pub(crate) closing: bool,
