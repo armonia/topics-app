@@ -249,16 +249,10 @@ const IT: Dict = {
   'app.primaryHold.error.localOnly': 'Si può fare solo dal computer stesso.',
   'app.primaryHold.error.failed': 'Non sono riuscito a sbloccare le scritture: riprova.',
   'app.showArchived': 'Mostra archiviati',
-  'app.resetPanels': 'Reimposta pannelli',
-  'app.arrangePanels': 'Disponi pannelli',
-  'app.autoArrange': 'Disponi automaticamente',
   'app.viewGroup': 'Vista',
   'app.viewByStateShort': 'per stato',
   'app.viewTimelineShort': 'a mano',
   'app.archivedShort': 'archiviati',
-  'app.panelsGroup': 'Pannelli',
-  'app.mergePanels': 'Riunisce tutti i pannelli in uno solo (le schede restano aperte)',
-  'app.tileAll': 'Dispone tutte le schede aperte affiancate in una griglia bilanciata',
   'project.chatWaits': 'Una chat di questo progetto aspetta una tua risposta',
   'project.chatAnswers': 'Una chat di questo progetto sta rispondendo',
   // The grey glyph: no turn open, work a closed turn left running. The chat is free.
@@ -2239,7 +2233,6 @@ const IT: Dict = {
   'sidebar.pencilDoorTitle': 'Nuova chat: tieni premuto per le altre voci',
   // The user sheet on the phone has two floors (A1): the root and the Topics
   // floor, walked back from with this row.
-  'sidebar.userMenuBack': 'Indietro',
   // A topic's worktree in the sidebar: the chip on the row and the header of
   // the sub-section when a project works on several worktrees at once.
   // "Worktree" stays the same word in both languages: it is git's own name.
@@ -3019,6 +3012,11 @@ const IT: Dict = {
   'userMenu.usage.fiveHoursReset': 'Finestra di 5 ore al {pct}% · riparte alle {time}',
   'userMenu.usage.none': 'Nessuna lettura ancora: arriva col primo turno di Claude Code',
   'userMenu.level.close': 'Chiudi {nome}',
+  'quotaBar.fiveH': '5 ore',
+  'quotaBar.week': 'Settimana',
+  'quotaBar.mark': 'A passo costante saresti al {pct}%',
+  'palette.settings': 'Impostazioni',
+  'palette.settingsHint': 'Tema, colonna, notifiche e agenti, con la ricerca',
   'home.providers': 'Provider e chiavi',
   'home.tools': 'Strumenti MCP',
   'home.toolsRow': 'Strumenti',

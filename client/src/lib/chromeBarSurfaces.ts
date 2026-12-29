@@ -210,6 +210,7 @@ export const CHROME_BAR_SURFACES: readonly ChromeBarSurface[] = [
       'agents',
       'channel',
       'system-page',
+      'settings',
       'features',
       'home-files',
       'home-file',

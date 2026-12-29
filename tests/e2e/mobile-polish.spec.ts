@@ -179,14 +179,14 @@ test("MOBILE-POLISH-05: the empty chat names no keyboard shortcut on a phone", a
 test("MOBILE-POLISH-06: a level opened from a sheet leaves none of its rows live", async ({ page, request }) => {
   await resetPaneStore(request, []);
   await open(page);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-user-menu", { detail: { level: "view" } })));
-  const level = page.getByTestId("topics-menu-view-menu");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-user-menu", { detail: { level: "devices" } })));
+  const level = page.getByTestId("profile-menu-devices-menu");
   await expect(level).toBeVisible({ timeout: 15_000 });
   await waitForLayoutSettled(page);
   // The level takes the place of the sheet's rows (MENU-02), in the one sheet:
   // the row that opened it is gone, not lit under a finger.
   await expect(level).toHaveAttribute("data-level", "inside");
-  await expect(page.getByTestId("topics-menu-view")).toBeHidden();
+  await expect(page.getByTestId("profile-menu-devices")).toBeHidden();
   await expect(page.locator(".bottom-sheet:visible")).toHaveCount(1);
   // And just above the sheet a finger lands on the veil, not on the page.
   const hitAbove = await level.evaluate((el) => {
