@@ -1,6 +1,7 @@
 /**
  * A CARD CLOSES, ITS FOLDERS GO. No timer: `card-close.ts` says which card closed, and within a minute its
- * checkouts and its evidence folder are in the Trash, or the card says why one stayed.
+ * checkouts and its evidence folder are in the Trash, or the card says why one stayed. An archived chat's
+ * evidence folder takes the same road (`chat-evidence.ts`).
  *
  * A checkout goes only when the `saved` rule finds nothing to lose (`worktree-gc-saved.ts`), with one fact
  * the timed roads do not have: the card's own chats are over.
@@ -10,7 +11,8 @@ import { existsSync, readdirSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { anyInsideDir, isInsideDir } from "../lib/path-containment";
 import { createCleanupGate, type CleanupGate, type CleanupGateOptions } from "./cleanup-gate";
-import { cardAttachmentsDir, cardEvidenceDir } from "./card-close";
+import { cardAttachmentsDir, cardEvidenceDir, chatAttachmentsDir, chatEvidenceDir } from "./card-close";
+import { removeChatEvidence, sessionsWritingInto } from "./chat-evidence";
 import { removeCardEvidence } from "./card-evidence";
 import type { GitRunner } from "./own-commits";
 import type { GcRow, GcSettings } from "./worktree-gc-passes";
@@ -33,6 +35,8 @@ export interface CardCloserDeps {
   trash: CleanupGateOptions["trash"];
   readProcessesInside: (absPath: string) => Promise<string | null>;
   isBusy: (taskId: string) => boolean;
+  /** A turn is running in this chat session. */
+  isChatBusy?: (sessionKey: string) => boolean;
   /** A land still queued or running uses the checkout: the closer waits for it. */
   landPending: (taskId: string) => boolean;
   teardownPreview: (taskId: string) => Promise<void>;
@@ -45,6 +49,7 @@ export interface CardCloserDeps {
 
 export interface CardCloser {
   close: (taskId: string) => void;
+  closeChat: (topicId: string) => void;
 }
 
 const DELAYS_MS = [1_000, 10_000, 35_000];
@@ -149,7 +154,44 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
     }, taskId);
   }
 
+  const isArchivedChat = (topicId: string): boolean =>
+    !!(deps.db.query("SELECT archived FROM topics WHERE id = ?").get(topicId) as { archived: number | null } | null)?.archived;
+
+  const chatTakenBack = (topicId: string): string | null =>
+    !isArchivedChat(topicId) ? "la chat è stata riaperta"
+      : sessionsWritingInto(deps.db, topicId).some((k) => deps.isChatBusy?.(k)) ? "un turno è ancora in corso" : null;
+
+  /** The same questions a card's evidence folder passes. */
+  async function cleanChat(topicId: string): Promise<string | null> {
+    const dir = chatEvidenceDir(topicId);
+    if (!existsSync(dir)) return null;
+    const why = chatTakenBack(topicId) ?? deps.held(dir) ?? await deps.readProcessesInside(dir) ?? (platform === "win32" ? refusesToMove(dir) : null);
+    if (why) return why;
+    const kept = await deps.gate.removePlain(dir, async () =>
+      chatTakenBack(topicId) ?? await removeChatEvidence({
+        db: deps.db, topicId, dir, attachmentsDir: chatAttachmentsDir(topicId), trash: deps.trash!, taken: () => chatTakenBack(topicId),
+      }));
+    await deps.gate.report();
+    return kept;
+  }
+
+  function scheduleChat(topicId: string, attempt: number): void {
+    const key = `chat:${topicId}`;
+    after(delays[attempt]!, async () => {
+      if (!isArchivedChat(topicId)) return void pending.delete(key);
+      const why = await cleanChat(topicId);
+      if (why && isArchivedChat(topicId) && attempt + 1 < delays.length) return scheduleChat(topicId, attempt + 1);
+      pending.delete(key);
+      if (why) console.warn(`[chat-archive] evidence of ${topicId} stays: ${why}`);
+    }, key);
+  }
+
   return {
+    closeChat: (topicId) => {
+      if (pending.has(`chat:${topicId}`) || !existsSync(chatEvidenceDir(topicId))) return;
+      pending.add(`chat:${topicId}`);
+      scheduleChat(topicId, 0);
+    },
     close: (taskId) => {
       if (pending.has(taskId)) return;
       pending.add(taskId);
@@ -162,6 +204,8 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
 export interface CardCloseDeps {
   /** A land of this card is queued or running. */
   landPending?: (taskId: string) => boolean;
+  /** A turn is running in this chat session: its folder waits. */
+  isChatBusy?: (sessionKey: string) => boolean;
   /** Waits before each attempt of a card's close (tests shorten them). */
   closeDelaysMs?: number[];
 }
@@ -181,7 +225,8 @@ export interface CardCloseRoadContext {
 
 export interface CardCloseRoad {
   closeCard: CardCloser["close"];
-  /** Evidence folders of cards that closed while the server was down. */
+  closeChat: CardCloser["closeChat"];
+  /** Evidence folders of cards closed and chats archived while the server was down. */
   closeLeftovers: () => void;
 }
 
@@ -215,6 +260,7 @@ export function createCardCloseRoad(deps: WorktreeGcDeps, ctx: CardCloseRoadCont
       return inside ? `processo nella cartella: ${inside.command || "senza nome"}` : null;
     },
     isBusy: (taskId) => deps.isInFlight(taskId),
+    isChatBusy: (sessionKey) => deps.isChatBusy?.(sessionKey) ?? false,
     landPending: (taskId) => deps.landPending?.(taskId) ?? false,
     teardownPreview: (taskId) => deps.previewTeardown(taskId),
     note: (taskId, message) => {
@@ -227,10 +273,14 @@ export function createCardCloseRoad(deps: WorktreeGcDeps, ctx: CardCloseRoadCont
   });
   return {
     closeCard: closer.close,
+    closeChat: closer.closeChat,
     closeLeftovers: () => {
-      const root = dirname(cardEvidenceDir("any"));
-      if (!existsSync(root)) return;
-      for (const id of readdirSync(root)) closer.close(id);
+      const each = (root: string, close: (id: string) => void): void => {
+        if (existsSync(root)) for (const id of readdirSync(root)) close(id);
+      };
+      each(dirname(cardEvidenceDir("any")), closer.close);
+      // A folder whose chat is still open is left alone by the closer itself.
+      each(dirname(chatEvidenceDir("any")), closer.closeChat);
     },
   };
 }

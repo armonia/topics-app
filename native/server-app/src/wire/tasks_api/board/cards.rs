@@ -434,8 +434,9 @@ fn intercept(env: &Env, raw: &Value) -> Answer {
         return Ok(json!({ "status": 202, "body": queued }));
     }
     let force = raw["force"].clone();
+    let archive_gate = raw["archiveGate"].clone();
     let reply = with_service(env, move |c, svc, board| {
-        board_actions::intercept_board_action(svc, c, board, &by, &project, &task, comment.as_deref(), &force)
+        board_actions::intercept_board_action(svc, c, board, &by, &project, &task, comment.as_deref(), &force, &archive_gate)
     })?;
     Ok(match reply {
         Some(reply) => json!({ "status": reply.status, "body": reply.body }),
