@@ -272,6 +272,8 @@ function renameIntoSlot(run: HostBatch, target: string, part: string, slot: stri
   const direct = run(target, [`rename ${from} ${to}`]);
   if (direct.status === 0) return run(target, [`-rm ${old}`]);
   if (direct.timedOut || DROPPED.test(direct.stderr)) return direct;
+  // A night that stopped half way left the day's old copy under `.old` alone: it takes the day's name back first.
+  if (run(target, [`ls ${to}`]).status !== 0) run(target, [`rename ${old} ${to}`]);
   return run(target, [`ls ${from}`, `-rm ${old}`, `-rename ${to} ${old}`, `rename ${from} ${to}`, `-rm ${old}`]);
 }
 
