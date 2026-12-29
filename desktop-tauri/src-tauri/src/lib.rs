@@ -120,6 +120,7 @@ mod browser_dialogs;
 mod browser_panes;
 mod shortcuts_menu;
 mod server_fallback;
+mod server_launch;
 mod sidecar_boot;
 mod updater_background;
 mod refresh_rate;
@@ -649,7 +650,9 @@ pub fn run() {
             // The boot verdict, for the single-page app's own offline state: the reconnect page
             // says it too, but only a document navigation ever reaches that page.
             boot_degraded::boot_degraded,
-            boot_degraded::boot_degraded_clear
+            boot_degraded::boot_degraded_clear,
+            // Said to the person after the way back to Bun (`server_fallback.rs`).
+            server_fallback::server_notice
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -3,11 +3,9 @@
 //! Moved out of lib.rs verbatim.
 
 use super::*;
-use crate::server_fallback::{self, Program, Running};
+use crate::server_fallback::Program;
+use crate::server_launch::{self, QUITTING};
 use std::sync::atomic::Ordering;
-
-/// Set once the app is going away: no server is started after that.
-static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Loopback port the WKWebView reaches the data server through (plain HTTP/WS).
 /// FIXED — the client hardcodes this (client/src/lib/shell/net.ts DESKTOP_SERVER_HOST),
@@ -703,7 +701,7 @@ pub(crate) fn bundled_turn_host_bin() -> Option<std::path::PathBuf> {
 }
 
 /// The command of the server, with the environment that keeps it to itself.
-fn server_command(
+pub(crate) fn server_command(
     app: &tauri::AppHandle,
     program: Program,
     port: u16,
@@ -812,61 +810,6 @@ fn server_command(
         c = c.env("TOPICS_TURN_HOST_BIN", bin.to_string_lossy().to_string());
     }
     Ok(c)
-}
-
-/// A server started from the bundle. Its handle stays in `SIDECAR_CHILD`, so
-/// the exit of the app ends it too.
-struct Bundled {
-    exited: std::sync::Arc<std::sync::atomic::AtomicBool>,
-}
-
-impl Running for Bundled {
-    fn has_exited(&mut self) -> bool {
-        // A server ended by the quit of the app did not fail to start.
-        !QUITTING.load(Ordering::SeqCst) && self.exited.load(Ordering::SeqCst)
-    }
-    fn kill(&mut self) {
-        if let Some(child) = SIDECAR_CHILD.lock().ok().and_then(|mut slot| slot.take()) {
-            let _ = child.kill();
-        }
-    }
-}
-
-fn launch_server(app: &tauri::AppHandle, program: Program, port: u16, data_dir: &std::path::Path) -> Option<Box<dyn Running + Send>> {
-    let cmd = server_command(app, program, port, data_dir)
-        .map_err(|e| eprintln!("[sidecar] {} resolve failed: {e}", program.sidecar()))
-        .ok()?;
-    // Under the lock: a quitting app must not leave behind a server started late.
-    let mut slot = SIDECAR_CHILD.lock().ok()?;
-    if QUITTING.load(Ordering::SeqCst) {
-        return None;
-    }
-    let (mut rx, child) = cmd.spawn().map_err(|e| eprintln!("[sidecar] {} spawn failed: {e}", program.sidecar())).ok()?;
-    *slot = Some(child);
-    let exited = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let ended = exited.clone();
-    // Drain the sidecar's stdout/stderr so its pipe never fills (which would
-    // block the child); log lines to our stderr for field diagnosis.
-    tauri::async_runtime::spawn(async move {
-        use tauri_plugin_shell::process::CommandEvent;
-        while let Some(ev) = rx.recv().await {
-            match ev {
-                CommandEvent::Stdout(line) => {
-                    eprintln!("[sidecar] {}", String::from_utf8_lossy(&line).trim_end());
-                }
-                CommandEvent::Stderr(line) => {
-                    eprintln!("[sidecar!] {}", String::from_utf8_lossy(&line).trim_end());
-                }
-                CommandEvent::Terminated(payload) => {
-                    eprintln!("[sidecar] terminated: code={:?} signal={:?}", payload.code, payload.signal);
-                    break;
-                }
-                _ => {}
-            }
-        }
-        ended.store(true, Ordering::SeqCst);
-    });
-    Some(Box::new(Bundled { exited }))
 }
 
 /// Boot decision: if a Topics server already answers on :3333 (external launchd /
@@ -992,38 +935,8 @@ pub(crate) async fn decide_upstream_and_spawn(app: tauri::AppHandle) {
         "[sidecar] no external server; spawning bundled sidecar on :{port} (data: {})",
         data_dir.display()
     );
-    // Point the proxy at the sidecar NOW (before the health wait) so it can
-    // start piping the moment the server binds; a connection before then just
-    // fails and the client retries.
-    let _ = UPSTREAM.set(Upstream { host: Loopback::V4, port, tls: false });
-
-    // 3) Start it and wait for it to become healthy (cold DB init + migrations
-    // take a moment) — but FIRE-AND-FORGET so it does NOT delay the caller,
-    // which starts run_tls_proxy the instant we return. UPSTREAM is already set
-    // (above), so the proxy can bind and start piping immediately; a connection
-    // that lands before the server itself binds just fails and the client retries.
-    // Previously this wait ran inline before the caller reached run_tls_proxy, so
-    // a virgin machine sat on "connecting" for the full cold-start (up to 20s)
-    // because the proxy hadn't bound yet. The wait's jobs are going back to Bun
-    // when the Rust server does not start, and nudging a reload for a client that
-    // connected mid-cold-start — both fine to do off the boot path.
-    let app = app.clone();
-    let built = if env!("TOPICS_SERVER_PROGRAM") == "rust" { Program::Rust } else { Program::Bun };
-    tauri::async_runtime::spawn(async move {
-        let marker = data_dir.join(server_fallback::MARKER);
-        let launch = |program| launch_server(&app, program, port, &data_dir);
-        let probe = || probe_topics_server(Loopback::V4, port, false);
-        let healthy = server_fallback::start(built, &marker, env!("CARGO_PKG_VERSION"), server_fallback::LIMITS, launch, probe).await;
-        eprintln!("[sidecar] health after wait: {healthy:?} (:{port})");
-        // Nudge the webview to reload now that the upstream is live, so a client
-        // that connected during the cold start (and cached a failed fetch) re-fetches.
-        if healthy.is_some() {
-            let h = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                eval_in_main_webview(&h, COLD_START_RELOAD_JS);
-            });
-        }
-    });
+    // 3) Start it (`server_launch.rs`), and point the proxy at it.
+    server_launch::start(&app, port, data_dir);
 }
 
 /// L'UNICO reload SILENZIOSO e INCONDIZIONATO della app: parte senza che nessuno
