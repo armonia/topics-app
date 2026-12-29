@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
+use topics_server_chat::external::request_audit::card_request_sources;
 use topics_server_core::js;
 use topics_server_landing::ports::flow::{FlowCards, FlowHost, FlowNote, FlowScheduled, OutcomeRecord, ScheduledCard, ScheduledDoors, SenseAsk};
 use topics_server_landing::records::card_work_dirs;
@@ -29,6 +30,17 @@ macro_rules! reshape {
 impl Host {
     fn machine(&self) -> Result<Machine, String> {
         Ok(Machine::of(&*self.app()?, self.runtime.clone()))
+    }
+
+    /// The body of the branch's pull request. `None`: it could not be read (no PR, no `gh`, no answer).
+    fn pr_body(&self, repo: &str, branch: &str) -> Option<String> {
+        use topics_server_landing::ports::{Command, Runner};
+        if branch.is_empty() {
+            return None;
+        }
+        let out = self.desk().ok()?.runner().run(&Command { argv: &["gh", "pr", "view", branch, "--json", "body"], cwd: Some(repo), timeout: COMMAND_TIMEOUT, ..Command::default() });
+        let read: Value = serde_json::from_str(&out.stdout).ok().filter(|_| out.code == 0)?;
+        read["body"].as_str().map(String::from)
     }
 
     /// The CI of the delivery's pull request, and what the card says of it.
@@ -174,6 +186,9 @@ impl FlowScheduled for Host {
         let words = review::delivery_claim_words(&thread_of(thread), &Policy);
         Ok(review::false_main_claims(Path::new(repo), &words, &self.machine()?))
     }
+    fn earlier_send_back(&self, thread: &[Value], marker: &str, repo: &str, branch: &str) -> Option<String> {
+        review::earlier_send_back(&thread_of(thread), marker, || self.pr_body(repo, branch), &Policy)
+    }
     fn on_main(&self, repo: &str, commit: &str) -> Result<Option<bool>, String> {
         Ok(review::is_on_main(Path::new(repo), commit, &self.machine()?))
     }
@@ -189,7 +204,13 @@ impl FlowScheduled for Host {
     fn run_sense(&self, ask: &SenseAsk<'_>) -> Result<Value, String> {
         let nonce = review::new_sense_nonce().ok_or("the system gave no randomness for a nonce")?;
         let options: Option<review::SenseOptions> = ask.options.map(|o| reshape!(o)).transpose()?;
+        let task = ask.task_id.to_string();
+        let origin = self.app()?.ctx.db.read_blocking(move |db| card_request_sources(db, &task)).map_err(|e| e.to_string())?;
+        let pr_body = self.pr_body(ask.repo, ask.branch);
+        let mark = review::pr_mark(pr_body.as_deref());
         let input = review::SenseInput {
+            pr_body,
+            origin,
             title: ask.title.into(),
             description: ask.description.into(),
             thread: ask.thread.into(),
@@ -202,7 +223,11 @@ impl FlowScheduled for Host {
         let models = review::SenseModels { primary: ask.reviewer_models.primary.clone(), fallback: ask.reviewer_models.fallback.clone() };
         let model = review::sense_model_for(ask.card_model, &models, &Policy);
         let prompt = review::build_sense_prompt(&input, &Policy);
-        Ok(json!(review::run_sense(&prompt, &model, Path::new(ask.cwd), &nonce, &self.machine()?)))
+        let mut verdict = json!(review::run_sense(&prompt, &model, Path::new(ask.cwd), &nonce, &self.machine()?));
+        if verdict["kind"] == "reject" {
+            verdict["mark"] = json!(mark);
+        }
+        Ok(verdict)
     }
     fn thread_lines(&self, thread: &[Value]) -> Value {
         json!(review::thread_lines_of(&thread_of(thread), &Policy))

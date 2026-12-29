@@ -1087,8 +1087,7 @@ export type ContentBlock =
    * armato («esito build», «deploy in produzione»): è la cosa che risponde a
    * «arrivato COSA», e il modello la sceglie già oggi perché la CLI la mostra
    * in ogni notifica. Assente quando non la conosciamo — allora il cartello
-   * dice solo che il turno è nato da sé, che è comunque l'informazione
-   * mancante.
+   * dice solo che il turno è nato da sé, che è comunque l'informazione mancante.
    *
    * Vive nei blocchi per la stessa ragione di `error` qui sopra: `blocks` è
    * già ciò che il client rende, che si persiste e che torna dopo un
@@ -1212,6 +1211,7 @@ export type ContentBlock =
    */
   | { kind: 'background-notice'; event: 'deferred'; change: 'autonomy' | 'model' | 'effort'; text: string }
   | { kind: 'background-notice'; event: 'closed'; tasks: string[]; why?: 'silent' | 'stuck-turn' | 'deadline' | 'superseded'; cron?: true; text: string }
+  | { kind: 'request-audit'; text: string } // keeps a finished chat open (server/services/request-audit.ts)
   /**
    * THIS ROW IS AN ENVELOPE THE DISPATCHER WROTE, not something a person typed.
    *
