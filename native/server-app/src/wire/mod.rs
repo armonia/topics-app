@@ -16,6 +16,8 @@ mod capacity;
 mod chat;
 mod chat_api;
 mod chat_around;
+#[cfg(all(test, unix))]
+mod archive_roads_tests;
 #[cfg(test)]
 mod chat_evidence_tests;
 pub(crate) mod chat_wakes;
@@ -48,6 +50,8 @@ mod review_ci;
 pub(crate) mod shared;
 #[cfg(all(test, unix))]
 mod anchored_tests;
+#[cfg(test)]
+mod automation_bell_tests;
 #[cfg(test)]
 pub(crate) mod switch_on_tests;
 pub(crate) mod system_around;

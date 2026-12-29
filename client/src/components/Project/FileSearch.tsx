@@ -14,6 +14,7 @@ import { shortcut } from '@/lib/shortcutLabel';
 import { SELECTED_SURFACE } from '@/lib/selectionStyles';
 import { Spinner } from '../Shared/Spinner';
 import { useT } from '@/hooks/useT';
+import '../../lib/i18n-code-words';
 
 /**
  * FileSearch: the TEXT of the files, in the project in front and the open ones
@@ -93,7 +94,7 @@ export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '
       return;
     }
     if (useRegex) {
-      try { new RegExp(q); } catch (e: unknown) { setRegexError((e instanceof Error && e.message) || 'Invalid regex'); setResults([]); return; }
+      try { new RegExp(q); } catch (e: unknown) { setRegexError((e instanceof Error && e.message) || tr('files.search.badRegex')); setResults([]); return; }
     }
     setLoading(true);
     try {
@@ -118,7 +119,7 @@ export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '
     } finally {
       if (seq === searchSeqRef.current) setLoading(false);
     }
-  }, [projects, useRegex, caseSensitive]);
+  }, [projects, useRegex, caseSensitive, tr]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -277,7 +278,7 @@ export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '
           ) : (
             <Search size={16} className="text-app-text-muted flex-shrink-0" />
           )}
-          <input
+          <input data-sole-field=""
             ref={inputRef}
             // Ancora stabile per chi guarda da fuori. Il `placeholder` non lo è:
             // è testo, e per giunta testo che cambia col MODO e con lo scope
@@ -292,7 +293,7 @@ export function FileSearch({ projectPaths, onOpenFile, onClose, initialQuery = '
             placeholder={tr('fileSearch.placeholderSearch', { scope: scopeLabel })}
             /* Vedi CommandPalette: 44px di bersaglio, e 16px di testo perche'
                sotto quella misura iOS zooma la pagina al primo tocco. */
-            className={`flex-1 bg-transparent outline-none text-app-text-heading placeholder-app-text-faint ${
+            className={`flex-1 bg-transparent text-app-text-heading placeholder-app-text-faint ${
               isMobile ? 'h-11 text-title' : 'text-body-lg leading-5'
             }`}
           />

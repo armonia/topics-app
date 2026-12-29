@@ -1,6 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Menu } from './Menu';
+import { LevelBack } from './LevelBack';
+import { useMobile } from '../../hooks/useMobile';
 // Import RELATIVO e non `@/lib/...`: l'alias lo risolve Vite, non `bun test`, e
 // questo file finisce nel grafo di componenti che i test unitari importano
 // davvero (`Settings/IdentitySection.test.tsx`) — con l'alias quei test
@@ -45,6 +47,8 @@ export interface SelectOption<T extends string> {
   /** Seconda riga sotto l'etichetta, per le voci che hanno bisogno di una glossa. */
   hint?: string;
   disabled?: boolean;
+  /** Heading above the run of options that share it (the native `<optgroup>`). */
+  group?: string;
 }
 
 interface SelectProps<T extends string> {
@@ -69,12 +73,16 @@ interface SelectProps<T extends string> {
   /** Commands under the options. They are not values: the options keep a listbox
    *  of their own, and the commands bring their own role. */
   footer?: (close: () => void) => ReactNode;
+  /** The list is about to be read: load it now. */
+  onOpen?: () => void;
+  /** Takes the focus when it appears, in place of what the person just pressed. */
+  autoFocus?: boolean;
 }
 
 const TRIGGER_BASE =
   'flex items-center gap-1.5 rounded-md border border-app-border bg-surface px-2 py-1 ' +
   'coarse:min-h-11 coarse:px-3 coarse:text-body-lg text-compact text-app-text ' +
-  'outline-none transition-colors hover:bg-app-hover focus-visible:border-primary ' +
+  'transition-colors hover:bg-app-hover ' +
   'disabled:cursor-not-allowed disabled:opacity-50';
 
 export function Select<T extends string>({
@@ -89,8 +97,13 @@ export function Select<T extends string>({
   wrap = false,
   testId,
   footer,
+  onOpen,
+  autoFocus = false,
 }: SelectProps<T>) {
   const anchorRef = useRef<HTMLButtonElement>(null);
+  // On the phone the panel is a sheet over whatever asked for the choice: it
+  // says what is being chosen and how to go back.
+  const { isMobile } = useMobile();
   const [open, setOpen] = useState(false);
   // La larghezza del pannello segue il grilletto, come fa un `<select>`: si
   // misura all'APERTURA, non a ogni render, perché fra un'apertura e l'altra il
@@ -98,10 +111,17 @@ export function Select<T extends string>({
   // volta che il valore cambia.
   const [anchorWidth, setAnchorWidth] = useState(0);
 
+  useEffect(() => {
+    if (autoFocus) anchorRef.current?.focus({ preventScroll: true });
+  }, [autoFocus]);
+
   const selected = options.find((o) => o.value === value);
-  const rows = options.map((o) => (
+  const rows = options.map((o, i) => (
+    <Fragment key={o.value}>
+    {o.group && o.group !== options[i - 1]?.group && (
+      <div aria-hidden="true" className="px-3 pb-0.5 pt-2 text-mini font-medium text-app-text-tertiary">{o.group}</div>
+    )}
     <button
-      key={o.value}
       type="button"
       role="option"
       aria-selected={o.value === value}
@@ -126,6 +146,7 @@ export function Select<T extends string>({
         )}
       </span>
     </button>
+    </Fragment>
   ));
 
   return (
@@ -140,7 +161,10 @@ export function Select<T extends string>({
         disabled={disabled}
         data-testid={testId}
         onClick={() => {
-          if (!open) setAnchorWidth(anchorRef.current?.getBoundingClientRect().width ?? 0);
+          if (!open) {
+            setAnchorWidth(anchorRef.current?.getBoundingClientRect().width ?? 0);
+            onOpen?.();
+          }
           setOpen((v) => !v);
         }}
         className={`${TRIGGER_BASE} ${className}`}
@@ -153,17 +177,15 @@ export function Select<T extends string>({
         anchorRef={anchorRef}
         onClose={() => setOpen(false)}
         align={align}
-        role={footer ? 'dialog' : 'listbox'}
+        // With a back row or commands the panel is more than its list.
+        role={footer || isMobile ? 'dialog' : 'listbox'}
         ariaLabel={ariaLabel}
         // A command can carry a name of any length: at the trigger's width it broke letter by letter.
         width={footer ? 'list' : { anchor: anchorWidth }}
       >
-        {footer ? (
-          <>
-            <div role="listbox" aria-label={ariaLabel}>{rows}</div>
-            {footer(() => setOpen(false))}
-          </>
-        ) : rows}
+        {isMobile && <LevelBack title={ariaLabel} onBack={() => setOpen(false)} />}
+        {footer || isMobile ? <div role="listbox" aria-label={ariaLabel}>{rows}</div> : rows}
+        {footer?.(() => setOpen(false))}
       </Menu>
     </>
   );

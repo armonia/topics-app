@@ -7,7 +7,7 @@
  * requests in folders (from itself or from the session logs).
  */
 import { useState } from 'react';
-import { Bot, ChevronDown, ChevronRight, Download, FolderGit2, Hash, LogIn, LogOut, ScanSearch } from 'lucide-react';
+import { Bot, Download, FolderGit2, Hash, LogIn, LogOut, ScanSearch } from 'lucide-react';
 import { useLocale } from '../../hooks/useT';
 import { apiFetch } from '../../lib/shell/net';
 import { Select } from '../Shared/Select';
@@ -17,6 +17,7 @@ import type { ReadSource } from '../../lib/readState';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { BUTTON, Bar, Box, CARD, CHIP, FIGURE_COL, LINE, MoreRows, NAME_COL } from './hubUsageUi';
 import { modelName, pctText, toneAt, tokensShort, whenText, type Tr } from './hubUsageFormat';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** The empty folder on a picker: «all» is the empty value. */
 const NO_FOLDER = '-';
@@ -98,13 +99,12 @@ export function SplitStrip({ usage, tr }: { usage: HubUsage | null; tr: Tr }) {
 function RepoRow({ repo, usage, tr }: { repo: HubUsage['repos'][number]; usage: HubUsage; tr: Tr }) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
-  const Icon = open ? ChevronDown : ChevronRight;
   const name = repo.key === '' ? tr('hubUsage.noFolder') : repo.key;
   return (
     <>
       <button type="button" data-testid="hub-usage-repo-row" data-repo={repo.key} aria-expanded={open} onClick={() => setOpen((v) => !v)}
         className={`${LINE} w-full text-left tabular-nums hover:bg-app-hover`} title={tr('hubUsage.repo.branches', { n: repo.branches.length })}>
-        <span className={`${NAME_COL} flex items-center gap-1 text-app-text`}><Icon size={12} aria-hidden="true" className="flex-none text-app-text-muted" /><span className="truncate">{name}</span></span>
+        <span className={`${NAME_COL} flex items-center gap-1 text-app-text`}><FoldArrow open={open} className="text-app-text-muted" /><span className="truncate">{name}</span></span>
         <Bar pct={sharePct(repo, usage)} />
         <span className={FIGURE_COL}><b className="font-semibold text-app-text">{sharePct(repo, usage)}%</b> · {tokensShort(repo.tokens, locale)}</span>
       </button>

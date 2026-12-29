@@ -30,6 +30,8 @@ fn main() {
         }
         return;
     }
+    // A paired node's service outranks the work it runs (`server/lib/low-priority.ts`).
+    topics_server_shared::server::low_priority::raise_node_service();
     // Before anybody opens a database.
     topics_server_rs::memory::give_sqlite_the_allocator();
     // Before the runtime: it changes the environment, which no thread may be reading.

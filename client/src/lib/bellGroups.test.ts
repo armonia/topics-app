@@ -10,7 +10,7 @@ import { bellTimeLabel } from './bellTime';
 import { accountNotes } from './proxyEvents';
 import { accountEvents, contradictions, diaryForHistory, type WaitingItem } from './hubSystem';
 import { automationWaitsOf } from './hubGates';
-import type { InboxItem } from './inboxModel';
+import { inboxModel, markAllSeenItems, type InboxItem } from './inboxModel';
 import type { HubLiveState } from '../state/hubLive';
 
 const HOUR = 3_600_000;
@@ -263,5 +263,21 @@ describe('HUBBR-07: the diary in History', () => {
     // A failed run keeps the automation it opens.
     expect(rows[2]!.automationKey).toBe('launchd:backup');
     expect(rows[0]!.automationKey).toBeNull();
+  });
+});
+
+describe('AUTO-05: a failed round of an automation is counted', () => {
+  test('it is on the number, not folded under «Other», and not marked seen with the finished ones', () => {
+    // The row the server sends for a round that failed (`turnEnded` with an error).
+    const row = { subject: 'job:j1', state: 'finished', reason: null, outcome: 'error', detail: 'Sites down', since: new Date(NOW - HOUR).toISOString(), epoch: 1, seenEpoch: 0, lit: true, unread: 0, turnUnseen: true, lastTurnAt: new Date(NOW - HOUR).toISOString(), background: [] } as const;
+    const [failed] = inboxModel(new Map([['job:j1', row as never]]), {}, [], []).finished;
+    const l = layout({ model: { waiting: [], finished: [failed!] } });
+    expect(l.total).toBe(1);
+    expect(keys(all(l))).toEqual(['job:j1']);
+    expect(l.other).toEqual([]);
+    expect(l.finished).toEqual([]);
+    expect(markAllSeenItems({ waiting: [], finished: [failed], working: [] })).toEqual([]);
+    // With the needs-you list on the Dock the panel still counts it.
+    expect(layout({ model: { waiting: [], finished: [failed!] }, needsYou: [] }).total).toBe(1);
   });
 });

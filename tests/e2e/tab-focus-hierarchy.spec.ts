@@ -237,9 +237,8 @@ test("un progetto senza favicon resta marcato come progetto, selezionato o a rip
   await expect(chatMarker).toHaveCount(0);
 
   // Selected: the same marker SHALL still be there. This is the branch the
-  // background-only assertion above cannot see — ProjectElapsed and
-  // ProjectStreamingSpinner are deliberately gated off once selected, and an
-  // icon-less project used to reach zero project cues here, indistinguishable
+  // background-only assertion above cannot see: ProjectStreamingSpinner is
+  // deliberately gated off once selected, and an icon-less project used to reach zero project cues here, indistinguishable
   // from a chat.
   await projectTab.click();
   await expect(projectTab).toHaveAttribute("data-active", "true", { timeout: 10000 });

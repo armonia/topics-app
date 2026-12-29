@@ -134,7 +134,7 @@ float noise(vec2 p){
 
    The fit's largest error is 2.2 points, against a curve that breathes by up to
    10.6 — so this is inside the measurement, not an approximation of it. The
-   coefficients are not adjustable by taste: change them and check:field says
+   coefficients are not adjustable by taste: change them and check field says
    the arch has left the reference. */
 float archAt(float x){
   float c = clamp(x, 0.0, 1.0);
@@ -148,7 +148,7 @@ float archAt(float x){
      back as 18.9. The gain is around the curve's own mean (0.6549), so it
      deepens the arch without moving the picture up or down, and the number is
      the one that made the RENDERING match — 1.20 puts the peak within 1.8 points
-     and both corners within 1.5. Check it with check:field, never by eye. */
+     and both corners within 1.5. Check it with check field, never by eye. */
   /* AND LIFTED BY 2.5 POINTS, for the same reason and from the same kind of
      measurement: once the body became pale the rise got steeper, the 15%-of-
      range contour moved down with it, and the whole rendered arch sat two and a
@@ -378,7 +378,7 @@ void main(){
   /* ── TWO CEILINGS, AND THE SCROLL IS WHAT CHOOSES ───────────────────────
      One number could not do this job, and the measurement is what proved it.
      With a single ceiling high enough for the glow to read like the reference,
-     check:painted failed in forty places — every one of them BELOW the hero,
+     check painted failed in forty places — every one of them BELOW the hero,
      16px body copy in --ink-mute over the lit half of the frame. With a ceiling
      low enough for that copy, the field peaks at 54/255 against the reference's
      253 and the whole picture is a dark blue wash: the composition was right and
@@ -401,7 +401,7 @@ void main(){
      already paid for. At 1440 the hero is 1,495px of a 14,081px page — 10.6% —
      and at 390 the same hero is a much larger share of a much longer page, so a
      single fraction that ended at the hero on a desktop was still two thirds
-     open a screen further down on a phone. check:painted found it there and
+     open a screen further down on a phone. check painted found it there and
      nowhere else. uHero counts viewport heights. */
   /* AND THE HERO'S CEILING DEPENDS ON THE WIDTH, because what it is really a
      limit on is TEXT OVER LIGHT, and how much text ends up over the light is a
@@ -563,7 +563,7 @@ function start(cv: HTMLCanvasElement) {
     /* 0.72 of a screen, not 1.1. The hero ceiling has to be spent on the hero:
        at 1.1 the section right under the fold was still lit at nearly hero
        strength, and on a phone — where that section arrives much sooner in
-       absolute pixels — check:painted failed on its body copy while the hero
+       absolute pixels — check painted failed on its body copy while the hero
        itself was fine. The light belongs to the first screen. */
     const span = document.documentElement.scrollHeight - innerHeight;
     gl.uniform1f(cu.hero, Math.min(1, (at * Math.max(0, span)) / (innerHeight * 0.72)));
@@ -618,8 +618,8 @@ function start(cv: HTMLCanvasElement) {
      Reduced motion draws once, and again on each scroll: the body is still
      there and still answers the page, it simply does not move.
 
-     The gates are the other. `check:painted` reads the pixels actually painted
-     behind every text run and `check:field` diffs the layer against a page
+     The gates are the other. `check painted` reads the pixels actually painted
+     behind every text run and `check field` diffs the layer against a page
      without it — both meaningless against a rAF loop, because two screenshots a
      frame apart are of two different backgrounds. With this they pin time and
      page position and measure something that reproduces. */

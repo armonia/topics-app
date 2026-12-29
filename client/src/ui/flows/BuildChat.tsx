@@ -3,7 +3,6 @@ import { Mic, SendHorizontal } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import { revealOnMount } from '../primitives/overlay';
-import { FOCUS_RING } from '../shell/pressable';
 import type { FlowStepModel } from './model';
 import { FlowCanvas } from './FlowCanvas';
 import { canvasStepOf } from './canvasOf';
@@ -60,7 +59,7 @@ export function ChatThread({ items, onAnswer, scrollToEnd, recommendedLabel, cla
                         aria-pressed={on}
                         onClick={() => onAnswer?.(q.id, o.id)}
                         className={clsx(
-                          'inline-flex min-h-7 items-center rounded-lg px-2.5 py-1 text-left text-compact font-medium transition-colors', FOCUS_RING,
+                          'inline-flex min-h-7 items-center rounded-lg px-2.5 py-1 text-left text-compact font-medium transition-colors',
                           on
                             ? 'bg-primary text-white'
                             : o.recommended
@@ -118,7 +117,7 @@ export function ChatComposer({ copy, value, onChange, onSend, placeholder, lead,
         send();
       }}
     >
-      <div className={clsx('flex items-center gap-2 rounded-xl bg-black/[0.04] px-3 py-2 dark:bg-white/[0.06]', empty && 'ring-1 ring-rose-500/60')}>
+      <div className={clsx('focus-box flex items-center gap-2 rounded-xl bg-black/[0.04] px-3 py-2 dark:bg-white/[0.06]', empty && 'ring-1 ring-rose-500/60')}>
         {lead}
         <input
           {...fieldAttrs}
@@ -130,13 +129,13 @@ export function ChatComposer({ copy, value, onChange, onSend, placeholder, lead,
           placeholder={placeholder}
           aria-label={placeholder}
           aria-invalid={empty || undefined}
-          className="h-7 min-w-0 flex-1 bg-transparent text-prose text-app-text outline-none placeholder:text-app-placeholder"
+          className="h-7 min-w-0 flex-1 bg-transparent text-prose text-app-text placeholder:text-app-placeholder"
         />
         <button
           type="submit"
           aria-label={c.send}
           data-tip={c.send}
-          className={clsx('inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-app-text-secondary transition-colors hover:bg-black/[0.06] hover:text-app-text dark:hover:bg-white/[0.1]', FOCUS_RING)}
+          className={clsx('inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-app-text-secondary transition-colors hover:bg-black/[0.06] hover:text-app-text dark:hover:bg-white/[0.1]')}
         >
           <SendHorizontal size={16} aria-hidden="true" />
         </button>

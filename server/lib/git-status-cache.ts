@@ -99,6 +99,19 @@ export function readGitStatusCache(projectPath: string, now: () => number = () =
   return hit.data;
 }
 
+/**
+ * What is already known of every repository under both watchers, whatever the
+ * age of the entry: each change drops it and the watcher's round writes it
+ * again. Reading starts nothing.
+ */
+export function knownGitStatuses(): Record<string, GitStatusResult> {
+  const known: Record<string, GitStatusResult> = {};
+  for (const [path, entry] of cache) {
+    if (gitWatchedPaths.has(path) && fileWatchedPaths.has(path)) known[path] = entry.data;
+  }
+  return known;
+}
+
 /** Scrive la voce, sfrattando la più vecchia se si è al tetto. */
 export function writeGitStatusCache(projectPath: string, data: GitStatusResult, now: () => number = () => performance.now()): void {
   if (cache.size >= MAX_ENTRIES && !cache.has(projectPath)) {

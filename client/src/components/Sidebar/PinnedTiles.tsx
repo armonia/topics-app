@@ -29,6 +29,7 @@ import { liveTranslate, useCellFlip } from './useCellFlip';
 import { PinnedTileRename } from './PinnedTileRename';
 import { fixedFrame } from '@/lib/fixedFrame';
 import { useT } from '../../hooks/useT';
+import '../../lib/i18n-surface-words';
 
 /**
  * L'UNICO passo del blocco: fra due tessere della stessa riga, fra due righe, e
@@ -694,7 +695,7 @@ export function PinnedTiles({
         <div
           className={`${PINNED_TILE_H} pointer-events-none flex items-center justify-center rounded-lg border border-dashed border-app-border text-mini text-app-text-tertiary`}
         >
-          Fissa qui
+          {tr('pin.here')}
         </div>
       </div>
     );

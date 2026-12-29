@@ -1,7 +1,7 @@
 import '../../lib/i18n-code-words';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
-import { ChevronDown, ChevronRight, FileCode, ImageOff, MessageSquarePlus, Trash2 } from 'lucide-react';
+import { FileCode, ImageOff, MessageSquarePlus, Trash2 } from 'lucide-react';
 import { boardApi, diffBlobUrl, type DiffPanelBundle, type DiffFileStat, type DiffPanelSource } from '../../lib/board';
 import type { DiffRevs } from '../../../../shared/diff-revs';
 import { previewTypeOf } from '../../../../shared/preview-kind';
@@ -12,6 +12,7 @@ import { ChangedFileEntry } from '../Git/ChangedFileList';
 import { rowFromDiffStat } from '../Git/changedFiles';
 import { shortcut } from '../../lib/shortcutLabel';
 import { SpinnerFallback } from '../Shared/Spinner';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 
 /**
@@ -86,7 +87,7 @@ function NoteComposer({ draftKey, onSave, onCancel }: { draftKey: string; onSave
         }}
         rows={2}
         placeholder={tr('diff.note.placeholder')}
-        className="w-full resize-y rounded bg-black/5 dark:bg-white/5 px-2 py-1 font-sans text-compact text-app-text outline-none placeholder:text-app-placeholder"
+        className="w-full resize-y rounded bg-black/5 dark:bg-white/5 px-2 py-1 font-sans text-compact text-app-text placeholder:text-app-placeholder"
       />
       <div className="mt-1 flex items-center gap-1.5">
         <button
@@ -557,7 +558,7 @@ const FileDiff = memo(function FileDiff({ path, chunk: bundled, stat, partial, d
           title={row.origPath ? `${row.origPath} -> ${path}` : path}
           className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left text-mini hover:bg-app-hover coarse:min-h-11"
         >
-          {open ? <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" /> : <ChevronRight className="h-3 w-3 shrink-0 text-app-text-muted" />}
+          <FoldArrow open={open} className="text-app-text-muted" />
           <FileCode className="h-3 w-3 shrink-0 text-app-text-muted" />
           <ChangedFileEntry
             row={row}

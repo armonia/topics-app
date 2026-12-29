@@ -192,6 +192,10 @@ export interface MachineHeatDeps {
   forget?: (pid: number) => void | Promise<void>;
   /** The switch in the settings; off, every remedy is undone and nothing is read. */
   enabled?: () => boolean;
+  /** The app that weighs most on the whole computer, for a load that is not ours. */
+  heaviestApp?: () => string | null;
+  /** Turns in line for the computer to cool. */
+  turnsWaiting?: () => number;
   /** Commands that survive a pause (no network peer, not an agent's CLI). */
   pausable: () => Promise<PausableJob[]>;
   durations: DurationStore;
@@ -208,6 +212,8 @@ export interface MachineHeat {
   pausedIds(): string[];
   /** «Resume now»: what this session has paused continues and is not paused again this episode. */
   resumeSession(sessionKey: string): Promise<void>;
+  /** The same for everything that is held. */
+  resumeAll(): Promise<void>;
   /** The owner's answer after ten minutes: pause what weighs most, or leave it. False when it cannot be paused. */
   choose(choice: "pause" | "leave"): Promise<boolean>;
   /** Undoes every remedy (shutdown). */
@@ -343,6 +349,9 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       level: state.level,
       since: state.since,
       cause: cause?.ref ?? null,
+      causeSince: running?.since ?? null,
+      outside: cause ? null : deps.heaviestApp?.() ?? null,
+      waiting: paused.size + (deps.turnsWaiting?.() ?? 0),
       resumeAt,
       paused: [...paused.values()].map(({ job }) => ({ name: job.name, project: job.project, sessionKey: job.sessionKey })),
       stuckSince: stuck ? state.since! + HEAT_LIMITS.stuckAfterMs : null,
@@ -406,6 +415,15 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       exemptSessions.add(sessionKey);
       for (const [id, { job }] of [...paused]) if (job.sessionKey === sessionKey) await resume(id);
       view = { ...view, paused: view.paused.filter((p) => p.sessionKey !== sessionKey) };
+      announced = "";
+      deps.onChange?.(view);
+    },
+    async resumeAll() {
+      for (const [id, { job }] of [...paused]) {
+        if (job.sessionKey) exemptSessions.add(job.sessionKey); else exemptJobs.add(id);
+        await resume(id);
+      }
+      view = { ...view, paused: [], waiting: 0 };
       announced = "";
       deps.onChange?.(view);
     },

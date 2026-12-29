@@ -1,20 +1,21 @@
 import { useProjectNames } from '../../lib/projectLabel';
 import { folderIdOfPin } from '../../../../shared/sidebar-folders';
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks, Folder } from 'lucide-react';
+import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks, Folder, Settings } from 'lucide-react';
 import { sidebarItemPaneId, type SidebarItem } from '../../lib/buildSidebarItems';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { AttentionTier } from '../../types';
-import { attentionSurface, RESTING_SURFACE, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL, WIDE_TILE_ONLY, NARROW_TILE_ONLY } from '../../lib/selectionStyles';
+import { RESTING_SURFACE, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL, WIDE_TILE_ONLY } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
-import { FoldChevron } from './FoldChevron';
 import { useProjectIcon } from '../Shared/projectIconStore';
 import { useTileNumbers } from './rowNumbers';
-import { QuestionsChip, QuestionsSign } from './QuestionsChip';
-import { NotificationBadge } from '../Shared/NotificationBadge';
+import { StateSign } from '../Shared/StateSign';
+import { useAsked } from './useChatCounts';
+import { fillsRow, rowState } from '../../lib/rowState';
+import { useProjectLoaderState, useTopicLoaderState } from '../../state/agentActionHooks';
 import { getPaneConfig, getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
 import { useTerminalAttentionFill, useTopicAttentionFill } from '../../state/signals';
 import { rememberDraggedPane } from '../../lib/dragPayload';
@@ -29,6 +30,7 @@ import { isCalendarPageUrl } from '../../../../shared/calendar';
 import { HOME_ANCHOR_ATTR } from '../../lib/openHome';
 import { TopicColorDot } from '../Shared/TopicColorDot';
 import { topicColorInk } from '../../lib/topicColor';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * Il glifo di TIPO, per le cose il cui titolo da solo non basta a
@@ -51,7 +53,7 @@ const TYPE_ICONS: Partial<Record<SidebarItem['type'], LucideIcon>> = {
  *  PANE_CONFIG — la stessa mappa che usano la riga nell'albero e la tab, così
  *  la tessera non può mostrare una chiave inglese al posto della board. */
 const UTILITY_ICONS: Record<string, LucideIcon> = {
-  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks, HardDrive, FileText, Folder,
+  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks, HardDrive, FileText, Folder, Settings,
 };
 
 /** Il chevron di apertura — lo stesso delle righe dell'albero, stessa misura e
@@ -61,7 +63,7 @@ const UTILITY_ICONS: Record<string, LucideIcon> = {
  *  form, not of the glyph. */
 function ExpandChevron({ expanded }: { expanded: boolean }) {
   return (
-    <FoldChevron open={expanded} testId="pinned-expand-hint" className="flex-shrink-0 text-app-text-tertiary" />
+    <FoldArrow open={expanded} testId="pinned-expand-hint" className="flex-shrink-0 text-app-text-tertiary" />
   );
 }
 
@@ -286,23 +288,24 @@ export function PinnedTile({
   );
   const tier = attention ?? topicTier ?? termTier;
   const { askingChats, shownCount } = useTileNumbers(item);
+  // The five states of a row, with the same sign: a tile and a row of the same thing never say two different things.
+  const chatLoader = useTopicLoaderState(item.type === 'chat' ? item.id : undefined);
+  const projectLoader = useProjectLoaderState(item.type === 'project' ? item.projectPath ?? undefined : undefined);
+  const loader = chatLoader ?? projectLoader;
+  const asked = useAsked(askingChats);
+  const state = rowState({ tier, working: loader !== null && loader !== 'waiting', asks: askingChats.length > 0, news: focused ? 0 : shownCount });
 
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];
 
   const surface = useMemo(() => {
-    // Precedenza invariata rispetto alle righe: attenzione batte selezione,
-    // selezione batte riposo. La tinta d'identità vive SOTTO, come alone, così
-    // non compete mai con il segnale di stato.
-    //
     // Il riposo è `RESTING_SURFACE`, non una copia: qui c'era la stessa scala
     // riscritta a mano, e aveva GIÀ deviato di 0.01 sull'hover in tema scuro
     // (0.07 contro 0.08). Una tessera e un bottone della stessa famiglia si
     // accendevano di un soffio diverso sotto lo stesso dito — invisibile da
     // soli, visibile affiancati, che è come la sidebar si guarda.
-    if (tier) return attentionSurface(tier);
     if (focused) return SELECTED_SURFACE;
     return RESTING_SURFACE;
-  }, [tier, focused]);
+  }, [focused]);
 
   // COL DITO IL GESTO È UNO SOLO, e fa due cose: tieni premuto e RILASCI → il
   // menu (lo stesso del tasto destro); tieni premuto e MUOVI → la trascini.
@@ -354,6 +357,7 @@ export function PinnedTile({
       aria-expanded={expanded}
       data-pinned="true"
       data-pinned-tile={item.id}
+      data-tile-fill={fillsRow(state) ? state : undefined}
       data-testid="pinned-tile"
       // A pinned calendar page is the calendar's home (SETHOME-01): the
       // calendar form opens beside it, from its menu or from the palette.
@@ -412,7 +416,7 @@ export function PinnedTile({
         // stesso difetto che il commento su `ROW_PX` qui sotto racconta per
         // l'incasso, corretto a metà: allora era stato allineato il padding e
         // lasciato indietro il gap.
-        `group/tile relative flex items-center ${ROW_GAP}`,
+        `group/tile relative isolate flex items-center ${ROW_GAP}`,
         // ONE ALIGNMENT PER FORM, decided by `form` and by nothing else.
         // It used to be a scale of container-query thresholds — 54, 72, 104,
         // 200 — and between two of them the tile centred its NAME inside a box
@@ -627,8 +631,7 @@ export function PinnedTile({
         {item.type === 'chat' && (
           <TopicColorDot
             color={item.topic?.color}
-            onFill={!!tier}
-            className="absolute -top-0.5 -right-1"
+                        className="absolute -top-0.5 -right-1"
           />
         )}
         {hasRealIcon
@@ -640,7 +643,6 @@ export function PinnedTile({
             // cose ferme. Solo mentre sonda — un progetto che risulta senza
             // icona torna a zero ingombro, che è la decisione già presa.
             : <span aria-hidden="true" className="block w-4.5" />}
-        {!isRow && <QuestionsSign topicIds={askingChats} ownId={item.topic?.id} className={`absolute -bottom-1.5 -right-2 ${NARROW_TILE_ONLY}`} />}
       </span>
 
       {/* THE MEASURING BOX (see `pinnedLabelFit`): the whole name in a box of
@@ -718,30 +720,12 @@ export function PinnedTile({
         {item.name}
       </span>
 
-      {(shownCount > 0 || askingChats.length > 0) && (
-        // IN ROW FORM IT IS IN LINE, IN GRID FORM IT LEAVES THE FLOW.
-        // In the middle of a row the count is one more thing on the line, and
-        // it belongs there. In a grid it would steal width from the identity
-        // and push it off axis, so it climbs into the corner like the badge of
-        // an icon: what is not identity does not weigh on the centre. It used
-        // used to be gated by a container query at 72px, which is the same
-        // rule written as a width instead of as a form.
-        // It disappears under the pointer because the "+" lands in that very
-        // spot, and two things on top of each other do not read.
-        // The questions' chip leads the number, as on a row; a tile too narrow
-        // for it keeps its icon, with the questions' sign on it, or here when it has no icon.
-        <span
-          className={`flex flex-shrink-0 items-center gap-1 group-hover/cell:invisible ${
-            isRow ? 'relative' : 'pinned-tile-count'
-          }`}
-        >
-          {askingChats.length > 0 && (
-            <span className={isRow ? 'flex' : WIDE_TILE_ONLY}>
-              <QuestionsChip topicIds={askingChats} ownId={item.topic?.id} onFill={!!tier} />
-            </span>
-          )}
-          {!isRow && !hasIdentityIcon && !iconProbing && <QuestionsSign topicIds={askingChats} className={NARROW_TILE_ONLY} />}
-          <NotificationBadge count={shownCount} className="flex-shrink-0" />
+      {/* IN ROW FORM IT IS IN LINE, IN GRID FORM IT LEAVES THE FLOW: in the middle of a row the sign is one more thing on
+          the line, in a grid it would push the identity off its axis, so it climbs into the corner like the badge of an
+          icon. It goes under the pointer, where the «+» lands. */}
+      {state !== 'still' && (
+        <span className={`flex flex-shrink-0 items-center group-hover/cell:invisible ${isRow ? 'relative' : 'pinned-tile-count'}`}>
+          <StateSign state={state} count={state === 'needs-you' ? asked.n : item.type === 'project' ? shownCount : 1} />
         </span>
       )}
 

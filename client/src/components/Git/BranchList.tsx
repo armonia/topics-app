@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { GitBranch, Check, RefreshCw, Globe, Monitor, Plus, Trash2, Link } from 'lucide-react';
 import { gitApi } from '../../lib/api';
+import { useT } from '../../hooks/useT';
+import '../../lib/i18n-code-words';
 import { useToast } from '../Shared/Toast';
 import { useConfirm } from '../../hooks/useConfirm';
 import { SELECTED_SURFACE } from '../../lib/selectionStyles';
@@ -11,7 +13,6 @@ import { useMobile } from '../../hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { hoverRevealClass } from '../../lib/hoverReveal';
 import { errMessage } from '../../lib/errMessage';
-import { useT } from '../../hooks/useT';
 
 interface Branch {
   name: string;
@@ -123,11 +124,11 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
     if (!onRemoveRemote) return;
     try {
       await onRemoveRemote(name);
-      toast.success(`Remote "${name}" removed`);
+      toast.success(tr('git.branch.remoteRemoved', { name }));
     } catch (err) {
-      toast.error(errMessage(err) || 'Failed to remove remote');
+      toast.error(errMessage(err) || tr('git.branch.remoteRemoveFailed'));
     }
-  }, [onRemoveRemote, toast]);
+  }, [onRemoveRemote, toast, tr]);
 
   /**
    * IL DIALOGO DI CONFERMA NON DEVE MORIRE COL PANNELLO CHE L'HA APERTO.
@@ -141,9 +142,9 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
    */
   const askDeleteBranch = useCallback(async (name: string) => {
     const ok = await confirm({
-      title: 'Delete Branch',
-      confirmLabel: 'Delete',
-      body: <>Delete branch <span className="font-mono">{name}</span>? This cannot be undone.</>,
+      title: tr('git.branch.deleteTitle'),
+      confirmLabel: tr('git.branch.delete'),
+      body: tr('git.branch.deleteBody', { name }),
     });
     if (!ok) return;
     let nonUnito = false;
@@ -164,9 +165,9 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
     if (!nonUnito) return;
 
     const forza = await confirm({
-      title: 'Force Delete Branch',
-      confirmLabel: 'Force Delete',
-      body: <>The branch <span className="font-mono">{name}</span> has unmerged commits. Force delete anyway? This will permanently discard those commits.</>,
+      title: tr('git.branch.forceTitle'),
+      confirmLabel: tr('git.branch.force'),
+      body: tr('git.branch.forceBody', { name }),
     });
     if (!forza) return;
     try {
@@ -178,7 +179,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
     } finally {
       setDeleting(null);
     }
-  }, [projectPath, loadBranches, confirm, toast]);
+  }, [projectPath, loadBranches, confirm, toast, tr]);
 
   const handleAddRemoteSubmit = async () => {
     const name = newRemoteName.trim();
@@ -190,9 +191,9 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       setNewRemoteName('origin');
       setNewRemoteUrl('');
       setShowRemoteInput(false);
-      toast.success(`Remote "${name}" added`);
+      toast.success(tr('git.branch.remoteAdded', { name }));
     } catch (err) {
-      toast.error(errMessage(err) || 'Failed to add remote');
+      toast.error(errMessage(err) || tr('git.branch.remoteAddFailed'));
     } finally {
       setAddingRemote(false);
     }
@@ -205,7 +206,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
     return (
       <div className="flex items-center gap-2 px-3 py-2 text-mini text-app-text-tertiary">
         <Spinner size="sm" />
-        Loading branches...
+        {tr('git.branch.loading')}
       </div>
     );
   }
@@ -221,8 +222,8 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
             type="text"
             value={newBranchName}
             onChange={e => setNewBranchName(e.target.value)}
-            placeholder="branch-name"
-            className="flex-1 min-w-0 h-5.5 px-1.5 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+            placeholder={tr('surface.git.branchName')}
+            className="flex-1 min-w-0 h-5.5 px-1.5 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
             onKeyDown={e => {
               if (e.key === 'Enter') { e.preventDefault(); handleCreateBranch(); }
               if (e.key === 'Escape') { setShowNewInput(false); setNewBranchName(''); }
@@ -234,7 +235,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
             disabled={creating || !newBranchName.trim()}
             className="px-1.5 h-5.5 text-mini font-medium rounded bg-primary text-white hover:bg-primary-hover disabled:opacity-40 transition-colors"
           >
-            {creating ? <Spinner size="xs" tone="current" /> : 'Create'}
+            {creating ? <Spinner size="xs" tone="current" /> : tr('git.branch.create')}
           </button>
         </div>
       )}
@@ -243,7 +244,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       <div className="px-2 py-1 flex items-center justify-between">
         <div className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider">
           <Monitor size={10} />
-          Local ({localBranches.length})
+          {tr('git.branch.local', { n: localBranches.length })}
         </div>
         <div className="flex items-center gap-0.5">
           <button
@@ -279,7 +280,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
         <>
           <div className="px-2 py-1 mt-1 flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider">
             <Globe size={10} />
-            Remote ({remoteBranches.length})
+            {tr('git.branch.remote', { n: remoteBranches.length })}
           </div>
           {remoteBranches.map(branch => {
             // Checkout runs on the STRIPPED name — `switching` holds that, so
@@ -314,7 +315,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
           <div className="px-2 py-1 mt-1 flex items-center justify-between">
             <div className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider">
               <Link size={10} />
-              Remotes{remotes.length > 0 ? ` (${remotes.length})` : ''}
+              {tr('git.branch.remotes')}{remotes.length > 0 ? ` (${remotes.length})` : ''}
             </div>
             {onAddRemote && (
               <button
@@ -333,15 +334,15 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
                   type="text"
                   value={newRemoteName}
                   onChange={e => setNewRemoteName(e.target.value)}
-                  placeholder="name"
-                  className="w-12.5 h-5 px-1 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+                  placeholder={tr('surface.git.remoteName')}
+                  className="w-12.5 h-5 px-1 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
                 />
                 <input
                   type="text"
                   value={newRemoteUrl}
                   onChange={e => setNewRemoteUrl(e.target.value)}
                   placeholder="https://github.com/..."
-                  className="flex-1 min-w-0 h-5 px-1 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+                  className="flex-1 min-w-0 h-5 px-1 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
                   onKeyDown={e => {
                     if (e.key === 'Enter') { e.preventDefault(); handleAddRemoteSubmit(); }
                     if (e.key === 'Escape') { setShowRemoteInput(false); setNewRemoteName('origin'); setNewRemoteUrl(''); }
@@ -353,7 +354,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
                   disabled={addingRemote || !newRemoteName.trim() || !newRemoteUrl.trim()}
                   className="px-1.5 h-5 text-mini font-medium rounded bg-primary text-white hover:bg-primary-hover disabled:opacity-40 transition-colors"
                 >
-                  {addingRemote ? <Spinner size="xs" tone="current" /> : 'Add'}
+                  {addingRemote ? <Spinner size="xs" tone="current" /> : tr('git.branch.add')}
                 </button>
               </div>
             </div>
@@ -390,7 +391,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
           className="w-full justify-start"
           onClick={() => { const n = rowMenu.name; setRowMenu(null); handleCheckout(n); }}
         >
-          Checkout
+          {tr('git.branch.checkout')}
         </Button>
       )}
       {rowMenu?.kind === 'branch' && (
@@ -401,7 +402,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
             onClick={() => { const n = rowMenu.name; setRowMenu(null); handleCheckout(n); }}
             className="w-full text-left px-3 py-1.5 text-compact text-app-text-body hover:bg-app-hover transition-colors flex items-center gap-2"
           >
-            <GitBranch size={14} className="text-app-text-tertiary" /> Checkout
+            <GitBranch size={14} className="text-app-text-tertiary" /> {tr('git.branch.checkout')}
           </button>
           <div className="border-t border-app-border my-1" />
           <button
@@ -410,7 +411,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
             onClick={() => { const n = rowMenu.name; setRowMenu(null); void askDeleteBranch(n); }}
             className="w-full text-left px-3 py-1.5 text-compact text-red-600 dark:text-red-400 hover:bg-app-hover transition-colors flex items-center gap-2"
           >
-            <Trash2 size={14} /> Delete branch
+            <Trash2 size={14} /> {tr('git.branch.deleteTitle')}
           </button>
         </>
       )}
@@ -421,7 +422,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
           onClick={() => { const n = rowMenu.name; setRowMenu(null); void removeRemote(n); }}
           className="w-full text-left px-3 py-1.5 text-compact text-red-600 dark:text-red-400 hover:bg-app-hover transition-colors flex items-center gap-2"
         >
-          <Trash2 size={14} /> Remove remote
+          <Trash2 size={14} /> {tr('git.branch.removeRemote')}
         </button>
       )}
     </ContextMenuPortal>

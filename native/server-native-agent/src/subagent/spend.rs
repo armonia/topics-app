@@ -276,11 +276,12 @@ pub struct RemoteRunUsage {
 }
 
 /// Files what a node child spent since its previous report. The same report
-/// twice files nothing.
-pub fn record_remote_child_spend(db: &Connection, subagent_id: &str, usage: RemoteRunUsage, now_ms: i64) -> rusqlite::Result<()> {
+/// twice files nothing. The node counts per run, so the rise is measured within
+/// `run_id`: a follow-up starts again from zero.
+pub fn record_remote_child_spend(db: &Connection, subagent_id: &str, usage: RemoteRunUsage, now_ms: i64, run_id: Option<&str>) -> rusqlite::Result<()> {
     let seen: (f64, f64, f64) = db.query_row(
-        "SELECT TOTAL(cents), TOTAL(tokens), TOTAL(cache_read_tokens) FROM subagent_remote_spend WHERE subagent_id = ?",
-        [subagent_id],
+        "SELECT TOTAL(cents), TOTAL(tokens), TOTAL(cache_read_tokens) FROM subagent_remote_spend WHERE subagent_id = ?1 AND (?2 IS NULL OR run_id IS NULL OR run_id = ?2)",
+        params![subagent_id, run_id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let cents = (usage.cost_cents - seen.0).max(0.0);
@@ -290,8 +291,8 @@ pub fn record_remote_child_spend(db: &Connection, subagent_id: &str, usage: Remo
         return Ok(());
     }
     db.execute(
-        "INSERT INTO subagent_remote_spend (subagent_id, at, cents, tokens, cache_read_tokens) VALUES (?, ?, ?, ?, ?)",
-        params![subagent_id, now_ms, cents as i64, tokens as i64, cache_read as i64],
+        "INSERT INTO subagent_remote_spend (subagent_id, at, cents, tokens, cache_read_tokens, run_id) VALUES (?, ?, ?, ?, ?, ?)",
+        params![subagent_id, now_ms, cents as i64, tokens as i64, cache_read as i64, run_id],
     )?;
     Ok(())
 }

@@ -23,8 +23,11 @@
  * the index from HEAD without touching the tree, which is the repair.
  *
  * `evaluateBranchChange` is self-contained ON PURPOSE: the hook ships as its
- * own source text (`Function.prototype.toString`) inside a `bun -e` command, so
- * it can reference nothing outside its own body.
+ * own source text (`Function.prototype.toString`) in a script file
+ * (`writeLiveCheckoutGuard`), so it can reference nothing outside its own body.
+ * The command names that file and nothing else: the source inline, base64 and
+ * all, was over the 8,191 characters a Windows command line takes, and Claude
+ * Code then ran no `Bash` at all.
  */
 
 import { spawnSync } from "node:child_process";
@@ -196,8 +199,8 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
   return null;
 }
 
-/** The `bun -e` source of the hook: reads the hook JSON, exits 2 to refuse. */
-function hookSource(): string {
+/** The hook script: reads the hook JSON, exits 2 to refuse. */
+export function liveCheckoutGuardSource(): string {
   return `
 const evaluate = ${evaluateBranchChange.toString()};
 const { spawnSync } = await import("node:child_process");
@@ -213,12 +216,15 @@ if (reason) { console.error(reason); process.exit(2); }
 `;
 }
 
-/** Base64 keeps the source clear of every shell quoting rule. */
-export const LIVE_CHECKOUT_GUARD_CMD =
-  `bun -e "eval('(async()=>{'+atob('${Buffer.from(hookSource()).toString("base64")}')+'})()')"`;
+/** The hook command. Forward slashes and single quotes: the CLI runs it in a POSIX shell, Git Bash on Windows. */
+export function liveCheckoutGuardCommand(scriptPath: string): string {
+  return `bun '${scriptPath.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`;
+}
 
-export const LIVE_CHECKOUT_GUARD_SETTINGS = {
-  hooks: {
-    PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command" as const, command: LIVE_CHECKOUT_GUARD_CMD }] }],
-  },
-};
+export function liveCheckoutGuardSettings(scriptPath: string) {
+  return {
+    hooks: {
+      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command" as const, command: liveCheckoutGuardCommand(scriptPath) }] }],
+    },
+  };
+}

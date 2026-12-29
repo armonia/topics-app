@@ -3522,7 +3522,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
- "hyper",
  "hyper-util",
  "indexmap",
  "libc",
@@ -3565,7 +3564,6 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
- "topics-server-core",
  "topics-server-shared",
  "url",
 ]

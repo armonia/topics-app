@@ -8,6 +8,7 @@ import type { ProjectCounts } from '../../lib/projectTaskCounts';
 import { POPOVER_DIVIDER, POPOVER_ITEM } from '@/lib/popoverStyles';
 import { Spinner } from '../Shared/Spinner';
 import { WeeklyBudgetMeter } from '../Shared/WeeklyBudgetMeter';
+import '../../lib/i18n-surface-words';
 
 /**
  * Menu content shared by OGNI superficie «scegli un progetto»: il chip del
@@ -104,14 +105,14 @@ export function ProjectPickerBody({
       <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{listLabel}</p>
       {headerNote}
       <div className="px-2.5 pb-1.5">
-        <input
+        <input data-sole-field=""
           ref={searchRef}
           autoFocus value={query} disabled={busy}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder={onCreate ? tr('picker.searchOrCreate') : tr('picker.search')}
           aria-label={onCreate ? tr('picker.searchOrCreate.aria') : tr('picker.search.aria')}
-          className="w-full rounded bg-black/5 px-2 py-1 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder dark:bg-white/5"
+          className="w-full rounded bg-black/5 px-2 py-1 text-compact leading-4 text-app-text placeholder:text-app-placeholder dark:bg-white/5"
         />
       </div>
       <div className="max-h-60 overflow-y-auto">
@@ -123,7 +124,7 @@ export function ProjectPickerBody({
             className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-compact leading-4 text-app-text-heading hover:bg-black/10 disabled:opacity-40 dark:hover:bg-white/10"
           >
             <Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" />
-            <span className="min-w-0 flex-1">Automatico</span>
+            <span className="min-w-0 flex-1">{tr('board.project.auto')}</span>
             {autoSelected && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
           </button>
         )}

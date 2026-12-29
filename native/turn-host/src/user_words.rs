@@ -4,6 +4,14 @@ use serde_json::{json, Value};
 
 use crate::compaction::{head_units, units};
 
+#[path = "channel_words.rs"]
+mod channel_words;
+use channel_words::said_in;
+
+fn trim(text: &str) -> &str {
+    text.trim()
+}
+
 /// Characters all the quoted words may take together; the oldest give way first.
 pub const PERSON_WORDS_BUDGET: usize = 24_000;
 /// One message alone takes no more than this.
@@ -41,14 +49,21 @@ pub fn person_words(v: &Value) -> Option<Vec<PersonWord>> {
     Some(v.as_array()?.iter().filter_map(word).collect())
 }
 
+/// The words as they are quoted. Quoting them again changes nothing: a caller
+/// that weighs many cuts does this once.
+pub fn said_words(words: &[PersonWord]) -> Vec<PersonWord> {
+    words.iter().map(|w| PersonWord { text: said_in(&w.text), ..w.clone() }).collect()
+}
+
 /// `2026-12-25T18:03:09.000Z` -> `2026-12-25 18:03`.
 fn stamp(at: &str) -> String {
     head_units(at, 16).replacen('T', " ", 1)
 }
 
-/// Every word, shortened as needed to fit the budget: oldest first, none dropped.
+/// What was said in every word (`said_in`), shortened as needed to fit the budget: oldest first, none dropped.
 fn fitted(words: &[PersonWord], budget: usize) -> Vec<String> {
-    let mut sizes: Vec<usize> = words.iter().map(|w| units(&w.text).min(PERSON_WORD_MAX)).collect();
+    let said: Vec<String> = words.iter().map(|w| said_in(&w.text)).collect();
+    let mut sizes: Vec<usize> = said.iter().map(|t| units(t).min(PERSON_WORD_MAX)).collect();
     let mut total: usize = sizes.iter().sum();
     for size in sizes.iter_mut() {
         if total <= budget {
@@ -58,10 +73,9 @@ fn fitted(words: &[PersonWord], budget: usize) -> Vec<String> {
         total -= *size - next;
         *size = next;
     }
-    words
-        .iter()
+    said.into_iter()
         .zip(sizes)
-        .map(|(w, size)| if units(&w.text) > size { format!("{}...", head_units(&w.text, size)) } else { w.text.clone() })
+        .map(|(text, size)| if units(&text) > size { format!("{}...", head_units(&text, size)) } else { text })
         .collect()
 }
 

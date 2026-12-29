@@ -1030,12 +1030,12 @@ jobs:
       #    con un file taggato male esce 1 elencando le tre violazioni. Il suo
       #    fratello sulle spec, `lint:openspec`, invece gira (sotto, dopo
       #    `check:spec-coverage`).
-      #  · `check:lockfile` — è la versione «una botta sola» per l'umano (root,
+      #  · `check lockfile` — è la versione «una botta sola» per l'umano (root,
       #    client, landing). In CI gli stessi tre lockfile sono già coperti dai
       #    due install qui sopra più il passo `landing/` dedicato, senza pagare
       #    un terzo `bun install` completo.
-      #  · `check:contrast`, `check:field`, `check:painted`, `check:landing`,
-      #    `check:copy` — girano su `landing/dist`, cioè su un sito GIÀ
+      #  · `check contrast`, `check field`, `check painted`, `check landing`,
+      #    `check copy` — girano su `landing/dist`, cioè su un sito GIÀ
       #    costruito che nessun workflow costruisce: vivono nel deploy manuale
       #    del sito, non nella CI dell'app.
       #
@@ -1106,7 +1106,7 @@ jobs:
           # step runs main may already hold a NEWER merge, and diffing an older tree against it
           # reports the names that newer merge removed as "added" (bbff9377e, acd7ff8a4).
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            bun x -y @armonia-io/spec-flow@0.10.0 check-names --base HEAD^1
+            node_modules/.bin/spec-flow check-names --base HEAD^1
           else
             bun run check:names
           fi
@@ -1143,6 +1143,17 @@ jobs:
               node_modules/.bin/spec-flow check-design-system --changed ""
             fi
           fi
+
+      # spec-flow D28 (stack) and D29 (readable folders), warnings only: both exit 0 in "warn"
+      # mode, and continue-on-error covers the "could not measure" exit too. The two baselines hold
+      # the debt of 2026-12-28, so the output lists what got worse since then, plus the standing
+      # gaps of the Rust CI (clippy, cargo deny). About 7 seconds.
+      - name: Stack and folder warnings (spec-flow D28, D29)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        run: |
+          node_modules/.bin/spec-flow check-stack
+          node_modules/.bin/spec-flow check-structure
 
       # `check:spec-coverage` chiude la fila e misura il legame fra i requisiti di
       # `openspec/specs/` e i test che dicono di provarli. Non l'ha inventato:
@@ -1874,6 +1885,14 @@ jobs:
       - name: Governatore dei runner permanenti (ci-governor)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: python3 deploy/permanent-node/ci-governor.py --selftest
+
+      # The permanent node's disk guard on offload copies. The failure it guards: a
+      # copy deleted under a live offload run because only the folder's date was read
+      # (10/12); the run's alive file (w/.vivi) must keep it. Dry run in a fake
+      # folder, nothing deleted; about 5 s.
+      - name: Guardiano del disco e copie offload vive (node-disk-guard-alive)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash deploy/permanent-node/test-node-disk-guard-alive.sh
 
       # The booking of the permanent node's runners. The failure it guards: one
       # runner booked by two runs, so a shard queues behind another run. About 20 s.

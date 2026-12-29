@@ -75,24 +75,18 @@ describe('the chevron of a group', () => {
   // Four calls: below GROUP_MIN the rows render solo and there is no group chevron.
   const html = renderToStaticMarkup(createElement(GroupedToolRows, { tools: [ok('a'), ok('b'), ok('c'), ok('d')] }));
 
-  function chevronClass(): string {
-    const at = html.indexOf('data-testid="tool-group-chevron"');
-    expect(at).toBeGreaterThan(-1);
-    const svg = html.indexOf('<svg', at);
-    return html.slice(svg, html.indexOf('>', svg) + 1);
-  }
+  const at = html.indexOf('data-testid="tool-group-chevron"');
 
-  test('hidden without hover or focus, shown on touch', () => {
-    const cls = chevronClass();
-    expect(cls).toContain('opacity-0');
-    expect(cls).toContain('group-hover/toolgroup:opacity-100');
-    expect(cls).toContain('group-focus-within/toolgroup:opacity-100');
-    expect(cls).toContain('coarse:opacity-100');
+  test('it leads the row, in the place of its icon, before the title', () => {
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(html.indexOf('data-testid="tool-group-title"'));
   });
 
-  test('its 12px slot comes after the title, so nothing shifts on hover and the row starts flush', () => {
-    expect(html.indexOf('data-testid="tool-group-chevron"')).toBeGreaterThan(html.indexOf('data-testid="tool-group-title"'));
-    const at = html.indexOf('data-testid="tool-group-chevron"');
-    expect(html.slice(at, html.indexOf('>', at) + 1)).toContain('w-3');
+  test('hidden without hover or focus with a mouse, beside the icon under a finger', () => {
+    const arrow = html.indexOf('data-fold-arrow', at);
+    const tag = html.slice(html.lastIndexOf('<span', arrow), html.indexOf('>', arrow) + 1);
+    expect(tag).toContain('pointer-fine:opacity-0');
+    expect(tag).toContain('pointer-fine:group-hover/fold:opacity-100');
+    expect(tag).toContain('pointer-fine:group-focus-within/fold:opacity-100');
   });
 });

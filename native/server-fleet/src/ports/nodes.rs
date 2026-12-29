@@ -137,7 +137,7 @@ pub trait ChildSpawnPorts: Send + Sync {
     fn token_of(&self, machine_id: &str) -> Option<String>;
     fn node_models(&self, base_url: &str, token: &str) -> impl Future<Output = Option<Vec<String>>> + Send;
     /// `snapshotParentAsBundle`.
-    fn snapshot_bundle(&self, repo: &str, branch: &str, margin: u32) -> impl Future<Output = Option<Vec<u8>>> + Send;
+    fn snapshot_bundle(&self, repo: &str, branch: &str, margin: u32, start_from: Option<&str>) -> impl Future<Output = Option<Vec<u8>>> + Send;
     /// `startRemoteChildRun`: `Ok(Ok(run_id))`, `Ok(Err(reason))`, or `Err` when it throws.
     fn start_run(&self, node: &ChildNode, body: Map<String, Value>) -> impl Future<Output = Result<Result<String, String>, String>> + Send;
     fn warn(&self, message: &str);

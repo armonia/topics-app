@@ -6,7 +6,6 @@ import type { UiCopy } from '../copy/types';
 import { Chip } from '../primitives/Chip';
 import { SectionLabel } from '../primitives/Panel';
 import type { DocumentModel, RecordModel, RecordSection } from './model';
-import { FOCUS_RING } from '../shell/pressable';
 
 
 /**
@@ -36,7 +35,7 @@ export function DocumentCard({ doc, selected, copy, onOpen }: { doc: DocumentMod
       {...pressable(onOpen)}
       className={clsx(
         'rounded-lg border bg-surface px-3 py-2.5',
-        onOpen && ['cursor-pointer', FOCUS_RING],
+        onOpen && ['cursor-pointer'],
         selected ? 'border-primary shadow-[0_0_0_3px_rgba(0,102,255,0.12)]' : ['border-app-border', onOpen && 'hover:border-primary/40 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]'],
       )}
     >
@@ -111,7 +110,7 @@ export function DocumentList({ record, copy, section = 'documents', onSectionCha
                   <li
                     key={it.id}
                     {...pressable(open)}
-                    className={clsx('rounded-lg border border-app-border bg-surface px-3 py-2.5', open && ['cursor-pointer hover:border-primary/40 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]', FOCUS_RING])}
+                    className={clsx('rounded-lg border border-app-border bg-surface px-3 py-2.5', open && ['cursor-pointer hover:border-primary/40 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]'])}
                   >
                     <div className="text-prose font-semibold text-app-text">{it.title}</div>
                     <div className="mt-0.5 text-compact text-app-text-tertiary">{it.detail}</div>

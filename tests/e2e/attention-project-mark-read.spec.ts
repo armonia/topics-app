@@ -26,7 +26,7 @@ import { topicSubject } from "../../shared/attention";
 
 hermetic(test);
 
-const MARK_ALL = /Segna tutto come letto|Mark all as read/;
+const MARK_ALL = /Segna letto|Mark read/;
 
 test.describe("mark all as read on a project", () => {
   test.describe.configure({ timeout: 120_000 });

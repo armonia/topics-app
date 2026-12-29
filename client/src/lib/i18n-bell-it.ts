@@ -2,9 +2,10 @@
 const BELL_IT: Record<string, string> = {
   'bell.top': 'Prima queste',
   'bell.then': 'Poi',
-  'bell.other': 'Altro',
+  'bell.other': 'Varie',
   'bell.group.account': 'Accessi scaduti',
   'bell.group.blocked': 'Turni fermi',
+  'bell.group.failed': 'Giri falliti',
   'bell.group.ask': 'Soldi, persone, pubblico',
   'bell.group.irreversible': 'Passi che non si annullano',
   'bell.group.chat': 'Domande nelle chat',
@@ -24,7 +25,7 @@ const BELL_IT: Record<string, string> = {
   'bell.answer': 'Rispondi',
   'bell.stale.tick': 'Spunta {title}',
   'bell.stale.close': 'Chiudi le {n} spuntate',
-  'bell.stale.closeOne': 'Chiudi quella spuntata',
+  'bell.stale.closeOne': 'Chiudi spuntata',
   'bell.history.finished': 'Chat finite',
 };
 export default BELL_IT;

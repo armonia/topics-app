@@ -385,3 +385,13 @@ fn the_catalog_built_into_the_binary_reads() {
     let spawn = tools.iter().find(|t| t["name"] == "spawn_agent").unwrap();
     assert_eq!(spawn["inputSchema"]["properties"]["agent_type"]["description"], "d");
 }
+
+/// @covers KANBAN-REVIEW-TOOL-01
+#[test]
+fn the_review_verdict_tool_says_how_to_wait_on_ci_and_test_one_file() {
+    let tools = tools_for_profile(None, "linux", String::new);
+    let review = tools.iter().find(|t| t["name"] == "review_task").unwrap();
+    let text = review["description"].as_str().unwrap();
+    assert!(text.contains("wait_for_pr with until=checks_done and end your turn"), "{text}");
+    assert!(text.contains("review-test command, if present on this machine"), "{text}");
+}

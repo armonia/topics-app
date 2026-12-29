@@ -50,6 +50,7 @@ use topics_server_landing::auto_merge::{
 };
 use topics_server_landing::github::landing_last_look::last_look;
 use topics_server_landing::github::merge_queue::MergeQueue;
+use topics_server_landing::github::node_delivery_proof::WorktreeLending;
 use topics_server_landing::github::merge_queue_graphql::QueuePort;
 use topics_server_landing::history::land_attribution_gate::find_or_resign_violations;
 use topics_server_landing::history::task_landing_content_proof;
@@ -87,6 +88,8 @@ mod github;
 mod live;
 pub(crate) use live::{live, Live};
 mod node_delivery;
+mod node_proof;
+pub(crate) use node_proof::NodeProofs;
 mod release;
 pub(super) mod records;
 pub(super) use records::{deliver_to_review_by_system, record_delivery, record_landing_state};
@@ -1201,6 +1204,9 @@ impl LandingDesk {
 
 pub fn install(app: &Arc<App>) {
     let runtime = tokio::runtime::Handle::current();
+    let lending = WorktreeLending::default();
+    app.services.put(Arc::new(lending.clone()));
+    app.services.put(Arc::new(NodeProofs::new(Arc::downgrade(app), runtime.clone(), lending)));
     app.services.put(Arc::new(LandingDesk::new(app.ctx.clone(), Arc::downgrade(app), &dirs::state_dir(&app.root), runtime)));
 }
 

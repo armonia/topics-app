@@ -1,9 +1,10 @@
 import { useProjectNames } from '../../lib/projectLabel';
+import { chatLabel } from '../../lib/chatLabel';
 import { useCallback, useState, memo, createElement } from 'react';
-import { ChevronRight, Pin, AppWindow } from 'lucide-react';
+import { Pin, AppWindow } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { SubagentsChip, SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
-import type { Topic } from '@/types';
+import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
+import type { AttentionTier, Topic } from '@/types';
 import { useTopicPendingStatus } from '@/contexts/PendingActionContext';
 import { PendingActionRing } from '@/components/Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '@/components/Shared/PendingActionProgressOverlay';
@@ -11,22 +12,20 @@ import { draggedPaneId, rememberDraggedPane } from '@/lib/dragPayload';
 import { startDragPreview } from '@/lib/dragPreview';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import { DND_TYPES } from '@/lib/dndTypes';
-import { useTopicLoading, useTopicInProgress, useTopicAttentionFill } from '@/state/signals';
+import { useSessionActivity, useTopicLoading } from '@/state/signals';
+import { useTopicLoaderState } from '@/state/agentActionHooks';
+import { useTopicAttention } from '@/state/attention';
+import { fillsRow, mostUrgent, rowState } from '@/lib/rowState';
 import { useTopicRunningServices } from '@/state/runningServices';
-import { ServerSign } from './ServerSign';
-import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { TopicSubline } from '@/components/Shared/SessionActivity';
-import { useTopicSecondLineShown } from '@/hooks/useTopicSecondLineShown';
-import { RelativeTime } from '@/components/Shared/RelativeTime';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
+import { useChildRow } from '@/state/childWork';
 import { useSubjectWork } from '@/state/subjectWork';
-import { TopicStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { SwapIce } from '@/components/Shared/SwapIce';
 import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
 import { useSwapFreeze } from '@/state/swapFreeze';
 import { rowCommandSequence } from '@/lib/rowCommandOrder';
 import { rowCommand } from '@/lib/closedRows';
-import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, ROW_CHIPS_BESIDE_QUESTIONS, WIDE_ROW_ONLY, NARROW_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_ONE, ROW_TWO, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON_SLOT, ROW_LEAD_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent } from '@/lib/selectionStyles';
 import { RowSplitMap } from './RowSplitMap';
 import { ClosedRowArchive } from './TabStateRing';
 import { useShiftHeld } from '@/hooks/useShiftHeld';
@@ -35,12 +34,16 @@ import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { useTouchDrag } from '@/hooks/useTouchDrag';
 import { useT } from '@/hooks/useT';
 import { WorktreeChip } from './WorktreeChip';
-import { QuestionsChip } from './QuestionsChip';
 import { useQuestionsHere } from './questionPlaces';
 import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByChat } from '../../state/chatQuestions';
-import { ChildrenChip, TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
-import { RowTail } from './RowTail';
-import { TopicPagesChip, type TopicPagesChipState } from './TopicPagesNest';
+import type { TopicCardsChipState } from './TopicCardsNest';
+import { RowCounts } from './RowCounts';
+import { RowSecondLine } from './RowSecondLine';
+import { useAsked, useChatCounts } from './useChatCounts';
+import { useWaitingWords } from '../Shared/useWaitingWords';
+import { RowEnd } from './RowEnd';
+import { StateGlyph } from './StateGlyph';
+import type { TopicPagesChipState } from './TopicPagesNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
 import { topicColorInk } from '@/lib/topicColor';
@@ -48,6 +51,7 @@ import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { ROW_EXIT_ATTR, topicRowExitKey } from '@/lib/rowExit';
 import { RenameField } from '@/components/Shared/RenameField';
 import { endInlineRename, useInlineRename } from '@/state/inlineRename';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /* L'altezza della riga NON è più dichiarata qui: è {@link ROW_H} in
  * `lib/selectionStyles`, importata sopra. Stava in questo file come costante di
@@ -181,44 +185,48 @@ export const TopicItem = memo(function TopicItem({
   // Canonical streaming signal — same context the chat tab reads. No
   // upstream prop needed; deduplicates the wiring across surfaces.
   const tr = useT();
+  const shownName = chatLabel(topic.name, tr);
   const isStreaming = useTopicLoading(topic.id);
   // In progress: a turn open, or work its last turn left running (attention
   // `working`, the frame the fill reads too). One ring for both; only a turn
   // gets the row's Stop, the job's Stop is the composer's.
-  const inProgress = useTopicInProgress(topic.id);
+  const loaderState = useTopicLoaderState(topic.id);
   // A server the chat started stays up on purpose: its own sign, never work
   // in progress and never attention (BGVIS-08).
   const servers = useTopicRunningServices(topic.id);
   /** Topics is holding a command of this chat stopped: the row frosts over. */
   const swapFreeze = useSwapFreeze({ topicId: topic.id });
-  const secondLineShown = useTopicSecondLineShown(topic.id);
   /** The card this chat works for, or the sub-agent it is: its row says for how long, against what. */
   const work = useSubjectWork(topic.id);
-  const hasSecondLine = !!swapFreeze || secondLineShown;
-  // Attention TIER: amber 'needs-you' (a question, a permission, a plan), red
-  // 'error', blue 'done', or null. The server's attention state, the same one
-  // the chat tab reads, so the sidebar row and the tab can't drift (tabbar ≡
-  // sidebar invariant).
-  //
-  // The FILL goes when the chat has been SEEN, in any window: the seen is the
-  // server's (ATTN-06), and a seen subject is not lit. The row arms no dwell
-  // of its own: the one seen event is the window's focused pane
-  // (`useSeenFocusedPane`).
-  const attentionTier = useTopicAttentionFill(topic.id);
-  const onFill = attentionTier !== null;
+  /** A sub-agent works by the list of live work too: its turn may never reach this window. */
+  const childWorks = useChildRow(topic.id)?.state === 'working';
+  // The server's attention state, the same one the chat's tab reads. `lit` goes
+  // when the chat has been SEEN in any window (ATTN-06), except for `needs-you`:
+  // only the answer takes that away.
+  const attention = useTopicAttention(topic.id);
   const questions = useQuestionsByChat().get(topic.id) ?? NO_QUESTIONS;
   /** Its own, and those of a chat folded away under it. */
   const here = useQuestionsHere(topic.id);
-  const asks = here.length > 0;
   /** The number of news beside them; none on the chat in front. */
   const shownCount = isFocused ? 0 : beyondQuestions(notificationCount, questions);
-  /** In a narrow row the two counts of its children make one chip, for the name's sake. */
-  const foldsChildren = asks && !!subagents && subagents.count > 0 && !!cards;
   const channelMark = CHANNEL_MARKS[topic.icon];
-  // `data-attention` and `data-attention-fill` say the same thing now: the
-  // tier is lit or it is not. Both stay, so a test reads one state on the row
-  // and on the tab (PaneTabBar exposes the pair).
-  const rawAttentionTier = attentionTier;
+  const state = mostUrgent([
+    rowState({
+      tier: attention.lit ? attention.tier as AttentionTier : null,
+      // A command Topics holds stopped is not working: the second line says what it waits for.
+      working: (loaderState !== null || childWorks) && !swapFreeze,
+      asks: here.length > 0,
+      news: shownCount,
+    }),
+    // A child that asks, folded away under this row, asks from here.
+    subagents?.needsYou && !subagents.open ? 'needs-you' : 'still',
+  ]);
+  /** Only a row with something to say has a second line; a command held stopped says why. */
+  const second = fillsRow(state) || !!swapFreeze;
+  const turnSince = useSessionActivity(topic.id)?.turnSince;
+  const asked = useAsked(here);
+  const waits = useWaitingWords(topic.id);
+  const counts = useChatCounts({ here, state, subagents, cards, pages, servers, onAsk: openChatWithQuestions });
 
   // NO `useSortable` HERE, and its absence is the point.
   //
@@ -347,7 +355,7 @@ export const TopicItem = memo(function TopicItem({
     // colour is invented and stays off both. A preview that shows what the
     // thing does not have is not a preview of the thing.
     startDragPreview(e, {
-      title: topic.name,
+      title: shownName,
       // The ink of the theme on screen, the one the row's dot is painted
       // with: the stored value is the light swatch, and on the dark chrome it
       // is the very shade `topicColor` replaces for being too dark to see.
@@ -358,12 +366,12 @@ export const TopicItem = memo(function TopicItem({
         archived ? 'archiviata' : '',
       ].filter(Boolean),
     });
-  }, [topic.id, topic.name, topic.color, topic.projectPath, notificationCount, archived]);
+  }, [topic.id, shownName, topic.color, topic.projectPath, notificationCount, archived]);
 
   // THE COLOUR THE PERSON CHOSE (TOPIC-02), and only that: a default colour
   // draws nothing. It never takes a column of its own, because a column is what
   // moves the name (LAYOUT-27, one name column): it leads the quiet rail.
-  const trailDot = <TopicColorDot color={topic.color} onFill={onFill} />;
+  const trailDot = <TopicColorDot color={topic.color} />;
 
   return (
     <div
@@ -388,11 +396,11 @@ export const TopicItem = memo(function TopicItem({
       role="treeitem"
       aria-selected={isFocused}
       aria-expanded={hasChildren ? isExpanded : undefined}
-      aria-label={topic.name}
+      aria-label={shownName}
       tabIndex={isFocused ? 0 : -1}
       data-pinned={pinned ? 'true' : undefined}
-      data-attention={rawAttentionTier ?? undefined}
-      data-attention-fill={attentionTier ?? undefined}
+      data-attention={attention.lit ? attention.tier ?? undefined : undefined}
+      data-row-state={state}
       data-tab-state={tab}
       {...{ [ROW_EXIT_ATTR]: topicRowExitKey(topic.id) }}
       onKeyDown={(e) => {
@@ -434,8 +442,8 @@ export const TopicItem = memo(function TopicItem({
         // ROW_ACTIONS in selectionStyles): senza, il comando in coda non si
         // accende al passaggio del mouse. Il `relative` che gli serve lo porta
         // già `sidebarRowCard`.
-        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
-        sidebarRowCard({ focused: isFocused, open: isOpen, attention: attentionTier, tab }),
+        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${second ? ROW_TWO : ROW_ONE} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
+        sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
         // Preview panels show italic name
         isPreview && 'italic',
         archived && ARCHIVED_ROW,
@@ -469,7 +477,7 @@ export const TopicItem = memo(function TopicItem({
           there put 16px of air before a chat with nothing to expand, and the
           row read as a child of the project above it (card 7a60e80e). */}
       {subagents ? (
-        <SubagentsToggle state={subagents} onFill={onFill} />
+        <SubagentsToggle state={subagents} />
       ) : hasChildren ? (
         <button
           onClick={(e) => { e.stopPropagation(); onToggle(); }}
@@ -480,11 +488,11 @@ export const TopicItem = memo(function TopicItem({
           // chevrons of the column line up instead of landing at 8, 10 and 11.
           className={`${ROW_CHEVRON_SLOT} tap-expand-y h-full transition-colors`}
         >
-          <ChevronRight
-            size={ROW_CHEVRON}
-            className={cn('transition-transform duration-fast', isExpanded && 'rotate-90')}
-          />
+          <FoldArrow open={isExpanded} />
         </button>
+      ) : depth > 0 && !channelMark ? (
+        // Under a parent the arrow's column IS the step in: the names of a level start at one x, arrow or not.
+        <span className={ROW_LEAD_SLOT}><StateGlyph state={state} /></span>
       ) : null}
 
       {/* IL GLIFO D'ARCHIVIO IN TESTA NON C'È PIÙ, ed è la metà visibile della
@@ -532,12 +540,11 @@ export const TopicItem = memo(function TopicItem({
           that arrives from WhatsApp, Discord or Telegram through jarvis-channels
           shows the channel's own mark in the channel's colour, so the channel
           is read before the name. Any other chat keeps starting at the padding. */}
-      {channelMark && createElement(channelMark, {
-        size: 14,
-        'aria-label': topic.icon,
-        className: cn('flex-shrink-0', onFill && ON_FILL_TEXT),
-        style: onFill ? undefined : { color: topic.color },
-      })}
+      {channelMark && (
+        <span className={ROW_LEAD_SLOT}>
+          {createElement(channelMark, { size: 14, 'aria-label': topic.icon, style: { color: topic.color } })}
+        </span>
+      )}
       <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
         {saveName ? (
           // Taller than the line it replaces, by as much as its margins take back.
@@ -548,12 +555,12 @@ export const TopicItem = memo(function TopicItem({
             ariaLabel={tr('ctx.renameTopic')}
             className="-my-0.75 -ml-1 h-5 w-full"
           />
-        ) : <span data-row-name="chat" title={topic.name} className={cn(
+        ) : <span data-row-name="chat" title={shownName} className={cn(
           "truncate-tight",
-          onFill && cn("font-semibold", ON_FILL_TEXT),
-          !onFill && notificationCount > 0 && !isFocused && "font-semibold text-app-text"
+          // Its weight goes with the row's colour.
+          fillsRow(state) && 'font-semibold',
         )}>
-          {topic.name}
+          {shownName}
         </span>}
         {/* FROZEN: the second line says it in words, in place of the preview.
             The rail has no room for a sentence and a lone snowflake there
@@ -561,129 +568,44 @@ export const TopicItem = memo(function TopicItem({
             "what is going on", and the name above keeps all its width. */}
         {swapFreeze
           ? <SwapFreezeLabel freeze={swapFreeze} variant="line" />
-          : <TopicSubline topicId={topic.id} onFill={onFill} />}
+          : second && <RowSecondLine topicId={topic.id} state={state} asking={here} />}
       </div>
 
-      {/* The worktree this topic works in — an attribute of the row, outside
-          the quiet rail. Same source of truth as
-          the changed-files strip: `topic.worktreeId`, resolved by the tree. */}
-      {/* The chat's children, counted in the row itself (17/12): its
-          sub-agents and the cards it opened, one chip each, the same chip.
-          The chat stays one row; closed, these counts are all that is left of
-          the children, and a chip opens them under it like the chevron. The
-          questions come first: they alone wait for the person. */}
-      <span className={here.length > 0 ? ROW_CHIPS_BESIDE_QUESTIONS : 'contents'}>
-      <QuestionsChip topicIds={here} ownId={topic.id} onFill={onFill} onOpen={(id) => (id === topic.id ? onClick() : openChatWithQuestions(id))} />
-      <span className={foldsChildren ? WIDE_ROW_ONLY : 'contents'}>
-        {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
-        {cards && <TopicCardsChip state={cards} onFill={onFill} />}
-        {pages && <TopicPagesChip state={pages} onFill={onFill} />}
-      </span>
-      {foldsChildren && <span className={NARROW_ROW_ONLY}><ChildrenChip subagents={subagents} cards={cards} onFill={onFill} /></span>}
-      {worktree && <WorktreeChip worktree={worktree} onFill={onFill} yields={asks} />}
-      </span>
-
-      {/* Split position — the same proportional mini-map every other sidebar
-          row shows, this topic's cell lit, and it comes from the ONE component
-          that decides tone and placement for all of them (see RowSplitMap).
-          Rendered BEFORE the spinner/timestamp slot so the streaming spinner
-          lands at the row's trailing edge (see below). */}
-      <RowSplitMap paneId={topic.id} onFill={onFill} />
-
-      {/* THE QUIET RAIL: badge, pinned, window, time, and LAST the spinner.
-          A fixed order, IDENTICAL to the tab's in the bar (see PaneTabBar):
-          count, pin, time, loading last. A new signal joins HERE, it does not
-          invent a slot of its own (ruling 3.1). The glyphs inherit the on-fill
-          treatment through ON_FILL_TEXT_SOFT, never a fixed colour on an
-          attention fill.
-
-          THE SPINNER USED TO SIT OUTSIDE, and the contract called it its one
-          exception: stopping a turn and archiving the chat are two different
-          actions in the same instant, and fading the first to make room for the
-          second would take the only way to stop a live turn out of the column.
-          That held while stopping was possible ONLY by hovering the glyph.
-          Stopping is a real command in the rail now, before Archive (see
-          rowCommandSequence), so the exception is spent: the glyph is a signal
-          again and fades with the others, under the commands that take its
-          place. The pin, which used to sit between the loader and the time, no
-          longer does.
-
-          These do NOT move and do not take turns disappearing: they fade
-          together under the command that passes over them. The timestamp used
-          to be `group-hover:hidden` INSIDE the command's own span, four
-          occupants for one position, and the slot changed width with every
-          state (the ink of the time, then 36, then 28), so the button turned up
-          at a different x every time. */}
-      {/* LAYOUT-USAB-08: the trail rides the NAME line. With one line the row's
-          own centring does it; with two, the block's first line starts a little
-          below the top edge and the trail follows it there. Decided here and not
-          with `:has` on the block: WebKit kept the two-line style after the
-          second line had left, 5 to 7 px off the name. */}
-      <div className={`${ROW_TRAIL} flex items-center ${hasSecondLine ? 'self-start h-3.5 mt-1.75 md:mt-0.5 coarse:mt-1.75' : ''} ${ROW_GAP} flex-shrink-0 empty:hidden`}>
+      {/* Where it works: in words only where the row has room, always in its tooltip. */}
+      {worktree && <WorktreeChip worktree={worktree} yields />}
+      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} />
+      <RowSplitMap paneId={topic.id} />
+      {/* The quiet marks of the row, then its end. They fade together under the commands and never move. */}
+      <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
         {trailDot}
         {pinned && (
-          <span
-            className={cn('flex-shrink-0 flex items-center', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
-            title={tr('sidebar.pinned')}
-            aria-label={tr('sidebar.pinned')}
-          >
-            <Pin size={12} />
+          <span className={WIDE_ROW_ONLY}>
+            <span className="flex-shrink-0 flex items-center text-app-text-tertiary" title={tr('sidebar.pinned')} aria-label={tr('sidebar.pinned')}>
+              <Pin size={12} />
+            </span>
           </span>
         )}
         {detachedWindowLabel !== undefined && (
           <span
-            className={cn('flex-shrink-0 flex items-center', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
+            className="flex-shrink-0 flex items-center text-app-text-tertiary"
             title={tr('topic.openElsewhere')}
             aria-label={tr('topic.openElsewhere')}
-            // Un segnale che non parla nessuna lingua, per chi deve TROVARE questo
-            // glifo. `sidebar.spec.ts` lo cercava per `aria-label`, cioe' su una
-            // frase tradotta: quella riga congelava il testo, perche' riscriverlo
-            // faceva rosso — e infatti sta nella tabella dei letterali bloccati in
-            // tests/e2e/CONVENTIONS.md. L'etichetta resta, ed e' giusto che resti:
-            // serve a chi usa uno screen reader. Ma non e' un identificatore.
+            // For whoever has to FIND this glyph: the label is a translated sentence, this is not.
             data-elsewhere="true"
           >
             <AppWindow size={12} />
           </span>
         )}
-        <ServerSign services={servers} onFill={onFill} />
       </div>
-      {/* No count while the chat is in front: it is being read. */}
-      <RowTail
-        className={hasSecondLine ? 'self-start mt-1.5 md:mt-px coarse:mt-1.5' : ''}
-        count={<NotificationBadge count={shownCount} variant={onFill ? 'onFill' : 'default'} />}
-      >
-        {/* The SAME shared loader the tab bar renders, in the same 16px slot —
-            so the sidebar chat row and its tab can't drift in glyph, animation
-            or size. Read-only on both: stopping is a command now, not a hover
-            state of a status glyph. */}
-        {/* Frozen: no working glyph, because a command Topics has stopped is
-            not working. The words are on the second line (above). */}
-        {inProgress && !swapFreeze && (
-          <TopicStreamingSpinner
-            topicId={topic.id}
-            variant="labeled"
-            lastActivity={new Date(topic.updatedAt || topic.createdAt).getTime()}
-            // La durata del turno la dice già `SessionActivity` sotto al nome. Qui
-            // resta il solo campanello dello STALLO — vedi `quiet`.
-            quiet
-            onFill={onFill}
-            className="flex-shrink-0"
-          />
-        )}
-        {/* Narrow, with questions and the number of news both on the line, the name takes the time's place: "59m ago" alone is three letters of it. */}
-        {(work || !inProgress) && (
-          <span className={asks && shownCount > 0 ? WIDE_ROW_ONLY : 'contents'}>
-            {work ? <WorkedMinutes work={work} onFill={onFill} /> : (
-              <RelativeTime
-                at={topic.updatedAt}
-                suffix={tr('activity.updatedAgo', { label: '{label}' })}
-                className={cn('flex-shrink-0 text-mini tabular-nums', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
-              />
-            )}
-          </span>
-        )}
-      </RowTail>
+      <RowEnd
+        state={state}
+        since={state === 'working' ? turnSince ?? attention.since : attention.since}
+        last={topic.updatedAt}
+        waits={waits}
+        count={state === 'needs-you' ? asked.n : shownCount}
+        onPress={state === 'needs-you' && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
+        time={work && (state === 'working' || state === 'still') ? <WorkedMinutes work={work} /> : undefined}
+      />
 
       {/* THE COMMANDS, LAST IN THE DOM AND ALWAYS AT THE SAME x.
           An empty ○ = open, one click archives (3 s to change your mind); a
@@ -710,7 +632,7 @@ export const TopicItem = memo(function TopicItem({
               onClick={(e) => { e.stopPropagation(); onStopStreaming!(); }}
               className={`${ROW_ACTION_BOX} tap-expand-y flex-shrink-0 inline-flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer`}
               title={tr('tab.stopTurn')}
-              aria-label={tr('tab.stopTurnOn', { name: topic.name })}
+              aria-label={tr('tab.stopTurnOn', { name: shownName })}
               data-testid="topic-row-stop"
             >
               {/* The filled square is the very sign the loader glyph used to
@@ -718,7 +640,7 @@ export const TopicItem = memo(function TopicItem({
               <span className="bg-app-text rounded-[2px]" style={{ width: 8, height: 8 }} />
             </button>
           ) : ringCommand === 'archive' && !pendingArchiveStatus ? (
-            <ClosedRowArchive key="close" label={`${tr('sidebar.archiveRow')} ${topic.name}`} onArchive={toggleArchive} testId="topic-row-archive" />
+            <ClosedRowArchive key="close" label={`${tr('sidebar.archiveRow')} ${shownName}`} onArchive={toggleArchive} testId="topic-row-archive" />
           ) : (
           // Open tab → the circle closes it; closed row → archives it; archived
           // → restores it. It used to archive an OPEN chat and leave its tab
@@ -734,11 +656,11 @@ export const TopicItem = memo(function TopicItem({
             onIdleClick={ringCommand === 'close' ? onCloseTab : toggleArchive}
             onDoneClick={toggleArchive}
             idleTitle={ringCommand === 'close' ? tr('sidebar.closeTab') : tr('sidebar.archiveRow')}
-            idleAriaLabel={`${ringCommand === 'close' ? tr('sidebar.closeTab') : tr('sidebar.archiveRow')} ${topic.name}`}
+            idleAriaLabel={`${ringCommand === 'close' ? tr('sidebar.closeTab') : tr('sidebar.archiveRow')} ${shownName}`}
             pendingTitle={tr('sidebar.undoPending')}
-            pendingAriaLabel={`${tr('sidebar.undoPending')} ${topic.name}`}
+            pendingAriaLabel={`${tr('sidebar.undoPending')} ${shownName}`}
             doneTitle={tr('names.restore')}
-            doneAriaLabel={tr('names.restoreNamed', { name: topic.name })}
+            doneAriaLabel={tr('names.restoreNamed', { name: shownName })}
           />
           ))}
         </span>
