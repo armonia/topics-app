@@ -940,6 +940,19 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
           return reply({ ...queued, landing: ticket }, 202);
         }
+        // AN AGENT STOPPED ON ITS QUESTION is waiting for this very answer: a resume would sit behind its turn, which
+        // ends only when the answer comes. Same door as the comments route. A reviewer's send-back is not a person's answer.
+        if (decision === "reject" && comment?.trim() && signer === PERSON_SIGNER) {
+          const target = (dispatcher ? svc.boundRootOf(bReview.taskId) : null)?.id ?? bReview.taskId;
+          if (pendingRoutedAsk(target)
+            && (!routedAskIsConfirmation(target) || !isConfirmReply(comment) || isPersonByInterface(req, ctx.db))
+            && answerRoutedAsk(askRouting, target, comment).delivered) {
+            svc.addComment({ taskId: bReview.taskId, author: signer, content: comment, projectId: bReview.projectId, origin: actionOrigin });
+            const told = svc.get(bReview.taskId, { projectId: bReview.projectId })!.task;
+            broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task: told });
+            return reply(told);
+          }
+        }
         // The agent offers "Landa su main" as a quick-reply at delivery; picking
         // it arrives here as a reject-with-that-text. It is not a rejection and
         // not an approval: it is the answer to a question the SYSTEM asked, and

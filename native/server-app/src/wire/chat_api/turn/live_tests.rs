@@ -246,6 +246,34 @@ async fn archiving_a_chat_that_waits_for_an_answer_stops_its_turn_and_keeps_the_
     }
 }
 
+/// The board's card answers through the review route: an agent stopped on its question must hear it there, because a
+/// resume waits for the end of the turn and the turn waits for the answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_from_a_card_in_review_reaches_the_agent_that_waits_for_it() {
+    use crate::wire::{chat_around::outbound::route_on_card, tasks::Board};
+    use topics_server_shared::server::ask_user_bridge::{AskUserBridge, AskUserBridgeOptions};
+    use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
+    let (app, _fake) = with_fake("live-card-answer").await;
+    sql(&app, "INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('t1', 'p', 'A card', 'review', 'b', 'x', 'x')".into()).await;
+    let (board, asks, bridge) = (app.services.get::<Board>(), app.services.get::<RoutedAsks>(), app.services.get::<AskUserBridge>());
+    bridge.begin_ask("topic:b", None, Some("When?"));
+    let asked = vec![
+        json!({ "question": "When?", "header": "when", "class": "decision", "options": [{ "label": "At 18", "description": "the night before" }, "At 9"] }),
+        json!({ "question": "New ones too?", "header": "who", "class": "decision", "options": ["Yes", "No"] }),
+    ];
+    let routed = tokio::task::block_in_place(|| route_on_card(&app.ctx, &board, &asks, "topic:b", asked)).expect("route").expect("the chat has a card");
+    assert!(routed.shown, "control: the questions are on the card");
+    let (told, heard) = std::sync::mpsc::channel();
+    bridge.wait_for_answer("topic:b", AskUserBridgeOptions { timeout_ms: Some(600_000), ..Default::default() }, move |end| drop(told.send(end.ok().map(|a| json!(a)))));
+    let words = "When?\n\u{2192} At 18 (the night before)\n\nNew ones too?\n\u{2192} No";
+    let (status, card) = ask(&app, "POST", "/api/boards/p/tasks/t1/review", &[("x-topics-action-origin", "interface".to_string())], json!({ "decision": "reject", "comment": words })).await;
+    assert_eq!((status, &card["status"]), (200, &json!("review")), "{card}");
+    assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(5)), Ok(Some(json!({ "when": "At 18", "who": "No" }))));
+    assert!(asks.pending("t1").is_none(), "the question is over");
+    let said = app.ctx.db.read_blocking(|db| db.query_row("SELECT content FROM task_comments WHERE task_id = 't1' AND author = 'user'", [], |r| r.get::<_, String>(0))).expect("thread");
+    assert_eq!(said, words);
+}
+
 /// A tool event used to rewrite the whole row, twice: a turn cost its length squared.
 /// Counted by the database, whichever connection writes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
