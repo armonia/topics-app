@@ -460,3 +460,6 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
 - 23/12 «sparisce la tab dalla sidebar», «ho perso la sessione» → una chat aperta non si perde con un
   ricarico: la tab di un sotto-agente si chiude da sola solo se la riga di chi l'ha lanciato si vede
   comunque, senza di lei (TOPIC-LISTED-02).
+- 28/12 «la card della milestone non mi sembra completa come quella di un task» → una milestone aperta dice
+  quando è finita, chi ci lavora adesso, le prove delle consegne e cosa è successo, con le stesse due larghezze
+  della scheda di un task.
