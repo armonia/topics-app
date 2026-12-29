@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde::Deserialize;
 
 use super::decide::TaskStatus;
-use super::gate::TrashDoor;
+use super::gate::{FolderOrigin, TrashDoor};
 use super::junk::real_dirt_paths;
 use super::passes::GcSettings;
 use super::root::OwnedRoots;
@@ -236,10 +236,10 @@ impl RunnerPorts for ScriptedHost {
     }
     fn trash(&self) -> Option<TrashDoor> {
         if let Some(why) = self.trash_refuses.clone() {
-            return Some(Arc::new(move |_: &Path| Err(why.clone())));
+            return Some(Arc::new(move |_: &Path, _: &FolderOrigin| Err(why.clone())));
         }
         let into = PathBuf::from(self.trash.as_ref()?);
-        Some(Arc::new(move |path: &Path| topics_server_files::move_to_trash_dir(path, &into, false)))
+        Some(Arc::new(move |path: &Path, _: &FolderOrigin| topics_server_files::move_to_trash_dir(path, &into, false).map(|()| None)))
     }
     fn report_dir(&self) -> Option<PathBuf> {
         self.report_dir.as_ref().map(PathBuf::from)

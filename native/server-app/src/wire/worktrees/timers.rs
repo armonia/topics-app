@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use topics_server_core::rusqlite::params;
+use topics_server_core::{js, Db};
 use topics_server_shared::server::boot_timer_delay::boot_timer_delay;
 use topics_server_worktrees::api::{self as wt, GcRunner, Repeating, WorktreeManager};
 use topics_server_worktrees::cleanup::disk::process_env;
@@ -47,9 +48,12 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
         Err(error) => eprintln!("[worktree-gc] a cleanup timer could not start: {error}"),
     };
     if let Some(runner) = app.services.find::<GcRunner>() {
+        let db = app.ctx.db.clone();
+        let report_dir = dir.to_path_buf();
         let closer = app.services.find::<wt::CardCloser>();
         every(first(GC_BOOT_DELAY), GC_INTERVAL, Box::new(move || {
             runner.run_worktree_gc();
+            empty_topics_trash(&db, &report_dir);
             // The evidence of cards that closed while the server was down.
             if let Some(closer) = &closer {
                 closer.close_leftovers();
@@ -59,6 +63,24 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
     let neighbours = Neighbours::new(app);
     every(first(REAP_FIRST_AFTER), wt::SESSION_REAP_INTERVAL, Box::new(move || reap_round(&neighbours)));
     app.services.put(Arc::new(Armed { _timers: timers }));
+}
+
+/// Deletes for good what has been in Topics' own Trash long enough
+/// (`server/services/topics-trash.ts`). `list` does not stop it, like the ends of
+/// a card that fill it; the switch-off file does.
+fn empty_topics_trash(db: &Db, report_dir: &Path) {
+    if wt::idle_sweep_off_reason(&process_env, report_dir).is_some() {
+        return;
+    }
+    let dir = wt::topics_trash_dir(&process_env);
+    let floor_gb = disk_floor_gb(db);
+    wt::expire_topics_trash(&wt::ExpireDeps { dir: dir.clone(), now_ms: js::now_ms(), floor_gb, free_gb: &|| wt::free_gb_of(&dir) });
+}
+
+/// `resolveWorktreeDiskFloorGb`: the range and default of `worktree-settings.ts`.
+fn disk_floor_gb(db: &Db) -> f64 {
+    let saved = db.read_blocking(|c| c.query_row("SELECT worktree_disk_floor_gb FROM app_settings WHERE id = 1", [], |r| r.get::<_, Option<f64>>(0)));
+    saved.ok().flatten().filter(|v| v.is_finite()).map_or(12.0, |v| v.clamp(1.0, 500.0))
 }
 
 /// One round over the finished sessions, through the gate of its road.

@@ -7,6 +7,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use topics_server_core::Db;
 
+use super::gate::FolderOrigin;
 use super::stand_in::{ScriptedHost, StandIn};
 use super::*;
 use crate::ports::{OwnIgnored, SessionPorts, WorktreePorts};
@@ -94,8 +95,8 @@ fn scripted_gate(args: &Value, ports: &StandIn, db: &Db) -> CleanupGate {
         _ => GcMode::List,
     };
     let trash: Option<TrashDoor> = match (text("trash"), text("trashRefuses")) {
-        (_, Some(why)) => Some(Arc::new(move |_: &Path| Err(why.clone()))),
-        (Some(into), None) => Some(Arc::new(move |path: &Path| topics_server_files::move_to_trash_dir(path, into.as_ref(), false))),
+        (_, Some(why)) => Some(Arc::new(move |_: &Path, _: &FolderOrigin| Err(why.clone()))),
+        (Some(into), None) => Some(Arc::new(move |path: &Path, _: &FolderOrigin| topics_server_files::move_to_trash_dir(path, into.as_ref(), false).map(|()| None))),
         (None, None) => None,
     };
     let processes: Vec<(String, String)> = read(&gate["processes"]).unwrap_or_default();

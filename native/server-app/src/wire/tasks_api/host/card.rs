@@ -17,7 +17,7 @@ use topics_server_review::api::ci::{self, Capped, Gh};
 use topics_server_review::ports::ci::Priority;
 use topics_server_tasks::side::cards::worktree_of::{worktree_of_task, TaskWorktreeDeps};
 use topics_server_tasks_api::{Answer, PortError};
-use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, TrashDoor, WorktreeManager};
+use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, FolderOrigin, TrashDoor, WorktreeManager};
 use crate::wire::landing::LandingDesk;
 use crate::wire::worktrees::trash_door;
 
@@ -245,9 +245,10 @@ pub(super) fn merged_pr_note(env: &Env, task_id: &str) -> Value {
     json!(desk.merged_branches.note(Path::new(&repo), wt.branch.as_deref()))
 }
 
-/// Into the system's Trash, never deleted instead; why the folder stayed, if it did.
-fn to_trash(trash: &TrashDoor, repo: &str, path: &str) -> Option<String> {
-    let moved = trash(Path::new(path));
+/// Into the Trash, never deleted instead; why the folder stayed, if it did.
+pub(crate) fn to_trash(trash: &TrashDoor, origin: &FolderOrigin, path: &str) -> Option<String> {
+    let repo = origin.repo.as_deref().unwrap_or_default();
+    let moved = trash(Path::new(path), origin);
     if let Err(error) = moved {
         return Some(format!("Cestino: {error}")); // allow-italian: thread line
     }
@@ -263,10 +264,10 @@ fn to_trash(trash: &TrashDoor, repo: &str, path: &str) -> Option<String> {
 }
 
 /// `deleteTaskWorktree`: worktree, branch and row, through the manager, which
-/// refuses a folder with unsaved work. Where the system has no Trash git removes
-/// the folder, without `--force`.
+/// refuses a folder with unsaved work. The folder goes to the Trash: the
+/// system's, or Topics' own.
 pub(super) fn delete_worktree(env: &Env, task_id: &str) -> Answer {
-    delete_through(env, task_id, trash_door())
+    delete_through(env, task_id, Some(trash_door(&env.app.ctx.db)))
 }
 
 pub(super) fn delete_through(env: &Env, task_id: &str, trash: Option<TrashDoor>) -> Answer {
@@ -278,7 +279,8 @@ pub(super) fn delete_through(env: &Env, task_id: &str, trash: Option<TrashDoor>)
     let refused = std::cell::RefCell::new(None);
     let take = || {
         let (trash, repo) = door.as_ref()?;
-        refused.replace(to_trash(trash, repo, &wt.path));
+        let origin = FolderOrigin { repo: Some(repo.clone()), branch: wt.branch.clone(), task: None, worktree_id: Some(wt.id.clone()) };
+        refused.replace(to_trash(trash, &origin, &wt.path));
         refused.borrow().clone()
     };
     let take = door.is_some().then_some(&take as &dyn Fn() -> Option<String>);

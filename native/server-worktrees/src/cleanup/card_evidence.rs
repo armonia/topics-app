@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_core::Db;
 
-use super::gate::TrashDoor;
+use super::gate::{FolderOrigin, TrashDoor};
 
 const KEPT_TEXT: [&str; 4] = ["md", "markdown", "txt", "prompt"];
 
@@ -137,9 +137,9 @@ pub fn remove_card_evidence(db: &Db, task_id: &str, dir: &Path, attachments: &Pa
     if let Err(error) = keep_what_is_named(db, task_id, dir, attachments) {
         return Some(format!("lettura fallita: {error}"));
     }
-    match trash(dir) {
+    match trash(dir, &FolderOrigin { task: Some(task_id.to_string()), ..Default::default() }) {
         Err(error) => Some(format!("Cestino: {error}")),
-        Ok(()) if dir.exists() => Some("Cestino: la cartella è ancora lì".into()),
-        Ok(()) => None,
+        Ok(_) if dir.exists() => Some("Cestino: la cartella è ancora lì".into()),
+        Ok(_) => None,
     }
 }

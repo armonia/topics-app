@@ -390,7 +390,7 @@ fn whoever_enters_after_the_first_answer_still_holds_the_checkout() {
         mode: Box::new(|| GcMode::Saved),
         held: Box::new(|| None),
         db: Some(Db::new(Some(b.base.join("topics.db")), [SOLE_WRITER.to_string()])),
-        trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        trash: Some(Arc::new(move |path: &Path, _| fs::rename(path, &trash).map(|()| None).map_err(|e| e.to_string()))),
         read_processes: Box::new(move || match asked.fetch_add(1, Ordering::SeqCst) {
             0 => Ok(Vec::new()),
             _ => Ok(vec![ProcessCwd { command: "zsh".into(), cwd: inside.clone() }]),

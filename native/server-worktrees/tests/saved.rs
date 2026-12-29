@@ -164,14 +164,14 @@ fn the_first_round_only_tells_and_the_next_day_it_acts() {
     let env = |_: &str| None;
     let now = 1_000_000 * HOUR;
     assert!(cleanup_mode(&dir, GcMode::Saved, &env, now).first_round);
-    let told = announce_cleanup(&[], &Announce { dir: &dir, language: None, trash: true, notify: &|_| false, now_ms: now });
+    let told = announce_cleanup(&[], &Announce { dir: &dir, language: None, own: false, notify: &|_| false, now_ms: now });
     assert!(!told && cleanup_mode(&dir, GcMode::Saved, &env, now + 48 * HOUR).first_round, "a notice not written starts no count");
     let seen = Mutex::new(Vec::new());
     let notify = |n: &Notice| {
         seen.lock().expect("lock").push(n.body.clone());
         true
     };
-    assert!(announce_cleanup(&[], &Announce { dir: &dir, language: Some("it"), trash: true, notify: &notify, now_ms: now }));
+    assert!(announce_cleanup(&[], &Announce { dir: &dir, language: Some("it"), own: false, notify: &notify, now_ms: now }));
     assert!(seen.lock().expect("lock")[0].contains("worktreeGcMode su list"));
     for wait in [0, 24 * HOUR - 1, -48 * HOUR] {
         assert_eq!(cleanup_mode(&dir, GcMode::Saved, &env, now + wait).mode, GcMode::List, "{wait}");

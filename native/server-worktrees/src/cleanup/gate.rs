@@ -28,8 +28,19 @@ use crate::branches::worktree_has_uncommitted;
 use crate::lifecycle::read_lock_off_disk;
 use crate::ports::OwnIgnored;
 
+/// Where a folder comes from: what Topics' own Trash writes next to it; the
+/// system's ignores it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderOrigin {
+    pub repo: Option<String>,
+    pub branch: Option<String>,
+    pub task: Option<String>,
+    pub worktree_id: Option<String>,
+}
+
 /// The door to the Trash. It never deletes instead: an `Err` leaves the folder.
-pub type TrashDoor = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+/// `Ok` carries what the folder weighs in there, when it is lighter than it was.
+pub type TrashDoor = Arc<dyn Fn(&Path, &FolderOrigin) -> Result<Option<u64>, String> + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -377,11 +388,12 @@ impl CleanupGate {
             Err(why) => return refuse(why),
         };
         // Never a deletion instead: a folder the Trash refuses stays where it is.
-        match trash(Path::new(&f.path)) {
+        let origin = FolderOrigin { repo: Some(f.repo.clone()), branch: f.branch.clone(), task: None, worktree_id: f.id.clone() };
+        let bytes = match trash(Path::new(&f.path), &origin) {
             Err(error) => return refuse(format!("Cestino: {error}")),
-            Ok(()) if exists(&f.path) => return refuse("Cestino: la cartella è ancora lì".into()),
-            Ok(()) => {}
-        }
+            Ok(_) if exists(&f.path) => return refuse("Cestino: la cartella è ancora lì".into()),
+            Ok(weighs) => weighs.unwrap_or(bytes),
+        };
         // Only this registration: `prune` would also drop those of other folders that are merely missing.
         git(Path::new(&f.repo), &["worktree", "remove", &f.path]);
         self.state().taken.insert(f.path.clone(), Taken { bytes, ignored });

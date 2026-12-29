@@ -2,8 +2,7 @@
 //! (`server/boot/delivery-audit.ts`, `dispatch-prep.ts`): the mode in force, the
 //! system's Trash, the processes of the machine and the report folder.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
 
 use topics_server_core::{js, Db};
 use topics_server_shared::services::app_settings::get_app_settings;
@@ -25,9 +24,10 @@ pub fn cleanup_mode_now(db: &Db) -> wt::CleanupMode {
     wt::cleanup_mode(&report_dir(), chosen, &process_env, js::now_ms())
 }
 
-/// `None` where nobody can see and empty a Trash: no folder goes then.
-pub fn trash_door() -> Option<wt::TrashDoor> {
-    topics_server_files::has_trash(&process_env).then(|| -> wt::TrashDoor { Arc::new(|path: &Path| topics_server_files::move_to_trash(path)) })
+/// The system's Trash, or Topics' own where there is none. `db` gives the card
+/// of a worktree, for the label of Topics' own.
+pub fn trash_door(db: &Db) -> wt::TrashDoor {
+    wt::folder_trash(Some(db.clone()), process_env)
 }
 
 /// The gate of the roads that are not the collector's (which builds its own).
@@ -38,7 +38,7 @@ pub fn cleanup_gate(db: &Db, road: wt::CleanupRoad) -> wt::CleanupGate {
         mode: Box::new(move || cleanup_mode_now(&mode).mode),
         held: Box::new(move || cleanup_mode_now(&held).held),
         db: Some(db.clone()),
-        trash: trash_door(),
+        trash: Some(trash_door(db)),
         read_processes: Box::new(wt::read_open_paths),
         own_ignored: Box::new(|path, repo| find_own_ignored(path, Some(repo))),
         clock: js::now_ms,

@@ -153,7 +153,7 @@ impl RootPass<'_> {
         let days = self.quarantine_days;
         let held = |path: &Path| self.live.held_now(&path.to_string_lossy()).is_some();
         let purged = self.trash.as_ref().map_or(0, |trash| {
-            let take_away = |path: &Path| trash(path).is_ok();
+            let take_away = |path: &Path| trash(path, &Default::default()).is_ok();
             g.roots.iter().map(|root| purge_quarantine(Path::new(root), days, self.now_ms, &take_away, &held)).sum()
         });
         if purged > 0 {

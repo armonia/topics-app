@@ -149,7 +149,8 @@ fn contains_precious(ports: &dyn WorktreePorts, dir: &Path) -> bool {
 }
 
 struct Scan<'a> {
-    ports: &'a dyn WorktreePorts,
+    /// Only asked for the `dist` beside a `package.json`.
+    ports: Option<&'a dyn WorktreePorts>,
     skip: &'a Skip,
     siblings: bool,
     found: Vec<String>,
@@ -172,7 +173,7 @@ impl Scan<'_> {
                 && name == BESIDE.0
                 && !self.skip.contains(&name)
                 && dir.join(BESIDE.1).exists()
-                && !contains_precious(self.ports, &path);
+                && self.ports.is_some_and(|ports| !contains_precious(ports, &path));
             if beside || is_slimmable_dir_name(&name, |marker| path.join(marker).exists(), self.skip) {
                 self.found.push(relative);
             } else if depth < MAX_DEPTH {
@@ -209,6 +210,16 @@ fn refuse_all(candidates: Vec<String>, reason: SlimRefusal) -> SlimResult {
 }
 
 pub fn slim_worktree(ports: &dyn WorktreePorts, root: &Path, skip: &Skip, options: &SlimOptions) -> SlimResult {
+    slim(Some(ports), root, skip, options)
+}
+
+/// [`slim_worktree`] of what is rebuilt by name alone, with `rm`: no question to
+/// the rest of the server.
+pub(super) fn slim_built(root: &Path, skip: &Skip) -> SlimResult {
+    slim(None, root, skip, &SlimOptions::default())
+}
+
+fn slim(ports: Option<&dyn WorktreePorts>, root: &Path, skip: &Skip, options: &SlimOptions) -> SlimResult {
     if !root.exists() {
         return SlimResult::default();
     }

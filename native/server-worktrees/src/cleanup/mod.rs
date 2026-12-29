@@ -34,6 +34,7 @@ mod slim;
 pub mod stand_in;
 mod summary;
 mod sweep;
+mod topics_trash;
 
 pub use announce::*;
 pub use card_close::*;
@@ -66,3 +67,4 @@ pub use session_reap::*;
 pub use slim::*;
 pub use summary::*;
 pub use sweep::{registered_lately, sweep_worktrees, SweepSummary};
+pub use topics_trash::*;

@@ -20,10 +20,11 @@ use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
 use topics_server_tasks::ports::CardPorts;
 use topics_server_tasks::pure::task_coding_models as models;
-use topics_server_worktrees::api::{self as worktrees, WorktreeError, WorktreeManager};
+use topics_server_worktrees::api::{self as worktrees, FolderOrigin, TrashDoor, WorktreeError, WorktreeManager};
 
 use super::remote;
 use super::DispatcherHost;
+use crate::wire::tasks_api::host::card::to_trash;
 
 mod auto_model;
 mod chats;
@@ -54,6 +55,24 @@ fn worktree_failed(error: WorktreeError) -> PortError {
 /// `WorktreeRefusalError`: the card parks with the reason instead of retrying.
 fn no_worktrees() -> PortError {
     PortError { message: not_wired("server-worktrees::WorktreeManager"), code: None, name: Some("WorktreeRefusalError".into()) }
+}
+
+/// `worktreeManager.delete(id, { toTrash })`: the manager takes branch and row,
+/// and the folder goes to the Trash (the system's, or Topics' own).
+fn delete_to_trash(manager: &WorktreeManager, id: &str, row: Option<(String, Option<String>, Option<String>)>, trash: &TrashDoor) -> PortResult<()> {
+    let refused = std::cell::RefCell::new(None);
+    let door = row.and_then(|(folder, branch, repo)| Some((folder, FolderOrigin { repo: Some(repo?), branch, task: None, worktree_id: Some(id.to_string()) })));
+    let take = || {
+        let (folder, origin) = door.as_ref()?;
+        refused.replace(to_trash(trash, origin, folder));
+        refused.borrow().clone()
+    };
+    let take = door.is_some().then_some(&take as &dyn Fn() -> Option<String>);
+    manager.delete_unless_held(id, Default::default(), &|| None, take).map_err(|e| PortError::new(e.to_string()))?;
+    match refused.into_inner() {
+        Some(why) => Err(PortError::new(why)),
+        None => Ok(()),
+    }
 }
 
 impl DispatcherHost {
@@ -246,7 +265,15 @@ impl HostPorts for DispatcherHost {
     fn delete_worktree(&self, worktree_id: &str) -> Option<PortFuture<PortResult<()>>> {
         let manager = self.worktree_manager()?;
         let id = worktree_id.to_string();
-        Some(on_thread(move || manager.delete(&id, Default::default()).map(drop).map_err(|e| PortError::new(e.to_string()))))
+        let row = self.app.ctx.db.read_blocking(|c| {
+            c.query_row(
+                "SELECT w.abs_path, w.branch_name, p.path FROM worktrees w LEFT JOIN projects p ON p.id = w.project_id WHERE w.id = ?",
+                [worktree_id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)),
+            )
+        });
+        let trash = crate::wire::worktrees::trash_door(&self.app.ctx.db);
+        Some(on_thread(move || delete_to_trash(&manager, &id, row.ok(), &trash)))
     }
 
     /// In doubt, yes: not knowing does not allow destroying.
