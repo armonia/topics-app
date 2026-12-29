@@ -109,7 +109,10 @@ impl Bridge {
         if is("ok", false) && is("dropped", true) {
             return Ok(format!("not sent to {id}: the input contained only Ctrl+Z, so nothing was sent and no reply is expected"));
         }
-        let resumed = if js::truthy(js::field(&res, "resumed")) { " (it had ended: resumed from where it was)" } else { "" };
+        let mut resumed = if js::truthy(js::field(&res, "resumed")) { " (it had ended: resumed from where it was)".to_string() } else { String::new() };
+        if let Some(note) = js::filled(&res, "note") {
+            resumed = format!("{resumed}. {note}");
+        }
         if let Some(wakes) = js::filled(&res, "wakes") {
             return Ok(format!("sent to {id}{resumed}. It was spawned by another session ({wakes}): its result wakes that session, not this one; follow it here with read_agent(agent_id=\"{id}\")"));
         }

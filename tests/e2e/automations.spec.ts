@@ -40,7 +40,7 @@ import { goToApp } from "./helpers";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
-import { automationHead, openAgentsPlace, openAutomations } from "./helpers/agents-door";
+import { automationHead, openAgentsPlace, openAutomations, groupBy } from "./helpers/agents-door";
 import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
@@ -182,6 +182,7 @@ test.describe("automations", () => {
 
     // One list: every system's jobs, the ones that need a look first.
     const pane = page.getByTestId(PANE);
+    await groupBy(page, "Per progetto");
     await pane.getByTestId("automations-search").fill("vecchio");
     await expect(row(page, "cron:job-old").getByTestId("automation-toggle")).toHaveAttribute("aria-checked", "false", { timeout: 20_000 });
     await expect(row(page, "cron:job-old").getByTestId("automation-next")).toHaveText("spenta");

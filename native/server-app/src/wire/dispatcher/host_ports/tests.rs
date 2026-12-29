@@ -123,8 +123,176 @@ fn the_store_and_the_readers_answer_on_the_engine_thread() {
         // What is not there refuses: no project `p` is registered.
         let missing = host.create_worktree("p", Value::Null).expect("a future").await;
         assert!(missing.is_err());
-        assert!(host.archive_topic("t1").is_err());
+        // The chat of a released card leaves the sidebar.
+        assert_eq!(host.topic_exists("t1"), Some(true));
+        host.archive_topic("t1").unwrap();
+        assert_eq!(host.topic_exists("t1"), Some(false));
     });
+}
+
+/// Archiving parks the CLI session, which writes on its own: done inside the
+/// writer, the release of a card with a live session never answered again.
+#[test]
+fn a_card_chat_with_a_session_waiting_on_the_user_is_released() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let app = {
+        let _entered = server.enter();
+        app(&folder)
+    };
+    let topic = json!({ "id": "t1", "name": "card chat", "slug": "card-chat", "sessionKey": "topic:t1", "archived": false,
+        "parentId": null, "links": [], "color": "#5865f2", "icon": "MessageSquare", "systemPrompt": "", "contextFiles": [], "pinnedMessages": [], "sortOrder": 0,
+        "createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z" });
+    server.block_on(app.ctx.db.write(move |db| topics_server_chat_around::utils::topics::save_single_topic(db, &topic))).unwrap();
+    sql(
+        &app,
+        "INSERT INTO claude_code_sessions (session_key, claude_session_id, created_at, updated_at, phase, phase_updated_at)
+         VALUES ('topic:t1', 'cli-1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'awaiting-user', '2026-01-01T00:00:00.000Z')",
+    );
+    // A thread of its own: a release that hangs must fail the test, not stop the run.
+    let (done, answered) = std::sync::mpsc::channel();
+    let (host, runtime) = (DispatcherHost { app: app.clone() }, server.handle().clone());
+    std::thread::spawn(move || {
+        let _entered = runtime.enter();
+        let _ = done.send(host.archive_topic("t1").map_err(|e| e.to_string()));
+    });
+    let answer = answered.recv_timeout(std::time::Duration::from_secs(20));
+    if answer.is_err() {
+        // The writer is stuck for good: dropping the runtime would wait for it.
+        std::mem::forget(server);
+        panic!("the release never answered");
+    }
+    assert_eq!(answer.unwrap(), Ok(()));
+    let phase: String = app.ctx.db.read_blocking(|c| c.query_row("SELECT phase FROM claude_code_sessions WHERE claude_session_id = 'cli-1'", [], |r| r.get(0))).unwrap();
+    assert_eq!(phase, "dormant");
+    assert_eq!(DispatcherHost { app: app.clone() }.topic_exists("t1"), Some(false));
+}
+
+/// A projects table that cannot be read is not "no project": the answer is not
+/// kept for the beat, or every board asked meanwhile would be parked.
+#[test]
+fn a_failed_project_read_is_not_kept_as_no_project() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let _entered = server.enter();
+    let app = app(&folder);
+    let work = folder.0.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let path = work.to_string_lossy().into_owned();
+    sql(&app, &format!("INSERT INTO projects (id, slug, name, path, created_at, updated_at) VALUES ('p1', 'work', 'work', '{path}', 'x', 'x')"));
+    let host = DispatcherHost { app: app.clone() };
+    let board = topics_server_tasks::pure::board_base::project_id_for_path(&path);
+    sql(&app, "ALTER TABLE projects RENAME TO projects_away");
+    assert!(host.resolve_project(&board).is_none());
+    sql(&app, "ALTER TABLE projects_away RENAME TO projects");
+    assert_eq!(host.resolve_project(&board).expect("read again at once").path, path);
+}
+
+/// The agent attached a picture and the turn ended: the delivery written by the
+/// system shows it on the card, as one the agent wrote itself would.
+#[test]
+fn a_delivery_written_by_the_system_promotes_the_attached_picture() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let _entered = server.enter();
+    let app = app(&folder);
+    let shot = folder.0.join("shot.png");
+    // A PNG header of 800x500 is all the shape reader looks at.
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend(800u32.to_be_bytes());
+    png.extend(500u32.to_be_bytes());
+    png.extend([8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    std::fs::write(&shot, png).unwrap();
+    let media = json!([shot.to_string_lossy()]).to_string();
+    sql(
+        &app,
+        &format!(
+            "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('c1', 'b', 'x', 'in_progress', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+             INSERT INTO task_comments (id, task_id, author, content, kind, media, created_at) VALUES ('m1', 'c1', 'agent', 'here it is', 'comment', '{media}', '2026-01-01T00:00:01.000Z')"
+        ),
+    );
+    let host = DispatcherHost { app: app.clone() };
+    host.deliver_to_review_by_system(json!({ "taskId": "c1", "reason": "turn over", "cause": "max_turns" })).unwrap();
+    assert_eq!(card(&host, "c1")["previewImage"].as_str(), Some(shot.to_string_lossy().as_ref()));
+}
+
+/// A card reopened with its work already on main is closed, not run again: a
+/// squash land counts, and a commit left on the branch does not.
+#[test]
+fn a_squash_landed_delivery_reads_as_on_main_unless_the_branch_went_on() {
+    let folder = folder();
+    // Leaked: the first runtime handed over is kept for the whole process.
+    let server: &'static _ = Box::leak(Box::new(tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()));
+    let _entered = server.enter();
+    super::set_main_runtime(server.handle().clone());
+    let host = DispatcherHost { app: app(&folder) };
+    let repo = folder.0.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").arg("-C").arg(&repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let commit = |file: &str, message: &str| {
+        std::fs::write(repo.join(file), file).unwrap();
+        git(&["add", file]);
+        git(&["commit", "-qm", message]);
+    };
+    git(&["init", "-qb", "main"]);
+    commit("base.rs", "base");
+    git(&["checkout", "-qb", "topics/a"]);
+    commit("feature.rs", "the work");
+    let delivered = git(&["rev-parse", "HEAD"]);
+    git(&["checkout", "-q", "main"]);
+    commit("feature.rs", "the work, squashed (#1)");
+    let landed = |branch: Option<&str>| server.block_on(host.delivery_landed(&repo.to_string_lossy(), &delivered, branch).expect("a probe")).unwrap();
+    // The squash carries the change: the delivered commit is on main.
+    assert_eq!(landed(None), Some(true));
+    // Merged whole, then written on again: what is on the branch is not on main.
+    git(&["merge", "-qm", "merge", "topics/a"]);
+    assert_eq!(landed(Some("topics/a")), Some(true));
+    git(&["checkout", "-q", "topics/a"]);
+    commit("more.rs", "written after the delivery");
+    assert_eq!(landed(Some("topics/a")), Some(false));
+}
+
+/// A delivered card waits days in review: its worktree gives back what a build
+/// can make again, and keeps the work.
+#[test]
+fn a_delivered_worktree_is_slimmed() {
+    let folder = folder();
+    let server: &'static _ = Box::leak(Box::new(tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()));
+    let _entered = server.enter();
+    let app = app(&folder);
+    let tree = folder.0.join("tree");
+    std::fs::create_dir_all(tree.join("node_modules/dep")).unwrap();
+    std::fs::write(tree.join(".gitignore"), "node_modules\n").unwrap();
+    std::fs::write(tree.join("node_modules/dep/index.js"), "x").unwrap();
+    assert!(std::process::Command::new("git").arg("-C").arg(&tree).args(["init", "-q"]).status().unwrap().success());
+    sql(
+        &app,
+        &format!(
+            "INSERT INTO worktrees (id, project_id, name, branch_name, mode, abs_path, status, created_at, updated_at) VALUES ('w1', 'p', 'w', 'topics/w', 'branch', '{}', 'ready', 'x', 'x');
+             INSERT INTO topics (id, name, slug, session_key, worktree_id, created_at, updated_at) VALUES ('t1', 'chat', 'chat', 'topic:t1', 'w1', 'x', 'x');
+             INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('c1', 'b', 'x', 'review', 't1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            tree.display()
+        ),
+    );
+    crate::wire::dispatcher::start(&app);
+    let host = DispatcherHost { app: app.clone() };
+    server.block_on(host.slim_worktree("c1").expect("the collector")).unwrap();
+    assert!(!tree.join("node_modules").exists());
+    assert!(tree.join(".gitignore").exists());
+}
+
+/// A child admitted a moment ago is priced before the memory reading sees it.
+#[test]
+fn the_children_just_born_are_counted() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let _entered = server.enter();
+    let host = DispatcherHost { app: app(&folder) };
+    assert_eq!(host.recent_subagents(), Some(0));
 }
 
 struct HalfDollar;

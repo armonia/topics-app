@@ -462,15 +462,13 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
         let id = js::to_string(&topic["id"]);
         ports.broadcast(json!({ "type": "topic:archived", "topic": topic }));
         if archived {
-            ports.stop_topic_processes(&id);
-            ports.stop_session_processes(js::text(topic, "sessionKey").unwrap_or_default());
-            ports.park_topic_session(js::text(topic, "sessionKey").unwrap_or_default());
-            if let Err(error) = ui_state::purge_topic_from_ui_state(ports, &id) {
+            // The first retirement row wins (RETIRE-01): this road's reason goes in before the steps.
+            ports.record_retirement(&id, &now, "bulk-archive");
+            // The same steps as a single archive. The flag and the unread are already written
+            // above, so it repeats neither write nor frame.
+            if let Some(error) = update::archive_with_checkpoints(ports, topic).purge_error.filter(|e| !e.is_empty()) {
                 failures.push(json!({ "topicId": id, "error": error }));
             }
-            ports.record_retirement(&id, &now, "bulk-archive");
-            ports.drop_evidence(&id);
-            ports.set_topic_closed(&id, true);
         } else {
             ui_state::restore_topic_in_ui_state(ports, &id);
             ports.clear_retirement(&id);
@@ -593,14 +591,40 @@ fn system_message(ports: &dyn TopicsPorts, req: &Request, id: &str) -> Answer {
     Answer::ok(json!({ "ok": true, "message": stored }))
 }
 
-fn messages(ports: &dyn TopicsPorts, req: &Request, id: &str) -> Answer {
-    let Some(topic) = ports.topic_by_id(id) else { return Answer::error(404, "Topic not found") };
+/// `lib/topic-id-ref.ts`: the full ids a reference stands for. 8 hex characters
+/// name the chats that start with them; anything else stands for itself.
+fn topic_ids_for_ref(db: &Connection, reference: &str) -> rusqlite::Result<Vec<String>> {
+    let itself = vec![reference.to_owned()];
+    if reference.len() != 8 || !reference.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(itself);
+    }
+    let ids = db
+        .prepare("SELECT id FROM topics WHERE id = ?1 OR id LIKE ?1 || '%' ORDER BY created_at DESC, id")?
+        .query_map([reference], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(if ids.is_empty() || ids.iter().any(|id| id == reference) { itself } else { ids })
+}
+
+fn messages(ports: &dyn TopicsPorts, db: &Connection, req: &Request, reference: &str) -> rusqlite::Result<Answer> {
+    // The 8-character short id works too, as for a card (`read_chat_messages`).
+    let ids = topic_ids_for_ref(db, reference)?;
+    let [id] = ids.as_slice() else {
+        let error = format!("topic id prefix {reference} is ambiguous: {}", ids.join(", "));
+        return Ok(Answer::coded(409, &error, "ambiguous_topic_id"));
+    };
+    let Some(topic) = ports.topic_by_id(id) else { return Ok(Answer::error(404, "Topic not found")) };
     let number = |name: &str, fallback: i64| match req.param(name).filter(|v| !v.is_empty()) {
         Some(v) => parse_int(v),
         None => Some(fallback),
     };
     let (rows, total) = ports.thread_messages(js::text(&topic, "sessionKey").unwrap_or_default(), number("limit", 200), number("offset", 0));
-    Answer::ok(json!({ "messages": rows, "total": total, "topicName": topic["name"] }))
+    // `?fit=1`: the newest rows that fit one page (FEEDCOST-06).
+    let rows = json!(rows);
+    let rows = match rows.as_array() {
+        Some(all) if req.param("fit") == Some("1") => json!(topics_server_core::page::fit_newest(all)),
+        _ => rows,
+    };
+    Ok(Answer::ok(json!({ "messages": rows, "total": total, "topicName": topic["name"] })))
 }
 
 fn message_by_id(ports: &dyn TopicsPorts, id: &str, message_id: &str) -> Answer {
@@ -761,7 +785,7 @@ pub fn dispatch(ports: &dyn TopicsPorts, db: &Connection, req: &Request) -> rusq
         Some(topic) => Answer::ok(json!({ "topic": ports.present_orchestrator_topic(topic) })),
         None => Answer::error(404, "Topic not found"),
     });
-    route!("GET", "/api/topics/:id/messages", |id| messages(ports, req, id));
+    route!("GET", "/api/topics/:id/messages", |id| messages(ports, db, req, id)?);
     route!("GET", "/api/topics/:id/messages/:messageId", |id, message| message_by_id(ports, id, message));
     route!("GET", "/api/topics/:id/changes", |id| match topic_change_inputs(ports, id) {
         Some(inputs) => Answer::ok(ports.topic_changes(&inputs)),

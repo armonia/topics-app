@@ -12,12 +12,15 @@ import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { Menu } from '../Shared/Menu';
+import { SuggestField } from '../Shared/SuggestField';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { Select } from '../Shared/Select';
 import { StatusIcon } from './atoms';
 import type { OpenTask } from './constants';
 import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
+import { GoalConversation, type MessageSubscribe } from './GoalConversation';
+import { moveDraft } from './goalDrafts';
 import { cardWaitLine } from '../../lib/card-chain';
 import { goalCounts, goalKey, goalState, groupCounts, personQuestion, waitsOnMachine, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
@@ -60,18 +63,15 @@ function NameForm({ label, initial = '', submit, onSubmit, onCancel, suggestions
 }) {
   const tr = useT();
   const [value, setValue] = useState(initial);
-  const listId = `goal-names-${label.replace(/\W+/g, '-')}`;
   const save = () => { if (value.trim()) onSubmit(value.trim()); };
   return (
     <div
       className="flex flex-wrap items-center gap-1.5"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
     >
-      <TextField
-        autoFocus ariaLabel={label} placeholder={label} value={value} onChange={setValue} onEnter={save}
-        list={suggestions ? listId : undefined} className={INPUT}
-      />
-      {suggestions && <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>}
+      {suggestions
+        ? <SuggestField autoFocus ariaLabel={label} placeholder={label} value={value} onChange={setValue} onEnter={save} suggestions={suggestions} className={INPUT} />
+        : <TextField autoFocus ariaLabel={label} placeholder={label} value={value} onChange={setValue} onEnter={save} className={INPUT} />}
       <Button variant="primary" size="compact" className={PRIMARY} onClick={value.trim() ? save : false}>{submit}</Button>
       <Button variant="ghost" size="compact" className={QUIET} onClick={onCancel}>{tr('board.goal.cancel')}</Button>
     </div>
@@ -135,8 +135,7 @@ export function NewGoalPanel({ tree, projectId, actions, hidden, onClose, onCrea
           </div>
         )}
         <TextField autoFocus label={tr('board.goal.name')} value={title} onChange={setTitle} onEnter={create} testId="goal-new-name" className="w-full" />
-        <TextField label={tr('board.goal.firstGroup')} value={group} onChange={setGroup} onEnter={create} placeholder={tr('board.goal.defaultGroup')} list="goal-new-groups" className="w-full" />
-        <datalist id="goal-new-groups">{areas.map((a) => <option key={a} value={a} />)}</datalist>
+        <SuggestField label={tr('board.goal.firstGroup')} value={group} onChange={setGroup} onEnter={create} placeholder={tr('board.goal.defaultGroup')} suggestions={areas} testId="goal-new-group" className="w-full" />
         {failed && <p role="alert" className="text-compact text-rose-800 dark:text-rose-300">{tr('board.goal.writeFailed')}</p>}
         <Button variant="primary" className={PRIMARY} onClick={ready ? create : false} testId="goal-new-create">{tr('board.goal.create')}</Button>
       </div>
@@ -165,7 +164,8 @@ function Trend({ label, values, format: word }: { label: string; values: (number
   );
 }
 
-export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onClose, onOpenTask, onRenamed, onRetry }: {
+export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onClose, onOpenTask, onRenamed, onRetry, onMessage }: {
+  onMessage?: MessageSubscribe;
   goal: Goal; forecast: GoalForecast | null | undefined; tree: PlanTree | null; actions: GoalActions; hidden?: boolean;
   /** Every version of the board: a card moves to another open one of its project. */
   versions: readonly Goal[];
@@ -244,7 +244,11 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
           <div className="min-w-0 flex-1">
             <NameForm
               label={tr('board.goal.name')} initial={goal.title} submit={tr('board.goal.save')} onCancel={() => setNaming(null)}
-              onSubmit={(title) => { setNaming(null); void run(actions.rename(goal, title).then(() => onRenamed(goalKey(goal.projectId, title)))); }}
+              onSubmit={(title) => {
+                setNaming(null);
+                const key = goalKey(goal.projectId, title);
+                void run(actions.rename(goal, title).then(() => { moveDraft(goal.key, key); onRenamed(key); }));
+              }}
             />
           </div>
         ) : <>
@@ -256,7 +260,7 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
         <CloseButton onClose={onClose} />
       </div>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
+      <GoalConversation goal={goal} hidden={hidden} onMessage={onMessage}>
         <div>
           <GoalProgress counts={goalCounts(forecast)} />
           <p className="mt-2 text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></p>
@@ -279,7 +283,7 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
                 variant="outline" size="compact" icon={CircleCheck} testId="goal-close-version" className={QUIET}
                 onClick={async () => {
                   const open = goal.total - goal.done;
-                  if (open > 0 && !await confirm({ title: tr('board.goal.closeVersion'), body: tr('board.goal.closeVersionBody', { name: goal.title, count: open }), confirmLabel: tr('board.goal.closeVersion') })) return;
+                  if (open > 0 && !await confirm({ title: tr('board.goal.closeVersion'), body: tr('board.goal.closeVersionBody', { name: goal.title, count: open }), confirmLabel: tr('board.goal.closeVersion'), irreversible: false })) return;
                   await run(actions.setClosed(goal, true));
                 }}
               >{tr('board.goal.closeVersion')}</Button>
@@ -375,7 +379,7 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
                       <Button
                         variant="ghost" className={ICON_BUTTON} label={tr('board.goal.removeGroup')} title={tr('board.goal.removeGroup')}
                         onClick={async () => {
-                          if (await confirm({ title: tr('board.goal.removeGroup'), body: tr('board.goal.removeGroupBody', { name: group.areaName }), confirmLabel: tr('board.goal.removeGroup') })) await run(actions.removeGroup(id));
+                          if (await confirm({ title: tr('board.goal.removeGroup'), body: tr('board.goal.removeGroupBody', { name: group.areaName }), confirmLabel: tr('board.goal.removeGroup'), irreversible: true })) await run(actions.removeGroup(id));
                         }}
                       ><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></Button>
                     )}
@@ -422,11 +426,11 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
         <Button
           variant="ghost" size="compact" icon={Trash2} testId="goal-dissolve" className={QUIET}
           onClick={async () => {
-            if (!await confirm({ title: tr('board.goal.dissolve'), body: tr('board.goal.dissolveBody', { name: goal.title }), confirmLabel: tr('board.goal.dissolve') })) return;
+            if (!await confirm({ title: tr('board.goal.dissolve'), body: tr('board.goal.dissolveBody', { name: goal.title }), confirmLabel: tr('board.goal.dissolve'), irreversible: true })) return;
             await run(actions.dissolve(goal).then(onClose));
           }}
         >{tr('board.goal.dissolve')}</Button>
-      </div>
+      </GoalConversation>
     </Sheet>
   );
 }

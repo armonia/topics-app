@@ -467,3 +467,19 @@ describe("the passes at boot", () => {
     }
   });
 });
+
+// LAND-35: a commit replacing one already judged leaves the same line on both boards.
+test("a new commit after a verdict is said on the thread by both", () => {
+  const { file, ids } = board(3);
+  const [bun, rs] = [side(file, "bun"), side(file, "rust")];
+  const id = ids[0]!;
+  for (const s of [bun, rs]) {
+    s.db.run("UPDATE tasks SET status = 'review', delivery_commit = 'aaaaaaa1', review_at = ? WHERE id = ?", [new Date(T0 - 60_000).toISOString(), id]);
+    s.db.run("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('v', ?, 'agent:t2', 'Verdetto: unire', 'comment', ?)", [id, new Date(T0).toISOString()]);
+    outcome(s.svc, "recordDelivery", [{ taskId: id, branch: "topics/a", commit: "ddddddd4" }]);
+  }
+  expect(rs.tables()).toEqual(bun.tables());
+  expect(bun.tables().comments.filter((c: Json) => c.content.startsWith("Nuovo commit consegnato:"))).toHaveLength(1);
+  bun.close();
+  rs.close();
+});

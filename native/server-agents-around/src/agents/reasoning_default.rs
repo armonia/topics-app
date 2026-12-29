@@ -40,12 +40,6 @@ impl<S> Default for ReasoningDefault<S> {
 }
 
 impl<S> ReasoningDefault<S> {
-    /// A ready-made helper executable instead of the compiled one (the e2e bench).
-    pub fn set_helper_override(&mut self, path: Option<String>) {
-        self.helper_override = path;
-        self.current = None;
-    }
-
     /// `build(cache_dir, helper_path)` makes the service of the other slice.
     pub fn service(&mut self, data_dir: &Path, build: impl FnOnce(&Path, Option<&str>) -> S) -> Arc<S> {
         let helper = self.helper_override.clone().or_else(|| std::env::var("TOPICS_REASONING_HELPER").ok());

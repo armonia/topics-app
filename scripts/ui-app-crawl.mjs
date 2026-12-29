@@ -233,7 +233,7 @@ async function resetTo(path) {
   await settle();
 }
 
-/* Time to press a control: with six WebKit crawls at once (ui-crawl-stress) the wait for "stable" passes 2 s with
+/* Time to press a control: with six WebKit crawls at once the wait for "stable" passes 2 s with
    nothing on top of the control. A control that is really covered stays dead at 6 s too. */
 const PRESS_MS = 6000;
 

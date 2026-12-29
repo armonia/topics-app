@@ -302,7 +302,7 @@ mod tests {
             .await
             .unwrap();
         some_provider(&app);
-        start_with(&app, WakeTimes { poll_ms: 20, debounce_ms: 20, quiet_ms: 20, max_wait_ms: 1_000, fresh_ms: 60_000 });
+        start_with(&app, WakeTimes { poll_ms: 20, busy_retry_ms: 20, debounce_ms: 20, quiet_ms: 20, max_wait_ms: 1_000, fresh_ms: 60_000 });
         let hub = app.services.get::<LocalHub>();
         let frame = json!({ "type": "task:updated", "task": {
             "id": "card-1", "text": "ship it", "status": "review", "openerTopicId": "t", "deliveryCommit": "abc", "updatedAt": iso_time(now_ms()), "recentComments": []

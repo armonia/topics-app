@@ -13,10 +13,14 @@ import {
   deliverProcessExit,
   processExitLastLine,
   processExitText,
+  processExitWakesIdle,
+  requestProcessExitWake,
+  startProcessExitWakes,
   wakeDelivered,
   wakeOwedAtExit,
   type ProcessExitWakeDeps,
 } from "./process-exit-wake";
+import { BUSY_RETRY_MS } from "./unref-sleep";
 import { userRowMarks } from "./user-row-marks";
 import { clearProviderHold, holdForApiDown, resetProviderHoldStore } from "./provider-hold";
 import { RESEND_COUNTS_DDL } from "../db/test-schema";
@@ -186,7 +190,7 @@ describe("deliverProcessExit", () => {
       getTopicById: () => ({ sessionKey: "s-a" }),
       ownedByRunningTask: () => false,
       isBusy: () => false,
-      pollMs: 5,
+      pollMs: 5, busyRetryMs: 5,
       log: (msg) => logs.push(msg),
       route: async (req) => {
         const body = await req.json() as Record<string, unknown>;
@@ -203,6 +207,35 @@ describe("deliverProcessExit", () => {
     };
     return { d, bodies, db, logs };
   }
+
+  test("commands that ended while the chat was busy wake it once, and each counts as delivered", async () => {
+    let busy = true;
+    const settled: string[] = [];
+    const sent: Array<Record<string, unknown>> = [];
+    const db = dbWith([]);
+    const { d } = deps({
+      db, isBusy: () => busy,
+      route: async (req) => {
+        const body = await req.json() as Record<string, unknown>;
+        sent.push(body);
+        insert(db, { session_key: "s-a", blocks: JSON.stringify(userRowMarks({ processExit: body.processExit })) });
+        return new Response("data: [DONE]\n\n", { status: 200 });
+      },
+    });
+    startProcessExitWakes(d);
+    const ids = ["b-1", "b-2", "b-3"];
+    for (const processId of ids) requestProcessExitWake({ ...FACTS, processId, settle: () => settled.push(processId) });
+    await Bun.sleep(20);
+    busy = false;
+    await processExitWakesIdle();
+    expect(sent).toHaveLength(1);
+    const said = (sent[0]!.messages as Array<{ content: string }>)[0]!.content;
+    for (const id of ids) {
+      expect(said).toContain(`read_process_output(process_id="${id}")`);
+      expect(wakeDelivered(db, "s-a", id)).toBe(true);
+    }
+    expect(settled.sort()).toEqual(ids);
+  });
 
   test("waits for the turn in flight to close before it sends", async () => {
     let busy = 3;
@@ -227,6 +260,18 @@ describe("deliverProcessExit", () => {
     const { d, bodies } = deps({ answers: [inFlight, inFlight, 200] });
     expect(await deliverProcessExit(d, FACTS)).toBe("sent");
     expect(bodies).toHaveLength(3);
+  });
+
+  test("a chat the route holds busy while it reads as free is not asked at the poll's pace", async () => {
+    // 10,528 refusals in 98 minutes on 28/12, for four stuck chats.
+    const inFlight = { status: 409, code: "stream_in_flight" };
+    const { d, bodies } = deps({ answers: [inFlight, 200], busyRetryMs: 200 });
+    const delivered = deliverProcessExit(d, FACTS);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(bodies).toHaveLength(1);
+    expect(await delivered).toBe("sent");
+    expect(bodies).toHaveLength(2);
+    expect(BUSY_RETRY_MS).toBe(30_000);
   });
 
   // A copy after an outage's cut is counted before it goes, as a resend of the

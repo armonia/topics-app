@@ -3157,7 +3157,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
- "hyper",
  "hyper-util",
  "indexmap",
  "libc",
@@ -3188,8 +3187,6 @@ dependencies = [
 name = "topics-server-metering"
 version = "0.1.0"
 dependencies = [
- "axum",
- "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "getrandom 0.3.4",

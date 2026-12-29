@@ -93,7 +93,7 @@ body.v3 {
      a deeper element than the <html> that carries `data-ground`, so those four
      lines silently won over the dark ground's own values and every eyebrow,
      kicker and inline link on the page was painting #0052cc — the brand's
-     paper-dark step — on #0a0d14, at 2.85:1. `check:contrast` failed 31 nodes
+     paper-dark step — on #0a0d14, at 2.85:1. `check contrast` failed 31 nodes
      on exactly this, which is the whole reason a ground is a token block and
      not a set of overrides: whoever declares last, on the deepest element,
      wins, and "later in the file" is not a rule you can rely on across two
@@ -1113,7 +1113,7 @@ body.v3.is-ready .hero__float { animation: float-in 720ms var(--out) 900ms both;
 }
 /* --ink-faint, not --ink-quiet. The palette's own table marks the quiet tier
    "24px and up only" — it measures 3.83:1 against a lit backdrop — and these
-   are 12.5px. `check:painted` found them at 1.92:1. */
+   are 12.5px. `check painted` found them at 1.92:1. */
 .tail__note { margin: 10px 0 0; color: var(--ink-faint); font-size: var(--t-xs); line-height: 1.5; }
 .tail__note b { color: var(--ink-mute); font-weight: 500; }
 
@@ -1317,7 +1317,7 @@ body.v3.is-ready .hero__title .ch-block {
    is still at 14:1. On near-white the identical glow LOWERS it and eats the
    contrast budget. That is why the reference can afford an aurora and the paper
    half of this page could only afford 5% of one masked out of the reading
-   column, which `check:field` then measured, correctly, at 0% coverage.
+   column, which `check field` then measured, correctly, at 0% coverage.
 
    A background engineered to be invisible succeeded. That is the blandness.
 
@@ -1354,7 +1354,7 @@ body.v3.is-ready .hero__title .ch-block {
 
    THE WORST SURFACE IS NOT THE DARKEST ONE. The first version of this block was
    graded against the flat band and every row cleared AA with room to spare —
-   and then `check:painted` failed the build, because there is an aurora on this
+   and then `check painted` failed the build, because there is an aurora on this
    ground and the brightest thing behind a paragraph is not #0a0d14 but the
    middle of a glow. Measured off the real pixels, the peak backdrop under text
    is rgb(24 50 91). The `headroom` column is a deliberately brighter glow than
@@ -1472,7 +1472,7 @@ html { background: #0a0d14; }
    `#field` lives INSIDE `.field`, which was already the page's fixed background
    layer. That is deliberate: the CSS layers in there are now the no-WebGL
    fallback, so a visitor whose browser refuses a context still gets a lit ground
-   rather than a flat fill, and `check:field` still has one selector to measure.
+   rather than a flat fill, and `check field` still has one selector to measure.
    `body.has-field` — set by the script only after the first successful draw —
    is what fades the fallback out. If the shader fails to compile the class is
    never added and the CSS layers stay.
@@ -1614,7 +1614,7 @@ body.v3.has-field .field__aurora { display: none; }
 /* ABOVE the picture, not on it. Stripping the chip was right when what sat
    behind the tag was the band's flat ink; it is wrong now that what sits behind
    it is a screenshot, because a screenshot has a light sidebar in it and
-   `--ink-faint` on rgb(133 138 154) measures 1.49:1. `check:painted` caught
+   `--ink-faint` on rgb(133 138 154) measures 1.49:1. `check painted` caught
    exactly that, and the fix is not to give the label a chip back — it is to
    stop putting a label on a photograph. It is an eyebrow for the figure, so it
    goes where an eyebrow goes: above, on the page's own ground. */
@@ -1717,7 +1717,7 @@ body.v3.has-field .field__aurora { display: none; }
    through stops being a rectangle stuck on a background and starts being a
    pane in front of one.
    The fill is a translucent lift rather than `--p-2`, so what you see through
-   it is the band's own light. `check:painted` grades the result on the pixels
+   it is the band's own light. `check painted` grades the result on the pixels
    this actually produces, which is the only reason it can be this loose. */
 /* NO SHADOW, AND THE CARD IS THE COLOUR OF THE PAGE. Both of these are
    measured off the reference rather than chosen: a full-DOM census of its dark

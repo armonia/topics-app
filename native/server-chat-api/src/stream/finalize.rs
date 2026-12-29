@@ -275,7 +275,7 @@ impl ChatStream {
                     "messageId": self.row_id, "content": self.content, "preview": js::head(&self.content, 100),
                 }));
             }
-            let own_wake = self.input.body["processExit"]["processId"].as_str().map(str::to_string);
+            let own_wake = own_wake_ids(&self.input.body["processExit"]);
             // What the chat waits on as the turn ends, read before the frame.
             let work = ports.background_for_attention(&session_key, own_wake.as_deref());
             let completed = end == "end_turn" && discarded.is_none();
@@ -414,6 +414,14 @@ impl ChatStream {
             self.content = notice.to_string();
         }
     }
+}
+
+/// The processes whose wake opened this turn, comma separated, as
+/// `command_wake_state` takes them.
+fn own_wake_ids(process_exit: &Value) -> Option<String> {
+    let first = process_exit["processId"].as_str()?;
+    let also = process_exit["also"].as_array().into_iter().flatten().filter_map(|o| o["processId"].as_str());
+    Some(std::iter::once(first).chain(also).collect::<Vec<_>>().join(","))
 }
 
 /// The persisted blocks minus the thinking ones; unreadable JSON is left as it is.

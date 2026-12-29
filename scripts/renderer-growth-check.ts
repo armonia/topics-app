@@ -26,9 +26,9 @@
  * allocates, and a sample taken mid-decode is not the question being asked.
  *
  * Usage:
- *   bun run check:renderer-growth                       # 20 min, 0.5 MB/min
- *   bun run check:renderer-growth -- --minutes 40 --every 20 --max 1
- *   bun run check:renderer-growth -- --json out.json
+ *   bun run check renderer-growth                       # 20 min, 0.5 MB/min
+ *   bun run check renderer-growth -- --minutes 40 --every 20 --max 1
+ *   bun run check renderer-growth -- --json out.json
  *
  * Exit: 0 flat, 1 growing past the limit, 2 nothing to measure (app not
  * running, or not macOS).

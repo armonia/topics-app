@@ -1,7 +1,7 @@
 /**
  * The landing site's gate. Runs against the BUILT output.
  *
- *   cd landing && bun run build && cd .. && bun run check:landing
+ *   cd landing && bun run build && cd .. && bun run check landing
  *
  * Four things, in the order they cost. Each one exists because it caught a real
  * defect on this site, and each is written to fail loudly rather than to report:
@@ -21,7 +21,7 @@
  *                 point of the poster is that /app/ is NOT fetched on load, and
  *                 that is invisible to every other check here.
  *
- * Contrast lives in its own script (`bun run check:contrast`) because it is the
+ * Contrast lives in its own script (`bun run check contrast`) because it is the
  * slow one and it has a different owner: the palette, not the markup.
  */
 import pw from '../node_modules/playwright-core/index.js';

@@ -38,7 +38,6 @@ import { usePaneStore } from '../../state/pane/store';
 import { parseUtilityPanelType } from '../Layout/UtilityPanel';
 import { useTaskSessionResolver } from '../../hooks/useTaskSession';
 import { useBoardFeed } from '../../hooks/useBoardFeed';
-import { canAbsorbBoardTaskFrame } from '../../lib/boardTasksStore';
 import {
   boardApi, boardIdForPath, showsLandingDebt, TASK_STATUSES,
   STAGE_CI, STATUS_LABEL, taskDetailBump, WORKFLOW_COLUMNS, columnOfTask,
@@ -93,7 +92,6 @@ import { taskActionWord } from './taskActionWords';
 import { TaskDetail } from './TaskDetail';
 import { OrchestratorDrawer } from './OrchestratorDrawer';
 import { BoardSettingsPanel } from './BoardSettingsPanel';
-import { ScheduledCardsControl } from './ScheduledCardsControl';
 import { GlobalOnlySettingsPanel } from './BoardSettingsSections';
 import type { Mission } from '../../lib/missions';
 import { useDevInstall } from '../../hooks/useDevInstall';
@@ -433,9 +431,12 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // modalità 'all' NON fetcha affatto (il feed globale ha già un proprietario,
   // `useGlobalBoard`) e in modalità progetto raffredda la raffica e scarta le
   // risposte superate. Vedi l'intestazione dell'hook per i numeri.
+  // The projects merged into this board, for the feed's frames: known further down.
+  const mergedRef = useRef<ReadonlySet<string>>(new Set());
+  const onMergedBoard = useCallback((id: string) => mergedRef.current.has(id), []);
   const {
-    tasks: feedTasks, loading, refetch, patchTask, beginDrag, endDrag, flushDeferredRead, olderDone,
-  } = useBoardFeed({ mode, projectId, showArchived, onError: setError, allDone: showDone || detail === 'workflow' });
+    tasks: feedTasks, loading, refetch, patchTask, beginDrag, endDrag, flushDeferredRead, olderDone, loadOlderDone, requireAllDone,
+  } = useBoardFeed({ mode, projectId, showArchived, onError: setError, allDone: detail === 'workflow', onMessage, onBoard: onMergedBoard });
   // The room under the last card, measured against the composer that floats
   // over the columns (KANBAN-MOBILE-04, see `columnClearance.ts`).
   useColumnClearance(columnsScrollRef, boardLayout, !loading);
@@ -460,6 +461,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     () => new Set(families.filter((l) => l.mode === 'accorpa' && l.parentProjectId === projectId).map((l) => l.projectId)),
     [families, projectId],
   );
+  useEffect(() => { mergedRef.current = mergedChildren; }, [mergedChildren]);
 
   // Ghost card of what the composer is about to create (card 058ea722), held until the real one arrives.
   const { draft, setDraft, holdCreated } = useHeldDraft(tasks);
@@ -490,14 +492,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         taskId?: string; turnStartedAt?: number; baseMs?: number; liveTokens?: number; model?: string | null;
         triage?: boolean; held?: boolean; waiting?: boolean; ended?: boolean;
         lastTool?: LiveUsage['lastTool']; retry?: LiveUsage['retry'] };
+      // The rows of a `task:*` frame are written by the feed (`useBoardFeed`,
+      // `useGlobalBoard`): nothing is read here.
       if (m.type === 'task:created' || m.type === 'task:updated' || m.type === 'task:deleted') {
-        // In 'all' mode the rows come from `boardTasksStore`, and a
-        // `task:updated` the store can absorb is already the whole answer:
-        // `useGlobalBoard` writes the frame's row in and wakes this pane with
-        // it. Asking for a read here would land in the same coalescer and pay
-        // the feed anyway, which is the traffic this skips.
-        const absorbed = mode === 'all' && m.type === 'task:updated' && canAbsorbBoardTaskFrame(m.task);
-        if (!absorbed && (mode === 'all' || m.projectId === undefined || m.projectId === projectId || mergedChildren.has(m.projectId))) refetch();
         // Il lampo è il segnale «è nato un task», e non ha un autore
         // privilegiato: qui passano anche le creazioni remote (agent, MCP, un
         // altro device), che sono proprio quelle che altrimenti comparirebbero
@@ -924,6 +921,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   );
   const groupSource = useMemo(() => shownColumns.flatMap((c) => byColumn.get(c.id) ?? []), [shownColumns, byColumn]);
   const doneUnloaded = unloadedInDoneColumn({ olderDone, doneShown: showDone, detail, grouped, single, filtersNarrow: filtersNarrowDone(filters), doneColumns: shownColumns.filter((c) => c.base === 'done').length });
+  // Done on screen where no column can ask for the next page: the view needs them all.
+  const needAllDone = showDone && olderDone > 0 && doneUnloaded === 0;
+  useEffect(() => { if (needAllDone) requireAllDone(true); }, [needAllDone, requireAllDone]);
+  useEffect(() => { if (!showDone) requireAllDone(false); }, [showDone, requireAllDone]);
   // The family label needs the PARENT's name too, and a parent with no task
   // of its own in this view never shows up in `tasks` — so the id set to
   // resolve is every known project (the index), not just the visible ones.
@@ -1064,6 +1065,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       onShowAll={filters.forYou ? showAll : undefined}
       foldEmpty={foldEmpty}
       unloaded={status === 'done' && !merged ? doneUnloaded : 0}
+      onLoadMore={status === 'done' && !merged ? loadOlderDone : undefined}
       paneBoardId={projectId}
       paneSettings={settings}
       resolveSession={resolveSession}
@@ -1328,7 +1330,6 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     <DoneToggle showDone={showDone} onShowDone={setShowDone} named={named} />
   </>;
   const moreControls = (named: boolean) => <>
-    {hasProject && mode === 'project' && <ScheduledCardsControl projectId={projectId} named={named} />}
     {/* THE COUNT IS GONE (asked on 29/08): in "all" mode the toggle two
         controls to the left already says which scope you are in, and the
         readout restated it in words next to a number nobody acts on. A
@@ -1387,7 +1388,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         onClick={() => setShowArchived((v) => !v)}
         className={`${toolbarGlyphClass(named)} ${showArchived ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
         title={showArchived ? tr('board.archive.hide') : tr('board.archive.show')}
-      ><Archive className="h-3.5 w-3.5" />{named && tr('board.archive.show')}</button>
+        aria-label={named ? tr('board.archive.show') : undefined}
+      ><Archive className="h-3.5 w-3.5" />{named && tr('board.archive.label')}</button>
     )}
     {/* Beside the cap's gear: the providers whose cards wait in Todo (HUBBR-20). */}
     {!tablet && <span className="hidden sm:contents"><BrakeChip /></span>}
@@ -1402,7 +1404,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       aria-haspopup="menu"
       className={`${toolbarGlyphClass(named)} ${showSettings ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
       title={tr('board.toolbar.dispatchSettings')}
-    ><Settings className="h-3.5 w-3.5" />{named && tr('board.toolbar.dispatchSettings')}</button>
+      aria-label={named ? tr('board.toolbar.dispatchSettings') : undefined}
+    ><Settings className="h-3.5 w-3.5" />{named && tr('board.toolbar.dispatchLabel')}</button>
   </>;
   return (
     // `reveal-in`: la board non compare di scatto al posto dell'anello. Il
@@ -1442,6 +1445,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             : <InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly />}
           {viewsFit && <ViewSelector value={detail} onChange={setDetail} />}
           <BoardFiltersSheet
+            // A new sheet once the proposals open, so it does not stay over them.
+            key={String(proposalsOpen)}
             anchorRef={sheetBtnRef}
             panel={JSON.stringify([selectedId, openGoal, proposalsOpen])}
             // A tablet's count adds «For you», which there is in sight nowhere else, and leaves out the projects its bar shows.
@@ -1731,7 +1736,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           <GoalPanel
             key={shownGoal.key} goal={shownGoal} versions={goals} forecast={forecasts.get(shownGoal.key)} tree={planTree} actions={goalActions}
             hidden={!!drawerTask} onClose={closeGoal} onOpenTask={openTask}
-            onRenamed={(key) => setOpenGoal({ key })} onRetry={() => void readForecasts()}
+            onMessage={onMessage} onRenamed={(key) => setOpenGoal({ key })} onRetry={() => void readForecasts()}
           />
         )}
         </Suspense>

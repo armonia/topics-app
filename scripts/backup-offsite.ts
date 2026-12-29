@@ -15,14 +15,21 @@
  * so a green check means bytes that were seen coming back, not bytes assumed
  * sent.
  *
+ * The snapshot grows every day, so the time a transfer may take grows with its
+ * size (`transferTimeoutMs`). A dropped connection gets one more try, and a
+ * copy that fails leaves its cause in `offsite-failure.json`, which the check
+ * reports instead of a generic «no copy».
+ *
  * Remote layout is 7 rotating slots, one per local weekday
- * (`topics-<sun|mon|tue|wed|thu|fri|sat>.db.zst`). Seven days of history with
- * no remote delete ever needed: each night overwrites its own weekday.
+ * (`topics-<sun|mon|tue|wed|thu|fri|sat>.db.zst`): seven days of history, each
+ * night replacing its own weekday. The upload goes to `<slot>.part` and takes
+ * the slot only after its read-back matched, so a failed night leaves the copy
+ * of the week before untouched.
  *
  *   ~/.topics/backup-offsite.json   {"dest":"backup@host.example.test:E:/topics-backups","wake":"optional wake command"}
  */
 import { spawnSync } from "child_process";
-import { closeSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { join } from "path";
 
@@ -46,7 +53,36 @@ export const RECEIPT_FILE = "offsite.json";
 /** Maximum age of a receipt before the restore check goes red (days). */
 export const MAX_AGE_DAYS = 2;
 
-export type Transfer = (args: string[]) => { status: number | null; stderr: string };
+/** Cause of the last failed copy, next to the receipt; removed by the next good one. */
+const FAILURE_FILE = "offsite-failure.json";
+
+export type Transfer = (args: string[], timeoutMs: number) => { status: number | null; stderr: string; timedOut?: boolean };
+
+/** How long one transfer may take: never under `floorMs`, and as long as the slowest accepted speed needs. */
+export interface TransferLimits {
+  floorMs: number;
+  minBytesPerSec: number;
+}
+
+export const DEFAULT_LIMITS: TransferLimits = { floorMs: 600_000, minBytesPerSec: 1_000_000 };
+
+/** Connect and handshake, on top of the time the bytes need. */
+const HANDSHAKE_MS = 60_000;
+
+export function transferTimeoutMs(bytes: number, limits: TransferLimits = DEFAULT_LIMITS): number {
+  const needed = Math.ceil((bytes / limits.minBytesPerSec) * 1000);
+  return Math.max(limits.floorMs, needed + Math.min(HANDSHAKE_MS, limits.floorMs));
+}
+
+/**
+ * One `sftp -b` batch on the host: it stops at the first command that fails,
+ * unless that command starts with `-`. Unlike `ssh`, it does not depend on the
+ * host's shell (the home PC runs cmd.exe).
+ */
+export type HostBatch = (target: string, batch: string[]) => ReturnType<Transfer> & { stdout: string };
+
+/** Bytes of a file on the host, null when they cannot be asked. */
+export type RemoteSize = (target: string, path: string) => number | null;
 
 /**
  * How long the copy waits for the host's ssh port after the wake command, and
@@ -107,11 +143,21 @@ export function waitForSsh(dest: string, ssh: SshWait = DEFAULT_SSH_WAIT, sleep:
     sleep(ssh.everyMs);
   }
   throw new Error(
-    `off-disk host ${target} does not answer ssh after ${ssh.waitMs / 1000} s (${tries} tries): no off-disk copy`,
+    `off-disk host ${target} does not answer ssh after ${ssh.waitMs / 1000} s (${tries} tries): no off-disk copy, the host is switched off or off the network`,
   );
 }
 
-const SCP_OPTS = ["-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15"];
+/** `ServerAlive*`: a connection silent for 60 s closes by itself instead of eating the whole timeout. */
+const SSH_OPTS = [
+  "-o", "BatchMode=yes",
+  "-o", "ConnectTimeout=15",
+  "-o", "ServerAliveInterval=15",
+  "-o", "ServerAliveCountMax=4",
+];
+const SCP_OPTS = ["-q", ...SSH_OPTS];
+
+/** A rename moves no bytes, so its time does not depend on the snapshot. */
+const RENAME_MS = 60_000;
 
 const WEEKDAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 
@@ -151,12 +197,46 @@ export function loadOffsiteConfig(home: string = homedir()): OffsiteConfig | nul
   return wake === undefined ? { dest } : { dest, wake };
 }
 
-const defaultTransfer: Transfer = (args) => {
-  const r = spawnSync("scp", args, { encoding: "utf8", timeout: 600_000 });
-  return { status: r.status, stderr: String(r.stderr ?? "") };
-};
+/** Runs one client; `timedOut` tells a kill for time from a failure of its own. */
+function runClient(command: string[], args: string[], timeoutMs: number, input?: string): ReturnType<HostBatch> {
+  const started = Date.now();
+  const r = spawnSync(command[0]!, [...command.slice(1), ...args], { encoding: "utf8", input, timeout: timeoutMs });
+  const timedOut = r.status !== 0 && Date.now() - started >= timeoutMs;
+  return { status: r.status, stderr: String(r.stderr ?? "").trim(), stdout: String(r.stdout ?? ""), timedOut };
+}
 
-/** Streamed in 8 MB chunks: the snapshot is ~230 MB and this runs on a box already short of RAM. */
+/** Runs `scp`; `command` is replaceable so a test can put a fake one in its place. */
+export function scpTransfer(command: string[] = ["scp"]): Transfer {
+  return (args, timeoutMs) => runClient(command, args, timeoutMs);
+}
+
+/** Runs `sftp` with the batch on stdin; `command` is replaceable like `scpTransfer`'s. */
+export function batchRunner(command: string[] = ["sftp"], timeoutMs: number = RENAME_MS): HostBatch {
+  return (target, batch) => runClient(command, [...SSH_OPTS, "-b", "-", target], timeoutMs, `${batch.join("\n")}\n`);
+}
+
+/**
+ * `sftp` takes `E:/x` as relative to the login directory and answers «not
+ * found»: the Windows server wants `/E:/x`. `scp` needs no such help.
+ */
+const batchPath = (path: string): string => (/^[A-Za-z]:/.test(path) ? `/${path}` : path);
+
+/** Asks a size over `sftp`. Only used to say how far a failed transfer got. */
+export function askRemoteSize(command: string[] = ["sftp"]): RemoteSize {
+  const run = batchRunner(command, 30_000);
+  return (target, path) => {
+    const r = run(target, [`ls -ln "${batchPath(path)}"`]);
+    if (r.status !== 0) return null;
+    const line = r.stdout.split("\n").find((l) => l.startsWith("-"));
+    const size = Number(line?.trim().split(/\s+/)[4]);
+    return Number.isInteger(size) ? size : null;
+  };
+}
+
+/** What `ssh` and `scp` print when the line goes away under them. */
+const DROPPED = /connection (closed|reset|lost|timed out)|lost connection|broken pipe|not responding/i;
+
+/** Streamed in 8 MB chunks: the snapshot is large and this runs on a box already short of RAM. */
 const sha256File = (path: string): string => {
   const hasher = new Bun.CryptoHasher("sha256");
   const chunk = Buffer.allocUnsafe(8 * 1024 * 1024);
@@ -181,47 +261,125 @@ function destHost(dest: string): string | null {
 }
 
 /**
- * Copies `<backupsDir>/<name>` to the off-disk destination, reads it back
- * over the same channel, and writes the receipt on hash match. Throws on a
- * same-machine destination, a failed transfer, or a read-back that differs;
- * in those cases no receipt is written. After the wake command it waits for
- * the host's ssh port (`waitForSsh`), so the upload starts on a booted host.
+ * Gives the verified `part` the name of `slot`, keeping a whole copy on the
+ * host at every step. A plain rename replaces the slot where the server can.
+ * Where it cannot, the old copy steps aside to `<slot>.old` and leaves only
+ * once the new one is in place; the batch stops before touching anything if
+ * `part` is not there, and before removing `.old` if the second rename fails.
+ */
+function renameIntoSlot(run: HostBatch, target: string, part: string, slot: string): ReturnType<HostBatch> {
+  const [from, to, old] = [part, slot, `${slot}.old`].map((p) => `"${batchPath(p)}"`);
+  const direct = run(target, [`rename ${from} ${to}`]);
+  if (direct.status === 0) return run(target, [`-rm ${old}`]);
+  if (direct.timedOut || DROPPED.test(direct.stderr)) return direct;
+  // A night that stopped half way left the day's old copy under `.old` alone: it takes the day's name back first.
+  if (run(target, [`ls ${to}`]).status !== 0) run(target, [`rename ${old} ${to}`]);
+  return run(target, [`ls ${from}`, `-rm ${old}`, `-rename ${to} ${old}`, `rename ${from} ${to}`, `-rm ${old}`]);
+}
+
+/**
+ * Copies `<backupsDir>/<name>` to the off-disk destination under a provisional
+ * name, reads it back over the same channel, and on hash match renames it onto
+ * the day's slot and writes the receipt. Throws on a same-machine destination,
+ * a failed transfer or rename, or a read-back that differs; in those cases no
+ * receipt is written, and a failed copy records its cause.
+ * After the wake command it waits for the host's ssh port (`waitForSsh`), so
+ * the upload starts on a booted host.
  */
 export function copyOffsite(
   backupsDir: string,
   name: string,
   cfg: OffsiteConfig,
   now: Date = new Date(),
-  transfer: Transfer = defaultTransfer,
+  transfer: Transfer = scpTransfer(),
   ssh: SshWait = DEFAULT_SSH_WAIT,
+  {
+    limits = DEFAULT_LIMITS,
+    remoteSize = askRemoteSize(),
+    runBatch = batchRunner(),
+  }: { limits?: TransferLimits; remoteSize?: RemoteSize; runBatch?: HostBatch } = {},
 ): OffsiteReceipt {
   if (LOCAL_HOSTS.has(destHost(cfg.dest) ?? "")) {
     throw new Error("off-disk destination is this machine");
   }
-  if (cfg.wake) {
-    // Idempotent by contract; a host that stays down fails below at ssh or scp time.
-    spawnSync("/bin/sh", ["-c", cfg.wake], { timeout: 180_000 });
+  try {
+    const receipt = sendAndReadBack(backupsDir, name, cfg, now, transfer, ssh, limits, remoteSize, runBatch);
+    rmSync(join(backupsDir, FAILURE_FILE), { force: true });
+    return receipt;
+  } catch (err) {
+    const failure = { name, at: now.toISOString(), cause: (err as Error).message };
+    writeFileSync(join(backupsDir, FAILURE_FILE), `${JSON.stringify(failure, null, 2)}\n`);
+    throw err;
   }
+}
+
+function sendAndReadBack(
+  backupsDir: string,
+  name: string,
+  cfg: OffsiteConfig,
+  now: Date,
+  transfer: Transfer,
+  ssh: SshWait,
+  limits: TransferLimits,
+  remoteSize: RemoteSize,
+  runBatch: HostBatch,
+): OffsiteReceipt {
+  const wakeAndWait = (): void => {
+    // Idempotent by contract; a host that stays down fails below at ssh or scp time.
+    if (cfg.wake) spawnSync("/bin/sh", ["-c", cfg.wake], { timeout: 180_000 });
+    waitForSsh(cfg.dest, ssh);
+  };
   // Still before the receipt is removed: a host that never answers changes nothing on disk.
-  waitForSsh(cfg.dest, ssh);
+  wakeAndWait();
   const slot = offsiteSlot(now);
   const localFile = join(backupsDir, name);
+  const bytes = statSync(localFile).size;
+  const timeoutMs = transferTimeoutMs(bytes, limits);
   const remote = `${cfg.dest}/${slot}`;
-  // The upload overwrites the slot the previous receipt vouches for: from here until the read-back
-  // matches, that receipt describes a file that may be half there, so it must not outlive the start.
-  rmSync(join(backupsDir, RECEIPT_FILE), { force: true });
-  const up = transfer([...SCP_OPTS, localFile, remote]);
-  if (up.status !== 0) throw new Error(`off-disk copy failed: ${up.stderr || `exit ${up.status}`}`);
+  const target = sshTarget(cfg.dest);
+
+  /** One step on the host, tried a second time (and no more) only if the connection dropped. */
+  const send = (step: string, run: () => ReturnType<Transfer>, limitMs: number, arrived: () => number | null): void => {
+    const progress = (): string => `${arrived() ?? "unknown"} of ${bytes} bytes`;
+    for (let attempt = 1; ; attempt++) {
+      const r = run();
+      if (r.status === 0) return;
+      const said = r.stderr || `exit ${r.status}`;
+      if (r.timedOut) {
+        throw new Error(`off-disk ${step} timed out after ${Math.round(limitMs / 1000)} s at ${progress()}`);
+      }
+      if (!DROPPED.test(said)) throw new Error(`off-disk ${step} failed: ${said}`);
+      const reached = progress();
+      if (attempt > 1) {
+        throw new Error(`off-disk ${step} failed: connection dropped twice, the second time at ${reached}: ${said}`);
+      }
+      console.error(`[backup-offsite] ${step}: connection dropped at ${reached}, trying once more`);
+      try {
+        wakeAndWait();
+      } catch {
+        throw new Error(`off-disk ${step} failed at ${reached}: ${target} stopped answering (switched off or off the network)`);
+      }
+    }
+  };
+
+  const part = `${remote}.part`;
+  const remotePath = remote.slice(target.length + 1);
+  const partPath = `${remotePath}.part`;
+  const partSize = (): number | null => remoteSize(target, partPath);
+  send("copy", () => transfer([...SCP_OPTS, localFile, part], timeoutMs), timeoutMs, partSize);
 
   // Read it back before believing it: an upload nobody re-read is a guess.
   const scratchDir = mkdtempSync(join(tmpdir(), "topics-offsite-"));
   try {
     const scratchFile = join(scratchDir, slot);
-    const down = transfer([...SCP_OPTS, remote, scratchFile]);
-    if (down.status !== 0) throw new Error(`off-disk read-back failed: ${down.stderr || `exit ${down.status}`}`);
+    const readBytes = (): number => (existsSync(scratchFile) ? statSync(scratchFile).size : 0);
+    send("read-back", () => transfer([...SCP_OPTS, part, scratchFile], timeoutMs), timeoutMs, readBytes);
     const sha256 = sha256File(localFile);
     if (sha256File(scratchFile) !== sha256) throw new Error("off-disk copy differs after read-back");
-    const receipt: OffsiteReceipt = { name, slot, bytes: statSync(localFile).size, sha256, at: now.toISOString() };
+    // From here the slot changes under the receipt that may vouch for it: that receipt goes first.
+    rmSync(join(backupsDir, RECEIPT_FILE), { force: true });
+    send("rename", () => renameIntoSlot(runBatch, target, partPath, remotePath), RENAME_MS, partSize);
+    const receipt: OffsiteReceipt = { name, slot, bytes, sha256, at: now.toISOString() };
     const staging = join(backupsDir, ".offsite.json.tmp");
     writeFileSync(staging, `${JSON.stringify(receipt, null, 2)}\n`);
     renameSync(staging, join(backupsDir, RECEIPT_FILE));
@@ -231,14 +389,27 @@ export function copyOffsite(
   }
 }
 
-function parseReceipt(backupsDir: string): OffsiteReceipt {
+/** The recorded cause of a failed copy of `name`, null when there is none to read. */
+function failureOf(backupsDir: string, name: string): string | null {
+  try {
+    const f = JSON.parse(readFileSync(join(backupsDir, FAILURE_FILE), "utf8")) as { name?: unknown; at?: unknown; cause?: unknown };
+    return f.name === name && typeof f.cause === "string" ? `last attempt (${String(f.at)}) failed: ${f.cause}` : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseReceipt(backupsDir: string, home: string): OffsiteReceipt {
   const path = join(backupsDir, RECEIPT_FILE);
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error(`no off-disk copy: ${path} does not exist (configure ~/.topics/backup-offsite.json)`);
+      const hint = existsSync(join(home, ".topics", "backup-offsite.json"))
+        ? "no attempt left a cause: the job may have been stopped half way"
+        : "configure ~/.topics/backup-offsite.json";
+      throw new Error(`no off-disk copy: ${path} does not exist (${hint})`);
     }
     throw err;
   }
@@ -264,10 +435,27 @@ function parseReceipt(backupsDir: string): OffsiteReceipt {
 /**
  * Checks the copy-time receipt against the newest local snapshot. Never
  * contacts the remote: the read-back already happened when the receipt was
- * written. Returns the receipt when every check holds.
+ * written. Returns the receipt when every check holds, even if a later attempt
+ * failed (it never reached the slot); otherwise the recorded cause of that
+ * attempt is the message.
  */
-export function verifyOffsite(backupsDir: string, latest: string, now: Date = new Date()): OffsiteReceipt {
-  const receipt = parseReceipt(backupsDir);
+export function verifyOffsite(
+  backupsDir: string,
+  latest: string,
+  now: Date = new Date(),
+  home: string = homedir(),
+): OffsiteReceipt {
+  try {
+    return checkReceipt(backupsDir, latest, now, home);
+  } catch (err) {
+    const failure = failureOf(backupsDir, latest);
+    if (failure) throw new Error(`no off-disk copy of ${latest}: ${failure}`);
+    throw err;
+  }
+}
+
+function checkReceipt(backupsDir: string, latest: string, now: Date, home: string): OffsiteReceipt {
+  const receipt = parseReceipt(backupsDir, home);
   if (receipt.name !== latest) {
     throw new Error(`off-disk copy is of another day: receipt covers ${receipt.name}, latest snapshot is ${latest}`);
   }

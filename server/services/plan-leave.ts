@@ -4,6 +4,7 @@
  * drops it (`leave_versions` of the Rust server).
  */
 import type { Database } from "bun:sqlite";
+import { leavingLooseVersions } from "./plan";
 
 export function leaveVersions(db: Database, rootId: string): void {
   // A bench without the Plan has no version to leave.
@@ -15,8 +16,13 @@ export function leaveVersions(db: Database, rootId: string): void {
   ).all(rootId) as { id: string }[]).map((r) => r.id);
   const moved = JSON.stringify(ids);
   const drop = (table: string) => db.query(`DELETE FROM ${table} WHERE task_id IN (SELECT value FROM json_each(?))`).run(moved);
-  drop("plan_task_links");
-  drop("plan_loose_cards");
+  const leave = () => {
+    drop("plan_task_links");
+    drop("plan_loose_cards");
+  };
+  // The last card of a version with no area takes its conversation with it.
+  if (has("plan_version_comments")) leavingLooseVersions(db, ids, leave);
+  else leave();
   if (!has("triage_decisions")) return;
   drop("triage_seen");
   db.query("UPDATE triage_decisions SET state = 'stale' WHERE state = 'proposed' AND task_id IN (SELECT value FROM json_each(?))").run(moved);

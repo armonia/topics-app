@@ -956,8 +956,8 @@ test.describe("Sidebar — fissare da fuori, e la Board", () => {
       await boardRow.click({ button: "right" });
       const voce = page.getByTestId("pin-toggle-item");
       // One name per concept: the board row now shows the tab menu's own pin
-      // label. Anchored, because the pin word is a substring of the unpin label
-      // (Fissa / Rimuovi dai Fissati). allow-italian: the labels under test.
+      // label. Anchored, so only the pin label matches, never the unpin one
+      // (Fissa / Togli pin). allow-italian: the labels under test.
       await expect(voce).toHaveText(/^(Fissa|Pin)$/, { timeout: 5000 });
       await voce.click();
 
@@ -972,7 +972,7 @@ test.describe("Sidebar — fissare da fuori, e la Board", () => {
 
       // E si torna indietro dalla stessa voce, col verso opposto.
       await tessera.click({ button: "right" });
-      await expect(page.getByTestId("pin-toggle-item")).toHaveText(/Rimuovi dai Fissati/, { timeout: 5000 });
+      await expect(page.getByTestId("pin-toggle-item")).toHaveText(/Togli pin/, { timeout: 5000 });
       await page.getByTestId("pin-toggle-item").click();
       await expect(page.getByTestId("sidebar-board-generale")).toBeVisible({ timeout: 15000 });
     } finally {

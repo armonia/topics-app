@@ -1,10 +1,11 @@
 /**
  * Request guards of the tasks routes: attachments, session resolution, review and fan-out gates.
  */
+import { allowedMedia } from "../lib/allowed-media";
 import { refuseArchived } from "./tasks-archived";
 import { resolveReservedAskClasses } from "../services/app-settings";
 import { existsSync, statSync } from "node:fs";
-import { basename, isAbsolute } from "node:path";
+import { basename } from "node:path";
 import { TASK_STATUSES, type TaskStatus } from "../../shared/board";
 import { AGENT_AUTHOR, AGENT_AUTHOR_PREFIX, isAgentAuthor } from "../../shared/comment-author";
 import { sessionProof } from "../lib/session-token";
@@ -78,23 +79,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
   // must wait for THIS gate too, not just the checks one — see its leg below.
   late.registerDeliveryGate((id) => previewGate.isRunning(id));
 
-  /**
-   * SECURITY: attachment paths are stored AND later handed to the agent as
-   * "read these files" — so they must pass the same allowlist that gates
-   * serving them (/api/media: uploads, context, workspace/media dirs). Without
-   * this, a comment could reference ~/.ssh/id_rsa and the resume message would
-   * happily instruct the agent to read it. Anything outside the allowlist is
-   * silently dropped (the comment itself still lands).
-   */
-  function filterMedia(raw: unknown): string[] | undefined {
-    if (!Array.isArray(raw)) return undefined;
-    return raw.filter((m): m is string => {
-      // isAbsolute, not a leading "/": a Windows path (E:\...) is absolute too.
-      if (typeof m !== "string" || !isAbsolute(m)) return false;
-      if (typeof isPathAllowed !== "function") return true; // test ctx without the helper
-      try { return isPathAllowed(m); } catch { return false; }
-    });
-  }
+  const filterMedia = (raw: unknown): string[] | undefined => allowedMedia(raw, isPathAllowed);
 
   /**
    * Il valore da scrivere in `previewImage`, o il MOTIVO del rifiuto. Due

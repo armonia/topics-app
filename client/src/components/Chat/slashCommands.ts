@@ -60,7 +60,7 @@ export const SLASH_COMMANDS: readonly SlashCommandEntry[] = [
   { cmd: '/model', descriptionKey: 'chat.slash.model.description', icon: Cpu, kind: 'control', opensKey: 'chat.slash.opens.model' },
   { cmd: '/effort', descriptionKey: 'chat.slash.effort.description', icon: Brain, kind: 'control', opensKey: 'chat.slash.opens.effort' },
   { cmd: '/context', descriptionKey: 'chat.slash.context.description', icon: Gauge, kind: 'control', opensKey: 'chat.slash.opens.context' },
-  { cmd: '/permissions', descriptionKey: 'chat.slash.permissions.description', icon: ShieldCheck, kind: 'control', opensKey: 'chat.slash.opens.autonomy' },
+  { cmd: '/permissions', descriptionKey: 'chat.slash.permissions.description', icon: ShieldCheck, kind: 'control', opensKey: 'chat.slash.opens.permissions' },
   { cmd: '/fast', descriptionKey: 'chat.slash.fast.description', icon: Zap, kind: 'control', opensKey: 'chat.slash.opens.fast', onlyOn: ['claude-code', 'claude-code-team'] },
   { cmd: '/usage', descriptionKey: 'chat.slash.usage.description', icon: BarChart3, kind: 'control', opensKey: 'chat.slash.opens.providers' },
   { cmd: '/mcp', descriptionKey: 'chat.slash.mcp.description', icon: Plug, kind: 'control', opensKey: 'chat.slash.opens.tools' },

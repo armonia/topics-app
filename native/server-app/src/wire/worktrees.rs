@@ -24,6 +24,8 @@ use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, Ctx, Db, Reply, Role};
 use topics_server_dispatcher::engine::Handle;
 use topics_server_files::watch::Watchers;
+use topics_server_landing::history::carried::{commit_outside_main, OutsideMain};
+use topics_server_landing::ports::Output;
 use topics_server_shared::server::quiet_mode::quiet_skip;
 use topics_server_system_around::security::small;
 use topics_server_tasks::pure::board_base::project_id_for_path;
@@ -59,6 +61,30 @@ pub fn install(app: &Arc<App>) {
     let checkouts = Arc::new(host::Checkouts(neighbours));
     app.services.put(wt::CardCloser::new(collector.clone(), checkouts.clone(), app.ctx.db.clone(), dirs::app_data_dir(), wt::CloseWaits::default()));
     app.services.put(Arc::new(GcRunner::new(collector, checkouts, app.ctx.db.clone())));
+}
+
+/// Is a delivery all on main: the delivered commit (a squash or a replay counts),
+/// and with a branch its tips too (`commitOutsideMain`). `None`: git cannot tell. Blocks.
+pub(crate) fn delivery_landed(app: &Arc<App>, repo: &Path, commit: &str, branch: Option<&str>) -> Option<bool> {
+    let branches = host::Branches(host::Neighbours::new(app));
+    let landed = match wt::commit_status_from_repo(&branches, repo, Some(commit), "main") {
+        wt::CommitStatus::Merged => true,
+        wt::CommitStatus::Unmerged | wt::CommitStatus::Reverted => false,
+        wt::CommitStatus::Gone | wt::CommitStatus::Empty => return None,
+    };
+    let Some(branch) = branch.filter(|b| landed && !b.is_empty()) else { return Some(landed) };
+    let call = |argv: &[&str], cwd: &str| {
+        let run = topics_server_files::exec::Run { cwd: Some(cwd.into()), ..Default::default() };
+        match topics_server_files::exec::run(argv, run, wt::LONG) {
+            Ok(out) => Output { code: out.code.unwrap_or(124), stdout: out.stdout, stderr: out.stderr },
+            Err(error) => Output { code: 127, stdout: String::new(), stderr: error.to_string() },
+        }
+    };
+    match commit_outside_main(&call, &repo.to_string_lossy(), branch, Some(commit), &wt::published_main_ref(repo), None) {
+        OutsideMain::Nothing => Some(true),
+        OutsideMain::Commit(_) => Some(false),
+        OutsideMain::Unknown => None,
+    }
 }
 
 /// A card became done or was archived: its folders go, or the card says why not

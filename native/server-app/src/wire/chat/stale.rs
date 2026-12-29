@@ -18,8 +18,10 @@ use topics_server_claude_code::engine::ClaudeCodeProvider;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::types::{Value as SqlValue, ValueRef};
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
+use topics_server_native_agent::session::NativeProvider;
 use topics_server_prompt::service::PromptService;
 use topics_server_prompt::EndStreamOpts;
+use topics_server_providers::api::Provider;
 use topics_server_providers::registry::Registry;
 use topics_server_providers::AbortReason;
 use topics_server_review::checks::stale_stream::{stale_stream_verdict, StaleStream};
@@ -135,6 +137,7 @@ impl StaleHost for Host {
         let owner = self.app.services.find::<Registry>().and_then(|r| r.session_owner(session_key));
         let rescue = owner.map(|owner| Rescue {
             name: owner.name().to_string(),
+            owner: owner.clone(),
             engine: self.app.services.find::<ClaudeCodeEngine>().and_then(|e| e.get()),
             handle: self.handle.clone(),
         });
@@ -173,7 +176,7 @@ impl StaleHost for Host {
 
     fn end_stream(&mut self, session_key: &str) -> Vec<InterruptedTool> {
         let thread = self.prompt.thread(&self.db);
-        let ended = self.prompt.streams().end_stream(&thread, session_key, &EndStreamOpts::default());
+        let ended = self.prompt.end_stream(&thread, session_key, &EndStreamOpts::default());
         ended
             .into_iter()
             .map(|tool| InterruptedTool {
@@ -252,11 +255,12 @@ impl StaleHost for Host {
     }
 }
 
-/// The owner of a session as the rescue reaches it: only claude-code has a
-/// stream to re-attach.
+/// The owner of a session as the rescue reaches it: claude-code and the native
+/// engine have a stream to re-attach.
 struct Rescue {
     name: String,
     engine: Option<ClaudeCodeProvider>,
+    owner: Arc<dyn Provider>,
     handle: Handle,
 }
 
@@ -265,6 +269,9 @@ impl RescueOwner for Rescue {
         self.name.clone()
     }
     fn resync_stream(&self, session_key: &str) -> Option<Result<bool, String>> {
+        if self.name == NativeProvider::NAME {
+            return Some(Ok(self.handle.block_on(self.owner.resync_stream(session_key))));
+        }
         let engine = self.engine.as_ref().filter(|_| self.name == "claude-code")?;
         Some(Ok(self.handle.block_on(engine.resync_stream(session_key, None))))
     }

@@ -8,7 +8,7 @@ use regex::Regex;
 use serde::Serialize;
 
 use super::support::{count_of, is_object_id, lines};
-use super::{commit_is_in, integration_branch, list_own_commits, OwnCommitsOptions};
+use super::{commit_is_in, integration_branch, list_own_commits, work_base_on_main, OwnCommitsOptions};
 use crate::api::git;
 use crate::ports::BranchPorts;
 
@@ -120,9 +120,15 @@ pub fn commit_status_from_repo(ports: &dyn BranchPorts, repo: &Path, commit: Opt
         1 => Some(format!("{commit}^")),
         _ => Some(format!("{commit}^2")),
     };
-    let landed = || match &base {
-        Some(base) if ports.change_undone_on(repo, base, commit, main_ref) == Some(true) => CommitStatus::Reverted,
-        _ => CommitStatus::Merged,
+    // Asked of the last commit and of the whole work since the fork: undoing a branch of
+    // several commits leaves the last patch alone unable to say so.
+    let undone = |base: &str| ports.change_undone_on(repo, base, commit, main_ref) == Some(true);
+    let landed = || {
+        if base.as_deref().is_some_and(undone) || work_base_on_main(repo, commit, main_ref).is_some_and(|fork| undone(&fork)) {
+            CommitStatus::Reverted
+        } else {
+            CommitStatus::Merged
+        }
     };
     if commit_is_in(repo, commit, main_ref) == Some(true) {
         return landed();

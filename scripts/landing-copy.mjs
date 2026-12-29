@@ -1,7 +1,7 @@
 /**
  * Copy gate for the landing site. Runs against the BUILT pages.
  *
- *   cd landing && bun run build && cd .. && bun run check:copy
+ *   cd landing && bun run build && cd .. && bun run check copy
  *
  * It reads the RENDERED text, not the sources, which is the only way to catch
  * the interesting failures. Two of them were live on this site:

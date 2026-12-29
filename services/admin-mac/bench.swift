@@ -1,6 +1,7 @@
 // The test bench of the administrator service (`server-rs/tests/admin_mac_service.rs`):
 // the real flow of `request.swift` and the real check of `caller.swift`, with a
-// stand-in for the window and nothing run as root. Never installed.
+// stand-in for the window and nothing run as root. Never installed. A command
+// that starts with `sh:` is really run, by the test's own user.
 //
 //   bench serve <socket> <requirement | any> <window log> <passkeys file> <seconds>
 //   bench call  <socket> <cwd> <command>     speaks as the server would
@@ -48,11 +49,48 @@ private func serve(socket path: String, requirement: String, log: String, rules:
             },
             rules: rules)
         if let request = request {
-            send(client, "O", Array("ran:\(request.command)".utf8))
-            send(client, "X", Array("0".utf8))
+            if request.command.hasPrefix("sh:") {
+                run(String(request.command.dropFirst(3)), for: client)
+            } else {
+                send(client, "O", Array("ran:\(request.command)".utf8))
+                send(client, "X", Array("0".utf8))
+            }
         }
         close(client)
     }
+}
+
+/// The service's own relay, on a command of the test's user. Started and waited
+/// for as `topics-admin.swift` does, not with `Process`: on Linux that takes a
+/// command for alive until every program it left behind has died, because each
+/// of them inherits the socket whose end it waits for.
+private func run(_ command: String, for client: Int32) {
+    var pipeEnds: [Int32] = [0, 0]
+    guard pipe(&pipeEnds) == 0 else { exit(1) }
+    // What the command leaves running holds neither the listener, nor the
+    // caller, nor a second end of the pipe.
+    for fd in Int32(3)..<256 { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
+    #if canImport(Darwin)
+    var actions: posix_spawn_file_actions_t?
+    #else
+    var actions = posix_spawn_file_actions_t()
+    #endif
+    posix_spawn_file_actions_init(&actions)
+    posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], 1)
+    posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], 2)
+    let words: [String] = ["/bin/sh", "-c", command]
+    let argv: [UnsafeMutablePointer<CChar>?] = words.map { strdup($0) } + [nil]
+    var child: pid_t = 0
+    guard posix_spawn(&child, "/bin/sh", &actions, nil, argv, environ) == 0 else { exit(1) }
+    close(pipeEnds[1])
+    var status: Int32 = 0
+    relayOutput(
+        pipeEnds[0], to: client,
+        ended: { waitpid(child, &status, WNOHANG) != 0 },
+        stop: { kill(child, SIGTERM) })
+    close(pipeEnds[0])
+    let code = (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
+    send(client, "X", Array(String(code).utf8))
 }
 
 private func append(_ text: String, to path: String) {

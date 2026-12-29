@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::api::run_git;
 use crate::ports::{GitPorts, OnFsEvent, WatchHandle};
 
 /// The events since the last question, and no file events: the test calls `refresh`.
@@ -93,8 +94,11 @@ pub fn call(name: &str, args: &Value) -> Option<Value> {
             }
         }
 
-        "evaluateBranchChange" => json!(live_checkout_refusal(text("command"), text("cwd"), text("onlyRoot"))),
-        "liveCheckoutGuardHook" => answer(live_checkout_guard_hook(text("request"), text("cwd"))),
+        "evaluateBranchChange" => json!(evaluate_branch_change(text("command"), text("cwd"), Some(text("onlyRoot")), Some(text("liveRoot")), &|dir, args| {
+            let out = run_git(Path::new(dir), args, Vec::new(), std::time::Duration::from_secs(5));
+            out.ok().then_some(out.stdout)
+        })),
+        "liveCheckoutGuardHook" => answer(live_checkout_guard_hook(text("request"), text("cwd"), Some(text("liveRoot")))),
         "liveCheckoutGuardSettings" => live_checkout_guard_settings(text("command")),
 
         "gitPathAffectsStatus" => json!(git_path_affects_status(args["name"].as_str())),

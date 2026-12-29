@@ -491,6 +491,9 @@ async function measureStream(
     parsedChars.push(work.parsedChars);
     fibers.push(work.fibers);
   }
+  // A stream left open keeps its token-rate clock ticking behind the next
+  // measurement: two clocks leave no quiet gap, and `endChunk` never returns.
+  ws.send({ type: "stream:end", sessionKey, topicId: topic.id, messageId });
   return {
     messageChars: chars,
     parsedChars,

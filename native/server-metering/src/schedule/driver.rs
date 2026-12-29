@@ -28,12 +28,13 @@ use crate::schedule::deliver::adapter::{expand_argv, AdapterValues};
 use crate::schedule::deliver::run_delivery::text_to_send;
 use crate::schedule::deliver::settings::{is_quiet_now, parse_delivery_settings, Destination};
 use crate::schedule::digest::{due_now, DigestAsk, DigestState};
-use crate::schedule::engine::{Engine, Executor, StartResult};
+use crate::schedule::engine::{close_if_open, Closing, Engine, Executor, StartResult};
 use crate::schedule::jobs::{JobsEngine, JobsService, NoHooks};
 use crate::schedule::ports::{Bell, Board, ChatReply, ChatRuntime, CommandSpec, CronCli, CronCliError, GroupIdentity, NewCard, ProcessGroup, ProcessRegistry, ScheduleHost, ScheduleRouteHost};
 use crate::schedule::power::{next_due_instant, normalize_pre_job_awake_minutes, pmset_date, should_hold_for_job, wake_instant_for};
 use crate::schedule::routes::{CronRouter, RouteRequest, ScheduledJobsRouter};
 use crate::schedule::store::{all, Fail, Job, RunRow};
+use crate::schedule::workflow::{normalize_workflow_action, WorkflowAction};
 use crate::schedule::time::{iso_time, parse_date};
 
 struct Host {
@@ -161,6 +162,7 @@ fn pure(op: &str, a: &Value) -> Option<Value> {
         }
         "schedule.command_spec" => result(normalize_command_action(&a["input"]), |v| v),
         "schedule.agent_spec" => result(normalize_agent_action(&a["input"], None), |v| v),
+        "schedule.workflow_spec" => result(normalize_workflow_action(&a["input"], None), |v| v),
         "schedule.labels" => json!(normalize_labels(&a["input"])),
         "schedule.settings" => serde_json::to_value(parse_delivery_settings(a["raw"].as_str(), a["env"].as_str())).unwrap_or(Value::Null),
         "schedule.quiet" => {
@@ -331,7 +333,7 @@ fn step(op: &str, a: &Value) -> Result<Value, Fail> {
     let board = Arc::new(FakeBoard(host.clone()));
     let cap = a["cap"].as_i64().unwrap_or(crate::schedule::engine::DEFAULT_MAX_CONCURRENT);
     let engine = Arc::new(
-        Engine::new(host.clone(), vec![("command", Arc::new(Running) as Arc<dyn Executor>), ("agent", Arc::new(Running)), ("card", Arc::new(CardAction { board: board.clone() }))])
+        Engine::new(host.clone(), vec![("command", Arc::new(Running) as Arc<dyn Executor>), ("agent", Arc::new(Running)), ("card", Arc::new(CardAction { board: board.clone() })), ("workflow", Arc::new(WorkflowAction { host: host.clone(), command: Arc::new(Running), agent: Some(Arc::new(Running)) }))])
             .with_max_concurrent(move || cap),
     );
     let jobs = JobsService { host: host.clone(), hooks: Arc::new(NoHooks), engine: engine.clone() as Arc<dyn JobsEngine> };
@@ -350,8 +352,17 @@ fn step(op: &str, a: &Value) -> Result<Value, Fail> {
             }
             json!(open_runs.len())
         }
+        // What a command or agent action does when a step ends: the run is closed only if nothing follows.
+        "schedule.close" => {
+            let open_runs: Vec<String> = all(&db, "SELECT id FROM scheduled_job_runs WHERE status = 'running' ORDER BY scheduled_for, occurrence_key", [], |r| r.get(0))?;
+            for id in &open_runs {
+                let extra = Closing { stdout_tail: Some("said".into()), ..Default::default() };
+                close_if_open(&db, id, text(input), None, extra, host.now)?;
+            }
+            json!(open_runs.len())
+        }
         "schedule.route" => {
-            let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &Person(a["verified"] != false), board: board.as_ref() };
+            let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &Person(a["verified"] != false) };
             let query: Vec<(String, String)> = a["query"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), text(v).to_string())).collect();
             let body = a["body"].as_str().map(str::to_string).unwrap_or_else(|| if a["body"].is_null() { String::new() } else { topics_server_core::js::stringify(&a["body"]) });
             let request = RouteRequest { method: text(&a["method"]), path: text(&a["path"]), query: &query, body: body.as_bytes() };
@@ -423,7 +434,8 @@ fn step(op: &str, a: &Value) -> Result<Value, Fail> {
             // One engine tick, then every queued pump.
             let chat = Arc::new(Chat { reply: a["reply"].clone(), posted: Default::default(), archived: Default::default() });
             let action = Arc::new(AgentAction::new(ChatDoor { runtime: chat.clone(), host: host.clone() }));
-            let engine = Engine::new(host.clone(), vec![("agent", action.clone() as Arc<dyn Executor>)]);
+            let workflow = WorkflowAction { host: host.clone(), command: Arc::new(Running), agent: Some(action.clone() as Arc<dyn Executor>) };
+            let engine = Engine::new(host.clone(), vec![("agent", action.clone() as Arc<dyn Executor>), ("workflow", Arc::new(workflow))]);
             engine.tick(&db)?;
             let store = OpenStore(std::sync::Mutex::new(db));
             for pump in action.take_pumps() {

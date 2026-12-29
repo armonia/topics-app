@@ -163,8 +163,11 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
     // nudge or a budget resume after it continues an unattended turn.
     blocks.push({ kind: "dispatched-envelope", wake: true, ...(origin.cards?.length ? { cards: origin.cards } : {}) });
   }
-  const exit = origin.processExit as { processId?: unknown; exitCode?: unknown; label?: unknown } | null | undefined;
-  if (exit && typeof exit === "object" && typeof exit.processId === "string" && exit.processId) {
+  type Exit = { processId?: unknown; exitCode?: unknown; label?: unknown; also?: unknown } | null | undefined;
+  const first = origin.processExit as Exit;
+  // A wake of several commands names the others in `also`: one block each.
+  for (const exit of [first, ...(Array.isArray(first?.also) ? (first.also as Exit[]) : [])]) {
+    if (!exit || typeof exit !== "object" || typeof exit.processId !== "string" || !exit.processId) continue;
     blocks.push({
       kind: "process-exit",
       processId: exit.processId,
@@ -346,4 +349,11 @@ export function answersWakeRow(
   } catch {
     return false;
   }
+}
+
+/** The processes whose wake opened this turn, comma separated, as `commandWakeState` takes them. */
+export function ownWakeIds(processExit: unknown): string | undefined {
+  const exit = processExit as { processId?: unknown; also?: Array<{ processId?: unknown }> } | null | undefined;
+  if (!exit?.processId) return undefined;
+  return [exit.processId, ...(exit.also ?? []).map((o) => o.processId)].join(",");
 }

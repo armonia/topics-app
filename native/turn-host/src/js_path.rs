@@ -154,6 +154,7 @@ fn from_git_bash(word: &str, temp: &str) -> String {
 }
 
 /// `C:\x` as bash holds it, `/c/x`; anything else with its own separators.
+#[cfg_attr(not(all(test, windows)), allow(dead_code))]
 pub fn to_git_bash(p: &str) -> String {
     let p = p.strip_prefix(r"\\?\").unwrap_or(p).replace('\\', "/");
     match p.as_bytes() {

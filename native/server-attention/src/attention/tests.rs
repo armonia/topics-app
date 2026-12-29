@@ -133,3 +133,16 @@ fn an_announce_says_which_group_of_the_bell_it_belongs_to() {
         .collect();
     assert_eq!(types, ["finished", "broken"]);
 }
+
+/// @covers CHAT-DELETE-01
+#[test]
+fn a_deleted_subject_is_forgotten_and_the_others_keep_their_own_state() {
+    let mut store = AttentionStore::new(Box::new(Fake::default()));
+    for subject in ["topic:a", "topic:gone", "topic:z"] {
+        store.turn_ended(subject, TurnEnd { turn_id: Some(subject.into()), outcome: Some("done".into()), ..Default::default() });
+    }
+    store.forget("topic:gone");
+    assert_eq!(store.get_attention("topic:gone")["state"], "idle");
+    store.set_closed("topic:z", Some(true), None, None);
+    assert_eq!((store.get_attention("topic:a")["lit"].clone(), store.get_attention("topic:z")["lit"].clone()), (json!(true), json!(false)));
+}

@@ -22,7 +22,7 @@
  */
 
 import { mergeHooks, topicsHooksSettings, topicsWorktreeHooksSettings, type HooksBlock } from "../../lib/topics-hooks";
-import { LIVE_CHECKOUT_GUARD_SETTINGS } from "../../lib/live-checkout-branch-guard";
+import { liveCheckoutGuardSettings } from "../../lib/live-checkout-branch-guard";
 import { TOPICS_SECRET_CLI_RULE } from "../../lib/topics-secret-path";
 
 /** Ciò che serve per montare l'argv di una sessione di chat persistente. */
@@ -107,8 +107,9 @@ export interface ClaudeSpawnArgsOptions {
   /**
    * Refuse `git checkout`/`switch` that moves HEAD in a live (main working
    * tree) checkout. Dispatched sessions only; see `lib/live-checkout-branch-guard.ts`.
+   * The path of the guard script (`writeLiveCheckoutGuard`), or null for none.
    */
-  guardLiveCheckout?: boolean;
+  liveCheckoutGuardPath?: string | null;
   /**
    * Start the session with Claude's commit/PR attribution EMPTY (`attribution`
    * in `--settings`), so no `Co-Authored-By` line is ever added to a commit.
@@ -477,11 +478,11 @@ export function buildClaudeArgs(opts: ClaudeSpawnArgsOptions): string[] {
     // farebbe sparire in silenzio il primo dei due (il deferral degli schemi
     // vale −71,5% di prefisso: perderlo per l'elenco delle skill sarebbe uno
     // scambio in perdita). Chi aggiunge una leva la aggiunge QUI DENTRO.
-    ...(opts.toolSearch || opts.autoCompactWindow || opts.slimSkillListing || opts.mcpOutputTokens || opts.blockImageReads || opts.guardLiveCheckout || opts.hooksScriptPath || opts.delegationHookPath || opts.worktreeHooksScriptPath || opts.noAttribution
+    ...(opts.toolSearch || opts.autoCompactWindow || opts.slimSkillListing || opts.mcpOutputTokens || opts.blockImageReads || opts.liveCheckoutGuardPath || opts.hooksScriptPath || opts.delegationHookPath || opts.worktreeHooksScriptPath || opts.noAttribution
       ? ["--settings", JSON.stringify({
           // The two `hooks` blocks MERGED event by event: the guard and ours
           // both sit on `PreToolUse`, and a spread would keep only one.
-          ...(opts.blockImageReads || opts.guardLiveCheckout || opts.hooksScriptPath || opts.delegationHookPath || opts.worktreeHooksScriptPath
+          ...(opts.blockImageReads || opts.liveCheckoutGuardPath || opts.hooksScriptPath || opts.delegationHookPath || opts.worktreeHooksScriptPath
             ? {
                 hooks: mergeHooks(
                   mergeHooks(
@@ -491,7 +492,7 @@ export function buildClaudeArgs(opts: ClaudeSpawnArgsOptions): string[] {
                   mergeHooks(
                     mergeHooks(
                       opts.blockImageReads ? IMAGE_READ_GUARD_SETTINGS.hooks : undefined,
-                      opts.guardLiveCheckout ? LIVE_CHECKOUT_GUARD_SETTINGS.hooks : undefined,
+                      opts.liveCheckoutGuardPath ? liveCheckoutGuardSettings(opts.liveCheckoutGuardPath).hooks : undefined,
                     ),
                     opts.delegationHookPath ? delegationHookSettings(opts.delegationHookPath).hooks : undefined,
                   ),

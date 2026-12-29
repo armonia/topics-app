@@ -50,6 +50,7 @@ use topics_server_landing::auto_merge::{
 };
 use topics_server_landing::github::landing_last_look::last_look;
 use topics_server_landing::github::merge_queue::MergeQueue;
+use topics_server_landing::github::node_delivery_proof::WorktreeLending;
 use topics_server_landing::github::merge_queue_graphql::QueuePort;
 use topics_server_landing::history::land_attribution_gate::find_or_resign_violations;
 use topics_server_landing::history::task_landing_content_proof;
@@ -87,6 +88,9 @@ mod github;
 mod live;
 pub(crate) use live::{live, Live};
 mod node_delivery;
+mod node_proof;
+pub(crate) use node_proof::NodeProofs;
+mod outside;
 mod release;
 pub(super) mod records;
 pub(super) use records::{deliver_to_review_by_system, record_delivery, record_landing_state};
@@ -387,6 +391,15 @@ fn status_of(status: trees::CommitStatus) -> CommitStatus {
     }
 }
 
+/// The answer of the branch questions as the landing's ports say it.
+pub(crate) fn work_word(found: trees::WorkOnMain) -> WorkOnMain {
+    match found {
+        trees::WorkOnMain::There => WorkOnMain::There,
+        trees::WorkOnMain::Gone => WorkOnMain::Gone,
+        trees::WorkOnMain::Unclear => WorkOnMain::Unclear,
+    }
+}
+
 impl CommitFacts for LandingHost {
     fn is_plain_branch(&self, name: &str) -> Answer<bool> {
         Ok(trees::is_plain_branch_name(name))
@@ -399,6 +412,9 @@ impl CommitFacts for LandingHost {
     }
     fn commit_status(&self, repo: &str, sha: &str, main: &str) -> Answer<CommitStatus> {
         Ok(status_of(trees::commit_status_from_repo(self, Path::new(repo), Some(sha), main)))
+    }
+    fn work_on_main(&self, repo: &str, sha: &str, main: &str) -> Answer<WorkOnMain> {
+        Ok(work_word(trees::work_on_main(Path::new(repo), sha, main)))
     }
     fn content_is_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool> {
         Ok(trees::branch_content_is_on_main(Path::new(repo), reference, main))
@@ -1201,6 +1217,9 @@ impl LandingDesk {
 
 pub fn install(app: &Arc<App>) {
     let runtime = tokio::runtime::Handle::current();
+    let lending = WorktreeLending::default();
+    app.services.put(Arc::new(lending.clone()));
+    app.services.put(Arc::new(NodeProofs::new(Arc::downgrade(app), runtime.clone(), lending)));
     app.services.put(Arc::new(LandingDesk::new(app.ctx.clone(), Arc::downgrade(app), &dirs::state_dir(&app.root), runtime)));
 }
 
