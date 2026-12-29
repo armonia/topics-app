@@ -83,6 +83,35 @@ function flushCoalescer(): void {
   jest.advanceTimersByTime(500);
 }
 
+/**
+ * First in the file on purpose: only the module's FIRST socket open is a boot
+ * open, every later one is a reconnect and reads fresh anyway.
+ * @covers FEEDCOST-07
+ */
+describe('useGlobalBoard: the boot second read never undoes a frame', () => {
+  test('a card born between the socket open and the waiting read stays on the board', async () => {
+    const card = (id: string): BoardTask => ({ id, projectId: 'p1', text: id, status: 'review', kanbanOrder: 0, parentTaskId: null }) as unknown as BoardTask;
+    const settle = async (): Promise<void> => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
+    __resetBoardTasks();
+    // The shared window answers with the board of the mount read, the server with today's.
+    boardApi.listAll = ((_status?: unknown, read?: { ttlMs: number }) => {
+      reads++;
+      return Promise.resolve(read ? [card('old')] : [card('old'), card('born')]);
+    }) as typeof boardApi.listAll;
+    const b = mountBoard();
+    await settle();
+    dispatchLifecycle('open');
+    b.send({ type: 'task:created', projectId: 'p1', task: card('born') });
+    expect(getBoardTasks().map((t) => t.id)).toEqual(['old', 'born']);
+    flushCoalescer();
+    await settle();
+    expect(reads).toBe(2);
+    expect(getBoardTasks().map((t) => t.id)).toEqual(['old', 'born']);
+    b.unmount();
+    __resetBoardTasks();
+  });
+});
+
 describe('useGlobalBoard: the hidden window does not read the feed', () => {
   test('a task:updated on a hidden window costs zero reads', () => {
     const b = mountBoard();

@@ -12,6 +12,7 @@ import { POPOVER_ITEM, POPOVER_ITEM_DANGER } from '../../lib/popoverStyles';
 import { sendBackComment, taskChoices, type TaskChoice, type TaskChoiceId } from './taskChoices';
 import { TASK_ACTION_ICON, TASK_ACTION_ICON_TONE } from './taskActionIcons';
 import { forcesChecksGate } from './taskActionWords';
+import '../../lib/i18n-card-words';
 
 /**
  * Le SCELTE di una card che non è chiusa, in due forme.

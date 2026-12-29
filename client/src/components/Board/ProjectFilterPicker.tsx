@@ -48,6 +48,7 @@ import { countsSummary, projectTaskCounts } from '../../lib/projectTaskCounts';
 import { ProjectPickerBody } from './ProjectPicker';
 import { ProjectTaskCounts } from './atoms';
 import { filterFieldClass, TOOLBAR_CONTROL_H } from './constants';
+import '../../lib/i18n-card-words';
 
 /**
  * The breathing room between the content and the shell's edge, per side (px).

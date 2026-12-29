@@ -1,4 +1,5 @@
 import type { BoardTask } from '../../lib/board';
+import '../../lib/i18n-card-words';
 
 /** The translator the card already has: key plus params in, a sentence out. */
 type Translate = (key: string, params?: Record<string, string | number>) => string;

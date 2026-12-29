@@ -1,6 +1,7 @@
 import { TriangleAlert } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { LandingBand } from './landingBand';
+import '../../lib/i18n-card-words';
 
 /**
  * THE LANDING BAND, one for both surfaces.

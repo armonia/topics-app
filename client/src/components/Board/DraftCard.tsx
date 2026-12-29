@@ -3,6 +3,7 @@ import { ZoomableImage } from '../Shared/ImageLightbox';
 import { getMediaUrl } from '../../lib/api';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import type { DraftPreview } from './draftPreview';
+import '../../lib/i18n-card-words';
 
 // ── The ghost card ────────────────────────────────────────────────────────
 /**

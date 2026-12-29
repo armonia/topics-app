@@ -5,6 +5,7 @@ import type { BoardTask, ChainCard } from '../../lib/board';
 import { cardWaitLine } from '../../lib/card-chain';
 import type { OpenTask } from './constants';
 import { ChainEditor } from './ChainEditor';
+import '../../lib/i18n-card-words';
 
 /**
  * The chain of one card: what comes before it, what comes after, and the link

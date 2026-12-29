@@ -6,6 +6,7 @@ import { sayLine } from '../../lib/doing';
 import { boardApi, type TaskSessionPeek } from '../../lib/board';
 import { useT } from '../../hooks/useT';
 import { Menu } from '../Shared/Menu';
+import '../../lib/i18n-card-words';
 
 interface SessionPeekProps {
   taskId: string;
@@ -13,10 +14,9 @@ interface SessionPeekProps {
   live?: LiveUsage;
   /** The card it hangs from. Without it the peek is a row of the card's menu. */
   anchorRef?: RefObject<HTMLElement | null>;
-  onClose?: () => void;
 }
 
-export function SessionPeek({ taskId, open, live, anchorRef, onClose }: SessionPeekProps) {
+export function SessionPeek({ taskId, open, live, anchorRef }: SessionPeekProps) {
   const tr = useT();
   const usageText = useUsageText();
   const [peek, setPeek] = useState<TaskSessionPeek | null>(null);
@@ -74,15 +74,19 @@ export function SessionPeek({ taskId, open, live, anchorRef, onClose }: SessionP
     <Menu
       open={open}
       anchorRef={anchorRef}
-      onClose={onClose ?? (() => {})}
+      onClose={() => {}}
       gap={8}
       // It says something about the card under the pointer: it takes no focus,
-      // closes no other panel and is never a sheet.
+      // closes no other panel and is never a sheet. The card closes it when the
+      // pointer or the focus leaves: a dismissable one ate the next click, so
+      // «Approva» pressed right after the card did nothing.
       role="tooltip"
+      dismissable={false}
       unmanagedFocus
       restoreFocus={false}
       exclusive={false}
       sheet="none"
+      shrinks
       bare
       width={{ card: cardWidth }}
       testId="task-session-peek"
