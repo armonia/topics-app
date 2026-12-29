@@ -297,6 +297,32 @@ fn every_new_lost_message_is_said_even_while_the_line_is_still_there() {
 }
 
 #[test]
+fn discord_messages_that_enter_late_are_said_once_per_stretch() {
+    let h = Home::new("late-inbound");
+    let t0 = day();
+    // (account, written, entered): the id is the real Discord one, which carries the time of writing
+    let enter = |channel: &str, written: i64, delay: i64| {
+        let id = (written - jarvis_channels::channel::discord_snowflake_ms(0)) << 22;
+        h.db.lock().unwrap().execute("INSERT INTO seen (channel, msg_id, t) VALUES (?1, ?2, ?3)", (channel, id.to_string(), written + delay)).unwrap();
+    };
+    enter("discord", t0 - 10 * MIN, 1_000);
+    enter("discord", t0 - 9 * MIN, 20_000);
+    enter("discord", t0 - 90 * MIN, 76_000);
+    h.db.lock().unwrap().execute("INSERT INTO seen (channel, msg_id, t) VALUES ('whatsapp', '3EB0', ?1), ('discord', 'x1', ?1)", [t0]).unwrap();
+    assert_eq!(h.diary(t0), Vec::<String>::new(), "on time, at the threshold, over an hour ago, or with no time of writing");
+
+    enter("discord", t0 - 5 * MIN, 76_000);
+    enter("discord#agenti", t0 - 5 * MIN, 76_000);
+    enter("discord:visione", t0 - 4 * MIN, 20_001);
+    let line = "messaggi Discord entrati con oltre 20 secondi di ritardo nell'ultima ora";
+    assert_eq!(health::problems(&h.dir, t0).unwrap(), [format!("2 {line}")]);
+    assert_eq!(h.diary(t0), [format!("⚠️ Canali: 2 {line}")]);
+    enter("discord", t0 + MIN, 76_000);
+    assert_eq!(h.diary(t0 + 5 * MIN), Vec::<String>::new(), "the same stretch: already said");
+    h.done();
+}
+
+#[test]
 fn a_new_late_job_behind_one_already_said_is_said() {
     // il comando A è in ritardo alle 11 e va nel diario; B finisce alle 11:10 ed è in ritardo dalle 11:40; alle 11:45 un
     // agente sistema A. Col solo testo la riga non spariva mai, B restava nascosto fino a sera e chi aveva sistemato A
