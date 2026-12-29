@@ -6,11 +6,19 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 use topics_server_browser::ChromiumEngine;
+use topics_server_chat_around::api::control_tools;
 
 use crate::App;
 
 pub(in crate::wire::chat_api) fn has_browser_service(app: &App) -> bool {
     app.services.find::<ChromiumEngine>().is_some()
+}
+
+/// `sendOptions.tools` of an SDK provider: the browser tools (`browser-tools.ts`)
+/// where there is a browser, then the control tools.
+pub(super) fn passthrough_tool_list(with_browser: bool) -> Vec<Value> {
+    let browser = with_browser.then(|| topics_server_mcp::catalog::catalog().passthrough_browser_tools.clone()).unwrap_or_default();
+    browser.into_iter().chain(control_tools()).collect()
 }
 
 /// `resolveContextIdForTopic`: the context the topic's pane is on, else its own.
@@ -38,7 +46,6 @@ fn with_opened_context(mut result: Value, context: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::intake::passthrough_tool_list;
 
     fn names(with_browser: bool) -> Vec<String> {
         passthrough_tool_list(with_browser).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect()

@@ -18,7 +18,6 @@ use topics_server_chat_api::intake::TurnScope;
 use topics_server_chat_api::ports::{HttpReply, IntakePort, ProviderInfo, ResolveError, SubagentOfChat, TurnLedger};
 use topics_server_chat_around::crashed_turn_notice::{self, CrashedTurnRow};
 use topics_server_chat_around::channel_recall::{ChannelRecall, RecallTarget};
-use topics_server_chat_around::control_tools;
 use topics_server_chat_around::user_row_marks;
 use topics_server_core::js::now_ms;
 use topics_server_db::auto_model;
@@ -55,13 +54,6 @@ pub(super) fn info(provider: &Arc<dyn Provider>) -> ProviderInfo {
 /// `isPassthroughProvider`: the SDK adapters, which run no tools of their own.
 pub(super) fn passthrough(provider: &str) -> bool {
     matches!(provider, "claude" | "openai")
-}
-
-/// `sendOptions.tools` of an SDK provider: the browser tools (`browser-tools.ts`)
-/// where there is a browser, then the control tools.
-pub(super) fn passthrough_tool_list(with_browser: bool) -> Vec<Value> {
-    let browser = with_browser.then(|| topics_server_mcp::catalog::catalog().passthrough_browser_tools.clone()).unwrap_or_default();
-    browser.into_iter().chain(control_tools::control_tools()).collect()
 }
 
 /// `provenSessionKey`: the session whose token the request carries.
@@ -918,7 +910,7 @@ impl IntakePort for Ports {
     }
 
     fn passthrough_tools(&self, with_browser: bool) -> Vec<Value> {
-        passthrough_tool_list(with_browser)
+        browser_tools::passthrough_tool_list(with_browser)
     }
 
     fn has_browser_service(&self) -> bool {
