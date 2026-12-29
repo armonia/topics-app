@@ -16,7 +16,7 @@ import {
 import type { ReadSource } from '../../lib/readState';
 import { STATUS_ICON } from '../../lib/statusVisual';
 import { NotRead } from '../Shared/NotRead';
-import { RowButton } from '../Shared/RowButton';
+import { RowButton } from '../../ui/primitives/Button';
 import { Saving } from './HubUsageBoxes';
 import { ByRepo, MuseByFolder, ProxyAttributionBox, SplitStrip, UsageFilters } from './HubUsageMore';
 import { Box, CARD } from './hubUsageUi';
@@ -36,7 +36,7 @@ export function UsageDetails({ usage, reads, filter, onFilter, days, kpis, slots
   const [open, setOpen] = useState(false);
   return (
     <section data-testid="usage-details" className={`${CARD} overflow-hidden`}>
-      <RowButton testId="usage-details-toggle" expanded={open} onClick={() => setOpen(!open)} className="flex h-8.5 items-center gap-1.75 pl-2 pr-3 text-compact coarse:h-11 @max-lg:h-11">
+      <RowButton data-testid="usage-details-toggle" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-8.5 items-center gap-1.75 pl-2 pr-3 text-compact coarse:h-11 @max-lg:h-11">
         <Chevron open={open} />
         <Wrench size={13} aria-hidden="true" className="flex-none text-app-text-muted" />
         <span className={open ? 'font-semibold' : ''}>{tr('quotaUse.details')}</span>
@@ -87,7 +87,7 @@ function Detail({ id, icon: Icon, title, meta = '', children }: { id: string; ic
   const [open, setOpen] = useState(false);
   return (
     <>
-      <RowButton testId={`usage-detail-${id}`} expanded={open} onClick={() => setOpen(!open)}
+      <RowButton data-testid={`usage-detail-${id}`} aria-expanded={open} onClick={() => setOpen(!open)}
         className={`flex min-h-7.5 items-center gap-1.75 border-t border-app-border-subtle pl-2 pr-3 text-compact tabular-nums @max-lg:min-h-11 ${open ? 'bg-app-hover/60' : ''}`}>
         <Chevron open={open} />
         <Icon size={13} aria-hidden="true" className="flex-none text-app-text-muted" />
