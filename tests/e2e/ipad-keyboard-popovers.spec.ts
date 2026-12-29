@@ -132,7 +132,7 @@ async function expectOnButton(page: Page, doors: Door[], bottom: number, when: s
  *
  * Both have to stay on their button and in view. In an empty chat the composer
  * is mid-screen, and the «+» menu (336 px) is taller than what the keyboard
- * leaves above it (249): it is cut there and scrolls.
+ * leaves above it (142): it is cut there and scrolls.
  *
  * @covers POPOVER-02
  */
