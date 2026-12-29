@@ -17,15 +17,11 @@ static HEAVY: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     let word_start = format!(r"(^|[^{WORD}\-])");
     [
         format!("playwright{s}+test"),
-        format!("{word_start}(vitest|jest){end}"),
         format!("cypress{s}+run"),
         format!(r"{pkg}(test|e2e|build|typecheck|type-check|lint|knip|check:deadcode(-prod)?)([:{SPACE};&|)`]|$)"),
-        format!(r"(^|[{SPACE};&|(])spec-flow{s}"),
-        "pytest".to_string(),
         format!(r"cargo({s}+\+[^{SPACE}]+)?{s}+(tauri{s}+)?(test|nextest|build|check|clippy|run|bench|install)"),
         format!("go{s}+test"),
         format!("{word_start}(astro|vite|next|nuxt){s}+build{end}"),
-        format!(r"(^|[^{WORD}.\-])(tsc|tsgo|eslint|knip|ffmpeg){end}"),
         format!(r#"(^|[{SPACE};&|('"])bun{s}+test({s}|$|['"])"#),
         format!(r"chromium\.launch|playwright{s}+(install|codegen)|(^|[{SPACE};&|(])(chromium|chrome|google-chrome)(-browser)?{s}+--headless"),
         format!(r#"(^|[{SPACE};&|('"])(colima|limactl|podman{s}+machine){s}+start"#),
@@ -36,13 +32,20 @@ static HEAVY: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .collect()
 });
 
+/// The turn host's text of the launch patterns, with JavaScript's `\s` spelled out.
+fn spelled(pattern: &str) -> Regex {
+    fixed(&pattern.replace(r"\s", &format!("[{SPACE}]")))
+}
+
+static LAUNCHED: LazyLock<Vec<Regex>> = LazyLock::new(|| command_text::launch_patterns().launched.iter().map(|p| spelled(p)).collect());
+static SENDS_A_REPLY: LazyLock<Regex> = LazyLock::new(|| spelled(&command_text::launch_patterns().sends_a_reply));
 static LANGUAGE_SERVER: LazyLock<Regex> = LazyLock::new(|| fixed(&format!("(tsgo|tsc)[{SPACE}]+--lsp")));
 static SPACES: LazyLock<Regex> = LazyLock::new(|| fixed(&format!("[{SPACE}]+")));
 
 pub fn is_heavy_command(command: &str) -> bool {
     let data_free = command_text::without_quoted_data(command);
     let text = LANGUAGE_SERVER.replace_all(&data_free, "");
-    HEAVY.iter().any(|re| re.is_match(&text))
+    !SENDS_A_REPLY.is_match(&text) && HEAVY.iter().chain(LAUNCHED.iter()).any(|re| re.is_match(&text))
 }
 
 pub fn heavy_label(command: &str) -> String {
