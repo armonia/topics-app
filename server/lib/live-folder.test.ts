@@ -110,6 +110,34 @@ describe("git on the live folder", () => {
   });
 });
 
+describe("the live branch, from a worktree", () => {
+  it("is not moved", () => {
+    for (const command of ["git update-ref refs/heads/main HEAD", "git update-ref -m why refs/heads/main HEAD", "git update-ref -d refs/heads/main",
+      "git update-ref --stdin", "git update-ref \"$REF\" HEAD", "git symbolic-ref HEAD refs/heads/main", "git branch -M main", "git branch -m main old",
+      "git branch -C one main", "git branch -f main HEAD", "git checkout --ignore-other-worktrees main", "git switch --ignore-other-worktrees main",
+      "git worktree add -f ../again main"]) {
+      expect(bash(command, beside)).toEqual({ command, status: 2 });
+    }
+  });
+
+  it("leaves the worktree's own branch free", () => {
+    for (const command of ["git update-ref refs/heads/one HEAD", "git symbolic-ref HEAD refs/heads/one", "git branch -f other main",
+      "git branch -C main copy", "git branch -m renamed", "git worktree add -b again ../again main", "git worktree list", "git push origin HEAD:main"]) {
+      expect(bash(command, beside)).toEqual({ command, status: 0 });
+    }
+  });
+});
+
+describe("a live folder that cannot be identified", () => {
+  it("refuses, and leaves reading free", () => {
+    const settings = liveCheckoutGuardSettings(writeLiveCheckoutGuard(join(root, "home-gone"), join(root, "gone")));
+    const gone = settings.hooks.PreToolUse[0]!.hooks[0]!.command;
+    expect(status("Write", { file_path: "a.ts" }, beside, gone)).toBe(2);
+    expect(status("Bash", { command: "git checkout -b x" }, beside, gone)).toBe(2);
+    expect(status("Bash", { command: "git status" }, beside, gone)).toBe(0);
+  });
+});
+
 describe("a hook that fails", () => {
   it("refuses the call, whatever the exit code was", () => {
     const missing = liveCheckoutGuardSettings(join(root, "absent.mjs")).hooks.PreToolUse[0]!.hooks[0]!.command;

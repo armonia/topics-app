@@ -93,6 +93,7 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
     + "Plain `git reset` and `git reset -- <path>` stay allowed (they rebuild the index from HEAD).";
   const DOUBT = "Refused: this command names git, and where it runs or what it runs cannot be resolved, so it could touch the live checkout. "
     + "Name the folder by its full path and write the git command out, or work in your own worktree.";
+  const LIVE_BRANCH = "Refused: this would move the branch the live checkout is on, which a linked worktree shares with it. Commit on your own branch.";
 
   /** The words of one simple command, plus what feeds its standard input. */
   interface Command { words: ShellPart[][]; extra: ShellToken[] }
@@ -186,6 +187,37 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
     return true;
   };
 
+  /** Whether `git <sub> <rest>`, run in another checkout of the live repository, moves the branch the live checkout is on. */
+  const movesLiveBranch = (sub: string, rest: (string | null)[], dirs: (string | null)[]): boolean => {
+    if (!liveRoot || !/^(update-ref|symbolic-ref|branch|checkout|switch|worktree)$/.test(sub)) return false;
+    const flag = (long: string, short: string): boolean =>
+      rest.some((a) => a !== null && (a === long || (/^-[a-zA-Z]+$/.test(a) && [...short].some((c) => a.includes(c)))));
+    const positional: (string | null)[] = [];
+    for (let k = 0; k < rest.length; k++) {
+      const a = rest[k]!;
+      // The reflog message is the next word.
+      if (a === "-m" && sub.endsWith("-ref")) k++;
+      else if (a === null || !a.startsWith("-")) positional.push(a);
+    }
+    const full = git(liveRoot, ["symbolic-ref", "--quiet", "HEAD"])?.trim();
+    if (!full) return false;
+    const short = full.replace(/^refs\/heads\//, "");
+    const named = (a: string | null | undefined): boolean => a === null || a === full || a === short;
+    // A ref of the main checkout, spelled from another one.
+    const mainRef = (a: string | null | undefined): boolean => !!a?.startsWith("main-worktree/");
+    const moves = sub === "update-ref" ? flag("--stdin", "") || !positional[0] || positional[0] === full || mainRef(positional[0])
+      : sub === "symbolic-ref" ? positional.length > 1 && (named(positional[1]) || mainRef(positional[0]))
+      : sub === "branch" ? (flag("--move", "mM") ? positional.some(named)
+        : flag("--copy", "cC") ? positional.length > 0 && named(positional[positional.length - 1])
+        : flag("--force", "f") && named(positional[0]))
+      : sub === "worktree" ? positional[0] === "add" && flag("--force", "f") && positional.slice(1).some(named)
+      : flag("--ignore-other-worktrees", "") && positional.some(named);
+    if (!moves) return false;
+    const common = (dir: string) => git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    const live = common(liveRoot);
+    return dirs.some((d) => d === null || (live !== null && common(d) === live));
+  };
+
   const judge = (words: ShellPart[][], env: Map<string, string | null>, s: Shell): string | null => {
     const args = words.map((w) => expand(w, s));
     let dirs = s.dirs;
@@ -241,10 +273,9 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
       });
 
     const acts = sub === "checkout-index" || sub === "clone" ? true : sub === null || aliased || writes(sub, rest, scratchIndex);
-    if (!acts) return null;
     const moves = sub !== null && movesHead(sub, rest);
 
-    if (liveRoot) {
+    if (acts && liveRoot) {
       const live = (p: string | null): boolean => p === null || place.inside(p, liveRoot);
       const places = dirs.flatMap((d) => {
         const tree = workTree === undefined ? d : joined(d, workTree);
@@ -253,11 +284,15 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
       });
       const touches = into !== undefined ? landsIn((t) => place.inside(t, liveRoot)) : places.some(live);
       if (touches) {
+        if (!place.known(liveRoot)) {
+          return `Refused: the live checkout ${liveRoot} cannot be identified on this machine, so nothing can be told apart from it. Report it instead of retrying.`;
+        }
         if (sub === null || aliased || places.includes(null) || into === null) return DOUBT;
         return moves || sub === "switch" ? MOVES : rewrite(sub);
       }
     }
-    if (input.onlyRoot || sub === null) return null;
+    if (sub !== null && movesLiveBranch(sub, rest, dirs)) return LIVE_BRANCH;
+    if (!acts || input.onlyRoot || sub === null) return null;
     // Outside the production checkout, any main working tree keeps its HEAD, index and tree.
     if (!moves && !["read-tree", "update-index", "checkout-index", "rm", "stash", "clean", "reset"].includes(sub)) return null;
     for (const d of dirs) {

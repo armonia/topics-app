@@ -10,6 +10,7 @@ pub(super) fn home() -> String {
 /// A path as the file system knows it. On Windows Git Bash spells a drive `/c/x`
 /// and its temp folder `/tmp`; what only that shell can place is `None`.
 fn native(path: &str) -> Option<String> {
+    let path = &*unextended(path);
     if !cfg!(windows) || !path.starts_with('/') || path.starts_with("//") {
         return Some(path.to_string());
     }
@@ -25,6 +26,15 @@ fn native(path: &str) -> Option<String> {
         Some((drive, rest)) if drive.len() == 1 && drive.as_bytes()[0].is_ascii_alphabetic() => Some(format!("{}:/{}", drive.to_ascii_uppercase(), rest.join("/"))),
         Some((&"tmp", rest)) => Some(format!("{}/{}", std::env::temp_dir().to_string_lossy().replace('\\', "/").trim_end_matches('/'), rest.join("/"))),
         _ => None,
+    }
+}
+
+/// Without the extended-length prefix Windows puts on a canonical path (`\\?\C:\x`).
+fn unextended(path: &str) -> std::borrow::Cow<'_, str> {
+    let slashed = path.replace('\\', "/");
+    match slashed.strip_prefix("//?/").filter(|_| cfg!(windows)) {
+        Some(rest) => rest.strip_prefix("UNC/").map_or_else(|| rest.to_string(), |share| format!("//{share}")).into(),
+        None => path.into(),
     }
 }
 
@@ -51,7 +61,14 @@ fn split(path: &str) -> Vec<String> {
 /// does not exist kept as written. `None` when the links never end.
 pub(super) fn resolve(path: &str) -> Option<String> {
     let full = native(path)?;
-    let (drive, rest) = if has_drive(&full) { full.split_at(2) } else { ("", full.as_str()) };
+    let (drive, rest) = if has_drive(&full) {
+        full.split_at(2)
+    } else if cfg!(windows) && (full.starts_with(r"\\") || full.starts_with("//")) {
+        // A network share keeps both its leading separators.
+        ("/", &full[1..])
+    } else {
+        ("", full.as_str())
+    };
     let mut todo: std::collections::VecDeque<String> = split(rest).into();
     let mut done: Vec<String> = Vec::new();
     let mut hops = 0;
@@ -73,7 +90,7 @@ pub(super) fn resolve(path: &str) -> Option<String> {
             return None;
         }
         let target = target.to_string_lossy().into_owned();
-        let target = native(target.strip_prefix(r"\\?\").unwrap_or(&target))?;
+        let target = native(&target)?;
         if is_absolute(&target) {
             done.clear();
         }
@@ -115,9 +132,18 @@ fn is_linked(dir: &str) -> bool {
     !target.contains(['\n', '\r']) && parts.len() > 2 && parts[parts.len() - 2] == "worktrees"
 }
 
+/// True when the folder `root` can be told apart from the others.
+pub(super) fn known(root: &str) -> bool {
+    resolve(root).and_then(|r| identity(&r)).is_some()
+}
+
+pub(super) fn unknown_root(root: &str) -> String {
+    format!("Refused: the live checkout {root} cannot be identified on this machine, so nothing can be told apart from it. Report it instead of retrying.")
+}
+
 /// True when `path` is in the folder `root`, linked worktrees excepted. In doubt, true.
 pub fn inside(path: &str, root: &str) -> bool {
-    let Some(wanted) = resolve(root).and_then(|r| identity(&r)) else { return false };
+    let Some(wanted) = resolve(root).and_then(|r| identity(&r)) else { return true };
     let Some(mut at) = resolve(path) else { return true };
     loop {
         // By identity: case and any other spelling the file system accepts are the same folder.
@@ -154,6 +180,9 @@ pub(super) fn top_of(dir: &str) -> Option<String> {
 pub fn file_write(path: Option<&str>, cwd: &str, live_root: &str) -> Option<String> {
     if live_root.is_empty() {
         return None;
+    }
+    if !known(live_root) {
+        return Some(unknown_root(live_root));
     }
     let tail = "Work in your own worktree (the working directory you were started in).";
     let Some(path) = path.filter(|p| !p.is_empty()) else { return Some(format!("Refused: no path to check against the live checkout. {tail}")) };

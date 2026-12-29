@@ -74,3 +74,58 @@ fn the_checkout_is_guarded_however_git_bash_spells_it() {
         std::fs::remove_dir_all(d).unwrap();
     }
 }
+
+#[test]
+fn an_unidentifiable_root_refuses() {
+    let other = repo("no-root");
+    let gone = format!("{other}-gone");
+    assert!(file_write(Some("a.ts"), &other, &gone).unwrap().contains("cannot be identified"));
+    assert!(refusal("git checkout -b x", Path::new(&other), &gone).unwrap().contains("cannot be identified"));
+    assert!(refusal("git status", Path::new(&other), &gone).is_none());
+    assert!(file_write(Some("a.ts"), &other, "").is_none());
+    std::fs::remove_dir_all(other).unwrap();
+}
+
+#[test]
+fn a_worktree_does_not_move_the_live_branch() {
+    let live = repo("branch-live");
+    let tree = format!("{live}-tree");
+    let _ = std::fs::remove_dir_all(&tree);
+    let git = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&live).args(args).status().unwrap().success(), "{args:?}");
+    git(&["branch", "-M", "main"]);
+    git(&["worktree", "add", "-q", "-b", "card", &tree]);
+    let from = Path::new(&tree);
+    for command in [
+        "git update-ref refs/heads/main HEAD",
+        "git update-ref -m why refs/heads/main HEAD",
+        "git update-ref -d refs/heads/main",
+        "git update-ref --stdin",
+        "git update-ref \"$REF\" HEAD",
+        "git symbolic-ref HEAD refs/heads/main",
+        "git branch -M main",
+        "git branch -m main old",
+        "git branch -C card main",
+        "git branch -f main HEAD",
+        "git checkout --ignore-other-worktrees main",
+        "git switch --ignore-other-worktrees main",
+        "git worktree add -f ../again main",
+    ] {
+        assert!(refusal(command, from, &live).is_some(), "{command}");
+    }
+    for command in [
+        "git update-ref refs/heads/card HEAD",
+        "git symbolic-ref HEAD refs/heads/card",
+        "git branch -f other main",
+        "git branch -C main copy",
+        "git branch -m renamed",
+        "git worktree add -b again ../again main",
+        "git worktree list",
+        "git commit -qm x",
+        "git merge main",
+        "git push origin HEAD:main",
+    ] {
+        assert!(refusal(command, from, &live).is_none(), "{command}");
+    }
+    std::fs::remove_dir_all(tree).unwrap();
+    std::fs::remove_dir_all(live).unwrap();
+}

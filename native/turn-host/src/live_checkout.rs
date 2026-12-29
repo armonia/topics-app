@@ -1,6 +1,6 @@
 //! The live checkout guard: `live-checkout-branch-guard.ts`, `live-shell.ts` and
-//! `live-folder.ts`, with their messages. No command and no file tool writes in
-//! the checkout the production server runs from; every other main working tree
+//! `live-folder.ts`, with their messages. The git commands and file tools of a
+//! board agent write nothing in the checkout the production server runs from; every other main working tree
 //! keeps its HEAD, its index and its tree. A linked worktree is the agent's own.
 //!
 //! The one copy of the rules in Rust, std only: `server-worktrees` and
@@ -12,7 +12,7 @@ mod folder;
 mod shell;
 
 pub use folder::{file_write, inside};
-use folder::{home, is_absolute, join, resolve, top_of};
+use folder::{home, is_absolute, join, known, resolve, top_of, unknown_root};
 use shell::{is_name, lex, Part, Token};
 
 use std::collections::HashMap;
@@ -53,6 +53,8 @@ pub fn refusal(command: &str, cwd: &Path, root: &str) -> Option<String> {
 pub const MOVES_HEAD: &str = "Refused: this is a live checkout, and a board agent never changes its branch. Work in your own worktree (the working directory you were started in) and commit there.";
 
 const DOUBT: &str = "Refused: this command names git, and where it runs or what it runs cannot be resolved, so it could touch the live checkout. Name the folder by its full path and write the git command out, or work in your own worktree.";
+
+const LIVE_BRANCH: &str = "Refused: this would move the branch the live checkout is on, which a linked worktree shares with it. Commit on your own branch.";
 
 fn rewrite(sub: &str) -> String {
     format!("Refused: `git {sub}` here would rewrite the index or the tree of a live checkout (the one the production server runs from). To read a file at a commit use `git show <sha>:<file>`; to inspect a merge use `git merge-tree --write-tree` and `git archive <tree> | tar -x -C <dir>`, which never touch the index; for a scratch index run `GIT_INDEX_FILE=$(mktemp) git read-tree ...`; or do the work in your own worktree. Plain `git reset` and `git reset -- <path>` stay allowed (they rebuild the index from HEAD).")
@@ -351,12 +353,9 @@ impl Guard<'_> {
         }
 
         let acts = matches!(sub_name, "checkout-index" | "clone") || sub.is_none() || aliased || writes(sub_name, &rest, scratch_index);
-        if !acts {
-            return None;
-        }
         let moves = sub.is_some() && moves_head(sub_name, &rest);
 
-        if !self.live_root.is_empty() {
+        if acts && !self.live_root.is_empty() {
             let places: Vec<Dir> = dirs
                 .iter()
                 .flat_map(|d| {
@@ -376,13 +375,19 @@ impl Guard<'_> {
                 None => places.iter().any(|p| p.as_deref().is_none_or(|p| inside(p, self.live_root))),
             };
             if touches {
+                if !known(self.live_root) {
+                    return Some(unknown_root(self.live_root));
+                }
                 if sub.is_none() || aliased || places.contains(&None) || into == Some(None) {
                     return Some(DOUBT.to_string());
                 }
                 return Some(if moves || sub_name == "switch" { MOVES_HEAD.to_string() } else { rewrite(sub_name) });
             }
         }
-        if self.only || sub.is_none() {
+        if self.moves_live_branch(sub_name, &rest, &dirs) {
+            return Some(LIVE_BRANCH.to_string());
+        }
+        if !acts || self.only || sub.is_none() {
             return None;
         }
         // Outside the production checkout, any main working tree keeps its HEAD, index and tree.
@@ -410,6 +415,47 @@ impl Guard<'_> {
             return Some(rewrite(sub_name));
         }
         None
+    }
+
+    /// Whether `git <sub> <rest>`, run in another checkout of the live repository,
+    /// moves the branch the live checkout is on.
+    fn moves_live_branch(&self, sub: &str, rest: &[Option<String>], dirs: &[Dir]) -> bool {
+        if self.live_root.is_empty() || !matches!(sub, "update-ref" | "symbolic-ref" | "branch" | "checkout" | "switch" | "worktree") {
+            return false;
+        }
+        let flag = |long: &str, short: &str| rest.iter().flatten().any(|a| a == long || cluster(a, short));
+        let mut positional: Vec<Option<&str>> = Vec::new();
+        let mut k = 0;
+        while k < rest.len() {
+            match rest[k].as_deref() {
+                // The reflog message is the next word.
+                Some("-m") if sub.ends_with("-ref") => k += 1,
+                Some(a) if a.starts_with('-') => {}
+                a => positional.push(a),
+            }
+            k += 1;
+        }
+        let Some(head) = (self.git)(self.live_root, &["symbolic-ref", "--quiet", "HEAD"]) else { return false };
+        let full = head.trim();
+        let short = full.strip_prefix("refs/heads/").unwrap_or(full);
+        let named = |a: &Option<&str>| a.is_none_or(|a| a == full || a == short);
+        // A ref of the main checkout, spelled from another one.
+        let main_ref = |a: &Option<&str>| a.is_some_and(|a| a.starts_with("main-worktree/"));
+        let moves = match sub {
+            "update-ref" => flag("--stdin", "") || positional.first().is_none_or(|a| a.is_none() || *a == Some(full) || main_ref(a)),
+            "symbolic-ref" => positional.len() > 1 && (named(&positional[1]) || main_ref(&positional[0])),
+            "branch" if flag("--move", "mM") => positional.iter().any(named),
+            "branch" if flag("--copy", "cC") => positional.last().is_some_and(named),
+            "branch" => flag("--force", "f") && positional.first().is_some_and(named),
+            "worktree" => positional.first() == Some(&Some("add")) && flag("--force", "f") && positional[1..].iter().any(named),
+            _ => flag("--ignore-other-worktrees", "") && positional.iter().any(named),
+        };
+        if !moves {
+            return false;
+        }
+        let common = |dir: &str| (self.git)(dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+        let live = common(self.live_root);
+        dirs.iter().any(|d| d.as_deref().is_none_or(|d| common(d).is_some_and(|c| Some(c) == live)))
     }
 
     fn script(&self, text: &str, inner: &mut Shell, s_risk: bool, depth: usize) -> Option<String> {
