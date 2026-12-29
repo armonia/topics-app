@@ -19,15 +19,16 @@ function set(next: typeof current): void {
 }
 
 export function startInlineRename(id: string, save: Save): void {
-  set({ id, save: (name) => { noteGivenName(name); return save(name); } });
+  set({ id, save: (name) => { givenNames.add(name); return save(name); } });
 }
 
-/** The last name a person typed, wherever they typed it: the tab that takes it
- *  may change width, one whose title changed by itself may not (LAYOUT-TABS-01).
- *  Kept as text because a terminal's new name comes back from the server later. */
-let givenName: string | null = null;
-export function noteGivenName(name: string): void { givenName = name; }
-export const lastGivenName = (): string | null => givenName;
+/** The names a person typed that no tab wears yet: the tab that takes one may
+ *  change width, one whose title changed by itself may not (LAYOUT-TABS-01).
+ *  Kept as text because a terminal's new name comes back from the server later,
+ *  and more than one because two renames can be on their way together. */
+const givenNames = new Set<string>();
+/** Whether the person gave this name. True once: the tab that asks has taken it. */
+export const takeGivenName = (name: string): boolean => givenNames.delete(name);
 
 export function endInlineRename(id: string): void { if (current?.id === id) set(null); }
 

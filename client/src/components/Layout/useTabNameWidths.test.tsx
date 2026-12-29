@@ -15,7 +15,7 @@ const TIGHT = 700;
 
 /** Pane id to the width and the text of its label. */
 let tabs: Map<string, { px: number; text: string }>;
-let named: boolean;
+let held: boolean;
 let harness: Harness | null = null;
 /** What the last render of the hook gave back. */
 const bar = () => harness!.last().hosts[0]!.props.value as ReturnType<typeof useTabNameWidths>;
@@ -34,7 +34,7 @@ const strip = {
 };
 
 function Bar() {
-  const result = useTabNameWidths({ current: strip as unknown as HTMLElement }, true, [...tabs.keys()].join(), () => named);
+  const result = useTabNameWidths({ current: strip as unknown as HTMLElement }, true, [...tabs.keys()].join(), () => held);
   return <input value={result as never} readOnly />;
 }
 
@@ -48,7 +48,7 @@ const changeTitle = (id: string, px: number, text = `${id} ${px}`) => {
 };
 
 beforeEach(() => {
-  named = true;
+  held = true;
   tabs = new Map([['a', 130], ['b', 260], ['c', 250], ['d', 100]].map(([id, px]) => [id as string, { px: px as number, text: id as string }]));
   (globalThis as { document: unknown }).document = {
     createRange: () => {
@@ -109,10 +109,38 @@ test('a name the person gives is read at once, for that tab alone', () => {
   expect(widthOf('b')).toBe(301);
 });
 
-test('the stand-in of a name still loading is not held', () => {
-  named = false;
+test('two names given close together both reach their tab, once', () => {
   harness = mount(<Bar />);
-  named = true;
+  for (const [id, name] of [['tab:a', 'Dashboard'], ['tab:d', 'Listino']] as const) {
+    const Field = () => <input onChange={useInlineRename(id) as never} />;
+    startInlineRename(id, () => {});
+    const field = mount(<Field />);
+    (field.last().hosts[0]!.props.onChange as (name: string) => void)(name);
+    endInlineRename(id);
+    field.unmount();
+  }
+  // The server answers later, one after the other.
+  changeTitle('a', 200, 'Dashboard');
+  changeTitle('d', 180, 'Listino');
+  expect([widthOf('a'), widthOf('d')]).toEqual([241, 221]);
+  // The same words on another tab are not the person's any more.
+  changeTitle('b', 90, 'Dashboard');
+  expect(widthOf('b')).toBe(301);
+});
+
+test('a tab that is not held takes the width of every name it gets', () => {
+  held = false;
+  harness = mount(<Bar />);
+  changeTitle('a', 200);
+  expect(widthOf('a')).toBe(241);
+  changeTitle('a', 130);
+  expect(widthOf('a')).toBe(171);
+});
+
+test('a terminal is held from the first real name on', () => {
+  held = false;
+  harness = mount(<Bar />);
+  held = true;
   changeTitle('a', 200);
   expect(widthOf('a')).toBe(241);
   changeTitle('a', 130);
