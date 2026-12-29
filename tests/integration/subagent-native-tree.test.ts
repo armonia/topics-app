@@ -139,7 +139,7 @@ beforeAll(async () => {
   const { reopenDepsFor } = await import("../../server/routes/topics");
   archiveDeps = {
     getTopicById: ctx.getTopicById, saveSingleTopic: ctx.saveSingleTopic, loadUnread: ctx.loadUnread,
-    saveUnreadEntries: ctx.saveUnreadEntries, broadcastToAll: () => {}, cancelPendingAsk: () => {}, purgeFromUiState: () => ({ ok: true }),
+    saveUnreadEntries: ctx.saveUnreadEntries, broadcastToAll: () => {}, cancelPendingAsk: () => {}, announceArchived: () => {}, purgeFromUiState: () => ({ ok: true }),
     recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, "archive"),
   };
   const native = await import("../../server/lib/native-subagents");
