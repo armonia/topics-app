@@ -99,7 +99,8 @@ function takesToken(argv: readonly string[]): boolean {
 }
 
 export function isTokenRefusal(err: string): boolean {
-  return /HTTP 401|Bad credentials|Authentication failed for 'https:\/\/github\.com/.test(err);
+  // The remote may name a user before the host, `https://<user>@host`.
+  return /HTTP 401|Bad credentials|Authentication failed for 'https:\/\/(?:[^\/'@\s]*@)?github\.com/.test(err);
 }
 
 /** Exit code of a `gh` call not made because the Keychain is locked (EX_TEMPFAIL). */

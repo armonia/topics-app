@@ -69,14 +69,6 @@ Native OAuth renewal SHALL hold the inter-process lock, honor a bounded network 
 - **WHEN** the lock wait expires
 - **THEN** Topics reuses freshly renewed credentials if available or reports unavailability without issuing an unlocked refresh.
 
-### Requirement: MP-AUTH-02 — A secret is read when its source changes
-
-The server SHALL hold the GitHub token in memory and hand it to its `gh` and git-network children as `GH_TOKEN`, never in arguments, on disk or in a log. It SHALL read it again only after GitHub refused it or after one hour. Claude credentials SHALL be read again only when the credential file or the login Keychain changed, after a refusal, or after one hour. With a locked Keychain the server SHALL NOT start `security` for them.
-
-#### Scenario: Twenty calls in one minute
-- **WHEN** twenty calls need the same secret and its source does not change
-- **THEN** the secret is read once, and a 401 makes the server read it again.
-
 ### Requirement: MP-DISPATCH-01 — Claude plan limits only hold Claude work
 
 A Claude plan hold SHALL prevent new Claude coding turns and task resumes until the hold expires or is cleared. The approaching-limit threshold SHALL prevent new Claude task starts while preserving the existing policy for already assigned sessions. Neither limit SHALL prevent Codex/GPT tasks from starting or resuming. A held Claude task SHALL not block an eligible Codex task behind it.

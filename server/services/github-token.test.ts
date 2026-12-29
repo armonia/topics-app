@@ -4,10 +4,10 @@
  * @covers MP-AUTH-02
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createGithubToken, GITHUB_TOKEN_TTL_MS, withGithubToken, type GithubToken } from "./github-token";
+import { createGithubToken, GITHUB_TOKEN_TTL_MS, isTokenRefusal, withGithubToken, type GithubToken } from "./github-token";
 import { forgetSecrets, readSecretFile } from "../lib/secret-cache";
 import { getAccessToken, recoverAfter401, setKeychainRunnerForTests, setKeychainUnlockedForTests } from "../providers/native/auth";
 
@@ -165,4 +165,15 @@ describe("the Claude credentials", () => {
     forgetSecrets();
     expect(readSecretFile(path)).toBe("two!");
   });
+});
+
+test("a refusal on a remote that names a user is recognised", () => {
+  expect(isTokenRefusal("fatal: Authentication failed for 'https://someone@github.com/o/r.git/'")).toBe(true);
+  expect(isTokenRefusal("fatal: Authentication failed for 'https://someone@example.com/o/r.git/'")).toBe(false);
+});
+
+test("the branch's git hooks do not see the token", () => {
+  for (const hook of ["pre-push", "post-merge"]) {
+    expect(readFileSync(join(import.meta.dir, "..", "..", "scripts", "git-hooks", hook), "utf8")).toMatch(/^unset GH_TOKEN$/m);
+  }
 });

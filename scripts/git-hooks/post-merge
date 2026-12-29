@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Auto-installed by scripts/install-graphify-hooks.sh.
 # Async, debounced code-graph refresh — never blocks the merge/pull.
+# The server's `git push`/`pull` carries its GitHub token: the branch's scripts do not get it.
+unset GH_TOKEN
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 regen="$root/scripts/graphify-regen.sh"
 [ -x "$regen" ] && "$regen" || true
