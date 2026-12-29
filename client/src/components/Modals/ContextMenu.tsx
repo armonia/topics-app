@@ -209,7 +209,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
 function MenuItem({ icon: Icon, label, onClick, danger }: { icon: LucideIcon; label: string; onClick: () => void; danger?: boolean }) {
   const { isMobile } = useMobile();
   return (
-    <button type="button" role="menuitem" onClick={onClick} className={`${menuRowClass(isMobile)}${danger ? ' text-red-500' : ''}`}>
+    <button type="button" role="menuitem" onClick={onClick} className={`${menuRowClass(isMobile)}${danger ? ' text-red-700 dark:text-red-400' : ''}`}>
       <Icon size={14} className="flex-shrink-0" />
       <span className="min-w-0 flex-1 truncate text-left" title={label}>{label}</span>
     </button>
