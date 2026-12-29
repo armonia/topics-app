@@ -14,6 +14,9 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** 'danger' (default) = the red button. */
   tone?: 'danger' | 'default';
+  /** What it does cannot be taken back from here: only Cmd+Enter confirms it.
+   *  Required, so a new question cannot be added without saying it; in doubt, true. */
+  irreversible: boolean;
   /** Set by `useConfirm` itself inside a popover that keeps its questions (the
    *  user menu, `ConfirmInsidePopoverContext`): the dialog leaves the popover
    *  open. Callers do not write it. */

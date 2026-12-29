@@ -70,6 +70,7 @@ export function stopConfirmOptions(target: StopTarget, tr: Tr): ConfirmOptions {
     body: tr('subagent.stopConfirm.body', values),
     confirmLabel: tr('subagent.stopConfirm.confirm'),
     tone: 'danger',
+    irreversible: true,
   };
 }
 

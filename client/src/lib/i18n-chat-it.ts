@@ -108,6 +108,7 @@ const CHAT_IT: Dict = {
   'chat.message.editAria': 'Modifica il messaggio',
   'chat.prompts.nav': 'I tuoi messaggi',
   'chat.prompts.goTo': 'Vai al tuo messaggio #{n}',
+  'chat.prompts.position': 'di {total}',
   'chat.prompts.prev': 'Il tuo messaggio precedente',
   'chat.prompts.next': 'Il tuo messaggio successivo',
   'chat.prompts.list': 'Tutti i tuoi messaggi',

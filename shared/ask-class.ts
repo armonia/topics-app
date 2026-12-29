@@ -95,6 +95,21 @@ export function parsePersonAskClass(raw: unknown): PersonAskClass | null {
   return (PERSON_ASK_CLASSES as readonly string[]).includes(cls ?? "") ? (cls as PersonAskClass) : null;
 }
 
+/** The class as a card's thread prints it, in the language of the lines around it. */
+const CLASS_WORDS: Record<PersonAskClass, string> = {
+  visual: "da vedere", money: "soldi", public: "pubblico", people: "persone", irreversible: "irreversibile", decision: "decisione", // allow-italian: thread text read by the person
+};
+const CLASS_LEAD = "Classe: "; // allow-italian: thread text read by the owner
+
+/** The last line of a question carried from its chat to a card: the only place there that still says the class. */
+export const askClassLine = (cls: PersonAskClass): string => CLASS_LEAD + CLASS_WORDS[cls];
+
+/** The class `askClassLine` wrote at the end of `text`, if any. */
+export function askClassOfText(text: string | null | undefined): PersonAskClass | null {
+  const said = (text ?? "").trimEnd();
+  return PERSON_ASK_CLASSES.find((cls) => said.endsWith(askClassLine(cls))) ?? null;
+}
+
 export const USER_ASK_REFUSAL =
   `question refused: declare its \`class\`, one of ${PERSON_ASK_CLASSES.join(", ")}. `
   + "A question with no class, or `technical`, is not for the person: decide it yourself, "

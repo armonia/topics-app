@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
 import { Dialog, DialogButton } from './Dialog';
 
@@ -22,9 +22,10 @@ import { Dialog, DialogButton } from './Dialog';
  *
  * All of that now lives in the shell every dialog shares (`Dialog`).
  *
- * Initial focus goes on CANCEL on purpose: this is a destructive dialog, and
- * the dangerous button must not be the one that fires when somebody presses
- * Enter out of reflex.
+ * From the keyboard (`lib/answerKeys.ts`): Esc cancels, Enter does the main
+ * action, and what cannot be undone takes Cmd+Enter while plain Enter does
+ * nothing. The focus starts on the card and not on a button, where a reflex
+ * Enter would give an answer nobody chose.
  */
 export interface ConfirmDialogProps {
   title: string;
@@ -35,6 +36,9 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   /** 'danger' (default) = tasto rosso: cancella, scarta, forza. */
   tone?: 'danger' | 'default';
+  /** What it does cannot be taken back from here: it takes Cmd+Enter. Not the
+   *  same as `tone`, which is only the colour. In doubt, true. */
+  irreversible: boolean;
   /** Spegne il tasto che conferma: il dialogo sta ancora contando cosa tocca,
    *  oppure non c'è niente da fare. Un tasto distruttivo attivo prima di sapere
    *  su cosa cade è la stessa promessa a vuoto che il dialogo serve a evitare. */
@@ -52,6 +56,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   tone = 'danger',
+  irreversible,
   confirmDisabled = false,
   insidePopover = false,
   onConfirm,
@@ -64,7 +69,6 @@ export function ConfirmDialog({
   // language showed up exactly where a person is about to lose something.
   const confirmWord = confirmLabel ?? tr('common.confirm');
   const cancelWord = cancelLabel ?? tr('common.cancel');
-  const cancelRef = useRef<HTMLButtonElement>(null);
 
   return (
     <Dialog
@@ -72,12 +76,11 @@ export function ConfirmDialog({
       width="ask"
       title={title}
       onClose={onCancel}
-      initialFocusRef={cancelRef}
       insidePopover={insidePopover}
       footer={
         <>
-          <DialogButton ref={cancelRef} onClick={onCancel}>{cancelWord}</DialogButton>
-          <DialogButton tone={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} disabled={confirmDisabled}>{confirmWord}</DialogButton>
+          <DialogButton onClick={onCancel}>{cancelWord}</DialogButton>
+          <DialogButton tone={tone === 'danger' ? 'danger' : 'primary'} mainKey={irreversible ? 'mod' : 'enter'} onClick={onConfirm} disabled={confirmDisabled}>{confirmWord}</DialogButton>
         </>
       }
     >
