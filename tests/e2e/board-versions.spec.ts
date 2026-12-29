@@ -198,9 +198,12 @@ test.describe("Versions", () => {
   test("on the board of every project a card says its version", async ({ page }) => {
     await page.goto(E2E_BASE);
     await openGlobalBoard(page);
-    // The loose card has no version and says nothing: only the other one does.
+    // The loose card has no version and says nothing. A search takes the cards out of their versions: the one it finds says its own.
     await expect(columns(page).getByText(LOOSE)).toBeVisible();
-    await expect(columns(page).getByTestId("card-version")).toHaveText([VERSION]);
+    await expect(columns(page).getByTestId("card-version")).toHaveCount(0);
+    await (await boardCommand(page, "filter-token-input")).fill(NOTES);
+    await expect(columns(page).getByText(NOTES)).toBeVisible();
+    await expect(columns(page).getByTestId("card-version")).toHaveText([NEXT]);
   });
 
   test("each choice of the triage is applied, proposed or off, from the board settings", async ({ page }) => {

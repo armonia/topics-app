@@ -91,6 +91,8 @@ const TAB_W_FILE = 200;
 const isBoardTab = (type: string): boolean => type === 'board' || type === 'kanban';
 const tabWidthOf = (type: string): number =>
   isBoardTab(type) ? TAB_W_BOARD : type === 'home-file' ? TAB_W_FILE : TAB_W;
+/** While a divider is dragged the strip is planned again once every so many pixels, not at each one. */
+const RESIZE_STEP = 96;
 /** Un bersaglio da 44px lascia 4px liberi al centro della tab da 96px. */
 const DENSE_TAB_MENU_MIN_WIDTH = 96;
 
@@ -891,6 +893,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     const parent = bar?.parentElement;
     if (!bar || !strip || !parent) return;
 
+    let resizing = false;
     const measure = () => {
       const style = getComputedStyle(strip);
       const firstTab = strip.querySelector<HTMLElement>('[data-pane-id]');
@@ -905,6 +908,11 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       setDensityMeasure((current) => {
         const tabs = naturalTabsRef.current;
         const was = tabDensity(current.availablePx, current.gapPx, current.tabHeightPx, tabs);
+        if (resizing) {
+          // Under a divider the tabs stay while they fit, then give way in steps: exact again when it is let go.
+          if (was.widths.reduce((sum, w) => sum + w + next.gapPx, -next.gapPx) <= next.availablePx) return current;
+          next.availablePx = Math.floor(next.availablePx / RESIZE_STEP) * RESIZE_STEP;
+        }
         const now = tabDensity(next.availablePx, next.gapPx, next.tabHeightPx, tabs);
         return was.mode === now.mode && was.widths.every((w, i) => Math.abs(w - (now.widths[i] ?? -1)) < 0.5)
           ? current
@@ -915,10 +923,18 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(parent);
+    const onResizeStart = () => { resizing = true; };
+    const onResizeEnd = () => { resizing = false; measure(); };
+    window.addEventListener('topics:pane-resize-start', onResizeStart);
+    window.addEventListener('topics:pane-resize-end', onResizeEnd);
     for (const child of Array.from(parent.children)) {
       if (child !== bar && getComputedStyle(child).position !== 'absolute') observer.observe(child);
     }
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('topics:pane-resize-start', onResizeStart);
+      window.removeEventListener('topics:pane-resize-end', onResizeEnd);
+    };
   }, [className, hasLeftOverlay, hasLeadingBlock, hasMenuItems, panes.length]);
 
   const handleTabClose = (paneId: string) => {
