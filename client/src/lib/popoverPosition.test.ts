@@ -2,7 +2,7 @@
  * @covers GESTURE-05
  */
 import { describe, test, expect } from 'bun:test';
-import { computeMenuPosition, placeAtPoint } from './popoverPosition';
+import { computeMenuPosition, placeAtPoint, placePanel } from './popoverPosition';
 
 // Fixed viewport so the math is deterministic without a DOM.
 const vp = { viewportWidth: 1000, viewportHeight: 800 };
@@ -205,5 +205,36 @@ describe('fits on neither side: one side for placement, top and ceiling (AC-10)'
     expect(p.placement).toBe('above');
     expect(p.maxHeight).toBe(420 - 4 - 8);
     expect(p.top + Math.min(600, p.maxHeight)).toBeLessThanOrEqual(420);
+  });
+});
+
+describe('placePanel, a panel taller than the room on both sides', () => {
+  // The composer's «+» on an iPad lying down, the page scrolled and not yet
+  // laid out again: the button at 261-305, the keyboard's edge at 312, a menu of seven rows (336 px).
+  const plus = { top: 261, bottom: 305, left: 323, right: 367 };
+  const menu = { width: 240, height: 336 };
+  const keyboardUp = { viewportWidth: 1180, viewportHeight: 312 };
+
+  test('above, it is cut to the room there and ends on its button, never under the keyboard', () => {
+    const p = placePanel(plus, menu, keyboardUp);
+    const bottom = p.top + Math.min(menu.height, p.maxHeight ?? Infinity);
+    expect(bottom).toBe(plus.top - 4);
+    expect(p.top).toBe(8);
+  });
+
+  test('in the room an iPad really leaves, 142 px, it still does not cover its button', () => {
+    const p = placePanel({ ...plus, top: 154, bottom: 198 }, menu, keyboardUp);
+    expect(p).toEqual({ top: 8, left: 323, maxHeight: 142 });
+  });
+
+  test('with room it is placed like any menu, uncut', () => {
+    const vpDown = { viewportWidth: 1180, viewportHeight: 734 };
+    const at = { top: 365, bottom: 409, left: 323, right: 367 };
+    expect(placePanel(at, menu, vpDown)).toEqual({ top: 25, left: 323, maxHeight: null });
+  });
+
+  test('below, it slides up into the window and keeps its height', () => {
+    const p = placePanel({ top: 300, bottom: 330, left: 10, right: 50 }, { width: 200, height: 500 }, vp);
+    expect(p).toEqual({ top: 292, left: 10, maxHeight: null });
   });
 });
