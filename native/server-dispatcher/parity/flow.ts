@@ -247,8 +247,14 @@ function bunWorld(s: Scenario) {
     },
     agentSpend: () => clone(script.spend ?? { cents24h: 0, centsTotal: 0, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 }),
     agentSpendClearsAt: () => null,
-    // No answer is owed here: `card-questions.test.ts` and the Rust tests hold that path.
-    owedAnswers: () => null,
+    agentBarred: (id: string) => cards.get(id)?.agentBarred === true,
+    owedAnswers: (id: string) => clone(script.owed?.[id] ?? null),
+    answersHandedOver: (id: string, answers: Row[]) => {
+      note("answersHandedOver", [id, answers]);
+      const left = script.owed[id].answers.filter((a: Row) => !answers.some((b) => b.id === a.id));
+      script.owed[id] = left.length ? { ...script.owed[id], text: left.map((a: Row) => a.answer).join("\n"), answers: left } : null;
+      return null;
+    },
   };
 
   const deps: Row = {
@@ -279,6 +285,7 @@ function bunWorld(s: Scenario) {
     },
     archiveTopic: (topicId: string) => note("archiveTopic", topicId),
     isSessionBusy: (key: string) => script.busy?.[key] === true,
+    getTaskReads: (key: string) => clone(script.taskReads?.[key] ?? []),
     getLastAgentText: (key: string) => clone(script.lastAgentText?.[key] ?? null),
     sessionActivity: (key: string) => clone(script.activity?.[key] ?? null),
     agentWorkspace: (id: string) => script.agentWorkspace?.[id] ?? null,

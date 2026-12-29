@@ -1,7 +1,7 @@
 //! The answers to what a card asks while its agent works (`server/services/card-answers.ts`), all of them in one call.
 //! They are written on the question's row first and stay owed until the agent's chat holds them.
 
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::board::{requeue_unbound_reject, Board};
 use crate::call::{ok, reply, str_of, truthy, Call, Routed};
@@ -22,11 +22,20 @@ pub(crate) fn answer(call: &mut Call, board: &Board, project_id: &str, task_id: 
         let Some(asked) = asked.as_array() else {
             return refused(409, "question_closed", "this question is no longer open on the card: it was withdrawn or already answered. Nothing was sent.");
         };
-        let lines: Vec<String> = asked
-            .iter()
-            .zip(given.as_array().into_iter().flatten())
-            .map(|(q, g)| format!("{} → {}", str_of(q, "question").unwrap_or_default(), str_of(g, "answer").unwrap_or_default().trim()))
-            .collect();
+        let words = |g: &Value| str_of(g, "answer").unwrap_or_default().trim().to_owned();
+        // The answer it already has is no news: a node that took it and lost the reply is handed it again.
+        let pairs: Vec<(&Value, &Value)> =
+            asked.iter().zip(given.as_array().into_iter().flatten()).filter(|(q, g)| str_of(q, "before") != Some(words(g).as_str())).collect();
+        if pairs.is_empty() {
+            return ok(card);
+        }
+        // A changed answer shows what it was.
+        let line = |(q, g): &(&Value, &Value)| {
+            let was = str_of(q, "before").map_or_else(String::new, |before| format!("~~{before}~~ "));
+            format!("{} → {was}{}", str_of(q, "question").unwrap_or_default(), words(g))
+        };
+        let lines: Vec<String> = pairs.iter().map(line).collect();
+        let given = Value::Array(pairs.iter().map(|(_, g)| (*g).clone()).collect());
         // An annotation for whoever reads the thread: the answer travels on its own row, and a plain comment would also
         // stop a run on a node to start it over.
         let comment = call.comment(json!({

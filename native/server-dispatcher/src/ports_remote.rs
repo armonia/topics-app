@@ -99,7 +99,7 @@ bridged! {
         fn node_run_briefed_at(task_id: &str) -> Option<String>;
         /// `{ text, commentIds, ids }`: the answers the card's agent has not received.
         fn owed_answers(task_id: &str) -> Option<Value>;
-        fn answers_handed_over(task_id: &str, ids: &[String]) -> PortResult<Option<Value>>;
+        fn answers_handed_over(task_id: &str, answers: &[Value]) -> PortResult<Option<Value>>;
         fn mirror_questions(task_id: &str, listed: &[Value]) -> PortResult<Option<Value>>;
         fn node_run_is_open(task_id: &str) -> bool;
         fn close_node_run(task_id: &str) -> PortResult<()>;

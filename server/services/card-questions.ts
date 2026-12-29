@@ -3,19 +3,19 @@
  *
  * The question is a row of `open_questions` that names the card. The answer given on the card is written on the same
  * row BEFORE anybody tries to deliver it, and the row says it was delivered only when the message that carries it is
- * stored in the agent's chat. So the row is the queue: a restart, a turn that dies or a session that changes leaves
+ * stored in the agent's chat, or when the agent read it on the card during its turn (`answersReadIn`). So the row is the queue: a restart, a turn that dies or a session that changes leaves
  * the answer owed, and the dispatcher hands it over at the next turn boundary.
  */
 import type { Database } from "bun:sqlite";
-import { openQuestionAnswerLead, type OpenQuestion, type OwedAnswer } from "../../shared/open-questions";
+import { openQuestionAnswerLead, type OpenQuestion, type OwedAnswer, type OwedMessage } from "../../shared/open-questions";
 import { keptStatement } from "../db/kept-statement";
-import { mapQuestionRow } from "./open-questions";
+import { CARD_STILL_OPEN, mapQuestionRow } from "./open-questions";
 
 type Row = Record<string, unknown>;
 
 export interface CardQuestions { open: OpenQuestion[]; owed: OwedAnswer[] }
 
-const owedOf = (r: Row): OwedAnswer => ({ id: String(r.id), question: String(r.question), answer: String(r.answer) });
+const owedOf = (r: Row): OwedAnswer => ({ id: String(r.id), question: String(r.question), answer: String(r.answer), commentId: String(r.answer_comment_id ?? "") });
 
 /** The open questions and the answers still owed to the agent, for the cards of a batch. A schema without the columns has none. */
 export function cardQuestionsFor(db: Database, taskIds: readonly string[]): Map<string, CardQuestions> {
@@ -50,41 +50,51 @@ export function moveQuestionsToTopic(db: Database, taskId: string, topicId: stri
   catch { /* a reduced schema has no questions */ }
 }
 
-export type GivenAnswer = { id: string; answer: string };
+/** `change`: it takes the place of the answer already given. */
+export type GivenAnswer = { id: string; answer: string; change?: true };
+/** What an answer is for. `before`: the answer it takes the place of. */
+export type AnsweredQuestion = { question: string; before?: string };
 
-/** The questions these answers are for, or null when one of them is no longer open on this card. */
-export function questionsAnswered(db: Database, taskId: string, given: readonly GivenAnswer[]): OpenQuestion[] | null {
+/** The questions these answers are for, or null when one of them can no longer be answered on this card. */
+export function questionsAnswered(db: Database, taskId: string, given: readonly GivenAnswer[]): AnsweredQuestion[] | null {
   const open = cardQuestionsFor(db, [taskId]).get(taskId)?.open ?? [];
-  const found = given.map((g) => open.find((q) => q.id === g.id));
-  return found.every((q) => q !== undefined) ? (found as OpenQuestion[]) : null;
+  const found = given.map((g): AnsweredQuestion | undefined => {
+    const asked = open.find((q) => q.id === g.id);
+    if (asked || !g.change) return asked && { question: asked.question };
+    const said = db.prepare(`SELECT question, answer FROM open_questions WHERE id = ? AND task_id = ? AND status = 'answered' AND answer IS NOT NULL AND ${CARD_STILL_OPEN}`)
+      .get(g.id, taskId) as { question: string; answer: string } | null;
+    return said ? { question: said.question, before: said.answer } : undefined;
+  });
+  return found.every((q) => q !== undefined) ? found : null;
 }
 
 /** Writes the answers down: from here on they are owed to the agent. */
 export function recordAnswers(db: Database, given: readonly GivenAnswer[], commentId: string): void {
-  const write = db.prepare("UPDATE open_questions SET status = 'answered', answer = ?, answer_comment_id = ?, closed_at = ? WHERE id = ? AND status = 'open'");
+  const write = db.prepare("UPDATE open_questions SET status = 'answered', answer = ?, answer_comment_id = ?, closed_at = ?, delivered_at = NULL WHERE id = ? AND (status = 'open' OR (? AND status = 'answered'))");
   const at = new Date().toISOString();
-  db.transaction(() => { for (const g of given) write.run(g.answer, commentId, at, g.id); })();
+  db.transaction(() => { for (const g of given) write.run(g.answer, commentId, at, g.id, g.change === true); })();
 }
 
-/** The answers owed to a card's agent as the one message that hands them over, and the comments it delivers. */
-export function owedAnswersMessage(db: Database, taskId: string): { text: string; commentIds: string[]; ids: string[] } | null {
+/** The answers owed to a card's agent, or null when it has them all. */
+export function owedAnswersMessage(db: Database, taskId: string): OwedMessage | null {
   let rows: Row[] = [];
   try {
     rows = keptStatement(db, "SELECT id, question, answer, answer_comment_id FROM open_questions WHERE task_id = ? AND answer IS NOT NULL AND delivered_at IS NULL ORDER BY closed_at ASC, rowid ASC").all(taskId) as Row[];
   } catch { return null; }
   if (rows.length === 0) return null;
+  const answers = rows.map(owedOf);
   return {
-    text: rows.map((r) => `${openQuestionAnswerLead(owedOf(r))} ${String(r.answer)}`).join("\n\n"),
-    commentIds: [...new Set(rows.map((r) => r.answer_comment_id).filter((id): id is string => typeof id === "string" && !!id))],
-    ids: rows.map((r) => String(r.id)),
+    text: answers.map((a) => `${openQuestionAnswerLead(a)} ${a.answer}`).join("\n\n"),
+    commentIds: [...new Set(answers.map((a) => a.commentId).filter(Boolean))],
+    answers,
   };
 }
 
-/** Somebody else took charge of handing these over (the node that runs the card). */
-export function setDelivered(db: Database, ids: readonly string[]): void {
-  const mark = db.prepare("UPDATE open_questions SET delivered_at = ? WHERE id = ?");
+/** These very answers are with the agent. One changed meanwhile is another answering of the same row, and stays owed. */
+export function setDelivered(db: Database, answers: readonly OwedAnswer[]): void {
+  const mark = db.prepare("UPDATE open_questions SET delivered_at = ? WHERE id = ? AND COALESCE(answer_comment_id, '') = ?");
   const at = new Date().toISOString();
-  for (const id of ids) mark.run(at, id);
+  for (const a of answers) mark.run(at, a.id, a.commentId);
 }
 
 /**

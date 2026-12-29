@@ -7,9 +7,9 @@ impl TaskService<'_> {
     pub fn owed_answers(&self, task_id: &str) -> Option<topics_server_core::card_questions::OwedMessage> {
         topics_server_core::card_questions::owed_answers_message(self.db, task_id)
     }
-    /// Somebody else hands these over: the node that runs the card, or the brief of a new run.
-    pub fn answers_handed_over(&self, task_id: &str, ids: &[String]) -> Result<Option<Task>> {
-        topics_server_core::card_questions::set_delivered(self.db, ids)?;
+    /// These answers are with the agent: a node took them, a brief carries them, or it read them on the card.
+    pub fn answers_handed_over(&self, task_id: &str, answers: &[Value]) -> Result<Option<Task>> {
+        topics_server_core::card_questions::set_delivered(self.db, answers)?;
         self.questions_changed(task_id)
     }
     /// The questions of a card at work on a node, as the node lists them. The card when something changed.

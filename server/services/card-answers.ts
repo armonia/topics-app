@@ -9,7 +9,7 @@
  *   - in the queue: the brief of the next launch carries it.
  */
 import type { Database } from "bun:sqlite";
-import { recordAnswers, questionsAnswered, type GivenAnswer } from "./card-questions";
+import { recordAnswers, questionsAnswered, type AnsweredQuestion, type GivenAnswer } from "./card-questions";
 import type { Task } from "./task-shapes";
 import type { TaskDispatcher } from "./task-dispatcher-types";
 import { createTaskService } from "./tasks";
@@ -39,27 +39,35 @@ export function readGivenAnswers(raw: unknown): GivenAnswer[] | null {
   const given = raw.map((a) => ({
     id: typeof a?.id === "string" ? a.id : "",
     answer: typeof a?.answer === "string" ? a.answer.trim() : "",
+    ...(a?.change === true ? { change: true as const } : {}),
   }));
   const ids = new Set(given.map((g) => g.id));
   return given.every((g) => g.id && g.answer) && ids.size === given.length ? given : null;
 }
+
+/** An answer as the thread keeps it; a changed one shows what it was. */
+const answerLine = (q: AnsweredQuestion, answer: string): string => `${q.question} → ${q.before === undefined ? "" : `~~${q.before}~~ `}${answer}`;
 
 export function answerCardQuestions(
   deps: CardAnswerDeps,
   at: { projectId: string; taskId: string; signer: string; origin?: "api" | "interface" },
   raw: unknown,
 ): CardAnswerOutcome {
-  const given = readGivenAnswers(raw);
-  if (!given) return { ok: false, status: 400, code: "bad_answers", error: "answers must be a list of { id, answer }, each with its words" };
+  const listed = readGivenAnswers(raw);
+  if (!listed) return { ok: false, status: 400, code: "bad_answers", error: "answers must be a list of { id, answer }, each with its words" };
   const card = deps.svc.get(at.taskId, { projectId: at.projectId })?.task;
   if (!card) return { ok: false, status: 404, code: "not_found", error: "task not found" };
-  const asked = questionsAnswered(deps.db, at.taskId, given);
-  if (!asked) {
+  const answered = questionsAnswered(deps.db, at.taskId, listed);
+  if (!answered) {
     return { ok: false, status: 409, code: "question_closed", error: "this question is no longer open on the card: it was withdrawn or already answered. Nothing was sent." };
   }
+  // The answer it already has is no news: a node that took it and lost the reply is handed it again.
+  const given = listed.filter((g, i) => answered[i]!.before !== g.answer);
+  if (given.length === 0) return { ok: true, task: card };
+  const asked = answered.filter((q, i) => q.before !== listed[i]!.answer);
   const comment = deps.svc.addComment({
     taskId: at.taskId, author: at.signer, projectId: at.projectId, origin: at.origin,
-    content: given.map((g, i) => `${asked[i]!.question} → ${g.answer}`).join("\n"),
+    content: given.map((g, i) => answerLine(asked[i]!, g.answer)).join("\n"),
     // An annotation for whoever reads the thread: the answer travels on its own row, and a plain comment would
     // also stop a run on a node to start it over.
     quiet: true,

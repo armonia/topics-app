@@ -78,6 +78,7 @@ import { emptyRunBlocks } from "../services/task-dispatcher-remote-node-empty";
 import { dispatchTopicIsLive } from "../services/dispatch-topic-live";
 import { cloudPaceHoldReason } from "../usage/cloud-pace";
 import { decodeCol } from "../../shared/message-blob";
+import { READ_TAIL_MESSAGES, taskReadsOf } from "../services/answer-reads";
 
 /** Project id -> GitHub owner/repo, filled by the overflow's origin lookup: the cloud's per-repository refusals are read through it. */
 const projectSlugs = new Map<string, string>();
@@ -643,6 +644,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Last assistant prose in the session — the dispatcher mirrors it into a task
     // comment at delivery when the agent forgot comment_task, so a review always
     // carries the agent's own summary. Reads the local message store (sync).
+    /** What the agent read of its card: the results that show its answers, bodies loaded for the last messages only. */
+    getTaskReads: (sessionKey: string) => taskReadsOf(ctx.hydrateMessageBodies(ctx.loadLocalMessages(sessionKey, { withBlocks: false }).slice(-READ_TAIL_MESSAGES))),
     getLastAgentText: (sessionKey: string) => {
       try {
         const msgs = ctx.loadLocalMessages(sessionKey, { withBlocks: false });

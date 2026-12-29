@@ -51,14 +51,15 @@ export function createNodeQuestions(host: RemoteNodeHost, fetchPictures: FetchPi
     async handOver(taskId: string, node: NodeSlot): Promise<NodeAnswerOutcome | null> {
       const owed = svc.owedAnswers(taskId);
       if (!owed) return null;
-      const answers = svc.get(taskId)?.task.owedAnswers?.map(({ id, answer }) => ({ id, answer })) ?? [];
+      // `change`: the node may hold an earlier answer to the same question, which this one replaces.
+      const answers = owed.answers.map(({ id, answer }) => ({ id, answer, change: true as const }));
       const send = host.client?.answerRun;
       if (!send || node.delegation) return "no_road";
       let outcome: NodeAnswerOutcome;
       try { outcome = await send({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, answers }); }
       catch (err) { log(`node: answers of ${taskId} not sent, tried again at the next round`, err); return null; }
       if (outcome === "no_road") return outcome;
-      const task = svc.answersHandedOver(taskId, owed.ids);
+      const task = svc.answersHandedOver(taskId, owed.answers);
       if (task) host.emit(task);
       if (outcome === "closed") {
         try { svc.addComment({ taskId, author: "system", kind: "service", content: ANSWER_TOO_LATE }); } catch { /* best-effort */ }
