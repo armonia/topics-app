@@ -420,6 +420,10 @@ altre no: la macchina non è mai principale. Barra: `cargo test --release --test
   riprova a 15 s, 60 s, 5 e 30 minuti, poi al recupero seguente, che riparte dallo stesso punto anche dopo altro traffico o un
   riavvio a metà. Un canale senza accesso non conta. Ciò che resta fuori è una riga `recupero_incompleto` con
   l'intervallo, che `health` porta nel diario; diventa `recupero_ripreso` se un recupero dopo lo legge.
+- Un indirizzo di Discord che non risponde non ferma i messaggi (29/12: 76 s di ritardo su ognuno). L'apertura di un
+  collegamento HTTP ha 8 s in tutto, divisi fra gli indirizzi (con cinque, 1,6 s l'uno); quella del gateway 3 s per
+  indirizzo. La risposta non ha tetto: una richiesta tagliata e ripetuta scriverebbe due volte. `health` dice quando un
+  messaggio Discord è entrato oltre 20 s dopo essere stato scritto; di WhatsApp l'ora di scrittura non si conserva.
 - La salute dei canali (`health`, job «salute-canali» ogni 5 minuti) dice una riga quando porta un fatto nuovo: un
   messaggio perso, un turno fallito, un lavoro, una caduta. Una coda ferma (messaggi o turni) resta lo stesso fermo
   finché dentro c'è qualcosa di già visto. La memoria sta in `health.txt`. Al proprietario va solo «WhatsApp scollegato», e
