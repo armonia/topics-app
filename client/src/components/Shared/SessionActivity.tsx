@@ -36,6 +36,7 @@ import { timeToneClass, timeVoice } from './timeTone';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { TIER_DONE_BG, TIER_INPUT_BG } from '../../lib/selectionStyles';
 import { startVisibleInterval } from '../../state/documentVisibility';
+import '../../lib/i18n-surface-words';
 
 interface SessionActivityProps {
   /** topicId (chat) or terminalSessionId (terminal) — the subject key. */
@@ -263,7 +264,7 @@ function TopicPreviewLine({ topicId, className = '' }: {
       >
         {preview.from
           ? <span className="opacity-70" data-testid="topic-preview-from">{preview.from.kind === 'unknown' ? `${tr('sessionMessage.unknown')}: ` : tr('sessionMessage.fromName', { name: preview.from.name ?? tr(`sessionMessage.untitled.${preview.from.kind}`) })}</span>
-          : preview.role === 'user' && <span className="opacity-70">Tu: </span>}
+          : preview.role === 'user' && <span className="opacity-70">{tr('activity.you')} </span>}
         {preview.text}
       </span>
     </span>

@@ -1,3 +1,4 @@
+import { UNNAMED_CHAT } from '../../../../shared/chat-name';
 import { useChannelLabel } from '@/hooks/useChannelLabel';
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { MessageSquare, FolderTree, Globe, Plus, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText } from 'lucide-react';
@@ -715,7 +716,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       return raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
     }
     return (isUtilityPanelId(pane.id) ? utilityPanelName(pane.id, config.label) : pane.title)
-      || (pane.type === 'chat' ? 'New Chat' : config.label);
+      || (pane.type === 'chat' ? UNNAMED_CHAT : config.label);
   }, [tr, channelLabel]);
 
   const handleTabDragStart = useCallback((paneId: string) => (e: React.DragEvent) => {

@@ -495,8 +495,8 @@ test.describe("Sidebar — Fissati (pinning)", () => {
     const row = page.getByRole("treeitem", { name: new RegExp(name) });
     await expect(row).toBeVisible({ timeout: 10000 });
 
-    // Pin via the topic context menu ("Fissa"). exact: true — "Fissa" is a
-    // substring of "Rimuovi dai Fissati".
+    // Pin via the topic context menu ("Fissa"). exact: true, so no longer
+    // label that contains the word can match.
     await row.click({ button: "right" });
     const menu = page.getByRole("menu");
     await menu.waitFor({ state: "visible" });
@@ -547,7 +547,7 @@ test.describe("Sidebar — Fissati (pinning)", () => {
     await closedTile.click({ button: "right" });
     const menuUnpin = page.getByRole("menu");
     await menuUnpin.waitFor({ state: "visible" });
-    await menuUnpin.getByRole("menuitem", { name: "Rimuovi dai Fissati" }).click();
+    await menuUnpin.getByRole("menuitem", { name: "Togli pin" }).click();
     await expectServerPin(request, t.id, false);
     await expect(pinnedSection.getByRole("treeitem", { name: new RegExp(name) })).toHaveCount(0, { timeout: 10000 });
   });

@@ -15,6 +15,7 @@ import { usePaneStore } from '../../state/pane/store';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { useLocale, useT } from '../../hooks/useT';
 import { Spinner } from '../Shared/Spinner';
+import '../../lib/i18n-surface-words';
 
 interface SystemStatusPanelProps {
   enabled?: boolean;
@@ -105,7 +106,7 @@ export function SystemStatusPanel({ enabled = true }: SystemStatusPanelProps) {
           {/* Topics archive size — a real feature stat, clearly labeled. */}
           <StatusRow
             icon={<MessageSquare size={12} />}
-            label="Archiviati"
+            label={tr('systemStatus.archived')}
             value={`${status.topics.totalCount - status.topics.activeCount}`}
             detail={`${status.topics.totalCount} totali`}
             color="green"
@@ -144,7 +145,7 @@ export function SystemStatusPanel({ enabled = true }: SystemStatusPanelProps) {
         >
           {refreshing || loading ? <Spinner size="sm" tone="current" /> : <RefreshCw size={12} />}
           {refreshing
-            ? 'Aggiorno…'
+            ? tr('systemStatus.refreshing')
             : lastRefreshedAt !== null
               ? `aggiornato ${formatAgo(lastRefreshedAt)}`
               : 'Aggiorna'}

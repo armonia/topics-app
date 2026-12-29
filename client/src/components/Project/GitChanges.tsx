@@ -315,11 +315,11 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
       setOriginalContent('');
-      setModifiedContent(tr('surface.git.diffFailed', { why: errMessage(err) }));
+      setModifiedContent(tr('git.changes.diffFailed', { error: errMessage(err) }));
     } finally {
       if (!controller.signal.aborted) setLoadingDiff(false);
     }
-  }, [projectPath, compact, leggiEstremita]);
+  }, [projectPath, compact, leggiEstremita, tr]);
 
   /**
    * Un file come stava in un commit passato: `<hash>^` contro `<hash>`.
@@ -360,11 +360,11 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
       setOriginalContent('');
-      setModifiedContent(tr('surface.git.diffFailed', { why: errMessage(err) }));
+      setModifiedContent(tr('git.changes.diffFailed', { error: errMessage(err) }));
     } finally {
       if (!controller.signal.aborted) setLoadingDiff(false);
     }
-  }, [projectPath]);
+  }, [projectPath, tr]);
 
   const handleStage = useCallback(async (filePath: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -595,18 +595,18 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
       await gitApi.commit(projectPath, commitMessage);
       clearCommitMessage(commitMessage);
       await loadStatus();
-      toast.success('Committed!');
+      toast.success(tr('git.changes.committed'));
     } catch (err: unknown) {
       const motivo = errMessage(err);
       setCommitError(motivo);
-      toast.error(tr('surface.git.commitFailed', { why: motivo }));
+      toast.error(tr('git.changes.commitFailed', { error: motivo }));
       // Il pannello mostrava ancora lo stato di PRIMA del commit: rileggerlo è
       // l'unico modo di sapere se l'indice è rimasto davvero com'era.
       await loadStatus().catch(() => { /* già in errore: non se ne aggiunge un secondo */ });
     } finally {
       setCommitting(false);
     }
-  }, [commitMessage, clearCommitMessage, projectPath, loadStatus, toast]);
+  }, [commitMessage, clearCommitMessage, projectPath, loadStatus, toast, tr]);
 
   /**
    * Aggiorna: lo stato locale subito, il remote in sottofondo.
@@ -625,27 +625,27 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
     try {
       setPulling(true);
       const result = await gitApi.pull(projectPath);
-      toast.success(result.output || tr('surface.git.pullDone'));
+      toast.success(result.output || tr('git.changes.pulled'));
       await loadStatus();
     } catch (err: unknown) {
-      toast.error(tr('surface.git.pullFailed', { why: errMessage(err) }));
+      toast.error(tr('git.changes.pullFailed', { error: errMessage(err) }));
     } finally {
       setPulling(false);
     }
-  }, [projectPath, loadStatus, toast]);
+  }, [projectPath, loadStatus, toast, tr]);
 
   const handlePush = useCallback(async () => {
     try {
       setPushing(true);
       const result = await gitApi.push(projectPath);
-      toast.success(result.output || tr('surface.git.pushDone'));
+      toast.success(result.output || tr('git.changes.pushed'));
       await loadStatus();
     } catch (err: unknown) {
-      toast.error(tr('surface.git.pushFailed', { why: errMessage(err) }));
+      toast.error(tr('git.changes.pushFailed', { error: errMessage(err) }));
     } finally {
       setPushing(false);
     }
-  }, [projectPath, loadStatus, toast]);
+  }, [projectPath, loadStatus, toast, tr]);
 
   // --- Context menu portal ---
   /**
@@ -685,18 +685,18 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         {count === 1 && (
           <button onClick={handleBatchOpen} className={POPOVER_ITEM}>
             <FileText size={13} className="text-app-text-muted flex-shrink-0" />
-            {tr('surface.git.openDiff')}
+            {tr('git.changes.openDiff')}
           </button>
         )}
         {isUnstaged ? (
           <button onClick={handleBatchStage} className={POPOVER_ITEM}>
             <Plus size={13} className="text-green-500 flex-shrink-0" />
-            Stage {count > 1 ? `${count} Files` : 'File'}
+            {count > 1 ? tr('git.changes.stageMany', { n: count }) : tr('git.changes.stageOne')}
           </button>
         ) : (
           <button onClick={handleBatchUnstage} className={POPOVER_ITEM}>
             <Minus size={13} className="text-red-500 flex-shrink-0" />
-            Unstage {count > 1 ? `${count} Files` : 'File'}
+            {count > 1 ? tr('git.changes.unstageMany', { n: count }) : tr('git.changes.unstageOne')}
           </button>
         )}
         {isUnstaged && (
@@ -763,7 +763,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
               ) : (
                 <GitBranch size={12} />
               )}
-              {tr('surface.git.initRepo')}
+              {tr('git.changes.init')}
             </button>
           </div>
         );
@@ -771,7 +771,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
       return (
         <div className="flex flex-col items-center justify-center py-4 gap-1">
           <p className="text-red-500 text-mini">{error}</p>
-          <button onClick={loadStatus} className="text-mini text-primary hover:underline">{tr('surface.retry')}</button>
+          <button onClick={loadStatus} className="text-mini text-primary hover:underline">{tr('git.changes.retry')}</button>
         </div>
       );
     }
@@ -942,7 +942,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         {expanded && error && !notGit && (
           <div className="px-3 py-1">
             <p className="text-red-500 text-mini">{error}</p>
-            <button onClick={loadStatus} className="text-mini text-primary hover:underline">{tr('surface.retry')}</button>
+            <button onClick={loadStatus} className="text-mini text-primary hover:underline">{tr('git.changes.retry')}</button>
           </div>
         )}
         {expanded && hasData && (
@@ -1062,7 +1062,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       value={commitMessage}
                       onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
                       rows={1}
-                      placeholder={tr('surface.git.message')}
+                      placeholder={tr('git.changes.message')}
                       className="flex-1 min-w-0 resize-none px-1.5 py-0.5 text-mini leading-[16px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
                       onKeyDown={e => {
                         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -1181,7 +1181,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
           className="flex max-h-80 flex-col overflow-hidden"
         >
           <div className="px-3 py-2 text-mini font-medium text-app-text-tertiary uppercase tracking-wider flex-shrink-0">
-            {tr('git.history.title')}
+            {tr('git.history.heading')}
           </div>
           <CommitHistory
             projectPath={projectPath}
@@ -1359,7 +1359,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 value={commitMessage}
                 onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
                 rows={2}
-                placeholder={tr('surface.git.commitMessage')}
+                placeholder={tr('git.changes.commitMessage')}
                 className="w-full px-2 py-1.5 pr-7 text-compact leading-[17px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded resize-none text-app-text-heading placeholder-app-text-faint"
                 onKeyDown={e => {
                   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -1424,7 +1424,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                   <div className="flex items-center gap-1.5 px-2 py-1 select-none">
                     <AlertCircle size={11} className="text-red-500 flex-shrink-0" />
                     <span className="text-mini font-medium text-red-600 dark:text-red-400 uppercase tracking-wider">
-                      {tr('surface.git.conflicts', { n: fullConflictedFiles.length })}
+                      {tr('git.changes.conflicts', { n: fullConflictedFiles.length })}
                     </span>
                   </div>
                   {fullConflictedFiles.map(file => renderFullModeFileRow(file, 'unstaged'))}
@@ -1440,7 +1440,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
                     >
                       <FoldArrow open={stagedExpanded} />
-                      {tr('surface.git.staged', { n: fullStagedFiles.length })}
+                      {tr('git.changes.staged', { n: fullStagedFiles.length })}
                     </button>
                     <button
                       onClick={handleUnstageAll}
@@ -1463,7 +1463,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
                     >
                       <FoldArrow open={unstagedExpanded} />
-                      {tr('surface.git.changes', { n: fullUnstagedFiles.length })}
+                      {tr('git.changes.changes', { n: fullUnstagedFiles.length })}
                     </button>
                     <button
                       onClick={handleStageAll}
@@ -1751,7 +1751,7 @@ function CompactFileList({
             <div className="flex items-center gap-1.5 px-3 py-1 select-none">
               <AlertCircle size={11} className="text-red-500 flex-shrink-0" />
               <span className="text-mini font-medium text-red-600 dark:text-red-400 uppercase tracking-wider">
-                {tr('surface.git.conflicts', { n: conflictedFiles.length })}
+                {tr('git.changes.conflicts', { n: conflictedFiles.length })}
               </span>
             </div>
           </div>
@@ -1765,7 +1765,7 @@ function CompactFileList({
                 className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
               >
                 <FoldArrow open={stagedExpanded} />
-                {tr('surface.git.staged', { n: stagedFiles.length })}
+                {tr('git.changes.staged', { n: stagedFiles.length })}
               </button>
               <button
                 onClick={onUnstageAll}
@@ -1786,7 +1786,7 @@ function CompactFileList({
                 className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
               >
                 <FoldArrow open={unstagedExpanded} />
-                {tr('surface.git.changes', { n: unstagedFiles.length })}
+                {tr('git.changes.changes', { n: unstagedFiles.length })}
               </button>
               <button
                 onClick={onStageAll}

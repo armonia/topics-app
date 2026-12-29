@@ -24,7 +24,7 @@ test.describe.serial("Add pane → Browser on an empty client", () => {
     await page.keyboard.press("Escape");
 
     // Zero tabs → the Welcome empty state is showing.
-    await expect(page.getByText("Benvenuto in Topics")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Ti diamo il benvenuto in Topics")).toBeVisible({ timeout: 10_000 });
 
     // Header "+" palette → Browser.
     await page.getByTestId("new-tab-button").click();
@@ -32,6 +32,6 @@ test.describe.serial("Add pane → Browser on an empty client", () => {
 
     // A browser pane must actually mount: welcome gone, browser chrome visible.
     await expect(page.locator("[data-browser-pane]").first()).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText("Benvenuto in Topics")).toHaveCount(0);
+    await expect(page.getByText("Ti diamo il benvenuto in Topics")).toHaveCount(0);
   });
 });
