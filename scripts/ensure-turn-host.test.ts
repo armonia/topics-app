@@ -33,6 +33,10 @@ function fixture() {
   writeFileSync(join(crate, "Cargo.lock"), "# lock\n");
   writeFileSync(join(crate, "src", "main.rs"), "fn main() {}\n");
   writeFileSync(join(crate, "src", "shell", "guard.sh"), "# guard\n");
+  // The crate the turn host builds on: its sources count as the host's.
+  mkdirSync(join(tree, "native", "server-js", "src"), { recursive: true });
+  writeFileSync(join(tree, "native", "server-js", "Cargo.toml"), "[package]\nname = \"fake-js\"\n");
+  writeFileSync(join(tree, "native", "server-js", "src", "lib.rs"), "// js\n");
   const calls = join(root, "calls");
   const fake = join(root, "fake-build.sh");
   // Like cargo: writes the binary under $CARGO_TARGET_DIR when set, else ./target.
@@ -170,6 +174,7 @@ describe("ensure-turn-host.sh", () => {
     const crate = join(tree, "native", "turn-host");
     cpSync(join(f.crate, "src"), join(crate, "src"), { recursive: true });
     for (const file of ["Cargo.toml", "Cargo.lock"]) copyFileSync(join(f.crate, file), join(crate, file));
+    cpSync(join(f.tree, "native", "server-js"), join(tree, "native", "server-js"), { recursive: true });
     const run = (env: Record<string, string> = {}) =>
       spawnSync("/bin/bash", [SCRIPT, tree], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: f.root, TOPICS_TURN_HOST_BUILD_CMD: f.fake, TOPICS_TURN_HOST_TARGET_DIR: join(f.root, "shared-target"), ...env } });
     return { tree, crate, bin: join(crate, "target", "release", "turn-host"), run };
@@ -194,6 +199,7 @@ describe("ensure-turn-host.sh", () => {
     ["a source", "native/turn-host/src/main.rs"],
     ["a script under src/", "native/turn-host/src/shell/guard.sh"],
     ["the lock", "native/turn-host/Cargo.lock"],
+    ["the crate it builds on", "native/server-js/src/lib.rs"],
     ["the cargo configuration of the tree", ".cargo/config.toml"],
   ])("a shared target dir: %s that differs is built, never served by the kept binary", (_what, file) => {
     const f = fixture();

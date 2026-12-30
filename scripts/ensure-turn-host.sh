@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds the Rust turn host (native/turn-host) of a tree when its release binary
-# is missing or older than one of its sources (src/**, Cargo.toml, Cargo.lock).
+# is missing or older than one of its sources (src/**, Cargo.toml, Cargo.lock, and
+# the crate it builds on, native/server-js).
 #
 # WHY. Every native turn runs in that binary and nowhere else. It is a build
 # artefact, so a fresh checkout, a fallback tree or a release folder is born without
@@ -27,6 +28,9 @@ set -u
 
 tree="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 crate="$tree/native/turn-host"
+# The path dependency of the crate, relative to it: its sources are sources too.
+deps=""
+[ -d "$crate/../server-js" ] && deps="../server-js/src ../server-js/Cargo.toml"
 bin="$crate/target/release/turn-host"
 # A failed build leaves this behind: the same sources are not built again on every
 # crash relaunch of the server. It holds for a while only, because what broke a
@@ -44,13 +48,13 @@ without() {
 
 # The first source newer than $1, empty when none is.
 newer_source() {
-  find "$crate/src" "$crate/Cargo.toml" "$crate/Cargo.lock" -type f -newer "$1" -print 2>/dev/null | head -1
+  (cd "$crate" && find src Cargo.toml Cargo.lock $deps -type f -newer "$1" -print 2>/dev/null | head -1)
 }
 
 if [ -x "$bin" ]; then
   stale=$(newer_source "$bin")
   [ -z "$stale" ] && exit 0
-  say "binary older than ${stale#"$crate/"}: rebuilding"
+  say "binary older than $stale: rebuilding"
 else
   say "binary missing at $bin: building"
 fi
@@ -64,7 +68,7 @@ if [ -n "${TOPICS_TURN_HOST_TARGET_DIR:-}" ]; then
   # .cargo/config.toml of the tree is read by the build too.
   config=../../.cargo/config.toml
   [ -f "$crate/$config" ] || config=""
-  key=$(set -o pipefail; cd "$crate" && find src Cargo.toml Cargo.lock $config -type f \
+  key=$(set -o pipefail; cd "$crate" && find src Cargo.toml Cargo.lock $deps $config -type f \
     | LC_ALL=C sort | while IFS= read -r file; do printf '%s ' "$file"; sha256 <"$file" || exit 1; done | sha256 | cut -d' ' -f1) || key=""
   [ -n "$key" ] && kept="$TOPICS_TURN_HOST_TARGET_DIR/by-source/$key"
 fi
