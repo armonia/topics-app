@@ -183,12 +183,49 @@ pub fn scan(_: &str) -> Vec<ChatProcess> {
     Vec::new()
 }
 
-/// The processes that name one of these chats and whose parent is gone: the
-/// topmost one naming them hangs from init (or the user's systemd). What still
-/// hangs from a bridge or from the server is managed, and stays.
+/// The working directory of a live process; empty when it cannot be read.
+#[cfg(target_os = "linux")]
+fn cwd_of(pid: u32) -> String {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn cwd_of(pid: u32) -> String {
+    let Ok(out) = std::process::Command::new("/usr/sbin/lsof").args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"]).output() else { return String::new() };
+    String::from_utf8_lossy(&out.stdout).lines().find_map(|line| line.strip_prefix('n')).unwrap_or_default().to_string()
+}
+
+/// macOS names its temporary folders both with and without `/private`.
+#[cfg(unix)]
+fn bare(path: &str) -> &str {
+    let path = path.strip_prefix("/private").filter(|rest| rest.starts_with('/')).unwrap_or(path);
+    path.trim_end_matches('/')
+}
+
+/// Its folder or its configuration is temporary, or in the chat's worktree.
+/// Never an installed app, nor a daemon other work may share.
 #[cfg(unix)]
 #[allow(dead_code)] // the server's, not the turn host's
-pub fn orphans_of(keys: &HashSet<String>) -> Vec<ChatProcess> {
+fn is_test_server(pid: u32, command: &str, worktrees: &[String]) -> bool {
+    const CONFIG_FILES: [&str; 11] = [".toml", ".json", ".jsonc", ".yaml", ".yml", ".conf", ".js", ".ts", ".cjs", ".mjs", ".mts"];
+    let lower = command.to_lowercase();
+    if lower.contains("/applications/") || lower.contains(".app/contents/") || lower.contains("daemon") {
+        return false;
+    }
+    let temp = std::env::temp_dir().to_string_lossy().into_owned();
+    let roots: Vec<&str> = ["/tmp", "/var/tmp", "/var/folders", &temp].into_iter().chain(worktrees.iter().map(String::as_str)).map(bare).filter(|r| !r.is_empty()).collect();
+    let inside = |path: &str| roots.iter().any(|root| bare(path).strip_prefix(root).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')));
+    let config = |word: &str| CONFIG_FILES.iter().any(|end| word.ends_with(end)) && inside(word);
+    command.split(|c: char| c.is_whitespace() || c == '=').any(config) || inside(&cwd_of(pid))
+}
+
+/// The test servers that name one of these chats and whose parent is gone: the
+/// topmost process naming them hangs from init (or the user's systemd), and it
+/// passes `is_test_server`. What still hangs from a bridge or from the server
+/// is managed, and stays.
+#[cfg(unix)]
+#[allow(dead_code)] // the server's, not the turn host's
+pub fn orphans_of(keys: &HashSet<String>, worktrees: &[String]) -> Vec<ChatProcess> {
     let mut marked: std::collections::HashMap<u32, Carrier> = carriers(SESSION_ENV).into_iter().filter(|c| keys.contains(&c.value)).map(|c| (c.pid, c)).collect();
     if marked.is_empty() {
         return Vec::new();
@@ -203,28 +240,30 @@ pub fn orphans_of(keys: &HashSet<String>) -> Vec<ChatProcess> {
             Some((pid.parse().ok()?, (parent.parse().ok()?, command)))
         })
         .collect();
-    let orphaned = |pid: u32| {
+    // The orphaned process `pid` hangs from, itself included; none when it is managed.
+    let orphan_root = |pid: u32| {
         let mut seen = HashSet::new();
         let mut next = pid;
         while seen.insert(next) {
-            let Some(&(parent, command)) = processes.get(&next) else { return false };
+            let &(parent, command) = processes.get(&next)?;
             if INFRASTRUCTURE.iter().any(|name| command.contains(name)) {
-                return false;
+                return None;
             }
             if !marked.contains_key(&parent) {
-                return parent <= 1 || processes.get(&parent).is_some_and(|p| p.1.contains("systemd --user"));
+                let gone = parent <= 1 || processes.get(&parent).is_some_and(|p| p.1.contains("systemd --user"));
+                return gone.then_some((next, command));
             }
             next = parent;
         }
-        false
+        None
     };
-    let lost: Vec<u32> = marked.keys().copied().filter(|&pid| orphaned(pid)).collect();
+    let lost: Vec<u32> = marked.keys().copied().filter(|&pid| orphan_root(pid).is_some_and(|(root, command)| is_test_server(root, command, worktrees))).collect();
     with_start(lost.iter().filter_map(|pid| marked.remove(pid)))
 }
 
 #[cfg(not(unix))]
 #[allow(dead_code)]
-pub fn orphans_of(_: &HashSet<String>) -> Vec<ChatProcess> {
+pub fn orphans_of(_: &HashSet<String>, _: &[String]) -> Vec<ChatProcess> {
     Vec::new()
 }
 

@@ -8,13 +8,14 @@
  * named by pid AND start mark, so a reused pid is never mistaken for it. The
  * signal guard lets the chat (or its parent) stop them in a later command, and
  * archiving the chat stops them unless they were declared with `TOPICS_KEEP=1`.
- * A CLI that runs its own shell (Claude Code) records nothing: what it left
- * behind is found at archive time by the chat's name in the environment, once
- * the parent that started it is gone. Unix only.
+ * A CLI that runs its own shell (Claude Code) records nothing: a test server it
+ * left behind is found at archive time by the chat's name in the environment,
+ * once the parent that started it is gone. Unix only.
  */
 import type { Database } from "bun:sqlite";
 import { execFile } from "node:child_process";
-import { closeSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readlinkSync, readSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { getDatabase, isDatabaseOpen } from "../db";
 
 const MARK_ENV = "TOPICS_PROC_CALL";
@@ -23,6 +24,11 @@ const SESSION_ENV = "TOPICS_SESSION_KEY";
 const STOP_GRACE_MS = 3_000;
 /** Topics' own daemons outlive their parent on purpose and are shared by all chats. */
 const INFRASTRUCTURE = /ai-bridge|pty-bridge|turn-host/;
+/** Never stopped as an orphan: an installed app, or a daemon other work may share. */
+const NOT_A_TEST_SERVER = /\/Applications\/|\.app\/Contents\/|daemon/i;
+/** An argument that names a configuration or a script. */
+const CONFIG_FILE = /\.(toml|jsonc?|ya?ml|conf|[cm]?[jt]s)$/;
+const TEMP_ROOTS = ["/tmp", "/var/tmp", "/var/folders", tmpdir()];
 
 export interface ChatProcess {
   pid: number;
@@ -157,12 +163,35 @@ let reading: Promise<Carrier[]> | null = null;
 const sessionCarriers = (): Promise<Carrier[]> =>
   (reading ??= carriers(SESSION_ENV).finally(() => { reading = null; }));
 
+/** The working directory of a live process; empty when it cannot be read. */
+async function cwdOf(pid: number): Promise<string> {
+  if (linux) {
+    try { return readlinkSync(`/proc/${pid}/cwd`); } catch { return ""; }
+  }
+  return new Promise((resolve) => {
+    execFile("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], { encoding: "utf8", timeout: 5_000 }, (_, out) =>
+      resolve(/^n(.*)$/m.exec(out ?? "")?.[1] ?? ""));
+  });
+}
+
+/** macOS names its temporary folders both with and without `/private`. */
+const bare = (path: string): string => path.replace(/^\/private(?=\/)/, "").replace(/\/+$/, "");
+
+/** Its folder or its configuration is temporary, or in the chat's worktree. */
+async function isTestServer(pid: number, command: string, worktrees: readonly string[]): Promise<boolean> {
+  if (NOT_A_TEST_SERVER.test(command)) return false;
+  const roots = [...TEMP_ROOTS, ...worktrees].map(bare).filter(Boolean);
+  const inside = (path: string) => roots.some((root) => bare(path) === root || bare(path).startsWith(`${root}/`));
+  return command.split(/[\s=]+/).some((word) => CONFIG_FILE.test(word) && inside(word)) || inside(await cwdOf(pid));
+}
+
 /**
- * The processes that name one of these chats and whose parent is gone: the
- * topmost one naming them hangs from init (or the user's systemd). What still
- * hangs from a bridge or from this server is managed, and stays.
+ * The test servers that name one of these chats and whose parent is gone: the
+ * topmost process naming them hangs from init (or the user's systemd), and it
+ * passes `isTestServer`. What still hangs from a bridge or from this server is
+ * managed, and stays.
  */
-async function orphansOf(keys: ReadonlySet<string>): Promise<ChatProcess[]> {
+async function orphansOf(keys: ReadonlySet<string>, worktrees: readonly string[]): Promise<ChatProcess[]> {
   const marked = new Map((await sessionCarriers()).filter((c) => keys.has(c.value)).map((c) => [c.pid, c]));
   if (marked.size === 0) return [];
   const table = new Map<number, { parent: number; command: string }>();
@@ -170,18 +199,24 @@ async function orphansOf(keys: ReadonlySet<string>): Promise<ChatProcess[]> {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (m) table.set(Number(m[1]), { parent: Number(m[2]), command: m[3]! });
   }
-  const orphaned = (pid: number): boolean => {
+  /** The orphaned process `pid` hangs from, itself included; 0 when it is managed. */
+  const orphanRoot = (pid: number): number => {
     const seen = new Set<number>();
     for (let next = pid; !seen.has(next); ) {
       seen.add(next);
       const row = table.get(next);
-      if (!row || INFRASTRUCTURE.test(row.command)) return false;
+      if (!row || INFRASTRUCTURE.test(row.command)) return 0;
       if (marked.has(row.parent)) { next = row.parent; continue; }
-      return row.parent <= 1 || /systemd --user/.test(table.get(row.parent)?.command ?? "");
+      return row.parent <= 1 || /systemd --user/.test(table.get(row.parent)?.command ?? "") ? next : 0;
     }
-    return false;
+    return 0;
   };
-  return withStart([...marked.values()].filter((c) => orphaned(c.pid)));
+  const lost: Carrier[] = [];
+  for (const carrier of marked.values()) {
+    const root = orphanRoot(carrier.pid);
+    if (root && (await isTestServer(root, table.get(root)!.command, worktrees))) lost.push(carrier);
+  }
+  return withStart(lost);
 }
 
 /** Pids that stay whatever they name: what the Processes panel runs. Wired at boot. */
@@ -279,7 +314,11 @@ export async function ownedProcesses(sessionKey: string, db = database()): Promi
 export async function stopChatProcesses(sessionKey: string, db = database()): Promise<void> {
   if (!db || !sessionKey) return;
   const keys = db.query(`${TREE} SELECT k FROM mine`).all(sessionKey) as { k: string }[];
-  const rows: ChatProcess[] = [...(await liveRows(db, sessionKey)), ...(await orphansOf(new Set(keys.map((row) => row.k))))];
+  const worktrees = db
+    .query(`${TREE} SELECT w.abs_path AS path FROM topics t JOIN worktrees w ON w.id = t.worktree_id WHERE t.session_key IN (SELECT k FROM mine)`)
+    .all(sessionKey) as { path: string }[];
+  const orphans = await orphansOf(new Set(keys.map((row) => row.k)), worktrees.map((row) => row.path));
+  const rows: ChatProcess[] = [...(await liveRows(db, sessionKey)), ...orphans];
   if (rows.every((row) => row.keep)) return;
   const children = new Map<number, number[]>();
   for (const line of (await ps(["-axo", "pid=,ppid="])).split("\n")) {

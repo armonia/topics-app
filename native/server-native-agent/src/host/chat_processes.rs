@@ -75,12 +75,26 @@ fn keys(db: &Db, session_key: &str) -> HashSet<String> {
     })
 }
 
+/// The worktrees of the chat and its sub-agents.
+fn worktrees(db: &Db, session_key: &str) -> Vec<String> {
+    let found = db.read_blocking(|c| {
+        let sql = format!("{TREE} SELECT w.abs_path FROM topics t JOIN worktrees w ON w.id = t.worktree_id WHERE t.session_key IN (SELECT k FROM mine)");
+        let mut statement = c.prepare(&sql)?;
+        let rows = statement.query_map([session_key], |r| r.get(0))?;
+        rows.collect::<topics_server_core::rusqlite::Result<Vec<String>>>()
+    });
+    found.unwrap_or_else(|error| {
+        eprintln!("[chat-processes] read failed: {error}");
+        Vec::new()
+    })
+}
+
 /// Stops what the chat left running, recorded or orphaned, unless declared to
 /// stay. `spared` are pids that stay whatever they name: what the Processes
 /// panel runs. Blocking.
 pub fn stop(db: &Db, session_key: &str, spared: &[u32]) {
     let mut recorded = live(db, session_key);
-    recorded.extend(chat_procs::orphans_of(&keys(db, session_key)));
+    recorded.extend(chat_procs::orphans_of(&keys(db, session_key), &worktrees(db, session_key)));
     if recorded.iter().all(|p| p.keep) {
         return;
     }
@@ -151,25 +165,31 @@ mod tests {
         let _ = std::fs::remove_file(&file);
         let schema = Connection::open(&file).unwrap();
         schema.execute_batch(include_str!("../../../../server/db/migrations/20261227134216-chat-processes.sql")).unwrap();
-        schema.execute_batch("CREATE TABLE subagents (parent_session_key TEXT, session_key TEXT, adopted_at TEXT);").unwrap();
+        schema.execute_batch("CREATE TABLE subagents (parent_session_key TEXT, session_key TEXT, adopted_at TEXT); CREATE TABLE topics (session_key TEXT, worktree_id TEXT); CREATE TABLE worktrees (id TEXT, abs_path TEXT);").unwrap();
         drop(schema);
         let db = Db::new(Some(file.clone()), ["chat_processes".to_string()]);
 
         let key = format!("topic:orphan-{}", std::process::id());
-        let start = |session: &str| {
-            let line = "sleep 300 >/dev/null 2>&1 & echo $!";
-            let out = std::process::Command::new("/bin/bash").args(["-c", line]).env("TOPICS_SESSION_KEY", session).output().unwrap();
+        let start_as = |session: &str, line: &str, dir: std::path::PathBuf| {
+            let line = format!("{line} >/dev/null 2>&1 & echo $!");
+            let out = std::process::Command::new("/bin/bash").args(["-c", &line]).current_dir(dir).env("TOPICS_SESSION_KEY", session).output().unwrap();
             let pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
             // Until its `exec` ends the process is still the shell's copy.
             std::thread::sleep(Duration::from_millis(200));
             ChatProcess { pid, started: chat_procs::started_of(pid).unwrap(), keep: false }
         };
+        let start = |session: &str| start_as(session, "sleep 300", std::env::temp_dir());
         let (lost, spared, another) = (start(&key), start(&key), start(&format!("{key}-other")));
+        // Outside a temporary folder and any worktree: not a test server.
+        let elsewhere = start_as(&key, "sleep 300", "/".into());
+        let daemon = start_as(&key, "exec -a shared-daemon sleep 300", std::env::temp_dir());
+        let app = start_as(&key, "exec -a /Applications/Demo.app/Contents/MacOS/demo sleep 300", std::env::temp_dir());
         stop(&db, &key, &[spared.pid]);
-        assert!(!alive(&lost), "an orphan of the chat stops with it");
+        assert!(!alive(&lost), "a test server of the chat stops with it");
         assert!(alive(&spared) && alive(&another));
+        assert!(alive(&elsewhere) && alive(&daemon) && alive(&app));
 
-        chat_procs::stop(&[spared, another], 0, Duration::from_millis(500));
+        chat_procs::stop(&[spared, another, elsewhere, daemon, app], 0, Duration::from_millis(500));
         let _ = std::fs::remove_file(&file);
     }
 }
