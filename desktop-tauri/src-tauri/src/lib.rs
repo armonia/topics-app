@@ -88,6 +88,7 @@ mod chords_win;
 mod browser_eval;
 #[cfg(target_os = "macos")]
 mod browser_identity;
+mod browser_audio;
 mod browser_profile;
 #[cfg(target_os = "macos")]
 #[doc(hidden)]
@@ -119,10 +120,14 @@ mod browser_background;
 mod browser_dialogs;
 mod browser_panes;
 mod shortcuts_menu;
+mod server_fallback;
+mod server_launch;
 mod sidecar_boot;
 mod updater_background;
 mod refresh_rate;
 mod window_chrome;
+mod window_flight;
+use window_recompose::trace as window_trace;
 mod window_handoff;
 mod window_spaces;
 mod window_tear_off;
@@ -578,20 +583,20 @@ pub fn run() {
             browser_panes::browser_animate_bounds,
             browser_panes::browser_raise,
             browser_panes::browser_close,
-            browser_panes::browser_purge_data_store,
-            browser_panes::browser_purge_cache,
-            browser_panes::browser_agent_may_open,
-            browser_panes::browser_keep_separate,
-            browser_panes::browser_site_data_records,
-            browser_panes::browser_forget_site,
-            browser_panes::browser_reap_data_stores,
-            browser_panes::browser_reap_store_caches,
+            browser_panes::data_stores::browser_purge_data_store,
+            browser_panes::data_stores::browser_purge_cache,
+            browser_panes::data_stores::browser_agent_may_open,
+            browser_panes::data_stores::browser_keep_separate,
+            browser_panes::site_data::browser_site_data_records,
+            browser_panes::site_data::browser_forget_site,
+            browser_panes::store_reaper::browser_reap_data_stores,
+            browser_panes::store_reaper::browser_reap_store_caches,
             browser_panes::browser_claim,
             browser_panes::browser_list,
             browser_panes::browser_eval_js,
             browser_panes::browser_screenshot,
-            browser_panes::browser_pane_get_cookies,
-            browser_panes::browser_pane_set_cookies,
+            browser_panes::cookies::browser_pane_get_cookies,
+            browser_panes::cookies::browser_pane_set_cookies,
             browser_panes::browser_exec_js,
             browser_panes::browser_back,
             browser_panes::browser_forward,
@@ -600,26 +605,28 @@ pub fn run() {
             browser_panes::browser_toggle_devtools,
             browser_panes::browser_devtools_open,
             browser_panes::browser_try_suspend,
+            browser_audio::browser_set_muted,
+            browser_audio::browser_audio_states,
             browser_panes::browser_release_focus,
             browser_panes::browser_focus_pane,
             browser_panes::browser_nav_entries,
             browser_panes::browser_go_to_index,
             #[cfg(debug_assertions)]
-            browser_panes::fps_report,
-            browser_panes::focus_read,
+            browser_panes::selftests::fps_report,
+            browser_panes::selftests::focus_read,
             #[cfg(debug_assertions)]
-            browser_panes::focus_grab_browser,
+            browser_panes::selftests::focus_grab_browser,
             #[cfg(debug_assertions)]
-            browser_panes::focus_grab_window,
+            browser_panes::selftests::focus_grab_window,
             #[cfg(debug_assertions)]
-            browser_panes::focus_report,
-            browser_panes::browser_take_download_events,
-            browser_panes::browser_take_nav_errors,
-            browser_panes::browser_take_new_tabs,
-            browser_panes::browser_active_popup,
-            browser_panes::browser_close_popup,
-            browser_panes::browser_take_nav_state,
-            browser_panes::browser_download_progress,
+            browser_panes::selftests::focus_report,
+            browser_panes::downloads::browser_take_download_events,
+            browser_panes::nav_events::browser_take_nav_errors,
+            browser_panes::popups::browser_take_new_tabs,
+            browser_panes::popups::browser_active_popup,
+            browser_panes::popups::browser_close_popup,
+            browser_panes::nav_events::browser_take_nav_state,
+            browser_panes::downloads::browser_download_progress,
             sidecar_boot::updater_check,
             sidecar_boot::updater_install,
             updater_background::updater_note_activity,
@@ -632,6 +639,7 @@ pub fn run() {
             window_chrome::window_detach_space,
             window_chrome::window_focus_label,
             window_spaces::window_show_pane,
+            window_flight::window_fly_home,
             window_spaces::window_spaces_saved,
             window_spaces::window_space_forget,
             window_tear_off::window_drag_track,
@@ -648,7 +656,9 @@ pub fn run() {
             // The boot verdict, for the single-page app's own offline state: the reconnect page
             // says it too, but only a document navigation ever reaches that page.
             boot_degraded::boot_degraded,
-            boot_degraded::boot_degraded_clear
+            boot_degraded::boot_degraded_clear,
+            // Said to the person after the way back to Bun (`server_fallback.rs`).
+            server_fallback::server_notice
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

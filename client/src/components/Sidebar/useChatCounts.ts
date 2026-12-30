@@ -1,10 +1,11 @@
-import { Bot, Globe, Kanban, MessageCircleQuestion, Server } from 'lucide-react';
+import { Bot, Globe, Kanban, MessageCircleQuestion, Server, Volume2 } from 'lucide-react';
 import { listenLabel, reachableFromNetwork, type RunningServiceSummary } from '../../../../shared/background-work';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import type { RowState } from '../../lib/rowState';
 import { taskCardPhase } from '../../lib/taskCardState';
 import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { togglePageAudio, useAudiblePages } from '../../state/pageAudio';
 import type { RowSegment } from './RowCounts';
 import type { SubagentsToggleState } from './SubagentsToggle';
 import type { TopicCardsChipState } from './TopicCardsNest';
@@ -60,8 +61,22 @@ export function serversSegment(tr: ReturnType<typeof useT>, services: readonly R
   return { id: 'servers', icon: Server, n: running.length, label: tr(lan ? 'topic.serverOnLan' : 'topic.serverOn', { where }), lan, testId: 'row-server-sign' };
 }
 
+/** The pages of a chat that can be heard now: who makes the sound, and the click that stops it (MEDIA-07). */
+function useSoundSegment(topicId: string | undefined, pages: TopicPagesChipState | undefined): RowSegment | null {
+  const tr = useT();
+  const playing = useAudiblePages(topicId ? [...new Set([topicId, ...(pages?.pages ?? []).map((p) => p.contextId)])] : []);
+  if (playing.length === 0) return null;
+  const names = playing.flatMap((id) => pages?.pages.find((p) => p.contextId === id)?.title || []).join(', ');
+  return {
+    id: 'sound', icon: Volume2, n: playing.length, testId: 'topic-sound-chip',
+    label: names ? tr('sidebar.sound.named', { names }) : tr('sidebar.sound'),
+    onPress: () => playing.forEach(togglePageAudio),
+  };
+}
+
 /** The counts of a chat's row, in the order they would give way. */
-export function useChatCounts({ here, state, subagents, cards, pages, servers, onAsk }: {
+export function useChatCounts({ topicId, here, state, subagents, cards, pages, servers, onAsk }: {
+  topicId?: string;
   here: readonly string[];
   state: RowState;
   subagents?: SubagentsToggleState;
@@ -72,7 +87,8 @@ export function useChatCounts({ here, state, subagents, cards, pages, servers, o
 }): RowSegment[] {
   const tr = useT();
   const asked = useQuestionSegment(here, state, onAsk);
-  const out: RowSegment[] = asked ? [asked] : [];
+  const sound = useSoundSegment(topicId, pages);
+  const out: RowSegment[] = [sound, asked].filter((s) => s !== null);
   if (subagents && subagents.count > 0) {
     out.push({
       id: 'subagents', icon: Bot, n: subagents.count, label: subagents.label, urgent: subagents.needsYou, working: subagents.agents > 0,

@@ -429,7 +429,7 @@ describe.skipIf(process.platform === "win32")("a build left in the group by a su
       expect(orphan, "no child reparented").toBeDefined();
       const table = (await readProcessTable())!;
       // The real rows, groups included; only the CPU is stated.
-      const rows = heatRows({ at: 0, rows: table as never, instantCpu: (r) => (r.pid === orphan ? 100 : 0), ticks: null, probed: null });
+      const rows = heatRows({ at: 0, rows: table as never, instantCpu: (r) => (r.pid === orphan ? 100 : 0), ticks: null, probed: null, gone: { server: 0, agents: 0 } });
       const governor = createBudgetGovernor({
         read: () => ({ used: 30, budget: 9.6 }),
         signalTree: signalProcessTree,

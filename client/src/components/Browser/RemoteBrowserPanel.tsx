@@ -1212,6 +1212,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
           >
             <div className="absolute inset-0 z-[5]" data-testid="browser-dom-cobrowse">
               <DomCoBrowse
+                contextId={contextId}
                 registerDomSink={browser.registerDomSink}
                 registerFocusSink={browser.registerFocusSink}
                 sendInput={browser.sendInput}

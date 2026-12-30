@@ -46,12 +46,14 @@ import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import {
   BrowserTabIcon, BrowserTabMenuButton, BrowserTabCornerMark, BrowserTabTakeControl,
 } from '../Browser/BrowserTabChrome';
+import { getBrowserContextFromPaneId } from '../../state/pane/adapters/paneConfig';
+import { PageSoundButton } from '../Browser/PageSoundButton';
 import { useBrowserKindNames } from '../Browser/browserKindNames';
 import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
 import { prefetchTabSheet } from '../Shared/tabSheetLazy';
 import type { TabSheetActions } from '../Shared/tabSheetTypes';
 import { openTabSheet } from '../../state/tabSheet';
-import { hasPathField } from '../../lib/tabPathField';
+import { useTabFieldGesture } from './useTabFieldGesture';
 import { FolderTabWords } from '../Shared/FolderTabWords';
 import { getBrowserPaneChrome } from '../../state/browserPaneChrome';
 import { browserTabLabel, browserTabSubtitle, NEW_TAB_LABEL } from '../../lib/browserTabLabel';
@@ -667,8 +669,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     if (paneId) openTabSheet(paneId, 'commands');
   }, { enabled: isTouch });
 
-  /** The tab whose address the last click asked for: its double click is not a rename. */
-  const addressAsked = useRef<string | null>(null);
+  const tabField = useTabFieldGesture(tabLongPress);
 
   const handleContextMenu = useCallback((paneId: string) => (e: React.MouseEvent) => {
     // The field inside a portalled sheet keeps its own menu (see `fromThisTab`).
@@ -1497,22 +1498,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
           : null;
         const compactInnerLayout = densityMode !== 'full';
         const shortTitle = asTitle && !crumb && label.length <= SHORT_TITLE;
-        // CLICK THE TAB AND ITS ADDRESS IS EDITED THERE (`TabAddressField`). Only
-        // on the tab you are already looking at: the first click on another tab
-        // still means "bring me there", and the second of a double click on it
-        // is a rename. On this one the second click is the field's: a word.
-        // The project's piece of a title is no tab: its click shows the other projects (LAYOUT-TITLE-02).
-        const pathTab = hasPathField(pane) && !crumb;
-        const editAddress = (pathTab || (pane.type === 'browser' && !isNewTab)) && isFullyActive
-          ? (e: React.MouseEvent) => {
-            const edit = pathTab ? () => openTabSheet(pane.id, 'address') : getBrowserPaneChrome(pane.id)?.commands.editAddress;
-            if (!edit) return;
-            e.stopPropagation();
-            if (e.detail > 1 || tabLongPress.consumeClick()) return;
-            addressAsked.current = pane.id;
-            edit();
-          }
-          : undefined;
+        // CLICK THE TAB AND ITS ADDRESS IS EDITED THERE (`useTabFieldGesture`).
+        const field = tabField.fieldOf(pane, { active: isFullyActive, isNewTab, crumb: !!crumb });
+        const editAddress = field.onClick;
         const denseBrowserExtras = densityMode !== 'full'
           && frozenTabWidth >= DENSE_TAB_MENU_MIN_WIDTH;
         const browserExtrasClass = densityMode === 'full'
@@ -1656,14 +1644,14 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             onClick={(e) => {
               if (!crumb && fromThisTab(e)) editAddress?.(e);
               if (e.isPropagationStopped() || tabLongPress.consumeClick()) return;
-              addressAsked.current = null;
+              tabField.asked.current = null;
               if (crumb) setLevelOpen((was) => !was); else onActivate(pane.id);
             }}
             // Enter on the tab, where Esc and Shift+F10 leave the focus.
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.target !== e.currentTarget || crumb) return;
               e.preventDefault();
-              const edit = !editAddress ? undefined : pathTab ? () => openTabSheet(pane.id, 'address') : getBrowserPaneChrome(pane.id)?.commands.editAddress;
+              const edit = field.opener();
               if (edit) edit(); else onActivate(pane.id);
             }}
             aria-haspopup={crumb ? 'menu' : undefined}
@@ -1676,7 +1664,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // the zoom has its button, its menu and its key (LAYOUT-34). With
             // no `onPinPane` from the host a preview stays one.
             onDoubleClick={(e) => {
-              if (!fromThisTab(e) || crumb || addressAsked.current === pane.id) return;
+              if (!fromThisTab(e) || crumb || tabField.asked.current === pane.id) return;
               if (pane.preview) onPinPane?.(pane.id);
               startPaneRename(pane, { onRenameChat, onRenameBrowser }, toast, tr);
             }}
@@ -1743,7 +1731,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               // or its console errors are a mark on its corner.
               <span className="relative flex flex-shrink-0">
                 <BrowserTabIcon paneId={pane.id} url={pane.url || getBrowserPaneUrl(pane.id) || ''} />
-                <BrowserTabCornerMark paneId={pane.id} />
+                <BrowserTabCornerMark paneId={pane.id} sound={isSquareInactive || browserExtrasClass !== ''} />
               </span>
             ) : isClaudeCodeTab ? (
               <span className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
@@ -1784,9 +1772,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             <TabWords address={tabAddress} grow={!asTitle} onClick={editAddress}>
             <TabRename paneId={pane.id} name={label}><TabLabel
               className={`${isSquareInactive ? 'hidden' : `truncate ${shortTitle ? 'flex-none' : `${asTitle ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : crumb ? 'min-w-0' : 'min-w-14'}`}`} ${pane.preview ? 'italic' : ''} ${
-                (pane.type === 'browser' || pathTab) && isFullyActive ? 'cursor-text' : ''
+                (pane.type === 'browser' || field.pathTab) && isFullyActive ? 'cursor-text' : ''
               }`}
-              sheetDoor={pathTab || (pane.type === 'browser' && !isNewTab)}
+              sheetDoor={field.isField}
               subjectId={pane.type === 'chat' ? pane.topicId : termSid}
               projectPath={pane.type === 'project' && !isSelected ? pane.projectPath : undefined}
               onClick={editAddress}
@@ -1823,6 +1811,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               <span className={`tab-extras ${isSquareInactive ? 'hidden' : browserExtrasClass}`}>
                 {!denseBrowserExtras && <BrowserTabTakeControl paneId={pane.id} />}
                 <BrowserTabMenuButton paneId={pane.id} />
+                {!denseBrowserExtras && <PageSoundButton contextId={getBrowserContextFromPaneId(pane.id)} whenQuiet />}
               </span>
             )}
             {/* ZONE 3, THE SLOT: one signal at rest, one command under the

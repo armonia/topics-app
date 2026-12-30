@@ -31,7 +31,7 @@
  * and the dots stay away until there is something behind them.
  */
 import { useCallback } from 'react';
-import { RotateCw, MoreVertical, MonitorSmartphone, Puzzle, WifiOff, WifiLow, Bot, Gauge, CirclePause, Hand } from 'lucide-react';
+import { RotateCw, MoreVertical, MonitorSmartphone, Puzzle, WifiOff, WifiLow, Bot, Gauge, CirclePause, Hand, Volume2 } from 'lucide-react';
 import { browserCornerMark, browserTabKind, type BrowserTabKind } from './browserTabKind';
 import { BrowserFavicon } from './BrowserFavicon';
 import {
@@ -44,6 +44,8 @@ import { machineMemoryMb } from '../../lib/shell/heavyPanes';
 import { pageSharePct } from './pausedUsage';
 import { pctPlaceholders } from '../../lib/machineBusy';
 import { Spinner } from '../Shared/Spinner';
+import { usePageAudio } from '../../state/pageAudio';
+import { getBrowserContextFromPaneId } from '../../state/pane/adapters/paneConfig';
 
 const CPU_CORES = Math.max(1, (globalThis.navigator?.hardwareConcurrency ?? 1) || 1);
 
@@ -124,15 +126,20 @@ export function BrowserTabIcon({ paneId, url }: { paneId: string; url: string })
  * button (`BrowserTabTakeControl`), because a 10px corner on the favicon sits
  * on the Reload button, which fills the favicon's box.
  */
-export function BrowserTabCornerMark({ paneId }: { paneId: string }) {
+export function BrowserTabCornerMark({ paneId, sound = false }: { paneId: string; /** Say here that the page plays: the tab has no room for its speaker. */ sound?: boolean }) {
   const chrome = useBrowserPaneChrome(paneId);
   const t = useT();
+  const audio = usePageAudio(sound ? getBrowserContextFromPaneId(paneId) ?? undefined : undefined);
   if (!chrome) return null;
   const kind = browserTabKind(chrome);
   const errors = chrome.consoleErrors ?? 0;
   const mark = browserCornerMark(kind, errors);
   if (mark === 'kind' && kind) return <KindMark chrome={chrome} kind={kind} />;
   if (mark === 'errors') return <ConsoleCue errors={errors} />;
+  if (audio?.playing && !audio.muted) {
+    return <span className="tab-corner-mark bg-app-bg ring-1 ring-app-bg text-app-text-secondary" title={t('browser.sound.playing')}
+      aria-label={t('browser.sound.playing')} role="img" data-testid="browser-tab-sound-mark"><Volume2 size={9} /></span>;
+  }
   if (chrome.nativeHostStatus?.sharing && chrome.nativeHostStatus.devices > 0) {
     const label = chrome.nativeHostStatus.devices === 1
       ? t('browser.tab.hostWatchingOne')

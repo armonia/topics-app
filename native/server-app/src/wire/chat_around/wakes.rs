@@ -13,7 +13,7 @@ use tokio::runtime::{Handle, RuntimeFlavor};
 use tokio::task::JoinHandle;
 use topics_server_agents_around::agents::subagent_exit::{self, ReportLanguage};
 use topics_server_agents_around::agents::wake_window::{self, WakeEntry, WakeWindows};
-use topics_server_chat::api::{insert_restart_notification, HeldTurns};
+use topics_server_chat::api::{insert_assistant_notice, insert_restart_notification, HeldTurns};
 use topics_server_chat::ports::ResumeRole;
 use topics_server_chat::resume::boot_partial_sweep::restart_notification_frame;
 use topics_server_chat_around::goal_continuation::{continuation_body, continuation_outcome, GoalContinuation, LoopAction, LoopCounters, Resend, TurnEnd};
@@ -487,25 +487,8 @@ impl GoalHost for GoalWorld {
     fn append_assistant_notice<'a>(&'a self, session_key: &'a str, content: &'a str, blocks_json: &'a str) -> PortFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let app = self.app.upgrade().ok_or("the server is stopping")?;
-            let id = crate::wire::chat_api::new_row_id();
-            let (row, session, content, blocks) = (id.clone(), session_key.to_string(), content.to_string(), blocks_json.to_string());
-            app.ctx
-                .db
-                .write(move |db| {
-                    let max: i64 = db.query_row("SELECT COALESCE(MAX(sort_order), -1) AS mo FROM messages WHERE session_key = ?", [&session], |r| r.get(0))?;
-                    let parent: Option<String> = db
-                        .query_row("SELECT id FROM messages WHERE session_key = ? ORDER BY sort_order DESC, rowid DESC LIMIT 1", [&session], |r| r.get(0))
-                        .optional()?;
-                    db.execute(
-                        "INSERT INTO messages (id, session_key, role, content, blocks, partial, timestamp, sort_order, parent_id, branch_index)
-                         VALUES (?, ?, 'assistant', ?, ?, 0, ?, ?, ?, 0)",
-                        params![row, session, content, blocks, iso_time(now_ms()), max + 1, parent],
-                    )?;
-                    Ok(())
-                })
-                .await
-                .map_err(|e| e.to_string())?;
-            Ok(id)
+            let (session, content, blocks) = (session_key.to_string(), content.to_string(), blocks_json.to_string());
+            app.ctx.db.write(move |db| insert_assistant_notice(db, &session, &content, &blocks)).await.map_err(|e| e.to_string())
         })
     }
 

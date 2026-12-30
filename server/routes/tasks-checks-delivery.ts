@@ -51,7 +51,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
   /**
    * OTHER GATES A DELIVERY CAN BE WAITING ON, besides `checksGate` itself.
    *
-   * `previewGate` (tasks-guards.ts) is built after this module and runs
+   * `previewGate` (tasks-delivery-gate.ts) is built after this module and runs
    * BEFORE the checks round, so `settleDelivery` must not treat "the checks
    * gate isn't running" as "nothing is running": a round that only ever
    * reached the preview leg would be re-issued while that leg is still

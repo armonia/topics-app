@@ -26,7 +26,7 @@ import {
   Hand, CornerUpLeft, ArrowUpRight, ArrowLeft, ArrowRight, Search, Square, Settings, RotateCw, Wrench,
   MonitorSmartphone, PanelTop, LayoutGrid, X, Pin, PinOff, Link2, Maximize2, Maximize, Minimize2,
   Columns2, Layers, Check, Plus, ExternalLink, Combine, Trash2, Code2, Copy, Share, Edit3,
-  PanelRight, PanelLeft, PanelBottom, Proportions,
+  PanelRight, PanelLeft, PanelBottom, Proportions, Volume2, VolumeX,
 } from 'lucide-react';
 import type { KindCommands } from './tabSheetKindTypes';
 
@@ -121,6 +121,8 @@ export interface TabSheetModel extends KindCommands {
     openInProject?: () => void;
     backToSpawner?: () => void;
   };
+  /** The speaker of a page that can make a sound here. */
+  sound?: { muted: boolean; toggle: () => void };
   find?: () => void;
   /** The browser's history, address and size: the two strips of its sheet. */
   browser?: {
@@ -315,6 +317,7 @@ export function buildTabSheetEntries(m: TabSheetModel): SheetEntry[] {
   if (c.openAsTab) out.push(action({ id: 'open-as-tab', label: t('topicBrowser.openAsTab'), icon: ExternalLink, onSelect: c.openAsTab, testId: 'tab-sheet-open-as-tab' }));
   if (c.openInProject) out.push(action({ id: 'open-in-project', label: t('board.task.openTabInProject'), icon: ArrowUpRight, onSelect: c.openInProject, testId: 'tab-menu-open-in-project', title: t('board.task.openTabInProjectTitle') }));
   if (c.backToSpawner) out.push(action({ id: 'back-to-spawner', label: t('browser.spawner.title'), icon: CornerUpLeft, onSelect: c.backToSpawner, testId: 'browser-tab-spawner' }));
+  if (m.sound) out.push(action({ id: 'sound', label: t(m.sound.muted ? 'browser.sound.turnOn' : 'browser.sound.turnOff'), icon: m.sound.muted ? VolumeX : Volume2, onSelect: m.sound.toggle, testId: 'tab-sheet-sound' }));
 
   // 3. SEARCH, then the rows of this kind of tab.
   if (m.find) {

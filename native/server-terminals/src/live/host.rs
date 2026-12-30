@@ -206,9 +206,9 @@ impl McpHost for Pane<'_> {
         topics_server_metering::machine::session_token::issue_session_token_file(Path::new(home), session_key).map_err(|e| e.to_string())
     }
     fn bridge_launch(&self, flags: &[String]) -> (String, Vec<String>) {
-        // The MCP server of a pane is still the TypeScript script, run by `bun`.
-        let exec = on_path("bun").unwrap_or_else(|| "bun".into());
-        topics_server_mcp::bridge_argv::topics_mcp_bridge_launch(flags, &self.root.join("server/lib"), &exec, |p| p.exists())
+        // Bun runs the script of a checkout; without either, this program is the bridge.
+        let bun = on_path("bun");
+        topics_server_mcp::bridge_argv::bridge_launch_or_own(flags, &self.root.join("server/lib"), bun.as_deref(), std::env::current_exe().ok(), |p| p.exists())
     }
     fn resolve_inherited_mcp(&self) -> InheritedMcp {
         let var = |name: &str| std::env::var(name).ok();

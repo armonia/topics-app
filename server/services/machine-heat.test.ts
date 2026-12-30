@@ -1,12 +1,13 @@
 /** @covers TURN-CEILING-05, TURN-CEILING-06 */
 import { ofPersonalShell } from "./orphan-thaw";
 import { describe, expect, test } from "bun:test";
-import { agentProcesses, createPersonalShells, type HeatRow } from "../lib/heat-jobs";
+import { agentProcesses, createPersonalShells, heaviest, type HeatRow } from "../lib/heat-jobs";
 import { heatTargets } from "../lib/heat-targets";
 import { heatSignal, heatStuck, heatWait, trHeatIt } from "../../shared/machine-heat-words";
 import { CALM_HEAT, type HeatSnapshot } from "../../shared/machine-heat";
 import { loadWaitOf } from "../lib/load-wait";
 import { createMachineHeat, createOwnShare, judgeHeat, setSharedMachineHeat, type HeatSample, type PausableJob } from "./machine-heat";
+import { heatReading } from "../boot/turn-ceiling-wiring";
 import { createTurnCeiling, setSharedTurnCeiling, turnCeilingDefaults } from "./turn-ceiling";
 
 const HOT: HeatSample = { cpuPct: 97, gpuPct: null, thermal: null, loadPerCore: 1.2, memoryPressure: false };
@@ -55,9 +56,10 @@ function rig() {
     machine: "Mac",
     cores: 12,
     enabled: () => state.enabled,
+    heaviest: () => heaviest(state.rows, agentProcesses(state.rows, owners()), 100, { server: 0, agents: 0 }),
   });
   const ceiling = createTurnCeiling(
-    { now: () => state.now, activeSessions: () => ["topic:person-before"], loadPerCore: () => null, heat: () => (heat.level() >= 3 ? "hot" : null), setTimer: () => 1, clearTimer: () => {} },
+    { now: () => state.now, activeSessions: () => ["topic:person-before"], loadPerCore: () => null, heat: () => heatReading(heat), setTimer: () => 1, clearTimer: () => {} },
     turnCeilingDefaults(12, {}),
   );
   /** Ten-second beats, as the governor's. */
@@ -72,6 +74,31 @@ describe("machine heat", () => {
     expect(judgeHeat({ ...COOL, cpuPct: 81, gpuPct: 50 })).toBe("hot");
     expect(judgeHeat({ ...COOL, cpuPct: 81 })).toBe("between");
     expect(judgeHeat({ ...COOL, cpuPct: 52, gpuPct: 43 })).toBe("cool");
+  });
+
+  /** @covers TURN-CEILING-08 */
+  test("a small build is not named beside a bigger program", async () => {
+    const { state, heat, run } = rig();
+    state.rows = [...ROWS, { pid: 700, ppid: 1, command: "/Applications/Helium.app/Contents/MacOS/Helium", cpuPct: 400 }];
+    await run(70_000);
+    expect(heat.snapshot()).toMatchObject({ level: 1, cause: null, heaviest: { kind: "program", name: "Helium" } });
+    state.rows = ROWS;
+    await run(10_000);
+    expect(heat.snapshot()).toMatchObject({ cause: { kind: "compile" }, heaviest: { kind: "compile", name: "" } });
+  });
+
+  /** @covers TURN-CEILING-07 */
+  test("the last reading is kept a minute and goes with the switch", async () => {
+    const { state, heat, run } = rig();
+    expect(heat.reading()).toBeNull();
+    await run(10_000);
+    expect(heat.reading()?.cpuPct).toBe(97);
+    state.now += 60_000;
+    expect(heat.reading()).toBeNull();
+    await run(10_000);
+    state.enabled = false;
+    await run(10_000);
+    expect(heat.reading()).toBeNull();
   });
 
   test("a peak of a few seconds does nothing", async () => {
