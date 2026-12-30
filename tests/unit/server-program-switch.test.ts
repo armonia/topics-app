@@ -85,6 +85,8 @@ describe("server program of the desktop app", () => {
       expect(shell.match(code)?.[1]).toBeDefined();
       expect(shell.match(code)?.[1]).toBe(boot.match(code)?.[1] as string);
     }
+    // The supervisor of a server that runs outside the app reads it too, or it would take a restart for a failure.
+    expect(read("scripts/server-sentinel.ts").match(/const RESTART_ASKED = (\d+);/)?.[1]).toBe(boot.match(/const RESTART_ASKED: i32 = (\d+);/)?.[1] as string);
     const line = shell.match(/DATABASE_READY: &str = "([^"]+)";/)?.[1] as string;
     expect(boot).toContain(`println!("${line}");`);
   });
