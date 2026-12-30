@@ -1,16 +1,21 @@
 //! A question asked inside a card goes out in the card's thread
 //! (`server/services/board-ask-routing.ts`). The registry of who is waiting is
-//! process memory: [`RoutedAsks`], one per server.
+//! process memory: [`RoutedAsks`], one per server. After a restart it is empty
+//! and the thread says which question is still waiting.
 
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use topics_server_core::rusqlite::Connection;
+use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_shared::shared::ask_class::{parse_person_ask_class, AskClass};
 
 use super::text;
 use crate::ports::RunPorts;
+use crate::pure::board_questions::question_block;
+use crate::pure::comment_author::is_agent_author;
+use crate::service::core::has_column;
 
 /// How long the card is held for an owner that stopped coming back.
 const OWNER_HEARTBEAT_MS: i64 = 120_000;
@@ -108,7 +113,8 @@ pub struct RoutedAskOutcome {
     pub shown: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask_id: Option<String>,
-    /// This call wrote the row.
+    /// This call opened the question: it wrote the row, or took back the one a
+    /// restart left in the thread. The caller owns it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created: Option<bool>,
     /// The card is taken by a question somebody is still polling for.
@@ -143,6 +149,32 @@ pub struct Pending {
 pub struct RoutedAsks {
     /// One per card, in the order they were opened.
     open: Mutex<Vec<RoutedAsk>>,
+    /// Questions answered away from the thread, which keeps no trace of it.
+    settled: Mutex<HashSet<String>>,
+}
+
+/// The row asking exactly this, when it is still the last thing said in the
+/// card's thread: the same rows the card draws its buttons from. A reply, a
+/// closing line or anything said since makes the question a new one.
+fn unanswered_row(db: &Connection, task_id: &str, content: &str, options: &[String]) -> Option<String> {
+    let content = text::trim(content);
+    let written = if options.is_empty() {
+        content.to_string()
+    } else {
+        question_block(content, &options.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    let quiet = if has_column(db, "task_comments", "quiet") { "AND COALESCE(quiet, 0) = 0" } else { "" };
+    let sql = format!(
+        "SELECT id, author, content FROM task_comments WHERE task_id = ? AND COALESCE(kind, 'comment') NOT IN ('status', 'service') {quiet} \
+         ORDER BY created_at DESC, rowid DESC LIMIT 1"
+    );
+    let last = db
+        .query_row(&sql, [task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?)))
+        .optional()
+        .map_err(|e| eprintln!("[tasks] open question in the thread: {e}"))
+        .ok()
+        .flatten();
+    last.filter(|(_, author, said)| is_agent_author(author.as_deref()) && *said == written).map(|(id, ..)| id)
 }
 
 fn comment(ports: &dyn RunPorts, task_id: &str, project_id: &str, content: &str, options: &[String], media: &[String], session_key: &str) -> Option<String> {
@@ -217,7 +249,9 @@ impl RoutedAsks {
         let media: Vec<String> = q.images.iter().map(|i| ports.ask_image_path(i)).collect();
         let class = q.ask_class.map(|c| format!("\n\nClasse: {}", class_label(c))).unwrap_or_default();
         let content = format!("{intro}\n\n{}{pictures}{class}", q.text);
-        let Some(ask_id) = comment(ports, &owner.task_id, &owner.project_id, &content, &q.options, &media, session_key) else {
+        let left = unanswered_row(db, &owner.task_id, &content, &q.options)
+            .filter(|id| !self.settled.lock().unwrap_or_else(|p| p.into_inner()).contains(id));
+        let Some(ask_id) = left.or_else(|| comment(ports, &owner.task_id, &owner.project_id, &content, &q.options, &media, session_key)) else {
             return Some(outcome(false, None, None, None));
         };
         let mut open = self.lock();
@@ -289,6 +323,7 @@ impl RoutedAsks {
     pub fn clear(&self, ask_id: &str) {
         if !ask_id.is_empty() {
             self.lock().retain(|r| r.ask_id != ask_id);
+            self.settled.lock().unwrap_or_else(|p| p.into_inner()).insert(ask_id.into());
         }
     }
 
@@ -304,3 +339,6 @@ impl RoutedAsks {
         true
     }
 }
+
+#[cfg(test)]
+mod tests;
