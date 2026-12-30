@@ -419,6 +419,26 @@ test.describe("Sidebar folders", () => {
     });
   }
 
+  test("TOPIC-FOLDER-03o: an open folder is washed with its own colour, and one with none stays grey", async ({ page }) => {
+    const colors = { "e2e-wash-red": "#ff0000", "e2e-wash-blue": "#0000ff", "e2e-wash-none": null };
+    for (const [name, color] of Object.entries(colors)) {
+      const id = await makeFolder(page.request, name);
+      if (color) expect((await page.request.patch(`${E2E_BASE}/api/sidebar-folders/${id}`, { data: { color } })).ok()).toBe(true);
+    }
+    await open(page);
+    /** The ground's red, green and blue as painted on white, alpha included. */
+    const ground = (name: string) => page.evaluate((n) => {
+      const box = document.querySelector(`[data-testid="sidebar-folder-${n}"] [data-sidebar-folder-head]`)!.parentElement!;
+      const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d")!;
+      for (const c of ["#fff", getComputedStyle(box, "::before").backgroundColor]) { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); }
+      return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)] as [number, number, number];
+    }, name);
+    const [red, blue, none] = await Promise.all(Object.keys(colors).map(ground));
+    expect(red![0] - red![2], "the red folder leans red").toBeGreaterThan(15);
+    expect(blue![2] - blue![0], "the blue folder leans blue").toBeGreaterThan(15);
+    expect(Math.max(...none!) - Math.min(...none!), "no colour, plain grey").toBeLessThan(4);
+  });
+
   test("TOPIC-FOLDER-03c: a project with an archived worktree goes into a folder", async ({ page }) => {
     const repo = await register(page.request, "e2e-own-repo", { "README.md": "# repo\n" });
     const linked = await register(page.request, "e2e-own-tree", { ".git": `gitdir: ${repo.path}/.git/worktrees/e2e-own-tree\n` });

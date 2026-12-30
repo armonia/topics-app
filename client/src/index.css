@@ -3158,6 +3158,18 @@ html.native-frost.dark .edge-lit::before {
     inset 0 0 0 1px rgb(255 255 255 / 0.035);
 }
 
+/* THE OPEN CARD IN ITS OWN COLOUR (30/12): a folder's, or a project's from its
+ * icon. A wash and not a fill: selection, news and "needs you" are colours of the
+ * ROWS and have to stay the loudest thing on it. A card with no colour keeps the grey.
+ * Inside another card it takes more, or the mother's colour under it turns it to mud. */
+[data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) 13%, transparent); }
+.dark [data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) 18%, transparent); }
+[data-island-tint] [data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) 22%, transparent); }
+.dark [data-island-tint] [data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) 28%, transparent); }
+/* On the stronger wash the quiet inks (names of closed rows, times) fall under 4.5:1: one step darker, or lighter. */
+html:not(.dark) [data-island-tint] [data-island-tint][data-project-island] { --text-secondary: hsl(220 2.8% 28%); }
+[data-island-tint] [data-island-tint][data-project-island] { --text-muted: var(--text-secondary); --text-tertiary: var(--text-secondary); }
+
 /* Il margine del composer, come variabile: serve a `max(…)` nel confronto con
  * la safe-area (vedi ChatInput), e una variabile è l'unico modo di scriverlo
  * una volta invece di ripetere `0.5rem` dentro una `calc` dove nessuno lo

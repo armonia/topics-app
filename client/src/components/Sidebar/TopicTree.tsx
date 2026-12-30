@@ -49,7 +49,7 @@ import { TopicCardRows } from './TopicCardsNest';
 import { TopicPageRows } from './TopicPagesNest';
 import { useTopicPages } from '../../state/topicBrowserPages';
 import { DisclosureBody } from '../Chat/DisclosureBody';
-import { ProjectShell } from './ProjectShell';
+import { TintedProjectShell } from './TintedProjectShell';
 import { ScrollThumb } from './ScrollThumb';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
@@ -1634,7 +1634,7 @@ export function TopicTree({
       : undefined);
 
     return (
-      <ProjectShell key={item.id} open={islandOpen}
+      <TintedProjectShell key={item.id} open={islandOpen} projectPath={pp}
         member={item.inFolder}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
         data-project-folder={boardIdForPath(pp)}
@@ -1871,7 +1871,7 @@ export function TopicTree({
               column (`rowIndent`, index.css), and only deeper levels step in. */}
           {() => renderProjectChildren(children, pp, item.inFolder ? 2 : 1)}
         </DisclosureBody>
-      </ProjectShell>
+      </TintedProjectShell>
     );
   };
 
