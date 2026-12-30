@@ -27,11 +27,13 @@ const asComment = (c: PlanComment): TaskComment => ({
   id: c.id, taskId: '', author: c.author, content: c.content, media: c.media, createdAt: c.createdAt, kind: 'comment', mentions: [],
 });
 
-export function GoalConversation({ goal, hidden, onMessage, children }: {
+export function GoalConversation({ goal, hidden, onMessage, left, children }: {
   goal: Goal;
   /** A card is open over the panel: its composer is the only one. */
   hidden?: boolean;
   onMessage?: MessageSubscribe;
+  /** The other column of the wide panel, with a scroll of its own. */
+  left?: ReactNode;
   /** The rest of the panel: it scrolls with the conversation. */
   children: ReactNode;
 }) {
@@ -118,11 +120,13 @@ export function GoalConversation({ goal, hidden, onMessage, children }: {
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3" style={{ paddingBottom: composerHeight + 12, scrollPaddingBottom: composerHeight }}>
+    <div data-testid={left ? 'goal-two-columns' : undefined} className="flex min-h-0 flex-1">
+    {left && <div className="min-w-0 flex-1 overflow-y-auto border-r border-app-border">{left}</div>}
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" style={{ paddingBottom: composerHeight + 12, scrollPaddingBottom: composerHeight }}>
         {children}
-        <section aria-label={tr('board.goal.conversation')} data-testid="goal-conversation" className="space-y-2">
-          <h3 className="text-compact font-semibold text-app-text">{tr('board.goal.conversation')}</h3>
+        <section aria-label={tr('board.goal.conversation')} data-testid="goal-conversation" className="space-y-2 px-3 py-2.5">
+          <h3 className="text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.goal.conversation')}</h3>
           {comments.length === 0 && !loadFailed && <p className="text-compact leading-4 text-app-text-muted">{tr('board.goal.conversationEmpty')}</p>}
           {comments.map((c) => <CommentBubble key={c.id} comment={asComment(c)} ownerName={ownerName} />)}
           {loadFailed && !loadFailed.afterSend && (
@@ -147,6 +151,7 @@ export function GoalConversation({ goal, hidden, onMessage, children }: {
           isMobile={isMobile} tr={tr} twoCol={false} workspaceOpen={false}
         />
       )}
+    </div>
     </div>
   );
 }
