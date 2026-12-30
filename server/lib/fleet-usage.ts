@@ -713,10 +713,10 @@ export function _resetFleetUsageCache(): void {
  */
 let inFlight: Promise<FleetUsage> | null = null;
 
-export async function getFleetUsage(take: () => Promise<PsRow[]> = snapshot): Promise<FleetUsage> {
+export async function getFleetUsage(take: () => Promise<PsRow[]> = snapshot, maxAgeMs = FLEET_TTL_MS): Promise<FleetUsage> {
   const unsupported: FleetUsage = { processCount: 0, memoryMB: 0, cpuPercent: 0, cpuCores: CPU_CORES(), memMetric: "rss", roots: [], sessions: [], scriptsMB: 0, scriptsProcessCount: 0, scriptsCpuPercent: 0, otherCpuPercent: 0, otherByProject: [], supported: false };
   if (isWindows) return unsupported;
-  if (cached && Date.now() - cachedAt < FLEET_TTL_MS) return cached;
+  if (cached && Date.now() - cachedAt < maxAgeMs) return cached;
   // A caller arriving mid-read WAITS for that one instead of opening its own:
   // this is the single line that turns "one snapshot per window" from a comment
   // into a fact. Cleared in `finally`, so a failure cannot leave a settled
