@@ -1,6 +1,6 @@
 // @covers TABSHEET-01
 import { describe, expect, it } from 'bun:test';
-import { clearOfNeighbours, fieldSpan, fieldTarget, seenPagesFirst } from './tabAddressField';
+import { clearOfCutTabs, fieldSpan, fieldTarget, seenPagesFirst } from './tabAddressField';
 
 const at = (left: number, width: number) => ({ left, right: left + width });
 
@@ -35,16 +35,16 @@ describe('the width of a tab while its address is edited', () => {
 describe('the tabs beside a field', () => {
   const row = { left: 0, right: 1184 };
   it('stops before the tab it would cut, while it keeps its least width', () => {
-    expect(clearOfNeighbours({ left: 0, width: 640 }, [at(0, 200), at(206, 200), at(500, 200)], row)).toEqual({ left: 0, width: 494 });
+    expect(clearOfCutTabs({ left: 0, width: 640 }, [at(0, 200), at(206, 200), at(500, 200)], row)).toEqual({ left: 0, width: 494 });
   });
   it('covers it whole when stopping would leave too little', () => {
-    expect(clearOfNeighbours({ left: 0, width: 640 }, [at(206, 200), at(412, 320)], row)).toEqual({ left: 0, width: 732 });
+    expect(clearOfCutTabs({ left: 0, width: 640 }, [at(206, 200), at(412, 320)], row)).toEqual({ left: 0, width: 732 });
   });
   it('covers the one cut on the left whole, never past the row', () => {
-    expect(clearOfNeighbours({ left: 544, width: 640 }, [at(400, 200), at(606, 200)], row)).toEqual({ left: 400, width: 784 });
+    expect(clearOfCutTabs({ left: 544, width: 640 }, [at(400, 200), at(606, 200)], row)).toEqual({ left: 400, width: 784 });
   });
   it('is left alone when it cuts nobody', () => {
-    expect(clearOfNeighbours({ left: 0, width: 640 }, [at(206, 200), at(646, 200)], row)).toEqual({ left: 0, width: 640 });
+    expect(clearOfCutTabs({ left: 0, width: 640 }, [at(206, 200), at(646, 200)], row)).toEqual({ left: 0, width: 640 });
   });
 });
 
