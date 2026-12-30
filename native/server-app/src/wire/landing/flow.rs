@@ -30,27 +30,23 @@ use topics_server_landing::github::same_red_redelivery::CommitFiles;
 use topics_server_landing::history::landing_files::referenced_by_the_judge;
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::flow::*;
-use topics_server_landing::ports::{QueueMode, ThreadComment, ThreadRules, WorkOnMain};
+use topics_server_landing::ports::{QueueMode, WorkOnMain};
 use topics_server_landing::records::queue::LandingQueue;
 use topics_server_review::api::checks as checks_api;
 use topics_server_review::api::ci as ci_api;
 use topics_server_review::ports::checks as cp;
 use topics_server_review::ports::ci;
-use topics_server_review::checks::api::is_held_by_bounce_cap;
 use topics_server_review::api::evidence as evidence_api;
 use topics_server_shared::server::quiet_mode::is_quiet_mode;
 use topics_server_system_around::integrations::release_deploy::MainRelease;
 
 use super::release::request_release;
-use topics_server_shared::shared::waits_on_person::waits_line;
 use topics_server_shared::shared::workflow;
-use topics_server_tasks::ports::QueryPorts;
-use topics_server_tasks::pure::{board_base, board_contract, board_questions, comment_author, task_labels::who_closes};
+use topics_server_tasks::pure::{board_base, board_contract};
 use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, TaskService, UpdateArgs};
 use topics_server_worktrees::api as trees;
 
 use super::super::review::{git_ports, hostname, on_board, Previews, ReviewHost, ReviewSweep, RunnerSpawn};
-use super::super::shared::SharedPorts;
 use super::super::tasks::Board;
 use super::{live, records, LandingDesk};
 use crate::App;
@@ -58,6 +54,7 @@ use crate::App;
 mod conflicts;
 mod phase;
 mod scheduled;
+mod thread_rules;
 
 const NOT_CI_PHASE: &str = "server-review::CiPhase";
 const NOT_DISPATCHER: &str = "server-dispatcher::TaskDispatcher (none in the registry)";
@@ -714,40 +711,6 @@ impl FlowReview for Host {
     }
     fn technical_ask_note(&self, question: &str) -> String {
         evidence_api::technical_ask_note(question)
-    }
-}
-
-/// What the automatic land and its sweep read off a card and its thread.
-impl ThreadRules for Host {
-    fn ask_needs_person(&self, text: &str, class: Option<&str>) -> bool {
-        workflow::ask_needs_person(&SharedPorts, text, class)
-    }
-    /// Unreadable counts as a question.
-    fn agent_asks(&self, thread: &[ThreadComment]) -> bool {
-        let comments: Vec<Value> = thread.iter().map(|c| json!({ "author": c.author, "kind": c.kind, "content": c.content })).collect();
-        self.board().map_or(true, |board| board.agent_ask_in_thread(&Value::Array(comments)).is_some())
-    }
-    fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
-        is_held_by_bounce_cap(description)
-    }
-    /// Unreadable counts as waiting.
-    fn waits_on_owner(&self, description: Option<&str>) -> bool {
-        self.board().map_or(true, |board| waits_line(description, &board.owner_names()).is_some())
-    }
-    fn closes_alone(&self, labels: &[String], checks_state: Option<&str>) -> bool {
-        who_closes(labels, checks_state) == "conductor"
-    }
-    fn is_ci_evidence(&self, cmd: &str) -> bool {
-        board_contract::is_ci_evidence_check(cmd)
-    }
-    fn is_thread_speech(&self, comment: &ThreadComment) -> bool {
-        !matches!(comment.kind.as_deref(), Some("service" | "status" | "review-note"))
-    }
-    fn is_person_speech(&self, comment: &ThreadComment) -> bool {
-        board_questions::is_person_speech(comment.kind.as_deref(), comment.author.as_deref(), comment.quiet)
-    }
-    fn author_kind(&self, author: Option<&str>) -> String {
-        comment_author::comment_author_label(author).kind.to_string()
     }
 }
 
