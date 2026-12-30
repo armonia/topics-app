@@ -547,3 +547,6 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   col mouse e 40 col dito: le due righe di testo di chi chiede o ha una novità stanno dentro la stessa (LAYOUT-47).
 - 29/12 «mettiamo anche colori autosuggeriti magari dal sistema» → una cartella nuova parte già con un colore, quello che
   le sue vicine usano meno; ambra e rosso, che sono stati, non si propongono mai ma si possono scegliere (TOPIC-FOLDER-03).
+- 28/12 «Sì, solo la versione nuova» → di un resoconto che un controllo fa riscrivere si vede solo quello nuovo, al
+  posto del vecchio; il vecchio e l'avviso si riaprono dal menu del messaggio. Nel dubbio si vede tutto
+  (CHAT-REWRITE-01).

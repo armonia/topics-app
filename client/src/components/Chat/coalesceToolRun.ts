@@ -147,7 +147,7 @@ function buildCarrier(run: ChatMessage[]): CoalescedMessage {
     if (m.toolCalls) for (const tc of m.toolCalls) toolCalls.push(tc);
     if (m.media) for (const p of m.media) media.push(p);
     if (i === 0) continue;
-    mergedIds.push(...(m.mergedIds ?? [m.id]));
+    mergedIds.push(...((m as CoalescedMessage).mergedIds ?? [m.id]));
     // L'orario dell'item è quello dell'ULTIMA azione: è quando la corsa è
     // finita, ed è il numero che uno cerca guardando una riga di cronaca.
     timestamp = m.timestamp || timestamp;
