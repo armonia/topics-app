@@ -19,7 +19,7 @@ function freshStore() {
   const db = new Database(":memory:");
   db.run(`CREATE TABLE projects (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL,
-    color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, listed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0,
     parent_id TEXT, merge_mode TEXT, publish_mode TEXT, channel_chat TEXT, permission_policy TEXT, permission_rules TEXT
   )`);
