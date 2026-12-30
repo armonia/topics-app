@@ -66,6 +66,9 @@ pub struct RoundPlan {
     pub top: usize,
     pub state: Option<PathBuf>,
     pub marks: Option<PathBuf>,
+    /// When the round this one takes up again began, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -112,6 +115,7 @@ pub fn run_child() -> std::io::Result<()> {
         top: plan.top,
         state: plan.state,
         marks: plan.marks.map(|file| topics_disk::Marks::load(&file)).unwrap_or_default(),
+        since: plan.since.map(|ms| std::time::UNIX_EPOCH + Duration::from_millis(ms)),
     });
     let mut out = std::io::stdout().lock();
     let mut say = |message: Message| -> std::io::Result<()> {

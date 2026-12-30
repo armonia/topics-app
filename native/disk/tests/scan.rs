@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use topics_disk::{Counts, Marks, Node, Plan, Root, Round, Watch};
 
 const MB: u64 = 1024 * 1024;
@@ -276,6 +276,46 @@ fn a_state_that_makes_no_sense_is_read_again_from_the_disk() {
     for length in 0..bytes.len() {
         fs::write(&file, &bytes[..length]).unwrap();
         assert_eq!(weigh(asked.clone()).unwrap(), whole, "cut at {length}");
+    }
+}
+
+/// Calls `steps` slices of one folder each, then ends as a killed process does.
+fn cut_after(asked: &Plan, steps: usize) -> Counts {
+    let mut round = Round::new(asked.clone());
+    for _ in 0..steps {
+        round.step(Duration::ZERO);
+    }
+    round.counts()
+}
+
+#[test]
+fn a_cut_round_goes_on_from_where_it_was() {
+    let t = Temp::new("resume");
+    let shared = t.file("one/a/data", 2 * MB);
+    t.file("one/b/more", MB);
+    t.file("two/c", MB);
+    fs::hard_link(&shared, t.0.join("two/data")).unwrap();
+    let (one, two) = (t.0.join("one"), t.0.join("two"));
+    let whole = Round::new(plan(&[&one, &two])).finish();
+
+    // one, a, b, and out of each; two. Every place a round can be cut at.
+    for steps in 1..=8 {
+        let state = Temp::new("resume-state");
+        let mut asked = plan(&[&one, &two]);
+        asked.state = Some(state.0.clone());
+        let began = SystemTime::now() - Duration::from_secs(5);
+        let first = cut_after(&asked, steps);
+        asked.since = Some(began);
+        // Cut again at once: what the first had read is not lost.
+        cut_after(&asked, 1);
+        let mut round = Round::new(asked.clone());
+        assert_eq!(round.finish(), whole, "cut after {steps}");
+        assert_eq!(round.counts(), Counts { listed: 4 - first.listed, reused: first.listed }, "cut after {steps}");
+        // What an older round left says nothing.
+        asked.since = Some(SystemTime::now() + Duration::from_secs(60));
+        let mut round = Round::new(asked);
+        assert_eq!(round.finish(), whole);
+        assert_eq!(round.counts().reused, 0);
     }
 }
 
