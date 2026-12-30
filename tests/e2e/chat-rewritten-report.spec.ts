@@ -269,7 +269,8 @@ test.describe("un resoconto riscritto, le altre forme", () => {
       const row = bubble(page, "Quattordici modifiche in fila");
       const id = await row.getAttribute("data-message-id");
       const toggle = row.getByTestId("previous-versions-toggle");
-      await longPress(page, `[data-testid="chat-message"][data-message-id="${id}"]`, { until: toggle });
+      // The toolbar is in the DOM at opacity zero: wait for the class the hold sets.
+      await longPress(page, `[data-testid="chat-message"][data-message-id="${id}"]`, { until: row.locator('[data-testid="message-toolbar"].opacity-100') });
       await toggle.tap();
       await expect(page.getByTestId("previous-version")).toHaveCount(2);
       await deleteTopic(request, topic.id);
