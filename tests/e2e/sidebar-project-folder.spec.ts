@@ -441,6 +441,7 @@ test.describe("Sidebar folders", () => {
       for (const c of ["#fff", getComputedStyle(box, "::before").backgroundColor]) { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); }
       return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)] as [number, number, number];
     }, name);
+    for (const name of Object.keys(colors)) await expect(folderBox(page, name)).toBeVisible();
     const [red, blue, none] = await Promise.all(Object.keys(colors).map(ground));
     expect(red![0] - red![2], "the red folder leans red").toBeGreaterThan(15);
     expect(blue![2] - blue![0], "the blue folder leans blue").toBeGreaterThan(15);
