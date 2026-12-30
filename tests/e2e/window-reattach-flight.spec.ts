@@ -165,7 +165,12 @@ const flights = (main: Page) => calls(main, "window_fly_home") as Promise<{ flig
 async function expectLanding(main: Page, id: string, slack = 2) {
   await expect.poll(async () => (await flights(main)).length).toBeGreaterThan(0);
   // Its neighbours can still be on their way: the place is the one that stays.
-  await main.waitForTimeout(800);
+  await waitForLayoutSettled(main);
+  await expect.poll(async () => {
+    const { to } = (await flights(main)).at(-1)!;
+    const at = (await tabOf(main, id).first().boundingBox())!;
+    return Math.max(Math.abs(to.x - at.x), Math.abs(to.y - at.y), Math.abs(to.h - at.height));
+  }, { timeout: 5_000 }).toBeLessThanOrEqual(slack);
   const told = await flights(main);
   expect(new Set(told.map((t) => t.flight)).size).toBe(1);
   const { flight, to, motion } = told.at(-1)!;
