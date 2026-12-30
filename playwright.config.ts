@@ -110,10 +110,13 @@ const QUARANTINED_SPECS = IS_PR ? quarantinedGlobs() : [];
 // NON accende più `slowMo`: quello ha il suo interruttore (`E2E_SLOWMO=1`, più
 // sotto) perché è il pezzo che costa, e il perché è misurato lì.
 //
-// `video: "on"` registra e SALVA una clip anche per i test verdi, che nessuno
-// guarda; "retain-on-failure" tiene solo quelle diagnosticamente utili.
-// It still records every test and deletes the green ones afterwards: on a Mac
-// that recording is what helpers/recording.ts holds back.
+// GATE-47: without evidence NOTHING is filmed on a first attempt; the retry is.
+// "retain-on-failure" filmed every test and deleted the green clips afterwards,
+// and that recording cost 12.8% of the wall time of the same 60 files on a CI
+// runner (four A/B pairs, run 52795680282: -6.3% the smallest). What is given
+// up: a failure has no clip of its first attempt, only of the retries (there is
+// always at least one). A spec that owes a clip asks with `test.use` or
+// `recordVideo`, and is not affected.
 const EVIDENCE = process.env.E2E_EVIDENCE === "1";
 
 // I TRE PEZZI DELL'EVIDENZA SI PAGANO SEPARATAMENTE, perché costano in modo
@@ -363,7 +366,7 @@ export default defineConfig({
     // Board filters and tab options the suite starts with: see suiteStorageState.
     storageState: suiteStorageState(),
     // The clip is sized to the viewport: left unset, Playwright scales it to 800x500.
-    video: videoAt(VIDEO ? "on" : "retain-on-failure", DESKTOP_VIEWPORT),
+    video: videoAt(VIDEO ? "on" : "on-first-retry", DESKTOP_VIEWPORT),
     // `E2E_SHOT=1`: uno screenshot alla fine di OGNI test, non solo sui rossi. Serve alle
     // ANTEPRIME delle card della living-doc: senza, la card mostra un rettangolo grigio col nome
     // dell'esito, perche' il trace con `screenshots: false` non contiene nessun fotogramma da
@@ -575,7 +578,7 @@ export default defineConfig({
         hasTouch: true,
         isMobile: true,
         viewport: { width: 390, height: 844 },
-        video: videoAt(VIDEO ? "on" : "retain-on-failure", { width: 390, height: 844 }),
+        video: videoAt(VIDEO ? "on" : "on-first-retry", { width: 390, height: 844 }),
       },
     },
     /**
@@ -622,7 +625,7 @@ export default defineConfig({
         hasTouch: true,
         isMobile: true,
         viewport: { width: 390, height: 844 },
-        video: videoAt(VIDEO ? "on" : "retain-on-failure", { width: 390, height: 844 }),
+        video: videoAt(VIDEO ? "on" : "on-first-retry", { width: 390, height: 844 }),
       },
     },
     {
@@ -652,7 +655,7 @@ export default defineConfig({
         hasTouch: true,
         isMobile: true,
         viewport: { width: 1280, height: 900 },
-        video: videoAt(VIDEO ? "on" : "retain-on-failure", { width: 1280, height: 900 }),
+        video: videoAt(VIDEO ? "on" : "on-first-retry", { width: 1280, height: 900 }),
       },
     },
     /**
