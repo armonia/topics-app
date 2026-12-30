@@ -226,6 +226,11 @@ impl HostPorts for DispatcherHost {
 
     // Worktrees.
 
+    fn read_card_pr(&self, project_path: &str, pr: i64) -> Option<PortFuture<PortResult<Option<Value>>>> {
+        let read = crate::wire::tasks_api::host::read_card_pr(self.app.clone(), project_path.to_string(), pr);
+        Some(Box::pin(async move { read.await.map_err(PortError::new) }))
+    }
+
     fn create_worktree(&self, project_store_id: &str, opts: Value) -> Option<PortFuture<PortResult<String>>> {
         let Some(manager) = self.worktree_manager() else { return Some(Box::pin(async { Err(no_worktrees()) })) };
         let project = project_store_id.to_string();

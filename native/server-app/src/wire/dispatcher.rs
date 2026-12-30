@@ -47,6 +47,17 @@ pub(crate) struct DispatcherHost {
 #[cfg(test)]
 pub(crate) struct FakeNode(pub topics_server_dispatcher::ports_remote::Bridge);
 
+/// What `start` does, without its beat: a test drives the rounds.
+#[cfg(test)]
+pub(crate) fn boot_without_beat(app: &Arc<App>) -> Arc<Handle> {
+    let runtime = tokio::runtime::Handle::current();
+    let _ = app.services.get::<engine_ports::EngineState>().runtime.set(runtime.clone());
+    host_ports::set_main_runtime(runtime);
+    let handle = Arc::new(Handle::spawn(Arc::new(DispatcherHost { app: app.clone() })).unwrap());
+    app.services.put(handle.clone());
+    handle
+}
+
 pub fn install(app: &Arc<App>) {
     engine_ports::install(app);
 }
