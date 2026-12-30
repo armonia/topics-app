@@ -119,6 +119,8 @@ ports! {
     fn svc_review_decision(input);
     fn svc_set_delivery_branch(task_id, branch);
     fn svc_record_landing_state(input);
+    /// `tasks.keep_remote_branch` (LAND-36): `{taskId, keep}`.
+    fn svc_keep_remote_branch(input);
     fn svc_begin_deploy(input);
     /// `readGivenAnswers(raw) !== null` (`services/card-answers.ts`).
     fn answers_are_given(raw);

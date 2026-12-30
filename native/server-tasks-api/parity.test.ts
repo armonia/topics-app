@@ -429,6 +429,12 @@ const steps: Step[] = [
   { name: "create keeper", method: "POST", path: p("/tasks"), body: { text: "Another one starting from that branch" }, headers: interfaceMark, keep: "keeper" },
   { name: "archive keeps a branch another open card uses", method: "DELETE", path: p("/tasks/{swept}"), before: both(branches, open) },
   { name: "the receipt of the sweep", method: "GET", path: p("/tasks/{swept}") },
+  // LAND-36: the pull request closes, the branch stays, and the request outlives the approval.
+  { name: "create kept", method: "POST", path: p("/tasks"), body: { text: "A delivery closed with its branch kept" }, headers: interfaceMark, keep: "kept" },
+  { name: "kept to review", method: "PATCH", path: p("/tasks/{kept}"), body: { status: "review" }, headers: interfaceMark },
+  { name: "superseded keeping the branch", method: "POST", path: p("/tasks/{kept}/review"), body: { decision: "approve", superseded: true, keepBranch: true, force: true }, headers: interfaceMark, before: (side) => void worlds[side].db.run("UPDATE tasks SET delivery_branch = 'topics/kept' WHERE id = ?", [kept[side].kept!]) },
+  { name: "the receipt of the kept branch", method: "GET", path: p("/tasks/{kept}") },
+  { name: "archive a card with a kept branch", method: "DELETE", path: p("/tasks/{kept}") },
   // ── Deploy ──
   { name: "set the deploy command", method: "PATCH", path: p("/settings"), body: { deployCommand: "echo shipped" } },
   { name: "create on the repo board", method: "POST", path: p("/tasks"), body: { text: "Ship the new header" }, headers: interfaceMark, keep: "ship" },
@@ -582,10 +588,11 @@ describe("task routes, Rust against Bun", () => {
 
   test("the paths meant to run did run, not only agree", () => {
     const said = (worlds.rust.db.query("SELECT content FROM task_comments").all() as { content: string }[]).map((c) => c.content).join("\n");
-    for (const line of ["Pulizia su GitHub", "chiusa la bozza #7", "topics/mine"]) expect(said).toContain(line);
+    for (const line of ["Pulizia su GitHub", "chiusa la bozza #7", "topics/mine", "`topics/kept` resta su origin"]) expect(said).toContain(line);
     const shipped = worlds.rust.db.query("SELECT * FROM tasks WHERE id = ?").get(kept.rust.ship!);
     expect(JSON.stringify(shipped)).toContain("echo shipped");
     expect(said).not.toContain("cancellato il ramo `topics/shared`");
+    expect(said).not.toContain("cancellato il ramo `topics/kept`");
   });
 
   test("the ETag of the feed is Bun's", async () => {
