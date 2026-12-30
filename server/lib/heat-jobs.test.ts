@@ -1,5 +1,8 @@
 /** @covers TURN-CEILING-08 */
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { agentProcesses, heaviest, type HeatRow } from "./heat-jobs";
 
 const NOTHING = { server: 0, agents: 0 };
@@ -26,4 +29,18 @@ test("Topics, its agents and the system are weighed like everybody else", () => 
   expect(weighed([HELIUM, SERVER, row(200, 100, "claude --resume chat", 40), row(201, 200, "node work.js", 45)])).toBe("agents");
   expect(weighed([HELIUM, SERVER, row(200, 100, "claude --resume chat", 40), row(201, 200, "cargo build", 90)])).toBe("compile");
   expect(weighed([HELIUM, SERVER, row(300, 1, "/usr/libexec/opendirectoryd", 60), row(301, 1, "/System/Library/CoreServices/WindowServer", 40)])).toBe("system");
+});
+
+// The notice said «Application»: the name was cut at the first space of the path.
+test("a program whose path holds spaces is called by its executable", () => {
+  const top = mkdtempSync(join(tmpdir(), "weight-"));
+  const folder = join(top, "Application Support", "Some Tool");
+  mkdirSync(folder, { recursive: true });
+  const agent = join(folder, "sync agent");
+  const script = join(folder, "cli tool.js");
+  writeFileSync(agent, "");
+  writeFileSync(script, "");
+  expect(weighed([row(1, 0, `${agent} --watch /tmp/x`, 90)])).toBe("program sync agent");
+  expect(weighed([row(1, 0, `node ${script} run`, 90)])).toBe("program cli tool");
+  rmSync(top, { recursive: true, force: true });
 });
