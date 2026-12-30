@@ -2,10 +2,17 @@
 //! together.
 //!
 //! - A person's message never asks: it always starts.
-//! - A turn that starts by itself asks [`TurnCeiling::admit`] and waits in line
-//!   (FIFO) while the machine is over the ceiling: too many turns open, or too
-//!   much load per core.
-//! - Admissions go out in groups (`wave_size` every `wave_ms`).
+//! - A turn that starts by itself asks [`TurnCeiling::admit`] and starts at
+//!   once, in groups (`wave_size` every `wave_ms`), while the machine is easy.
+//! - On a busy machine (many turns open, much load per core, the heat ladder)
+//!   the line moves ONE AT A TIME, with `pause_ms` between two starts to see
+//!   what the first one weighs. The load average alone proves nothing: it
+//!   counts processes that live for a moment, and stays high for a whole night
+//!   with a third of the CPU free.
+//! - There it stops only when no room is left: CPU measured full, memory or
+//!   temperature at their limit, `most_active` turns open. A machine that
+//!   cannot be measured lets turns through.
+//! - Who has a person waiting goes first, then who has waited longest.
 //!
 //! Progress is guaranteed: with nothing open the head of the line starts
 //! whatever the load says, and a waiter older than `max_wait_ms` starts with
@@ -24,10 +31,16 @@ use tokio::sync::watch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TurnCeilingConfig {
-    /// Turns open together above which self-started ones wait.
+    /// Turns open together from which self-started ones start one at a time.
     pub max_active: usize,
-    /// 1-minute load per core, as a percentage, above which self-started ones wait.
+    /// Turns open together from which none starts by itself.
+    pub most_active: usize,
+    /// 1-minute load per core, as a percentage, above which they start one at a time.
     pub load_ceiling_pct: u32,
+    /// CPU of the whole machine from which none starts by itself.
+    pub cpu_full_pct: u32,
+    /// Between two starts on a busy machine.
+    pub pause_ms: i64,
     /// Self-started turns admitted per group.
     pub wave_size: usize,
     /// Length of a group's window.
@@ -46,7 +59,11 @@ pub fn turn_ceiling_defaults(cores: usize, asked: Option<&str>) -> TurnCeilingCo
     let asked = asked.and_then(|raw| raw.trim().parse::<f64>().ok()).filter(|n| n.is_finite() && *n > 0.0);
     TurnCeilingConfig {
         max_active: asked.map_or_else(|| c.max(2), |n| n.floor() as usize),
+        // A number somebody asked for is a limit; ours only slows the line down.
+        most_active: asked.map_or_else(|| 2 * c.max(2), |n| n.floor() as usize),
         load_ceiling_pct: 150,
+        cpu_full_pct: 90,
+        pause_ms: 20_000,
         wave_size: ((c as f64 / 3.0).round() as usize).max(2),
         wave_ms: 30_000,
         max_wait_ms: 20 * 60_000,
@@ -70,9 +87,14 @@ pub trait TurnCeilingHost: Send + Sync {
     fn active_sessions(&self) -> Vec<String>;
     /// 1-minute load divided by the cores; `None` when not measured (never blocks).
     fn load_per_core(&self) -> Option<f64>;
-    /// Why the machine is too hot for turns that start by themselves.
-    fn heat(&self) -> Option<String> {
-        None
+    /// What the heat ladder last measured. It answers from memory: nothing is
+    /// measured for a turn that asks.
+    fn heat(&self) -> HeatReading {
+        HeatReading::default()
+    }
+    /// Is a person waiting for what this session is about to do?
+    fn person_waits(&self, _session_key: &str) -> bool {
+        false
     }
     /// A session entered or left the line.
     fn on_queued(&self, _session_key: &str, _queued: bool) {}
@@ -84,8 +106,28 @@ pub trait TurnCeilingHost: Send + Sync {
     fn forget_line(&self, _session_key: &str) {}
 }
 
+/// The machine as the heat ladder last saw it. Nothing known: nothing held.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HeatReading {
+    /// CPU of the whole machine, 0-100, on the mean of the last readings.
+    pub cpu_pct: Option<f64>,
+    /// The ladder asks self-started turns to slow down.
+    pub busy: bool,
+    /// Memory or temperature at their limit: no CPU left over makes room.
+    pub at_limit: Option<String>,
+}
+
+/// Everything a decision reads from outside, taken before the line's lock.
+#[derive(Clone)]
+struct Look {
+    open: Vec<String>,
+    load: Option<f64>,
+    heat: HeatReading,
+}
+
 struct Waiter {
     session_key: String,
+    person: bool,
     since: i64,
     went: watch::Sender<bool>,
 }
@@ -99,6 +141,7 @@ struct State {
     /// finds its chat busy does not go to the back of the line.
     waited: HashMap<String, i64>,
     wave: Vec<i64>,
+    last_start: Option<i64>,
     /// The waits a previous process left, until their session asks again.
     inherited: HashMap<String, i64>,
     /// When a waiter last looked at the line for everybody.
@@ -139,18 +182,35 @@ impl TurnCeiling {
         open
     }
 
-    fn full_of(&self, taken: usize) -> Option<String> {
+    fn look(&self) -> Look {
+        Look { open: self.host.active_sessions(), load: self.host.load_per_core(), heat: self.host.heat() }
+    }
+
+    /// Why a self-started turn may not start now, with `taken` places in use.
+    fn held(&self, state: &State, taken: usize, load: Option<f64>, heat: &HeatReading) -> Option<String> {
         if taken == 0 {
             return None;
         }
-        if let Some(hot) = self.host.heat() {
-            return Some(hot);
+        let ceiling = f64::from(self.config.load_ceiling_pct);
+        let busy = if heat.busy {
+            "the computer is busy".to_string()
+        } else if taken >= self.config.max_active {
+            format!("{taken} turns already working")
+        } else {
+            format!("load {:.1} per core", load.filter(|load| load * 100.0 > ceiling)?)
+        };
+        if heat.at_limit.is_some() {
+            return heat.at_limit.clone();
         }
-        if taken >= self.config.max_active {
-            return Some(format!("{taken} turns already working (ceiling {})", self.config.max_active));
+        if let Some(cpu) = heat.cpu_pct.filter(|cpu| *cpu >= f64::from(self.config.cpu_full_pct)) {
+            return Some(format!("the CPU is {cpu:.0}% busy"));
         }
-        let load = self.host.load_per_core()?;
-        (load * 100.0 > f64::from(self.config.load_ceiling_pct)).then(|| format!("load {load:.1} per core"))
+        if taken >= self.config.most_active {
+            return Some(format!("{taken} turns already working (ceiling {})", self.config.most_active));
+        }
+        let now = self.host.now_ms();
+        let just_started = state.last_start.is_some_and(|at| now - at < self.config.pause_ms);
+        just_started.then(|| format!("{busy}: one turn at a time"))
     }
 
     fn wave_room(&self, state: &mut State) -> bool {
@@ -163,10 +223,11 @@ impl TurnCeiling {
         let now = self.host.now_ms();
         state.reserved.insert(session_key.to_string(), now);
         state.wave.push(now);
+        state.last_start = Some(now);
     }
 
-    fn try_admit_in(&self, state: &mut State, session_key: &str, open: Vec<String>) -> bool {
-        let taken = self.taken(state, open);
+    fn try_admit_in(&self, state: &mut State, session_key: &str, look: Look) -> bool {
+        let taken = self.taken(state, look.open);
         if taken.contains(session_key) {
             return true;
         }
@@ -175,7 +236,7 @@ impl TurnCeiling {
             state.reserved.insert(session_key.to_string(), now);
             return true;
         }
-        if !state.line.is_empty() || !self.wave_room(state) || self.full_of(taken.len()).is_some() {
+        if !state.line.is_empty() || !self.wave_room(state) || self.held(state, taken.len(), look.load, &look.heat).is_some() {
             return false;
         }
         self.grant(state, session_key);
@@ -185,8 +246,8 @@ impl TurnCeiling {
     /// Admits at once if it may, without ever queueing.
     pub fn try_admit(&self, session_key: &str) -> bool {
         // Read outside the lock: the host takes its own.
-        let open = self.host.active_sessions();
-        self.try_admit_in(&mut self.state(), session_key, open)
+        let look = self.look();
+        self.try_admit_in(&mut self.state(), session_key, look)
     }
 
     /// A child of this session waited in line: the turn that hands it the result
@@ -219,10 +280,10 @@ impl TurnCeiling {
 
     /// Why a new self-started turn would wait now.
     pub fn full(&self) -> Option<String> {
-        let open = self.host.active_sessions();
+        let look = self.look();
         let mut state = self.state();
-        let taken = self.taken(&mut state, open).len();
-        self.full_of(taken)
+        let taken = self.taken(&mut state, look.open).len();
+        self.held(&state, taken, look.load, &look.heat)
     }
 
     /// «Resume now»: this session stops waiting, whatever the ceiling says.
@@ -277,15 +338,15 @@ impl TurnCeiling {
         // A chat already working (a person wrote in it) waits for nothing, wherever it
         // stands: looked at only at the head of the line, it said it was waiting while
         // it worked. The others keep their order.
-        let open = self.host.active_sessions();
-        // The head of the line is judged on the same reading: only a turn that starts asks again.
-        let mut read = Some(open.clone());
+        let look = self.look();
+        // The line is judged on the same reading: only a turn that starts asks again.
+        let mut read = Some(look.clone());
         let working = {
             let mut state = self.state();
             if state.line.is_empty() {
                 return;
             }
-            let (taken, now) = (self.taken(&mut state, open), self.host.now_ms());
+            let (taken, now) = (self.taken(&mut state, look.open), self.host.now_ms());
             let (working, waiting): (VecDeque<Waiter>, VecDeque<Waiter>) = std::mem::take(&mut state.line).into_iter().partition(|w| taken.contains(&w.session_key));
             state.line = waiting;
             for waiter in &working {
@@ -297,16 +358,19 @@ impl TurnCeiling {
             self.leave(waiter);
         }
         loop {
-            let open = read.take().unwrap_or_else(|| self.host.active_sessions());
+            let look = read.take().unwrap_or_else(|| self.look());
             let waiter = {
                 let mut state = self.state();
-                let Some(since) = state.line.front().map(|w| w.since) else { return };
-                let taken = self.taken(&mut state, open).len();
+                let Some(oldest) = state.line.front().map(|w| w.since) else { return };
+                let taken = self.taken(&mut state, look.open).len();
                 let now = self.host.now_ms();
-                if !self.wave_room(&mut state) || (self.full_of(taken).is_some() && now - since < self.config.max_wait_ms) {
+                let overdue = now - oldest >= self.config.max_wait_ms;
+                if !self.wave_room(&mut state) || (!overdue && self.held(&state, taken, look.load, &look.heat).is_some()) {
                     return;
                 }
-                let Some(waiter) = state.line.pop_front() else { return };
+                // Overdue comes before a person waiting, or a line of those would hold it for ever.
+                let next = if overdue { 0 } else { state.line.iter().position(|w| w.person).unwrap_or(0) };
+                let Some(waiter) = state.line.remove(next) else { return };
                 self.grant(&mut state, &waiter.session_key);
                 state.waited.insert(waiter.session_key.clone(), now);
                 waiter
@@ -332,32 +396,40 @@ impl TurnCeiling {
         }
     }
 
+    fn in_line(state: &State, session_key: &str) -> Option<watch::Receiver<bool>> {
+        state.line.iter().find(|w| w.session_key == session_key).map(|w| w.went.subscribe())
+    }
+
     /// The session's place in line is taken at once; the future resolves when its
     /// turn may start. After [`Self::stop`] it never does.
     pub fn admit(self: &Arc<Self>, session_key: &str) -> impl Future<Output = ()> + Send + 'static {
-        let open = self.host.active_sessions();
-        let mut entered_since = None;
-        let (went, entered) = {
+        let look = self.look();
+        let placed = {
             let mut state = self.state();
-            let in_line = state.line.iter().find(|w| w.session_key == session_key).map(|w| w.went.subscribe());
-            match in_line {
-                Some(waits) => (Some(waits), false),
-                None if self.try_admit_in(&mut state, session_key, open) => (None, false),
-                None => {
-                    let (went, waits) = watch::channel(false);
-                    let since = state.inherited.remove(session_key).unwrap_or_else(|| self.host.now_ms());
-                    // By age, not by arrival: after a restart the sessions come back in any order.
-                    let at = state.line.iter().position(|w| w.since > since).unwrap_or(state.line.len());
-                    state.line.insert(at, Waiter { session_key: session_key.to_string(), since, went });
-                    entered_since = Some(since);
-                    (Some(waits), true)
-                }
+            match Self::in_line(&state, session_key) {
+                Some(waits) => Some(Some(waits)),
+                None => self.try_admit_in(&mut state, session_key, look).then_some(None),
             }
         };
+        let mut entered_since = None;
+        let went = placed.unwrap_or_else(|| {
+            // Asked with the lock given back: the host reads the chat's rows.
+            let person = self.host.person_waits(session_key);
+            let mut state = self.state();
+            // Somebody else may have put it in line meanwhile.
+            if let Some(waits) = Self::in_line(&state, session_key) {
+                return Some(waits);
+            }
+            let (went, waits) = watch::channel(false);
+            let since = state.inherited.remove(session_key).unwrap_or_else(|| self.host.now_ms());
+            // By age, not by arrival: after a restart the sessions come back in any order.
+            let at = state.line.iter().position(|w| w.since > since).unwrap_or(state.line.len());
+            state.line.insert(at, Waiter { session_key: session_key.to_string(), person, since, went });
+            entered_since = Some(since);
+            Some(waits)
+        });
         if let Some(since) = entered_since {
             self.host.mark_line(session_key, since);
-        }
-        if entered {
             self.host.on_queued(session_key, true);
         }
         let (ceiling, poll) = (self.clone(), Duration::from_millis(self.config.poll_ms));
@@ -385,227 +457,5 @@ impl TurnCeiling {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
-
-    #[derive(Default)]
-    struct Rig {
-        now: AtomicI64,
-        active: Mutex<Vec<String>>,
-        load: Mutex<Option<f64>>,
-        hot: Mutex<Option<String>>,
-        said: Mutex<Vec<(String, bool)>>,
-        marks: Mutex<HashMap<String, i64>>,
-        looks: AtomicUsize,
-    }
-
-    impl TurnCeilingHost for Rig {
-        fn now_ms(&self) -> i64 {
-            self.now.load(Ordering::SeqCst)
-        }
-        fn active_sessions(&self) -> Vec<String> {
-            self.looks.fetch_add(1, Ordering::SeqCst);
-            self.active.lock().unwrap().clone()
-        }
-        fn load_per_core(&self) -> Option<f64> {
-            *self.load.lock().unwrap()
-        }
-        fn heat(&self) -> Option<String> {
-            self.hot.lock().unwrap().clone()
-        }
-        fn on_queued(&self, session_key: &str, queued: bool) {
-            self.said.lock().unwrap().push((session_key.to_string(), queued));
-        }
-        fn line_marks(&self) -> Vec<(String, i64)> {
-            self.marks.lock().unwrap().iter().map(|(k, v)| (k.clone(), *v)).collect()
-        }
-        fn mark_line(&self, session_key: &str, since: i64) {
-            self.marks.lock().unwrap().insert(session_key.to_string(), since);
-        }
-        fn forget_line(&self, session_key: &str) {
-            self.marks.lock().unwrap().remove(session_key);
-        }
-    }
-
-    fn rig(max_active: Option<usize>) -> (Arc<TurnCeiling>, Arc<Rig>) {
-        let host = Arc::new(Rig::default());
-        let mut config = turn_ceiling_defaults(12, None);
-        config.max_active = max_active.unwrap_or(config.max_active);
-        config.poll_ms = 3_600_000;
-        (Arc::new(TurnCeiling::new(host.clone(), config)), host)
-    }
-
-    async fn settled(task: &tokio::task::JoinHandle<()>) -> bool {
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
-        task.is_finished()
-    }
-
-    #[test]
-    fn the_ceiling_and_the_group_come_from_the_cores_and_the_env_overrides_the_ceiling() {
-        let by_cores = turn_ceiling_defaults(12, None);
-        assert_eq!((by_cores.max_active, by_cores.wave_size), (12, 4));
-        assert_eq!(turn_ceiling_defaults(12, Some("6")).max_active, 6);
-        assert_eq!(turn_ceiling_defaults(1, Some("nope")).max_active, 2);
-    }
-
-    #[test]
-    fn load_per_core_holds_a_turn_unless_nothing_at_all_is_open() {
-        let (ceiling, host) = rig(None);
-        *host.load.lock().unwrap() = Some(7.5);
-        assert!(ceiling.try_admit("first"));
-        assert!(!ceiling.try_admit("second"));
-    }
-
-    #[test]
-    fn admissions_go_out_a_group_per_window() {
-        let (ceiling, host) = rig(None);
-        let went: Vec<bool> = (1..=5).map(|i| ceiling.try_admit(&format!("s{i}"))).collect();
-        assert_eq!(went, [true, true, true, true, false]);
-        host.now.fetch_add(30_000, Ordering::SeqCst);
-        assert!(ceiling.try_admit("s5"));
-    }
-
-    /// @covers TURN-CEILING-05
-    #[tokio::test]
-    async fn a_hot_machine_holds_a_turn_until_a_person_releases_it() {
-        let (ceiling, host) = rig(None);
-        host.active.lock().unwrap().push("person".into());
-        *host.hot.lock().unwrap() = Some("too hot".into());
-        assert_eq!(ceiling.full().as_deref(), Some("too hot"));
-        let (woken, other) = (tokio::spawn(ceiling.admit("woken")), tokio::spawn(ceiling.admit("other")));
-        ceiling.pump();
-        assert!(!settled(&woken).await);
-        ceiling.release("woken");
-        assert!(settled(&woken).await && !settled(&other).await);
-        assert_eq!(ceiling.queued(), ["other"]);
-        assert!(ceiling.try_admit("woken"), "a busy chat does not send it back to the line");
-    }
-
-    #[tokio::test]
-    async fn an_old_waiter_starts_over_the_ceiling() {
-        let (ceiling, host) = rig(Some(1));
-        host.active.lock().unwrap().push("parent".into());
-        let child = tokio::spawn(ceiling.admit("child"));
-        ceiling.pump();
-        assert!(!settled(&child).await);
-        host.now.fetch_add(20 * 60_000, Ordering::SeqCst);
-        ceiling.pump();
-        assert!(settled(&child).await);
-        // It waited: a busy chat does not send it back to the end of the line.
-        assert!(ceiling.try_admit("child"));
-    }
-
-    #[tokio::test]
-    async fn a_waiter_looks_at_the_line_again_by_itself() {
-        let host = Arc::new(Rig::default());
-        host.active.lock().unwrap().push("busy".into());
-        let mut config = turn_ceiling_defaults(1, Some("1"));
-        config.poll_ms = 5;
-        let ceiling = Arc::new(TurnCeiling::new(host.clone(), config));
-        let waiting = ceiling.admit("next");
-        host.active.lock().unwrap().clear();
-        tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("admitted");
-    }
-
-    /// Seventeen chats in line looked seventeen times every two seconds (27/12): three
-    /// quarters of the server's CPU went to reading the same rows again.
-    #[tokio::test]
-    async fn a_long_line_is_looked_at_once_for_everybody() {
-        let host = Arc::new(Rig::default());
-        host.active.lock().unwrap().push("busy".into());
-        let mut config = turn_ceiling_defaults(1, Some("1"));
-        config.poll_ms = 50;
-        let ceiling = Arc::new(TurnCeiling::new(host.clone(), config));
-        let line: Vec<_> = (0..20).map(|i| tokio::spawn(ceiling.admit(&format!("s{i}")))).collect();
-        let (before, from) = (host.looks.load(Ordering::SeqCst), Instant::now());
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        let looks = host.looks.load(Ordering::SeqCst) - before;
-        let most = from.elapsed().as_millis() as usize / 50 + 1;
-        assert!(looks > 0 && looks <= most, "{looks} looks for a line of 20, at most {most}");
-        line.iter().for_each(|task| task.abort());
-    }
-
-    /// Every reading costs the last row of every open chat.
-    #[tokio::test]
-    async fn a_look_that_moves_nobody_reads_the_open_chats_once() {
-        let (ceiling, host) = rig(Some(1));
-        host.active.lock().unwrap().push("busy".into());
-        let waiting = tokio::spawn(ceiling.admit("next"));
-        let before = host.looks.load(Ordering::SeqCst);
-        ceiling.pump();
-        assert_eq!(host.looks.load(Ordering::SeqCst) - before, 1);
-        host.active.lock().unwrap().clear();
-        host.now.fetch_add(61_000, Ordering::SeqCst);
-        ceiling.pump();
-        assert!(settled(&waiting).await, "the line still moves");
-    }
-
-    #[test]
-    fn an_admission_that_never_opens_a_turn_gives_its_place_back() {
-        let (ceiling, host) = rig(Some(2));
-        host.active.lock().unwrap().push("a".into());
-        assert!(ceiling.try_admit("ghost"));
-        assert!(ceiling.full().is_some());
-        host.now.fetch_add(61_000, Ordering::SeqCst);
-        assert!(ceiling.full().is_none());
-    }
-
-    #[tokio::test]
-    async fn a_parent_whose_child_waited_passes_once_ahead_of_the_line() {
-        let (ceiling, host) = rig(Some(1));
-        host.active.lock().unwrap().push("other".into());
-        drop(ceiling.admit("in-line"));
-        ceiling.credit("parent");
-        ceiling.use_credit("parent");
-        assert!(ceiling.try_admit("parent"));
-        host.now.fetch_add(61_000, Ordering::SeqCst);
-        ceiling.use_credit("parent");
-        assert!(!ceiling.try_admit("parent"));
-    }
-
-    #[tokio::test]
-    async fn a_chat_in_line_that_a_person_wrote_in_leaves_it_wherever_it_stands() {
-        let (ceiling, host) = rig(Some(1));
-        host.active.lock().unwrap().push("other".into());
-        let (first, written) = (tokio::spawn(ceiling.admit("first")), tokio::spawn(ceiling.admit("written-in")));
-        *host.active.lock().unwrap() = vec!["other".into(), "written-in".into()];
-        ceiling.pump();
-        assert!(settled(&written).await && !settled(&first).await);
-        assert_eq!(ceiling.queued(), ["first"]);
-        assert_eq!(host.said.lock().unwrap().last(), Some(&("written-in".to_string(), false)));
-    }
-
-    /// The marks outlive the ceiling, as the file outlives the server.
-    fn restarted(host: &Arc<Rig>) -> Arc<TurnCeiling> {
-        let mut config = turn_ceiling_defaults(12, None);
-        (config.max_active, config.poll_ms) = (1, 3_600_000);
-        Arc::new(TurnCeiling::new(host.clone(), config))
-    }
-
-    #[tokio::test]
-    async fn a_turn_long_in_line_keeps_its_age_across_a_restart() {
-        const MIN: i64 = 60_000;
-        let host = Arc::new(Rig::default());
-        host.active.lock().unwrap().push("busy".into());
-        let first = restarted(&host);
-        drop(first.admit("old"));
-        host.now.fetch_add(15 * MIN, Ordering::SeqCst);
-        first.stop();
-
-        let second = restarted(&host);
-        // The newer one comes back first: the older one still goes ahead of it.
-        let (new, old) = (tokio::spawn(second.admit("new")), tokio::spawn(second.admit("old")));
-        host.now.fetch_add(5 * MIN, Ordering::SeqCst);
-        second.pump();
-        assert!(settled(&old).await && !settled(&new).await);
-        second.started("old");
-        assert_eq!(host.marks.lock().unwrap().keys().cloned().collect::<Vec<_>>(), ["new"]);
-        // A wait nobody took up is dropped, not inherited.
-        host.now.fetch_add(61 * MIN, Ordering::SeqCst);
-        drop(restarted(&host));
-        assert!(host.marks.lock().unwrap().is_empty());
-    }
-}
+#[path = "turn_ceiling_tests.rs"]
+mod tests;

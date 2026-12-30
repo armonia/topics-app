@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
-import { closeAsked, openAsked, openWindow, shot, tabOf } from "./helpers/two-windows";
+import { calls, closeAsked, openAsked, openWindow, shot, tabOf } from "./helpers/two-windows";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -298,7 +298,8 @@ test("a file closed with its text unsaved gives it back when it opens again, unt
   await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
   await type(torn, "da non perdere");
   await torn.keyboard.press("Meta+w");
-  await expect(tabOf(torn, FILE_TAB)).toHaveCount(0);
+  // Its last tab stays drawn until the window is gone (WINDOW-10): what says it is closed is the window asking to be.
+  await expect.poll(async () => (await calls(torn, "window_close_self")).length).toBeGreaterThan(0);
   await closeAsked(main, torn, spaceId);
   await inProject(main, TWIN_TAB).click();
   await expect(editorOf(main)).toContainText("da non perdere", { timeout: 15_000 });

@@ -463,10 +463,16 @@ describe('planDrop', () => {
       // call the rule, and no board file writes that column as a literal.
       const surfaces = ['../components/Board/KanbanBoardPane.tsx', '../components/Board/TaskDetail.tsx'];
       const dir = dirname(fileURLToPath(import.meta.url));
+      const byHand = /status: ['"]in_progress['"]/g;
       for (const f of surfaces) {
         const src = readFileSync(join(dir, f), 'utf8');
         expect(src.includes('manualStatusTarget('), `${f} no longer asks the rule`).toBe(true);
-        expect(src.match(/status: ['"]in_progress['"]/g) ?? [], `${f} writes the column by hand`).toEqual([]);
+        expect(src.match(byHand) ?? [], `${f} writes the column by hand`).toEqual([]);
+      }
+      // The hooks split out of the board are doors too: none may write it either.
+      for (const f of ['useBoardLiveEvents.ts', 'useBoardLanding.ts', 'useBoardDrawerSync.ts']) {
+        const src = readFileSync(join(dir, '../components/Board', f), 'utf8');
+        expect(src.match(byHand) ?? [], `${f} writes the column by hand`).toEqual([]);
       }
     });
   });

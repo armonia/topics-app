@@ -18,13 +18,15 @@ use topics_server_chat::api::{TurnLedger, TurnSource};
 use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route, HELD_CHAT_RETRY};
 use topics_server_chat_around::goals::get_active_goal;
 use topics_server_chat_around::hook_continuation::last_row_id_of;
-use topics_server_core::js::now_ms;
+use topics_server_chat_api::topics::previews::not_person_row_sql;
+use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::Db;
 use topics_server_fleet::machine::cpu::machine_cores;
 use topics_server_fleet::machine::host::load_average;
 use topics_server_prompt::service::PromptService;
-use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
+use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, HeatReading, TurnCeiling, TurnCeilingHost};
 use topics_server_shared::server::turn_ceiling_door::{HeldFile, SendHeld, TurnDoor};
+use topics_server_shared::shared::prompt_number::opens_like_machine;
 
 use crate::wire::chat_api::turn::{Again, Columns};
 use crate::App;
@@ -54,6 +56,32 @@ fn awaits_person(app: &App, session_key: &str) -> bool {
     });
     let decode = |v: Sql| topics_server_db::decode_col(&v).ok().flatten();
     row.ok().flatten().is_some_and(|(calls, blocks)| waiting_ask_started_at(decode(calls).as_deref(), decode(blocks).as_deref(), Some(now_ms() as f64), false).is_some())
+}
+
+/// Someone who wrote this long ago may still be there for the answer.
+const PERSON_WAITS_MS: i64 = 60 * 60_000;
+
+/// Did a person write lately in this chat, or in the one it works for? What
+/// starts there by itself is part of the answer they wait for.
+fn person_waits(app: &App, session_key: &str) -> bool {
+    let (session, since) = (session_key.to_string(), iso_time(now_ms() - PERSON_WAITS_MS));
+    let wrote = app.ctx.db.read_blocking(move |db| {
+        // Sub-agents of sub-agents: up to the chat somebody opened.
+        let sql = format!(
+            "WITH RECURSIVE chat(key, depth) AS (
+               SELECT ?1, 0
+               UNION SELECT s.parent_session_key, depth + 1 FROM chat JOIN subagents s ON s.session_key = chat.key WHERE depth < 8
+             )
+             SELECT content FROM chat JOIN messages ON session_key = chat.key
+             WHERE role = 'user' AND timestamp > ?2 AND NOT {}",
+            not_person_row_sql("blocks")
+        );
+        let mut rows = db.prepare_cached(&sql)?;
+        let texts = rows.query_map([&session, &since], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(texts.iter().any(|text| !opens_like_machine(text)))
+    });
+    // Unread, it waits its turn like the others.
+    wrote.unwrap_or(false)
 }
 
 impl TurnCeilingHost for Host {
@@ -96,10 +124,12 @@ impl TurnCeilingHost for Host {
         load_average().filter(|load| *load > 0.0).map(|load| load / self.cores.max(1) as f64)
     }
 
-    /// From level 3 up self-started turns wait for the computer to cool.
-    fn heat(&self) -> Option<String> {
-        let hot = self.app.upgrade().is_some_and(|app| crate::wire::metering::heat::level(&app) >= 3);
-        hot.then(|| "the computer is too hot".into())
+    fn heat(&self) -> HeatReading {
+        self.app.upgrade().map(|app| crate::wire::metering::heat::reading(&app)).unwrap_or_default()
+    }
+
+    fn person_waits(&self, session_key: &str) -> bool {
+        self.app.upgrade().is_some_and(|app| person_waits(&app, session_key))
     }
 
     fn on_queued(&self, session_key: &str, queued: bool) {
@@ -415,6 +445,39 @@ mod tests {
         let host = Host { app: Arc::downgrade(&app), cores: 12, marks: HeldFile::new(app.ctx.data_dir.join("held-turns.json")) };
         let open = tokio::task::block_in_place(|| host.active_sessions());
         assert_eq!(open, ["working"]);
+    }
+
+    /// @covers TURN-CEILING-07
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_person_waits_where_they_wrote_and_on_what_works_for_it() {
+        let app = crate::wire::nodes::test_app("ceiling-person");
+        app.ctx
+            .db
+            .write(|db| {
+                let (now, long_ago) = (iso_time(now_ms()), iso_time(now_ms() - 2 * PERSON_WAITS_MS));
+                let mut row = |session: &str, content: &str, at: &str, blocks: Option<&str>| {
+                    db.execute(
+                        "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, blocks) VALUES (?1, ?1, 'user', ?2, ?3, 0, ?4)",
+                        topics_server_core::rusqlite::params![session, content, at, blocks],
+                    )
+                };
+                row("asked", "is it ready?", &now, None)?;
+                row("asked-long-ago", "is it ready?", &long_ago, None)?;
+                row("nudged", "go on", &now, Some(r#"[{"kind":"goal-nudge"}]"#))?;
+                row("written-by-an-agent", "go on", &now, Some(r#"[{"kind":"agent-message"}]"#))?;
+                row("restarted", "[Topics] The server restarted in the middle of your previous turn.", &now, None)?;
+                db.execute_batch(
+                    "INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES
+                       ('a', 'asked', 'a', '/', 'running', 'native', 'child', 'now'), ('b', 'child', 'b', '/', 'running', 'native', 'grandchild', 'now'),
+                       ('c', 'nudged', 'c', '/', 'running', 'native', 'child-of-nobody', 'now');",
+                )
+            })
+            .await
+            .expect("rows");
+        let found = tokio::task::block_in_place(|| {
+            ["asked", "child", "grandchild", "asked-long-ago", "nudged", "written-by-an-agent", "restarted", "child-of-nobody", "never-seen"].map(|s| person_waits(&app, s))
+        });
+        assert_eq!(found, [true, true, true, false, false, false, false, false, false]);
     }
 
     #[tokio::test(flavor = "multi_thread")]

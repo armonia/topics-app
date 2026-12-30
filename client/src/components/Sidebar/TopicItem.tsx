@@ -226,7 +226,7 @@ export const TopicItem = memo(function TopicItem({
   const turnSince = useSessionActivity(topic.id)?.turnSince;
   const asked = useAsked(here);
   const waits = useWaitingWords(topic.id);
-  const counts = useChatCounts({ here, state, subagents, cards, pages, servers, onAsk: openChatWithQuestions });
+  const counts = useChatCounts({ topicId: topic.id, here, state, subagents, cards, pages, servers, onAsk: openChatWithQuestions });
 
   // NO `useSortable` HERE, and its absence is the point.
   //
