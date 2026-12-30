@@ -269,13 +269,14 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
   // a frame later, which the page counted as a layout shift on return to a pane.
   useLayoutEffect(() => {
     const radice = document.documentElement;
+    const release = () => radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
     if (!attivo) {
-      radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
-      return () => radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
+      release();
+      return release;
     }
     const h = barraRef.current?.getBoundingClientRect().height ?? 0;
     radice.style.setProperty(MOBILE_CHROME_H_VAR, `${Math.round(h)}px`);
-    return () => radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
+    return release;
   }, [attivo, forme]);
 
   // Keyboard open, or a chat: the row steps aside, the reader of the load sample does not (one per window).
