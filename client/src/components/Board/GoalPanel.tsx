@@ -5,10 +5,11 @@
  * keyboard). Same slot and same sheet as the task drawer.
  */
 import '../../lib/i18n-board-words';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, CircleCheck, MoveRight, Pencil, Plus, RotateCcw, Target, Trash2, Unlink, Wrench, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, CircleCheck, Maximize2, Minimize2, MoveRight, Pencil, Plus, RotateCcw, Target, Trash2, Unlink, Wrench, X } from 'lucide-react';
 import type { PlanCard, PlanSignal, PlanTree } from '../../../../shared/plan';
 import { useLocale, useT } from '../../hooks/useT';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useConfirm } from '../../hooks/useConfirm';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { Menu } from '../Shared/Menu';
@@ -25,7 +26,13 @@ import { cardWaitLine } from '../../lib/card-chain';
 import { goalCounts, goalKey, goalState, groupCounts, personQuestion, waitsOnMachine, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import type { BoardTask } from '../../lib/board';
+import { goalDossier } from './goalDossier';
+import { GoalBriefSection, GoalEvidenceSection, GoalHistorySection, GoalWorkingSection } from './GoalSections';
+import { useGoalBrief } from './useGoalBrief';
 
+const SECTION = 'border-b border-app-border px-3 py-2.5';
+const HEADING = 'text-mini font-semibold uppercase tracking-wide text-app-text-muted';
 // A long waiting list would push the groups out of sight: the rest is one click away.
 const WAITING_PREVIEW = 5;
 const DRAG_TYPE = 'application/x-topics-goal-card';
@@ -37,15 +44,19 @@ const ROW_ACTIONS = 'hidden shrink-0 items-center group-focus-within:flex group-
 const INPUT = 'min-w-0 flex-1 coarse:min-h-11';
 const PRIMARY = 'coarse:min-h-11';
 const QUIET = 'coarse:min-h-11';
-const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-(--mobile-band-own-h) lg:relative lg:inset-auto lg:z-auto lg:w-96 lg:max-w-[75%] lg:shrink-0 lg:border-l';
+const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-(--mobile-band-own-h) lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l';
+// The two widths of the task drawer, and its own switch: a version opens as wide as the last card did.
+const NARROW = 'lg:w-96 lg:max-w-3/4';
+const WIDE = 'lg:w-18/25 lg:max-w-5xl lg:shadow-2xl';
+const WIDE_KEY = 'board:taskDetailWide';
 
-export function Sheet({ label, hidden, onClose, children }: { label: string; hidden?: boolean; onClose: () => void; children: ReactNode }) {
+export function Sheet({ label, hidden, wide = false, onClose, children }: { label: string; hidden?: boolean; wide?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!hidden) ref.current?.focus(); }, [hidden]);
   return (
     <div
       ref={ref} tabIndex={-1} role="region" aria-label={label} data-testid="goal-panel"
-      className={`${SHEET} ${hidden ? '!hidden' : ''}`}
+      className={`${SHEET} ${wide ? WIDE : NARROW} ${hidden ? '!hidden' : ''}`}
       onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}
     >{children}</div>
   );
@@ -164,11 +175,13 @@ function Trend({ label, values, format: word }: { label: string; values: (number
   );
 }
 
-export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onClose, onOpenTask, onRenamed, onRetry, onMessage }: {
+export function GoalPanel({ goal, versions, tasksById, forecast, tree, actions, hidden, onClose, onOpenTask, onRenamed, onRetry, onMessage }: {
   onMessage?: MessageSubscribe;
   goal: Goal; forecast: GoalForecast | null | undefined; tree: PlanTree | null; actions: GoalActions; hidden?: boolean;
   /** Every version of the board: a card moves to another open one of its project. */
   versions: readonly Goal[];
+  /** The cards the board holds, done ones included: what is at work, the evidence and the history are read from them. */
+  tasksById: ReadonlyMap<string, BoardTask>;
   onClose: () => void; onOpenTask: OpenTask; onRenamed: (key: string) => void; onRetry: () => void;
 }) {
   const tr = useT();
@@ -179,6 +192,15 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [allWaiting, setAllWaiting] = useState(false);
+  const [wide, setWide] = useState(() => { try { return localStorage.getItem(WIDE_KEY) === '1'; } catch { return false; } });
+  const toggleWide = () => setWide((w) => {
+    try { localStorage.setItem(WIDE_KEY, w ? '0' : '1'); } catch { /* private mode */ }
+    return !w;
+  });
+  // The scale's `xl`: under it two columns are too narrow to read.
+  const large = useMediaQuery('(min-width: 80rem)');
+  const brief = useGoalBrief(goal);
+  const dossier = useMemo(() => goalDossier(goal, tasksById), [goal, tasksById]);
   const state = goalState(goal, forecast);
   const project = tree?.projects.find((p) => p.projectId === goal.projectId);
   const loose = (project?.unplaced.tasks ?? []).filter((c) => c.status !== 'done');
@@ -237,31 +259,8 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
     </li>
   );
 
-  return (
-    <Sheet label={goal.title} hidden={hidden} onClose={onClose}>
-      <div className="flex shrink-0 items-start gap-1 border-b border-app-border px-3 py-2">
-        {naming === 'goal' ? (
-          <div className="min-w-0 flex-1">
-            <NameForm
-              label={tr('board.goal.name')} initial={goal.title} submit={tr('board.goal.save')} onCancel={() => setNaming(null)}
-              onSubmit={(title) => {
-                setNaming(null);
-                const key = goalKey(goal.projectId, title);
-                void run(actions.rename(goal, title).then(() => { moveDraft(goal.key, key); onRenamed(key); }));
-              }}
-            />
-          </div>
-        ) : <>
-          <h2 className="min-w-0 flex-1 break-words py-0.5 text-title font-semibold leading-snug text-app-text">{goal.title}</h2>
-          <Button variant="ghost" testId="goal-rename" className={ICON_BUTTON} label={tr('board.goal.rename')} title={tr('board.goal.rename')} onClick={() => setNaming('goal')}>
-            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-        </>}
-        <CloseButton onClose={onClose} />
-      </div>
-
-      <GoalConversation goal={goal} hidden={hidden} onMessage={onMessage}>
-        <div>
+  const summary = <>
+        <div className={`${SECTION} pt-0.5`}>
           <GoalProgress counts={goalCounts(forecast)} />
           <p className="mt-2 text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></p>
           {forecast?.brake && state.kind !== 'finished' && <GoalBrake label={forecast.brake.label} className="block text-compact text-app-text" />}
@@ -293,9 +292,9 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
         </div>
 
         {goal.waiting.length > 0 && (
-          <section aria-label={tr('board.goal.waitingTitle')}>
-            <h3 className="text-compact font-semibold text-app-text">{tr('board.goal.waitingTitle')} · {goal.waiting.length}</h3>
-            <ul className="mt-1">
+          <section className={SECTION} aria-label={tr('board.goal.waitingTitle')}>
+            <h3 className={HEADING}>{tr('board.goal.waitingTitle')} · {goal.waiting.length}</h3>
+            <ul className="-mx-2 mt-1">
               {(allWaiting ? goal.waiting : goal.waiting.slice(0, WAITING_PREVIEW)).map((t) => cardRow({
                 id: t.id, text: t.text, status: t.status, stage: null, dispatchState: null, projectId: t.projectId,
                 assignedTopicId: null, originTopicId: null, updatedAt: '', signals: [], sources: [],
@@ -309,12 +308,13 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
           </section>
         )}
 
+        <GoalBriefSection brief={brief} />
         {goal.technical.length > 0 && (
-          <section aria-label={tr('board.goal.technicalTitle')} data-testid="goal-technical-list">
-            <h3 className="flex items-center gap-1 text-compact font-semibold text-app-text">
+          <section className={SECTION} aria-label={tr('board.goal.technicalTitle')} data-testid="goal-technical-list">
+            <h3 className={`${HEADING} flex items-center gap-1`}>
               <Wrench className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.goal.technicalTitle')} · {goal.technical.length}
             </h3>
-            <ul className="mt-1">
+            <ul className="-mx-2 mt-1">
               {goal.technical.filter(waitsOnMachine).map((t) => cardRow({
                 id: t.id, text: t.text, status: t.status, stage: null, dispatchState: null, projectId: t.projectId,
                 assignedTopicId: null, originTopicId: null, updatedAt: '', signals: [], sources: [],
@@ -322,9 +322,11 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
             </ul>
           </section>
         )}
-
-        <section aria-label={tr('board.goal.groups')}>
-          <h3 className="text-compact font-semibold text-app-text">{tr('board.goal.groups')}</h3>
+  </>;
+  const working = <GoalWorkingSection working={dossier.working} onOpenTask={onOpenTask} />;
+  const groupList = <>
+        <section className={SECTION} aria-label={tr('board.goal.groups')}>
+          <h3 className={HEADING}>{tr('board.goal.groups')}</h3>
           <ul className="mt-1 space-y-1">
             {goal.groups.map((group) => {
               const id = group.milestoneId ?? '';
@@ -406,16 +408,21 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
             )}
           </div>
         </section>
-
-        <section aria-label={tr('board.goal.tidy')} data-testid="goal-tidy">
-          <h3 className="text-compact font-semibold text-app-text">{tr('board.goal.tidy')} · {goal.attention.length}</h3>
+  </>;
+  const deliveries = <>
+        <GoalEvidenceSection evidence={dossier.evidence} onOpenTask={onOpenTask} />
+        <GoalHistorySection history={dossier.history} done={dossier.done} onOpenTask={onOpenTask} />
+  </>;
+  const upkeep = <>
+        <section className={SECTION} aria-label={tr('board.goal.tidy')} data-testid="goal-tidy">
+          <h3 className={HEADING}>{tr('board.goal.tidy')} · {goal.attention.length}</h3>
           {goal.attention.length === 0
             ? <p className="mt-1 text-compact text-app-text-secondary">{tr('board.goal.tidyNone')}</p>
             : <ul className="mt-1">{goal.attention.map((c) => cardRow(c, null, c.signals.map((s) => tr(SIGNAL_WORD[s])).join(' · ')))}</ul>}
         </section>
 
-        <section aria-label={tr('board.goal.trends')} data-testid="goal-trends" className="space-y-2">
-          <h3 className="text-compact font-semibold text-app-text">{tr('board.goal.trends')}</h3>
+        <section aria-label={tr('board.goal.trends')} data-testid="goal-trends" className={`${SECTION} space-y-2`}>
+          <h3 className={HEADING}>{tr('board.goal.trends')}</h3>
           {trends ? <>
             <Trend label={tr('board.goal.trend.closed')} values={trends.closedPerDay} format={(v) => String(Math.round(v))} />
             <Trend label={tr('board.goal.trend.life')} values={trends.lifeHours} format={(v) => tr('board.goal.hours', { hours: Math.round(v) })} />
@@ -423,6 +430,7 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
           </> : <p className="text-compact text-app-text-secondary">{tr('board.goal.trendsLater')}</p>}
         </section>
 
+        <div className={SECTION}>
         <Button
           variant="ghost" size="compact" icon={Trash2} testId="goal-dissolve" className={QUIET}
           onClick={async () => {
@@ -430,6 +438,39 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
             await run(actions.dissolve(goal).then(onClose));
           }}
         >{tr('board.goal.dissolve')}</Button>
+        </div>
+  </>;
+
+  return (
+    <Sheet label={goal.title} hidden={hidden} wide={wide} onClose={onClose}>
+      <div className="flex shrink-0 items-start gap-1 border-b border-app-border px-3 py-2">
+        {naming === 'goal' ? (
+          <div className="min-w-0 flex-1">
+            <NameForm
+              label={tr('board.goal.name')} initial={goal.title} submit={tr('board.goal.save')} onCancel={() => setNaming(null)}
+              onSubmit={(title) => {
+                setNaming(null);
+                const key = goalKey(goal.projectId, title);
+                void run(actions.rename(goal, title).then(() => { moveDraft(goal.key, key); onRenamed(key); }));
+              }}
+            />
+          </div>
+        ) : <>
+          <h2 className="min-w-0 flex-1 break-words py-0.5 text-title font-semibold leading-snug text-app-text">{goal.title}</h2>
+          <Button variant="ghost" testId="goal-rename" className={ICON_BUTTON} label={tr('board.goal.rename')} title={tr('board.goal.rename')} onClick={() => setNaming('goal')}>
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        </>}
+        <Button
+          variant="ghost" testId="goal-wide-toggle" pressed={wide} className={`${ICON_BUTTON} max-lg:hidden`}
+          label={tr(wide ? 'task.drawer.narrow' : 'task.drawer.widen')} title={tr(wide ? 'task.drawer.narrow' : 'task.drawer.widen')} onClick={toggleWide}
+        >{wide ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}</Button>
+        <CloseButton onClose={onClose} />
+      </div>
+
+      {/* Wide, what it has to reach and its cards on the left, what is going on and what is said on the right, each with its own scroll. */}
+      <GoalConversation goal={goal} hidden={hidden} onMessage={onMessage} left={wide && large ? <>{summary}{groupList}{upkeep}</> : undefined}>
+        {wide && large ? <>{working}{deliveries}</> : <>{summary}{working}{groupList}{deliveries}{upkeep}</>}
       </GoalConversation>
     </Sheet>
   );
