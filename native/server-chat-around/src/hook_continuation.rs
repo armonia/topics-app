@@ -139,70 +139,95 @@ pub struct HookContinuationInput {
     pub goal_owns_turn: bool,
     /// Which hook asked, for the mark on the row.
     pub asked_by: Option<Value>,
+    /// `text` hook by hook, when it is made of more than one request.
+    pub requests: Option<Vec<OwedNudge>>,
 }
 
 /// Said before a request that arrives late, so the agent does not read it as about its last turn.
 pub const CARRIED_NUDGE_PREFIX: &str = "Asked at the end of an earlier turn of this chat and not sent then (skip what no longer applies):\n";
 
-/// A request that could not be sent at its own turn end.
+/// What one hook asked, as it is owed and sent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OwedNudge {
     pub text: String,
     pub asked_by: Option<Value>,
 }
 
-/// What each chat is still owed. In memory: a restart forgets it.
+impl OwedNudge {
+    pub fn from_json(value: &Value) -> Self {
+        OwedNudge { text: value["text"].as_str().unwrap_or_default().to_string(), asked_by: Some(value["askedBy"].clone()).filter(Value::is_object) }
+    }
+}
+
+fn text_of(requests: &[OwedNudge]) -> String {
+    requests.iter().map(|r| r.text.as_str()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// The hook a turn made of several requests is marked with: the end-of-work one when there is one.
+fn marked_asker(requests: &[OwedNudge]) -> Option<Value> {
+    let end_of_work = requests.iter().find(|r| r.asked_by.as_ref().is_some_and(|a| a["endOfWork"] == true));
+    end_of_work.or_else(|| requests.iter().find(|r| r.asked_by.is_some())).and_then(|r| r.asked_by.clone())
+}
+
 #[derive(Default)]
-pub struct OwedNudges(Mutex<HashMap<String, OwedNudge>>);
+struct Store {
+    /// What each chat is still owed, one entry per request.
+    owed: HashMap<String, Vec<OwedNudge>>,
+    /// The requests of the last nudge sent, for one the machine ceiling drops later.
+    sent: HashMap<String, Vec<OwedNudge>>,
+}
+
+/// In memory: a restart forgets it.
+#[derive(Default)]
+pub struct OwedNudges(Mutex<Store>);
 
 impl OwedNudges {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, OwedNudge>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Store> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn get(&self, session_key: &str) -> Option<OwedNudge> {
-        self.lock().get(session_key).cloned()
+    pub fn get(&self, session_key: &str) -> Option<Vec<OwedNudge>> {
+        self.lock().owed.get(session_key).cloned()
     }
 
-    fn set(&self, session_key: &str, nudge: OwedNudge) {
-        self.lock().insert(session_key.to_string(), nudge);
+    fn set(&self, session_key: &str, requests: Vec<OwedNudge>) {
+        self.lock().owed.insert(session_key.to_string(), requests);
     }
 
-    fn forget(&self, session_key: &str) {
-        self.lock().remove(session_key);
+    /// Out of what is owed, remembered as sent.
+    fn send(&self, session_key: &str, requests: Vec<OwedNudge>) {
+        let mut store = self.lock();
+        store.owed.remove(session_key);
+        store.sent.insert(session_key.to_string(), requests);
     }
 
     /// A nudge the machine ceiling dropped comes back: it is older than what is owed by now.
     pub fn owe_dropped(&self, session_key: &str, text: &str, asked_by: Option<Value>) {
-        let dropped = OwedNudge { text: text.replace(CARRIED_NUDGE_PREFIX, ""), asked_by };
-        let mut owed = self.lock();
-        let nudge = match owed.remove(session_key) {
-            Some(newer) => joined(Some(dropped), newer, |_| {}),
-            None => dropped,
-        };
-        owed.insert(session_key.to_string(), nudge);
+        let text = text.replace(CARRIED_NUDGE_PREFIX, "");
+        let mut store = self.lock();
+        let dropped = store.sent.remove(session_key).filter(|sent| text_of(sent) == text).unwrap_or_else(|| vec![OwedNudge { text, asked_by }]);
+        let newer = store.owed.remove(session_key).unwrap_or_default();
+        store.owed.insert(session_key.to_string(), joined(dropped, newer, |_| {}));
     }
 }
 
-/// What the chat is owed once a new request (possibly empty) joins it.
-fn joined(earlier: Option<OwedNudge>, now: OwedNudge, log: impl Fn(&str)) -> OwedNudge {
-    let Some(earlier) = earlier else { return now };
-    if now.text.is_empty() {
-        return earlier;
-    }
+/// What the chat is owed once the new requests (possibly none) join it.
+fn joined(earlier: Vec<OwedNudge>, now: Vec<OwedNudge>, log: impl Fn(&str)) -> Vec<OwedNudge> {
     let hook = |nudge: &OwedNudge| nudge.asked_by.as_ref().and_then(|a| a["hook"].as_str().map(str::to_string));
-    if let Some(asker) = hook(&now) {
-        if hook(&earlier).as_deref() == Some(asker.as_str()) {
+    let mut added = now;
+    let mut kept = Vec::new();
+    for old in earlier {
+        if let Some(asker) = hook(&old).filter(|asker| added.iter().any(|r| hook(r).as_ref() == Some(asker))) {
             log(&format!("the earlier request is not needed: {asker} asked again"));
-            return now;
+        } else if let Some(same) = added.iter_mut().find(|r| r.text.contains(&old.text)) {
+            log("the earlier request is not needed: the new one says it");
+            same.asked_by = same.asked_by.take().or(old.asked_by);
+        } else {
+            kept.push(old);
         }
     }
-    let asked_by = now.asked_by.or(earlier.asked_by);
-    if now.text.contains(&earlier.text) {
-        log("the earlier request is not needed: the new one says it");
-        return OwedNudge { text: now.text, asked_by };
-    }
-    OwedNudge { text: format!("{}\n\n{}", earlier.text, now.text), asked_by }
+    kept.extend(added);
+    kept
 }
 
 /// Sends the continuation under the brakes; the answer is Bun's result string.
@@ -214,15 +239,15 @@ pub async fn continue_after_turn_end_hook(input: &HookContinuationInput, db: &to
     }
     let what = if input.text.is_empty() { "an earlier turn-end request is owed" } else { "turn-end hook asked to continue" };
     let tag = format!("[lifecycle-hooks] {key}: {what}");
-    let all = || {
-        let now = OwedNudge { text: input.text.clone(), asked_by: input.asked_by.clone() };
-        joined(owed.get(key), now, |why| host.log(&format!("{tag}: {why}")))
-    };
+    let asked = input.requests.clone().unwrap_or_else(|| {
+        (!input.text.is_empty()).then(|| OwedNudge { text: input.text.clone(), asked_by: input.asked_by.clone() }).into_iter().collect()
+    });
+    let all = || joined(owed.get(key).unwrap_or_default(), asked.clone(), |why| host.log(&format!("{tag}: {why}")));
     let refuse = |why: &str, result: &'static str| {
         host.log(&format!("{tag}{why}"));
         result
     };
-    let keep = |why: &str, result: &'static str, nudge: OwedNudge| {
+    let keep = |why: &str, result: &'static str, nudge: Vec<OwedNudge>| {
         owed.set(key, nudge);
         host.log(&format!("{tag}{why}, kept for the next turn end"));
         result
@@ -240,10 +265,10 @@ pub async fn continue_after_turn_end_hook(input: &HookContinuationInput, db: &to
         return keep(", but the goal loop already bought a turn for this turn end: not sent", "goal-owns", all());
     }
     if input.chain_length >= HOOK_CONTINUATION_TOTAL_LIMIT {
-        return refuse(&format!(", but {} ran since the person last wrote: total ceiling of {HOOK_CONTINUATION_TOTAL_LIMIT} reached, ignored", input.chain_length), "capped");
+        return keep(&format!(", but {} ran since the person last wrote: total ceiling of {HOOK_CONTINUATION_TOTAL_LIMIT} reached", input.chain_length), "capped", all());
     }
     if input.chain_length >= HOOK_CONTINUATION_LIMIT {
-        return refuse(&format!(" again after {} in a row: ceiling of {HOOK_CONTINUATION_LIMIT} reached, ignored", input.chain_length), "capped");
+        return keep(&format!(" again after {} in a row: ceiling of {HOOK_CONTINUATION_LIMIT} reached", input.chain_length), "capped", all());
     }
     let session = input.session_key.clone();
     let now = db.read(move |c| Ok(last_row_id_of(c, codec.as_ref(), &session))).await.ok().flatten();
@@ -254,11 +279,32 @@ pub async fn continue_after_turn_end_hook(input: &HookContinuationInput, db: &to
     let before = owed.get(key);
     let nudge = all();
     // Late when something of an earlier turn is still in it.
-    let text = if before.is_some() && nudge.text != input.text { format!("{CARRIED_NUDGE_PREFIX}{}", nudge.text) } else { nudge.text.clone() };
+    let full = text_of(&nudge);
+    let text = if before.is_some() && full != text_of(&asked) { format!("{CARRIED_NUDGE_PREFIX}{full}") } else { full };
     // Out before the send: the turn it opens comes back here when it ends.
-    owed.forget(key);
-    match host.resend(key, &text, input.chain_length + 1, "hook-nudge", nudge.asked_by.clone()).await {
+    owed.send(key, nudge.clone());
+    match host.resend(key, &text, input.chain_length + 1, "hook-nudge", marked_asker(&nudge)).await {
         Ok(()) => "sent",
         Err(error) => keep(&format!(": not sent ({error})"), "failed", nudge),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn asked(text: &str, hook: &str) -> OwedNudge {
+        OwedNudge { text: text.into(), asked_by: Some(json!({ "hook": hook })) }
+    }
+
+    // @covers HOOKS-04
+    #[test]
+    fn a_dropped_nudge_of_two_hooks_comes_back_as_two_entries() {
+        let owed = OwedNudges::default();
+        let sent = vec![asked("say when", "eta"), asked("file the card", "defer")];
+        owed.send("s", sent.clone());
+        owed.owe_dropped("s", "say when\n\nfile the card", sent[0].asked_by.clone());
+        assert_eq!(owed.get("s"), Some(sent));
     }
 }

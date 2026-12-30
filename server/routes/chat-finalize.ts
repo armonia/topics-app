@@ -676,6 +676,8 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
             if (verdict.ok) {
               const text = [verdict.continueWith, askToPin ? PIN_YOUR_QUESTION : null].filter(Boolean).join("\n\n");
               // Called with no text too: an earlier request may still be owed.
+              // The question to pin is its own request: what is owed is kept hook by hook.
+              const requests = verdict.requests ?? (verdict.continueWith ? [{ text: verdict.continueWith, askedBy: verdict.askedBy }] : []);
               // ONE TURN PER TURN END, the goal loop first: the hook's
               // request is decided only once the goal loop has, and it
               // yields only when the goal loop really bought a turn. A goal
@@ -687,6 +689,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
                 subagentChat: turn.nativeChildChat === true,
                 text,
                 askedBy: verdict.askedBy,
+                requests: askToPin ? [...requests, { text: PIN_YOUR_QUESTION }] : requests,
                 chainLength,
                 turnLastRowId,
                 endedCleanly,

@@ -7,7 +7,7 @@ use topics_server_chat::api::{declared_wait, open_questions};
 use topics_server_chat::resume::{plan_approval};
 use topics_server_chat_api::api::TurnMessage;
 use topics_server_chat_around::goal_continuation::{self, GoalContinuation, TurnEnd as GoalTurnEnd};
-use topics_server_chat_around::hook_continuation::{continue_after_turn_end_hook, goal_bought_turn, HookContinuationInput};
+use topics_server_chat_around::hook_continuation::{continue_after_turn_end_hook, goal_bought_turn, HookContinuationInput, OwedNudge};
 use topics_server_chat_around::{goals};
 use topics_server_chat_around::{tool_finalize_status};
 use topics_server_metering::money::pricing;
@@ -104,6 +104,9 @@ impl Ports {
             if let Some(asked_by) = answer.asked_by {
                 verdict["askedBy"] = json!(asked_by);
             }
+            if !answer.requests.is_empty() {
+                verdict["requests"] = json!(answer.requests);
+            }
             // One turn per turn end: the hook yields only when the goal loop bought one.
             let goal_bought = match goal {
                 Some(outcome) => outcome.await.is_ok_and(|o| goal_bought_turn(&o)),
@@ -126,6 +129,7 @@ impl Ports {
             pending_ask: flag("pendingAsk"),
             goal_owns_turn: flag("goalOwnsTurn"),
             asked_by: Some(request["askedBy"].clone()).filter(Value::is_object),
+            requests: request["requests"].as_array().map(|list| list.iter().map(OwedNudge::from_json).collect()),
         };
         let app = self.app.clone();
         tokio::spawn(async move {

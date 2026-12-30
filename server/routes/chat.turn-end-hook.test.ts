@@ -397,6 +397,38 @@ describe("a turn-end hook that asks to carry on (HOOKS-04)", () => {
     expect(await ask("", "owed-row")).toBe("nothing");
   });
 
+  // @covers HOOKS-04
+  test("what is owed keeps one entry per hook: a hook that asks again replaces its own and no other", async () => {
+    const db = (await createTestAppContext()).db;
+    const sent: Array<{ text: string; askedBy?: unknown }> = [];
+    const sk = "topic:turn-end-owed-per-hook";
+    db.run("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES ('per-hook-row', ?, 'user', 'hi', 'now', 1)", [sk]);
+    const ask = (requests: Array<{ text: string; askedBy: { hook: string; endOfWork: boolean } }>, turnLastRowId: string) => continueAfterTurnEndHook(
+      { sessionKey: sk, subagentChat: false, text: requests.map((r) => r.text).join("\n\n"), requests, chainLength: 0, turnLastRowId, endedCleanly: true, pendingAsk: false, goalOwnsTurn: false },
+      { db, resend: async (i) => { sent.push({ text: i.text, askedBy: i.askedBy }); }, log: () => {} },
+    );
+    const eta = (text: string) => ({ text, askedBy: { hook: "eta.sh", endOfWork: true } });
+    const defer = (text: string) => ({ text, askedBy: { hook: "defer.sh", endOfWork: false } });
+    expect(await ask([eta("say when"), defer("file the card")], "gone")).toBe("stale");
+    expect(await ask([defer("file it now")], "per-hook-row")).toBe("sent");
+    expect(sent).toEqual([{ text: `${CARRIED_NUDGE_PREFIX}say when\n\nfile it now`, askedBy: { hook: "eta.sh", endOfWork: true } }]);
+  });
+
+  // @covers HOOKS-04
+  test("a request past the ceiling of 3 stays owed and goes once the person writes again", async () => {
+    const db = (await createTestAppContext()).db;
+    const sent: string[] = [];
+    const sk = "topic:turn-end-capped-owed";
+    db.run("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES ('capped-row', ?, 'user', 'hi', 'now', 1)", [sk]);
+    const end = (text: string, chainLength: number) => continueAfterTurnEndHook(
+      { sessionKey: sk, subagentChat: false, text, chainLength, turnLastRowId: "capped-row", endedCleanly: true, pendingAsk: false, goalOwnsTurn: false },
+      { db, resend: async (i) => { sent.push(i.text); }, log: () => {} },
+    );
+    expect(await end("file the card", 3)).toBe("capped");
+    expect(await end("", 0)).toBe("sent");
+    expect(sent).toEqual([`${CARRIED_NUDGE_PREFIX}file the card`]);
+  });
+
   test("defect 4: a native sub-agent's chat is never continued by a hook", async () => {
     const h = await harness({ providerName: "topics", answer: async () => ({ ok: true, continueWith: "carry on" }) });
     const sk = "topic:turn-end-subagent";

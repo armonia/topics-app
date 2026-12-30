@@ -128,6 +128,13 @@ impl ChatStream {
             let asked = verdict["continueWith"].as_str().filter(|t| !t.is_empty());
             let text: Vec<&str> = asked.into_iter().chain(pending.ask_to_pin.then_some(PIN_YOUR_QUESTION)).collect();
             // Sent on with no text too: an earlier request may still be owed.
+            // The question to pin is its own request: what is owed is kept hook by hook.
+            let mut requests = verdict["requests"].as_array().cloned().unwrap_or_else(|| {
+                asked.map(|text| object([("text", json!(text)), ("askedBy", verdict["askedBy"].clone())])).into_iter().collect()
+            });
+            if pending.ask_to_pin {
+                requests.push(json!({ "text": PIN_YOUR_QUESTION }));
+            }
             let goal = &pending.goal_turn;
             let mut request = object([
                 ("sessionKey", json!(session_key)),
@@ -142,6 +149,7 @@ impl ChatStream {
             if verdict["askedBy"].is_object() {
                 request["askedBy"] = verdict["askedBy"].clone();
             }
+            request["requests"] = requests.into();
             self.ports.continue_after_turn_end_hook(request);
             return;
         }
