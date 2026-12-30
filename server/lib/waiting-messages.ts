@@ -194,6 +194,16 @@ export function dropTakenLine(sessionKey: string): void {
   for (const waiting of [...(lines.get(sessionKey) ?? [])]) if (waiting.taken && waiting.row) leaveLine(sessionKey, waiting.key);
 }
 
+/**
+ * A person's Stop: what a phone handed over (CHAT-QUEUE-12) leaves the line
+ * unsent, for the phone kept its copy and holds it as a Stop asks. Their ids.
+ */
+export function dropHandedOver(sessionKey: string): string[] {
+  const back = (lines.get(sessionKey) ?? []).filter((w) => !w.taken && w.body.handedOver === true);
+  for (const waiting of back) leaveLine(sessionKey, waiting.key);
+  return back.map((w) => w.id);
+}
+
 /** May the turn that `body` asks for carry this message too? */
 function ridesWith(waiting: WaitingMessage, body: Record<string, unknown>): boolean {
   return ["model", "provider"].every((name) => {

@@ -90,8 +90,9 @@ export interface QueuedTurn {
    * Handed to the turn that is running (`steer: true`) and not read yet. The
    * server owns it from here: the drain skips it, and it leaves the queue when
    * its row is written or comes back as an ordinary waiting message.
+   * `handedOver`: in the server's line instead (`state/handedOver.ts`); `id` empty until it answers.
    */
-  steer?: { id: string; notStarted?: true };
+  steer?: { id: string; notStarted?: true; handedOver?: true };
 }
 
 export const QUEUE_PREFIX = 'msgQueue:v2:';
@@ -187,7 +188,7 @@ export function parseQueue(raw: string | null): QueuedTurn[] {
       queuedAt: typeof rec.queuedAt === 'string' ? rec.queuedAt : new Date(0).toISOString(),
       ...(w && typeof w.boot === 'string' && typeof w.turnId === 'number' ? { waitsFor: { boot: w.boot, turnId: w.turnId } } : {}),
       ...(rec.sent === true ? { sent: true as const } : {}),
-      ...(typeof rec.steer?.id === 'string' ? { steer: { id: rec.steer.id } } : {}),
+      ...(typeof rec.steer?.id === 'string' ? { steer: { id: rec.steer.id, ...(rec.steer.handedOver === true ? { handedOver: true as const } : {}) } } : {}),
     });
   }
   return out;
@@ -366,11 +367,20 @@ export function waitingTurns(sessionKey: string): QueuedTurn[] {
 }
 
 /** A claimed batch was handed to the running turn: it stays on screen as one message, under the key it left with. */
-export function markSteered(sessionKey: string, batch: QueuedTurn[], sentAs: { content: string; options?: SendMessageOptions }, steerId: string): void {
+export function markSteered(sessionKey: string, batch: QueuedTurn[], sentAs: { content: string; options?: SendMessageOptions }, steerId: string, handedOver?: true): QueuedTurn | null {
   const head = batch[0];
-  if (!head) return;
-  const item: QueuedTurn = { ...head, content: sentAs.content, options: sentAs.options, sent: true, steer: { id: steerId } };
-  setQueue(sessionKey, [item, ...readFresh(sessionKey).filter((i) => i.id !== head.id)]);
+  if (!head) return null;
+  const item: QueuedTurn = { ...head, content: sentAs.content, options: sentAs.options, sent: true, steer: { id: steerId, ...(handedOver ? { handedOver } : {}) } };
+  const rest = readFresh(sessionKey).filter((i) => i.id !== head.id);
+  // Behind what left before it, ahead of what still waits.
+  rest.splice(rest.findLastIndex((i) => i.steer) + 1, 0, item);
+  setQueue(sessionKey, rest);
+  return item;
+}
+
+/** The server answered a handed-over message: what to ask about from now on. */
+export function nameHandedOver(sessionKey: string, id: string, steerId: string): void {
+  setQueue(sessionKey, readFresh(sessionKey).map((i) => (i.id === id && i.steer?.handedOver ? { ...i, steer: { ...i.steer, id: steerId } } : i)));
 }
 
 /** The running turn gave a message back unread: it waits to be sent again, under the same key. */
