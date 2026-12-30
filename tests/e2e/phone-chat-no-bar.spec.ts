@@ -65,6 +65,8 @@ const height = (page: Page) => page.evaluate(() => window.innerHeight);
 /** The chat in front, the drawer closed: as after a tap on its row. */
 async function openChat(page: Page, request: APIRequestContext, id = topicId): Promise<void> {
   await resetPaneStore(request, [id]);
+  // As after a tap on its row: the phone remembers where it was, and a new device starts on the list.
+  await page.addInitScript(() => { if (localStorage.getItem("topics-mobile-drawer-collapsed") === null) localStorage.setItem("topics-mobile-drawer-collapsed", "1"); });
   await bands(page);
   await page.goto(`${E2E_BASE}/topic/${id}`);
   await expect(card(page)).toBeVisible({ timeout: 20_000 });
