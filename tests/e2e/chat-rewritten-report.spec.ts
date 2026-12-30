@@ -306,7 +306,9 @@ test.describe("un resoconto riscritto, le foto", () => {
         await closeDrawer(page, topic.name);
         await page.screenshot({ path: join(dir, `${width}-${theme}.png`) });
         const toggle = page.getByTestId("previous-versions-toggle");
-        await expect(toggle).toHaveCount(1);
+        // Soft: without the rule the test goes red and still takes every «before» picture.
+        await expect.soft(toggle).toHaveCount(1, { timeout: 2_000 });
+        if ((await toggle.count()) === 0) continue;
         const row = bubble(page, ONLY_NEW);
         await row.hover();
         await page.screenshot({ path: join(dir, `${width}-${theme}-menu.png`) });
