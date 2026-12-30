@@ -97,11 +97,14 @@ impl IsoDate {
 }
 
 /// The ISO forms of `Date.parse`: `YYYY[-MM[-DD]]` (or `±YYYYYY`), then `T`, `t`
-/// or a space, `HH:MM[:SS[.f]]`, and `Z`, `z` or `±HH[:]MM` (hours alone are `NaN` for Bun).
+/// or a space, `HH:MM[:SS[.f]]`, and `Z`, `z` or `±HH[:]MM`. `NaN` for Bun, so
+/// refused: an offset of hours alone or after no time, the year `-000000`, an
+/// instant outside the range of `Date`.
 pub fn parse_iso(text: &str) -> Option<IsoDate> {
     let mut at = Cursor(text.as_bytes());
     let year = match at.one_of(b"+-") {
-        Some(sign) => at.number(6)? * if sign == b'-' { -1 } else { 1 },
+        Some(b'-') => -at.number(6).filter(|&year| year != 0)?,
+        Some(_) => at.number(6)?,
         None => at.number(4)?,
     };
     let (mut month, mut day, mut has_day) = (1, 1, false);
@@ -144,6 +147,9 @@ pub fn parse_iso(text: &str) -> Option<IsoDate> {
         None => None,
         Some(b'Z' | b'z') => Some(0),
         Some(sign) => {
+            if !has_time {
+                return None;
+            }
             let hours = at.number(2)?;
             at.one_of(b":");
             let minutes = at.number(2)?;
@@ -153,7 +159,8 @@ pub fn parse_iso(text: &str) -> Option<IsoDate> {
             Some((hours * 60 + minutes) * if sign == b'-' { -1 } else { 1 })
         }
     };
-    at.0.is_empty().then_some(IsoDate { year, month, day, time_ms, has_time, has_day, offset_min })
+    let date = IsoDate { year, month, day, time_ms, has_time, has_day, offset_min };
+    (at.0.is_empty() && date.utc_ms().unsigned_abs() <= MAX_DATE_MS as u64).then_some(date)
 }
 
 /// [`parse_iso`] of a text that names the day.
