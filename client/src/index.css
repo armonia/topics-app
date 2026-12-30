@@ -3756,6 +3756,18 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
   }
 }
 
+/* The rows of a loading chat, once it is late (`LateRows.tsx`, which sets the
+   delay). `visibility` too: what is not seen yet is not there for a reader either. */
+.late-rows {
+  animation: lateRows var(--motion-fast) var(--ease-standard) backwards;
+}
+@keyframes lateRows {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 /* Staggered message appear */
 @keyframes messageSlideIn {
   from {
