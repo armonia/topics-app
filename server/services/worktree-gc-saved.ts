@@ -194,7 +194,7 @@ function usedBy(f: CleanupFolder, names: string[], branches: string[], db: Saved
 /** The local `main` of a project that never publishes: there it is where work is saved, its remote stands still. */
 async function localMainWhereNothingIsPublished(db: NonNullable<SavedSources["db"]>, repo: string, git: GitRunner): Promise<string[]> {
   let silent: { path: string | null }[];
-  try { silent = db.query("SELECT path FROM projects WHERE publish_mode = 'none'").all() as { path: string | null }[]; } catch { return []; }
+  try { silent = db.prepare("SELECT path FROM projects WHERE publish_mode = 'none'").all() as { path: string | null }[]; } catch { return []; }
   const here = canonicalPath(repo);
   if (!silent.some((p) => p.path && canonicalPath(p.path) === here)) return [];
   const r = await git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/main^{commit}"]);
