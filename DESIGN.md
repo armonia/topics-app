@@ -555,3 +555,7 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 29/12 «c'è tipo una avanti indietro e l'ho premuto e non lo vedo più» → le due frecce restano in vista anche a colonna
   chiusa, accanto al tasto che la riapre, a 6 da lui e alte quanto i tasti della sua riga: una finestra staccata, che nasce
   senza colonna, le ha da subito (NAV-TRAIL-02).
+- 30/12 (board, dal quadro generale alla card) → un livello di dettaglio nuovo si costruisce nella board vera, coi suoi
+  componenti; cambiando livello la stessa card cresce o si restringe da dov'è a dove va, e non sparisce mai per ricomparire
+  altrove. Ciò che è chiuso resta in vista come quadratini. Un cursore a scatti ha per ogni scatto una cella intera che si
+  preme, col suo nome scritto: mai puntini da centrare.

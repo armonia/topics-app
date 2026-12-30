@@ -1,5 +1,5 @@
 import { contextTokens, costTokens, partsFromTask } from '../../../../shared/token-cost';
-import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
@@ -82,8 +82,10 @@ import { ownerChip } from './ownerChip';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { channelChip } from './channelChip';
 import { CardChain } from './CardChain';
+import { CardTitleRow } from './CardTitleRow';
 import { useVersionOf } from './versionContext';
 import { ChannelChipView } from './ChannelChipView';
+import { afterFlight } from '../../lib/afterFlight';
 import { STATUS_CHIP, STATUS_ICON } from '../../lib/statusVisual';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { BoardCommandHint } from './BoardCommandHint';
@@ -93,6 +95,9 @@ import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
 import { readVirtualViewport, scrollParentOf } from '../../lib/boardVirtualViewport';
 import { SystemNoteFold } from './SystemNoteFold';
 import { VirtualizedCards } from './VirtualizedCards';
+import { ZoomHolds } from './ZoomHolds';
+import { CardSquares } from './CardSquares';
+import { useFoldFlight } from './foldFlight';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
@@ -184,7 +189,7 @@ export type ColumnProps = {
   onLoadMore?: () => void;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, onLoadMore, lead, foldEmpty = false }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, dropId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, onLoadMore, lead, foldEmpty = false }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -199,7 +204,8 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   const splitTodo = status === 'todo' && !archived;
   const split = useMemo(() => (splitTodo ? splitReadyWaiting(allTasks) : null), [splitTodo, allTasks]);
   const [waitingOpen, setWaitingOpen] = useState(() => readWaitingOpen(paneBoardId));
-  const toggleWaiting = () => { const next = !waitingOpen; setWaitingOpen(next); writeWaitingOpen(paneBoardId, next); };
+  const fly = useFoldFlight();
+  const toggleWaiting = () => fly(() => { const next = !waitingOpen; setWaitingOpen(next); writeWaitingOpen(paneBoardId, next); });
   const [adding, setAdding] = useState(false);
   const [text, setText, clearText] = useTextDraft(`board-new:${paneBoardId ?? ''}:${columnId}`);
   // The text leaves the draft only once the card exists: a failed create keeps it.
@@ -246,7 +252,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
     virtualBodyRef.current = element;
     if (element) setVirtualViewport(readVirtualViewport(element));
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const body = virtualBodyRef.current;
     if (!virtualized || !body) return;
     const scroller = scrollParentOf(body) ?? body;
@@ -269,6 +275,8 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // floor with a peek of their neighbours; on the phone each one is a whole slide
   // (`boardGeometry.ts`). Review is wider (its own, roomier slide).
   const isReview = status === 'review';
+  /** The titles are a list, tighter (the same two steps as `VirtualizedCards`). */
+  const gap = density === 'title' ? 'space-y-1' : 'space-y-2';
   const snapCls = 'snap-center';
   // Width is a RANGE, not a number: `basis` is the floor (what a column is worth
   // when the board overflows and scroll-snapping takes over), `grow` spends any
@@ -415,7 +423,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       <div
         ref={virtualized ? onVirtualScroll : undefined}
         data-testid={`kanban-column-body-${colKey}`}
-        className={layout === 'list' ? 'space-y-2 px-2 pt-1.5' : inLane ? 'flex-1 space-y-2 px-2 pt-1.5 pb-2' : 'flex-1 space-y-2 overflow-y-auto px-2 pt-1.5 pb-[max(var(--board-bottom-clear,9rem),calc(var(--mobile-band-own-h,0px)+1rem))] scrollbar-standard'}
+        className={`${gap} ${layout === 'list' ? 'px-2 pt-1.5' : inLane ? 'flex-1 px-2 pt-1.5 pb-2' : 'flex-1 overflow-y-auto px-2 pt-1.5 pb-[max(var(--board-bottom-clear,9rem),calc(var(--mobile-band-own-h,0px)+1rem))] scrollbar-standard'}`}
       >
         {/* THE GHOST OF THE CARD BEING WRITTEN, in the column it will land in
             and at the top, where a new card lands. Outside the sortable list:
@@ -429,6 +437,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           {virtualized ? (
             <VirtualizedCards
               tasks={readyTasks}
+              density={density}
               activeId={activeId}
               viewport={virtualViewport}
               renderCard={renderCard}
@@ -436,18 +445,14 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           ) : slice.rows.map((t) => renderCard(t))}
           {split && split.waiting.length > 0 && (
             <>
-              <Button
-                variant="ghost"
-                size="compact"
-                onClick={toggleWaiting}
-                expanded={waitingOpen}
-                testId="kanban-todo-waiting-toggle"
-                className="w-full justify-start font-semibold"
-              >
-                <FoldArrow open={waitingOpen} />
-                {tr('board.column.waiting', { n: split.waiting.length })}
-              </Button>
-              {waitingOpen && <div data-testid="kanban-todo-waiting" className="space-y-2">{split.waiting.map((t) => renderCard(t))}</div>}
+              <div data-zoom-part={`waiting:${dropId ?? colKey}`}>
+                <Button variant="ghost" size="compact" onClick={toggleWaiting} expanded={waitingOpen} testId="kanban-todo-waiting-toggle" className="w-full justify-start font-semibold">
+                  <FoldArrow open={waitingOpen} />
+                  {tr('board.column.waiting', { n: split.waiting.length })}
+                </Button>
+              </div>
+              {waitingOpen ? <div data-testid="kanban-todo-waiting" className={gap}>{split.waiting.map((t) => renderCard(t))}</div>
+                : <CardSquares tasks={split.waiting} label={tr('board.column.waiting', { n: split.waiting.length })} onOpen={onOpen} className="px-2 pb-1" />}
             </>
           )}
         </SortableContext>
@@ -461,7 +466,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
             data-testid={`kanban-column-more-${status}`}
             className="flex w-full items-center justify-center gap-1 rounded-md border border-app-border px-2 py-1.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5"
           >
-            {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}
+            {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}<ZoomHolds ids={tasks.slice(slice.rows.length).map((t) => t.id)} />
           </button>
         )}
         {tasks.length === 0 && onShowAll && !archived && !draft && (
@@ -751,17 +756,17 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
     // answers the children alone (~7 KB) instead of the whole thread (~45 KB),
     // and this effect has `task.updatedAt` among its deps, so it runs again on
     // every comment the agent writes.
-    const load = need === 'children'
+    const load = () => (need === 'children'
       ? boardApi.getChildren(task.projectId, task.id).then(kids => ({ comments: null, kids }))
-      : boardApi.get(task.projectId, task.id).then(({ comments, children: kids }) => ({ comments, kids }));
-    load
+      : boardApi.get(task.projectId, task.id).then(({ comments, children: kids }) => ({ comments, kids })));
+    const cancel = afterFlight(() => void load()
       .then(({ comments, kids }) => {
         if (!alive) return;
         setThread(comments ? selectCardComments(comments) : null);
         setChildren(kids ?? []);
       })
-      .catch(() => { if (alive) { setThread(null); setChildren([]); } });
-    return () => { alive = false; };
+      .catch(() => { if (alive) { setThread(null); setChildren([]); } }));
+    return () => { alive = false; cancel(); };
     // Re-check when the task changes (a re-kick bumps updatedAt). A step that is
     // born or closes does not touch its parent's updatedAt: the counts say it.
   }, [need, task.projectId, task.id, task.updatedAt, task.subtaskCount, task.subtaskDoneCount]);
@@ -972,10 +977,11 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // and the door to its session. Everything about the turn (state, model,
   // tokens, git) moved to the card's foot, so this row renders only when it
   // has something of its own to say.
-  const showTopRow = (showProject && !unassigned) || canOpenSession || sessionEnded;
   // Three stops (`DensitySlider`): the title alone, the compact card, the whole card.
   const compact = density !== 'full';
   const titleOnly = density === 'title';
+  // «Titles» is one line (`CardTitleRow`): everything else on the card is one stop closer.
+  const showTopRow = !titleOnly && ((showProject && !unassigned) || canOpenSession || sessionEnded);
   const showPriority = !priorityAwaitingAgent(task) && task.priority !== 2;
   // "done" that never reached main — the 19/07 loss, made visible. Il predicato
   // sta in `shared/board`: la stessa pastiglia la disegnano la banda del drawer e
@@ -1201,7 +1207,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       // box spanned the whole board outside the column clip, paid on every drag
       // frame (main thread per pass ~360 -> ~290 ms, board-drag-frames.spec.ts).
       data-density={density}
-      className={`group relative ${dragDisabled ? 'cursor-pointer' : 'cursor-grab'} rounded-md border border-app-border bg-surface ${compact ? 'px-2 py-1.5' : 'p-2.5'} text-body-lg leading-5 text-app-text shadow-sm hover:border-app-border-light ${isDragging ? 'opacity-40' : ''} ${justMovedTo ? `task-flash task-flash-${justMovedTo}` : justCreated ? 'task-flash task-flash-created' : ''}`}
+      className={`group relative ${dragDisabled ? 'cursor-pointer' : 'cursor-grab'} rounded-md border border-app-border bg-surface ${titleOnly ? 'px-2 py-1' : compact ? 'px-2 py-1.5' : 'p-2.5'} text-body-lg leading-5 text-app-text shadow-sm hover:border-app-border-light ${isDragging ? 'opacity-40' : ''} ${justMovedTo ? `task-flash task-flash-${justMovedTo}` : justCreated ? 'task-flash task-flash-created' : ''}`}
     >
       {/* THE FROST, first child and under everything else: `.swap-ice-host`
           lifts every other child one layer, so the text stays above it and
@@ -1326,7 +1332,12 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           una colonna.
           UNA distanza sola (`gap-1.5`): prima erano 6px dopo la priorita' e
           4px dopo il `#`, due misure per la stessa cosa nella stessa riga. */}
-      <span className={`block break-words leading-snug ${titleOnly ? 'line-clamp-1' : compact ? 'line-clamp-2' : ''}`}>
+      {titleOnly ? (
+        <CardTitleRow
+          task={task} project={showProject && !unassigned ? projectLabel.child : null} projectPath={projectPath} owner={owner.kind === 'agent' ? owner : null} channel={channel}
+          questions={asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
+        />
+      ) : <span className={`block break-words leading-snug ${compact ? 'line-clamp-2' : ''}`}>
         {/* `align-top` e non `align-text-bottom`.
             Il gruppo e' alto ESATTAMENTE una line-box (`h-[1.375em]` =
             `leading-snug`), quindi il suo centro coincide con quello della
@@ -1360,7 +1371,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             diversa senza sapere che fosse la stessa. A riposo il componente non
             aggiunge un solo nodo al DOM. */}
         <MorphText text={task.text} />
-      </span>
+      </span>}
       {/* Relational chips (blocker / parent / thread / plan / assignee): the
           row renders only when at least one is present.
 
@@ -1684,12 +1695,12 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       {/* COMPACT: of the whole band only the live facts stay, the ones that say
           the card cannot move (blocker) or that a person is awaited (review age).
           After the band in the source, so the band's chips keep their order. */}
-      {compact && (asks || channel || ownerNamed || (!titleOnly && (blockedChip || attesa || plannedChip))) && (
+      {compact && !titleOnly && (asks || channel || ownerNamed || blockedChip || attesa || plannedChip) && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="card-compact-chips">
           {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {ownerNamed && <OriginChipView chip={owner} notify={toast.error} />}
           {channel && <ChannelChipView chip={channel} notify={toast.error} />}
-          {!titleOnly && plannedChip && (
+          {plannedChip && (
             <span
               data-testid="card-scheduled"
               title={plannedChip.title}
@@ -1716,7 +1727,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       {compact && !titleOnly && task.status === 'review' && pending && (
         <CompactQuestion question={pending.question} options={replyOptions} busy={busy} consent={cardConsent(task, replyOptions, pending.question)} onAnswer={answer} />
       )}
-      {version && (
+      {!titleOnly && version && (
         <span data-testid="card-version" title={version} className="mt-1.5 flex min-w-0 items-center gap-1 text-compact leading-4 text-app-text-muted md:text-mini">
           <Target className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{version}</span>
         </span>
@@ -2046,11 +2057,11 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       {/* WHAT THE FROST MEANS, in words: which command, how much it held, and
           that it comes back by itself. A texture alone would only say that
           something is wrong with this card. */}
-      {swapFreeze && <SwapFreezeLabel freeze={swapFreeze} className="mt-1" />}
+      {swapFreeze && !titleOnly && <SwapFreezeLabel freeze={swapFreeze} className="mt-1" />}
       {/* "Needs you" with no recorded reason: say in words what we DO know (the
           agent asked for a person) without inventing the question,
           which lives in the thread. The card is the button that opens it. */}
-      {task.status === 'review' && task.dispatchState === 'needs_input' && !task.dispatchError && (
+      {!titleOnly && task.status === 'review' && task.dispatchState === 'needs_input' && !task.dispatchError && (
         <p
           data-testid="card-needs-input-why"
           data-source={task.humanAsk ? 'human-ask' : 'generic'}
@@ -2065,7 +2076,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           restarts it. The reason is printed, and the choice row makes the
           same PATCH the drag makes. Stop on the CONTROLS only: the reason is
           part of the card, and the card is the button that opens the drawer. */}
-      {choiceState === 'parked' && (
+      {!titleOnly && choiceState === 'parked' && (
         <div className="mt-1.5 space-y-1.5">
           {task.dispatchError && (
             <p

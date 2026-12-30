@@ -34,15 +34,18 @@ interface Props {
   testId?: string;
   /** Replaces the project glyph when the group is not a project (`null` = no icon). */
   icon?: ReactNode;
+  /** Names the head for `useZoomFlight`: it travels from the project's tile to its lane and back. */
+  zoomKey?: string;
 }
 
-export function ProjectGroupHeader({ projectId, name, path, collapsed, onToggle, children, testId, icon }: Props) {
+export function ProjectGroupHeader({ projectId, name, path, collapsed, onToggle, children, testId, icon, zoomKey }: Props) {
   const tr = useT();
   return (
     <header className="flex min-w-0 items-center gap-2" data-testid={testId}>
       <button
         type="button"
         onClick={onToggle}
+        data-zoom-head={zoomKey}
         aria-expanded={!collapsed}
         title={tr(collapsed ? 'board.group.expand' : 'board.group.collapse', { name })}
         className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-app-hover"

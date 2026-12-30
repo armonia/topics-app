@@ -31,6 +31,7 @@
  */
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 
+import { afterFlight } from '../../lib/afterFlight';
 import { animateEl, EASE, MOTION } from '../../lib/motion';
 import { planBoardMoves, type BoardMove, type CardSpot, type ColumnBox } from '../../lib/boardFlight';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
@@ -207,6 +208,8 @@ export function useBoardMotion(
   rootRef: RefObject<HTMLElement | null>,
   signature: string,
   enabled: boolean,
+  /** Something else is moving the cards right now (`useZoomFlight`). */
+  busy?: RefObject<boolean>,
 ): (id: string) => void {
   const prima = useRef<Istantanea | null>(null);
   const toSkip = useRef<Set<string>>(new Set());
@@ -214,6 +217,8 @@ export function useBoardMotion(
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
+    // The zoom is moving the cards: they are measured once they have landed, and nothing is animated here.
+    if (busy?.current) return afterFlight(() => { prima.current = misura(root); });
     const now = misura(root);
     const { spots, columns } = now;
     const previous = prima.current;
@@ -226,7 +231,7 @@ export function useBoardMotion(
     if (!previous || !before || !enabled || prefersReducedMotion()) return;
     slideLanes(root, previous.lanes, now.lanes);
     gioca(root, planBoardMoves({ before, after: spots, columns, skip }));
-  }, [rootRef, signature, enabled]);
+  }, [rootRef, signature, enabled, busy]);
 
   return useCallback((id: string) => {
     toSkip.current.add(id);

@@ -14,6 +14,9 @@ import type { GroupKey, GroupNode } from './boardGrouping';
 import { NO_VALUE } from './boardGrouping';
 import { LaneCounts, ProjectGroupHeader } from './ProjectGroupHeader';
 import { DraftCard } from './DraftCard';
+import { CardSquares } from './CardSquares';
+import { useFoldFlight } from './foldFlight';
+import type { OpenTask } from './constants';
 import type { DraftPreview } from './draftPreview';
 import '../../lib/i18n-card-words';
 
@@ -27,7 +30,7 @@ function countsOf(node: GroupNode, columns: readonly WorkflowColumn[]): { counts
   return { counts, total: node.count };
 }
 
-export function GroupedBoard({ groups, levels, columns, showColumnCounts, wide, framed = false, collapsed, onToggle, forceOpenPath, labelOf, nameById, pathById, draftAbove, renderLeaf }: {
+export function GroupedBoard({ groups, levels, columns, showColumnCounts, wide, framed = false, collapsed, onToggle, forceOpenPath, labelOf, nameById, pathById, draftAbove, renderLeaf, onOpenCard }: {
   groups: readonly GroupNode[];
   levels: readonly GroupKey[];
   columns: readonly WorkflowColumn[];
@@ -46,8 +49,11 @@ export function GroupedBoard({ groups, levels, columns, showColumnCounts, wide, 
   pathById: ReadonlyMap<string, string>;
   draftAbove?: DraftPreview;
   renderLeaf: (node: GroupNode) => ReactNode;
+  /** Where a card opens from the square that stands for it in a folded group; absent, a folded group is its head alone. */
+  onOpenCard?: OpenTask;
 }) {
   const tr = useT();
+  const fly = useFoldFlight();
   const frame = wide ? 'mx-auto w-full max-w-3xl' : '';
 
   const section = (node: GroupNode, depth: number): ReactNode => {
@@ -61,6 +67,7 @@ export function GroupedBoard({ groups, levels, columns, showColumnCounts, wide, 
         key={node.path}
         data-testid={top && level === 'project' ? 'board-lane' : 'board-group'}
         data-project-id={top && level === 'project' ? node.key : undefined}
+        data-zoom-group={top && isProject ? node.key : undefined}
         data-group-path={node.path} data-group-level={level} data-collapsed={folded || undefined}
         className={`flex shrink-0 flex-col gap-2 ${frame} ${top ? (framed ? 'rounded-lg border border-app-border bg-black/5 dark:bg-white/5 p-2' : '') : 'pl-3'}`}
       >
@@ -69,14 +76,16 @@ export function GroupedBoard({ groups, levels, columns, showColumnCounts, wide, 
           name={name}
           path={isProject ? pathById.get(node.key) : undefined}
           icon={isProject ? undefined : null}
+          zoomKey={top && isProject ? node.key : undefined}
           collapsed={folded}
-          onToggle={() => onToggle(node.path)}
+          onToggle={() => fly(() => onToggle(node.path))}
           testId={top && level === 'project' ? 'board-lane-header' : 'board-group-header'}
         >
           <span data-testid="board-group-count" title={tr('board.group.total', { n: node.count })}
             className="shrink-0 rounded-full bg-black/5 dark:bg-white/10 px-1.5 text-mini tabular-nums text-app-text-secondary">{node.count}</span>
           {showColumnCounts && top && <LaneCounts lane={countsOf(node, columns)} columns={columns} />}
         </ProjectGroupHeader>
+        {folded && onOpenCard && <CardSquares tasks={node.tasks} label={name} onOpen={onOpenCard} className="px-1 pb-1" />}
         {!folded && (node.children.length ? node.children.map((c) => section(c, depth + 1)) : renderLeaf(node))}
       </section>
     );

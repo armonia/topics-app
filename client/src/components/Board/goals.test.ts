@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { goalsView, type PlanCard, type PlanTree } from '../../../../shared/plan';
 import type { BoardTask } from '../../lib/board';
 import { NO_FILTERS } from './constants';
-import { areaByTask, gatheredIds, goalCounts, goalState, groupCounts, goalsFromPlan, isLive, looksForCards, personQuestion, unversionedIds, versionByTask, waitsOnMachine, type GoalForecast } from './goals';
+import { areaByTask, gatheredIds, goalCounts, goalState, groupCounts, goalsFromPlan, isLive, looksForCards, personQuestion, squaresByGoal, unversionedIds, versionByTask, waitsOnMachine, type Goal, type GoalForecast } from './goals';
 
 const card = (id: string, status: PlanCard['status'], signals: PlanCard['signals'] = []): PlanCard =>
   ({ id, text: id, status, signals }) as PlanCard;
@@ -192,5 +192,26 @@ describe('versions', () => {
     expect(goals.find((g) => g.title === 'Shut')!.closed).toBe(true);
     expect(goals.find((g) => g.title === 'Ship it')!.closed).toBe(false);
     expect(gatheredIds(goals, tasks).has('gone')).toBe(false);
+  });
+});
+
+/** @covers KANBAN-108 */
+describe('squaresByGoal', () => {
+  const goal = (key: string, cardIds: string[]) => ({ key, cardIds }) as Goal;
+  const list = ['a', 'b', 'c', 'd'].map((id) => ({ id }) as BoardTask);
+
+  test('a gathered card has its form in the first version that holds it; a card in its column is an echo there', () => {
+    const squares = squaresByGoal([goal('one', ['a', 'b', 'b']), goal('two', ['b', 'c', 'filtered'])], list, new Set(['a', 'b']));
+    expect(squares.get('one')!.tasks.map((t) => t.id)).toEqual(['a', 'b']);
+    expect([...squares.get('one')!.echo]).toEqual([]);
+    expect(squares.get('two')!.tasks.map((t) => t.id)).toEqual(['b', 'c']);
+    expect([...squares.get('two')!.echo]).toEqual(['b', 'c']);
+  });
+
+  test('every gathered card has exactly one form', () => {
+    const gathered = new Set(['a', 'b', 'c']);
+    const squares = squaresByGoal([goal('one', ['a', 'b']), goal('two', ['b', 'c'])], list, gathered);
+    const forms = [...squares.values()].flatMap(({ tasks, echo }) => tasks.filter((t) => !echo.has(t.id)).map((t) => t.id));
+    expect(forms.sort()).toEqual([...gathered].sort());
   });
 });

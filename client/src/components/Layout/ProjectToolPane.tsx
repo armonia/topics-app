@@ -8,6 +8,7 @@ import type { Pane, WSMessage } from '../../types';
 import type { Mission } from '../../lib/missions';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { loadBoard, loadDashboard, loadFileExplorer, loadFilePane, loadGitChanges, loadProcessLog } from '../../state/pane/panePreload';
+import { boardIdForPath } from '../../lib/board';
 import { LazyPane } from './LazyPane';
 
 const FileExplorer = lazyWarm(loadFileExplorer, (m) => m.FileExplorer);
@@ -44,7 +45,7 @@ export function ProjectToolPane({ pane, projectPath, onWSMessage, loadHistory, o
       return <LazyPane kind="dashboard"><DashboardPane onMessage={onWSMessage} /></LazyPane>;
     case 'kanban':
       return (
-        <LazyPane kind="board">
+        <LazyPane kind="board" boardId={boardIdForPath(projectPath)}>
           <KanbanBoardPane projectPath={projectPath} onMessage={onWSMessage} loadHistory={loadHistory} onOpenTopic={onOpenTopic} onStartMission={onStartMission} />
         </LazyPane>
       );

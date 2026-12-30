@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AUTO_PROJECT_ID, boardApi, type BoardSettings } from '../lib/board';
+import { afterFlight } from '../lib/afterFlight';
 import { cardBoardSettings } from '../lib/topicsRoutingGate';
 
 const boardSettingsRequests = new Map<string, Promise<BoardSettings>>();
@@ -31,10 +32,12 @@ export function useCardBoardSettings(
   useEffect(() => {
     if (!cardBoardId || cardBoardId === paneBoardId) return;
     let alive = true;
-    getBoardSettings(cardBoardId)
-      .then((settings) => { if (alive) setFetched({ projectId: cardBoardId, settings }); })
-      .catch(() => { /* default unknown: the drawer judges the task alone */ });
-    return () => { alive = false; };
+    const cancel = afterFlight(() => {
+      getBoardSettings(cardBoardId)
+        .then((settings) => { if (alive) setFetched({ projectId: cardBoardId, settings }); })
+        .catch(() => { /* default unknown: the drawer judges the task alone */ });
+    });
+    return () => { alive = false; cancel(); };
   }, [cardBoardId, paneBoardId]);
   return cardBoardSettings(cardBoardId, paneBoardId, paneSettings, fetched);
 }

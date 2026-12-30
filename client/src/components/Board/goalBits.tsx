@@ -36,7 +36,7 @@ export function GoalBrake({ label, className }: { label: string; className: stri
   return <span data-testid="goal-brake" className={className}>{tr('board.goal.slowedBy', { what })}</span>;
 }
 
-export function GoalDateLine({ state, locale }: { state: GoalState; locale: string }) {
+export function GoalDateLine({ state, locale, calm = false }: { state: GoalState; locale: string; /** Beside amber squares: a late date keeps the text's own ink, amber there means only «it waits for you». */ calm?: boolean }) {
   const tr = useT();
   switch (state.kind) {
     case 'empty': return <span className="text-app-text-secondary">{tr('board.goal.empty')}</span>;
@@ -47,7 +47,7 @@ export function GoalDateLine({ state, locale }: { state: GoalState; locale: stri
     case 'failed': return <span className="text-rose-800 dark:text-rose-300">{tr('board.goal.failed')}</span>;
     case 'on_time': return <span className="font-semibold text-app-text">{tr('board.goal.eta', { date: day(state.eta, locale) })}</span>;
     case 'late': return (
-      <span className="font-semibold text-amber-800 dark:text-amber-300">
+      <span className={`font-semibold ${calm ? 'text-app-text' : 'text-amber-800 dark:text-amber-300'}`}>
         {tr('board.goal.eta', { date: day(state.eta, locale) })}
         {' · '}
         {state.lateHours < 48

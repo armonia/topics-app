@@ -5796,6 +5796,10 @@ details[open] > :not(summary) {
    vuoto finché il fantasma non ci atterra sopra. */
 .card-flying { opacity: 0; }
 
+/* The same, while the board changes zoom (`useZoomFlight`). One attribute on the row
+   and not one per card: React rewrites a card whenever its state changes, and the real one would show through. */
+[data-zoom-flying] :is([data-task-card], [data-zoom-square], [data-zoom-head], [data-zoom-part], [data-zoom-box], [data-zoom-frame]):not([data-zoom-new]) { opacity: 0 !important; }
+
 @media (prefers-reduced-motion: reduce) {
   /* Il testo nuovo c'è, il viaggio no: chi ha chiesto meno movimento vede la
      frase riscritta e la card nella colonna d'arrivo, senza niente che si

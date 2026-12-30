@@ -15,12 +15,6 @@ export const BOARD_LAYOUT_STORAGE_KEY = 'topics.board.layout';
 
 export type BoardLayout = 'grid' | 'list';
 
-/** The stored preference, defaulting to the kanban grid. */
-export function readBoardLayout(): BoardLayout {
-  try { return localStorage.getItem(BOARD_LAYOUT_STORAGE_KEY) === 'list' ? 'list' : 'grid'; }
-  catch { return 'grid'; }
-}
-
 /**
  * A column's width, as a RANGE (see the long note above `widthCls` in
  * `Card.tsx` for why each number is what it is): `basis` is the floor, `grow`
@@ -109,6 +103,16 @@ export const COLUMNS_LANE_ROW = `flex min-w-0 gap-2 overflow-x-auto -mx-2 sm:-mx
 
 /** The columns stack in the list view. */
 export const COLUMNS_ROW_LIST = 'scroll-under-chrome flex h-full min-w-0 flex-col gap-2 overflow-y-auto px-2 pt-3 pb-36 scrollbar-standard sm:px-3';
+
+/** The gap between the tiles of the board at a glance, and their floors: a project's name and its count on one line, a version's title and its date. */
+export const TILE_GAP = 8;
+export const PROJECT_TILE_MIN = 196;
+/** Past this many tiles in a row they get wider instead: on an ultrawide window the squares use the room. */
+export const PROJECT_TILES_MAX = 10;
+export const VERSION_TILE_MIN = 300;
+
+/** The board at a glance: one page of tiles, ending above the composer that floats over it (`columnClearance.ts`). */
+export const COLUMNS_ROW_OVERVIEW = 'scroll-under-chrome flex h-full min-w-0 flex-col overflow-y-auto overflow-x-hidden px-2 pt-2 pb-[max(var(--board-bottom-clear,6rem),calc(var(--mobile-band-own-h,0px)+1rem))] scrollbar-standard sm:px-3';
 
 /** Where the board's grouping preference is kept: one flat board, or one lane per project. */
 export const BOARD_GROUP_BY_STORAGE_KEY = 'topics.board.groupBy';

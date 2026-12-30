@@ -1,23 +1,31 @@
 /**
  * One open goal as the board draws it, at the head of «In progress»: title, how
- * much is done, when it should end, what slows it down, how many wait for you.
- * It opens in the right panel (`GoalPanel`).
+ * much is done, when it should end, what slows it down, how many wait for you,
+ * and a square for every card it holds, because the columns do not list them.
+ * At «Titles» it is as small as a title. It opens in the right panel (`GoalPanel`).
  */
 import '../../lib/i18n-board-words';
 import { useEffect, useRef } from 'react';
 import { Wrench } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { Button, RowButton } from '../../ui/primitives/Button';
-import { goalCounts, goalState, type Goal, type GoalForecast } from './goals';
+import { goalCounts, goalState, type Goal, type GoalForecast, type GoalSquares } from './goals';
+import { CardSquares } from './CardSquares';
+import type { OpenTask } from './constants';
 import { GoalBrake, GoalDateLine, GoalProgress, GoalTargetLine } from './goalBits';
 
-export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
+export function GoalCard({ goal, forecast, showProject, open, onOpen, squares, onOpenTask, titleOnly = false }: {
   goal: Goal; forecast: GoalForecast | null | undefined; showProject: boolean; open: boolean;
   onOpen: (key: string) => void;
+  squares: GoalSquares | undefined;
+  onOpenTask: OpenTask;
+  /** The «Titles» stop: one line, and the squares. */
+  titleOnly?: boolean;
 }) {
   const tr = useT();
   const locale = useLocale();
   const state = goalState(goal, forecast);
+  const counts = goalCounts(forecast);
   const waiting = goal.waiting.length;
   const technical = goal.technical.length;
   // Nothing to follow (no card yet, or all done): one line. The columns show such a goal only while it is open.
@@ -29,19 +37,26 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
     const frame = requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
     return () => cancelAnimationFrame(frame);
   }, [open]);
+  const said = counts && tr('board.goal.doneOf', { done: counts.done, total: counts.total });
   return (
+    <div data-zoom-box={goal.key} className={`shrink-0 overflow-hidden rounded border border-app-border shadow-sm ${open ? 'bg-app-inset' : 'bg-surface'}`}>
     <RowButton
       ref={ref}
       data-testid="goal-card" data-goal-state={state.kind} aria-expanded={open} data-goal-key={goal.key}
       onClick={() => onOpen(goal.key)}
-      className={`block w-full shrink-0 rounded border border-app-border ${quiet ? 'px-3 py-2' : 'p-3'} shadow-sm ${open ? 'bg-app-inset' : 'bg-surface'}`}
+      title={titleOnly && showProject ? `${goal.projectName}: ${goal.title}` : undefined}
+      className={titleOnly ? 'flex items-center gap-2 px-2 py-1' : `block ${quiet ? 'px-3 py-2' : 'p-3'}`}
     >
+      {titleOnly ? <>
+        <span className="min-w-0 flex-1 truncate text-prose font-medium leading-5 text-app-text">{goal.title}</span>
+        {counts && <span data-testid="goal-count" title={said ?? undefined} className="shrink-0 text-mini tabular-nums text-app-text-secondary">{tr('board.goal.shortOf', { done: counts.done, total: counts.total })}</span>}
+      </> : <>
       {showProject && <span title={goal.projectName} className="block truncate text-mini text-app-text-muted">{goal.projectName}</span>}
       <span className={`block break-words leading-snug text-app-text ${quiet ? 'text-body-lg' : 'text-title font-semibold'}`}>{goal.title}</span>
       {quiet ? (
         <span className="mt-0.5 block text-compact"><GoalDateLine state={state} locale={locale} /></span>
       ) : <>
-      <GoalProgress counts={goalCounts(forecast)} />
+      <GoalProgress counts={counts} />
       <span className="mt-2 block text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></span>
       {goal.targetDate && <GoalTargetLine date={goal.targetDate} locale={locale} />}
       {forecast?.brake && state.kind !== 'finished' && (
@@ -60,7 +75,12 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
       )}
       </span>}
       </>}
+      </>}
     </RowButton>
+    {squares && squares.tasks.length > 0 && (
+      <CardSquares tasks={squares.tasks} echo={squares.echo} label={goal.title} onOpen={onOpenTask} className={titleOnly ? 'px-2 pt-0.5 pb-2' : 'px-3 pb-3'} />
+    )}
+    </div>
   );
 }
 

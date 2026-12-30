@@ -179,6 +179,26 @@ export function gatheredIds(goals: readonly Goal[], tasksById: ReadonlyMap<strin
   return out;
 }
 
+/** The squares of a goal: every card of it the filters let through, and which of them are drawn somewhere else too. */
+export interface GoalSquares { tasks: BoardTask[]; echo: ReadonlySet<string> }
+
+/**
+ * What each goal's card shows of the cards it holds. `gathered` are the ones the
+ * columns leave out: those have no other form than the square, in the first goal
+ * that holds them. The rest (they wait for the person, or a search is on) are in
+ * their column too.
+ */
+export function squaresByGoal(goals: readonly Goal[], tasks: readonly BoardTask[], gathered: ReadonlySet<string>): Map<string, GoalSquares> {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const taken = new Set<string>();
+  return new Map(goals.map((goal) => {
+    const own = [...new Set(goal.cardIds)].flatMap((id) => byId.get(id) ?? []);
+    const echo = new Set(own.filter((t) => !gathered.has(t.id) || taken.has(t.id)).map((t) => t.id));
+    for (const t of own) taken.add(t.id);
+    return [goal.key, { tasks: own, echo }];
+  }));
+}
+
 /**
  * The open cards no version holds, in the projects that use versions: a project
  * without any is not missing one. A sub-card follows its mother.

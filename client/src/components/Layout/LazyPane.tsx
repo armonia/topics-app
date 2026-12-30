@@ -29,8 +29,8 @@ export const LazySpinner = <SpinnerFallback />;
  * wait as a ring in an empty rectangle and then appear whole in one frame.
  * Panes without a skeleton of their own keep the ring.
  */
-export function LazyPane({ children, kind = 'spinner' }: { children: ReactNode; kind?: PaneSkeletonKind }) {
-  return <Suspense fallback={kind === 'spinner' ? LazySpinner : <PaneSkeleton kind={kind} />}>{children}</Suspense>;
+export function LazyPane({ children, kind = 'spinner', boardId }: { children: ReactNode; kind?: PaneSkeletonKind; boardId?: string }) {
+  return <Suspense fallback={kind === 'spinner' ? LazySpinner : <PaneSkeleton kind={kind} boardId={boardId} />}>{children}</Suspense>;
 }
 
 /** A chat tab whose chat is gone. */

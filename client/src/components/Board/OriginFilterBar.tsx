@@ -11,7 +11,7 @@
  * hidden a choice shows no closed card, so none is counted.
  */
 import '../../lib/i18n-board-words';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, EyeOff, Hash, ListChecks, Sparkles, Target } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
@@ -24,6 +24,7 @@ import { BOARD_PRESET_STORAGE_KEY, presetFilters, taskMatchesFilters, type Board
 import { taskWaitsOnPerson } from './boardLanes';
 import { OwnerGlyph } from './OriginChipView';
 import { ownerLabel } from './ownerChip';
+import { FittingRow, type FittingItem } from './FittingRow';
 
 const KIND_NAME: Record<string, string> = { discord: 'Discord', whatsapp: 'WhatsApp', telegram: 'Telegram' };
 
@@ -78,8 +79,45 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   };
   const toggleOwner = (key: string) => set({ owners: owners.includes(key) ? owners.filter((k) => k !== key) : [...owners, key] });
 
+  const items: FittingItem[] = [];
+  const add = (key: string, says: string, node: ReactNode, on = false) => { items.push({ key, says, node, on }); };
+  if (unversioned) add('unversioned', `${tr('board.filters.unversioned')} ${unversioned.count}`, (
+    <ChipButton aria-pressed={unversioned.on} data-testid="board-unversioned" title={tr('board.filters.unversionedTitle')}
+      onClick={unversioned.onToggle} className={`${chipBase} ${unversioned.on ? chipOn : chipOff}`}
+    ><Target className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.filters.unversioned')}<span className="tabular-nums text-app-text-muted">{unversioned.count}</span></ChipButton>
+  ), unversioned.on);
+  if (proposals) add('proposals', `${tr('board.triage.title')} ${proposals.count}`, (
+    <ChipButton data-testid="board-proposals" title={tr('board.triage.title')} onClick={proposals.onOpen} className={`${chipBase} ${chipOff}`}>
+      <ListChecks className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.triage.title')}<span className="tabular-nums text-app-text-muted">{proposals.count}</span>
+    </ChipButton>
+  ));
+  // The owner, channel and in-progress filters live inside «All»: «For you» is one answer, not a set of knobs.
+  if (!forYou) {
+    for (const { key, count } of shownOwners) {
+      const on = owners.includes(key), label = ownerLabel(key, tr);
+      add(`owner-${key}`, `${label} ${count}`, (
+        <button type="button" aria-pressed={on} data-testid={`board-owner-${key.replace(':', '-')}`}
+          title={tr('board.filters.ownerTitle', { name: label, count })}
+          onClick={() => toggleOwner(key)} className={`${chipBase} ${on ? chipOn : chipOff}`}
+        ><OwnerGlyph ownerKey={key} />{label}<span className="tabular-nums text-app-text-muted">{count}</span></button>
+      ), on);
+    }
+    add('channel', channels.join() || '-', <ChannelPicker tree={tree} noChannel={noChannel} selected={channels} onChange={(next) => set({ channels: next })} />, channels.length > 0);
+    add('needs-me', `${needsMeCount}`, (
+      <button type="button" aria-pressed={!!filters.needsMe} data-testid="board-needs-me" title={tr('board.filters.needsMeTitle')}
+        onClick={() => set({ needsMe: !filters.needsMe })} className={`${chipBase} ${filters.needsMe ? chipOn : chipOff}`}
+      >{tr('board.filters.needsMe')}<span className="tabular-nums text-app-text-muted">{needsMeCount}</span></button>
+    ), !!filters.needsMe);
+    add('hide', tr('board.filters.hideInProgress'), (
+      <button type="button" aria-pressed={!!filters.hideInProgress} data-testid="board-hide-in-progress" title={tr('board.filters.hideInProgressTitle')}
+        onClick={() => set({ hideInProgress: !filters.hideInProgress })} className={`${chipBase} ${filters.hideInProgress ? chipOn : chipOff}`}
+      ><EyeOff className="h-3 w-3" aria-hidden="true" />{tr('board.filters.hideInProgress')}</button>
+    ), !!filters.hideInProgress);
+  }
+
   return (
-    <div role="group" aria-label={tr('board.filters.label')} data-testid="board-origin-filters" className={wrap ? 'flex w-full flex-wrap items-center gap-1.5' : 'flex shrink-0 items-center gap-1 overflow-x-auto px-2 py-1 scrollbar-none'}>
+    <div role="group" aria-label={tr('board.filters.label')} data-testid="board-origin-filters"
+      className={wrap ? 'flex w-full flex-wrap items-center gap-1.5' : 'flex min-w-0 items-center gap-1 px-2 py-1'}>
       <div role="radiogroup" aria-label={tr('board.filters.preset')} className="mr-1 flex shrink-0 items-center gap-px rounded-full bg-black/5 p-0.5 coarse:p-0 dark:bg-white/5">
         {/* Toolbar-height buttons (24px, never less: WCAG 2.5.8) in a 2px inset, so the
             toggle is 28px and `BoardSkeleton` draws this row 28px tall too. Under a
@@ -94,40 +132,8 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
         >{tr('board.filters.all')}</button>
       </div>
 
-      {unversioned && (
-        <ChipButton aria-pressed={unversioned.on} data-testid="board-unversioned" title={tr('board.filters.unversionedTitle')}
-          onClick={unversioned.onToggle} className={`${chipBase} ${unversioned.on ? chipOn : chipOff}`}
-        ><Target className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.filters.unversioned')}<span className="tabular-nums text-app-text-muted">{unversioned.count}</span></ChipButton>
-      )}
-
-      {proposals && (
-        <ChipButton data-testid="board-proposals" title={tr('board.triage.title')} onClick={proposals.onOpen} className={`${chipBase} ${chipOff}`}>
-          <ListChecks className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.triage.title')}<span className="tabular-nums text-app-text-muted">{proposals.count}</span>
-        </ChipButton>
-      )}
-
-      {/* The owner, channel and in-progress filters live inside «All»: «For you» is one answer, not a set of knobs. */}
-      {!forYou && shownOwners.map(({ key, count }) => {
-        const on = owners.includes(key);
-        const label = ownerLabel(key, tr);
-        return (
-          <button key={key} type="button" aria-pressed={on} data-testid={`board-owner-${key.replace(':', '-')}`}
-            title={tr('board.filters.ownerTitle', { name: label, count })}
-            onClick={() => toggleOwner(key)} className={`${chipBase} ${on ? chipOn : chipOff}`}
-          ><OwnerGlyph ownerKey={key} />{label}<span className="tabular-nums text-app-text-muted">{count}</span></button>
-        );
-      })}
-
-      {!forYou && <>
-      {!wrap && <span className="mx-1 h-4 w-px shrink-0 bg-app-border" aria-hidden="true" />}
-      <ChannelPicker tree={tree} noChannel={noChannel} selected={channels} onChange={(next) => set({ channels: next })} />
-      <button type="button" aria-pressed={!!filters.needsMe} data-testid="board-needs-me" title={tr('board.filters.needsMeTitle')}
-        onClick={() => set({ needsMe: !filters.needsMe })} className={`${chipBase} ${filters.needsMe ? chipOn : chipOff}`}
-      >{tr('board.filters.needsMe')}<span className="tabular-nums text-app-text-muted">{needsMeCount}</span></button>
-      <button type="button" aria-pressed={!!filters.hideInProgress} data-testid="board-hide-in-progress" title={tr('board.filters.hideInProgressTitle')}
-        onClick={() => set({ hideInProgress: !filters.hideInProgress })} className={`${chipBase} ${filters.hideInProgress ? chipOn : chipOff}`}
-      ><EyeOff className="h-3 w-3" aria-hidden="true" />{tr('board.filters.hideInProgress')}</button>
-      </>}
+      {wrap ? items.map((item) => <Fragment key={item.key}>{item.node}</Fragment>)
+        : <FittingRow items={items} chip={chipBase} chipOn={chipOn} chipOff={chipOff} label={tr('board.filters.label')} />}
     </div>
   );
 }

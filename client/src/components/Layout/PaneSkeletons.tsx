@@ -117,9 +117,9 @@ export function EditorSkeleton({ breadcrumb = false }: { breadcrumb?: boolean })
 }
 
 /** The fallback `LazyPane` renders for a kind. */
-export function PaneSkeleton({ kind }: { kind: PaneSkeletonKind }) {
+export function PaneSkeleton({ kind, boardId = 'all' }: { kind: PaneSkeletonKind; /** For a board: whose shape to draw, a project's own or the general one. */ boardId?: string }) {
   switch (kind) {
-    case 'board': return <BoardSkeleton />;
+    case 'board': return <BoardSkeleton boardId={boardId} />;
     case 'dashboard': return <DashboardSkeleton />;
     case 'profile': return <ProfileSkeleton />;
     case 'file': return <EditorSkeleton breadcrumb />;
