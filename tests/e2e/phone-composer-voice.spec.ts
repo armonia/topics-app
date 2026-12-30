@@ -98,7 +98,12 @@ async function finger(page: Page) {
       if (cdp) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       else await page.mouse.up();
     },
-    async tap() { await this.down(); await this.up(); },
+    // One protocol trip for both ends: on a loaded machine two of them are
+    // further apart than a tap lasts, and the app rightly reads a hold.
+    async tap() {
+      if (!cdp) return page.mouse.click(at.x, at.y);
+      await Promise.all([this.down(), this.up()]);
+    },
   };
 }
 
