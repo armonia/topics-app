@@ -21,7 +21,7 @@ const MARK_ENV = "TOPICS_PROC_CALL";
 export const KEEP_ENV = "TOPICS_KEEP";
 const SESSION_ENV = "TOPICS_SESSION_KEY";
 const STOP_GRACE_MS = 3_000;
-/** Topics' own daemons outlive their parent on purpose and serve every chat. */
+/** Topics' own daemons outlive their parent on purpose and are shared by all chats. */
 const INFRASTRUCTURE = /ai-bridge|pty-bridge|turn-host/;
 
 export interface ChatProcess {
