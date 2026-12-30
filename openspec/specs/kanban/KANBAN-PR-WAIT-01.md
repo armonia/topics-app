@@ -23,4 +23,4 @@ A card SHALL be able to name a pull request of its project's repository (`blocke
 - **WHEN** it is rejected
 - **THEN** the session SHALL NOT be resumed and the card SHALL wait in `todo`
 
-> Tests: `server/services/task-dispatcher-pr-wait.test.ts`.
+> Tests: `server/services/task-dispatcher-pr-wait.test.ts`, `native/server-app/src/wire/tasks_api/card_pr_wait_tests.rs`.

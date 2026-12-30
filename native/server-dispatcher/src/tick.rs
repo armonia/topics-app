@@ -127,6 +127,8 @@ impl Engine {
         if project_id == UNASSIGNED_PROJECT_ID {
             return None;
         }
+        // Before anything is read: a pull request merged since the last pass frees its card in this one.
+        self.check_pr_waits(project_id).await;
         let settings = match self.ports.get_board_settings(project_id) {
             Ok(settings) => settings,
             Err(error) => {

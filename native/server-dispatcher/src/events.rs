@@ -46,6 +46,15 @@ impl Engine {
         }
         // A blocked task waits without a chip; `on_blocker_done` kicks it.
         if self.ports.is_dispatch_blocked(task_id).unwrap_or(false) {
+            // A pull request wait ends outside the board, with nobody to release an old binding then:
+            // release it now, or the tick skips the card for ever once the pull request is merged.
+            let bound = card().flatten().is_some_and(|t| t.get("blockedByPr").is_some_and(|pr| !pr.is_null()) && t.assigned_topic_id().is_some());
+            if bound {
+                let _ = self.release_and_emit(json!({ "taskId": task_id, "requeue": true }), true);
+                if let Ok(Some(painted)) = self.ports.show_pr_wait(task_id) {
+                    self.emit(&painted);
+                }
+            }
             return;
         }
         // A scheduled card is planned, not queued.

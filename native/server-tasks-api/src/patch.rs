@@ -48,6 +48,8 @@ enum Kind {
     String,
     StringOrNull,
     RefOrNull,
+    /// A pull request number; `null` or 0 stops waiting.
+    PrNumberOrNull,
     RefList,
     Number,
     Boolean,
@@ -90,6 +92,7 @@ const FIELDS: &[(&str, &str, Kind, bool)] = &[
     ("stayLocalReason", "stayLocalReason", Kind::StringOrNull, false),
     ("blockedByTaskId", "blockedByTaskId", Kind::RefOrNull, true),
     ("blockedByTaskIds", "blockedByTaskIds", Kind::RefList, true),
+    ("blockedByPr", "blockedByPr", Kind::PrNumberOrNull, true),
     ("reuseBlockerContext", "reuseBlockerContext", Kind::Boolean, false),
     ("planFirst", "planFirst", Kind::Boolean, false),
     ("requires", "requires", Kind::Requires, true),
@@ -175,6 +178,12 @@ impl Reader<'_> {
                 Value::Null => Ok(Value::Null),
                 Value::String(s) => Ok(if s.is_empty() { Value::Null } else { raw.clone() }),
                 _ => expected("id (string) o null", raw),
+            },
+            Kind::PrNumberOrNull => match raw.as_f64() {
+                _ if raw.is_null() => Ok(Value::Null),
+                Some(0.0) => Ok(Value::Null),
+                Some(n) if n.fract() == 0.0 && n > 0.0 && n < 9.0e15 => Ok(json!(n as i64)),
+                _ => Err(format!("expected a pull request number or null, received {}", kind_of(raw))),
             },
             Kind::RefList => accept(raw, raw.as_array().is_some_and(|list| list.iter().all(Value::is_string)), "lista di id (string)"), // allow-italian
             Kind::Text => match raw.as_str() {

@@ -29,6 +29,9 @@ pub(in crate::wire::tasks_api) use card::spawner;
 mod git;
 pub(super) mod local_waits;
 mod pr_waits;
+pub(in crate::wire) use pr_waits::read_card_pr;
+#[cfg(test)]
+pub(in crate::wire) use pr_waits::CardPrReads;
 pub(super) use pr_waits::arm as arm_pr_waits;
 
 /// Is this optional door really open? `taskPublishBranch` only refuses (nothing
