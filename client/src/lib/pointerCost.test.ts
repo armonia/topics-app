@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 const over = (holds: unknown) =>
-  ({ target: { querySelector: (s: string) => (s === ':disabled[title]' ? holds : null) }, clientX: 5, clientY: 5 }) as unknown as MouseEvent;
+  ({ target: { querySelector: (s: string) => (s === ':scope > :disabled[title]' ? holds : null) }, clientX: 5, clientY: 5 }) as unknown as MouseEvent;
 
 test('crossing an element with no disabled control in it asks for no hit test', () => {
   expect(disabledTitleUnder(over(null))).toBeNull();
