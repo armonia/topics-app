@@ -2758,9 +2758,36 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 /* As wide as the command that comes over it, where there are pills it would reach. */
 .row-counts ~ .row-end { min-width: max(22px - var(--row-air, 0px), var(--sign, 0px)); }
 .row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px - var(--row-air, 0px), var(--sign, 0px)); }
-/* A project has two commands at its end: they come over the sign and the time, never over a pill beside them.
- * A folder keeps the same room, so the pills of the two kinds stand in one column. */
-.row-head:has(> .row-actions) > .row-end, .row-head > .row-counts ~ .row-end { min-width: max(52px - var(--row-air, 0px), var(--sign, 0px)); }
+/* A project's commands come over the sign and the time, never over a pill beside them. A folder keeps the same room, so
+ * the pills of the two kinds stand in one column. */
+@media (hover: none) {
+  .row-head:has(> .row-actions) > .row-end, .row-head > .row-counts ~ .row-end { min-width: max(52px - var(--row-air, 0px), var(--sign, 0px)); }
+}
+/* With a mouse that room is the FIRST to give way to the name, down to what the row's own rail covers when it comes: the
+ * circle of a project, nothing on a folder. Never less, or the pill would jump under the pointer. */
+@media (hover: hover) {
+  .row-head { --commands: 0px; }
+  .row-head:has(> .row-actions) { --commands: 22px; }
+  .row-head:has(> .row-actions > :nth-child(2)) { --commands: 52px; }
+  /* A block is as wide as its widest line, here the sign with its time or the empty `::after`: the room is a width it
+   * starts from and can shrink under, which no `min-width` is. A time that does not fit still wraps out of sight. */
+  .row-head > .row-end { display: block; min-width: max(var(--commands) - var(--row-air, 0px), var(--sign, 0px)); text-align: right; white-space: normal; }
+  .row-head > .row-end::before { display: inline-block; margin-right: 0; }
+  .row-head:has(> .row-actions) > .row-end::after, .row-head > .row-counts ~ .row-end::after { content: ""; display: block; width: calc(52px - var(--row-air, 0px)); }
+  .row-head > .row-end > *, .row-head > .row-end::before { vertical-align: top; }
+  .row-head > .row-end > .state-sign[data-state="working"] { margin-block: 3px; }
+  .row-head > .row-end > .row-end-time { display: inline-block; white-space: nowrap; }
+  .row-head > .row-end > .state-sign + .row-end-time { margin-left: 6px; }
+}
+/* THE «+» OF AN OPEN PROJECT comes before the pills, over the end of the name's own stretch, and the name shortens for it:
+ * a second command at the far right would need its room at rest too. */
+.row-add { display: none; }
+@media (hover: hover) {
+  .row-add { display: flex; position: absolute; z-index: 20; top: 50%; right: -2px; transform: translateY(-50%); opacity: 0; pointer-events: none; transition: opacity 100ms ease; }
+  .row-card:is(:hover, :focus-within) > .row-room > .row-add { opacity: 1; pointer-events: auto; }
+  .row-card:is(:hover, :focus-within) > .row-room:has(> .row-add) > button { max-width: calc(100% - 26px); }
+}
+@media (hover: hover) and (width < 768px) { .row-head > .row-end > .state-sign[data-state="working"] { margin-block: 4.5px; } }
 /* Under a finger its arrow answers on 44, two pixels over each edge of the header. */
 @media (pointer: coarse) { .row-head { overflow: visible; } }
 /* Beside the pills the moving mark is enough: its time leaves the room to the name. */
