@@ -11,7 +11,7 @@ import { hermetic } from './fixtures/hermetic';
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectInnerPanes, seedProjectPane } from './helpers/api-fixtures';
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { openThisBoard } from './helpers/open-this-board';
-import { openBoardSheet } from './helpers/board-sheet';
+import { openBoardSettings } from './helpers/board-sheet';
 import { clickModel, modelDoor } from './helpers/chat-work';
 
 hermetic(test);
@@ -72,7 +72,7 @@ for (const device of [
       mkdirSync(projectPath, { recursive: true });
       const topic = await createTopic(request, `Model labels ${device.name}`);
       const chatTopic = await createTopic(request, `Model chat ${device.name}`);
-      const response = await request.post(`/api/boards/${projectId}/tasks`, { data: { text: `Model labels ${device.name}`, status: 'review' } });
+      const response = await request.post(`/api/boards/${projectId}/tasks`, { data: { text: `Model labels ${device.name}`, status: 'backlog' } });
       expect(response.ok()).toBe(true);
       const task = await response.json();
       const taskUrl = `/api/boards/${projectId}/tasks/${task.id}`;
@@ -167,11 +167,9 @@ for (const device of [
 
         await openProjectBoard(page);
         const projectWindow = page.locator(`[data-testid="project-window"][data-project-path="${projectPath}"]`);
-        await openBoardSheet(page, projectWindow);
+        await expect(projectWindow).toBeVisible();
         const settingsButton = page.getByRole('button', { name: /Auto-dispatch settings|Impostazioni avvio automatico/ });
-        await expect(settingsButton).toBeVisible();
-        await settingsButton.scrollIntoViewIfNeeded();
-        await settingsButton.click();
+        await openBoardSettings(page);
         await expect(settingsButton).toHaveAttribute('aria-expanded', 'true');
         // The per-board rows (the model among them) sit under «This board», closed by default.
         await openThisBoard(page);
@@ -202,7 +200,7 @@ for (const device of [
         await expect(card.getByTestId('card-foot')).toContainText('GPT-5.5');
         const longModel = 'codex:project-model-with-a-long-release-identifier-2026';
         const longResponse = await request.post(`/api/boards/${projectId}/tasks`, {
-          data: { text: `Long model ${device.name}`, status: 'review', model: longModel },
+          data: { text: `Long model ${device.name}`, status: 'backlog', model: longModel },
         });
         expect(longResponse.ok()).toBe(true);
         longTaskId = (await longResponse.json()).id;
@@ -221,7 +219,7 @@ for (const device of [
         // generation (MP-TASK-03), and the bench's Claude catalog is the CLI's
         // own shortlist, whose newest Opus is this one.
         const routedResponse = await request.post(`/api/boards/${projectId}/tasks`, {
-          data: { text: `Routed model ${device.name}`, status: 'review', model: 'claude-code:claude-opus-5', topicsRouting: true },
+          data: { text: `Routed model ${device.name}`, status: 'backlog', model: 'claude-code:claude-opus-5', topicsRouting: true },
         });
         expect(routedResponse.ok()).toBe(true);
         routedTaskId = (await routedResponse.json()).id;

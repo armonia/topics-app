@@ -179,7 +179,7 @@ async fn calls_that_find_the_session_dead_share_one_handshake_and_sse_survives_s
     .await;
     let conn = connect_mcp_server("h", &json!({ "url": url }), None, &fakes::ChildEnv).await.unwrap();
     let args = serde_json::Map::new();
-    let calls = (0..5).map(|_| conn.call_tool("t", &args));
+    let calls = (0..5).map(|_| conn.call_tool("t", &args, None));
     for answer in futures_util::future::join_all(calls).await {
         assert_eq!(answer.unwrap().content, "ok");
     }

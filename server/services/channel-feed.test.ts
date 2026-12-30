@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { channelIsDown, feedSignature, readChannelConversation, readChannelFacts } from "./channel-feed";
+import { healthOf } from "./channel-health";
 
 let dir: string;
 let path: string;
@@ -73,6 +74,27 @@ describe("whose line is down", () => {
     expect(channelIsDown("discord", { ok: false, text: "il servizio non risponde" })).toBe(true);
     expect(channelIsDown("discord", { ok: true, text: "ok" })).toBe(false);
     expect(channelIsDown("discord", null)).toBe(false);
+  });
+
+  // The report as `services/channels/src/health.rs` prints it, exit 1 when it has a problem.
+  const report = (stdout: string, run: Partial<Parameters<typeof healthOf>[0]> = {}) => healthOf({ stdout, stderr: "", exitCode: 1, timedOut: false, spawnFailed: false, ...run });
+  const down = (health: ReturnType<typeof healthOf>) => ["discord", "whatsapp"].map((service) => channelIsDown(service, health));
+
+  test("a notice about something else leaves every line up, even one that names a service", () => {
+    expect(down(report("⚠️ Canali: 1 lavori senza esito\n"))).toEqual([false, false]);
+    expect(down(report("⚠️ Canali: messaggi fermi in coda su whatsapp da oltre 15 minuti; 3 messaggi Discord entrati con oltre 20 secondi di ritardo nell'ultima ora\n"))).toEqual([false, false]);
+    expect(down(report("", { stderr: "channels.sqlite non si apre\n" }))).toEqual([false, false]);
+  });
+
+  test("a dropped link takes down its own service only", () => {
+    const health = report("⚠️ Canali: WhatsApp scollegato; 2 messaggi non consegnati su discord nell'ultima ora\n");
+    expect(down(health)).toEqual([false, true]);
+    expect(health.lost).toBe("WhatsApp scollegato");
+  });
+
+  test("no answer takes every line down: not started, past the deadline, failed without a word", () => {
+    for (const run of [{ spawnFailed: true, exitCode: null }, { timedOut: true, exitCode: null }, {}]) expect(down(report("", run))).toEqual([true, true]);
+    expect(down(report("⚠️ Canali: 1 lavori senza esito\n", { timedOut: true, exitCode: null }))).toEqual([true, true]);
   });
 });
 

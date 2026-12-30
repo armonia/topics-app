@@ -356,7 +356,7 @@ fn red_call<'a>(function: &str, a: &Args<'a>) -> Result<Value, String> {
             out(red::inherited_red(&strings(0)?, &strings(1)?, |c| others.get(c).copied().unwrap_or(0)))
         }
         "bounces" => out(red::bounces_since_human(&fake(1), &get::<Vec<_>>(a(0))?)),
-        "verdict" => out(red::red_bounce_verdict(&fake(3), &get(a(0))?, &get::<Vec<_>>(a(1))?, a(2) == &Value::Bool(true))),
+        "verdict" => out(red::red_bounce_verdict(&fake(3), &get(a(0))?, &get::<Vec<_>>(a(1))?, a(2) == &Value::Bool(true), a(4) == &Value::Bool(true))),
         "scheduled" => out(red::scheduled_bounce_message(n(0), s(1))),
         "exhausted" => out(red::red_exhausted_message(n(0), s(1))),
         "no_outcome" => out(red::no_outcome_message(s(0), n(1))),

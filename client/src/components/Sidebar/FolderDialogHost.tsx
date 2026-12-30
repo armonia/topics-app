@@ -5,6 +5,7 @@ import { useT } from '../../hooks/useT';
 import { useMobile } from '../../hooks/useMobile';
 import { TextField } from '../../ui/primitives/Field';
 import { ColorSwatches } from '../Shared/ColorSwatches';
+import { FolderIconChoices } from './FolderIconChoices';
 import { FOLDER_COLORS, openFolderDialog, useFolderDialog, type FolderDialogRequest } from '../../lib/folderDialog';
 
 export function FolderDialogHost() {
@@ -16,13 +17,13 @@ function FolderForm({ request }: { request: FolderDialogRequest }) {
   const tr = useT();
   const [name, setName] = useState(request.name);
   const [color, setColor] = useState(request.color);
-  const [icon, setIcon] = useState(request.icon ?? '');
+  const [icon, setIcon] = useState(request.icon);
   const nameRef = useRef<HTMLInputElement>(null);
   const close = () => openFolderDialog(null);
   const save = () => {
     if (!name.trim()) return;
     close();
-    request.submit({ name: name.trim(), color, icon: icon.trim() || null });
+    request.submit({ name: name.trim(), color, icon });
   };
   // A finger gets the 44px field.
   const size = useMobile().isTouch ? 'lg' : 'md';
@@ -42,10 +43,8 @@ function FolderForm({ request }: { request: FolderDialogRequest }) {
       )}
     >
       <div className="flex flex-col gap-3">
-        <div className="flex gap-2">
-          <TextField value={icon} onChange={(v) => setIcon(v.slice(0, 16))} size={size} ariaLabel={tr('folders.icon')} placeholder={tr('folders.icon')} testId="folder-dialog-icon" className="w-20 shrink-0" verbatim />
-          <TextField inputRef={nameRef} value={name} onChange={(v) => setName(v.slice(0, 200))} size={size} ariaLabel={tr('folders.name')} placeholder={tr('folders.name')} testId="folder-dialog-name" className="min-w-0 flex-1" verbatim />
-        </div>
+        <TextField inputRef={nameRef} value={name} onChange={(v) => setName(v.slice(0, 200))} size={size} ariaLabel={tr('folders.name')} placeholder={tr('folders.name')} testId="folder-dialog-name" verbatim />
+        <FolderIconChoices value={icon} color={color} onChange={setIcon} logos={request.logos} />
         <ColorSwatches colors={FOLDER_COLORS} value={color} onChange={setColor} label={tr('folders.color')} noneLabel={tr('folders.noColor')} />
       </div>
     </Dialog>

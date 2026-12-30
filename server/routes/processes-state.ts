@@ -177,6 +177,18 @@ export interface ForgottenEnd {
   stopped?: boolean;
   startedAt: string;
   completedAt?: string;
+  /** What the agent routes need to answer for this run without its row (CMDRUN-08). Not part of `GET /api/scripts/:id/end`. */
+  owner?: ForgottenOwner;
+}
+export interface ForgottenOwner {
+  projectPath: string;
+  scriptName: string;
+  /** A person's or a job's run stays hidden from the agent once forgotten too. */
+  origin?: "person" | "job";
+  /** Only when the time cap stopped it: the cap, in minutes. */
+  capStopMinutes?: number;
+  /** `CommandMeta.follow.path`: the log on disk does not carry that file. */
+  follows?: string;
 }
 export const MAX_FORGOTTEN = 500;
 /** Newest last. Persisted: a reader that was away, or a restart, still learns the outcome (`GET /api/scripts/:id/end`). */

@@ -199,7 +199,7 @@ mod driver {
         fn partial_args_emit_ms(&self) -> i64 {
             self.given["partialArgsEmitMs"].as_i64().unwrap_or(0)
         }
-        fn extract_primary_tool_arg(&self, _: &str) -> Option<(String, String)> {
+        fn extract_partial_tool_args(&self, _: &str, _: &str) -> Option<serde_json::Map<String, Value>> {
             None
         }
         /// Only the Topics question tool, as the scenarios use it.

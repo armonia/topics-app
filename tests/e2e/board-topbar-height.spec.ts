@@ -198,19 +198,19 @@ test.describe("Top bar della kanban — una sola altezza", () => {
     });
   });
 
-  test("KANBAN-12: i controlli della barra hanno tutti la stessa altezza, a 1440 e a 390", async ({ page }) => {
+  test("KANBAN-12: i controlli della barra hanno tutti la stessa altezza, larga e a 390", async ({ page }) => {
     // The load chip and the work-folder badge only exist when the machine has
     // something to say, and they are two of the controls being measured: the
     // stubs put them on the row on purpose (making them tell the truth would
     // mean loading the machine, i.e. measuring the environment).
     await stubProbes(page, { running: 4 });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 2400, height: 900 });
     await page.goto("/");
     await openProjectBoard(page);
 
     const readings: Record<string, ControlBox[]> = {};
-    // On a phone the bar is two controls, the search and the button of the sheet.
-    for (const [etichetta, width, count] of [["larga", 1440, 6], ["stretta", 390, 2]] as const) {
+    // On a phone the bar has one control, the button of the sheet: the search is the row below.
+    for (const [etichetta, width, count] of [["larga", 2400, 6], ["stretta", 390, 1]] as const) {
       await page.setViewportSize({ width, height: 900 });
       readings[etichetta] = await assertOneHeight(page, etichetta, count);
     }
@@ -218,7 +218,7 @@ test.describe("Top bar della kanban — una sola altezza", () => {
     // AND THE OTHER HALF OF THE BAR. "All projects" mode swaps the archive
     // switch for the project chip and its inline strip: controls that live on
     // the same row and are measured by nobody in project mode.
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 2400, height: 900 });
     await page.getByRole("button", { name: "Tutti i progetti" }).click();
     await expect(page.getByTestId("filter-project-chip")).toBeVisible({ timeout: 10000 });
     readings["tutti-i-progetti"] = await assertOneHeight(page, "tutti-i-progetti", 6);

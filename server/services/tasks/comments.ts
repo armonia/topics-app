@@ -4,7 +4,7 @@ import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
 import { INTERRUPT_CLAIM_MS, TaskServiceError, REOPEN_COMMENT_SLACK_MS } from "./shared";
 import { NUDGE_CLAIM_MS, gateNudge } from "../nudge-gate";
-import { type TaskComment, hasPlanApproveOption, HUMAN_AUTHOR } from "../../../shared/board";
+import { type TaskComment, hasPlanApproveOption, HUMAN_AUTHOR, questionBlock } from "../../../shared/board";
 import { restartAskRefusal } from "../../../shared/ask-class";
 import { agentAuthor, canonicalAgentAuthor, isAgentAuthor, UNIDENTIFIED_AGENT_ID } from "../../../shared/comment-author";
 
@@ -129,7 +129,7 @@ addComment({ taskId, author: rawAuthor, content, mentions, media, projectId, que
         // vuole tenersi l'impaginazione la tiene FUORI dalla fence (il testo
         // attorno al blocco viaggia intatto e viene reso come markdown): il
         // posto dove separare corpo e opzioni è il RENDER, non il salvato.
-        body = ["```question", body.replace(/\r?\n/g, " ").trim(), ...options.map((o) => `- ${o}`), "```"].join("\n");
+        body = questionBlock(body, options);
         isPlanDelivery = hasPlanApproveOption(options);
       }
       const row = getTaskRow(taskId);

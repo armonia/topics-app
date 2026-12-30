@@ -10,6 +10,7 @@ import { tryHostname } from './path-utils';
 import { NEW_TAB_LABEL } from './browserTabLabel';
 import { getProjectLabel } from './projectLabel';
 import { agentTerminalIds, agentTopicIds, holdsProjectRow, isAgentPath } from './agentSessions';
+import { getRegisteredProjects } from '../state/archivedProjects';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 import { topicBySessionKey, topicList } from './topicList';
 import { NO_PROJECT_ROOTS, resolveProjectFolder, resolveProjectRoot, worktreeFolderName, type ProjectRootContext } from './projectRoot';
@@ -273,6 +274,9 @@ interface BuildSidebarItemsOpts {
   archivedProjects?: ReadonlySet<string>;
   /** Folders of the `projects` rows that are not archived. */
   registeredProjects?: ReadonlySet<string>;
+  /** Folders of the live `projects` rows created on purpose: a closed row until
+   *  opened or archived, with no tab and no chat (PROJECT-LISTED-01). */
+  listedProjects?: ReadonlySet<string>;
   /** Everything known about worktrees (`state/projectRoots.ts`): a folder of any
    *  source resolves to its project. Wins over `worktreeRoots`. */
   projectRoots?: ProjectRootContext;
@@ -311,6 +315,8 @@ interface SidebarTopicView {
   liveTopics: Record<string, Topic>;
   index: SidebarTopicIndex;
   roots: ProjectRootContext;
+  /** The registered folders this view was built with (`isAgentPath` reads them). */
+  registered: ReadonlySet<string>;
   /** Topic id -> the worktree folder name of a topic moved under its project. */
   folderByTopic: Map<string, string>;
 }
@@ -337,7 +343,8 @@ const sidebarTopicViewCache = new WeakMap<Record<string, Topic>, SidebarTopicVie
  */
 function sidebarTopicIndex(allTopics: Record<string, Topic>, roots: ProjectRootContext): SidebarTopicView {
   const hit = sidebarTopicViewCache.get(allTopics);
-  if (hit && hit.roots === roots) return hit;
+  const registered = getRegisteredProjects();
+  if (hit && hit.roots === roots && hit.registered === registered) return hit;
   // The agents' sessions (Jarvis, Visione…) live under the «Agenti» row only,
   // open tab or not: the normal list never shows them.
   const agentIds = agentTopicIds(allTopics);
@@ -377,7 +384,7 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, roots: ProjectRootC
       standaloneChats.push(t);
     }
   }
-  const view = { liveTopics, roots, folderByTopic, index: { projectPaths: [...projectPaths], hasChat, nestCandidates, topicsByProject, standaloneChats } };
+  const view = { liveTopics, roots, registered, folderByTopic, index: { projectPaths: [...projectPaths], hasChat, nestCandidates, topicsByProject, standaloneChats } };
   sidebarTopicViewCache.set(allTopics, view);
   return view;
 }
@@ -391,7 +398,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     const worktreeFolder = worktreeFolderName(ts.cwd, roots);
     return worktreeFolder ? { worktreeFolder } : {};
   };
-  const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), paneUrlById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>(), archivedProjects = new Set<string>(), registeredProjects = new Set<string>() } = opts;
+  const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), paneUrlById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>(), archivedProjects = new Set<string>(), registeredProjects = new Set<string>(), listedProjects = new Set<string>() } = opts;
   // Their terminal sub-agents go with them: here they would have no parent row.
   const agentTerms = agentTopicIds(opts.topics).size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
   const terminalSessions = agentTerms?.size ? allTerminals.filter((t) => !agentTerms.has(t.id)) : allTerminals;
@@ -494,6 +501,10 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   for (const id of closedById.keys()) {
     const pp = getProjectPathFromPaneId(id);
     if (pp) closedProjects.add(rootOf(pp));
+  }
+  for (const pp of listedProjects) {
+    const root = addProject(pp);
+    if (root) closedProjects.add(root);
   }
   // Seed pinned projects: a pinned project with no topics, no workspace entry
   // and no open pane still needs a row — the gate escape below can't emit a

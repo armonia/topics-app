@@ -34,7 +34,7 @@ describe('sendBackComment — cosa viaggia con il rimando', () => {
 
 describe('le saldature — chi chiama la regola, e chi non chiama più il gemello', () => {
   test('la riga di scelte manda il testo insieme al reject', () => {
-    const row = src('TaskChoiceRow.tsx');
+    const row = src('useTaskChoiceRunner.tsx');
     // Il caso `send-back` deve passare per la regola. Un `review(projectId, id,
     // 'reject')` nudo è precisamente il difetto: stessa riga, un argomento in meno.
     expect(row).toContain("case 'send-back': await boardApi.review(projectId, id, 'reject', sendBackComment(words));");

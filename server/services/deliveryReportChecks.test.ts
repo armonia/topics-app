@@ -47,8 +47,9 @@ import { readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { extractClaims, checkReport, declaredSymbols, gitQuestions, type RepoProbe } from "./deliveryReportChecks";
-import { probeForRoot } from "./deliveryReportProbe";
+import { extractClaims, checkReport, declaredSymbols, gitQuestions, unpublishedRefusal, type RepoProbe } from "./deliveryReportChecks";
+import { probeForRoot, probeWithRunner } from "./deliveryReportProbe";
+import { spawnCapped } from "./ci-evidence";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -560,5 +561,60 @@ describe("card ids are not commits", () => {
 
   test("senza gli id noti gli stessi token restano sha (il filtro e' quello che li toglie)", () => {
     expect(gitQuestions(sentence).shas).toEqual(["33d74061", "65ed253f"]);
+  });
+});
+
+// @covers KANBAN-PUBLISHED-BRANCH-01
+describe("a cure on a branch of another repo: published or not", () => {
+  const g = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env: gitEnv(), encoding: "utf8" }).trim();
+
+  /** Real git, a bare origin on disk; only `gh` is answered by the test. */
+  async function judge(opts: { pulls: string; muteOrigin?: boolean }) {
+    const scratch = mkdtempSync(join(tmpdir(), "unpublished-"));
+    try {
+      const card = createIsolatedRepo(join("unpublished-card"));
+      const other = createIsolatedRepo(join("unpublished-other"));
+      const cardRepo = join(card, "repo"); const otherRepo = join(other, "repo");
+      const origin = join(scratch, "origin.git");
+      try {
+        addTestCommit(card, "a.txt"); addTestCommit(other, "a.txt");
+        g(scratch, "init", "-q", "--bare", origin);
+        g(otherRepo, "remote", "add", "origin", origin);
+        g(otherRepo, "push", "-q", "origin", "main");
+        g(otherRepo, "checkout", "-q", "-b", "topics/cure");
+        addTestCommit(other, "b.txt");
+        const sha = g(otherRepo, "rev-parse", "HEAD");
+        if (opts.muteOrigin) g(otherRepo, "remote", "set-url", "origin", join(scratch, "gone.git"));
+        const report = `Fatto in ${otherRepo}: commit ${sha}.`;
+        const probe = probeWithRunner(cardRepo, async (cmd, cwd) =>
+          cmd[0] === "gh" ? { code: 0, out: opts.pulls, err: "" } : spawnCapped(cmd, cwd));
+        const answers = await probe.prepare!([report], { knownRoots: [otherRepo] });
+        return { refusal: unpublishedRefusal([report], answers), codes: checkReport(report, answers).map((f) => f.code) };
+      } finally {
+        rmSync(card, { recursive: true, force: true });
+        rmSync(other, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }
+
+  test("branch never published and no PR: the delivery is refused", async () => {
+    const r = await judge({ pulls: "[]" });
+    expect(r.codes).toContain("sha-unpublished");
+    expect(r.refusal).toContain("topics/cure");
+  });
+
+  test("branch with a PR: a note only", async () => {
+    const r = await judge({ pulls: '[{"number":1}]' });
+    expect(r.codes).toContain("sha-off-main");
+    expect(r.refusal).toBeNull();
+  });
+
+  test("silent origin: the delivery passes", async () => {
+    const r = await judge({ pulls: "[]", muteOrigin: true });
+    // Without origin even "is it on main" has no answer: no accusation at all.
+    expect(r.codes).not.toContain("sha-unpublished");
+    expect(r.refusal).toBeNull();
   });
 });

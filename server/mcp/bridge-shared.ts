@@ -8,6 +8,7 @@
  * each caller guards what it actually uses.
  */
 export interface RunScriptResp { processId?: string; pid?: number }
+import type { OwedAnswer } from "../../shared/open-questions";
 import type { PortInUse } from "../lib/occupied-ports";
 export interface ScriptRow {
   status?: string;
@@ -48,6 +49,8 @@ export interface TaskRow {
   /** The acceptance bar of the card, absent when nobody wrote one. */
   bar?: string;
   archived?: boolean;
+  /** The answers given on the card that its agent has not received yet. */
+  owedAnswers?: OwedAnswer[];
 }
 export interface TasksResp { tasks?: TaskRow[] }
 /**

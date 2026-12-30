@@ -33,6 +33,7 @@ use topics_server_system_around::product::projects::{build_project_names, load_r
 use topics_server_tasks::side::cards::workflow::read_workflow_rules;
 
 use super::ports::not_wired;
+use crate::wire::tasks::review_waits::ReviewWaits;
 use crate::App;
 
 const MAX_AGENT_ITEMS: usize = 12;
@@ -53,6 +54,8 @@ pub struct Input {
     pub now: i64,
     /// `None`: the `ownerNames` setting.
     pub owner_names: Option<Vec<String>>,
+    /// What the board answers for its cards in review; the row is judged for the others.
+    pub review_waits: ReviewWaits,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -184,6 +187,7 @@ struct Card {
     updated_at: Option<String>,
     created_by_topic_id: Option<String>,
     assigned_topic_id: Option<String>,
+    id: Option<String>,
 }
 
 fn column(row: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Option<String>> {
@@ -200,7 +204,7 @@ fn cards(db: &Connection) -> rusqlite::Result<Vec<Card>> {
         "SELECT t.text, t.status, t.project_id, t.machine_id, t.dispatch_state, t.dispatch_error,
                 t.human_ask, t.human_ask_class, t.stage, t.delivery_commit, t.ai_review_person_commit, t.ai_review_reminded_at,
                 CASE WHEN t.description LIKE '%aspetta:%' THEN t.description END AS description_waits,
-                t.in_progress_at, t.review_at, t.updated_at, t.created_by_topic_id, t.assigned_topic_id
+                t.in_progress_at, t.review_at, t.updated_at, t.created_by_topic_id, t.assigned_topic_id, t.id
            FROM tasks t
           WHERE t.archived = 0 AND t.status IN ('todo', 'in_progress', 'review')",
     )?;
@@ -224,6 +228,7 @@ fn cards(db: &Connection) -> rusqlite::Result<Vec<Card>> {
             updated_at: column(r, 15)?,
             created_by_topic_id: column(r, 16)?,
             assigned_topic_id: column(r, 17)?,
+            id: column(r, 18)?,
         })
     })?;
     found.collect()
@@ -290,8 +295,11 @@ pub fn read_machine_agents(db: &Connection, input: &Input) -> rusqlite::Result<H
             "reviewAt": r.review_at, "lastPassAt": r.ai_review_reminded_at, "reviewIntervalMinutes": minutes,
             "reviewVerdictPerson": filled(&r.ai_review_person_commit).is_some() && r.ai_review_person_commit == r.delivery_commit,
         });
-        let waits = wait_on_person(&task, &[], &owner_names, input.now, &NoComments);
-        let asks = waits.is_some_and(|w| w.reason != "review" && w.reason != "parked") || dispatch == Some("needs_input");
+        let waits = match r.id.as_ref().and_then(|id| input.review_waits.get(id)) {
+            Some(known) => known.clone(),
+            None => wait_on_person(&task, &[], &owner_names, input.now, &NoComments).map(|w| w.reason.to_string()),
+        };
+        let asks = waits.is_some_and(|reason| reason != "review" && reason != "parked") || dispatch == Some("needs_input");
 
         let Some(target) = machine.filter(|m| !m.is_empty()).and_then(|m| by_machine.get_mut(m)) else { continue };
         let updated = r.updated_at.as_deref();

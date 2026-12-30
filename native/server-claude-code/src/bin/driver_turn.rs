@@ -60,9 +60,8 @@ impl InputHost for Remote {
     fn partial_args_emit_ms(&self) -> i64 {
         50
     }
-    fn extract_primary_tool_arg(&self, buf: &str) -> Option<(String, String)> {
-        let found = call("extractPrimaryToolArg", json!([buf]));
-        Some((text(&found["key"])?, text(&found["value"])?))
+    fn extract_partial_tool_args(&self, name: &str, buf: &str) -> Option<serde_json::Map<String, Value>> {
+        call("extractPartialToolArgs", json!([name, buf])).as_object().cloned()
     }
     fn detect_user_input_request(&self, name: &str, input: &Value) -> Option<Value> {
         Some(call("detectUserInputRequest", json!([name, input]))).filter(|v| !v.is_null())

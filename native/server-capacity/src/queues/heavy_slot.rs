@@ -116,6 +116,9 @@ pub struct Lease {
     pub pid: Option<i64>,
     pub since: i64,
     pub renewed: i64,
+    /// The command is over and the simulator it booted still holds the place.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ending: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,6 +158,20 @@ pub struct HeavySlotStatus {
     pub config: HeavySlotConfig,
 }
 
+/// Hands the place over to the simulator still booting. False when there is none.
+fn left_to_simulator<M: HeavySlotMachine>(machine: &M, lease: &mut Lease) -> bool {
+    if !machine.is_simulator_boot(&lease.label) {
+        return false;
+    }
+    machine.simulator_ended(&lease.id);
+    if !machine.simulator_booting(&lease.id) {
+        return false;
+    }
+    lease.pid = None;
+    lease.ending = true;
+    true
+}
+
 pub struct HeavySlotBroker<M> {
     pub machine: M,
     cfg: HeavySlotConfig,
@@ -188,23 +205,33 @@ impl<M: HeavySlotMachine> HeavySlotBroker<M> {
         admits(self.held.len(), self.machine.pressure(), &self.cfg, warming)
     }
 
+    /// A simulator boot behind another one: it waits, and lets the rest of the line pass.
+    fn behind_simulator(&self, label: &str) -> bool {
+        self.machine.is_simulator_boot(label) && self.held.iter().any(|l| self.machine.is_simulator_boot(&l.label))
+    }
+
     fn reap(&mut self) {
         let now = self.machine.now_ms();
         let (machine, cfg) = (&self.machine, &self.cfg);
-        self.held.retain(|l| {
+        self.held.retain_mut(|l| {
             let dead = l.pid.is_some_and(|pid| !machine.alive(pid));
             let lapsed = l.pid.is_none() && (now - l.renewed) as f64 > cfg.lease_ttl_ms;
-            !(dead || lapsed || (now - l.since) as f64 > cfg.max_run_ms)
+            let gone = if l.ending { !machine.simulator_booting(&l.id) } else { (dead || lapsed) && !left_to_simulator(machine, l) };
+            !(gone || (now - l.since) as f64 > cfg.max_run_ms)
         });
         self.line.retain(|w| !(w.pid.is_some_and(|pid| !machine.alive(pid)) || (now - w.polled) as f64 > cfg.waiter_ttl_ms));
     }
 
     fn drain(&mut self) {
-        while !self.line.is_empty() && self.head().ok {
-            let w = self.line.remove(0);
+        while let Some(next) = self.line.iter().position(|w| !self.behind_simulator(&w.label)) {
+            if !self.head().ok {
+                return;
+            }
+            let w = self.line.remove(next);
             let now = self.machine.now_ms();
             self.granted.insert(w.id.clone(), (now - w.since, w.reason));
-            let lease = Lease { id: w.id, label: w.label, pid: w.pid, since: now, renewed: now };
+            self.machine.simulator_start(&w.id, &w.label, false);
+            let lease = Lease { id: w.id, label: w.label, pid: w.pid, since: now, renewed: now, ending: false };
             match self.held.iter_mut().find(|l| l.id == lease.id) {
                 Some(slot) => *slot = lease,
                 None => self.held.push(lease),
@@ -253,7 +280,9 @@ impl<M: HeavySlotMachine> HeavySlotBroker<M> {
         // Behind others, what holds the head is the real cause of the wait.
         let head = self.head();
         let ahead = || format!("{} ahead in line", position.saturating_sub(1));
+        let behind = self.line.iter().find(|w| w.id == id).is_some_and(|w| self.behind_simulator(&w.label));
         let reason = match (position > 1, head.ok) {
+            _ if behind => "another simulator is booting".to_string(),
             (false, _) => head.reason,
             (true, true) => ahead(),
             (true, false) => format!("{} ({})", ahead(), head.reason),
@@ -271,10 +300,21 @@ impl<M: HeavySlotMachine> HeavySlotBroker<M> {
 
     pub fn release(&mut self, id: &str) -> bool {
         self.granted.remove(id);
-        let waiting = self.line.iter().position(|w| w.id == id).map(|i| self.line.remove(i)).is_some();
-        let before = self.held.len();
-        self.held.retain(|l| l.id != id);
-        let had = self.held.len() != before;
+        let left = self.line.iter().position(|w| w.id == id).map(|i| self.line.remove(i));
+        // Leaving the line without a place: the command may run all the same.
+        if let Some(w) = &left {
+            self.machine.simulator_start(id, &w.label, true);
+        }
+        let waiting = left.is_some();
+        let had = match self.held.iter().position(|l| l.id == id) {
+            Some(i) => {
+                if !left_to_simulator(&self.machine, &mut self.held[i]) {
+                    self.held.remove(i);
+                }
+                true
+            }
+            None => false,
+        };
         self.reap();
         self.drain();
         had || waiting

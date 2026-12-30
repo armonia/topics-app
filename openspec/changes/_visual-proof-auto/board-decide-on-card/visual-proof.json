@@ -1,0 +1,52 @@
+[
+  {
+    "component": "client/src/components/Board/ReviewFace.tsx",
+    "widths": {
+      "375": "review-375-light.jpg",
+      "768": "review-768-light.jpg",
+      "1440": "review-1440-light.jpg",
+      "3440": "review-3440-light.jpg"
+    },
+    "reference": "review-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ReviewSections.tsx",
+    "widths": {
+      "375": "review-375-light.jpg",
+      "768": "review-768-light.jpg",
+      "1440": "review-1440-light.jpg",
+      "3440": "review-3440-light.jpg"
+    },
+    "reference": "review-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Board/AnswerButtons.tsx",
+    "widths": {
+      "375": "review-375-light.jpg",
+      "768": "review-768-light.jpg",
+      "1440": "review-1440-light.jpg",
+      "3440": "review-3440-light.jpg"
+    },
+    "reference": "review-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Board/AnswerViewer.tsx",
+    "widths": {
+      "375": "review-375-light.jpg",
+      "768": "review-768-light.jpg",
+      "1440": "review-1440-light.jpg",
+      "3440": "review-3440-light.jpg"
+    },
+    "reference": "review-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Board/useTaskChoiceRunner.tsx",
+    "widths": {
+      "375": "review-375-light.jpg",
+      "768": "review-768-light.jpg",
+      "1440": "review-1440-light.jpg",
+      "3440": "review-3440-light.jpg"
+    },
+    "reference": "review-1440-dark.jpg"
+  }
+]

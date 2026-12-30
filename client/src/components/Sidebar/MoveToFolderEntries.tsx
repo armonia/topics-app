@@ -3,7 +3,7 @@
  * or a folder. No drag needed, so it works on a phone.
  */
 import { useState } from 'react';
-import { Folder, FolderInput, FolderPlus } from 'lucide-react';
+import { FolderInput, FolderPlus } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useFolderActions } from '../../hooks/useFolderActions';
 import { useSidebarFolders } from '../../lib/sidebarFoldersStore';
@@ -17,6 +17,7 @@ import {
   type SidebarFolder,
   type SidebarFolderTree,
 } from '../../../../shared/sidebar-folders';
+import { FolderGlyph } from './FolderGlyph';
 import { RowMenuItem } from './RowMenuItem';
 
 /** Every folder in the person's order, with its level. */
@@ -53,7 +54,7 @@ export function MoveToFolderEntries({ entry, onDone, moveLabel }: { entry: Folde
           {targets.map(({ folder, level }) => (
             <RowMenuItem
               key={folder.id}
-              glyph={<Folder size={13} className="shrink-0 text-app-text-tertiary" style={folder.color ? { color: folder.color } : undefined} />}
+              glyph={<FolderGlyph icon={folder.icon} color={folder.color} size={13} />}
               label={folder.name}
               indent={28 + level * 14}
               onClick={() => pick(folder.id)}

@@ -104,7 +104,8 @@ test.beforeAll(async ({ request }) => {
   // written by the real service through the test door (a PATCH would not take
   // them: they are MEASURED, not declared).
   const created = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
-    data: { text: 'la consegna da rivedere', status: 'review' },
+    // Not in review: there a card that waits for a person shows its question and no files (KANBAN-REVIEW-DECIDE-01).
+    data: { text: 'la consegna da rivedere', status: 'in_progress' },
   });
   taskId = ((await created.json()) as { id: string }).id;
   const delivered = await request.post(`${E2E_BASE}/api/test/tasks/${taskId}/delivery`, {

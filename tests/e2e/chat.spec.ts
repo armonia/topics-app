@@ -215,7 +215,7 @@ test.describe.serial("Chat", () => {
     await openTestChat(page);
 
     // Il testo si prende la riga; sotto, la riga dei controlli: «+», i
-    // permessi, e in coda microfono e invio. La graffetta non è più un bottone
+    // permessi, e in coda un posto solo: il microfono, poi l'invio. La graffetta non è più un bottone
     // sciolto — sta nel «+», che è l'unico posto da cui si aggiunge qualcosa
     // alla conversazione. Il microfono sì: è la seconda strada per riempire il
     // campo, e sta dove il campo finisce di riempirsi.
@@ -232,9 +232,8 @@ test.describe.serial("Chat", () => {
     await expect(
       page.getByRole("button", { name: /Autonomia/ })
     ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: /Invia il messaggio/ })
-    ).toBeVisible({ timeout: 5_000 });
+    // One place for two gestures: Send comes with the first character.
+    await expect(page.getByRole("button", { name: /Invia il messaggio/ })).toHaveCount(0);
 
     // …e la graffetta è dentro il «+», con la sua scorciatoia.
     await addMenu.click();

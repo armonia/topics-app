@@ -309,6 +309,39 @@ async fn who_has_a_person_waiting_goes_first_but_never_ahead_of_an_overdue_one()
     assert_eq!(went(&host), ["old"]);
 }
 
+/// @covers TURN-CEILING-07
+#[tokio::test]
+async fn the_overdue_ones_start_one_at_a_time_on_a_full_machine() {
+    let (ceiling, host) = busy_night();
+    host.heat.lock().unwrap().cpu_pct = Some(100.0);
+    for n in 0..6 {
+        drop(ceiling.admit(&format!("s{n}")));
+        host.now.fetch_add(1, Ordering::SeqCst);
+    }
+    host.now.fetch_add(20 * 60_000, Ordering::SeqCst);
+    ceiling.pump();
+    assert_eq!(went(&host), ["s0"], "not a group of them at once");
+    pass(&ceiling, &host, 18_000);
+    assert_eq!(went(&host), ["s0"]);
+    pass(&ceiling, &host, 2_000);
+    assert_eq!(went(&host), ["s0", "s1"]);
+}
+
+/// A mark left behind came back after a restart as a wait long overdue, and went
+/// ahead of everybody.
+///
+/// @covers TURN-CEILING-07
+#[tokio::test]
+async fn a_chat_that_leaves_the_line_because_it_works_leaves_no_mark() {
+    let (ceiling, host) = rig(Some(1));
+    host.active.lock().unwrap().push("other".into());
+    drop(ceiling.admit("written-in"));
+    assert!(host.marks.lock().unwrap().contains_key("written-in"));
+    host.active.lock().unwrap().push("written-in".into());
+    ceiling.pump();
+    assert!(host.marks.lock().unwrap().is_empty());
+}
+
 /// A host that takes a lock of its own, as the server's do, and is asked by
 /// two threads at once: read under the line's lock it would close the circle.
 ///

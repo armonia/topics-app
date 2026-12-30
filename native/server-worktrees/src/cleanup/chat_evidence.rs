@@ -393,7 +393,8 @@ mod tests {
     fn the_search_holds_no_writer_and_reads_nothing_older_than_the_chat() {
         let at = std::env::temp_dir().join(format!("chat-evidence-steps-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&at);
-        let dir = at.join("media/chat-evidence/t");
+        // Joined one name at a time, as the product does: never mixed separators on Windows.
+        let dir = at.join("media").join("chat-evidence").join("t");
         std::fs::create_dir_all(&dir).unwrap();
         let shown = dir.join("shown.png");
         std::fs::write(&shown, "shown").unwrap();
