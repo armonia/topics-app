@@ -249,6 +249,9 @@ test.describe("the topic's small window", () => {
     await page.locator(`[data-pane-id="${topic.id}"]`).first().click();
     const win = page.getByTestId("topic-browser-window");
     await expect(win).toBeVisible({ timeout: 15_000 });
+    // The window stands on the composer, and moves up when that one is drawn.
+    await expect(page.getByTestId("chat-message-input").filter({ visible: true })).toBeVisible({ timeout: 15_000 });
+    await settledField(win);
     const tab = win.locator(`[data-testid="topic-browser-tab"][data-context-id="${one}"]`);
     const before = await written(tab.getByTestId("topic-browser-tab-label"));
     const tabBox = await boxOf(tab);
