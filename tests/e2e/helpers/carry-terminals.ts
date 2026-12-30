@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import WebSocket from "ws"; // not the global: CI runs these on Node 20, which has none
 
 /**
  * Playwright's WebKit refuses the compression the server offers on its sockets
