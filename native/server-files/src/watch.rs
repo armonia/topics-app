@@ -58,7 +58,7 @@ fn fingerprint(status: &Value) -> u64 {
 }
 
 /// `.git/` of a repository, or the folder a worktree's `.git` file points at.
-fn git_dir(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn git_dir(dir: &Path) -> Option<PathBuf> {
     let dot = dir.join(".git");
     if dot.is_dir() {
         return Some(dot);
