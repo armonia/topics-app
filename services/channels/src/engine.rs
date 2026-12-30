@@ -421,7 +421,7 @@ fn close_rule(t: &Turn, exe: &str) -> String {
         return String::new();
     }
     let how = match t.thread.filter(|th| !th.is_empty()) {
-        Some(th) if !t.meta.walled => format!(" Se chi ha chiesto dice che va bene o di chiudere, chiudilo tu: `{exe} thread chiudi {th}`, poi una riga «Chiuso.». Se lo chiudi perché è un doppione di un altro thread dello stesso discorso, usa sempre `{exe} thread chiudi {th} --doppione-di <thread tenuto>`: così i lavori legati passano al thread tenuto e un gemello già fatto o in corso lì viene fermato."),
+        Some(th) if !t.meta.walled => format!(" Se chi ha chiesto dice che va bene o di chiudere, chiudilo tu: `{exe} thread chiudi {th}` e rispondi con una riga «Chiuso.»: il servizio archivia il thread dopo aver consegnato la risposta, non scrivere altro dopo. Se lo chiudi perché è un doppione di un altro thread dello stesso discorso, usa sempre `{exe} thread chiudi {th} --doppione-di <thread tenuto>`: così i lavori legati passano al thread tenuto e un gemello già fatto o in corso lì viene fermato."),
         _ => String::new(),
     };
     format!(

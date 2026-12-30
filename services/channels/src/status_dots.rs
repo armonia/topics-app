@@ -241,6 +241,7 @@ fn reserve_rename(db: &Db, id: &str, desired: &str) -> Result<bool, String> {
 }
 pub fn init(db: &Db) {
     let _ = db.lock().unwrap().execute_batch("CREATE TABLE IF NOT EXISTS discord_dot_closed (id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS discord_dot_closing (id TEXT PRIMARY KEY, at INTEGER NOT NULL, next INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS discord_dot_paused (id TEXT PRIMARY KEY, reason TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS discord_dot_assignment (thread TEXT PRIMARY KEY, msg_id TEXT NOT NULL, names TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS discord_dot_label (thread TEXT PRIMARY KEY, names TEXT NOT NULL);
@@ -276,7 +277,7 @@ fn remember_closed(db: &Db, id: &str, meta: &Value) {
         );
     }
 }
-fn was_closed(db: &Db, id: &str) -> bool {
+pub(crate) fn was_closed(db: &Db, id: &str) -> bool {
     db.lock()
         .unwrap()
         .query_row(
@@ -336,6 +337,8 @@ pub fn pause(
         return Err("thread archiviato: non si mette in pausa".into());
     }
     set_paused(db, id, paused, reason);
+    // pausing or resuming also takes back a close still waiting for its answer
+    cancel_close(db, id);
     Ok(())
 }
 fn working_in_thread(db: &Db, channel: &str, id: &str) -> Result<bool, String> {
@@ -520,7 +523,11 @@ pub fn spawn(
                 account.clone(),
                 home.clone(),
             );
-            match tokio::task::spawn_blocking(move || cycle(&d, &c, &t, &a, &h)).await {
+            let turn = move || {
+                run_pending_closes(&d, &c, &t, &a, &h);
+                cycle(&d, &c, &t, &a, &h)
+            };
+            match tokio::task::spawn_blocking(turn).await {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => store::note(&db, "discord-status-dots", &e),
                 Err(e) => store::note(&db, "discord-status-dots", &e.to_string()),
@@ -529,13 +536,24 @@ pub fn spawn(
         }
     })
 }
+#[cfg(not(test))]
+fn api_base() -> String {
+    "https://discord.com/api/v10".into()
+}
+#[cfg(test)]
+thread_local!(pub(crate) static TEST_API: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
+/// In tests only a fake server: empty (nothing set on this thread) fails instead of reaching the real Discord.
+#[cfg(test)]
+fn api_base() -> String {
+    TEST_API.with(|b| b.borrow().clone())
+}
 fn api(
     agent: &ureq::Agent,
     token: &str,
     id: &str,
     patch: Option<Value>,
 ) -> Result<(u16, Value), String> {
-    let url = format!("https://discord.com/api/v10/channels/{id}");
+    let url = format!("{}/channels/{id}", api_base());
     let auth = format!("Bot {token}");
     let mut response = if let Some(payload) = patch {
         agent
@@ -880,6 +898,70 @@ fn scheduled_threads(
         .map(|d| d.thread.as_deref().unwrap_or(&d.chat).to_owned())
         .collect())
 }
+/// Discord reopens an archived thread as soon as a message lands in it, so a thread with an answer still on its way is
+/// not closed yet: true when the close was only noted down, for `run_pending_closes` to do after the delivery.
+pub fn defer_close(db: &Db, id: &str) -> bool {
+    init(db);
+    let busy = still_answering(db, id);
+    if busy {
+        request_close(db, id);
+    }
+    busy
+}
+pub(crate) fn request_close(db: &Db, id: &str) {
+    let _ = db.lock().unwrap().execute(
+        "INSERT OR REPLACE INTO discord_dot_closing(id,at,next) VALUES(?1,?2,0)",
+        (id, store::now_ms()),
+    );
+}
+fn cancel_close(db: &Db, id: &str) {
+    let _ = db.lock().unwrap().execute("DELETE FROM discord_dot_closing WHERE id=?1", [id]);
+}
+fn is_closing(db: &Db, id: &str) -> bool {
+    db.lock()
+        .unwrap()
+        .query_row("SELECT EXISTS(SELECT 1 FROM discord_dot_closing WHERE id=?1)", [id], |r| r.get(0))
+        .unwrap_or(false)
+}
+/// A turn at work in the thread, the steps left after it, or a message of ours not delivered yet.
+fn still_answering(db: &Db, id: &str) -> bool {
+    db.lock()
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM turns WHERE channel LIKE 'discord%' AND coalesce(thread,chat)=?1 AND status IN ('pending','unito'))
+             OR EXISTS(SELECT 1 FROM turn_after a JOIN turns t ON t.id=a.turn_id WHERE t.channel LIKE 'discord%' AND coalesce(t.thread,t.chat)=?1)
+             OR EXISTS(SELECT 1 FROM outbox WHERE channel LIKE 'discord%' AND coalesce(thread,chat)=?1 AND status IN ('pending','sending','held'))",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap_or(false)
+}
+/// Past this a close that keeps failing is given up, with a note.
+const CLOSE_GIVE_UP_MS: i64 = 60 * 60_000;
+pub(crate) fn run_pending_closes(db: &Db, config: &Config, token: &str, account: &str, home: &std::path::Path) {
+    let now = store::now_ms();
+    let due: Vec<(String, i64)> = {
+        let c = db.lock().unwrap();
+        let Ok(mut q) = c.prepare("SELECT id,at FROM discord_dot_closing WHERE next<=?1") else { return };
+        q.query_map([now], |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    };
+    for (id, at) in due {
+        if still_answering(db, &id) {
+            continue;
+        }
+        match close(db, config, token, account, home, &id) {
+            Ok(()) => cancel_close(db, &id),
+            Err(e) => {
+                store::note(db, "discord-status-dots", &format!("{id}: chiusura non riuscita: {e}"));
+                if now - at > CLOSE_GIVE_UP_MS {
+                    cancel_close(db, &id);
+                } else {
+                    let _ = db.lock().unwrap().execute("UPDATE discord_dot_closing SET next=?2 WHERE id=?1", (&id, now + 60_000));
+                }
+            }
+        }
+    }
+}
 fn close_payload(meta: &Value) -> Result<Value, String> {
     if meta["guild_id"].as_str() != Some(guild())
         || !matches!(meta["type"].as_u64(), Some(10 | 11 | 12))
@@ -958,6 +1040,7 @@ pub fn close(
         Ok(result)
     })?;
     cache_metadata(db, id, &closed);
+    cancel_close(db, id);
     // Chiudere vale più della pausa: ✅ la cancella.
     set_paused(db, id, false, "");
     drop(lock);
@@ -1017,6 +1100,10 @@ fn cycle(
             continue;
         }
         // Il lock precede il GET: nessuna rinomina può scavalcare la chiusura della CLI.
+        // a thread about to be closed keeps its name: a rename now would spend the budget the close needs
+        if is_closing(db, &id) {
+            continue;
+        }
         let Some(_lock) = thread_lock(home, &id)? else {
             continue;
         };

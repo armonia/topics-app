@@ -151,9 +151,16 @@ async fn main() {
             // qui i bot non sono collegati: il giro dopo la chiusura lo fa il servizio, che li vede tutti
             let mut dots = discord.status_dots.clone();
             dots.accounts = cfg.channels.discord.len();
-            match jarvis_channels::status_dots::close(&db(&home), &dots, &secret(&discord.token), account, &home, &args[2]) {
-                Ok(()) => {
-                    println!("thread chiuso: {}", args[2]);
+            let store = db(&home);
+            // with the answer still on its way the service closes it after delivering: now it would reopen at once
+            let closed = if jarvis_channels::status_dots::defer_close(&store, &args[2]) {
+                Ok("il thread si chiude dopo la consegna della risposta")
+            } else {
+                jarvis_channels::status_dots::close(&store, &dots, &secret(&discord.token), account, &home, &args[2]).map(|()| "thread chiuso")
+            };
+            match closed {
+                Ok(done) => {
+                    println!("{done}: {}", args[2]);
                     if let Some(kept) = kept {
                         let (moved, stopped) = jarvis_channels::threads::merge_duplicate(&db(&home), &args[2], &kept);
                         println!("lavori spostati su {kept}: {moved}, fermati perché doppi: {stopped}");
