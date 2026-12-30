@@ -46,6 +46,8 @@
  * `page.route`: the subject here is the bar, and making them tell the truth
  * would mean putting the machine under load and creating real worktrees - that
  * is, measuring the environment instead of the UI.
+ *
+ * @covers TOPBAR-04
  */import { test } from "./fixtures/layout.fixture";
 import { expect } from "@playwright/test";
 import { createTopic, deleteTopic, deleteTask, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";

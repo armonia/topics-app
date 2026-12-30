@@ -42,6 +42,8 @@ export interface DeliverySheetData {
   title: string;
   /** Il ramo consegnato, quando la card ne ha uno. */
   branch?: string | null;
+  /** The delivered commit: proof of a delivery even when its diffstat was not measured. */
+  commit?: string | null;
   filesChanged?: number | null;
   insertions?: number | null;
   deletions?: number | null;
@@ -127,7 +129,6 @@ function num(n: number | null | undefined): number | null {
  */
 export function renderDeliverySheet(data: DeliverySheetData): string {
   const files = num(data.filesChanged);
-  const hasCode = !!(data.branch && files !== null);
 
   // LE QUOTE, in un posto solo. Il titolo occupa fino a tre righe e la fascia
   // dei numeri comincia SOTTO la sua ultima riga possibile: le etichette
@@ -158,7 +159,7 @@ export function renderDeliverySheet(data: DeliverySheetData): string {
   // opposite decisions the reviewer has to take: a re-dispatch against one line
   // asking for a commit. When the probe counted uncommitted files, THAT is the
   // sentence: it names work that still exists on disk and can be lost.
-  const handedOver = hasCode && (files ?? 0) > 0;
+  const handedOver = !!data.branch && ((files ?? 0) > 0 || !!data.commit);
   const dirty = num(data.uncommittedFiles);
   // A third case shares the zero: a job with no code to write. It needs all
   // three facts measured, because an unknown count is not a clean one.

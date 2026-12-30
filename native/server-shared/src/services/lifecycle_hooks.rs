@@ -45,6 +45,15 @@ pub struct HookAsker {
     pub end_of_work: bool,
 }
 
+/// What one `turn-end` hook asked to send.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookRequest {
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<HookAsker>,
+}
+
 /// The name of the script in a command: its last word with a path, or the first.
 fn script_name(cmd: &str) -> String {
     let words = || js_trim(cmd).split_whitespace();
@@ -67,6 +76,9 @@ pub struct HookOutcome {
     pub continue_with: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asked_by: Option<HookAsker>,
+    /// Only when more than one hook asked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<HookRequest>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_input: Option<Map<String, Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -334,6 +346,7 @@ impl LifecycleHooks {
         let mut current = payload.clone();
         let mut updated_input = None;
         let mut contexts: Vec<String> = Vec::new();
+        let mut requests: Vec<HookRequest> = Vec::new();
         for hook in hooks.iter().filter(|h| h.event == event && tool_matches(h.tool.as_deref(), tool_name)) {
             let started = Instant::now();
             let outcome = run_hook_command(hook, &current, self.tree.clone(), &self.log).await;
@@ -346,13 +359,18 @@ impl LifecycleHooks {
                 outcome.ok,
                 started.elapsed().as_millis()
             ));
-            // A refusal stops the chain, and so does the first continuation.
+            // A refusal stops the chain. After a `turn-end` request it is only
+            // logged: stopping there would lose what was already asked.
             if !outcome.ok {
-                return outcome;
+                if requests.is_empty() {
+                    return outcome;
+                }
+                let head: String = outcome.reason.unwrap_or_default().chars().take(200).collect();
+                (self.log)(format!("[lifecycle-hooks] {} hook `{}` refused after another hook asked to continue: {head}", hook.event, hook.cmd));
+                continue;
             }
-            if outcome.continue_with.is_some() {
-                let asked_by = Some(HookAsker { hook: script_name(&hook.cmd), end_of_work: hook.end_of_work });
-                return HookOutcome { asked_by, ..outcome };
+            if let Some(text) = outcome.continue_with {
+                requests.push(HookRequest { text, asked_by: Some(HookAsker { hook: script_name(&hook.cmd), end_of_work: hook.end_of_work }) });
             }
             if let Some(input) = outcome.updated_input {
                 current.insert("tool_input".into(), Value::Object(input.clone()));
@@ -361,6 +379,15 @@ impl LifecycleHooks {
             contexts.extend(outcome.additional_context);
         }
         let mut answer = proceed();
+        if !requests.is_empty() {
+            answer.continue_with = Some(requests.iter().map(|r| r.text.as_str()).collect::<Vec<_>>().join("\n\n"));
+            let marked = requests.iter().find(|r| r.asked_by.as_ref().is_some_and(|a| a.end_of_work)).or_else(|| requests.first());
+            answer.asked_by = marked.and_then(|r| r.asked_by.clone());
+            if requests.len() > 1 {
+                answer.requests = requests;
+            }
+            return answer;
+        }
         if updated_input.is_some() {
             answer.updated_input = updated_input;
         } else if !contexts.is_empty() {

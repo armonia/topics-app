@@ -6,7 +6,7 @@
 import { type Task } from "./tasks";
 import { logActivity } from "../db/activity-log";
 import { shouldAnnounceResume, DEAD_SESSION_NOTE } from "../lib/dead-run-note";
-import { isMirrorCard, BOOT_QUEUED_NOTE, NO_LIVE_TURN_NOTE, REJECTION_RESUME_NOTE, OPEN_QUESTION_NOTE, OPEN_QUESTION_OPENINGS, rotateFrom, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES } from "./task-dispatcher-support";
+import { isMirrorCard, BOOT_QUEUED_NOTE, NO_LIVE_TURN_NOTE, REJECTION_RESUME_NOTE, OPEN_QUESTION_NOTE, OPEN_QUESTION_OPENINGS, DISPATCH_OFF_NOTE, rotateFrom, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { STUCK_SKIP_MS, sweepStuckCards } from "./stuck-card";
 
@@ -309,7 +309,8 @@ export function createReconcile(ctx: DispatcherCtx) {
             try {
               deps.svc.claimInterruption({
                 taskId: t.id,
-                note: "Dispatch spento: tengo la sessione e il worktree di questa card, riparte da sola (stessa sessione) quando riaccendi il dispatch.",
+                note: DISPATCH_OFF_NOTE,
+                slot: DISPATCH_OFF_NOTE,
               });
             } catch { /* dedupe/best-effort */ }
             if (t.dispatchState !== CHIP_QUEUED) {

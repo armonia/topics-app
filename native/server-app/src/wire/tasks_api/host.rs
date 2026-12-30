@@ -132,6 +132,9 @@ fn publish_refusal(env: &Env, task_id: &str) -> Answer {
     let other_round = delivery_branch.as_deref().is_some_and(|b| !b.is_empty() && b != found.branch);
     let commit = commit.filter(|_| !other_round);
     let outcome = desk.publish_delivery(&found.repo_path, &found.branch, &mode, commit.as_deref(), task_id);
+    if let Some(closed) = outcome.merged.as_ref().and_then(|merged| desk.close_merged_delivery(task_id, &found.branch, &found.repo_path, merged)) {
+        return Ok(json!(closed));
+    }
     if let Some(url) = outcome.pull_request_url {
         let note = topics_server_tasks::AddCommentArgs {
             task_id: task_id.into(),

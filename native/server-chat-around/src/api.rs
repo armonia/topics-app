@@ -18,7 +18,7 @@ pub use crate::goals::{
     close_goal, get_active_goal, get_goal, goal_context_content, goal_tools_hint_content, list_goals, promote_goal,
     reopen_goal, replace_steps, set_goal, set_goal_loop, GoalError, LoopUpdate,
 };
-pub use crate::hook_continuation::{continue_after_turn_end_hook, goal_bought_turn, hook_chain_length, last_row_id_of};
+pub use crate::hook_continuation::{continue_after_turn_end_hook, goal_bought_turn, hook_chain_length, last_row_id_of, OwedNudges};
 pub use crate::saving_hold::{format_until, panel_question, Intercept, SavingHold};
 pub use crate::subagent_wake::{
     is_no_news_reply, is_urgent_result, result_wakes_parent, subagent_result_card, subagent_wake_text, SubagentWake,

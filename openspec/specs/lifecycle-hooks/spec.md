@@ -143,8 +143,11 @@ system send `reason` to the same chat as the next turn, so the agent continues
 with its whole context and tools (the contract of Claude Code's Stop hook).
 Anything else on stdout SHALL keep the behaviour of HOOKS-02; a non-zero exit
 SHALL keep writing its stderr in the chat; any other event SHALL ignore the
-request. When several `turn-end` hooks are declared, the first that asks SHALL
-win and the ones after it SHALL NOT run.
+request. When several `turn-end` hooks are declared, every one of them SHALL run
+and what they ask SHALL go as ONE turn, the texts joined in declaration order;
+the row SHALL be marked `endOfWork` when one of the hooks that asked declares
+it. A non-zero exit before any request SHALL stop the chain; after a request it
+SHALL be logged and what was asked SHALL still be sent.
 
 The continuation SHALL go through the chat route, the same door the goal loop
 uses, never through a second path to the provider. Its row SHALL be a `user`
@@ -162,7 +165,8 @@ warning on any other event, and no hook SHALL be recognised by its name or text.
 The payload of `turn-end` SHALL carry `stop_hook_active`, true when a chain of
 hook continuations is already running in the session. The system SHALL honour
 at most 3 hook continuations per round, counted on the stored rows (the count
-survives a restart), and SHALL ignore and log the request past that. A round
+survives a restart), and SHALL NOT send a request past that: it logs it and
+keeps it owed. A round
 opens with the last row the person typed or the last new event from outside the
 chat: another chat's message, a wake (a command's end, a card's outcome, a mail
 wait, a scheduled job) or a sub-agent's result. Goal loop continuations,
@@ -183,7 +187,15 @@ SHALL NOT continue, and SHALL log why:
   the hook's request waits for its outcome. A goal met, capped or stalled
   leaves that end to the hook.
 A refusal of the route (a 409: another turn holds the session) SHALL mean not
-sent, logged. No failure of the continuation SHALL touch the turn that ended.
+sent, logged. A request not sent because the chat moved on, because the goal
+loop bought the turn, because the route refused it, because a ceiling was
+reached, or because it was dropped while it waited for room on the machine
+SHALL stay owed to the chat and SHALL be sent at the first turn end where the
+brakes allow it, saying it comes from an earlier turn, whether or not a hook
+asks there. What is owed SHALL be kept hook by hook: only when the same hook
+asks again, or a new request already says the same words, SHALL the owed one
+give way and the log SHALL say why. What is owed lives in memory: a
+restart forgets it. No failure of the continuation SHALL touch the turn that ended.
 A `hook-nudge` mark SHALL travel to a resent copy of its row (Retry, resume)
 only while nobody answered that row, never onto a message the person typed
 with the same words after an answer.
@@ -198,6 +210,31 @@ with the same words after an answer.
 - **WHEN** a native turn ends on its own
 - **THEN** exactly one `user` row with content `run the retrospective` and the block `hook-nudge` (attempt 1) SHALL be written through the chat route
 - **AND** the next turn's hook payload SHALL carry `stop_hook_active: true`
+
+#### Scenario: A request dropped because the chat moved on arrives at the next turn end
+- **GIVEN** a `turn-end` hook that asks once and answers after a newer turn has started
+- **WHEN** that newer turn ends on its own
+- **THEN** the request SHALL be sent then, saying it comes from an earlier turn
+
+#### Scenario: A request that yielded to the goal loop arrives after the goal's turn
+- **GIVEN** a `turn-end` hook that asks once on an end the goal loop continues
+- **WHEN** the goal's turn ends and the goal is met
+- **THEN** the request SHALL be sent then
+
+#### Scenario: An owed request gives way to a newer one of the same hook
+- **GIVEN** an owed request of a hook
+- **WHEN** the same hook asks again at the next turn end
+- **THEN** only the new request SHALL be sent and the log SHALL say why
+
+#### Scenario: Two hooks ask at the same turn end
+- **GIVEN** two `turn-end` hooks that both ask to continue
+- **WHEN** a turn ends on its own
+- **THEN** both SHALL run and one row SHALL carry both texts
+
+#### Scenario: A hook that asks again replaces only its own owed request
+- **GIVEN** owed requests of two hooks
+- **WHEN** one of them asks again
+- **THEN** the turn SHALL carry the other's owed text and the new one
 
 #### Scenario: An outside event opens a new round
 - **GIVEN** a chat with one hook continuation after the person's message
@@ -218,7 +255,8 @@ with the same words after an answer.
 #### Scenario: A hook that always asks stops at the ceiling
 - **GIVEN** a `turn-end` hook that asks to continue at every turn
 - **WHEN** three hook continuations have run in a row
-- **THEN** the fourth request SHALL be ignored and logged, and no fourth row SHALL be written
+- **THEN** the fourth request SHALL NOT be sent, the log SHALL say so, and no fourth row SHALL be written
+- **AND** it SHALL be sent at the first turn end after the person writes again
 
 ### Requirement: HOOKS-05 — A pre-tool hook can rewrite the tool's input
 A `pre-tool` hook that exits 0 printing one JSON object with
