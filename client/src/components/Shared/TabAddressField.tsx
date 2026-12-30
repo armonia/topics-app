@@ -180,7 +180,8 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
       onDragStart={stop}
     >
       {place && font && (
-        <div className={`relative ${part}`} style={{ height: place.height, marginLeft: phone ? box?.left : undefined }}>
+        // On a phone it covers the title in the title row's own colour: a sheet's grey there began in the middle of the row.
+        <div className={`relative ${phone ? 'pointer-events-auto' : ''}`} style={{ height: place.height, marginLeft: phone ? box?.left : undefined, backgroundColor: phone ? 'var(--bar-ground)' : undefined }}>
           {place.icon && (
             <span aria-hidden className="absolute flex items-center justify-center" style={place.icon}>
               {source.icon}
@@ -199,6 +200,8 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
           <input
             ref={inputRef}
             data-testid={source.testId}
+            // The tab is the field: nothing is drawn around the words (DESIGN.md, the only field of its surface).
+            data-sole-field=""
             role="combobox"
             aria-label={source.label}
             aria-autocomplete="list"
@@ -254,18 +257,19 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
               <Fragment key={row.key}>
                 {row.heading && <div role="presentation" data-testid="tab-address-heading" className="px-2.5 pt-1.5 pb-0.5 text-mini text-app-text-muted">{row.heading}</div>}
                 <NewTabOption
-                  row={row}
+                  // With a finger the cross of each row would stand right under the one that closes the field.
+                  row={phone ? { ...row, forget: undefined } : row}
                   id={`${listId}-${i}`}
                   optionRef={i === current ? activeRef : undefined}
                   active={i === current}
                   tall={isMobile}
-                  forgetLabel={row.forget ? t('newTab.forget', { host: siteKeyOf(row.value) }) : ''}
+                  forgetLabel={row.forget && !phone ? t('newTab.forget', { host: siteKeyOf(row.value) }) : ''}
                   onHover={() => setActive(i)}
                 />
               </Fragment>
             ))}
           </div>
-          <NewTabKeys enter={t('newTab.does.open')} more={[{ key: 'Esc', does: t('tabSheet.address.restore') }]} />
+          <NewTabKeys inField enter={t('newTab.does.open')} more={[{ key: 'Esc', does: t('tabSheet.address.restore') }]} />
         </div>
       )}
     </div>,
