@@ -18,12 +18,14 @@ import { projectRow } from "./helpers/project-row";
 import { expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { mkdirSync, writeFileSync } from "fs";
+import { boardCommand } from "./helpers/board-sheet";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { haloFaults } from "./helpers/halo-room";
 import { openThisBoard } from "./helpers/open-this-board";
+import { openBoardSettings } from "./helpers/board-sheet";
 import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
@@ -82,7 +84,7 @@ test.describe("il fuoco su un filtro della board", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
-    const input = page.getByTestId("filter-token-input");
+    const input = await boardCommand(page, "filter-token-input");
     await expect(input).toBeVisible({ timeout: 15000 });
 
     // A TOKEN FIRST: the remove button is the element that draws the escaping
@@ -131,7 +133,7 @@ test.describe("il fuoco su un filtro della board", () => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-FOCUS-01" });
     await page.goto("/");
     await openProjectBoard(page);
-    await page.getByTestId("kanban-board").getByTitle("Impostazioni avvio automatico").click();
+    await openBoardSettings(page);
     await openThisBoard(page);
     const { read, faults } = await haloFaults(page);
     expect(faults).toEqual([]);
@@ -154,7 +156,7 @@ test.describe("il fuoco su un filtro della board", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
-    const input = page.getByTestId("filter-token-input");
+    const input = await boardCommand(page, "filter-token-input");
     await expect(input).toBeVisible({ timeout: 15000 });
 
     // (a) AT REST the catalogue is already there: clicking with nothing typed

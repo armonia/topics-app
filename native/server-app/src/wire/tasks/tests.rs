@@ -269,6 +269,38 @@ async fn a_card_waiting_for_an_owner_of_the_app_settings_says_so() {
     .unwrap();
 }
 
+/// The Plan, its forecast and the machines panel read raw rows: for a card in
+/// review they get the answer the card carries. A technical question is nobody's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_technical_question_waits_for_nobody_and_the_raw_readers_hear_the_cards_answer() {
+    let board = board("review-waits");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        let service = TaskService::new(&db, &*board);
+        let mut input = new_card();
+        input.description = Some("A brief".into());
+        let id = service.create(&input).unwrap().id;
+        let ask = |status: &str, class: &str| {
+            db.execute("UPDATE tasks SET status = ?1, human_ask = 'Which one?', human_ask_class = ?2 WHERE id = ?3", (status, class, &id)).unwrap();
+            let card = service.get(&id, Some("p")).unwrap().expect("the card").task;
+            card.wait_on_person.map(|w| w["reason"].as_str().unwrap_or("").to_string())
+        };
+        assert_eq!(ask("in_progress", "technical"), None);
+        assert_eq!(ask("in_progress", "money").as_deref(), Some("human_ask"));
+        for (class, code, reason) in [("money", "board.review.ask.question", "human_ask"), ("technical", "board.review.ask.approve", "review")] {
+            let carried = ask("review", class);
+            let place = service.get(&id, Some("p")).unwrap().expect("the card").task.review_place.expect("a place");
+            assert_eq!((&place["section"], &place["reason"]["key"]), (&json!("you"), &json!(code)));
+            assert_eq!(carried.as_deref(), Some(reason));
+            assert_eq!(board.review_waits(&db).get(&id), Some(&carried));
+        }
+        ask("todo", "money");
+        assert!(board.review_waits(&db).is_empty());
+    })
+    .await
+    .unwrap();
+}
+
 /// Who does each step travels with an open card somebody chose something about,
 /// and with no other.
 #[tokio::test(flavor = "multi_thread")]

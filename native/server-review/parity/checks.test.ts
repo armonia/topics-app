@@ -115,6 +115,8 @@ describe("rules on values", () => {
   test("the checks_json column", async () => {
     const raws = [null, "", " ", "x", "[]", "{}", "null", "4", '"s"', '[{"name":"a","z":1,"b":[1.0]}]', '{"runs":[]}', '{"runs":[1,null]}', '{"runs":{}}',
       ...["1,2", "0,3", "3,3", "4,3", "-1,3", "0,0", "1.5,2", '"1",2', "null,2", "1e400,2"].map((p) => `{"runs":[{"ok":true}],"progress":{"done":${p.split(",")[0]},"total":${p.split(",")[1]}}}`),
+      ...['[{"name":"a","state":"running","since":5,"x":1},{"name":"b","state":"pass","ms":1.5}]', '[{"name":"a","state":"odd"},{"name":2,"state":"pass"},null,4,{"name":"","state":"waiting","ms":"9"}]', "[]", "{}", "null"]
+        .map((steps) => `{"progress":{"done":0,"total":2,"steps":${steps}}}`),
       '{"progress":[1]}', '{"progress":null}', '{"progress":{"done":1}}', '[{"progress":{"done":1,"total":2}}]',
       ...['{"prUrl":"https://a"}', '{"prUrl":"https://a","runUrl":"https://b"}', '{"prUrl":"https://a","runUrl":"http://b"}', '{"prUrl":"http://a"}', '{"runUrl":"https://b"}', '"https://a"', "null", "[]"].map((ci) => `{"ci":${ci}}`)];
     await same(raws.filter((r) => !r?.includes("1e400")).map((raw) => ({ op: "column", raw })), (q) => [parseChecksJson(q.raw), parseChecksProgress(q.raw), parseChecksCi(q.raw)]);
@@ -450,7 +452,7 @@ describe("the gate and the sweep", () => {
   test("which cards are unmeasured, and in what order", async () => {
     const d = dice(5);
     const tasks = Array.from({ length: 600 }, (_, i) => ({
-      ...card, id: `k${i}`, deliveryCommit: d.pick(["abc1234def", "abc1234", null, ""]), deliveryBranch: d.pick(["b", "b", "b", null, ""]), humanAsk: d.pick([null, null, null, " ", "guarda"]), checksState: d.pick([null, "unknown", "pass", "fail", "running"]),
+      ...card, id: `k${i}`, deliveryCommit: d.pick(["abc1234def", "abc1234", null, ""]), deliveryBranch: d.pick(["b", "b", "b", null, ""]), humanAsk: d.pick([null, null, null, " ", "guarda", "La barra non dà un esito su `abc`"]), checksState: d.pick([null, "unknown", "pass", "fail", "running"]),
       checksCommit: d.pick([null, "abc1234", "abc1234def", "abc12", "zzzzzzz"]), createdAt: `2026-01-0${1 + d.int(9)}`, landIntent: d.pick([null, "human", "auto"]),
     }));
     await same([{ op: "order", tasks }], (q) => orderForSweep(q.tasks).map((t) => [t.id, unmeasuredInReview(t)]));
@@ -463,7 +465,7 @@ describe("the gate and the sweep", () => {
     const sweeps = [
       {}, { actions: again }, { legs: ["pending", "pending", "ok"], after: "pass" }, { legs: ["ok"], after: "fail" }, { legs: ["red"], after: "fail", red: true }, { legs: ["ok"] }, { legs: ["pending", "swap"], actions: again }, { legs: ["throw"] },
       { legs: ["ok"], fails: "capture" }, { legs: Array.from({ length: 240 }, () => "pending") }, { record: record(1) }, { record: record(3, "other") }, { record: record(3) }, { record: record(3), ciGreen: true, actions: again },
-      { record: record(3), covers: true, actions: again }, { record: record(3), covers: true, bounceRefused: true }, { record: record(4), covers: true }, { record: record(5), covers: true }, { record: record(3), task: { ...card, humanAsk: "x" } },
+      { record: record(3), covers: true, actions: again }, { record: record(3), covers: true, bounceRefused: true }, { record: record(4), covers: true }, { record: record(5), covers: true }, { record: record(3), task: { ...card, humanAsk: "x" } }, { record: record(3), bounceRefused: true, actions: again }, { record: record(3), actions: again, task: { ...card, humanAsk: "La barra non dà un esito su `abc`" } }, { record: record(3), bounceRefused: true, task: { ...card, humanAsk: "La barra non dà un esito su `abc`" } },
       ...[{ mergeable: "CONFLICTING" }, { mergeable: "MERGEABLE" }, {}, { mergeable: "CONFLICTING", task: { ...card, humanAsk: "x" } }, { mergeable: "CONFLICTING", task: { ...card, landIntent: "human" } }, { mergeable: "CONFLICTING", task: { ...card, deliveryBranch: "" } }]
         .map((o) => ({ ...o, actions: [["probe"], ["probe"], ["advance", 1_800_000], ["probe"]] })),
     ].map((o) => ({ op: "sweep", now: T0, task: card, legs: [], actions: [["remeasure"]], ...o }));
@@ -546,6 +548,7 @@ describe.skipIf(process.platform === "win32")("a round of real commands", () => 
           over.runs = await rc.runReviewChecks(q.checks, {
             cwd: q.cwd, timeoutMs: q.timeoutMs, signal: abort.signal, taskId: q.taskId, commit: "c1", treeSampleMs: 20, sampleTreeKB: async () => q.treeKB ?? null,
             onProgress: (run, i, total) => events.push({ progress: [run.name, i, total] }),
+            onStep: (i, state) => events.push({ step: [i, state] }),
           });
         } catch (e) { over.interrupted = (e as Error).message; }
         return wire({ ...over, events, live: freezableRuns().length, peak: cardMemPeakGB(q.taskId ?? "") });

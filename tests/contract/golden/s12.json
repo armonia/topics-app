@@ -2040,6 +2040,13 @@
    "reopenedBy": "null",
    "reuseBlockerContext": "boolean",
    "reviewAt": "string",
+   "reviewPlace": {
+    "at": {
+     "key": "string"
+    },
+    "lands": "boolean",
+    "section": "string"
+   },
    "status": "string",
    "stayLocal": "boolean",
    "subtaskCount": "number",
@@ -2527,6 +2534,13 @@
    "reopenedBy": "null",
    "reuseBlockerContext": "boolean",
    "reviewAt": "string",
+   "reviewPlace": {
+    "at": {
+     "key": "string"
+    },
+    "lands": "boolean",
+    "section": "string"
+   },
    "status": "string",
    "stayLocal": "boolean",
    "subtaskCount": "number",

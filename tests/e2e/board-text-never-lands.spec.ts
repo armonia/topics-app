@@ -20,6 +20,7 @@
  * it was. A UI assertion would have passed against the buggy build too — the
  * card also left the review column back then, only through the wrong door.
  */
+import { openCardMenu } from "./helpers/card-menu";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page, type APIRequestContext } from "@playwright/test";
@@ -162,7 +163,9 @@ test.describe("Una frase scritta su una card in review non fonde il ramo", () =>
     // (0) PRECONDITION, so the negative below is not vacuous: this IS the shape
     //     where the incident happened — «Landa su main» is on screen and it is
     //     the first choice — and the branch really carries a commit main lacks.
-    await expect(card.getByTestId("task-choice-land")).toHaveText("Landa su main");
+    await expect((await openCardMenu(card)).getByTestId("task-choice-land")).toHaveText("Landa su main");
+    await page.keyboard.press("Escape");
+    await card.getByTestId("review-correct").click();
     const inBranch = git(REPO, ["rev-list", "--count", `main..${branch}`]).trim();
     expect(inBranch).toBe("1");
 

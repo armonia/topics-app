@@ -1,11 +1,12 @@
 /**
  * THE ONE LIST OF WHAT WAITS FOR A PERSON (`GET /api/needs-you`).
  *
- * Three sources feed it: the cards of every board (`waitOnPerson`), the entries
- * of the waiting registry and the chats that ask for an answer. A thing that
- * lives in two places is ONE row: an entry that names an open card yields to the
- * card. The Dock, the tray, the PWA badge and the push badge count these rows
- * when the `dockCount` setting is `needs-you`.
+ * Four sources feed it: the cards of every board (`waitOnPerson`), the questions
+ * agents asked while they go on (one row each, `shared/person-turns.ts`), the
+ * entries of the waiting registry and the chats that ask for an answer. A thing
+ * that lives in two places is ONE row: an entry that names an open card yields to
+ * the card. The push badge counts these rows (`countsOnBell`); the Dock, the tray
+ * and the PWA badge do when the `dockCount` setting is `needs-you`.
  */
 
 export type NeedsYouSource = "card" | "entry" | "chat";
@@ -15,7 +16,7 @@ export const NEEDS_YOU_REASONS = ["question", "human_ask", "waits", "review", "p
 export type NeedsYouReason = (typeof NEEDS_YOU_REASONS)[number];
 
 export interface NeedsYouRow {
-  /** Stable identity: `task:<id>`, `entry:<id>` or `topic:<id>`. */
+  /** Stable identity: `task:<id>`, `question:<id>`, `entry:<id>` or `topic:<id>`. */
   key: string;
   source: NeedsYouSource;
   title: string;
@@ -56,6 +57,17 @@ export function mergeNeedsYou(rows: readonly NeedsYouRow[]): NeedsYouRow[] {
     return (a.since ?? Number.MAX_SAFE_INTEGER) - (b.since ?? Number.MAX_SAFE_INTEGER);
   });
 }
+
+/** A wait nobody touched for this long, with no deadline ahead, is history: it stops counting. */
+const STALE_AFTER_MS = 7 * 86_400_000;
+
+export function isStaleWait(wait: { since: number | null; due: number | null }, now: number): boolean {
+  return wait.since !== null && now - wait.since > STALE_AFTER_MS && !(wait.due !== null && wait.due > now);
+}
+
+/** Is the row one of those the bell counts? A park nobody asked about and a stale entry are listed, not counted. */
+export const countsOnBell = (row: Pick<NeedsYouRow, "source" | "reason" | "since" | "due">, now: number): boolean =>
+  row.reason !== "parked" && !(row.source === "entry" && isStaleWait(row, now));
 
 /** What the badges count: the lit subjects (default) or the rows of the needs-you list. */
 export type DockCountMode = "lit" | "needs-you";

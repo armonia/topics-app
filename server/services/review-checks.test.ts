@@ -357,6 +357,19 @@ describe("runReviewChecks", () => {
     expect(await runReviewChecks([{ name: "x", cmd: "true" }], { cwd, signal: ctrl.signal })).toEqual([]);
   });
 
+  // @covers KANBAN-CHECKLIVE-01
+  test("onStep says when a check starts, waits for its slot and goes on, before it is over", async () => {
+    const seen: string[] = [];
+    const waiting = "[slot] waiting gate: queued behind another run, the command has not started";
+    const acquired = "[slot] acquired gate: 3 s in the queue, the command starts now (run 0a1b2c)";
+    await runReviewChecks([{ name: "a", cmd: "true" }, { name: "b", cmd: `echo '${waiting}' 1>&2; sleep 0.3; echo '${acquired}' 1>&2; sleep 0.1` }], {
+      cwd,
+      onStep: (i, state) => seen.push(`${i} ${state}`),
+      onProgress: (r, i) => seen.push(`${i} ${r.ok ? "over" : "red"}`),
+    });
+    expect(seen).toEqual(["0 running", "0 over", "1 running", "1 queued", "1 running", "1 over"]);
+  });
+
   test("onProgress vede ogni comando appena finisce", async () => {
     const seen: string[] = [];
     await runReviewChecks([{ name: "a", cmd: "true" }, { name: "b", cmd: "true" }], {

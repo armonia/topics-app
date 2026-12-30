@@ -6,9 +6,19 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
-use crate::ports::QueryPorts;
+use topics_server_shared::shared::workflow::{agent_ask_in_thread, ThreadComment};
+
+use crate::ports::{QueryPorts, ReviewedCard};
+use crate::service::thread_text::BoardWords;
 
 use super::FakePorts;
+
+impl FakePorts {
+    /// Does the list of answers under `key` name `wanted`?
+    fn lists(&self, key: &str, wanted: &str) -> bool {
+        self.answer(key).as_array().is_some_and(|all| all.iter().any(|v| v == wanted))
+    }
+}
 
 impl QueryPorts for FakePorts {
     fn owner_names(&self) -> Vec<String> {
@@ -22,7 +32,11 @@ impl QueryPorts for FakePorts {
         Some(json!({ "input": input, "comments": comments, "owners": owner_names }))
     }
 
-    fn agent_ask_in_thread(&self, _comments: &Value) -> Option<String> {
+    fn agent_ask_in_thread(&self, comments: &Value) -> Option<String> {
+        if self.answer("realReview") == &Value::Bool(true) {
+            let said: Vec<ThreadComment> = serde_json::from_value(comments.clone()).ok()?;
+            return agent_ask_in_thread(&BoardWords, &said);
+        }
         self.answer("agentAsk").as_str().map(Into::into)
     }
 
@@ -49,6 +63,7 @@ impl QueryPorts for FakePorts {
 
     fn parse_checks_json(&self, raw: Option<&str>) -> Value {
         match raw {
+            Some(raw) if self.answer("realReview") == &Value::Bool(true) => serde_json::from_str(raw).unwrap_or(Value::Null),
             Some(raw) if !raw.is_empty() => json!({ "raw": raw }),
             _ => Value::Null,
         }
@@ -64,9 +79,30 @@ impl QueryPorts for FakePorts {
 
     fn parse_review_checks(&self, raw: Option<&str>) -> Value {
         match raw {
+            Some(raw) if self.answer("realReview") == &Value::Bool(true) => serde_json::from_str(raw).unwrap_or_else(|_| json!([])),
             Some(raw) if !raw.is_empty() => json!([{ "name": "raw", "cmd": raw }]),
             _ => json!([]),
         }
+    }
+
+    fn session_live(&self, session_key: &str) -> bool {
+        self.lists("liveSessions", session_key)
+    }
+
+    fn checks_queued(&self, card: &ReviewedCard) -> bool {
+        self.lists("queuedChecks", &card.id)
+    }
+
+    fn land_fell(&self, card: &ReviewedCard) -> bool {
+        self.lists("fallenLands", &card.id)
+    }
+
+    fn main_red(&self, project_id: &str) -> bool {
+        self.lists("redMains", project_id)
+    }
+
+    fn delegated_sight(&self, got: &Value) -> bool {
+        got["task"]["text"].as_str().is_some_and(|text| self.lists("sights", text))
     }
 
     fn settle_review_approval(&self, db: &Connection, task_id: &str, outcome: &str, by: &str, at: &str, comment: Option<&str>) {

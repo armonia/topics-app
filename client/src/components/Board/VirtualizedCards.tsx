@@ -3,6 +3,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import type { BoardTask } from '../../lib/board';
 import { layoutVirtualRows, visibleVirtualIds, type VirtualRow } from '../../lib/boardVirtualWindow';
 import { scrollParentOf } from '../../lib/boardVirtualViewport';
+import { roomUnderBar } from '../../lib/contentUnderBar';
 
 const VIRTUAL_ROW_ESTIMATE = 184;
 const VIRTUAL_ROW_GAP = 8;
@@ -36,7 +37,7 @@ export function VirtualizedCards({ tasks, activeId, viewport, renderCard }: {
     // fully on the screen by as much, so the scroll moves with it and what is
     // being read stays put. WebKit has no `overflow-anchor` to do it for us.
     const scroller = list.current && scrollParentOf(list.current);
-    if (!dragging.current && scroller && top < scroller.getBoundingClientRect().top + scroller.clientTop) {
+    if (!dragging.current && scroller && top < scroller.getBoundingClientRect().top + scroller.clientTop + roomUnderBar(scroller)) {
       pendingShift.current += height - known;
     }
     setHeights((current) => new Map(current).set(id, height));

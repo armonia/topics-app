@@ -75,7 +75,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
  * `band`: the phone's form, a full-width row under the bar, where the bar is a
  * strip that scrolls sideways and a chip at its end would be out of sight.
  */
-export function BrakeChip({ band = false }: { band?: boolean } = {}) {
+export function BrakeChip({ band = false, short = false }: { band?: boolean; /** No room for the reason: the word alone, the rest for who listens and in the popover. */ short?: boolean } = {}) {
   const tr = useT();
   const locale = useLocale();
   const state = useDispatchBrakes();
@@ -125,8 +125,8 @@ export function BrakeChip({ band = false }: { band?: boolean } = {}) {
         <CirclePause className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />
         <span className={band ? 'min-w-0 flex-1' : 'whitespace-nowrap'}>
           <b className="font-semibold">{tr('brake.chip')}</b>
-          <span data-testid="board-brake-who"> · {view.who}</span>
-          <span data-testid="board-brake-why" className="text-app-text opacity-85"> · {view.why}</span>
+          <span data-testid="board-brake-who" className={short ? 'sr-only' : undefined}> · {view.who}</span>
+          <span data-testid="board-brake-why" className={short ? 'sr-only' : 'text-app-text opacity-85'}> · {view.why}</span>
         </span>
         <ChevronDown className={`h-3 w-3 shrink-0 ${band ? 'mt-0.5' : ''}`} aria-hidden="true" />
       </button>

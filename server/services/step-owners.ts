@@ -5,6 +5,7 @@
  * whose owners could not be read.
  */
 import type { Database } from "bun:sqlite";
+import { keptStatement } from "../db/kept-statement";
 import {
   STEPS, approvalOfIntent, effectiveOwners, intentOfApproval,
   type AutoMergeIntent, type CardHold, type CardOwnership, type Step, type StepChoices, type StepOwner, type StepOwners,
@@ -14,7 +15,7 @@ const known = new WeakSet<Database>();
 
 export function hasStepOwnerTables(db: Database): boolean {
   if (known.has(db)) return true;
-  if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'card_holds'").get()) return false;
+  if (!keptStatement(db,"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'card_holds'").get()) return false;
   known.add(db);
   return true;
 }
@@ -33,11 +34,11 @@ export function agentBarSql(db: Database): string {
 
 export function agentBarred(db: Database, cardId: string): boolean {
   if (!hasStepOwnerTables(db)) return false;
-  return !!db.query(`SELECT 1 FROM tasks WHERE id = ? AND ${BARRED}`).get(cardId);
+  return !!keptStatement(db,`SELECT 1 FROM tasks WHERE id = ? AND ${BARRED}`).get(cardId);
 }
 
 export function isHeld(db: Database, cardId: string): boolean {
-  return hasStepOwnerTables(db) && !!db.query("SELECT 1 FROM card_holds WHERE card_id = ?").get(cardId);
+  return hasStepOwnerTables(db) && !!keptStatement(db,"SELECT 1 FROM card_holds WHERE card_id = ?").get(cardId);
 }
 
 /**
@@ -45,13 +46,13 @@ export function isHeld(db: Database, cardId: string): boolean {
  * or that the AI asks first. No agent may approve or merge it.
  */
 export function approvalIsPersons(db: Database, cardId: string): boolean {
-  const row = db.query("SELECT auto_merge_intent FROM tasks WHERE id = ?").get(cardId) as { auto_merge_intent: AutoMergeIntent | null } | null;
+  const row = keptStatement(db,"SELECT auto_merge_intent FROM tasks WHERE id = ?").get(cardId) as { auto_merge_intent: AutoMergeIntent | null } | null;
   const approval = approvalOfIntent(row?.auto_merge_intent);
   if (approval === "person" || approval === "ai_ask") return true;
   if (!hasStepOwnerTables(db)) return false;
   return isHeld(db, cardId)
-    || !!db.query("SELECT 1 FROM card_step_owners WHERE card_id = ? AND ((step = 'review' AND owner IN ('person', 'ai_ask')) OR (step = 'work' AND owner = 'ai_ask'))").get(cardId)
-    || (cardOwners(db, cardId, false).conflict === "ai_ask" && !!db.query("SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_by_ai'").get(cardId));
+    || !!keptStatement(db,"SELECT 1 FROM card_step_owners WHERE card_id = ? AND ((step = 'review' AND owner IN ('person', 'ai_ask')) OR (step = 'work' AND owner = 'ai_ask'))").get(cardId)
+    || (cardOwners(db, cardId, false).conflict === "ai_ask" && !!keptStatement(db,"SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_by_ai'").get(cardId));
 }
 
 /**
@@ -60,8 +61,8 @@ export function approvalIsPersons(db: Database, cardId: string): boolean {
  */
 export function deliveryWaitsOnPerson(db: Database, cardId: string, commit: string): boolean {
   if (!hasStepOwnerTables(db)) return false;
-  return !!db.query("SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_waiting' AND quote = ?").get(cardId, commit)
-    || !!db.query(`SELECT 1 FROM tasks t WHERE t.id = ? AND (t.auto_merge_intent = 'no'
+  return !!keptStatement(db,"SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_waiting' AND quote = ?").get(cardId, commit)
+    || !!keptStatement(db,`SELECT 1 FROM tasks t WHERE t.id = ? AND (t.auto_merge_intent = 'no'
       OR EXISTS (SELECT 1 FROM card_step_owners s WHERE s.card_id = t.id AND s.step IN ('review', 'conflict') AND s.owner = 'person')
       OR EXISTS (SELECT 1 FROM board_step_owners b WHERE b.project_id = t.project_id AND b.step IN ('review', 'conflict') AND b.owner = 'person'
         AND NOT EXISTS (SELECT 1 FROM card_step_owners s WHERE s.card_id = t.id AND s.step = b.step)))`).get(cardId);
@@ -76,26 +77,26 @@ export function readOwnership(db: Database, rows: readonly CardRow[], boardAutoM
   const ids = JSON.stringify(rows.map((r) => r.id));
   const IN = "IN (SELECT value FROM json_each(?))";
   const boards = new Map<string, StepChoices>();
-  for (const b of db.query("SELECT project_id, step, owner FROM board_step_owners").all() as { project_id: string; step: Step; owner: StepOwner }[]) {
+  for (const b of keptStatement(db,"SELECT project_id, step, owner FROM board_step_owners").all() as { project_id: string; step: Step; owner: StepOwner }[]) {
     boards.set(b.project_id, { ...boards.get(b.project_id), [b.step]: b.owner });
   }
   for (const r of rows) {
     out.set(r.id, { board: boards.get(r.project_id) ?? {}, card: {}, boardAutoMerge: boardAutoMerge(r.project_id), hold: null, changed: {}, reviewOkCommit: null, conflictCommit: null, conflictByAi: false, personLookCommit: null });
   }
-  for (const c of db.query(`SELECT card_id, step, owner FROM card_step_owners WHERE card_id ${IN}`).all(ids) as { card_id: string; step: Step; owner: StepOwner }[]) {
+  for (const c of keptStatement(db,`SELECT card_id, step, owner FROM card_step_owners WHERE card_id ${IN}`).all(ids) as { card_id: string; step: Step; owner: StepOwner }[]) {
     out.get(c.card_id)!.card[c.step] = c.owner;
   }
-  for (const h of db.query(`SELECT card_id, held_by, quote, held_at FROM card_holds WHERE card_id ${IN}`).all(ids) as { card_id: string; held_by: string; quote: string | null; held_at: string }[]) {
+  for (const h of keptStatement(db,`SELECT card_id, held_by, quote, held_at FROM card_holds WHERE card_id ${IN}`).all(ids) as { card_id: string; held_by: string; quote: string | null; held_at: string }[]) {
     out.get(h.card_id)!.hold = { by: h.held_by, quote: h.quote, at: h.held_at } satisfies CardHold;
   }
-  for (const l of db.query(`SELECT card_id, step, quote, at FROM card_step_log WHERE card_id ${IN} ORDER BY rowid`).all(ids) as { card_id: string; step: string; quote: string | null; at: string }[]) {
+  for (const l of keptStatement(db,`SELECT card_id, step, quote, at FROM card_step_log WHERE card_id ${IN} ORDER BY rowid`).all(ids) as { card_id: string; step: string; quote: string | null; at: string }[]) {
     if ((STEPS as readonly string[]).includes(l.step)) out.get(l.card_id)!.changed[l.step as Step] = { at: l.at, quote: l.quote };
     else if (l.step === "conflict_waiting") out.get(l.card_id)!.conflictCommit = l.quote;
     else if (l.step === "conflict_by_ai") out.get(l.card_id)!.conflictByAi = true;
     else if (l.step === "conflict_exhausted") out.get(l.card_id)!.conflictStuckCommit = l.quote;
     else if (l.step === "person_look") out.get(l.card_id)!.personLookCommit = l.quote;
   }
-  for (const k of db.query(`SELECT card_id, commit_sha FROM card_review_oks WHERE card_id ${IN}`).all(ids) as { card_id: string; commit_sha: string }[]) {
+  for (const k of keptStatement(db,`SELECT card_id, commit_sha FROM card_review_oks WHERE card_id ${IN}`).all(ids) as { card_id: string; commit_sha: string }[]) {
     out.get(k.card_id)!.reviewOkCommit = k.commit_sha;
   }
   return out;
@@ -103,7 +104,7 @@ export function readOwnership(db: Database, rows: readonly CardRow[], boardAutoM
 
 export function boardChoices(db: Database, projectId: string): StepChoices {
   if (!hasStepOwnerTables(db)) return {};
-  const rows = db.query("SELECT step, owner FROM board_step_owners WHERE project_id = ?").all(projectId) as { step: Step; owner: StepOwner }[];
+  const rows = keptStatement(db,"SELECT step, owner FROM board_step_owners WHERE project_id = ?").all(projectId) as { step: Step; owner: StepOwner }[];
   return Object.fromEntries(rows.map((r) => [r.step, r.owner]));
 }
 
@@ -122,10 +123,10 @@ export function setBoardChoice(db: Database, projectId: string, step: Step, owne
 
 /** The owners in force on one card. */
 export function cardOwners(db: Database, cardId: string, boardAutoMerge: boolean): StepOwners {
-  const row = db.query("SELECT project_id, auto_merge_intent FROM tasks WHERE id = ?").get(cardId) as { project_id: string; auto_merge_intent: AutoMergeIntent | null } | null;
+  const row = keptStatement(db,"SELECT project_id, auto_merge_intent FROM tasks WHERE id = ?").get(cardId) as { project_id: string; auto_merge_intent: AutoMergeIntent | null } | null;
   const card: StepChoices = {};
   if (row && hasStepOwnerTables(db)) {
-    for (const c of db.query("SELECT step, owner FROM card_step_owners WHERE card_id = ?").all(cardId) as { step: Step; owner: StepOwner }[]) card[c.step] = c.owner;
+    for (const c of keptStatement(db,"SELECT step, owner FROM card_step_owners WHERE card_id = ?").all(cardId) as { step: Step; owner: StepOwner }[]) card[c.step] = c.owner;
   }
   return effectiveOwners({
     board: row ? boardChoices(db, row.project_id) : {},
@@ -137,7 +138,7 @@ export function cardOwners(db: Database, cardId: string, boardAutoMerge: boolean
 
 /** Did the card choose the review step explicitly (not by board default)? */
 export function reviewChosenOnCard(db: Database, cardId: string): boolean {
-  return hasStepOwnerTables(db) && !!db.query("SELECT 1 FROM card_step_owners WHERE card_id = ? AND step = 'review' AND owner != 'person'").get(cardId);
+  return hasStepOwnerTables(db) && !!keptStatement(db,"SELECT 1 FROM card_step_owners WHERE card_id = ? AND step = 'review' AND owner != 'person'").get(cardId);
 }
 
 export interface Signature {
@@ -166,11 +167,11 @@ export function setCardChoice(db: Database, cardId: string, step: Step, owner: S
 /** The card's stored choice for a step (`null` = follows the board). */
 export function cardChoice(db: Database, cardId: string, step: Step): StepOwner | null {
   if (step === "approval") {
-    const row = db.query("SELECT auto_merge_intent FROM tasks WHERE id = ?").get(cardId) as { auto_merge_intent: AutoMergeIntent } | null;
+    const row = keptStatement(db,"SELECT auto_merge_intent FROM tasks WHERE id = ?").get(cardId) as { auto_merge_intent: AutoMergeIntent } | null;
     return approvalOfIntent(row?.auto_merge_intent);
   }
   if (!hasStepOwnerTables(db)) return null;
-  return (db.query("SELECT owner FROM card_step_owners WHERE card_id = ? AND step = ?").get(cardId, step) as { owner: StepOwner } | null)?.owner ?? null;
+  return (keptStatement(db,"SELECT owner FROM card_step_owners WHERE card_id = ? AND step = ?").get(cardId, step) as { owner: StepOwner } | null)?.owner ?? null;
 }
 
 export function takeCard(db: Database, cardId: string, who: Signature): void {
@@ -202,7 +203,7 @@ export function setReviewOk(db: Database, cardId: string, commit: string): void 
 
 export function reviewOkCommit(db: Database, cardId: string): string | null {
   if (!hasStepOwnerTables(db)) return null;
-  return (db.query("SELECT commit_sha FROM card_review_oks WHERE card_id = ?").get(cardId) as { commit_sha: string } | null)?.commit_sha ?? null;
+  return (keptStatement(db,"SELECT commit_sha FROM card_review_oks WHERE card_id = ?").get(cardId) as { commit_sha: string } | null)?.commit_sha ?? null;
 }
 
 /** The `conflict = ai_ask` mark: the AI resolved a conflict, so a person is asked before the land. */
@@ -213,7 +214,7 @@ export function markConflictResolvedByAi(db: Database, cardId: string): void {
 /** A line about one delivered commit, written once. Returns false when it was already there. */
 function markCommit(db: Database, cardId: string, step: "conflict_waiting" | "person_look", commit: string | null): boolean {
   if (!commit || !hasStepOwnerTables(db)) return false;
-  if (db.query("SELECT 1 FROM card_step_log WHERE card_id = ? AND step = ? AND quote = ?").get(cardId, step, commit)) return false;
+  if (keptStatement(db,"SELECT 1 FROM card_step_log WHERE card_id = ? AND step = ? AND quote = ?").get(cardId, step, commit)) return false;
   log(db, cardId, step, "person", { actor: "system", quote: commit });
   db.run("UPDATE tasks SET updated_at = ? WHERE id = ?", [new Date().toISOString(), cardId]);
   return true;
@@ -237,6 +238,6 @@ export function landOwners(db: Database, cardId: string, boardAutoMerge: boolean
     held: isHeld(db, cardId),
     personReviewOk: reviewOkCommit(db, cardId),
     conflictAsked: owners.conflict === "ai_ask" && hasStepOwnerTables(db)
-      && !!db.query("SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_by_ai'").get(cardId),
+      && !!keptStatement(db,"SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_by_ai'").get(cardId),
   };
 }

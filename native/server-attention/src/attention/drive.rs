@@ -88,7 +88,7 @@ fn pure(op: &str, input: &Value) -> Result<Value, String> {
         }
         "needsYou" => {
             let names = map(&input["names"]);
-            Value::Array(needs_you::collect_needs_you(list(&input["cards"]), list(&input["entries"]), list(&input["snapshots"]), &|subject| {
+            Value::Array(needs_you::collect_needs_you(list(&input["cards"]), list(&input["entries"]), list(&input["snapshots"]), list(&input["questions"]), &|subject| {
                 names.get(subject).and_then(Value::as_str).map(str::to_string)
             }))
         }

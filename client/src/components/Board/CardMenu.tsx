@@ -1,6 +1,7 @@
-import { AlarmClock, ArchiveRestore, ArrowRightLeft, Check, ClipboardList, Copy, Flag, Link as LinkIcon, MessageSquare, Square, Trash2, X } from 'lucide-react';
+import '../../lib/i18n-board-words';
+import { AlarmClock, ArchiveRestore, ArrowRightLeft, Check, ClipboardList, Copy, Flag, Link as LinkIcon, MessageSquare, Pencil, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { STATUS_LABEL, TASK_STATUSES, boardApi, isAgentWorking, type BoardTask, type TaskStatus, type UpdateTaskBody } from '../../lib/board';
+import { STATUS_LABEL, TASK_STATUSES, boardApi, isAgentWorking, type BoardTask, type LandingTicket, type TaskStatus, type UpdateTaskBody } from '../../lib/board';
 import { manualStatusTarget } from '../../lib/boardOrder';
 import { copyText } from '../../lib/clipboard';
 import { buildTaskLink } from '../../lib/openTaskLink';
@@ -19,6 +20,9 @@ import type { ObjectMenuTarget } from '../Shared/ObjectMenu';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { StatusIcon } from './atoms';
 import { SessionPeek } from './SessionPeek';
+import { ChoiceIcon } from './TaskChoiceRow';
+import { useTaskChoiceRunner } from './useTaskChoiceRunner';
+import { reviewDecisions, type TaskChoice } from './taskChoices';
 import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord, type TaskActionId } from './taskActionWords';
 import { PRIORITY_DOT, priorityLabel, PRIORITY_ORDER, type LiveUsage, type OpenTask } from './constants';
@@ -41,6 +45,14 @@ function defaultSnoozeValue(): string {
 /** A row that opens a level: the same gap and glyph colour as the plain rows around it. */
 const LEVEL_ROW = 'gap-2! [&>svg]:text-app-text-secondary';
 
+export interface ReviewMenuRows {
+  /** «Approve» and «Correct» are buttons on the card: the menu holds the other exits only. */
+  onFace: boolean;
+  /** Opens the card's own field. */
+  onCorrect: () => void;
+  onLanding: (ticket: LandingTicket) => void;
+}
+
 export interface CardMenuProps {
   task: BoardTask;
   live?: LiveUsage;
@@ -53,6 +65,8 @@ export interface CardMenuProps {
   onOpen: OpenTask;
   onOpenTopic?: (topicId: string) => void;
   onRefetch: () => void;
+  /** The card that asks: its decisions are here when they are not buttons on it. Absent in the views that draw no question. */
+  review?: ReviewMenuRows;
   /** The refusal of the last action, `null` when one lands: the card says it on itself. */
   onError: (message: string | null) => void;
 }
@@ -62,7 +76,7 @@ export interface CardMenuProps {
  * The views used to hold two lists, and the one of the table had lost «Snooze» and «Archive». Mounted only while the
  * menu or its snooze form is open.
  */
-export function CardMenu({ task, live, archived = false, sessionState, menu, setMenu, snoozeDraft, setSnoozeDraft, onOpen, onOpenTopic, onRefetch, onError }: CardMenuProps) {
+export function CardMenu({ task, live, archived = false, sessionState, menu, setMenu, snoozeDraft, setSnoozeDraft, onOpen, onOpenTopic, onRefetch, onError, review }: CardMenuProps) {
   const tr = useT();
   const toast = useToast();
   const confirm = useConfirm();
@@ -72,6 +86,10 @@ export function CardMenu({ task, live, archived = false, sessionState, menu, set
   const restoreWord = taskActionWord('restore', tr);
   const canOpenSession = !!onOpenTopic && canOpenTaskSession(sessionState);
   // Only when there really is a turn to cut: on a still card the row would be a button that answers 409.
+  const { run: runChoice } = useTaskChoiceRunner(task, {
+    onDone: () => { onError(null); onRefetch(); }, onError: (message) => onError(taskActionErrorMessage(message, tr)), onLanding: review?.onLanding,
+  });
+  const decisions = review ? reviewDecisions(task, tr) : null;
   const agentBusy = task.status !== 'review' && isAgentWorking(task.dispatchState);
 
   // «Copy» wants the WHOLE description, which the list does not carry. Read when the menu opens, not at the click:
@@ -125,6 +143,9 @@ export function CardMenu({ task, live, archived = false, sessionState, menu, set
     >{icon} {more.checked === undefined ? label : <span className="min-w-0 flex-1">{label}</span>}{more.checked && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}</button>
   );
   const GLYPH = 'h-3.5 w-3.5 text-app-text-secondary';
+  const choiceRow = (c: TaskChoice) => (
+    <span key={c.id} className="contents">{row(<ChoiceIcon id={c.id} className={GLYPH} />, c.label, () => void runChoice(c), { title: c.title, testId: `task-choice-${c.id}` })}</span>
+  );
   return (
     <>
       {menu && (
@@ -135,6 +156,15 @@ export function CardMenu({ task, live, archived = false, sessionState, menu, set
           {canOpenSession && row(<MessageSquare className={GLYPH} />, tr('board.task.openSession'), () => onOpenTopic!(task.assignedTopicId!), { title: tr('board.task.openSessionTitle') })}
           {shouldExplainMissingSession(sessionState) && (
             <span className={`${POPOVER_ITEM} cursor-default text-app-text-faint`} title={tr('board.task.sessionGoneTitle')}><MessageSquare className="h-3.5 w-3.5" /> {tr('board.task.sessionGone')}</span>
+          )}
+          {review && decisions && (
+            <>
+              <div className={POPOVER_DIVIDER} />
+              {!review.onFace && decisions.approve && choiceRow(decisions.approve)}
+              {!review.onFace && row(<Pencil className={GLYPH} />, tr('board.review.sendBack'), review.onCorrect, { testId: 'review-correct' })}
+              {decisions.others.map(choiceRow)}
+              <div className={POPOVER_DIVIDER} />
+            </>
           )}
           {row(<Copy className={GLYPH} />, tr('board.card.copyTask'), () => void copy(description === undefined ? null : taskCopyText({ text: task.text, description }), tr('board.task.copyTextDone')))}
           {row(<LinkIcon className={GLYPH} />, tr('board.task.copyLink'), () => void copy(buildTaskLink(task.id, task.text), tr('objectMenu.copied')))}

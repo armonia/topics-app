@@ -1,10 +1,9 @@
 /**
- * Where the board's toolbar is wider than the board, the columns, the grouping
- * and the deliveries are past its edge with nothing to say so. The arrow that
- * says it was a phone's alone (27/12). Below 1280 the bar now folds into a sheet
- * and fits, so the case here is the narrowest board that draws the whole row:
- * a project's board on a tablet lying down, at 1280, beside the project's files
- * and the sidebar dragged to its widest.
+ * Where the board's toolbar was wider than the board, the grouping and the
+ * deliveries were past its edge, and an arrow said so under a finger (27/12). The
+ * bar now folds by itself (CHROME-UNDER-04): the case here is the narrowest one,
+ * a project's board at 1280, beside the project's files and the sidebar dragged
+ * to its widest.
  *
  * @covers KANBAN-TOOLBAR-TOUCH-01
  */
@@ -19,6 +18,7 @@ import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjec
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { openBoardSheet } from "./helpers/board-sheet";
 
 hermetic(test);
 const WHOLE_ROW = { width: 1280, height: 800 };
@@ -52,26 +52,22 @@ async function openBoard(page: Page) {
   await (await openAddMenuItem(page)).click();
   const toolbar = page.getByTestId("board-toolbar");
   await expect(toolbar).toBeVisible({ timeout: 15_000 });
-  await expect.poll(() => toolbar.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "the toolbar is wider than the board" }).toBeGreaterThan(40);
-  return { toolbar, arrow: page.getByTestId("toolbar-overflow-affordance") };
+  return toolbar;
 }
 
-test.describe("with a finger", () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: WHOLE_ROW });
+for (const pointer of ["finger", "mouse"] as const) {
+  test.describe(`with a ${pointer}`, () => {
+    test.use({ viewport: WHOLE_ROW, ...(pointer === "finger" ? { hasTouch: true, isMobile: true } : {}) });
 
-  test("an arrow says the toolbar goes on, until its end", async ({ page }) => {
-    const { toolbar, arrow } = await openBoard(page);
-    await expect(arrow).toBeVisible();
-    await toolbar.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
-    await expect(arrow).toBeHidden();
+    test("no command is past the edge, and one press shows the rest", async ({ page }) => {
+      test.info().annotations.push({ type: "spec", description: "KANBAN-TOOLBAR-TOUCH-01" });
+      const toolbar = await openBoard(page);
+      const past = () => toolbar.evaluate((el) => Array.from(el.querySelectorAll("button, input")).map((c) => c.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.right > innerWidth).length + Math.max(0, el.scrollWidth - el.clientWidth));
+      await expect.poll(past, { message: "past the edge" }).toBe(0);
+      await expect(page.getByTestId("toolbar-overflow-affordance")).toHaveCount(0);
+      await openBoardSheet(page);
+      for (const id of ["board-group-by", "delivery-badge"]) await expect(page.getByTestId(id), id).toBeVisible();
+    });
   });
-});
-
-test.describe("with a mouse", () => {
-  test.use({ viewport: WHOLE_ROW });
-
-  test("no arrow, as before", async ({ page }) => {
-    const { arrow } = await openBoard(page);
-    await expect(arrow).toBeHidden();
-  });
-});
+}

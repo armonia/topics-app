@@ -27,6 +27,9 @@ use super::super::DispatcherHost;
 use crate::wire::project_reads::Ids;
 use super::{machine, not_wired, wait};
 
+/// Messages of the chat looked at for what the agent read, from the last: a turn is one or a few.
+const READ_TAIL_MESSAGES: usize = 20;
+
 pub(super) fn provider_error(error: models::ProviderError) -> PortError {
     let code = matches!(error, models::ProviderError::Pending { .. }).then(|| models::ProviderError::PENDING_CODE.to_string());
     PortError { message: error.message().to_string(), code, name: None }
@@ -216,6 +219,29 @@ impl DispatcherHost {
         let read = self.app.ctx.db.read_blocking(|db| Ok(prompt.thread(db).load_active_thread(session_key, opts)));
         let rows = read.ok()?.map_err(|e| eprintln!("[dispatcher] thread of {session_key}: {e}")).ok()?;
         Some(rows.into_iter().rev().map(|m| Value::Object(m.into_iter().collect())).collect())
+    }
+
+    /// What the agent read of its card: the results that show its answers, bodies loaded for the last messages only.
+    pub(super) fn task_reads(&self, session_key: &str) -> Vec<String> {
+        let Some(prompt) = self.app.services.find::<PromptService>() else {
+            not_wired("server-prompt::PromptService");
+            return Vec::new();
+        };
+        let lean = LoadOpts { with_blocks: false, with_tool_calls: false, with_tool_outputs: false };
+        let read = self.app.ctx.db.read_blocking(|db| {
+            let thread = prompt.thread(db);
+            Ok(thread.load_active_thread(session_key, lean).and_then(|mut rows| {
+                let mut tail = rows.split_off(rows.len().saturating_sub(READ_TAIL_MESSAGES));
+                thread.hydrate_message_bodies(&mut tail, true).map(|()| tail)
+            }))
+        });
+        let messages = match read {
+            Ok(Ok(tail)) => tail,
+            Ok(Err(e)) => { eprintln!("[dispatcher] what {session_key} read of its card: {e}"); return Vec::new() }
+            Err(e) => { eprintln!("[dispatcher] what {session_key} read of its card: {e}"); return Vec::new() }
+        };
+        let messages: Vec<Value> = messages.into_iter().map(|m| Value::Object(m.into_iter().collect())).collect();
+        topics_server_core::card_questions::task_reads_of(&messages)
     }
 
     /// The agent's last words; a turn-error notice is skipped, not quoted.

@@ -101,8 +101,13 @@ describe('the card goes through it', () => {
 
   test('the pointer events and the session of the task both reach the intent', () => {
     expect(src).toContain('createSessionPeekIntent(');
-    expect(src).toContain('onMouseEnter={() => peekIntent.enter(!!task.assignedTopicId)}');
+    // A card that asks opens no preview: it would cover the answers of the card beside it (KANBAN-REVIEW-DECIDE-01).
+    expect(src).toContain('const peeks = !!task.assignedTopicId && asked === null;');
+    // A finger has no hover: the browser plays a mouse where it tapped, over whatever card comes to that spot.
+    expect(src).toContain('onMouseEnter={() => { if (hasHover) peekIntent.enter(peeks); }}');
     expect(src).toContain('onMouseLeave={() => { peekIntent.leave(); setSessionPeekOpen(false); }}');
+    // The session arriving, not the question being answered: that one would open the preview by itself.
     expect(src).toContain('peekIntent.sessionChanged(!!task.assignedTopicId)');
+    expect(src).toContain('if (!peeks) closeSessionPeek();');
   });
 });

@@ -67,20 +67,21 @@ pub fn handle_partial_stream_event(pp: &mut PersistentProcess, event: &Value, ha
             let Some(entry) = pp.streaming_tool_inputs.get_mut(&index) else { return };
             entry.buf.push_str(&chunk);
             // Throttled: keeps the route's stream timer alive and shows the
-            // primary field while the rest of the input is still coming.
+            // primary field, or the end of a file, while the rest of the input is still coming.
             if handler.is_none() || replay || pp.settled_tool_calls.contains(&entry.id) || pp.args_finalized.contains(&entry.id) {
                 return;
             }
-            if entry.last_emit_at.is_some_and(|at| at != 0 && ctx.now - at < ctx.host.partial_args_emit_ms()) {
+            // `partialArgsEvery`: every look sends the whole piece again, 20 KB/s at most.
+            let shown: usize = entry.emitted.iter().flat_map(Map::values).filter_map(Value::as_str).map(str::len).sum();
+            let every = ctx.host.partial_args_emit_ms().max((shown / 20) as i64);
+            if entry.last_emit_at.is_some_and(|at| at != 0 && ctx.now - at < every) {
                 return;
             }
             entry.last_emit_at = Some(ctx.now);
             emit(handler, "onToolActivity", vec![entry.id.clone().into()]);
-            if let Some((key, value)) = ctx.host.extract_primary_tool_arg(&entry.buf) {
-                if entry.emitted_primary.as_deref() != Some(value.as_str()) {
-                    entry.emitted_primary = Some(value.clone());
-                    let mut args = Map::new();
-                    args.insert(key, value.into());
+            if let Some(args) = ctx.host.extract_partial_tool_args(&entry.name, &entry.buf) {
+                if entry.emitted.as_ref() != Some(&args) {
+                    entry.emitted = Some(args.clone());
                     emit(handler, "onToolArgsUpdate", vec![entry.id.clone().into(), args.into(), json!({ "partial": true })]);
                 }
             }

@@ -52,6 +52,7 @@ import * as view from "../../server/views/view-html";
 import { freshDb } from "../../server/routes/tasks-test-support";
 import { PLAN_HIERARCHY_DDL } from "../../server/db/test-schema";
 import { readWorkflowRules } from "../../server/services/board-workflow";
+import { reviewWaits } from "../../server/services/tasks/review-waits";
 import { loadFamilyRows } from "../../server/services/project-family-rows";
 import { canonicalProjectFor, projectsInsideWorktrees, scanWorkspaceProjects } from "../../server/services/project-path-resolver";
 import { isBroadCwd, homeDir } from "../../server/lib/broad-cwd";
@@ -530,7 +531,8 @@ function planPorts(db: Database, projectNames: Record<string, never> = {}): Port
     isAgentWorking: (d) => isAgentWorking(d),
     awaitsHuman: (c) => awaitsHuman(c),
     isGroupingParent: (t, n) => isGroupingParent(t, n),
-    waitOnPerson: (t, comments, ownerNames, now) => !!waitOnPerson(t, comments, { ownerNames, now }),
+    // The app answers with the card's own place first, the row's rule after (`Rules` in `wire/system_around.rs`).
+    waitOnPerson: (t, comments, ownerNames, now) => !!reviewWaits(db)(t.id, () => waitOnPerson(t, comments, { ownerNames, now })),
     reviewMinutes: (p) => { try { return readWorkflowRules(db, p).scheduledReviewMinutes; } catch { return 0; } },
     ownerNames: () => [],
     duplicateGroups: (cards) => findDuplicateGroups(cards).map((g) => [g.survivor.id, g.duplicates.map((d) => d.id)]),

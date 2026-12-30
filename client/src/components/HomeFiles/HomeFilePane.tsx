@@ -17,6 +17,7 @@ import { useT } from '../../hooks/useT';
 import { useUnsavedText } from '../../hooks/useUnsavedText';
 import { fileChanged, openLeft, saveFile, saveOver, throwAway, typed, type FileNotice, type FileSource } from '../../lib/fileEdits';
 import { Button } from '../../ui/primitives/Button';
+import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 import { EmptyState } from '../Shared/EmptyState';
 import { Spinner } from '../Shared/Spinner';
 import { useToast } from '../Shared/Toast';
@@ -179,17 +180,36 @@ function HomeFile({ path, home }: { path: string; home: string }) {
   const secret = shown?.kind === 'refused' && shown.code === 'secret_file';
   const errorKey = shown?.kind === 'refused' ? `homeFiles.error.${shown.code}` : '';
 
+  // The file's name is the title: here where it is, and what can be done with it.
+  const trail = <HomeTrail home={home} path={folderOf(path)} onOpen={openHomeFolder} />;
+  // A state, not a command: it stays on the bar where the commands have gone behind their button.
+  const unsavedMark = dirty && <span data-testid="home-file-unsaved" className="shrink-0 whitespace-nowrap text-compact text-app-text-secondary">{tr('homeFiles.unsaved')}</span>;
+  const commands = (words: boolean) => <>
+    {shown?.kind === 'text' && <WrapBtn active={wrap} onClick={() => setWrap((was) => { localStorage.setItem('editor-word-wrap', was ? '0' : '1'); return !was; })} />}
+    <Button variant="outline" icon={FolderSearch} title={tr(revealLabelKey(navigator.platform))} onClick={() => { homeFilesApi.reveal(path).catch(failed); }}>
+      <span className={words ? '' : 'sr-only'}>{tr(revealLabelKey(navigator.platform))}</span>
+    </Button>
+    {!secret && <Button variant="outline" icon={MessageSquarePlus} title={tr('homeFiles.ask')} onClick={() => { askAboutFiles([path]).catch(failed); }}><span className={words ? '' : 'sr-only'}>{tr('homeFiles.ask')}</span></Button>}
+  </>;
+
   return (
-    <div data-testid="home-file" className="@container/home flex h-full min-h-0 flex-col bg-surface">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-app-border-light px-3 coarse:h-13">
-        <HomeTrail home={home} path={folderOf(path)} onOpen={openHomeFolder} last={name} />
-        {dirty && <span data-testid="home-file-unsaved" className="shrink-0 text-compact text-app-text-secondary">{tr('homeFiles.unsaved')}</span>}
-        {shown?.kind === 'text' && <WrapBtn active={wrap} onClick={() => setWrap((was) => { localStorage.setItem('editor-word-wrap', was ? '0' : '1'); return !was; })} />}
-        <Button variant="outline" icon={FolderSearch} className="@max-3xl/home:hidden" onClick={() => { homeFilesApi.reveal(path).catch(failed); }}>
-          {tr(revealLabelKey(navigator.platform))}
-        </Button>
-        {!secret && <Button variant="outline" icon={MessageSquarePlus} onClick={() => { askAboutFiles([path]).catch(failed); }}><span className="@max-md/home:sr-only">{tr('homeFiles.ask')}</span></Button>}
-      </header>
+    <div data-testid="home-file" className="under-chrome @container/home flex min-h-0 flex-1 flex-col bg-surface">
+      <PaneCommands tiers={[620, 980]}>
+        {(tier) => <>{unsavedMark}{tier === 0 ? (
+          <CommandsMenu testId="home-file-commands">
+            <div className="@container/home flex flex-col gap-3 px-3 pb-3 pt-1">
+              {trail}
+              <div className="flex flex-wrap items-center gap-2">{commands(true)}</div>
+            </div>
+          </CommandsMenu>
+        ) : (
+          <>
+            <div className="@container/home flex w-[26cqw] justify-end">{trail}</div>
+            {commands(tier > 1)}
+          </>
+        )}</>}
+      </PaneCommands>
+      <div className="under-chrome-strips peer flex shrink-0 flex-col has-data-[comparing=true]:min-h-0 has-data-[comparing=true]:flex-1">
       {notice && shown?.kind === 'text' && (
         <UnsavedNotice notice={notice} text={shown.content} filename={name} darkMode={dark}
           onSave={() => { void save(text.current, notice); }}
@@ -200,7 +220,8 @@ function HomeFile({ path, home }: { path: string; home: string }) {
           onUse={type} onGone={() => { void homeFilesApi.text(path, true).then((file) => setAside(file.aside), failed); }} onFailed={failed} />
       )}
       {findPaneId && <FindBar paneId={findPaneId} />}
-      <div className="min-h-0 flex-1 overflow-hidden peer-data-[comparing=true]/unfinished:hidden peer-data-[comparing=true]/unsaved:hidden">
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden peer-has-data-[comparing=true]:hidden">
         {shown === null ? (
           <div className="flex h-full items-center justify-center"><Spinner size="sm" /></div>
         ) : shown.kind === 'text' ? (
@@ -217,7 +238,7 @@ function HomeFile({ path, home }: { path: string; home: string }) {
             />
           </Suspense>
         ) : shown.kind === 'media' ? (
-          <MediaViewer filePath={path} mediaType={getMediaType(name)} filename={name} url={shown.url} />
+          <div className="h-full pt-(--chat-gutter)"><MediaViewer filePath={path} mediaType={getMediaType(name)} filename={name} url={shown.url} /></div>
         ) : shown.kind === 'drawn' ? (
           <div className="flex h-full items-center justify-center bg-app-bg p-6"><img src={shown.url} alt={name} className="max-h-full max-w-full rounded-md object-contain shadow-md" /></div>
         ) : secret ? (

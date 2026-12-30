@@ -1185,6 +1185,7 @@ export function StandaloneChatGroup({
               {/* The phone's find and bell: on a desktop ⌘F and the view's own
                   bell are already there. */}
               <MobileFindButton paneId={activePaneId} />
+              <div ref={setPageCommandsSlot} className="ml-auto mr-1.5 flex flex-shrink-0 items-center empty:hidden app-no-drag" data-testid="title-page-commands" />
               {projectInTitle && <div ref={setTitleSlot} className="ml-auto flex items-center flex-shrink-0 mr-1.5 empty:hidden app-no-drag" data-testid="title-project-tools" />}
               {agentsInFront && <AgentsPhoneBell />}
             </div>
@@ -1195,6 +1196,7 @@ export function StandaloneChatGroup({
             // badges hang inside it and are not cut (25/11).
             <div
               data-testid="cell-title-row"
+              data-command-row="title"
               className={`@container/title flex-1 flex items-center min-w-0 self-stretch ${onToggleSidebar ? `${CHROME_ROW_TAB_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
             >
               {surfaceInFront && renderTabBar(true)}
@@ -1202,16 +1204,19 @@ export function StandaloneChatGroup({
               {/* No "+" here, split or not: with the tabs at the side the only
                   one is at the top of the column (PLUS-01). */}
               <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
+                {/* The commands of the page in front (`TitleCommands`, `PaneCommands`), a project's inner one included. */}
+                <div ref={setPageCommandsSlot} className={`${projectInTitle ? 'mr-1.5 ' : ''}flex items-center gap-2 empty:hidden`} data-testid="title-page-commands" />
                 {projectInTitle && <div ref={setTitleSlot} className="flex items-center empty:hidden" data-testid="title-project-tools" />}
-                {/* The commands of the page in front (`TitleCommands`). */}
-                {!projectInTitle && <div ref={setPageCommandsSlot} className="flex items-center gap-2 empty:hidden" data-testid="title-page-commands" />}
                 {inSplit && activePaneId && (
                   <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
                 )}
               </div>
             </div>
           ) : (
-            <div className="flex-1 flex items-center min-w-0 overflow-hidden app-no-drag" {...NO_DRAG_REGION}>{renderTabBar(false)}</div>
+            <div data-command-row="strip" className="flex-1 flex items-center min-w-0 overflow-hidden app-no-drag" {...NO_DRAG_REGION}>
+              {renderTabBar(false)}
+              <div ref={setPageCommandsSlot} className="strip-commands ml-auto mr-1.5 flex flex-shrink-0 items-center empty:hidden" data-testid="title-page-commands" />
+            </div>
           )}
           {/* The window's way back, at its top right (mock-up 3-6). */}
           {(!inSplit || onToggleSidebar) && <ReattachButton paneId={activePaneId} />}

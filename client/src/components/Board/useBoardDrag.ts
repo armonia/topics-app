@@ -4,8 +4,9 @@ import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { PoliteKeyboardSensor, PoliteMouseSensor, PoliteTouchSensor } from './dndSensors';
 import { useT } from '../../hooks/useT';
 import {
-  boardApi, isProjectlessId, STATUS_LABEL, columnOfTask, type BoardTask,
+  boardApi, isProjectlessId, STATUS_LABEL, type BoardTask,
 } from '../../lib/board';
+import { columnOfCard } from '../../lib/reviewPlace';
 import { groupByStatus, planDrop, type DropPlan, type OrderScope } from '../../lib/boardOrder';
 import { resolveProjectRefs, type useBoardProjectLabels } from '../../lib/boardProjectsStore';
 import type { useBoardFeed } from '../../hooks/useBoardFeed';
@@ -38,7 +39,7 @@ type BoardFeed = ReturnType<typeof useBoardFeed>;
 interface BoardDragArgs {
   tasks: readonly BoardTask[];
   byStatus: Parameters<typeof planDrop>[0]['byStatus'];
-  boardColumns: Parameters<typeof columnOfTask>[0];
+  boardColumns: Parameters<typeof columnOfCard>[0];
   /** The grouping levels in force: a drop across projects is refused when one of them is the project. */
   groupLevels: readonly GroupKey[];
   /** Child board id to parent board id (accorpa): cards of a merged family share one lane, so a drop between them is not «another project». */
@@ -187,7 +188,7 @@ export function useBoardDrag({
     const overRaw = e.over ? columnIdOfDropTarget(String(e.over.id)) : null;
     const overColumn = overRaw ? boardColumns.find((c) => c.id === overRaw) : undefined;
     const overCard = !overColumn && overRaw ? tasks.find((t) => t.id === overRaw) : undefined;
-    const targetColumn = overColumn ?? (overCard ? columnOfTask(boardColumns, overCard) : null);
+    const targetColumn = overColumn ?? (overCard ? columnOfCard(boardColumns, overCard) : null);
     const plan = planDrop({
       task,
       overId: overColumn ? overColumn.base : overRaw,
@@ -210,7 +211,7 @@ export function useBoardDrag({
     // redirected drop goes where the redirect sends it, with no stage.
     if (plan && targetColumn && !plan.redirectedFrom) {
       const landsIn = plan.patch.status ?? task.status;
-      const fromColumn = columnOfTask(boardColumns, task);
+      const fromColumn = columnOfCard(boardColumns, task);
       if (landsIn === targetColumn.base && fromColumn?.id !== targetColumn.id) {
         plan.patch = { ...plan.patch, status: targetColumn.base, stage: targetColumn.id === targetColumn.base ? null : targetColumn.id };
       }

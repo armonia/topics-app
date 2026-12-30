@@ -29,6 +29,7 @@ use serde_json::{json, Value};
 pub use checks_delivery::{checks_lanes, Delivery, LegRequest};
 pub use queue::LandRunOpts;
 
+use crate::api::same_commit;
 use crate::auto_merge::{AutoLandOptions, AutoLander, TaskAutoMerge};
 use crate::github::land_stall::LandStall;
 use crate::github::node_delivery_meter::{MeterLimits, NodeDeliveryMeter};
@@ -94,6 +95,8 @@ pub struct Flow {
     meter: OnceLock<NodeDeliveryMeter>,
     sweeping: Mutex<Sweeping>,
     delivery: Mutex<Delivery>,
+    /// Boards whose main was red at the last reading.
+    red_mains: Mutex<HashSet<String>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -115,6 +118,7 @@ impl Flow {
             meter: OnceLock::new(),
             sweeping: Mutex::default(),
             delivery: Mutex::default(),
+            red_mains: Mutex::default(),
         });
         flow.wire_auto_lander();
         flow.wire_node_meter();
@@ -169,6 +173,19 @@ impl Flow {
 
     pub fn node_meter(&self) -> Option<&NodeDeliveryMeter> {
         self.meter.get()
+    }
+
+    /// Was main red the last time its CI was read for this board? In memory:
+    /// after a restart the first land asked reads it again.
+    pub fn main_was_red(&self, project_id: &str) -> bool {
+        lock(&self.red_mains).contains(project_id)
+    }
+
+    /// `delivery` was offered to the automatic land and no land of the card is open any more.
+    pub fn land_fell(&self, project_id: &str, task_id: &str, delivery: Option<&str>) -> bool {
+        let Some(lander) = self.auto_lander() else { return false };
+        let offered = lander.offered_commit(task_id);
+        offered.is_some() && same_commit(offered.as_deref(), delivery) && !lander.is_waiting(task_id) && !self.land_in_flight(project_id, task_id)
     }
 }
 

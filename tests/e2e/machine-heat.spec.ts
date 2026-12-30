@@ -17,6 +17,7 @@ import { apiCreateTask, openGlobalBoard } from "./helpers/board-topbar";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { noticeBar, noticePanel, openNotices } from "./helpers/system-notice";
+import { fetchWhole } from "./helpers/whole-answer";
 
 hermetic(test);
 
@@ -50,7 +51,7 @@ async function heatSocket(page: Page, hot: boolean, over: object = {}) {
 async function heldCard(page: Page) {
   await page.route((url) => url.pathname === "/api/all-boards/tasks", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
-    const response = await route.fetch();
+    const response = await fetchWhole(route);
     const body = await response.json() as { tasks?: { id: string; queueReason?: unknown }[] };
     for (const t of body.tasks ?? []) {
       if (t.id === taskId) t.queueReason = { kind: "resource_pressure", tone: "waiting", key: "board.queue.heat" };

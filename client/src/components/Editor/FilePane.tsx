@@ -7,7 +7,7 @@ import { hasUnsavedText } from '../../lib/unsavedText';
 import { HunkActions } from '../Git/HunkActions';
 import { fetchHunks, type HunkSeed } from '../Git/hunkSeed';
 import { basename } from '../../lib/path-utils';
-import { BreadcrumbNav } from './BreadcrumbNav';
+import { FileCommands } from './FileCommands';
 import { getMediaType, isHtmlFile, MediaViewer, HtmlPreview } from './fileMedia';
 import { createPaneId } from '../../state/pane/adapters';
 import { FindBar } from '../Shared/FindBar';
@@ -326,10 +326,9 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   // and the editor area waits as an editor, not as a ring in an empty pane.
   if (loading && shownPath === null) {
     return (
-      <div className="flex flex-col h-full" data-testid="file-pane-loading">
-        <BreadcrumbNav filePath={filePath} projectPath={projectPath} openFile={handleBreadcrumbOpen} />
-        {diff && <DiffModeStrip />}
-        <div className="flex-1 overflow-hidden">
+      <div className="under-chrome flex flex-1 flex-col min-h-0" data-testid="file-pane-loading">
+        <FileCommands filePath={filePath} projectPath={projectPath} openFile={handleBreadcrumbOpen} />
+        <div className="flex-1 overflow-hidden pt-(--chat-gutter)">
           <EditorSkeleton />
         </div>
       </div>
@@ -354,8 +353,8 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   // the bar flashed with the loading skeleton and vanished at the 413.
   if (error) {
     return (
-      <div className="flex flex-col h-full">
-        <BreadcrumbNav filePath={filePath} projectPath={projectPath} openFile={handleBreadcrumbOpen} />
+      <div className="under-chrome flex flex-1 flex-col min-h-0">
+        <FileCommands filePath={filePath} projectPath={projectPath} openFile={handleBreadcrumbOpen} />
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-prose">
           <p className="text-red-500">{error}</p>
           <button
@@ -370,11 +369,12 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   }
 
   return (
-    <div className="flex flex-col h-full" data-testid="file-pane">
+    <div className="under-chrome flex flex-1 flex-col min-h-0" data-testid="file-pane">
       {/* Breadcrumb path bar */}
-      <BreadcrumbNav filePath={displayPath} projectPath={projectPath} openFile={handleBreadcrumbOpen} actions={
+      <FileCommands filePath={displayPath} projectPath={projectPath} openFile={handleBreadcrumbOpen} actions={
         <>
           {switching && <Spinner size="xs" className="mr-1" />}
+          {diff && <DiffSides />}
           {!shownIsMedia && !mdPreview && !(shownIsHtml && htmlPreview) && <span className="text-mini text-app-text-muted tabular-nums">{tr('editor.cursor', { line: cursorPos.line, col: cursorPos.col })}</span>}
           {!shownIsMedia && !(shownIsHtml && htmlPreview) && <WrapBtn active={wordWrap} onClick={toggleWrap} />}
           {shownIsMd && <PreviewBtn previewing={mdPreview} onClick={togglePreview} />}
@@ -383,8 +383,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         </>
       } />
 
-      {diff && <DiffModeStrip />}
-
+      <div className="under-chrome-strips peer flex shrink-0 flex-col has-data-[comparing=true]:min-h-0 has-data-[comparing=true]:flex-1">
       {opened && notice && (
         <Suspense fallback={null}>
           <UnsavedNotice
@@ -402,25 +401,11 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
           Markdown preview below registers the engine; media and the HTML
           preview register none and ⌘F falls back to the project search. */}
       <FindBar paneId={findPaneId} />
-
-      {/* I blocchi, con le loro azioni. Stanno anche QUI e non solo nel
-          pannello Git perche' dalla sidebar il diff si apre proprio come questa
-          tab: se ci fossero solo la', lo staging per blocco sarebbe una cosa
-          che esiste e che non si incontra mai. */}
-      {diff && diffProjectPath && (
-        <HunkActions
-          projectPath={diffProjectPath}
-          file={displayRel}
-          reloadKey={diffTick}
-          onApplied={() => setDiffTick(t => t + 1)}
-          seed={hunkSeed}
-        />
-      )}
-
+      </div>
       {/* Content area */}
-      <div className="flex-1 overflow-hidden peer-data-[comparing=true]/unsaved:hidden">
+      <div className="flex-1 overflow-hidden peer-has-data-[comparing=true]:hidden">
         {shownIsMedia ? (
-          <MediaViewer filePath={displayPath} mediaType={shownMediaType} filename={shownName} />
+          <div className="h-full pt-(--chat-gutter)"><MediaViewer filePath={displayPath} mediaType={shownMediaType} filename={shownName} /></div>
         ) : diff ? (
           <Suspense fallback={<EditorSkeleton />}>
             <DiffViewer
@@ -429,6 +414,17 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
               filename={shownName}
               darkMode={darkMode}
               findPaneId={findPaneId}
+              // The blocks with their actions, here too and not only in the Git
+              // pane: from the sidebar a diff opens as this tab. They scroll with it.
+              lead={diffProjectPath && (
+                <HunkActions
+                  projectPath={diffProjectPath}
+                  file={displayRel}
+                  reloadKey={diffTick}
+                  onApplied={() => setDiffTick(t => t + 1)}
+                  seed={hunkSeed}
+                />
+              )}
             />
           </Suspense>
         ) : mdPreview && shownIsMd ? (
@@ -436,7 +432,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
             <MarkdownPreview content={content} baseDir={shownMdBaseDir} findPaneId={findPaneId} />
           </Suspense>
         ) : htmlPreview && shownIsHtml ? (
-          <HtmlPreview filePath={displayPath} filename={shownName} />
+          <div className="h-full pt-(--chat-gutter)"><HtmlPreview filePath={displayPath} filename={shownName} /></div>
         ) : (
           <Suspense fallback={<EditorSkeleton />}>
             <CodeEditor
@@ -457,16 +453,13 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   );
 }
 
-/** The "Original (HEAD) | Modified (Working)" strip over a diff. */
-function DiffModeStrip() {
+/** Which two versions a diff compares, beside its path. */
+function DiffSides() {
   const tr = useT();
   return (
-    <div className="flex items-center gap-2 px-3 py-1 border-b border-app-border bg-elevated flex-shrink-0 text-mini text-app-text-muted">
-      <GitBranch size={12} className="text-amber-500 flex-shrink-0" />
-      <span>{tr('editor.original')}</span>
-      <span>|</span>
-      <span>{tr('editor.modified')}</span>
-    </div>
+    <span data-testid="file-diff-sides" className="flex items-center gap-1.5 whitespace-nowrap text-mini text-app-text-muted">
+      <GitBranch size={12} className="flex-shrink-0 text-amber-500" aria-hidden="true" />
+      {tr('editor.original')} | {tr('editor.modified')}
+    </span>
   );
 }
-

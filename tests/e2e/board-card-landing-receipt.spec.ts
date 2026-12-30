@@ -15,6 +15,7 @@
  *
  * @covers LAND-05
  */
+import { openCardMenu } from "./helpers/card-menu";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page, type APIRequestContext } from "@playwright/test";
@@ -209,7 +210,7 @@ test.describe("Board · la ricevuta del land arriva sulla card", () => {
 
         await didascalia(page, "Un click su «Landa su main»");
         await beat(page, 1000);
-        await card.getByTestId("task-choice-land").click();
+        await (await openCardMenu(card)).getByTestId("task-choice-land").click();
 
         // SECOND STATE: the receipt, on the card that took the click. The words
         // come from the i18n table, so what is pinned here is the queue's FACT:

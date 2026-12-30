@@ -116,6 +116,8 @@ export function useAnswerKeys(rootRef: RefObject<HTMLElement | null>, options: A
     const handle = (e: KeyboardEvent, fromComposer: boolean): boolean => {
       const o = latest.current;
       const target = e.target as HTMLElement;
+      // A control that is not of the question (the menu of a card): its keys are its own.
+      if (!fromComposer && target.closest('[data-answer-outside]')) return false;
       const els = optionsOf(root);
       const field = fieldOf(root);
       const act = questionKey(keyPress(e), {

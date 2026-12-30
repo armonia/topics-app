@@ -9,7 +9,7 @@ import '../../lib/i18n-board-words';
 import { ArrowDown, ArrowUp, GitBranch, GitPullRequest, MessageSquare, SquareKanban, type LucideIcon } from 'lucide-react';
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { WorkflowColumn } from '../../../../shared/workflow';
-import { columnOfTask } from '../../../../shared/workflow';
+import { columnOfCard } from '../../lib/reviewPlace';
 import { formatProjectFamilyLabel, projectFamilyLabel } from '../../../../shared/project-family';
 import { useT } from '../../hooks/useT';
 import { useToast } from '../Shared/Toast';
@@ -97,7 +97,7 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
   };
 
   const row = (task: BoardTask): ReactNode => {
-    const column = columnOfTask(columns as WorkflowColumn[], task);
+    const column = columnOfCard(columns as WorkflowColumn[], task);
     const chip = ownerChip(task, tr, personName);
     const ownerName = chip.label || tr(`board.owner.${chip.kind}`);
     const waits = taskWaitsOnPerson(task);
@@ -163,7 +163,7 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
 
   // `overflow-clip`, not `hidden`: it rounds the corners without making the box a scroll container, so the header stays sticky.
   const headerRow = (
-    <div role={grouped ? undefined : 'row'} className={`sticky top-0 z-10 grid shrink-0 items-center bg-app-inset ${grouped ? `overflow-clip ${BOX}` : 'border-b border-app-border'} ${layout.grid}`}>
+    <div role={grouped ? undefined : 'row'} data-line-at-bar="" className={`sticky top-(--chat-gutter) z-10 grid shrink-0 items-center bg-app-inset ${grouped ? `overflow-clip ${BOX}` : 'border-b border-app-border'} ${layout.grid}`}>
       {header('status', tr('board.table.col.status'), false)}
       {showProject && header('project', tr('board.table.col.project'), false, SquareKanban)}
       {header('title', tr('board.table.col.title'), false)}

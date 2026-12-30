@@ -197,10 +197,13 @@ test.describe("Tab Notification Badges", () => {
     const ws = await interceptWebSocket(page);
     await goWithTwoTabs(page);
 
+    const tabA = page.locator(`[data-pane-id="${topicA.id}"]`);
+    const widthOfTab = () => tabA.evaluate((el) => el.getBoundingClientRect().width);
+    const before = await widthOfTab();
+
     // Inject unread for topic A
     await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "finished", unread: 42 }));
 
-    const tabA = page.locator(`[data-pane-id="${topicA.id}"]`);
     const badge = tabA.locator("span").filter({ hasText: /^42$/ });
     const widthBefore = await tabA.evaluate((el) => el.getBoundingClientRect().width);
     await expect(badge).toBeVisible({ timeout: 5000 });
