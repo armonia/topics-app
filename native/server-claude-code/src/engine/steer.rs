@@ -70,9 +70,11 @@ impl Steering {
                 let Some(engine) = engine.upgrade() else { return };
                 let uuid = uuid::Uuid::new_v4().to_string();
                 let line = json!({ "type": "user", "uuid": uuid, "message": { "role": "user", "content": item.text } });
-                // Kept with the message before the CLI has it: a server that dies from here on asks the CLI.
+                // Listed before anything else: a turn that ends from here on takes it back and does
+                // not hand it to the next one. Kept with the message before the CLI has it: a
+                // server that dies from here on asks the CLI.
+                lock(&sent).insert(uuid.clone(), item.clone());
                 chat.written(&session, &item, &uuid);
-                lock(&sent).insert(uuid, item);
                 engine.with(id, |_, rec| rec.pp.io.write_stdin(&format!("{}\n", js::stringify(&line)), None));
             }),
         );
