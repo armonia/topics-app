@@ -4,7 +4,10 @@ import { COLUMN_GAP, NESTED_ISLAND, PROJECT_ISLAND, SIDEBAR_INDENT_STEP } from '
 
 const ground = (share: number): Keyframe => ({ opacity: share });
 
-type ShellProps = { open: boolean } & HTMLAttributes<HTMLDivElement>;
+type ShellProps = { open: boolean; /** The colour its open ground takes: a folder's own, a project's from its icon. None: the plain grey. */ tint?: string | null } & HTMLAttributes<HTMLDivElement>;
+
+/** The ground's colour, read by `[data-island-tint]` in index.css. */
+const tinted = (tint: string | null | undefined) => (tint ? { 'data-island-tint': '', style: { '--island-tint': tint } as CSSProperties } : {});
 
 /** A project's box in the column. Inside a folder (`member`) it sits on the folder's card instead, one step in. */
 export function ProjectShell({ member, ...props }: ShellProps & { member?: boolean }) {
@@ -12,18 +15,20 @@ export function ProjectShell({ member, ...props }: ShellProps & { member?: boole
 }
 
 /** The project's own box (`PROJECT_ISLAND`), always mounted: opening it only brings its ground in. */
-function OwnShell({ open, children, ...rest }: ShellProps) {
+function OwnShell({ open, tint, children, ...rest }: ShellProps) {
+  const { style, ...mark } = tinted(tint);
   const ref = useRef<HTMLDivElement>(null);
   useFoldAlong(ref, open, ground, { pseudoElement: '::before' });
   return (
     <div
       {...rest}
+      {...mark}
       ref={ref}
       data-sidebar-flip=""
       data-project-shell=""
       data-project-island={open ? '' : undefined}
       className={PROJECT_ISLAND}
-      style={{ '--row-gap': `${COLUMN_GAP}px` } as CSSProperties}
+      style={{ '--row-gap': `${COLUMN_GAP}px`, ...style } as CSSProperties}
     >
       {children}
     </div>
@@ -31,18 +36,18 @@ function OwnShell({ open, children, ...rest }: ShellProps) {
 }
 
 /** A folder inside a folder: open, it wraps what it holds like its parent does. */
-export function NestedFolderShell({ open, children, ...rest }: ShellProps) {
+export function NestedFolderShell({ open, tint, children, ...rest }: ShellProps) {
   const ref = useRef<HTMLDivElement>(null);
   useFoldAlong(ref, open, ground, { pseudoElement: '::before' });
   return (
-    <div {...rest} ref={ref} data-sidebar-flip="" data-project-island={open ? '' : undefined} className={NESTED_ISLAND}>
+    <div {...rest} {...tinted(tint)} ref={ref} data-sidebar-flip="" data-project-island={open ? '' : undefined} className={NESTED_ISLAND}>
       {children}
     </div>
   );
 }
 
 /** A box for the motion, no ground of its own. */
-function FolderMemberShell({ open: _open, children, ...rest }: ShellProps) {
+function FolderMemberShell({ open: _open, tint: _tint, children, ...rest }: ShellProps) {
   return (
     <div {...rest} data-sidebar-flip="" className="flex flex-col" style={{ marginLeft: SIDEBAR_INDENT_STEP }}>
       {children}
