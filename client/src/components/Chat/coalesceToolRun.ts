@@ -39,6 +39,7 @@
 
 import type { ChatMessage, ContentBlock, ToolCall } from '../../types';
 import { isMachineRow } from './machineRow';
+import type { ReplacedReport } from './rewrittenReport';
 
 /** Un item della lista: un messaggio, eventualmente portatore di altri. */
 export interface CoalescedMessage extends ChatMessage {
@@ -48,6 +49,8 @@ export interface CoalescedMessage extends ChatMessage {
    * l'ha, è un messaggio come prima.
    */
   mergedIds?: string[];
+  /** Older wordings of this message's report, oldest first (`rewrittenReport.ts`). */
+  replaced?: ReplacedReport[];
 }
 
 /**
@@ -144,7 +147,7 @@ function buildCarrier(run: ChatMessage[]): CoalescedMessage {
     if (m.toolCalls) for (const tc of m.toolCalls) toolCalls.push(tc);
     if (m.media) for (const p of m.media) media.push(p);
     if (i === 0) continue;
-    mergedIds.push(m.id);
+    mergedIds.push(...(m.mergedIds ?? [m.id]));
     // L'orario dell'item è quello dell'ULTIMA azione: è quando la corsa è
     // finita, ed è il numero che uno cerca guardando una riga di cronaca.
     timestamp = m.timestamp || timestamp;

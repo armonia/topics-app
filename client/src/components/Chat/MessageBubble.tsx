@@ -2,6 +2,8 @@ import { memo, useState, useCallback, useEffect, useMemo, useRef, type ReactNode
 import { useT, useLocale } from '../../hooks/useT';
 import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, Clock, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
 import { ReasoningOriginalButton } from './ReasoningOriginalButton';
+import { PreviousVersions, PreviousVersionsButton } from './PreviousVersions';
+import type { CoalescedMessage } from './coalesceToolRun';
 import { reasoningTextsOf } from './reasoningTexts';
 import { backgroundNoticeOf, cardBornOf, processExitOf, subagentResultOf } from './machineRow';
 import { CardBornLine } from './CardBornLine';
@@ -225,7 +227,10 @@ export const MessageBubble = memo(function MessageBubble({
     [msg],
   );
 
-  const grouped = idx > 0 && prev && prev.role === msg.role && msg.timestamp && prev.timestamp && (new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime() < 120000);
+  // Its older wordings (CHAT-REWRITE-01) live behind its menu: such a message
+  // keeps its own, also right after the work of the reply it rewrote.
+  const replaced = (msg as CoalescedMessage).replaced;
+  const grouped = !replaced && idx > 0 && prev && prev.role === msg.role && msg.timestamp && prev.timestamp && (new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime() < 120000);
   const dateSep = getDateSeparator(msg.timestamp, prev?.timestamp, tr, locale);
   const emojiMsg = isEmojiOnly(msg.content);
   const { isTouch, hasHover } = useMobile();
@@ -503,6 +508,9 @@ export const MessageBubble = memo(function MessageBubble({
               {msg.role === 'assistant' && msg.id && reasoningTexts.length > 0 && (
                 <ReasoningOriginalButton messageId={msg.id} texts={reasoningTexts} className={actionBtnClass} />
               )}
+              {replaced && (
+                <PreviousVersionsButton messageId={msg.id} count={replaced.length} className={actionBtnClass} />
+              )}
               <button onClick={() => onTogglePin(msg)} aria-pressed={isPinned} className={`w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center rounded ${isPinned ? 'text-yellow-500' : 'text-app-text-muted hover:text-yellow-500'}`} title={tr('chat.message.pin')} aria-label={tr('chat.message.pinAria')}>
                 <Pin size={14} />
               </button>
@@ -581,6 +589,7 @@ export const MessageBubble = memo(function MessageBubble({
             style={{ fontSize: `${fontSize}px`, overflowWrap: 'break-word', wordBreak: 'break-word' }}
           >
             <div ref={contentRef} className="message-content">
+              {replaced && <PreviousVersions messageId={msg.id} versions={replaced} />}
               {/* In a task chat the machine work of the turn goes behind ONE
                   closed row; everywhere else this is the transcript as it has
                   always been. `isMachineWork` decides, and the accordion opens
