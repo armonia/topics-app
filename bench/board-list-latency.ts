@@ -164,7 +164,8 @@ async function build(file: string): Promise<void> {
   const fs = await import("node:fs");
   const found = existsSync(src) ? src : join(work, "data", "topics.db");
   fs.copyFileSync(found, file);
-  rmSync(work, { recursive: true, force: true });
+  // Windows keeps the database locked while this process lives.
+  try { rmSync(work, { recursive: true, force: true }); } catch { /* left in the temp folder */ }
   const check = new Database(file);
   const count = (sql: string) => (check.query(sql).get() as { n: number }).n;
   console.log(`built ${file}: tasks=${count("SELECT COUNT(*) n FROM tasks")} comments=${count("SELECT COUNT(*) n FROM task_comments")}`
