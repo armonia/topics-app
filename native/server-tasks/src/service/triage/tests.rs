@@ -118,6 +118,30 @@ fn a_card_born_with_no_version_receives_one_with_its_why_and_undo_takes_it_back(
 }
 
 #[test]
+fn the_model_reads_what_each_version_holds_and_which_one_is_current() {
+    let db = with_version();
+    sql(&db, &format!(
+        "INSERT INTO plan_milestones (id, area_id, title, created_at, updated_at) VALUES ('early', 'back', 'Later', '{OLD}', '{OLD}');
+         UPDATE tasks SET text = 'Faster start' WHERE id = 'seed';"
+    ));
+    for (id, status) in [("second", "todo"), ("finished", "done"), ("elsewhere", "todo"), ("new", "backlog")] {
+        add(&db, id, status);
+    }
+    sql(&db, &format!(
+        "INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES
+           ('second', 'm', '{T0}'), ('finished', 'm', '{T0}'), ('elsewhere', 'early', '{T0}');"
+    ));
+    let ports = FakePorts::at(T0);
+    let prompt = TaskService::new(&db, &ports).triage_request("p", &["new".into()], false).unwrap().prompt;
+    let section = |from: &str, to: &str| prompt.split_once(&format!("\n{from}\n")).unwrap().1.split_once(&format!("\n{to}\n")).unwrap().0.to_string();
+    let versions = section("OPEN VERSIONS", "CURRENT VERSION");
+    assert!(versions.contains("- Next | 2 open cards: ") && versions.contains("Faster start") && versions.contains("second"), "{versions}");
+    assert!(!versions.contains("finished"), "{versions}");
+    assert!(versions.contains("- Later | 1 open cards: elsewhere"), "{versions}");
+    assert_eq!(section("CURRENT VERSION", "PROPOSED VERSIONS"), "- Next");
+}
+
+#[test]
 fn with_propose_the_card_stays_out_until_accepted() {
     let db = with_version();
     set_modes(&db, json!({ "version": "propose" }));
