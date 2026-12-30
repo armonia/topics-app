@@ -13,10 +13,11 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
+use topics_server_js::js_trim;
+use topics_server_rules::hooks_config;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const DEFAULT_TIMEOUT_MS: u64 = 10_000;
-const MAX_TIMEOUT_MS: u64 = 60_000;
+const DEFAULT_TIMEOUT_MS: u64 = hooks_config::DEFAULT_HOOK_TIMEOUT_MS as u64;
 const GRACE_AFTER_KILL_MS: u64 = 1_000;
 const MAX_CAPTURE: usize = 16_000;
 /// Tools whose `pre-tool` hooks run in the server route, not in the loop.
@@ -84,60 +85,30 @@ fn warn_once(problems: Vec<String>) {
     }
 }
 
-/// Every event of `HOOK_EVENTS`: the ones this host does not run belong to the server.
-const KNOWN_EVENTS: &[&str] = &["pre-tool", "post-tool", "session-start", "turn-end", "task-deliver", "worktree-create", "node-run"];
-
-/// `parseHooksConfig`: whatever is not the expected shape costs the entry, not the file, and is named in a warning.
+/// `parseHooksConfig`, keeping the events this host runs: the others belong to the server.
 fn parse(raw: &str) -> (Vec<Entry>, Vec<String>) {
-    if raw.trim().is_empty() {
-        return (Vec::new(), Vec::new());
+    if js_trim(raw).is_empty() {
+        return Default::default();
     }
     let parsed = match crate::json_text::parse(raw) {
         Ok(v) => v,
         Err(e) => return (Vec::new(), vec![format!("hooks.json is not valid JSON: {e}")]),
     };
-    let Some(list) = parsed.as_array().or_else(|| parsed["hooks"].as_array()) else {
-        return (Vec::new(), vec!["hooks.json must be an object with a \"hooks\" array".into()]);
-    };
-    let mut warnings = Vec::new();
-    let hooks = list.iter().enumerate().filter_map(|(i, e)| entry(i, e, &mut warnings)).collect();
+    let (declared, warnings) = hooks_config::entries(&parsed, Value::to_string);
+    let hooks = declared
+        .into_iter()
+        .filter_map(|hook| {
+            let event = match hook.event.as_str() {
+                "pre-tool" => Event::PreTool,
+                "post-tool" => Event::PostTool,
+                "session-start" => Event::SessionStart,
+                _ => return None,
+            };
+            let timeout_ms = hook.timeout_ms.map_or(DEFAULT_TIMEOUT_MS, |ms| ms as u64);
+            Some(Entry { event, cmd: hook.cmd, timeout_ms, tool: hook.tool })
+        })
+        .collect();
     (hooks, warnings)
-}
-
-fn entry(i: usize, e: &Value, warnings: &mut Vec<String>) -> Option<Entry> {
-    if !e.is_object() {
-        warnings.push(format!("hooks[{i}] is not an object and was dropped"));
-        return None;
-    }
-    let Some(name) = e["event"].as_str().filter(|n| KNOWN_EVENTS.contains(n)) else {
-        let said = e.get("event").map_or("undefined".to_string(), Value::to_string);
-        warnings.push(format!("hooks[{i}] names an unknown event {said} and was dropped (known: {})", KNOWN_EVENTS.join(", ")));
-        return None;
-    };
-    let Some(cmd) = e["cmd"].as_str().filter(|c| !c.trim().is_empty()) else {
-        warnings.push(format!("hooks[{i}] ({name}) has no \"cmd\" and was dropped"));
-        return None;
-    };
-    let asked_ms = e["timeoutMs"].as_f64().filter(|n| n.is_finite() && *n > 0.0);
-    if e.get("timeoutMs").is_some() && asked_ms.is_none() {
-        warnings.push(format!("hooks[{i}] ({name}) has a \"timeoutMs\" that is not a positive number; the default applies"));
-    }
-    let filters = matches!(name, "pre-tool" | "post-tool");
-    if e.get("tool").is_some_and(|t| !filters || !t.is_string()) {
-        warnings.push(format!("hooks[{i}] ({name}) declares \"tool\", which only a pre-tool or post-tool hook may use as a string; ignored"));
-    }
-    let event = match name {
-        "pre-tool" => Event::PreTool,
-        "post-tool" => Event::PostTool,
-        "session-start" => Event::SessionStart,
-        _ => return None,
-    };
-    Some(Entry {
-        event,
-        cmd: cmd.to_string(),
-        timeout_ms: asked_ms.map_or(DEFAULT_TIMEOUT_MS, |n| (n.round() as u64).min(MAX_TIMEOUT_MS)),
-        tool: e["tool"].as_str().filter(|t| filters && !t.is_empty()).map(str::to_string),
-    })
 }
 
 fn load() -> Vec<Entry> {

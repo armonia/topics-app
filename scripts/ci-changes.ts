@@ -125,7 +125,7 @@ export const PROCESS_GROUPS_TRIGGERS: readonly RegExp[] = [
   /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|pr-overlap-lib|check-e2e-touched|e2e-quarantine)\.ts$/,
   /^scripts\/claude-hooks\//,
   // The worktree birth the macOS leg runs is the turn host.
-  /^native\/(turn-host|server-js)\//,
+  /^native\/(turn-host|server-js|server-rules)\//,
 ];
 
 /** The Rust crates, the server the sidecar compiles, the native addon, and the tests the job runs. */
