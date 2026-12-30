@@ -2325,8 +2325,11 @@ export function MessageList({
       {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
         <LateRows key={viewKey} chat={topic.id}>
           <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
-          <PreviewTail topicId={topic.id} isMobile={isMobile} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
         </LateRows>
+      )}
+      {/* Outside the rows that wait: it is the last message, already here, and it is what a click paints first. */}
+      {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
+        <PreviewTail topicId={topic.id} isMobile={isMobile} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
       {waitingForFirstRows ? null : filteredMessages.length === 0 ? (
         /* Niente. Il vuoto di una chat lo disegna `ChatEmptyState`, dentro il

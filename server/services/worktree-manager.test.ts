@@ -302,6 +302,9 @@ describe("worktree-manager.del(): la cartella prima della riga", () => {
 /** The creations of a project stand in one line: waiting there is not a failure. @covers WORKTREE-24 */
 describe("worktree-manager: the line of creations", () => {
   let root: string, repo: string, orig: string | undefined;
+  /** The preload of the tests points every hook at nowhere: here one has to run. */
+  const hooksVar = Object.keys(process.env).find((k) => k.startsWith("GIT_CONFIG_KEY_") && process.env[k] === "core.hooksPath")?.replace("KEY", "VALUE");
+  const noHooks = hooksVar && process.env[hooksVar];
   const rows = new Map<string, Worktree>();
 
   beforeEach(() => {
@@ -317,8 +320,10 @@ describe("worktree-manager: the line of creations", () => {
     rows.clear();
     orig = process.env.TOPICS_WORKTREES_DIR;
     process.env.TOPICS_WORKTREES_DIR = join(root, "worktrees");
+    if (hooksVar) process.env[hooksVar] = join(repo, ".git", "hooks");
   });
   afterEach(() => {
+    if (hooksVar) process.env[hooksVar] = noHooks;
     if (orig === undefined) delete process.env.TOPICS_WORKTREES_DIR; else process.env.TOPICS_WORKTREES_DIR = orig;
     try { rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ }
   });

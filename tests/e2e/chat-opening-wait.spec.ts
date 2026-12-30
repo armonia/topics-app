@@ -62,7 +62,7 @@ const openWatched = (page: Page, id: string, end: string) => page.evaluate(({ id
       const row = [...shell.querySelectorAll('[data-testid="chat-message"]')].find((m) => (m.textContent ?? "").includes(end));
       probe.frames.push({
         t: Math.round(now - start),
-        loading: [...shell.querySelectorAll('[data-testid="chat-skeleton"], [data-preview-tail]')].some(painted),
+        loading: [...shell.querySelectorAll('[data-testid="chat-skeleton"]')].some(painted),
         top: row && painted(row) ? Math.round(row.getBoundingClientRect().top * 10) / 10 : null,
       });
     }
