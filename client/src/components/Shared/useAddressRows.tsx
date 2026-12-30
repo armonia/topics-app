@@ -45,7 +45,7 @@ export function useAddressRows({ paneId, chrome, typed, go, forget, onClose }: {
   return useMemo(() => {
     const page = (
       key: string, url: string, title: string,
-      opts: { favicon?: string; at?: number; mark?: string; forgets?: boolean },
+      opts: { favicon?: string; at?: number; mark?: string; forgets?: boolean; site?: boolean },
     ): NewTabRow => {
       const host = siteKeyOf(url);
       const text = title || prettyUrl(url);
@@ -53,9 +53,9 @@ export function useAddressRows({ paneId, chrome, typed, go, forget, onClose }: {
         key, kind: 'url', value: url, text, mark: opts.mark, enter: t('newTab.does.openPage'), run: () => go(url),
         icon: opts.favicon
           ? <BrowserFavicon url={url} faviconUrl={opts.favicon} size={ICON} />
-          : opts.at ? <History size={ICON} /> : <Globe size={ICON} />,
+          : opts.at && !opts.site ? <History size={ICON} /> : <Globe size={ICON} />,
         detail: text.includes(host) ? undefined : host,
-        aside: opts.at ? timeAgo(opts.at, undefined, undefined, 'short') : t('newTab.kind.page'),
+        aside: opts.site ? undefined : opts.at ? timeAgo(opts.at, undefined, undefined, 'short') : t('newTab.kind.page'),
         forget: opts.forgets ? () => forget(url) : undefined,
       };
     };
@@ -88,14 +88,15 @@ export function useAddressRows({ paneId, chrome, typed, go, forget, onClose }: {
     }
 
     const been = history.filter((u) => u !== current).slice(0, SUGGESTIONS);
-    return [
-      ...been.map((url) => {
-        const seen = pages.find((p) => p.url === url);
-        return page(`been:${url}`, url, seen?.title ?? '', { favicon: seen?.favicon, at: seen?.at });
-      }),
-      ...rankSites(sites, SUGGESTIONS)
-        .filter((s) => s.url !== current && !been.includes(s.url))
-        .map((s) => page(`site:${s.host}`, s.url, s.title || s.host, { favicon: s.favicon, at: s.lastVisit, forgets: true })),
-    ];
+    const here = been.map((url) => {
+      const seen = pages.find((p) => p.url === url);
+      return page(`been:${url}`, url, seen?.title ?? '', { favicon: seen?.favicon, at: seen?.at });
+    });
+    const elsewhere = rankSites(sites, SUGGESTIONS)
+      .filter((s) => s.url !== current && !been.includes(s.url))
+      .map((s) => page(`site:${s.host}`, s.url, s.title || s.host, { favicon: s.favicon, at: s.lastVisit, forgets: true, site: true }));
+    if (here[0]) here[0].heading = t('tabSheet.address.thisTab');
+    if (elsewhere[0]) elsewhere[0].heading = t('tabSheet.address.sites');
+    return [...here, ...elsewhere];
   }, [typed, index, history, current, pages, sites, go, forget, onClose, t]);
 }

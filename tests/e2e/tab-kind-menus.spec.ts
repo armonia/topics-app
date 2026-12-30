@@ -250,7 +250,9 @@ test.describe("the Mac's files", () => {
 
     await tab.getByTestId("pane-tab-label").click();
     await expect(pathInput(page)).toHaveValue("Projects");
-    await expect(page.getByTestId("tab-address-suggestions").getByRole("option"), "the folders inside it").toHaveText([/atelier/]);
+    const beside = page.getByTestId("tab-address-suggestions").getByRole("option");
+    await expect(beside.filter({ hasText: "Documents" }), "untouched, the folders beside it").toHaveCount(1);
+    await expect(beside.filter({ hasText: "Projects" }), "the open one says so").toContainText("aperta");
     await photos(page, "path-folder");
     await page.keyboard.type("Projects/atelier");
     await page.keyboard.press("Enter");

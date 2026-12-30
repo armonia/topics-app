@@ -11,7 +11,7 @@
  * text field inside a `role="tab"` is not one for a screen reader.
  * `glass-surface` is what the native occlusion watcher looks for.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreVertical } from 'lucide-react';
 import { BrowserFavicon } from '../Browser/BrowserFavicon';
@@ -248,16 +248,18 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
         <div className="@container/newtab overflow-y-auto overscroll-contain border-t border-app-border" style={{ maxHeight: place.listMax }}>
           <div id={listId} role="listbox" aria-label={t('newTab.results')} data-testid="tab-address-suggestions" className="p-1.5">
             {rows.map((row, i) => (
-              <NewTabOption
-                key={row.key}
-                row={row}
-                id={`${listId}-${i}`}
-                optionRef={i === current ? activeRef : undefined}
-                active={i === current}
-                tall={isMobile}
-                forgetLabel={row.forget ? t('newTab.forget', { host: siteKeyOf(row.value) }) : ''}
-                onHover={() => setActive(i)}
-              />
+              <Fragment key={row.key}>
+                {row.heading && <div role="presentation" data-testid="tab-address-heading" className="px-2.5 pt-1.5 pb-0.5 text-mini text-app-text-muted">{row.heading}</div>}
+                <NewTabOption
+                  row={row}
+                  id={`${listId}-${i}`}
+                  optionRef={i === current ? activeRef : undefined}
+                  active={i === current}
+                  tall={isMobile}
+                  forgetLabel={row.forget ? t('newTab.forget', { host: siteKeyOf(row.value) }) : ''}
+                  onHover={() => setActive(i)}
+                />
+              </Fragment>
             ))}
           </div>
           <NewTabKeys enter={t('newTab.does.open')} more={[{ key: 'Esc', does: t('tabSheet.address.restore') }]} />

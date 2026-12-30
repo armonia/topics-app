@@ -4277,8 +4277,11 @@ colonna né uscire dalla finestra.
 di un progetto, dei File del Mac o di un progetto SHALL aprire lo stesso campo con
 il percorso: relativo al progetto per un file, relativo alla cartella home per i
 File del Mac, il nome per un progetto. Sotto SHALL esserci i file accanto (o
-quelli il cui percorso contiene ciò che si scrive), le sottocartelle, o gli altri
-progetti; Invio SHALL aprire la riga scelta, o la cartella scritta. La tab dei
+quelli il cui percorso contiene ciò che si scrive); per una cartella quelle accanto,
+con quella aperta per prima (scritto un percorso, quelle dentro); per un progetto
+tutti, con quello aperto per primo. Invio SHALL aprire la riga scelta, o la cartella
+scritta. Sotto l'indirizzo, le pagine da cui viene la scheda e i siti visitati
+SHALL stare ciascuno sotto il suo titoletto. La tab dei
 File del Mac SHALL dire la cartella in cui si è, e il percorso NON SHALL essere
 ripetuto in una riga sotto la tab né nel menu dei comandi del file. Sul telefono
 il tocco sul titolo apre il campo.

@@ -89,10 +89,12 @@ function FolderPathField({ chrome, ...field }: FieldProps & { chrome: FolderPane
   const [typed, setTyped] = useState<string | null>(null);
   const { home, folder, children, go } = chrome;
   const short = under(home, folder);
-  // The folder whose inside is proposed: what is typed up to its last separator.
+  // The folder whose inside is proposed: what is typed up to its last separator;
+  // untouched, the one that holds the open folder, so that its neighbours show.
   const sep = separatorOf(home);
   const cut = typed?.lastIndexOf(sep) ?? -1;
-  const parent = typed === null ? folder : cut < 0 ? home : typed.startsWith(sep) ? typed.slice(0, cut) : joinPath(home, typed.slice(0, cut));
+  const beside = folder === home ? folder : folderOf(folder);
+  const parent = typed === null ? beside : cut < 0 ? home : typed.startsWith(sep) ? typed.slice(0, cut) : joinPath(home, typed.slice(0, cut));
   const [read, setRead] = useState<{ path: string; names: string[] }>({ path: '', names: [] });
   useEffect(() => {
     if (parent === folder) return;
@@ -109,13 +111,14 @@ function FolderPathField({ chrome, ...field }: FieldProps & { chrome: FolderPane
   const open = (path: string) => { onClose(); go(path); };
   const rows: NewTabRow[] = names
     .filter((name) => (last.startsWith('.') || !name.startsWith('.')) && name.toLocaleLowerCase().startsWith(last))
-    .sort((a, b) => a.localeCompare(b))
+    .sort((a, b) => Number(joinPath(parent, b) === folder) - Number(joinPath(parent, a) === folder) || a.localeCompare(b))
     .slice(0, ROWS)
     .map((name) => {
       const path = joinPath(parent, name);
       return {
         key: path, kind: 'folder', value: path, icon: <Folder size={ICON} />,
         text: name, detail: under(home, parent) || undefined,
+        aside: t(path === folder ? 'tabSheet.row.current' : 'tabSheet.row.folder'),
         enter: t('tabSheet.does.open'), run: () => open(path),
       };
     });
@@ -150,12 +153,13 @@ function ProjectJumpField({ projectPath, ...field }: FieldProps & { projectPath:
   };
   const wanted = typed?.trim().toLocaleLowerCase() ?? '';
   const rows: NewTabRow[] = paths
-    .filter((path) => (wanted ? `${getProjectLabel(path)} ${path}`.toLocaleLowerCase().includes(wanted) : path !== projectPath))
-    .sort((a, b) => getProjectLabel(a).localeCompare(getProjectLabel(b)))
+    .filter((path) => !wanted || `${getProjectLabel(path)} ${path}`.toLocaleLowerCase().includes(wanted))
+    .sort((a, b) => Number(b === projectPath) - Number(a === projectPath) || getProjectLabel(a).localeCompare(getProjectLabel(b)))
     .slice(0, ROWS)
     .map((path) => ({
-      key: path, kind: 'project', value: path, icon: <ProjectFavicon path={path} size={ICON} />,
+      key: path, kind: 'project', value: path, icon: <ProjectFavicon path={path} size={ICON} fallback={<Folder size={ICON} />} />,
       text: getProjectLabel(path), mark: typed ?? undefined,
+      aside: t(path === projectPath ? 'tabSheet.row.currentProject' : 'tabSheet.project'),
       enter: t('tabSheet.does.open'), run: () => open(path),
     }));
   const source: FieldSource = {

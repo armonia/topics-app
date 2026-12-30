@@ -4,6 +4,11 @@ import type { Dict } from './i18n-types';
 const TAB_SHEET_IT: Dict = {
   'tabSheet.level.thisTab': 'Questa tab',
   'tabSheet.level.devices': 'Su altri dispositivi',
+  'tabSheet.address.thisTab': 'In questa scheda',
+  'tabSheet.address.sites': 'Siti',
+  'tabSheet.row.current': 'aperta',
+  'tabSheet.row.folder': 'Cartella',
+  'tabSheet.row.currentProject': 'aperto',
   'tabSheet.split': 'Dividi',
   'tabSheet.address.restore': 'rimette com’era',
   'tabSheet.share': 'Condividi',
