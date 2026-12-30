@@ -1,5 +1,35 @@
 [
   {
+    "version": "2.5.189",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "one silent address of the relay no longer keeps the phone out (#6579)",
+          "en": "",
+          "scope": "relay",
+          "breaking": false
+        },
+        {
+          "it": "the pictures of a version no longer freeze the window (#6602)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "minimatch past its slow-compile advisory (#6600)",
+          "en": "",
+          "scope": "deps",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.188",
     "date": "2026-12-30",
     "sections": {
