@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { openTwoDevices, tabFor, closeTabViaX } from "./helpers/multi-client";
-import { resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
+import { resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 
@@ -84,15 +84,7 @@ test.describe("Cross-device browser tab close (tombstone eviction)", () => {
     const closePane = `browser:e2e-cdsheet-${stamp}`;
 
     const dev = await openTwoDevices(browser, {
-      // With an address: a blank page has a field of its own, and none on its tab.
-      seed: (request) => seedPaneStore(request, () => ({
-        panes: {
-          __dashboard__: { id: "__dashboard__", type: "dashboard", title: "", openedAt: stamp },
-          [closePane]: { id: closePane, type: "browser", title: "Listino", url: "https://negozio.test/listino", openedAt: stamp },
-        },
-        groups: { "group:default": { id: "group:default", paneIds: ["__dashboard__", closePane], splitRatio: 1, splitAxis: "horizontal" } },
-        projects: {}, groupOrder: ["group:default"], closedStack: [],
-      })),
+      seed: (request) => resetPaneStore(request, ["__dashboard__", closePane]),
     });
 
     try {
@@ -107,14 +99,14 @@ test.describe("Cross-device browser tab close (tombstone eviction)", () => {
       await expect(browserB).toHaveAttribute("data-active", "false", { timeout: 15000 });
       await browserB.getByTestId("pane-tab-label").click();
       await expect(browserB).toHaveAttribute("data-active", "true", { timeout: 15000 });
-      const fieldB = dev.pageB.getByTestId("tab-address-field");
+      const sheetB = dev.pageB.getByTestId("tab-sheet");
       await browserB.getByTestId("pane-tab-label").click();
-      await expect(fieldB, "the click edits the address on device B").toBeVisible({ timeout: 30000 });
+      await expect(sheetB, "the click opened the sheet on device B").toBeVisible({ timeout: 30000 });
 
       await closeTabViaX(dev.pageA, closePane);
 
       await expect(tabFor(dev.pageB, closePane)).toHaveCount(0, { timeout: 15000 });
-      await expect(fieldB, "the field went away with its tab").toHaveCount(0);
+      await expect(sheetB, "the sheet went away with its tab").toHaveCount(0);
       await expect(dashboardB, "the tab bar itself is still there").toBeVisible();
     } finally {
       await dev.dispose();

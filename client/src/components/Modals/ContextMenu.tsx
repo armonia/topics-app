@@ -248,8 +248,8 @@ function ColorLevel({ topic, onPick }: { topic: Topic; onPick: (color: string) =
 
 type MoveTo = (to: Parameters<ReturnType<typeof useMoveChat>>[1], parentName?: string | null) => void;
 
-/** Where the chat can go, here and in the tab's sheet. Mounted with its level, so the projects are asked for only then. */
-export function MoveLevel({ topic, parentKey, targets, onMove }: {
+/** Where the chat can go. Mounted with its level, so the projects are asked for only then. */
+function MoveLevel({ topic, parentKey, targets, onMove }: {
   topic: Topic;
   parentKey: string | null;
   targets: NonNullable<ContextMenuProps['moveTargets']>;

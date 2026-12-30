@@ -179,7 +179,7 @@ test.describe.serial("Gruppi (Spazi)", () => {
     // ABILITATA: senza, una tab spostata non tornerebbe più indietro (il bug era
     // che il sottomenu leggeva una pane ricostruita, senza `spaceId`).
     await openTabSheet(page, tabAinSpace);
-    await openSheetLevel(page, "this-tab");
+    await openSheetLevel(page, "layout");
     // Scoped al LIVELLO: "Principale" è anche il nome sull'intestazione della
     // sua card, e senza lo scope il locator è ambiguo.
     const mainEntry = (await openSheetLevel(page, "move-to-group")).getByRole("menuitem", { name: "Principale", exact: true });

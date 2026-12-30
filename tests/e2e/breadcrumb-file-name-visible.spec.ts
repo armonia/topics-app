@@ -2,11 +2,11 @@
  * THE NAME OF AN OPEN FILE AND ITS FOLDERS ARE ALWAYS WITHIN REACH.
  *
  * The path has no row of its own (CHROME-UNDER-04). On a phone the title bar
- * says the name, cut when it must be, and one tap turns it into the whole path,
- * to read and to edit (TABSHEET-01). Wide, with the tabs
+ * says the name, and one button opens the whole path: there the folders shrink
+ * with an ellipsis and the name stays whole (card bc2000d5). Wide, with the tabs
  * in a strip, the tab says the name and the folders stand on the bar.
  *
- * CRUMB-NAME-01  375px: deep file, one tap on the title says its whole path, the sheet its whole name
+ * CRUMB-NAME-01  375px: deep file, name whole inside the opened path
  * CRUMB-NAME-02  1520px: every folder on the bar, none truncated
  */
 import { expect } from "@playwright/test";
@@ -65,7 +65,7 @@ test.describe("Breadcrumb: file name always visible", () => {
   test.describe("phone", () => {
     test.use({ viewport: { width: 375, height: 812 } });
 
-    test("CRUMB-NAME-01: one tap on the title says the whole path, and the sheet the whole name", async ({ fileExplorerPage, page }) => {
+    test("CRUMB-NAME-01: the file name sits whole inside the viewport", async ({ fileExplorerPage, page }) => {
       test.info().annotations.push({ type: "spec", description: "FILE-01" });
       // On a phone the project opens on its chat and the tree sits behind the
       // "File" button of the rail, so `gotoProject` stops short of the tree.
@@ -75,22 +75,10 @@ test.describe("Breadcrumb: file name always visible", () => {
       // The tree is a drawer over the file: tap the dimmed area to read the file.
       await page.mouse.click(vwRightEdge(page), 400);
 
-      const title = page.getByTestId("mobile-pane-title");
-      await expect(title.getByTestId("mobile-pane-title-text")).toHaveText(FILE_NAME, { timeout: 10000 });
-      // The path is written in one place: the title, and nowhere below it.
-      await expect(page.locator('[data-testid="breadcrumb-nav"]:visible')).toHaveCount(0);
-      await title.click();
-      const field = page.getByTestId("tab-path-input");
-      await expect(field).toBeFocused();
-      await expect(field, "every folder and the name").toHaveValue([...FOLDERS, FILE_NAME].join("/"));
-      await expect(field).toBeInViewport({ ratio: 1 });
-      await page.keyboard.press("Escape");
-      await expect(field).toHaveCount(0);
-
-      // Held, a title that is cut is said whole.
-      await title.click({ button: "right" });
-      const name = page.getByTestId("tab-sheet-title");
-      await expect(name).toHaveText(FILE_NAME);
+      await page.getByTestId("file-commands-open").click();
+      const crumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
+      const name = crumb.getByRole("button", { name: FILE_NAME, exact: true });
+      await expect(name).toHaveText(FILE_NAME, { timeout: 10000 });
 
       await expect(name).toBeInViewport({ ratio: 1 });
       const box = (await name.boundingBox())!;
@@ -99,6 +87,8 @@ test.describe("Breadcrumb: file name always visible", () => {
       expect(box.x + box.width, "name ends inside the viewport").toBeLessThanOrEqual(vw);
       // Whole, not ellipsised: the text is not clipped by its own box.
       expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      // The path did not fit, so the folders were cut and an ellipsis says so.
+      await expect(crumb.getByTestId("breadcrumb-ellipsis")).toBeVisible();
 
       await page.screenshot({ path: join(process.env.CRUMB_SHOT_DIR ?? test.info().outputDir, "breadcrumb-375.png") });
     });

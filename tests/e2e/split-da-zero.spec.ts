@@ -34,7 +34,7 @@ const cells = (page: Page) => page.locator("[data-split-card]");
 const TITLE = '[data-testid="cell-title-tab"] [role="tab"]';
 const row = (page: Page, name: string) => page.locator(`[role="treeitem"][aria-label="${name}"]`).first();
 
-/** The Layout level of the row's menu, then one side. */
+/** The row menu's Layout level, then one side. */
 async function openBeside(page: Page, name: string, side: RegExp): Promise<void> {
   await row(page, name).click({ button: "right" });
   await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();

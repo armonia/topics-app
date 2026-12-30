@@ -1,8 +1,8 @@
 ### Requirement: LAYOUT-TITLE-02 — Il titolo dice dove sei, e ogni livello si clicca
 
 Prima del nome il titolo SHALL portare i livelli sopra: il progetto, poi la chat
-da cui un sotto-agente dipende (tutte, se sono più d'una) o le cartelle di un
-file, tutte, così il percorso è detto intero una volta sola. Senza livelli sopra resta il solo nome. Dentro un progetto a un solo
+da cui un sotto-agente dipende (tutte, se sono più d'una) o la cartella di un
+file. Senza livelli sopra resta il solo nome. Dentro un progetto a un solo
 gruppo il titolo SHALL essere la tab della pane davanti, di qualunque tipo, e la
 tab del progetto SHALL diventare il livello prima, con il suo menu del tasto
 destro e il suo trascinamento.

@@ -1,6 +1,6 @@
 /**
  * THE ROWS OF THE TAB SHEET THAT ARE CONTROLS, not commands: the page zoom and
- * the device (pressed twice in a row, so they never close the sheet), the
+ * the device (pressed twice in a row, so they never close their level), the
  * console and downloads lists (popovers of their own, marked as the sheet's),
  * the session switches and the rename. `buildTabSheetEntries`
  * places them, `TabSheetBody` draws the rest; loaded with the body.
@@ -22,10 +22,6 @@ import { menuRowClass } from '../Sidebar/menuRow';
 import type { TabSheetDoor } from '../../state/tabSheet';
 import type { TabSheetTarget } from './tabSheetTypes';
 import { DEVICE_LABEL_KEY } from './tabSheetEntries';
-import { StripKeys } from './tabSheetStrip';
-import { useTopics, useWorkspaceProjects } from '../../contexts/TopicsContext';
-import { useMoveChat } from '../../hooks/useMoveChat';
-import { MoveLevel } from '../Modals/ContextMenu';
 
 /** One glyph per device mode, never the same twice. */
 const DEVICE_GLYPH: Record<DeviceMode, typeof Monitor> = {
@@ -41,23 +37,6 @@ export interface ControlRenderers {
   onClose: () => void;
   toast: ReturnType<typeof useToast>;
   t: ReturnType<typeof useT>;
-}
-
-/** Where this chat can go: the level of the chat's own menu, unchanged. */
-function MoveChatControl({ target, onClose }: { target: TabSheetTarget; onClose: () => void }) {
-  const topics = useTopics();
-  const projects = useWorkspaceProjects();
-  const moveChat = useMoveChat();
-  const topic = target.pane.topicId ? topics[target.pane.topicId] : undefined;
-  if (!topic) return null;
-  return (
-    <MoveLevel
-      topic={topic}
-      parentKey={topic.subagentOf ?? topic.adoptedBy ?? null}
-      targets={{ topics, projects }}
-      onMove={(to, parentName = null) => { onClose(); void moveChat(topic, to, parentName); }}
-    />
-  );
 }
 
 /** The rows that are controls: they act in place and keep the level open. */
@@ -79,64 +58,68 @@ export function ControlRow({ id, controls }: { id: string; controls: ControlRend
     );
   }
 
-  if (id === 'move-chat') return <MoveChatControl target={target} onClose={onClose} />;
-
   if (!chrome || !c) return null;
 
-  if (id === 'page') {
-    // Zoom and device on one row. Controls, not commands: pressed twice in a
-    // row, so they never close the sheet (TABSHEET-02).
+  if (id === 'zoom' && c.setZoom) {
+    // A control, not a command: it is pressed twice in a row, so it never
+    // closes the level (TABSHEET-02).
+    return (
+      <div className="px-3 py-1 flex items-center gap-2" data-testid="browser-tab-zoom">
+        <span className="flex-1 text-compact text-app-text">{t('browser.tab.zoom')}</span>
+        <div className="flex items-center rounded-md border border-app-border-input overflow-hidden">
+          <button type="button" onClick={() => c.setZoom?.(-1)} title={t('browser.dev.zoomOut')} aria-label={t('browser.dev.zoomOut')} data-testid="browser-tab-zoom-out"
+            className="w-6 h-6 coarse:w-11 coarse:h-11 flex items-center justify-center hover:bg-app-hover text-app-text-secondary">
+            <Minus size={12} />
+          </button>
+          <button type="button" onClick={() => c.setZoom?.('reset')} title={t('browser.dev.zoomReset')} data-testid="browser-tab-zoom-reset"
+            className={`px-1.5 h-6 coarse:h-11 text-mini tabular-nums hover:bg-app-hover ${Math.round(chrome.zoom) !== 100 ? 'text-primary font-medium' : 'text-app-text-tertiary'}`}>
+            {Math.round(chrome.zoom)}%
+          </button>
+          <button type="button" onClick={() => c.setZoom?.(1)} title={t('browser.dev.zoomIn')} aria-label={t('browser.dev.zoomIn')} data-testid="browser-tab-zoom-in"
+            className="w-6 h-6 coarse:w-11 coarse:h-11 flex items-center justify-center hover:bg-app-hover text-app-text-secondary">
+            <Plus size={12} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (id === 'device' && c.setDevice) {
+    const DeviceGlyph = DEVICE_GLYPH[chrome.deviceMode] ?? Monitor;
     const applySize = () => {
       const w = parseInt(cw, 10);
       const h = parseInt(ch, 10);
       if (w > 0 && h > 0) c.setDevice?.('custom', { width: w, height: h });
     };
-    const zoom = `${Math.round(chrome.zoom)}%`;
     return (
       <>
-        <StripKeys className="px-2 py-0.5 flex items-center" testId="browser-tab-page">
-          {c.setZoom && (
-            <div className="flex items-center" data-testid="browser-tab-zoom">
-              <button type="button" role="menuitem" onClick={() => c.setZoom?.(-1)} title={t('browser.dev.zoomOut')} aria-label={t('browser.dev.zoomOut')} data-testid="browser-tab-zoom-out"
-                className="w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center rounded-md hover:bg-app-hover text-app-text-secondary">
-                <Minus size={14} />
-              </button>
-              <button type="button" role="menuitem" onClick={() => c.setZoom?.('reset')} title={t('browser.dev.zoomReset')} aria-label={t('tabSheet.zoomValue', { n: zoom })} data-testid="browser-tab-zoom-reset"
-                className={`min-w-11 h-7 coarse:h-11 rounded-md text-mini tabular-nums hover:bg-app-hover ${Math.round(chrome.zoom) !== 100 ? 'text-primary font-medium' : 'text-app-text-secondary'}`}>
-                {zoom}
-              </button>
-              <button type="button" role="menuitem" onClick={() => c.setZoom?.(1)} title={t('browser.dev.zoomIn')} aria-label={t('browser.dev.zoomIn')} data-testid="browser-tab-zoom-in"
-                className="w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center rounded-md hover:bg-app-hover text-app-text-secondary">
-                <Plus size={14} />
-              </button>
-            </div>
-          )}
-          <div className="flex-1" />
-          {c.setDevice && (
-            <div className="flex items-center" data-testid="browser-tab-device">
-              {(['desktop', 'mobile', 'tablet', 'auto', 'custom'] as DeviceMode[]).map((m) => {
-                const G = DEVICE_GLYPH[m];
-                const on = chrome.deviceMode === m;
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => { if (m === 'custom') setSizing(true); else { setSizing(false); c.setDevice?.(m); } }}
-                    title={t('browser.dev.device', { name: t(DEVICE_LABEL_KEY[m]) })}
-                    aria-label={t(DEVICE_LABEL_KEY[m])}
-                    aria-pressed={on}
-                    data-testid={`browser-tab-device-${m}`}
-                    className={`w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center rounded-md hover:bg-app-hover ${on ? 'text-primary bg-app-hover' : 'text-app-text-secondary'}`}
-                  >
-                    <G size={14} />
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </StripKeys>
-        {c.setDevice && (sizing || chrome.deviceMode === 'custom') && (
+        <div className="px-3 py-1 flex items-center gap-2" data-testid="browser-tab-device">
+          <span className="flex-1 text-compact text-app-text flex items-center gap-1.5">
+            <DeviceGlyph size={13} className="text-app-text-tertiary" />
+            {t('browser.tab.device')}
+          </span>
+          <div className="flex items-center rounded-md border border-app-border-input overflow-hidden">
+            {(['desktop', 'mobile', 'tablet', 'auto', 'custom'] as DeviceMode[]).map((m) => {
+              const G = DEVICE_GLYPH[m];
+              const on = chrome.deviceMode === m;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => { if (m === 'custom') setSizing(true); else { setSizing(false); c.setDevice?.(m); } }}
+                  title={t('browser.dev.device', { name: t(DEVICE_LABEL_KEY[m]) })}
+                  aria-label={t(DEVICE_LABEL_KEY[m])}
+                  aria-pressed={on}
+                  data-testid={`browser-tab-device-${m}`}
+                  className={`w-6 h-6 coarse:w-11 coarse:h-11 flex items-center justify-center hover:bg-app-hover ${on ? 'text-primary bg-app-hover' : 'text-app-text-secondary'}`}
+                >
+                  <G size={12} />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {(sizing || chrome.deviceMode === 'custom') && (
           <div className="px-3 pb-1 flex items-center gap-1 justify-end" data-testid="browser-tab-device-size">
             <input value={cw} onChange={(e) => setCw(e.target.value)} placeholder="W" inputMode="numeric" aria-label={t('browser.dev.width')}
               className="w-14 px-1 py-0.5 text-mini bg-surface border border-app-border-input rounded text-app-text-heading" />

@@ -24,7 +24,7 @@ hermetic(test);
  *
  * They are gone. What the pane IS now reaches the tab as ONE icon between
  * favicon and title, drawn only when this pane is not the default kind, and the
- * two switches live in the Tools level of the tab's sheet.
+ * two switches live in the Session section of the tab's sheet.
  *
  * WHAT THIS FILE WOULD CATCH THAT THE OTHER FOUR DO NOT. `browser-engine-switch`
  * and `browser-dom-cobrowse` prove the switches WORK where they now are, and
@@ -131,7 +131,7 @@ test.describe("TOPIC-BROWSER-03 — niente di permanente sopra la pagina", () =>
       // The two switches are in the sheet, where a click can reach them — this
       // is the surface that replaced the two pills.
       await openTabSheet(page);
-      // In the Tools level of the sheet (TABSHEET-03), opened beside it.
+      // In the Session level of the sheet (TABSHEET-03), opened beside it.
       const engine = await revealInTabSheet(page, "browser-tab-engine");
       await expect(engine).toBeVisible({ timeout: 10_000 });
       // The server's Playwright is NOT labelled «Nativo»: that word already

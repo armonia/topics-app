@@ -36,9 +36,9 @@ import {
   pathOf, sortEntries, typedRow, useHomeSession, type HomePlaceId, type HomeSession, type Sort, type SortKey,
 } from '../../lib/homeFiles';
 import { commandOf, keep, NOTHING, select, selectAll, type FileCommand, type SelectMode, type Selection } from '../../lib/homeFilesSelection';
-import { publishPaneSheetChrome, retirePaneSheetChrome } from '../../state/paneSheetChrome';
 import { HomeFilePreview } from './HomeFilePreview';
 import { HomeFilesList, HOME_FILES_DRAG } from './HomeFilesList';
+import { HomeTrail } from './HomeTrail';
 import { ConsentCard, ElsewhereCard, PermissionCard } from './HomeFilesDoors';
 
 addCatalogue('it', HOME_FILES_IT);
@@ -477,21 +477,6 @@ function HomeFiles({ session }: { session: HomeSession }) {
     ...(projectsPlace ? [{ path: projectsPlace, label: nameOf(projectsPlace), icon: Folder }] : []),
     ...pinned.filter((path) => !own.has(path)).map((path) => ({ path, label: nameOf(path), icon: Folder })),
   ]);
-  const childFolders = useMemo(() => (folder?.entries ?? []).filter((e) => e.kind === 'folder').map((e) => e.name), [folder]);
-  useEffect(() => {
-    publishPaneSheetChrome('home-files', {
-      kind: 'folder', folder: folder?.path ?? '', home: session.home, children: childFolders,
-      go: (path) => go(path),
-      newFile: () => { void create('file'); },
-      newFolder: () => { void create('folder'); },
-      systemFiles: {
-        on: systemFiles,
-        toggle: () => setSystemFiles((was) => { store(HIDDEN_KEY, was ? 'hidden' : 'shown'); return !was; }),
-      },
-      find: () => { if (searchField.current) searchField.current.focus(); else openCommands.current?.(); },
-    });
-  }, [folder, session.home, childFolders, go, create, systemFiles]);
-  useEffect(() => () => retirePaneSheetChrome('home-files'), []);
   const here = places.filter((p) => current === p.path || (p.path !== session.home && (current.startsWith(`${p.path}/`) || current.startsWith(`${p.path}\\`)))).sort((a, b) => b.path.length - a.path.length)[0];
   const revealLabel = tr(revealLabelKey(navigator.platform));
   const item = (icon: LucideIcon, label: string, act: () => void, testId?: string): ReactNode => (
@@ -501,8 +486,8 @@ function HomeFiles({ session }: { session: HomeSession }) {
     && item(pinned.includes(path) ? PinOff : Pin, tr(pinned.includes(path) ? 'homeFiles.unpin' : 'homeFiles.pin'), () => pin(path), 'home-files-menu-pin');
   const readable = chosen.length > 0 && chosen.every((e) => e.kind === 'file' && !e.secret);
 
-  // The folder is not written here: the tab says it and edits it (TABSHEET-01).
   // On the title's bar where there is room, in its menu where there is not.
+  const place = <HomeTrail home={session.home} path={current} onOpen={go} places={places} />;
   const reveal = <Button variant="outline" icon={FolderSearch} onClick={() => showOutside(chosenPaths[0] ?? current, chosenPaths.length === 0)} testId="home-files-reveal">{revealLabel}</Button>;
   const search = (width: string) => (
     <TextField
@@ -534,6 +519,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
         {(tier) => tier === 0 ? (
           <CommandsMenu testId="home-files-commands" openRef={openCommands}>
             <div className="@container/home flex flex-col gap-3 px-3 pb-3 pt-1">
+              {place}
               {search('w-full')}
               <div className="flex flex-wrap gap-2">
                 {reveal}
@@ -544,6 +530,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
           </CommandsMenu>
         ) : (
           <>
+            <div className={`@container/home flex justify-end ${tier > 1 ? 'w-[32cqw]' : 'w-[24cqw]'}`}>{place}</div>
             {search(tier > 1 ? 'w-44' : 'w-28')}
             {tier > 1 && reveal}
             <div ref={newButton} className="shrink-0">

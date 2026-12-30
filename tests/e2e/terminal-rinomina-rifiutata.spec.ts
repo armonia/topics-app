@@ -60,7 +60,7 @@ test.describe.serial("Rinomina di una tab terminale · il rifiuto si vede", () =
     });
 
     await tab.click({ button: "right" });
-    // The rename row lives in the «This tab» level of the tab's sheet (TABSHEET-03).
+    // The rename row lives in the Tab level of the tab's sheet (TABSHEET-03).
     const renameItem = await revealInTabSheet(page, "tab-sheet-rename");
     await expect(renameItem).toBeVisible({ timeout: 3_000 });
     await renameItem.click();

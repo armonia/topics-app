@@ -115,20 +115,20 @@ async function mountPane(page: Page, topicId: string, url: string): Promise<void
   await expect(page.locator("[data-browser-pane]").first()).toBeVisible({ timeout: 60_000 });
 }
 
-/** The tab, driven the way a person does: a click for its address, a right click for its commands. */
+/** The tab's sheet, driven the way a person does: the tab, then the field or a button. */
 function sheetOf(page: Page) {
   const tab = page.locator('[data-pane-id^="browser:"]').first();
   const sheet = page.getByTestId("tab-sheet");
   const address = page.getByTestId("browser-tab-address-input");
   const go = async (url: string) => {
     await tab.getByTestId("pane-tab-label").click();
-    await expect(address).toBeFocused({ timeout: 10_000 });
+    await expect(sheet).toBeVisible({ timeout: 10_000 });
     await address.fill(url);
     await address.press("Enter");
-    await expect(address).toHaveCount(0);
+    await expect(sheet).toHaveCount(0);
   };
   const press = async (testId: "browser-tab-back" | "browser-tab-forward") => {
-    await tab.click({ button: "right" });
+    await tab.getByTestId("pane-tab-label").click();
     await expect(sheet).toBeVisible({ timeout: 10_000 });
     await sheet.getByTestId(testId).click();
     await expect(sheet).toHaveCount(0);

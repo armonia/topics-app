@@ -97,9 +97,9 @@ test.describe("In-project split (card c2984ce2)", () => {
 
     const tab = projectBars.first().locator('[data-testid^="pane-tab-"]').first();
     await tab.click({ button: "right" });
-    // The split commands are in the «This tab» level of the tab's sheet.
-    const menu = await openSheetLevel(page, "this-tab");
-    const splitRight = menu.getByRole("menuitem", { name: "Dividi a destra", exact: true });
+    // The split commands are in the Layout level of the tab's sheet.
+    const menu = await openSheetLevel(page, "layout");
+    const splitRight = menu.locator("button").filter({ hasText: /Dividi a destra/ }).first();
     await expect(splitRight, "the project tab menu must offer 'Dividi a destra'").toBeVisible({ timeout: 3000 });
     await splitRight.click();
 

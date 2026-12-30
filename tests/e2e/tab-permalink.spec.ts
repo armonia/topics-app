@@ -159,7 +159,7 @@ test.describe("Permalink di una tab — il produttore", () => {
     await expect(tab).toBeVisible({ timeout: 10000 });
     await tab.click({ button: "right" });
 
-    // The copy-link row lives in the «This tab» level of the tab's sheet (TABSHEET-03).
+    // The copy-link row lives in the Tab level of the tab's sheet (TABSHEET-03).
     const copyLink = await findRowInTabSheet(page, "Copia link");
     expect(copyLink, "the tab's sheet offers «Copia link»").not.toBeNull();
     await copyLink!.click();
@@ -576,7 +576,7 @@ test.describe("Permalink di una tab — il consumatore a freddo", () => {
     await expect(tab).toBeVisible({ timeout: 10000 });
     await tab.click({ button: "right" });
 
-    // The copy-link row lives in the «This tab» level of the tab's sheet (TABSHEET-03).
+    // The copy-link row lives in the Tab level of the tab's sheet (TABSHEET-03).
     const copyLink = await findRowInTabSheet(page, "Copia link");
     expect(copyLink, "the tab's sheet offers «Copia link»").not.toBeNull();
     await copyLink!.click();

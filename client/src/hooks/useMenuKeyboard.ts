@@ -9,9 +9,7 @@ import { LEVEL_COVERED_ATTR } from '../components/Shared/levelFrameContext';
 /** Righe realmente focalizzabili. I `<button>` entrano senza dover dichiarare
  *  un role, così i menu esistenti diventano navigabili senza modifiche. */
 const ITEM_SELECTOR =
-  // An icon of a strip out of use (Back with no history) takes no focus, and one
-  // past the first (`data-roving-skip`) is reached by left and right.
-  '[role="menuitem"]:not([aria-disabled="true"]):not([disabled]):not([data-roving-skip]), [role="option"]:not([aria-disabled="true"]), [role="spinbutton"], '
+  '[role="menuitem"]:not([aria-disabled="true"]), [role="option"]:not([aria-disabled="true"]), [role="spinbutton"], '
   // A radio group is one stop (its checked radio), and a control's own
   // helper buttons (`data-roving-skip`, the stepper's minus and plus) are
   // reached through the control, never by the arrows of the menu.

@@ -119,12 +119,11 @@ test.describe.serial("Terminal tab reload", () => {
     expect(sessionId.length).toBeGreaterThan(0);
 
     // Right-click → the context menu shows "Ricarica" (only for terminal tabs).
-    // An icon of the strip (TABSHEET-03), found by its own id: other controls
-    // (a browser pane's reload) have the same name.
+    // Disambiguate from other "Ricarica"-named controls (e.g. a browser pane's
+    // reload icon) via this item's unique title.
     await tab.click({ button: "right" });
-    const ricarica = page.getByTestId("tab-sheet-strip-gestures").getByTestId("tab-sheet-reload-session");
+    const ricarica = page.getByTitle(/^Riavvia la sessione/);
     await expect(ricarica).toBeVisible();
-    await expect(ricarica).toHaveAccessibleName("Ricarica");
 
     // Clicking the item POSTs to the reload endpoint for THIS session. We assert
     // the request is wired (not the response status): the server-side restart
@@ -166,7 +165,7 @@ test.describe.serial("Terminal tab reload", () => {
       await chatTab.click({ button: "right" });
       // The menu opens (a known item is present) but the reload item is NOT.
       await expect(page.getByTestId("tab-sheet-close")).toBeVisible();
-      await expect(page.getByTestId("tab-sheet-reload-session")).toHaveCount(0);
+      await expect(page.getByTitle(/^Riavvia la sessione/)).toHaveCount(0);
     } finally {
       await deleteTopic(request, chat.id);
     }
@@ -191,7 +190,7 @@ test.describe.serial("Terminal tab reload", () => {
     // Right-click → "Rinomina" is present for terminal tabs. Disambiguate via
     // its unique title (the sidebar chat rename uses the English "Rename").
     await tab.click({ button: "right" });
-    // The rename row lives in the «This tab» level of the tab's sheet (TABSHEET-03).
+    // The rename row lives in the Tab level of the tab's sheet (TABSHEET-03).
     const rinomina = await revealInTabSheet(page, "tab-sheet-rename");
     await expect(rinomina, "terminal tab menu must offer Rinomina").toBeVisible({
       timeout: 3_000,

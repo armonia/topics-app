@@ -63,10 +63,9 @@ test.describe("the window's title", () => {
     const root = canonicalTmpDir("e2e-window-title");
     project = join(root, "sito-armonia");
     other = join(root, "magazzino");
-    mkdirSync(join(project, "pagine", "listini"), { recursive: true });
+    mkdirSync(join(project, "pagine"), { recursive: true });
     mkdirSync(other, { recursive: true });
     for (const f of ["contatti.html", "prezzi.html"]) writeFileSync(join(project, "pagine", f), `<h1>${f}</h1>\n`);
-    writeFileSync(join(project, "pagine", "listini", "primavera.html"), "<h1>Listino di primavera</h1>\n");
     for (const [k, name] of Object.entries(NAMES)) {
       alone[k] = await chat(request, name);
       inside[k] = await chat(request, name, project);
@@ -195,7 +194,7 @@ test.describe("the window's title", () => {
     await shot(page, "colonna-chiusa-1440");
   });
 
-  test("LAYOUT-TITLE-02b: a file says every folder of its path, and each folder shows its neighbours", async ({ page, request }) => {
+  test("LAYOUT-TITLE-02b: a file says its folder, and the folder shows its neighbours", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-02" });
     await inProject(request, [inside.short]);
     await openTitle(page, NAMES.short);
@@ -208,13 +207,6 @@ test.describe("the window's title", () => {
     await choice(page, "contatti.html").click();
     await expect(titleLabel(page)).toHaveText("contatti.html", { timeout: 10_000 });
     await shot(page, "file-1440");
-    // Deeper, the path is said whole: every folder is a piece, with a menu of its own.
-    await page.evaluate(({ path, owner }) => window.dispatchEvent(new CustomEvent("open-file", { detail: { path, topicId: owner } })),
-      { path: join(project, "pagine", "listini", "primavera.html"), owner: `project:${encodeURIComponent(project)}` });
-    await expect(titleLabel(page)).toHaveText("primavera.html", { timeout: 10_000 });
-    await expect(trail.getByTestId("breadcrumb-segment")).toHaveText(["pagine", "listini"]);
-    await trail.getByTestId("breadcrumb-segment").filter({ hasText: "listini" }).click();
-    await expect(choice(page, "contatti.html"), "beside the folder, what is in the folder above").toBeVisible();
   });
 
   test("LAYOUT-TITLE-02c: a chat under another one names it, and the name leads back", async ({ page, request }) => {
@@ -316,10 +308,9 @@ test.describe("the window's title", () => {
       expect(Math.round((await title.boundingBox())!.x - (toggle.x + toggle.width)), "the arrow's own box is the step: 2 px more and the name begins").toBe(2);
       await shot(page, "telefono-60-375");
       await openTabSheet(page, page.getByTestId("mobile-pane-title"));
-      // Sixty letters are all there, on two lines: the sheet does not say them again.
-      // A name that is cut it says whole (`breadcrumb-file-name-visible.spec.ts`).
-      expect(await title.evaluate((el) => el.scrollHeight - el.clientHeight), "the title is read whole").toBeLessThanOrEqual(1);
-      await expect(page.getByTestId("tab-sheet-title")).toHaveCount(0);
+      const whole = page.getByTestId("tab-sheet-title").locator("span").first();
+      await expect(whole).toHaveText("Foto del cantiere di Bari per il sito nuovo, prima e dopo ora");
+      expect(await cut(whole), "held, the title is read whole").toBeLessThanOrEqual(1);
       await (await revealInTabSheet(page, "tab-sheet-rename")).click();
       const field = page.getByTestId("rename-field");
       await expect(field).toBeFocused();
@@ -418,7 +409,8 @@ test.describe("the window's title", () => {
     await resetPaneStore(request, [alone.medium]);
     await openTitle(page, NAMES.medium);
     await titleTab(page).click({ button: "right" });
-    await page.getByTestId("tab-sheet-strip-gestures").getByTestId("tab-sheet-rename").click();
+    await page.getByTestId("tab-sheet-level-tab").click();
+    await page.getByTestId("tab-sheet-rename").click();
     await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
     await expect(titleTab(page).getByTestId("rename-field")).toBeFocused();
     await page.keyboard.press("Escape");

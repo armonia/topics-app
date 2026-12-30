@@ -1,15 +1,19 @@
 /**
- * ONE SURFACE PER TAB, AND IT IS THE TAB ITSELF (TABSHEET-01).
+ * THE TAB SHEET: ONE COMMAND SURFACE PER TAB, AND IT IS THE TAB ITSELF
+ * (TABSHEET-01).
  *
- * It has two contents, never together. A click on the active browser tab and
- * Cmd+L edit the address where it is written (`TabAddressField`); a right
- * click, the dots, a long press, Shift+F10 and the downloads cue open the
- * commands (`TabSheetBody`), which grow out of the tab: same surface, no edge
- * between the two (`data-sheet-open` on the tab, see index.css).
+ * A tab used to have two surfaces that did not talk to each other: a click on a
+ * browser tab opened its sheet (address, navigation, tools), a right click on
+ * any tab opened a dropdown (pin, rename, split, close). They had one command
+ * twice under two names and each missed half of the other. Now every door of a
+ * tab (a click on the active browser tab, its dots, Cmd+L, the downloads cue, a
+ * right click, a long press, Shift+F10) opens THIS sheet, which grows out of
+ * the tab: same surface, no edge between the two (`data-sheet-open` on the
+ * tab, see index.css).
  *
- * THIS FILE DECIDES WHEN; THOSE TWO DRAW. The tab strip is in the eager
+ * THIS FILE DECIDES WHEN; `TabSheetBody` DRAWS. The tab strip is in the eager
  * entry chunk and the body is not needed before somebody reaches for a tab, so
- * both are loaded lazily (`tabSheetLazy.ts`) and warmed on pointer-enter.
+ * the body is loaded lazily (`tabSheetLazy.ts`) and warmed on pointer-enter.
  * What stays here is what has to listen from the first render: which sheet is
  * open (`state/tabSheet`), the browser pane's own requests, the rules that
  * close it and the freeze of the page. A sheet opened on a cold chunk is
@@ -21,12 +25,12 @@
  * the body is portalled to <body> because the strip has a transformed ancestor,
  * which would become the containing block of a `position: fixed` panel.
  */
-import { Suspense, useCallback, useEffect, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useBrowserPaneChrome } from '../../state/browserPaneChrome';
 import { closeTabSheet, openTabSheet, swallowNextOpen, useOpenTabSheet } from '../../state/tabSheet';
 import { registerOpenPopover } from '../../lib/popoverRegistry';
-import { TabAddressField, TabPathDoor, TabSheetBody } from './tabSheetLazy';
-import { hasPathField } from '../../lib/tabPathField';
+import { displayUrl } from '../../lib/browserNavUrl';
+import { TabSheetBody } from './tabSheetLazy';
 import type { TabSheetTarget } from './tabSheetTypes';
 
 /** The attribute a surface puts on the element the sheet grows out of. */
@@ -54,9 +58,9 @@ export function TabSheet({ sheetKey, target, listenToPane = true }: TabSheetProp
   );
 
   // THE BROWSER PANE ASKS FOR ITS SHEET through two counters in its chrome:
-  // the caret (Cmd+L, a click on the active tab) and the downloads list (the
-  // cue). Only a request newer than the last one seen opens; a counter that
-  // went back (the pane remounted) is simply re-read.
+  // the caret (Cmd+L, a click on the active tab, the dots, a blank pane) and
+  // the downloads list (the cue). Only a request newer than the last one seen
+  // opens; a counter that went back (the pane remounted) is simply re-read.
   const addressRequest = listenToPane ? (chrome?.addressEditRequest ?? 0) : 0;
   const downloadsRequest = listenToPane ? (chrome?.downloadsOpenRequest ?? 0) : 0;
   const seenAddress = useRef(addressRequest);
@@ -69,6 +73,21 @@ export function TabSheet({ sheetKey, target, listenToPane = true }: TabSheetProp
     if (downloadsRequest > seenDownloads.current) openTabSheet(sheetKey, 'downloads');
     seenDownloads.current = downloadsRequest;
   }, [downloadsRequest, sheetKey]);
+
+  // THE ADDRESS IS THE DOCUMENT, NOT THE TRANSPORT: a local file travels as
+  // `/api/media?path=…`, and `displayUrl` gives back the address a person can
+  // read and edit. Until the person types, the field FOLLOWS the page (a sheet
+  // opened while the pane is still restoring its address must not freeze on
+  // an empty field); from the first keystroke it is theirs, until the sheet
+  // closes.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [seenSeq, setSeenSeq] = useState<number | null>(null);
+  const seq = open?.seq ?? null;
+  if (seq !== seenSeq) {
+    setSeenSeq(seq);
+    setTyped(null);
+  }
+  const draft = typed ?? displayUrl(chrome?.url ?? '');
 
   // A CLICK OUTSIDE CLOSES, AND THE CLICK STILL HAPPENS. Not `useDismissable`,
   // whose contract eats the click that follows an outside press: a blank pane
@@ -169,47 +188,24 @@ export function TabSheet({ sheetKey, target, listenToPane = true }: TabSheetProp
   // leave the store pointing at a sheet nobody draws.
   useEffect(() => () => closeTabSheet(sheetKey), [sheetKey]);
 
-  const close = useCallback(() => closeTabSheet(sheetKey), [sheetKey]);
-
   return (
     <>
       <span ref={markerRef} hidden />
       {open && (
         // `fallback={null}`: the tab usually warmed the chunk on pointer-enter.
         <Suspense fallback={null}>
-          {open.door === 'address' && chrome ? (
-            // Keyed by the request: asked again, it starts from the page's address.
-            <TabAddressField
-              key={open.seq}
-              paneId={target.pane.id}
-              anchor={anchor}
-              panelRef={panelRef}
-              chrome={chrome}
-              onClose={close}
-              onCommands={() => openTabSheet(sheetKey, 'commands')}
-            />
-          ) : open.door === 'address' && hasPathField(target.pane) ? (
-            <TabPathDoor
-              key={open.seq}
-              pane={target.pane}
-              projectPath={target.actions.linkContext?.projectPath}
-              anchor={anchor}
-              panelRef={panelRef}
-              onClose={close}
-              onCommands={() => openTabSheet(sheetKey, 'commands')}
-            />
-          ) : (
-            <TabSheetBody
-              door={open.door}
-              seq={open.seq}
-              anchor={anchor}
-              panelRef={panelRef}
-              owner={owner}
-              target={target}
-              chrome={chrome}
-              onClose={close}
-            />
-          )}
+          <TabSheetBody
+            door={open.door}
+            seq={open.seq}
+            anchor={anchor}
+            panelRef={panelRef}
+            owner={owner}
+            target={target}
+            chrome={chrome}
+            draft={draft}
+            onDraftChange={setTyped}
+            onClose={() => closeTabSheet(sheetKey)}
+          />
         </Suspense>
       )}
     </>

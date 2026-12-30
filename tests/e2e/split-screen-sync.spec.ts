@@ -191,7 +191,7 @@ test.describe("Split Screen Sync & Correctness", () => {
     {
       // Split Right first
       await tabs.first().click({ button: "right" });
-      // The split commands are in the «This tab» level of the tab's sheet.
+      // The split commands are in the Layout level of the tab's sheet.
       const splitRightBtn = await findRowInTabSheet(page, "Dividi a destra");
       if (splitRightBtn) {
         const barsBefore = await countTabBars(page);

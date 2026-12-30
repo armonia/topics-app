@@ -20,7 +20,6 @@ import { loadCodeEditor } from '../../state/pane/panePreload';
 import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
 import { useUnsavedText } from '../../hooks/useUnsavedText';
 import '../../lib/i18n-code-words';
-import { publishPaneSheetChrome, retirePaneSheetChrome } from '../../state/paneSheetChrome';
 
 // `lazyWarm` and not `lazy`: this pane arrives warm at boot (`panePreload`
 // asks for its chunk before React renders) and then stopped HERE, on a second
@@ -322,18 +321,6 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   const handleSave = useCallback((text: string) => {
     if (opened) void write(opened, saveFile(unsaved, opened, text));
   }, [opened, unsaved, write]);
-
-  // What the tab's sheet acts on (TABSHEET-03): save, wrap, the project.
-  const dirty = !!opened && content !== opened.base;
-  const wraps = !isMedia && !(isHtml && htmlPreview);
-  useEffect(() => {
-    publishPaneSheetChrome(findPaneId, {
-      kind: 'file', projectPath, dirty,
-      save: () => handleSave(contentRef.current),
-      wrap: wraps ? { on: wordWrap, toggle: toggleWrap } : undefined,
-    });
-  }, [findPaneId, projectPath, dirty, wraps, wordWrap, toggleWrap, handleSave]);
-  useEffect(() => () => retirePaneSheetChrome(findPaneId), [findPaneId]);
 
   // Nothing on screen yet: the breadcrumb is already known (it is the path),
   // and the editor area waits as an editor, not as a ring in an empty pane.

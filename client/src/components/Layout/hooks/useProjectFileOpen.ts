@@ -150,7 +150,7 @@ export function useProjectFileOpen({
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent).detail as { path?: string; topicId?: string; diffProjectPath?: string };
+      const detail = (e as CustomEvent).detail as { path?: string; topicId?: string };
       if (!detail?.path) return;
       // SCOPE to THIS project window. 'open-file' is a GLOBAL window event and
       // every mounted project window subscribes to it — so with two projects in
@@ -159,13 +159,11 @@ export function useProjectFileOpen({
       // `shouldHandleOpenFile`; mirrors the projectPath scoping the
       // global-tab:focus-inner listener already uses.
       if (!shouldHandleOpenFile(detail, wrapperPaneId, focusedPanelIdRef.current)) return;
-      // «Compare» of a file's tab: the same diff Git opens.
-      if (detail.diffProjectPath) openDiff(detail.path.slice(detail.diffProjectPath.length + 1), detail.diffProjectPath);
-      else openFile(detail.path);
+      openFile(detail.path);
     };
     window.addEventListener('open-file', handler);
     return () => window.removeEventListener('open-file', handler);
-  }, [openFile, openDiff, wrapperPaneId, focusedPanelIdRef]);
+  }, [openFile, wrapperPaneId, focusedPanelIdRef]);
 
   // A file asked of this window from another one (NEWTAB-ARC-05): already
   // waiting when the window mounts, or announced while it is open.

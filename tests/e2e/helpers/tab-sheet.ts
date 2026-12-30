@@ -1,23 +1,16 @@
 /**
- * The tab sheet from a test: the commands a tab's right click, long press,
- * Shift+F10 and dots open (TABSHEET-01). The click on an active browser tab is
- * the other door, the address written on the tab: `addressField`. Every kind of
- * tab has one shape (TABSHEET-02): a strip of icons, its rows, «This tab» and
- * Close. A test names the command it wants, and the helpers below find it: an
- * icon has no text, so it is looked up by its accessible name.
+ * The tab sheet from a test: the one surface a tab's right click, long press,
+ * Shift+F10 and (on a browser tab) click open (TABSHEET-01). Its commands sit
+ * on a first level and in levels beside it (TABSHEET-02), so a test that used
+ * to right-click a tab and click an item now opens the item's level first.
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 
-export type TabSheetLevel = "move-chat" | "scripts" | "devices" | "tools" | "this-tab" | "move-to-group";
+export type TabSheetLevel = "page" | "tools" | "session" | "tab" | "layout" | "move-to-group";
 
 /** The open tab sheet (there is one at a time). */
 export function tabSheet(page: Page): Locator {
   return page.getByTestId("tab-sheet");
-}
-
-/** The address being edited on its tab (there is one at a time). */
-export function addressField(page: Page): Locator {
-  return page.getByTestId("tab-address-field");
 }
 
 /** Right-click `tab` and wait for its sheet. */
@@ -30,11 +23,7 @@ export async function openTabSheet(page: Page, tab: Locator): Promise<Locator> {
 
 /** Open a level of the open sheet with a click, and return its panel. */
 export async function openSheetLevel(page: Page, level: TabSheetLevel): Promise<Locator> {
-  const row = page.getByTestId(`tab-sheet-level-${level}`);
-  // With no room beside, the level already open covers the rows: back first (TABSHEET-02).
-  const back = page.getByTestId("level-back").last();
-  if ((await back.isVisible()) && !(await row.isVisible())) await back.click();
-  await row.click();
+  await page.getByTestId(`tab-sheet-level-${level}`).click();
   const panel = page.getByTestId(`tab-sheet-level-${level}-menu`);
   await expect(panel).toBeVisible({ timeout: 3_000 });
   return panel;
@@ -57,8 +46,8 @@ export async function chooseFromTabSheet(
   await row.first().click();
 }
 
-/** The levels of the first level, in the order the sheet draws them (`move-to-group` is inside «This tab»). */
-export const LEVELS: TabSheetLevel[] = ["move-chat", "scripts", "devices", "tools", "this-tab"];
+/** The levels, in the order the sheet draws them. */
+const LEVELS: TabSheetLevel[] = ["page", "tools", "session", "tab", "layout"];
 
 /**
  * The row `testId` of the open sheet, wherever the shape put it: on the first
@@ -124,11 +113,11 @@ export async function closeTabSheet(page: Page): Promise<void> {
 
 /**
  * Move `tab` to the group named `group` (the new-group row makes one) from
- * its sheet: «This tab», then the move-to-group level inside it.
+ * its sheet: the Layout level, then the move-to-group level inside it.
  */
 export async function moveTabToGroupViaSheet(page: Page, tab: Locator, group: string): Promise<void> {
   await openTabSheet(page, tab);
-  await openSheetLevel(page, "this-tab");
+  await openSheetLevel(page, "layout");
   const groups = await openSheetLevel(page, "move-to-group");
   const row = groups.getByRole("menuitem", { name: group });
   await expect(row, `the group «${group}» is offered`).toBeVisible({ timeout: 3_000 });

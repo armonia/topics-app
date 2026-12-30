@@ -255,7 +255,7 @@ test.describe("PanelGrid: resize works after split", () => {
     const firstTab = page.locator('[role="main"] [draggable="true"]').first();
     await expect(firstTab).toBeVisible({ timeout: 5000 });
     // The tab's right click opens its sheet (TABSHEET-01), and the split is a
-    // row of it, on the first level or in its «This tab» level.
+    // row of it, on the first level or in its Layout level.
     await chooseInTabSheet(page, firstTab, "Dividi a destra");
 
     // Wait for split to create multiple tab bars (one per solo panel group)

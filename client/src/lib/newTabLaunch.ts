@@ -21,9 +21,7 @@ export type NewTabTarget =
   /** `text` is sent; `draft` only waits in the composer (a slash command). `picks`: who answers, when it was chosen here. */
   | { kind: 'chat'; projectPath?: string; text?: string; draft?: string; picks?: ChatPicks; images?: readonly PastedImage[]; filePath?: string }
   /** `command` is typed in the shell and run: the page decides when it may. */
-  | { kind: 'terminal'; projectPath?: string; agent: TerminalAgentType; command?: string; title?: string;
-      /** A folder that is no project: the shell starts there. */
-      cwd?: string }
+  | { kind: 'terminal'; projectPath?: string; agent: TerminalAgentType; command?: string; title?: string }
   | { kind: 'file'; projectPath: string; path: string }
   /** A page of the project there is one of: Git, Files, its Board. */
   | { kind: 'view'; projectPath: string; type: Pane['type'] }

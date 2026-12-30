@@ -26,7 +26,7 @@ import { resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
 import { testServerEnv } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
-import { openTabSheet, tabSheet } from "./helpers/tab-sheet";
+import { openSheetLevel, openTabSheet, tabSheet } from "./helpers/tab-sheet";
 
 // Uploaded by the CI as `visual-proof-shots-<shard>`: the design-system gate wants
 // these four widths committed as the visual proof of the native Download menu.
@@ -115,7 +115,7 @@ async function openDownloadsList(page: Page): Promise<Locator> {
     await dots.click();
     await expect(tabSheet(page)).toBeVisible({ timeout: 5_000 });
   }
-  // The list is a row of the first level. Opened from the dots with a download in
+  // The list lives in the Tools level. Opened from the dots with a download in
   // it, the sheet asks the list to open itself ONE TASK after it mounts: clicking
   // its row before that lands would toggle it shut again, so give the request
   // time to land first and click only when the list is still not open.
@@ -123,7 +123,11 @@ async function openDownloadsList(page: Page): Promise<Locator> {
     await menu.waitFor({ state: "visible", timeout: 2_000 }).catch(() => {});
   }
   if (!(await menu.isVisible())) {
-    const row = tabSheet(page).getByTestId("browser-tab-downloads");
+    // Opened straight: walking the levels in order leaves Page open, and on a
+    // phone its panel covers the Tools row.
+    const tools = page.getByTestId("tab-sheet-level-tools-menu");
+    const level = (await tools.isVisible()) ? tools : await openSheetLevel(page, "tools");
+    const row = level.getByTestId("browser-tab-downloads");
     if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   }
   await expect(menu).toBeVisible({ timeout: 5_000 });

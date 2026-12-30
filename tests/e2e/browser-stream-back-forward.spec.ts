@@ -86,8 +86,7 @@ test.describe("BROWSER-STREAM-HISTORY-01 - streaming back/forward follow the ser
       await expect(back, "back out of the error page").toBeEnabled({ timeout: 10_000 });
       await expect(forward, "the pruned page is not ahead any more").toBeDisabled();
       await page.keyboard.press("Escape");
-      await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
-      await page.locator('[data-pane-id^="browser:"]').first().getByTestId("pane-tab-label").click();
+      await openSheet(page);
       await expect(page.getByTestId("browser-tab-address-input"), "the pane keeps its own url").toHaveValue(/example\.com/);
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});
