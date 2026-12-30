@@ -141,15 +141,61 @@ pub(crate) mod diary {
 static READY: AtomicU64 = AtomicU64::new(0);
 static GONE: AtomicU64 = AtomicU64::new(0);
 
-/// The window whose picture is being taken or is on its way. Its page has nothing
-/// left and asks to close it, and closing keeps the main thread busy just while the
-/// picture flies: the main window could not draw the chat under it.
-#[cfg(target_os = "macos")]
-static HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// A window giving up its last tab, whose picture is being taken or is on its way. Its
+/// page has nothing left and asks to close it, and closing keeps the main thread busy
+/// just while the picture flies: the main window could not draw the chat under it.
+/// Each belongs to its own flight: two can be in the air half a second apart.
+#[cfg(any(target_os = "macos", test))]
+struct Held {
+    flight: u64,
+    window: usize,
+    /// The main window has the tab, and its picture has set off.
+    flying: bool,
+    /// Its page has asked to close it.
+    closing: bool,
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Default)]
+struct Hold(Vec<Held>);
+
+#[cfg(any(target_os = "macos", test))]
+impl Hold {
+    fn take(&mut self, flight: u64, window: usize) {
+        self.0.push(Held { flight, window, flying: false, closing: false });
+    }
+    fn has(&self, window: usize) -> bool {
+        self.0.iter().any(|h| h.window == window)
+    }
+    fn sets_off(&mut self, flight: u64) {
+        self.0.iter_mut().filter(|h| h.flight == flight).for_each(|h| h.flying = true);
+    }
+    fn closes(&mut self, window: usize) {
+        self.0.iter_mut().filter(|h| h.window == window).for_each(|h| h.closing = true);
+    }
+    /// This flight is over: its window, and no other, may close.
+    fn let_go(&mut self, flight: u64) {
+        self.0.retain(|h| h.flight != flight);
+    }
+    /// It has waited enough: it may close, whatever its flight is doing.
+    fn forget(&mut self, window: usize) {
+        self.0.retain(|h| h.window != window);
+    }
+    /// Nobody took the tab in time. The window to show again, unless it is closing: it
+    /// would be seen empty for a frame.
+    fn give_back(&mut self, flight: u64) -> Option<usize> {
+        let at = self.0.iter().position(|h| h.flight == flight && !h.flying)?;
+        let held = self.0.remove(at);
+        (!held.closing).then_some(held.window)
+    }
+}
 
 #[cfg(target_os = "macos")]
-fn let_go() {
-    HELD.store(0, Ordering::SeqCst);
+static HELD: std::sync::Mutex<Hold> = std::sync::Mutex::new(Hold(Vec::new()));
+
+#[cfg(target_os = "macos")]
+fn held() -> std::sync::MutexGuard<'static, Hold> {
+    HELD.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A window has been torn off: make the first panel now, seen by nobody.
@@ -197,7 +243,9 @@ pub(crate) fn shoot(from: &tauri::Window, flight: u64, last: bool) -> Option<Sho
             diary::close(flight, "no flight: the window is not on the screen, or fills it");
             return None;
         };
-        HELD.store(if last { source } else { 0 }, Ordering::SeqCst);
+        if last {
+            held().take(flight, source);
+        }
         let (tx, photo) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let taken = unsafe { picture::photo_of(number) };
@@ -208,6 +256,12 @@ pub(crate) fn shoot(from: &tauri::Window, flight: u64, last: bool) -> Option<Sho
             }
         });
         let ready = photo.recv_timeout(PICTURE_FIRST).ok();
+        if ready == Some(0) {
+            held().let_go(flight);
+            GONE.store(flight, Ordering::SeqCst);
+            diary::close(flight, "no flight: no picture");
+            return None;
+        }
         Some(Shot { source, photo, ready })
     }
     #[cfg(not(target_os = "macos"))]
@@ -245,8 +299,12 @@ pub(crate) fn cover(app: &tauri::AppHandle, shot: Shot, flight: u64, last: bool,
             std::thread::sleep(LANDING_LIMIT);
             let _ = app.run_on_main_thread(move || {
                 let _ = super::no_abort("window_flight_limit", || {
+                    // The window first: the picture goes from over it, not from over nothing.
+                    let back = held().give_back(flight);
+                    if let Some(window) = back {
+                        unsafe { picture::see_through(window, false) };
+                    }
                     if unsafe { picture::remove_unflown(flight) } {
-                        let_go();
                         diary::close(flight, "no flight: nobody said in time where the tab is");
                     }
                     Ok(())
@@ -266,7 +324,7 @@ fn laid_over(app: &tauri::AppHandle, source: usize, photo: usize, flight: u64, l
     let laid = super::no_abort("window_flight_lay", || Ok(unsafe { picture::lay(source, photo, flight) })).unwrap_or(false);
     diary::note(flight, "covered");
     if !laid {
-        let_go();
+        held().let_go(flight);
         GONE.store(flight, Ordering::SeqCst);
         diary::close(flight, "no flight: no picture");
         return;
@@ -288,6 +346,10 @@ fn go_out_of_sight(app: &tauri::AppHandle, source: usize, flight: u64) {
             std::thread::sleep(after);
             let _ = app.run_on_main_thread(move || {
                 let _ = super::no_abort("window_flight_sight", || {
+                    // A busy main thread can get here after the picture has left.
+                    if away && !unsafe { picture::is_there(flight) } {
+                        return Ok(());
+                    }
                     unsafe { picture::see_through(source, away) };
                     if away {
                         diary::note(flight, "window away");
@@ -302,19 +364,18 @@ fn go_out_of_sight(app: &tauri::AppHandle, source: usize, flight: u64) {
 /// Is this window waiting for its picture to be over?
 #[cfg(target_os = "macos")]
 pub(crate) fn is_held(source: usize) -> bool {
-    source != 0 && HELD.load(Ordering::SeqCst) == source
+    held().has(source)
 }
 
 /// Off the main thread, before closing a held window.
 #[cfg(target_os = "macos")]
 pub(crate) fn wait_for_flight(source: usize) {
     let asked = std::time::Instant::now();
-    while is_held(source) {
-        if asked.elapsed() > CLOSE_LIMIT {
-            let_go();
-        }
+    held().closes(source);
+    while is_held(source) && asked.elapsed() < CLOSE_LIMIT {
         std::thread::sleep(Duration::from_millis(8));
     }
+    held().forget(source);
 }
 
 /// The picture can still be on its way when the tab is already drawn.
@@ -374,7 +435,7 @@ unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Lan
     let place = main.ns_window().ok().and_then(|ns| landing_on_screen(picture::page_of(ns as super::mac::id), to));
     let Some(place) = place.filter(|_| fair(motion)) else {
         picture::remove_unflown(flight);
-        let_go();
+        held().let_go(flight);
         diary::close(flight, "no flight: the tab is out of sight");
         return false;
     };
@@ -384,6 +445,7 @@ unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Lan
     if !picture::fly(flight, place, motion) {
         return false;
     }
+    held().sets_off(flight);
     diary::note(flight, "off");
     let app = app.clone();
     std::thread::spawn(move || {
@@ -391,7 +453,7 @@ unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Lan
         let _ = app.run_on_main_thread(move || {
             let _ = super::no_abort("window_flight_end", || {
                 unsafe { picture::remove(flight) };
-                let_go();
+                held().let_go(flight);
                 diary::note(flight, "over");
                 diary::close(flight, "flew");
                 Ok(())
@@ -438,6 +500,32 @@ mod tests {
         let (w, h) = picture_size((0.0, 0.0, 1720.0, 1084.0), 160.0);
         assert_eq!(w, 160.0);
         assert!((w / h - 1720.0 / 1084.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_end_of_a_flight_lets_go_of_its_own_window_only() {
+        let mut held = Hold::default();
+        held.take(1, 0xa);
+        held.sets_off(1);
+        held.take(2, 0xb);
+        held.let_go(1);
+        assert!(!held.has(0xa) && held.has(0xb), "the second window waits for its own picture");
+        held.forget(0xb);
+        assert!(!held.has(0xb), "a window that waited too long closes, and does not wait again");
+    }
+
+    #[test]
+    fn a_window_nobody_took_the_tab_of_is_given_back() {
+        let mut held = Hold::default();
+        held.take(1, 0xa);
+        held.take(2, 0xb);
+        assert_eq!(held.give_back(1), Some(0xa), "also when a newer flight has taken over");
+        held.sets_off(2);
+        assert_eq!(held.give_back(2), None, "its tab is in the main window");
+        held.take(3, 0xc);
+        held.closes(0xc);
+        assert_eq!(held.give_back(3), None, "it is closing: not shown empty");
+        assert!(!held.has(0xc), "and it can close");
     }
 
     #[test]

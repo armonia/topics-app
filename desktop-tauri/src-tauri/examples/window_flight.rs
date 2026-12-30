@@ -54,7 +54,7 @@ fn main() {
     context.config_mut().identifier = "io.armonia.topics.flight-check".into();
     tauri::Builder::default()
         .setup(|app| {
-            for (label, x, y, w, h) in [("main", 40.0, 60.0, 620.0, 420.0), ("space-check", 420.0, 260.0, 520.0, 400.0)] {
+            for (label, x, y, w, h) in [("main", 40.0, 60.0, 620.0, 420.0), ("space-other", 380.0, 220.0, 520.0, 400.0), ("space-check", 420.0, 260.0, 520.0, 400.0)] {
                 tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::External("about:blank".parse()?))
                     .title(label)
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
@@ -138,6 +138,62 @@ fn main() {
                 let end = on_main(&app, || unsafe { picture::seen() });
                 println!("bent: {end:?}, tab {moved:?}");
                 if !end.is_some_and(|(r, _)| near(r, moved)) { failed.push("it did not follow the tab"); }
+                on_main(&app, || unsafe { picture::clear_all() });
+
+                // The main window never takes the tab: the picture leaves, and its window is
+                // there again at once, not seconds later.
+                let sight = |app: &tauri::AppHandle, window: usize| on_main(app, move || unsafe {
+                    use mac::*;
+                    let alpha: f64 = msg_send![window as id, alphaValue];
+                    (alpha, picture::seen().is_some())
+                });
+                let set_off = |label: &'static str| {
+                    let flight = window_flight::announce(window_flight::diary::now());
+                    let (win, on) = (app.get_window(label).unwrap(), app.clone());
+                    on_main(&app, move || {
+                        let shot = window_flight::shoot(&win, flight, true).expect("a window on the screen");
+                        window_flight::cover(&on, shot, flight, true, || {});
+                    });
+                    flight
+                };
+                on_main(&app, move || unsafe { picture::see_through(torn, false) });
+                set_off("space-check");
+                let (start, mut went, mut nothing) = (Instant::now(), false, None);
+                let mut longest = Duration::ZERO;
+                while start.elapsed() < Duration::from_millis(5000) {
+                    let (alpha, pictured) = sight(&app, torn);
+                    went |= alpha == 0.0;
+                    if alpha == 0.0 && !pictured {
+                        longest = longest.max(nothing.get_or_insert_with(Instant::now).elapsed());
+                    } else {
+                        nothing = None;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                println!("nobody took the tab: neither picture nor window for {} ms", longest.as_millis());
+                if !went { failed.push("the window did not go out of sight under its picture"); }
+                if longest > Duration::from_millis(100) { failed.push("the window nobody took the tab of stayed out of sight"); }
+
+                // Two windows brought back 250 ms apart: the end of the first flight does not
+                // free the second window.
+                let other = ns("space-other");
+                let main_window = app.get_window("main").unwrap();
+                let home = |flight: u64| {
+                    let to = Landing { x: TAB.0, y: TAB.1, w: TAB.2, h: TAB.3, view: page.2 };
+                    tauri::async_runtime::block_on(window_flight::window_fly_home(main_window.clone(), flight, to, Motion { duration: 400.0, curve }, Default::default()))
+                };
+                let first = set_off("space-other");
+                let flew = home(first);
+                std::thread::sleep(Duration::from_millis(250));
+                let second = set_off("space-check");
+                std::thread::sleep(Duration::from_millis(350));
+                let (one, two) = (window_flight::is_held(other), window_flight::is_held(torn));
+                println!("two at once: the first flew {flew}, held {one}; the second held {two}");
+                if !flew || one { failed.push("the first window did not go"); }
+                if !two { failed.push("the end of the first flight freed the second window"); }
+                if !home(second) { failed.push("the second did not fly"); }
+                std::thread::sleep(Duration::from_millis(600));
+                if window_flight::is_held(torn) { failed.push("the second window is never freed"); }
                 on_main(&app, || unsafe { picture::clear_all() });
 
                 // Twenty times slower, to be looked at.
