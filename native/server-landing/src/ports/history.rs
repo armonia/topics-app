@@ -1,6 +1,7 @@
 //! What the `history` modules need from other cards. All of it reads, except
 //! where a method says it writes.
 
+use crate::history::merged_pr_proof::BranchPullRequest;
 use serde_json::Value;
 
 use crate::api::{CommitStatus, LandingState};
@@ -59,6 +60,9 @@ pub trait NodeMirrors {
 /// `ci-supersede.ts`, the review card).
 pub trait DraftPullRequests: Send + Sync {
     fn repo(&self, cwd: &str) -> Result<String, String>;
+    fn merged_pull_requests(&self, cwd: &str, repo: &str, branch: &str) -> Result<Vec<BranchPullRequest>, String>;
+    /// The tip of origin's branch; `None` when origin does not have it.
+    fn remote_head(&self, cwd: &str, branch: &str) -> Result<Option<String>, String>;
     /// Found, or opened as a draft.
     fn draft_pull_request(&self, cwd: &str, repo: &str, branch: &str, title: &str, body: &str) -> Result<DraftRef, String>;
     fn open_pull_requests(&self, cwd: &str, repo: &str) -> Result<Vec<OpenPullRequest>, String>;
