@@ -34,7 +34,7 @@ test.beforeAll(async ({ request }) => {
   topicId = (await createTopic(request, LONG_NAME)).id;
   const sessionKey = await sessionKeyOf(request, topicId);
   for (let i = 0; i < 20; i++) {
-    await seedMessage(request, { sessionKey, role: i % 2 ? "assistant" : "user", content: i % 2 ? `Risposta ${i}.\n\n\`\`\`ts\n${`const riga${i} = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789";\n`.repeat(5)}\`\`\`\n\nE poi il testo che resta.` : `Domanda ${i}` });
+    await seedMessage(request, { sessionKey, role: i % 2 ? "assistant" : "user", content: i % 2 ? `Risposta ${i}.\n\n\`\`\`ts\n${`const line${i} = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789";\n`.repeat(5)}\`\`\`\n\nE poi il testo che resta.` : `Domanda ${i}` });
   }
   await resetPaneStore(request, [topicId]);
 });
