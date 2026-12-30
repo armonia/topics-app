@@ -2,42 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"858d531d-9076-4dc0-aa28-5b48167c39f1\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798240533463\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "2bc3e76c11fda67773d81671f80c329788cb1cc9",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51861091319",
-      "shard": "4",
-      "at": "2026-12-25T23:29:28.819Z"
-    },
-    {
-      "file": "questions-badge.spec.ts",
-      "title": "every chip of a lit row reads on its fill, light at 375",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByRole('treeitem', { name: 'Rifinire la landing', exact: true })\nExpected: \"needs-you\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Rifinire la landing', exact: true })",
-      "sha": "2bc3e76c11fda67773d81671f80c329788cb1cc9",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51861091319",
-      "shard": "7",
-      "at": "2026-12-25T23:22:20.708Z"
-    },
-    {
-      "file": "command-palette-open.spec.ts",
-      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
-      "sha": "2bc3e76c11fda67773d81671f80c329788cb1cc9",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51861091319",
-      "shard": "1",
-      "at": "2026-12-25T23:18:21.021Z"
-    },
-    {
       "file": "sidebar-one-motion.spec.ts",
       "title": "what sits on the header and the foot stays readable with rows under them",
       "project": "chromium",
@@ -24000,6 +23964,42 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52716767233",
       "shard": "1",
       "at": "2026-12-30T09:21:32.522Z"
+    },
+    {
+      "file": "chat-scroll-steady.spec.ts",
+      "title": "30 commands under a reader who scrolled up: the view does not move",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "76b873290c1736188a8860e618d59717fbe39c4e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52730303116",
+      "shard": "2",
+      "at": "2026-12-30T11:16:30.285Z"
+    },
+    {
+      "file": "layout-navigation.spec.ts",
+      "title": "LAYOUT-04: ProjectWindow opens with sub-panels and add-pane menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('button').filter({ hasText: /topics-app/i }).first()",
+      "sha": "76b873290c1736188a8860e618d59717fbe39c4e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52730303116",
+      "shard": "2",
+      "at": "2026-12-30T11:16:30.285Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-03: la colonna riempie l'altezza con due card, e scorre solo quando le card sforano",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and stable\n      …",
+      "sha": "76b873290c1736188a8860e618d59717fbe39c4e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52730303116",
+      "shard": "8",
+      "at": "2026-12-30T11:10:24.523Z"
     }
   ]
 }
