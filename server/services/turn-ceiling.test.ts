@@ -3,9 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { createTurnCeiling, turnCeilingDefaults, type HeatReading, type TurnCeilingConfig } from "./turn-ceiling";
 
 function rig(config: Partial<TurnCeilingConfig> = {}) {
-  const state = { now: 0, active: [] as string[], load: null as number | null, heat: { cpuPct: null, busy: false, atLimit: null } as HeatReading, people: [] as string[], started: [] as string[] };
+  const state = { now: 0, active: [] as string[], load: null as number | null, heat: { cpuPct: null, busy: false, atLimit: null } as HeatReading, people: [] as string[], started: [] as string[], cut: [] as string[] };
   const ceiling = createTurnCeiling(
-    { now: () => state.now, activeSessions: () => state.active, loadPerCore: () => state.load, heat: () => state.heat, personWaits: (sk) => state.people.includes(sk), onQueued: (sk, queued) => { if (!queued) state.started.push(sk); }, setTimer: () => 1, clearTimer: () => {} },
+    { now: () => state.now, activeSessions: () => state.active, loadPerCore: () => state.load, heat: () => state.heat, personWaits: (sk) => state.people.includes(sk), resumesCut: (sk) => state.cut.includes(sk), onQueued: (sk, queued) => { if (!queued) state.started.push(sk); }, setTimer: () => 1, clearTimer: () => {} },
     { ...turnCeilingDefaults(12, {}), ...config },
   );
   return { ceiling, state };
@@ -194,4 +194,41 @@ test("a chat that leaves the line because it works leaves no mark", () => {
   active.push("written-in");
   ceiling.pump();
   expect([...marks.keys()]).toEqual([]);
+});
+
+/** @covers TURN-CEILING-10 */
+describe("the resume of a cut chat", () => {
+  test("on a full machine it starts within two minutes, the others stay in line, and many cuts come back one at a time", () => {
+    const { ceiling, state } = rig({ maxActive: 2, mostActive: 2 });
+    state.active = ["a", "b"];
+    state.cut = ["cut-1", "cut-2"];
+    for (const sk of ["other", "cut-1", "cut-2"]) void ceiling.admit(sk);
+    state.now = 59_000;
+    ceiling.pump();
+    expect(state.started).toEqual([]);
+    state.now = 60_000;
+    ceiling.pump();
+    expect(state.started).toEqual(["cut-1"]);
+    state.now = 120_000;
+    ceiling.pump();
+    expect(state.started).toEqual(["cut-1", "cut-2"]);
+    expect(ceiling.queued()).toEqual(["other"]);
+  });
+
+  test("memory at its limit and the resume ceiling hold it too", () => {
+    const { ceiling, state } = rig();
+    state.cut = ["cut"];
+    state.active = Array.from({ length: 28 }, (_, i) => `open-${i}`);
+    void ceiling.admit("cut");
+    state.now = 60_000;
+    ceiling.pump();
+    expect(state.started).toEqual([]);
+    state.active = state.active.slice(1);
+    state.heat = { cpuPct: null, busy: false, atLimit: "the computer is out of memory" };
+    ceiling.pump();
+    expect(state.started).toEqual([]);
+    state.heat = { cpuPct: 99, busy: false, atLimit: null };
+    ceiling.pump();
+    expect(state.started).toEqual(["cut"]);
+  });
 });

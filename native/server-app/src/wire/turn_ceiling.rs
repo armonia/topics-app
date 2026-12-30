@@ -85,6 +85,22 @@ fn person_waits(app: &App, session_key: &str) -> bool {
     wrote.unwrap_or(false)
 }
 
+/// A turn cut longer ago than this is not being resumed any more (the row's
+/// time is the turn's start).
+const CUT_RESUME_MS: i64 = 6 * 60 * 60_000;
+
+/// Did the chat's last turn end in error? A turn cut by a restart says so
+/// otherwise, and stays in line.
+fn resumes_cut(db: &Connection, session_key: &str, since: &str) -> bool {
+    let row = db.query_row(
+        "SELECT end_reason = 'error' AND timestamp > ?2 FROM messages WHERE session_key = ?1 AND role = 'assistant' ORDER BY sort_order DESC, timestamp DESC LIMIT 1",
+        [session_key, since],
+        |r| r.get::<_, Option<bool>>(0),
+    );
+    // Unread, it waits its turn like the others.
+    row.ok().flatten().unwrap_or(false)
+}
+
 impl TurnCeilingHost for Host {
     fn now_ms(&self) -> i64 {
         now_ms()
@@ -131,6 +147,11 @@ impl TurnCeilingHost for Host {
 
     fn person_waits(&self, session_key: &str) -> bool {
         self.app.upgrade().is_some_and(|app| person_waits(&app, session_key))
+    }
+
+    fn resumes_cut(&self, session_key: &str) -> bool {
+        let (session, since) = (session_key.to_string(), iso_time(now_ms() - CUT_RESUME_MS));
+        self.app.upgrade().is_some_and(|app| app.ctx.db.read_blocking(move |db| Ok(resumes_cut(db, &session, &since))).unwrap_or(false))
     }
 
     fn on_queued(&self, session_key: &str, queued: bool) {
@@ -299,6 +320,23 @@ pub(crate) fn restore_held(app: &Arc<App>) {
 #[cfg(test)]
 mod tests {
     use topics_server_shared::server::turn_ceiling_door::HeldTurn;
+
+    #[test]
+    fn only_a_recent_turn_ended_in_error_is_a_cut_chat() {
+        let db = topics_server_core::rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE messages (session_key TEXT, role TEXT, end_reason TEXT, timestamp TEXT, sort_order INTEGER);
+             INSERT INTO messages VALUES ('cut', 'assistant', 'error', '2026-12-29T17:11:57Z', 1), ('cut', 'user', NULL, '2026-12-29T17:12:00Z', 2),
+               ('mended', 'assistant', 'error', '2026-12-29T17:00:00Z', 1), ('mended', 'assistant', 'done', '2026-12-29T17:30:00Z', 2),
+               ('restart', 'assistant', 'cut-by-restart', '2026-12-29T17:00:00Z', 1),
+               ('open', 'assistant', NULL, '2026-12-29T17:00:00Z', 1),
+               ('old', 'assistant', 'error', '2026-12-28T17:00:00Z', 1);",
+        )
+        .unwrap();
+        let cut = |key: &str| super::resumes_cut(&db, key, "2026-12-29T12:00:00Z");
+        assert!(cut("cut"));
+        assert!(!["mended", "restart", "open", "old", "never"].into_iter().any(cut));
+    }
 
     use crate::wire::chat::Stopping;
 
