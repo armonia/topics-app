@@ -225,6 +225,7 @@
    "icon",
    "id",
    "incognito",
+   "listed",
    "mergeMode",
    "name",
    "orgId",
