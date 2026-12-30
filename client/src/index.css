@@ -2658,6 +2658,11 @@ input[type="range"]::-webkit-slider-thumb {
   .dark .project-rows .open-tab-row:not(:hover, :has(> .row-end[data-fill])) { background-color: rgb(255 255 255 / 0.03); }
   /* The command still ends where the header's does, 8px from the card's edge. */
   .project-rows .row-card > .row-actions { right: -2px; }
+  /* ONE LINE AT THE RIGHT, at any depth. A folder inside a folder is a box already 4px in: its header is flush with
+   * it, as the first one's is, and what it holds runs to its edge. Stepping in again put its times 4px off the others. */
+  .project-rows [data-sidebar-folder-head] { margin-right: 0; }
+  .project-rows .project-rows { --row-base-end: 0px; }
+  .project-rows .project-rows .row-card { margin-right: 0; }
 }
 
 /* A finger on a wide screen: the row's step is 44 there too. */
@@ -2749,8 +2754,9 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 /* As wide as the command that comes over it, where there are pills it would reach. */
 .row-counts ~ .row-end { min-width: max(22px, var(--sign, 0px)); }
 .row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px, var(--sign, 0px)); }
-/* A project has two commands at its end: they come over the sign and the time, never over a pill beside them. */
-.row-head:has(> .row-actions) > .row-end { min-width: max(52px, var(--sign, 0px)); }
+/* A project has two commands at its end: they come over the sign and the time, never over a pill beside them.
+ * A folder keeps the same room, so the pills of the two kinds stand in one column. */
+.row-head:has(> .row-actions) > .row-end, .row-head > .row-counts ~ .row-end { min-width: max(52px, var(--sign, 0px)); }
 /* Under a finger its arrow answers on 44, two pixels over each edge of the header. */
 @media (pointer: coarse) { .row-head { overflow: visible; } }
 /* Beside the pills the moving mark is enough: its time leaves the room to the name. */
