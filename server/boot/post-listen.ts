@@ -32,7 +32,6 @@ import { getListeningPorts } from "../lib/listening-ports";
 import { quietSkip } from "../lib/quiet-mode";
 import { startChatLeftoverSweep } from "./chat-leftovers-wiring";
 import { spareFromChatStop } from "../lib/chat-processes";
-import { listRunningScriptPids } from "../routes/processes-snapshot";
 import { pinMissedWaits } from "../services/declared-wait";
 import { listOpenQuestions } from "../services/open-questions";
 import { nativeDetachedEnabled, nativeTurnsInServer } from "../providers/native/detached-turn";
