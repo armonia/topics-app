@@ -1,7 +1,8 @@
 /**
  * @covers RUSTSRV-05
- * The session routes, Rust against the code of Bun on the same inputs: status,
- * body (byte for byte) and every effect asked of the other modules.
+ * The session routes, Rust held to what the code of Bun answered on the same
+ * inputs: status, body and every effect asked of the other modules
+ * (`sessions.parity.cases.json`; a long answer is kept as a digest).
  *
  *   cargo build --manifest-path native/server-chat-api/Cargo.toml
  *   bun test ./native/server-chat-api/sessions.parity.test.ts
@@ -13,6 +14,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { createHash } from "node:crypto";
+import { recordedCases } from "../recorded";
 
 const DRIVER = process.env.TOPICS_SESSIONS_DRIVER
   ?? join(import.meta.dir, "target/debug", process.platform === "win32" ? "sessions_driver.exe" : "sessions_driver");
@@ -32,27 +35,35 @@ function lines(command: string, args: string[]) {
 
 if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --manifest-path native/server-chat-api/Cargo.toml`);
 const rust = lines(DRIVER, []);
-const bun = lines(process.execPath, [join(import.meta.dir, "sessions.parity-bun.ts")]);
 const root = mkdtempSync(join(tmpdir(), "parity-sessions-"));
 afterAll(() => {
   rust.stop();
-  bun.stop();
   rmSync(root, { recursive: true, force: true });
 });
 
 /** Fresh ids and clocks differ from run to run: only their shape is compared. */
 const masked = (value: unknown) => JSON.stringify(value)
+  .replaceAll(root, "{root}")
+  .replaceAll(process.cwd(), "{cwd}")
   .replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g, "<uuid>")
   .replace(/\d{4}-\d\d-\d\dT\d\d[:-]\d\d[:-]\d\d[.-]\d{3}Z/g, "<time>")
   .replace(/topic:[0-9a-f]{8}(?![0-9a-f-])/g, "topic:<8>");
 
+const cases = recordedCases(import.meta.path);
+/** What a case keeps of an answer: itself, or a digest (keys in order) when it is long. */
+function short(text: string): unknown {
+  if (text.length <= 600) return JSON.parse(text);
+  const sorted = (v: any): any => Array.isArray(v) ? v.map(sorted)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, sorted(x)])) : v;
+  return { sha256: createHash("sha256").update(JSON.stringify(sorted(JSON.parse(text)))).digest("hex") };
+}
+
 /** `effects` in any order only where Bun awaits nothing between them: they are sorted on both sides for `edit`. */
 async function same(c: Record<string, unknown>) {
-  const [b, r] = await Promise.all([bun.ask(c), rust.ask(c)]);
-  expect(b.crash).toBeUndefined();
-  if (c.router === "edit") for (const side of [b, r]) side.effects?.sort((x: unknown, y: unknown) => masked(x).localeCompare(masked(y)));
-  expect(JSON.parse(masked(r))).toEqual(JSON.parse(masked(b)));
-  return b;
+  const r = await rust.ask(c);
+  if (c.router === "edit") r.effects?.sort((x: unknown, y: unknown) => masked(x).localeCompare(masked(y)));
+  expect(short(masked(r))).toEqual(cases.take(String(c.router ?? c.pure)));
+  return r;
 }
 
 const call = (router: string, method: string, url: string, r: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
@@ -309,16 +320,16 @@ describe("commands", () => {
     await run({ command: "project", sessionKey: "no" });
   });
   test("clear backs up, empties and tells the provider", async () => {
-    const dirs = [join(root, "bun-clear"), join(root, "rust-clear")];
+    const dir = join(root, "rust-clear");
     const messages = [{ id: "a", content: "è" }];
     for (const clear_action of ["reset", "in-band", "none"]) {
       const c = post("commands", "/api/command", { command: "clear", sessionKey: "topic:é😀" }, { load_local_messages: by({ "topic:é😀": messages }), clear_action });
-      const [b, r] = await Promise.all([bun.ask({ ...c, world: { ...c.world, base_dir: dirs[0] } }), rust.ask({ ...c, world: { ...c.world, base_dir: dirs[1] } })]);
-      expect(masked(r)).toEqual(masked(b));
+      const r = await rust.ask({ ...c, world: { ...c.world, base_dir: dir } });
+      expect(short(masked(r))).toEqual(cases.take("clear"));
     }
-    const files = dirs.map((d) => readdirSync(join(d, "backups")).map((f) => [masked(f), readFileSync(join(d, "backups", f), "utf8")]).sort());
-    expect(files[1]!.length).toBeGreaterThan(0);
-    expect(files[1]![0]).toEqual(files[0]![0]);
+    const files = readdirSync(join(dir, "backups")).map((f) => [masked(f), readFileSync(join(dir, "backups", f), "utf8")]).sort();
+    expect(files.length).toBeGreaterThan(0);
+    expect(files[0]).toEqual(cases.take("clear backup"));
   });
   test("processes, live work, project id and open-project", async () => {
     const world = { ...base, command_processes: by({ t1: [{ id: "cmd" }] }), list_sessions: by({ t1: { result: { sessions: [{ id: "sub" }] } } }), list_sessions_error: by({ t2: "down" }), live_children: [{ id: 1 }], project_id: by({ t1: "proj" }) };
@@ -331,8 +342,8 @@ describe("commands", () => {
       const c = post("commands", "/api/open-project", body);
       if (body === "{bad") {
         // Only the status is compared: the text is the parser's own.
-        const [b, r] = await Promise.all([bun.ask(c), rust.ask(c)]);
-        expect(r.status).toBe(b.status);
+        const r = await rust.ask(c);
+        expect(r.status).toBe(cases.take("open-project bad body"));
       } else await same(c);
     }
   });

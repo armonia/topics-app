@@ -1,19 +1,13 @@
 /** Parity of `task-dispatcher-usage.ts`: the ledger, the live ticker, the machine note. */
 import { describe, test } from "bun:test";
-import { calculateCostWithCache, modelPrice } from "../../../server/usage/pricing";
 import type { Driver } from "../driver";
 import { endsTable, same, type Scenario } from "./flow";
+import { cases } from "./cases";
 
 const PRICED = "claude-sonnet-4-5";
-if (!modelPrice(PRICED)) throw new Error(`${PRICED} has no price: the priced cases would test nothing`);
-/** Dollars per token of each share, read from the real price list. */
-const probe = (part: Record<string, number>) => calculateCostWithCache({ model: PRICED, freshInputTokens: 0, outputTokens: 0, ...part }) / 1000;
-const rates = {
-  [PRICED]: {
-    input: probe({ freshInputTokens: 1000 }), output: probe({ outputTokens: 1000 }), write: probe({ cacheCreationTokens: 1000 }),
-    write1h: probe({ cacheCreation1hTokens: 1000 }), read: probe({ cacheReadTokens: 1000 }),
-  },
-};
+if (!cases.take("priced")) throw new Error(`${PRICED} has no price: the priced cases would test nothing`);
+/** Dollars per token of each share, as the real price list of Bun gave them. */
+const rates = cases.take("rates");
 
 const reading = (n: number, extra: Record<string, unknown> = {}) => ({
   inputTokens: n, outputTokens: n, cacheReadTokens: n * 3, cacheWriteTokens: n, cacheWrite1hTokens: Math.floor(n / 2),
@@ -61,6 +55,8 @@ const SCENARIOS: Scenario[] = [
   s("no machine block", [card("c1")], [{ op: "machineBlock", id: "c1" }]),
   s("floor block", [card("c1")], [{ op: "machineBlock", id: "c1" }], { script: { floor: { reason: "Memoria quasi finita: 2 GB", kind: "memory", memoryFirstCardExempt: false } } }),
   s("day spend block", [card("c1")], [{ op: "machineBlock", id: "c1" }], { script: { caps: { perTaskCents: 0, perDayCents: 100 }, spend: { cents24h: 500, centsTotal: 500, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 } } }),
+  ...[{ tokens24h: 4_321_000 }, { tokens24h: 4_321_000, pointsPerUsd: 0.8 }].map((unit, i) =>
+    s(`day spend block in figures ${i}`, [card("c1")], [{ op: "machineBlock", id: "c1" }], { script: { ...unit, caps: { perTaskCents: 0, perDayCents: 100 }, spend: { cents24h: 500, centsTotal: 500, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 } } })),
   s("note a block once, again when it changes", [card("c1", { status: "todo" })], [
     { op: "noteBlock", id: "c1", key: "spend", reason: "r1" }, { op: "noteBlock", id: "c1", key: "spend", reason: "r2" }, { op: "noteBlock", id: "c1", key: "pressure", reason: "r3" },
   ]),

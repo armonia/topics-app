@@ -1,5 +1,6 @@
 /**
- * The `nodes` area in Rust against the Bun code on the same inputs.
+ * The `nodes` area in Rust against the answers recorded from the Bun server
+ * (`nodes.cases.json`) on the same inputs.
  *
  *   cargo build --manifest-path native/server-fleet/Cargo.toml
  *   bun test ./native/server-fleet/parity/nodes.test.ts
@@ -11,27 +12,14 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createNodeClient, isNodeError, normalizeNodeBaseUrl, tokenFromSetCookie, assertRunBodyFits } from "../../../server/services/node-client";
-import { heldMemory, swapVerdict, swapSigns, swapReasonIt, formatMemorySignalLine, signed, parseSwapUsedMB, parseSwapTotalMB, type MemSample } from "../../../server/services/mem-signal";
-import { memoryOwnersLogField } from "../../../server/services/memory-owners";
-import { nodeRunDescription, withNodeRunLanguage } from "../../../server/services/node-run-brief";
-import { languageDirective } from "../../../server/lib/topics-agent-prompt";
-import { observeRun, type StallWatch } from "../../../server/services/node-run-stall";
-import { finalizeOrphanTool } from "../../../server/lib/orphan-tool-sweep";
-import { planOrphanPark, formatOrphanParkPlan } from "../../../server/lib/orphan-park-policy";
-import { topicIsNodeRun } from "../../../server/lib/node-run-create-gate";
-import { runStayLocalSweep } from "../../../server/services/stay-local-sweep";
-import { createSilentNodeCure, pausedBoardNotes } from "../../../server/services/topics-check-silent-nodes";
-import { purgeOrphanTopicRefs, purgeArchivedBrowserPanes, dropArchivedBrowserPanesInDb } from "../../../server/services/ui-state-orphan-cleanup";
-import { finalizeOrphanedRunningTools } from "../../../server/lib/boot-orphan-tools";
-import { usableCacheDir } from "../../../server/lib/disk-space-entries";
-import { pickOrphans } from "../../../server/lib/offload-orphans";
-import { decodeCol } from "../../../shared/message-blob";
+import { recordedCases } from "../../recorded";
 import { startDriver } from "./nodes";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "nodes-parity-")));
 const driver = startDriver();
 const servers: Array<{ stop: (force?: boolean) => void }> = [];
+const cases = recordedCases(import.meta.path, { root });
+const hash = (v: unknown) => Bun.hash(JSON.stringify(v ?? null).replaceAll(root, "{{root}}")).toString(36);
 
 afterAll(async () => {
   await driver.stop();
@@ -63,25 +51,6 @@ const node = Bun.serve({
 servers.push(node);
 const base = `http://127.0.0.1:${node.port}`;
 
-const bunClient = (timeoutMs?: number) => createNodeClient({
-  fetch: (u, i) => fetch(u, i), now: () => Date.now(), wait: () => Bun.sleep(1), version: "9.9.9", hostname: "parity-host",
-  ...(timeoutMs ? { timeoutMs, deliveryTimeoutMs: timeoutMs } : {}),
-});
-
-async function bunOutcome(method: string, input: any, timeoutMs?: number): Promise<any> {
-  const c = bunClient(timeoutMs) as any;
-  const stringArg = method === "pairRequest" ? input.baseUrl : undefined;
-  try {
-    let out = method === "openDelegatedRequest" ? await c[method](input.baseUrl, input.body) : await c[method](stringArg ?? input);
-    if (method === "createRun") out = { runId: out.runId };
-    if (method === "fetchBundle" && out.empty === false) out = { empty: false, bytes: [...out.bytes] };
-    if (method === "fetchMedia" && out) out = [...out];
-    return { ok: plain(out) };
-  } catch (e) {
-    if (!isNodeError(e)) return { error: { reason: "other" } };
-    return { error: { reason: e.reason, message: e.message, status: e.status } };
-  }
-}
 
 /** A thrown fetch and an unreadable body carry the runtime's own words: compare up to them. */
 function comparable(o: any) {
@@ -92,16 +61,20 @@ function comparable(o: any) {
   return { error: { ...o.error, message } };
 }
 
+/** The scripted nodes get a port of their own at every run. */
+const anyPort = (v: unknown) => JSON.parse(JSON.stringify(v ?? null).replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<port>"));
+
+/** The test running: the same request is asked in several, with answers of their own. */
+let scene = "";
+
+/** Returns what Bun did with this request: its outcome, after holding the driver to it and to what the node received. */
 async function both(method: string, input: any, timeoutMs?: number) {
-  seen = [];
-  const bun = await bunOutcome(method, input, timeoutMs);
-  const bunSeen = seen;
+  const bun = cases.take<any>(`${scene}: ${method} ${hash(anyPort(input))}`);
   seen = [];
   const rust = await driver.request({ op: "client", method, input, timeoutMs });
-  const rustSeen = seen;
-  expect(comparable(rust)).toEqual(comparable(bun));
-  expect(rustSeen).toEqual(bunSeen);
-  return bun;
+  expect(anyPort(comparable(rust))).toEqual(bun.outcome);
+  expect(anyPort(seen)).toEqual(bun.seen);
+  return bun.outcome;
 }
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Scripted =>
@@ -111,6 +84,7 @@ const delegation = { capabilityId: "cap-1", subjectPersonId: null, subjectDevice
 
 describe("node client", () => {
   test("every HTTP refusal gets the same name, status and words", async () => {
+    scene = "every HTTP refusal gets the same name, status and words";
     const answers: Array<[number, unknown]> = [
       [403, { error: "host not allowed" }], [400, { code: "host_not_allowed", error: "x" }], [404, { error: "no_such_repo" }],
       [400, { code: "branch_unreachable" }], [401, {}], [403, { error: "revoked" }], [413, {}], [404, { error: "nope" }],
@@ -125,6 +99,7 @@ describe("node client", () => {
   });
 
   test("a run report is read field by field", async () => {
+    scene = "a run report is read field by field";
     const reports: unknown[] = [
       {},
       { status: "review", dispatchState: "queued", dispatchError: 4, comments: [{ id: "1", media: ["a", 2], content: "é" }, { id: "2", media: "x" }, "ab", 7], deliveryBranch: "b", deliveryCommit: "c", baseSha: "s", stat: { files: 1 }, reason: "r", archived: true, requires: ["tool:git"], usage: { tokens: 10.9, cacheReadTokens: -1, costCents: "3" }, aliveAt: 123.5 },
@@ -141,6 +116,7 @@ describe("node client", () => {
   });
 
   test("pairing", async () => {
+    scene = "pairing";
     const cookie = { "set-cookie": "topics_device=abc.def-123; Path=/; HttpOnly" };
     for (const s of [json({ requestId: "r", claim: "c", code: "1234" }), json({ requestId: "r", claim: "c", code: "1", name: "pc", expiresInMs: 5 }), json({ requestId: 1 }), json(null), { body: "<html>" }] as Scripted[]) {
       script = () => s;
@@ -157,6 +133,7 @@ describe("node client", () => {
   });
 
   test("delegated requests", async () => {
+    scene = "delegated requests";
     const cookie = { "set-cookie": "a=1, topics_device=tok; Path=/" };
     const input = { baseUrl: base, requestId: "r/1", claim: "c d" };
     for (const s of [
@@ -177,6 +154,7 @@ describe("node client", () => {
   });
 
   test("runs, bundles and media", async () => {
+    scene = "runs, bundles and media";
     const body = { originTaskId: "t", originUrl: "u", text: "x", description: "d", model: null, effort: null, baseBranch: "b" };
     for (const s of [json({ runId: "R" }), json({ runId: "" }), json({}), json({ error: "big" }, 413), json(null), { body: "x" }] as Scripted[]) {
       script = () => s;
@@ -198,6 +176,7 @@ describe("node client", () => {
   });
 
   test("version, worktrees, providers", async () => {
+    scene = "version, worktrees, providers";
     for (const v of [
       {}, { version: "2.0.0", worktreeStandard: 1, hostname: "  pc\u0007 ", freeMemoryMb: 10, freeDiskGb: -1, cpuBusyPercent: 101, resourceReport: 1 },
       { version: "", worktreeStandard: true, hostname: "h".repeat(300), freeMemoryMb: "1", cpuBusyPercent: 100, hostnameX: 1 }, null,
@@ -228,6 +207,7 @@ describe("node client", () => {
   });
 
   test("redirects, deadlines and a node that is not there", async () => {
+    scene = "redirects, deadlines and a node that is not there";
     script = (path) => path === "/api/version" ? { status: 302, headers: { location: "/moved" }, body: "" } : json({ version: "1" });
     await both("readVersion", call);
     script = (path) => path.endsWith("/runs") ? { status: 303, headers: { location: "/moved" }, body: "" } : json({ runId: "R" });
@@ -242,6 +222,7 @@ describe("node client", () => {
   });
 
   test("a certificate nobody signed is not a dead cable", async () => {
+    scene = "a certificate nobody signed is not a dead cable";
     const key = join(root, "key.pem");
     const cert = join(root, "cert.pem");
     const made = Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1"], { stderr: "ignore" });
@@ -252,13 +233,13 @@ describe("node client", () => {
   });
 
   test("urls, cookies and the size of a run body", async () => {
+    scene = "urls, cookies and the size of a run body";
     const urls = [" http://h:80/a/// ", "https://H.example:443", "HTTP://h:81/x?q=1#f", "ftp://h", "h:1", "", "  ", 7, null, "http://[::1]:5/b/", "http://é.example/ü", "http://u:p@h/x", "http://h/a/../b"];
-    expect(await driver.request({ op: "normalizeUrl", values: urls })).toEqual(urls.map((u) => normalizeNodeBaseUrl(u)));
+    expect(await driver.request({ op: "normalizeUrl", values: urls })).toEqual(cases.take("normalized urls"));
     const cookies = ["topics_device=a.b; Path=/", "x=1, topics_device=t2", "xtopics_device=no", "topics_device=", "a=1;topics_device=no", "topics_device=t,more"];
-    expect(await driver.request({ op: "cookie", values: cookies })).toEqual(cookies.map((c) => tokenFromSetCookie(new Headers([["set-cookie", c]]))));
+    expect(await driver.request({ op: "cookie", values: cookies })).toEqual(cases.take("tokens of cookies"));
     for (const [body, limit] of [[{ a: "é".repeat(10) }, 20], [{ branchBundle: "x".repeat(50), a: 1 }, 40], [{ branchBundle: 5 }, 100], [{ a: 1 }, 7]] as const) {
-      let bun: string | null = null;
-      try { assertRunBodyFits(body, limit); } catch (e) { bun = (e as Error).message; }
+      const bun = cases.take<string | null>(`body fits ${hash({ body, limit })}`);
       expect(await driver.request({ op: "bodyFits", body, limit })).toEqual(bun);
     }
   });
@@ -280,7 +261,7 @@ describe("memory signal", () => {
       const count = Math.floor(r() * 18);
       let at = now - Math.floor(r() * 40_000);
       let swapins = 1000 + Math.floor(r() * 1000);
-      const samples: MemSample[] = [];
+      const samples: any[] = [];
       for (let i = 0; i < count; i++) {
         samples.unshift({
           at,
@@ -298,21 +279,20 @@ describe("memory signal", () => {
       }
       const measurable = r() > 0.1;
       const heaviest = pick([null, 1.25, 0.05]);
-      const held = heldMemory(samples, now, measurable);
-      const swap = swapVerdict(samples, now);
-      const line = formatMemorySignalLine({ at: now, held, swap, latest: samples.at(-1) ?? null, inFlight: 1, checkRuns: 2, heaviestCheckGB: heaviest, frozenGB: heaviest });
-      const rust = await driver.request({ op: "memory", samples, now, measurable, heaviest, owners: memoryOwnersLogField([]) });
-      expect(rust).toEqual(plain({ held, swap, signs: swapSigns(swap), reason: swapReasonIt(swap), line }));
+      const owners = cases.take<string>("no memory owners");
+      const bun = cases.take(`memory round ${round}`);
+      const rust = await driver.request({ op: "memory", samples, now, measurable, heaviest, owners });
+      expect(rust).toEqual(bun);
     }
   });
 
   test("signed numbers round as toFixed does, and sysctl is read the same", async () => {
     const values = [0, -0, 0.05, -0.05, 0.25, -0.25, 1.005, 2.5, 9.95, -9.99, 0.04, -0.04, 1e21, null, 123456.75];
     for (const digits of [0, 1, 2]) {
-      expect(await driver.request({ op: "signed", values, digits })).toEqual(values.map((v) => signed(v, digits)));
+      expect(await driver.request({ op: "signed", values, digits })).toEqual(cases.take(`signed, ${digits} digits`));
     }
     for (const text of ["total = 11264.00M  used = 10030.25M  free = 1233.75M", "total = 0.00M  used = 0.00M", "used = 1.2.3M", "nothing"]) {
-      expect(await driver.request({ op: "parseSwap", text })).toEqual([parseSwapUsedMB(text), parseSwapTotalMB(text)]);
+      expect(await driver.request({ op: "parseSwap", text })).toEqual(cases.take(`swap ${text}`));
     }
   });
 });
@@ -331,12 +311,9 @@ test("the brief a node receives", async () => {
   ];
   for (const thread of threads) {
     for (const [description, lang] of [["do it", "it"], ["", "auto"], [null, "en"]] as const) {
-      const bun = withNodeRunLanguage(nodeRunDescription(description, thread as never), lang);
-      // The fake of the Rust side writes the directive as `<lang>`.
-      const expected = lang === "auto" ? bun : bun.replace(languageDirective(lang), `<${lang}>`);
+      const bun = cases.take<string>(`brief ${hash({ description, thread, lang })}`);
       const rust = await driver.request({ op: "brief", description, thread, lang });
-      // Where a cut splits a surrogate pair Bun keeps the half and Rust writes U+FFFD.
-      expect(rust).toEqual(expected.toWellFormed());
+      expect(rust).toEqual(bun);
     }
   }
 });
@@ -354,13 +331,8 @@ test("a run that answers and never moves", async () => {
       if (r() < 0.2) comments.push({ id: `c${i}`, createdAt: new Date(now - H).toISOString() });
       polls.push({ now, launchedAt, report: { status: r() < 0.9 ? "in_progress" : "review", dispatchState: null, comments: [...comments], deliveryCommit: null, usage: r() < 0.5 ? { tokens: r() < 0.8 ? 1 : i, costCents: 2 } : null, aliveAt: r() < 0.3 ? now - Math.floor(r() * H) : null } });
     }
-    let watch: StallWatch | undefined;
-    const bun = polls.map((p) => {
-      const out = observeRun(watch, p.report as never, { now: p.now, launchedAt: p.launchedAt });
-      watch = out.watch;
-      return out;
-    });
-    expect(await driver.request({ op: "stall", polls })).toEqual(plain(bun));
+    const bun = cases.take(`stall round ${round}`);
+    expect(await driver.request({ op: "stall", polls })).toEqual(bun);
   }
 });
 
@@ -373,9 +345,7 @@ test("hanging tool rows and the park plan", async () => {
     { status: "waiting_for_input", name: "mcp__topics__google_call" }, { status: "waiting_for_input", name: "google_call", askerGone: true, endedAt: 3 },
   ];
   for (const alive of [false, true]) {
-    const bunTools = structuredClone(tools);
-    const touched = bunTools.map((t) => finalizeOrphanTool(t as never, { childAlive: alive, now: 100 }));
-    expect(await driver.request({ op: "orphanTool", tools, alive, now: 100 })).toEqual(plain({ tools: bunTools, touched }));
+    expect(await driver.request({ op: "orphanTool", tools, alive, now: 100 })).toEqual(cases.take(`orphan tools, alive ${alive}`));
   }
   for (const input of [
     { orphansNow: ["abcdefghij", "k"], orphansBefore: ["abcdefghij"], uiStateRows: 3, enabled: true },
@@ -384,8 +354,7 @@ test("hanging tool rows and the park plan", async () => {
     { orphansNow: ["a"], orphansBefore: ["a"], uiStateRows: 0, enabled: true },
     { orphansNow: ["a"], orphansBefore: ["a"], uiStateRows: 1, enabled: false },
   ]) {
-    const plan = planOrphanPark({ ...input, orphansBefore: new Set(input.orphansBefore) });
-    expect(await driver.request({ op: "park", ...input })).toEqual(plain({ plan, line: formatOrphanParkPlan(plan) }));
+    expect(await driver.request({ op: "park", ...input })).toEqual(cases.take(`park ${hash(input)}`));
   }
 });
 
@@ -394,33 +363,31 @@ test("cache folders and offload rounds", async () => {
   mkdirSync(join(home, "c"), { recursive: true });
   writeFileSync(join(home, "file"), "");
   const values = [join(home, "c"), home, root, "/", "relative", join(home, "missing"), join(home, "file"), `${home}/c/../c`, `${home}/c/..`];
-  expect(await driver.request({ op: "cacheDir", values, home })).toEqual(values.map((v) => usableCacheDir(v, home)));
+  expect(await driver.request({ op: "cacheDir", values, home })).toEqual(cases.take("cache folders"));
   const rounds = ["app_0123abc", "pw-srv", "app_12", "Repo_ABCDEF12", "live_abcdef"].map((name, i) => ({ name, path: `C:\\off\\${name}`, mtimeMs: i * 1000 }));
   const lines = ["node c:/off/LIVE_abcdef/run.js"];
   for (const afterMin of [1, 1000]) {
-    expect(await driver.request({ op: "orphanRounds", rounds, lines, now: 600_000, afterMin })).toEqual(pickOrphans(rounds, lines, 600_000, afterMin));
+    expect(await driver.request({ op: "orphanRounds", rounds, lines, now: 600_000, afterMin })).toEqual(cases.take(`orphan rounds after ${afterMin}`));
   }
 });
 
 // --- on a database
 
-/** Builds a database, runs Bun on one copy and Rust on another, and compares what is left. */
-async function onCopies(name: string, schema: string, op: Record<string, unknown>, bun: (db: Database) => unknown, dump: string[]) {
+/** Builds a database, runs Rust on a copy, and compares what is left with what Bun left on its own. */
+async function onCopies(name: string, schema: string, op: Record<string, unknown>, dump: string[]) {
   const seed = join(root, `${name}.db`);
   rmSync(seed, { force: true });
   const made = new Database(seed);
   made.exec(schema);
   made.close();
-  const [a, b] = [join(root, `${name}-bun.db`), join(root, `${name}-rust.db`)];
-  copyFileSync(seed, a);
+  const b = join(root, `${name}-rust.db`);
   copyFileSync(seed, b);
-  const bunDb = new Database(a);
-  const expected = bun(bunDb);
+  // `datetime('now')` of a fixture is not part of the key: the inputs of the request are.
+  const recorded = cases.take<{ answer: unknown; left: unknown[] }>(`database ${name} ${hash(op)}`);
   const rust = await driver.request({ ...op, db: b });
   const rustDb = new Database(b);
-  for (const sql of dump) expect(rustDb.query(sql).all()).toEqual(bunDb.query(sql).all());
-  expect(rust).toEqual(plain(expected));
-  bunDb.close();
+  for (const [i, sql] of dump.entries()) expect(plain(rustDb.query(sql).all())).toEqual(recorded.left[i]);
+  expect(rust).toEqual(recorded.answer);
   rustDb.close();
 }
 
@@ -428,7 +395,7 @@ test("a card born in a node run", async () => {
   const schema = `CREATE TABLE tasks (assigned_topic_id TEXT, claude_task_id TEXT, archived INTEGER);
     INSERT INTO tasks VALUES ('a','node-run:1',0), ('b','node-run:2',1), ('c','other',0), ('d','node-run:3',NULL);`;
   const values = ["a", "b", "c", "d", "e", "", null];
-  await onCopies("gate", schema, { op: "nodeRun", values }, (db) => values.map((t) => topicIsNodeRun(db, t)), []);
+  await onCopies("gate", schema, { op: "nodeRun", values }, []);
 });
 
 test("the stay-local sweep", async () => {
@@ -439,7 +406,7 @@ test("the stay-local sweep", async () => {
     ${card("plain", "fix the README")} ${card("tray", "the Tray icon")} ${card("path", "edit ~/x")} ${card("dock", "dockerfile")} ${card("menu", "Menubar")}
     ${card("person", "nothing")} ${card("done", "nothing")} ${card("disp", "nothing")} ${card("working", "nothing", "'in_progress', 1, NULL, 0, 0")} ${card("dated", "nothing", "'todo', 1, 'x', 0, 0")}
     ${note("person", "«Solo Mac», senza scadenza: ok")} ${note("done", "Pin «solo Mac» tolto: già")} ${note("disp", "usa file che stanno solo su questo Mac")}`;
-  await onCopies("stay", schema, { op: "stayLocal" }, (db) => runStayLocalSweep(db as never), [
+  await onCopies("stay", schema, { op: "stayLocal" }, [
     "SELECT id, stay_local FROM tasks ORDER BY id",
     "SELECT task_id, author, content, kind FROM task_comments ORDER BY task_id, content",
   ]);
@@ -462,17 +429,7 @@ test("silent nodes leave the choices and come back", async () => {
     { id: "back", name: "Mini", online: true, heartbeatAt: now },
     { id: "never", name: "N", online: false, heartbeatAt: 0 },
   ];
-  const bun = (db: Database) => {
-    const svc = {
-      get: () => null,
-      update: ({ taskId, patch }: any) => db.query("UPDATE tasks SET machine_id = ? WHERE id = ?").run(patch.machineId, taskId),
-      addComment: ({ taskId, content }: any) => db.query("INSERT INTO task_comments (id, task_id, author, content, created_at, kind) VALUES (hex(randomblob(8)), ?, 'system', ?, '', 'service')").run(taskId, content),
-    };
-    const cure = createSilentNodeCure({ db, svc: svc as never, emit: () => {}, now: () => now });
-    const reports = cure.run({ machines } as never, { silentNodeHours: 2 } as never);
-    return { reports, notes: pausedBoardNotes(db, now) };
-  };
-  await onCopies("silent", schema, { op: "silent", machines, hours: 2, now }, bun, [
+  await onCopies("silent", schema, { op: "silent", machines, hours: 2, now }, [
     "SELECT * FROM topics_check_paused_pins ORDER BY kind, ref_id",
     "SELECT * FROM board_settings ORDER BY project_id",
     "SELECT id, machine_id FROM tasks ORDER BY id",
@@ -495,11 +452,7 @@ test("ui_state loses the references it should, and nothing else", async () => {
     INSERT INTO topics VALUES ('${inProject}','/p',0), ('${loose}','',0), ('${archived}','/p',1);
     ${rows.map(([k, v], i) => `INSERT INTO ui_state (key, value, server_seq) VALUES ('${k}', '${v.replaceAll("'", "''")}', ${i});`).join("\n")}`;
   for (const payload of [store, [1], "x", null]) {
-    await onCopies("ui", schema, { op: "uiState", payload }, (db) => {
-      const orphans = purgeOrphanTopicRefs(db);
-      const panes = purgeArchivedBrowserPanes(db);
-      return { orphans, panes, filtered: dropArchivedBrowserPanesInDb(db, structuredClone(payload)) };
-    }, ["SELECT key, value, payload_version, server_seq FROM ui_state ORDER BY key"]);
+    await onCopies("ui", schema, { op: "uiState", payload }, ["SELECT key, value, payload_version, server_seq FROM ui_state ORDER BY key"]);
   }
 });
 
@@ -520,22 +473,7 @@ test("the boot closes what a dead turn left running", async () => {
     ${row("cut", "s1", "", [running], { end: "cut-by-restart" })} ${row("answer", "s3", null, [asked])} ${row("fork", "s3", null, [asked])}
     ${row("done", "s1", null, [{ id: "d", status: "error", error: "Interrotto: x" }])} ${row("busy", "s1", null, [running], { partial: 1 })}
     ${row("archived", "gone", null, [running])} ${row("old", "s1", null, [running], { old: true })}`;
-  const realNow = Date.now;
-  Date.now = () => 1_800_000_000_000;
-  try {
-    await onCopies("orphans", schema, { op: "orphanRows", live: ["s2"], now: 1_800_000_000_000 },
-      (db) => {
-        const owed = finalizeOrphanedRunningTools(db, new Set(["s2"])).map((o) => [o.sessionKey, o.toolCallId]);
-        // The third pass (`bonificaTurniMuti`) is the chat slice's: the port is asked, the fake writes nothing.
-        // Bun compresses long columns (`encodeCol`); the port hands plain text to their owner.
-        for (const r of db.query("SELECT id, tool_calls, blocks FROM messages").all() as { id: string; tool_calls: unknown; blocks: unknown }[]) {
-          const kept = (JSON.parse(decodeCol(r.blocks)!) as { kind: string }[]).filter((x) => x.kind !== "error");
-          db.run("UPDATE messages SET tool_calls = ?, blocks = ? WHERE id = ?", [decodeCol(r.tool_calls)!, JSON.stringify(kept), r.id]);
-        }
-        return owed;
-      },
-      ["SELECT id, content, tool_calls, blocks FROM messages ORDER BY id", "SELECT session_key, tool_call_id, row_id, created_at FROM owed_answers ORDER BY session_key"]);
-  } finally {
-    Date.now = realNow;
-  }
+  // The instant the request carries; Bun read it from the clock while being recorded.
+  await onCopies("orphans", schema, { op: "orphanRows", live: ["s2"], now: 1_800_000_000_000 },
+    ["SELECT id, content, tool_calls, blocks FROM messages ORDER BY id", "SELECT session_key, tool_call_id, row_id, created_at FROM owed_answers ORDER BY session_key"]);
 });

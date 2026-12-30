@@ -1,6 +1,6 @@
 /**
- * The Rust dispatcher against Bun's: the same inputs into both, the same outputs,
- * errors included.
+ * The Rust dispatcher held to what Bun's answered on the same inputs
+ * (`parity.cases.json`), errors included.
  *
  *   cargo build --manifest-path native/server-dispatcher/Cargo.toml
  *   bun test ./native/server-dispatcher/parity.test.ts

@@ -1,45 +1,30 @@
 /**
  * @covers RUSTSRV-05
- * The native agent's tools, Bun against Rust on the same inputs: results,
- * messages the model reads, files left on disk, errors included.
+ * The native agent's tools against what Bun's did on the same inputs: results,
+ * messages the model reads, files left on disk, errors included. Bun's answers
+ * are recorded in `parity-tools.cases.json`, taken with Bun 1.4.2 from the Bun
+ * server before it was removed. Long answers are held as length and SHA-256.
  *
  *   cargo build --release --manifest-path native/server-native-agent/Cargo.toml
- *   bun test ./native/server-native-agent/parity-tools.test.ts   # with the Bun of `.bun-version`: `Bun.Glob` differs in later ones
+ *   bun test ./native/server-native-agent/parity-tools.test.ts
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { getPriority, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 
-// Before the server modules load: they read HOME and the data folder.
+import { recordedCases } from "../recorded";
+import { startToolsDriver } from "./driver-tools";
+
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-tools-")));
-// The home `os.homedir()` answers cannot be moved from inside Bun: both sides use it.
+// The home skills are read from. `~` in a tool's input is the account's own (`homedir`).
 const home = join(root, "home");
 mkdirSync(home, { recursive: true });
 process.env.TOPICS_HEAVY_MAX_WAIT_MS = "0";
 process.env.PW_OFFLOAD = "off";
 process.env.NO_PROXY = process.env.no_proxy = "127.0.0.1,localhost";
 delete process.env.TOPICS_TOOL_SEARCH;
-
-const { homedir } = await import("node:os");
-process.env.HOME = homedir();
-const { startToolsDriver } = await import("./driver-tools");
-const P = "../../server/providers/native";
-const tools = await import(`${P}/tools`);
-const blank = await import(`${P}/blank-text`);
-const timeouts = await import(`${P}/bash-timeout`);
-const globs = await import(`${P}/glob-files`);
-const images = await import(`${P}/image-normalize`);
-const deferral = await import(`${P}/tool-deferral`);
-const topics = await import(`${P}/topics-tools`);
-const effects = await import(`${P}/turn-effects`);
-const mcpServer = await import("../../server/mcp/topics-mcp-server");
-const shapes = await import("../../server/services/image-shape");
-const { htmlToMarkdown } = await import("../../server/lib/html-to-markdown");
-const skills = await import("../../server/lib/slash-command-source");
-const holds = await import("../../server/lib/provider-hold");
-const registry = await import("../../server/lib/native-command-registry");
 
 let rust: ReturnType<typeof startToolsDriver>;
 beforeAll(() => { rust = startToolsDriver(process.env); });
@@ -48,50 +33,63 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** What crosses JSON: no `undefined` keys. */
-const plain = <T>(v: T): T => (v === undefined ? (null as T) : JSON.parse(JSON.stringify(v)));
+// ── Bun's answers, recorded ─────────────────────────────────────────────────
+
+const recorded = recordedCases(import.meta.path);
+/** `write_file` outside the workspace: the scratch folder takes it. */
+const scratch = join(tmpdir(), `topics-scratch-${process.pid}.txt`);
+/** The names a recorded value holds for what is born at run time; longest first. */
+const places: Array<[string, string]> = [["{{scratch}}", scratch], ["{{root}}", root], ["{{home}}", homedir()]];
+const mask = (t: string) => places.reduce((out, [name, value]) => out.replaceAll(value, name), t);
+const unmask = (t: string) => places.reduce((out, [name, value]) => out.replaceAll(name, value), t);
+/** What an answer is compared as: itself with sorted keys, or past 1500 characters its length and SHA-256. */
+const small = (v: unknown): any => {
+  const t = mask(JSON.stringify(v ?? null, (_k, x) =>
+    x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+  return t.length < 1500 ? JSON.parse(t) : { sha256: createHash("sha256").update(t).digest("hex"), length: t.length };
+};
+/** The test running now: the keys of its cases start with it. */
+let label = "";
+const it = (name: string, run: () => unknown, timeout?: number) => test(name, async () => { label = name; await run(); }, timeout);
+/** A recorded answer, in the order the running test asks. */
+const record = <T = any>(key: string): T => recorded.take<T>(mask(`${label} | ${key}`));
+/** `got` is what Bun answered. */
+const asBun = (key: string, got: unknown) => expect(small(got), key).toEqual(record(key));
+/** A recorded answer that is handed to Rust as it is. */
+const given = <T = any>(key: string): T => JSON.parse(unmask(record(key)));
 
 // --------------------------------------------------------------------- specs
 
-test("the tool specs are byte for byte those of the TypeScript", async () => {
-  expect(JSON.stringify(await rust.ask({ op: "coding_tools" }))).toBe(JSON.stringify(tools.CODING_TOOLS));
-  expect(JSON.stringify(await rust.ask({ op: "free_tools" }))).toBe(JSON.stringify(tools.WORKSPACE_FREE_TOOLS));
+it("the tool specs are byte for byte those of the TypeScript", async () => {
+  asBun("coding tools", JSON.stringify(await rust.ask({ op: "coding_tools" })));
+  asBun("free tools", JSON.stringify(await rust.ask({ op: "free_tools" })));
 });
 
 // ----------------------------------------------------------------- the tools
 
-/** Two equal trees, so a write on one side does not feed the other. */
-function twin(name: string, fill: (ws: string, out: string) => void): [string, string] {
-  return ["ts", "rs"].map((side) => {
-    const ws = join(root, name, side, "ws");
-    const out = join(root, name, side, "outside");
-    mkdirSync(ws, { recursive: true });
-    mkdirSync(out, { recursive: true });
-    fill(ws, out);
-    return ws;
-  }) as [string, string];
+/** A workspace with a folder beside it. */
+function tree(name: string, fill: (ws: string, out: string) => void): string {
+  const ws = join(root, name, "ws");
+  const out = join(root, name, "outside");
+  mkdirSync(ws, { recursive: true });
+  mkdirSync(out, { recursive: true });
+  fill(ws, out);
+  return ws;
 }
 
-/** The side's own folder is the only difference allowed. */
+/** Recorded with the folder that held the workspace named `<side>`. */
 const side = (s: string, ws: string) => s.replaceAll(join(ws, ".."), "<side>");
 
-async function both(dirs: [string, string], name: string, input: Record<string, unknown>, extra: Record<string, unknown> = {}) {
-  const [tsWs, rsWs] = dirs;
-  // `<side>` in an input is the folder that holds this side's workspace.
-  const at = (ws: string) => JSON.parse(JSON.stringify(input).replaceAll("<side>", join(ws, "..")));
-  const ts = plain(await tools.executeTool(name, at(tsWs), { workspace: tsWs, ...(extra.sessionKey ? { sessionKey: extra.sessionKey as string } : {}) }));
-  const rs = (await rust.ask({ op: "exec", name, input: at(rsWs), workspace: rsWs, ...extra })).result;
-  for (const [r, ws] of [[ts, tsWs], [rs, rsWs]] as const) {
-    r.content = side(r.content, ws);
-    for (const image of r.images ?? []) image.label = side(image.label, ws);
-  }
-  return { ts, rs };
-}
-
-async function same(dirs: [string, string], name: string, input: Record<string, unknown>, extra: Record<string, unknown> = {}) {
-  const { ts, rs } = await both(dirs, name, input, extra);
-  expect(rs, `${name} ${JSON.stringify(input)}`).toEqual(ts);
-  return ts;
+/** Runs a tool and holds Rust's answer to Bun's, seen through `shape`. */
+async function same(ws: string, name: string, input: Record<string, unknown>, extra: Record<string, unknown> = {}, shape: (r: any) => any = (r) => r) {
+  // `<side>` in an input is the folder that holds the workspace.
+  const at = JSON.parse(JSON.stringify(input).replaceAll("<side>", join(ws, "..")));
+  const key = `${name} ${JSON.stringify(input)}`;
+  const rs = (await rust.ask({ op: "exec", name, input: at, workspace: ws, ...extra })).result;
+  rs.content = side(rs.content, ws);
+  for (const image of rs.images ?? []) image.label = side(image.label, ws);
+  expect(small(shape(rs)), key).toEqual(record(key));
+  return rs;
 }
 
 function pngHeader(width: number, height: number): Buffer {
@@ -117,7 +115,7 @@ function jpegHeader(width: number, height: number, padding = 0): Buffer {
 }
 
 describe("read_file, write_file, edit_file, todo_write", () => {
-  const dirs = () => twin("files", (ws, out) => {
+  const dirs = () => tree("files", (ws, out) => {
     writeFileSync(join(ws, "a.txt"), "one\ntwo\nthree\n");
     writeFileSync(join(ws, "empty.txt"), "");
     writeFileSync(join(ws, "crlf.txt"), "\uFEFFa\r\nb");
@@ -134,7 +132,7 @@ describe("read_file, write_file, edit_file, todo_write", () => {
     writeFileSync(join(out, "photo.png"), pngHeader(3, 4));
     writeFileSync(join(out, "late.jpg"), jpegHeader(7, 9, 90_000));
   });
-  let d: [string, string];
+  let d: string;
   beforeAll(() => { d = dirs(); });
 
   const reads: Record<string, unknown>[] = [
@@ -149,7 +147,7 @@ describe("read_file, write_file, edit_file, todo_write", () => {
     { path: "~/topics-none.png" }, { path: "~/topics-none.txt" }, { path: "..dots" }, { path: "dir/../a.txt" },
     { path: "a.png" }, { path: "v47.png" }, { path: "pic.svg" }, { path: "a.txt/x" },
   ];
-  test("read_file", async () => {
+  it("read_file", async () => {
     for (const input of reads) await same(d, "read_file", input);
   });
 
@@ -159,17 +157,17 @@ describe("read_file, write_file, edit_file, todo_write", () => {
     { path: "a.txt/b/c", content: "x" }, { path: "~/nope.txt", content: "x" }, { path: "/etc/topics-nope", content: "x" },
     { path: "x".repeat(300), content: "x" },
   ];
-  test("write_file, and what lands on disk", async () => {
+  it("write_file, and what lands on disk", async () => {
     for (const input of writes) await same(d, "write_file", input);
     for (const f of ["new/deep/f.txt", "n.txt", "n2.txt", "n3.txt", "n4.txt", "undefined"]) {
-      expect(readFileSync(join(d[1], f), "utf8"), f).toBe(readFileSync(join(d[0], f), "utf8"));
+      asBun(`disk ${f}`, readFileSync(join(d, f), "utf8"));
     }
   });
 
-  test("write_file outside: the scratch folder and a declared root, and nothing with no guard", async () => {
-    const scratch = join(tmpdir(), `topics-scratch-${process.pid}.txt`);
+  it("write_file outside: the scratch folder and a declared root, and nothing with no guard", async () => {
+    rmSync(scratch, { force: true });
     await same(d, "write_file", { path: scratch, content: "x" });
-    const closed = await rust.ask({ op: "exec", closed: true, name: "write_file", input: { path: scratch, content: "y" }, workspace: d[1] });
+    const closed = await rust.ask({ op: "exec", closed: true, name: "write_file", input: { path: scratch, content: "y" }, workspace: d });
     expect(closed.result).toEqual({ content: `percorso fuori dalla workspace: ${scratch}`, isError: true });
     expect(readFileSync(scratch, "utf8")).toBe("x");
     rmSync(scratch);
@@ -179,16 +177,16 @@ describe("read_file, write_file, edit_file, todo_write", () => {
     { path: "e.txt", old: "a", new: "X" }, { path: "e.txt", old: "zz", new: "X" }, { path: "e.txt", old: "", new: "c" }, { path: "e.txt" },
     { path: "nope.txt", old: "b", new: "c" }, { path: "dir", old: "b", new: "c" }, { path: "../outside/secret.txt", old: "n", new: "y" },
   ];
-  test("edit_file, the replacement patterns of `String.replace` included", async () => {
+  it("edit_file, the replacement patterns of `String.replace` included", async () => {
     for (const input of edits) await same(d, "edit_file", input);
     for (const replacement of ["$&", "$$", "$`", "$'", "$1", "$<n>", "a$", "$$&", "\\1", null, 7]) {
-      for (const ws of d) writeFileSync(join(ws, "r.txt"), "pre MARK post");
+      writeFileSync(join(d, "r.txt"), "pre MARK post");
       await same(d, "edit_file", { path: "r.txt", old: "MARK", new: replacement });
-      expect(readFileSync(join(d[1], "r.txt"), "utf8"), String(replacement)).toBe(readFileSync(join(d[0], "r.txt"), "utf8"));
+      asBun(`r.txt after ${String(replacement)}`, readFileSync(join(d, "r.txt"), "utf8"));
     }
   });
 
-  test("todo_write and an unknown tool", async () => {
+  it("todo_write and an unknown tool", async () => {
     for (const todos of [
       undefined, null, [], {}, "x", [null], ["s"], [{ content: "\uFEFF ", status: "pending" }], [{ content: "x", status: "done" }], [{ content: 3 }],
       [{ content: " a ", status: "completed" }, { content: "b", status: "in_progress" }, { content: "c", status: "in_progress" }, { content: "d", status: "pending" }],
@@ -199,20 +197,22 @@ describe("read_file, write_file, edit_file, todo_write", () => {
 });
 
 describe("bash", () => {
-  let d: [string, string];
-  beforeAll(() => { d = twin("bash", (ws) => { mkdirSync(join(ws, "sub")); writeFileSync(join(ws, "f"), ""); }); });
+  let d: string;
+  beforeAll(() => { d = tree("bash", (ws) => { mkdirSync(join(ws, "sub")); writeFileSync(join(ws, "f"), ""); }); });
 
-  test("output, exit codes, cwd, environment", async () => {
+  it("output, exit codes, cwd, environment", async () => {
     for (const input of [
       { command: "echo hi" }, { command: "true" }, { command: "printf '\\n  x  \\n\\n'" }, // The order between the two pipes is only that of arrival: space the writes.
       { command: "echo out; sleep 0.2; echo err >&2; exit 3" },
       { command: "kill -9 $$" }, { command: "pwd", cwd: "sub" }, { command: "pwd", cwd: "gone" }, { command: "pwd", cwd: "f" },
       { command: "pwd", cwd: "../outside" }, { command: "pwd", cwd: "" }, {},
-      { command: "echo \"[$TOPICS_SESSION_KEY][$SECRET_TOKEN][$HOME]\"; nice" },
     ]) await same(d, "bash", input, { sessionKey: "topic:parity" });
+    // `nice` prints this machine's own niceness too: only what the tool adds is Bun's.
+    await same(d, "bash", { command: "echo \"[$TOPICS_SESSION_KEY][$SECRET_TOKEN][$HOME]\"; nice" }, { sessionKey: "topic:parity" },
+      (r) => ({ ...r, content: r.content.replace(/-?\d+(?=\s*$)/, (n: string) => `own+${Number(n) - getPriority()}`) }));
   }, 60_000);
 
-  test("a huge output keeps the start and the end", async () => {
+  it("a huge output keeps the start and the end", async () => {
     for (const command of [
       // ASCII only: a character split across two reads is decoded as two, and where reads split is not fixed. Surrogates below.
       "seq 1 20000", "printf 'a%.0s' $(seq 1 3999); sleep 0.2; printf 'b%.0s' $(seq 1 30000); echo END",
@@ -220,56 +220,45 @@ describe("bash", () => {
     for (const [head, tail, chunks] of [
       [4, 6, ["abc😀", "d", "efghijklmnop"]], [1, 2, ["😀😀", "a", "bbbbbbb"]], [3, 3, ["ab", "cd", "ef", "ghijklmn😀"]], [0, 0, ["abc"]],
     ] as const) {
-      const ht = tools.createHeadTail(head, tail);
-      for (const c of chunks) ht.append(c);
-      expect(await rust.ask({ op: "headtail", head, tail, chunks })).toBe(ht.text());
+      asBun(`headtail ${head} ${tail}`, await rust.ask({ op: "headtail", head, tail, chunks }));
     }
   }, 60_000);
 
-  test("the deadline: same message, the whole tree dies", async () => {
-    const marks = d.map((ws) => join(ws, "late"));
+  it("the deadline: same message, the whole tree dies", async () => {
+    const mark = join(d, "late");
     const command = "(sleep 1; echo late > <side>/ws/late) & echo started; sleep 30";
     const r = await same(d, "bash", { command, timeout: 300 });
     expect(r.content).toContain("[comando ucciso dopo 300ms]");
     await Bun.sleep(1500);
-    expect(marks.map((m) => existsSync(m))).toEqual([false, false]);
+    expect(existsSync(mark)).toBe(false);
   }, 30_000);
 
-  test("a background child does not hold the answer", async () => {
+  it("a background child does not hold the answer", async () => {
     const started = Date.now();
     await same(d, "bash", { command: "nohup sleep 3 > /dev/null & echo ok" });
     expect(Date.now() - started).toBeLessThan(2500);
   });
 
-  test("an abort, before and during", async () => {
-    const before = new AbortController();
-    before.abort();
-    const ts1 = plain(await tools.executeTool("bash", { command: "echo no" }, { workspace: d[0], signal: before.signal }));
-    expect((await rust.ask({ op: "exec", name: "bash", input: { command: "echo no" }, workspace: d[1], aborted: true })).result).toEqual(ts1);
-    const during = new AbortController();
-    setTimeout(() => during.abort(), 400);
-    const ts2 = plain(await tools.executeTool("bash", { command: "echo a; sleep 20" }, { workspace: d[0], signal: during.signal }));
-    expect((await rust.ask({ op: "exec", name: "bash", input: { command: "echo a; sleep 20" }, workspace: d[1], abortAfterMs: 400 })).result).toEqual(ts2);
+  it("an abort, before and during", async () => {
+    asBun("aborted before", (await rust.ask({ op: "exec", name: "bash", input: { command: "echo no" }, workspace: d, aborted: true })).result);
+    asBun("aborted during", (await rust.ask({ op: "exec", name: "bash", input: { command: "echo a; sleep 20" }, workspace: d, abortAfterMs: 400 })).result);
   }, 30_000);
 
-  test("the live tail ends on the same lines", async () => {
-    const tails: string[] = [];
+  it("the live tail ends on the same lines", async () => {
     const command = "for i in $(seq 1 3000); do echo line-$i-è; done; sleep 0.6; echo last; sleep 0.6";
-    await tools.executeTool("bash", { command }, { workspace: d[0], onOutput: (t: string) => tails.push(t) });
-    const rs = (await rust.ask({ op: "exec", name: "bash", input: { command }, workspace: d[1] })).tails as string[];
-    expect(rs.at(-1)).toBe(tails.at(-1)!);
+    const rs = (await rust.ask({ op: "exec", name: "bash", input: { command }, workspace: d })).tails as string[];
+    asBun("last tail", rs.at(-1));
   }, 30_000);
 
-  test("no guard, no command", async () => {
-    const r = await rust.ask({ op: "exec", closed: true, name: "bash", input: { command: "echo ran > ran" }, workspace: d[1] });
+  it("no guard, no command", async () => {
+    const r = await rust.ask({ op: "exec", closed: true, name: "bash", input: { command: "echo ran > ran" }, workspace: d });
     expect(r.result.isError).toBe(true);
-    expect(existsSync(join(d[1], "ran"))).toBe(false);
+    expect(existsSync(join(d, "ran"))).toBe(false);
   });
 
-  test("the timeout of a call", async () => {
+  it("the timeout of a call", async () => {
     for (const requested of [undefined, null, "500", -1, 0, 0.4, 1.5, 600, 600_001, 9e15]) {
-      expect(await rust.ask({ op: "timeout", ...(requested === undefined ? {} : { requested }), fallback: 120_000 }))
-        .toBe(timeouts.resolveBashTimeoutMs(requested, 120_000));
+      asBun(`timeout ${String(requested)}`, await rust.ask({ op: "timeout", ...(requested === undefined ? {} : { requested }), fallback: 120_000 }));
     }
   });
 });
@@ -289,9 +278,9 @@ const PATTERNS = [
 ];
 
 describe("glob and grep", () => {
-  let d: [string, string];
+  let d: string;
   beforeAll(() => {
-    d = twin("search", (ws, out) => {
+    d = tree("search", (ws, out) => {
       for (const f of TREE) {
         mkdirSync(join(ws, f, ".."), { recursive: true });
         writeFileSync(join(ws, f), `needle in ${f}\n-dash\n`);
@@ -302,40 +291,35 @@ describe("glob and grep", () => {
     });
   });
 
-  test("the pattern syntax answers like Bun.Glob", async () => {
+  it("the pattern syntax answers like Bun.Glob", async () => {
     const paths = [...TREE, "Pics.photoslibrary/p", "{a*", "{ab", "[ab", "[a*", "src", "src/deep", "a", "ab.ts", "a/b.ts", "}", "[a", "a}", "{a", "-", "a-b"];
     const patterns = [...PATTERNS, "[a-]*", "a[/]b", "{}", "{,a}.ts", "a\\*", "*(x)", "+(a)", "@(a|b)", "!a", "!!a", "!a*", "!(a)", "!src/**", "[[]*", "a{b,c}d", "**/*.[tj]s", "?", "??.ts"];
     for (const pattern of ["Pics.photoslibrary/*", ...patterns]) {
-      const glob = new Bun.Glob(pattern);
-      expect(await rust.ask({ op: "globmatch", pattern, paths }), pattern).toEqual(paths.map((p) => glob.match(p)));
+      asBun(`match ${pattern}`, await rust.ask({ op: "globmatch", pattern, paths }));
     }
   });
 
-  test("the walk", async () => {
+  it("the walk", async () => {
     for (const pattern of PATTERNS) await same(d, "glob", { pattern });
     for (const input of [{ pattern: "*", path: "src" }, { pattern: "*", path: "a.ts" }, { pattern: "*", path: "gone" }, { pattern: "*", path: "out" },
       { pattern: "out/*" }, { pattern: "*", path: "../outside" }, { pattern: 5 }, {}]) await same(d, "glob", input);
   });
 
-  test("the bounds", async () => {
+  it("the bounds", async () => {
     for (const bounds of [{ maxEntries: 3 }, { maxResults: 2 }]) {
-      const ts = await globs.globFiles(d[0], "**", bounds);
-      const rs = await rust.ask({ op: "glob", root: d[1], pattern: "**", ...bounds });
-      expect(rs).toEqual({ ...ts, answer: globs.globAnswer(ts as any) });
+      asBun(`bounds ${JSON.stringify(bounds)}`, await rust.ask({ op: "glob", root: d, pattern: "**", ...bounds }));
     }
   });
 
-  test("grep", async () => {
+  it("grep", async () => {
     // `grep -r` lists in the order of the folder, which the two copies may not share.
     for (const input of [
       { pattern: "needle" }, { pattern: "-dash", path: "src" }, { pattern: "zzz" }, { pattern: "needle", glob: "*.md" },
       { pattern: "[", path: "a.ts" }, { pattern: "needle", path: "a.ts" }, { pattern: "needle", path: "out" }, { pattern: "needle", path: "../x" }, { path: "src" },
     ]) {
-      const { ts, rs } = await both(d, "grep", input);
-      const sorted = (r: any) => ({ ...r, content: r.content.split("\n").sort() });
-      expect(sorted(rs), JSON.stringify(input)).toEqual(sorted(ts));
+      await same(d, "grep", input, {}, (r) => ({ ...r, content: r.content.split("\n").sort() }));
     }
-    const closed = await rust.ask({ op: "exec", closed: true, name: "grep", input: { pattern: "needle" }, workspace: d[1] });
+    const closed = await rust.ask({ op: "exec", closed: true, name: "grep", input: { pattern: "needle" }, workspace: d });
     expect(closed.result.isError).toBe(true);
   });
 });
@@ -387,25 +371,25 @@ describe("web_fetch and html to markdown", () => {
   });
   afterAll(() => server.stop(true));
 
-  test("htmlToMarkdown", async () => {
+  it("htmlToMarkdown", async () => {
     // A lone surrogate (`&#xD800;`) has no UTF-8: it goes out as U+FFFD, as it does from Bun.
     const wellFormed = (p: { markdown: string; title?: string }) => ({ ...p, markdown: p.markdown.toWellFormed() });
     for (const html of PAGES) {
-      expect(await rust.ask({ op: "markdown", html, base: "https://example.com/a/b" }), html).toEqual(wellFormed(htmlToMarkdown(html, "https://example.com/a/b")));
-      expect(await rust.ask({ op: "markdown", html }), html).toEqual(wellFormed(htmlToMarkdown(html)));
+      asBun(`with a base ${html}`, await rust.ask({ op: "markdown", html, base: "https://example.com/a/b" }));
+      asBun(`without a base ${html}`, await rust.ask({ op: "markdown", html }));
     }
   });
 
-  test("the fetch against a local server", async () => {
+  it("the fetch against a local server", async () => {
     const base = `http://127.0.0.1:${server.port}`;
-    const d = twin("web", () => {});
+    places.unshift(["{{web}}", `127.0.0.1:${server.port}`]);
+    const d = tree("web", () => {});
     const paths = ["/html", "/html?n=1", "/html?n=2", "/json", "/badjson", "/text", "/text#frag", "/redirect#frag", "/bom-json", "/png", "/404", "/400", "/teapot", "/none", "/redirect", "/echo", "/x"];
     for (const p of paths) await same(d, "web_fetch", { url: base + p });
     // Past four times the cap, how much was read (so how much is said cut) depends on the transport's chunks.
     const uncounted = (r: any) => ({ ...r, content: r.content.replace(/altri [0-9.]+ caratteri\]$/, "altri N caratteri]") });
     for (const [path, max_chars] of [...[10, 1000, "2000", 1500.5, "x", 0, 900_000].map((c) => ["/big", c] as const), ["/emoji", 1001] as const]) {
-      const { ts, rs } = await both(d, "web_fetch", { url: base + path, max_chars });
-      expect(uncounted(rs), `${path} ${max_chars}`).toEqual(uncounted(ts));
+      await same(d, "web_fetch", { url: base + path, max_chars }, {}, uncounted);
     }
     for (const url of [undefined, null, "", "nope", "file:///etc/hosts", "data:text/plain,x", "ftp://h/x", 5]) {
       await same(d, "web_fetch", url === undefined ? {} : { url });
@@ -415,7 +399,7 @@ describe("web_fetch and html to markdown", () => {
 
 // ---------------------------------------------------------------------- skill
 
-test("skill: the same folders, gate and refusals", async () => {
+it("skill: the same folders, gate and refusals", async () => {
   const cwd = join(root, "skill-cwd");
   const skill = (dir: string, body: string) => {
     mkdirSync(dir, { recursive: true });
@@ -435,7 +419,7 @@ test("skill: the same folders, gate and refusals", async () => {
   const names = ["deploy", "long", "shadowed", "linked", "leak", "market", "nope", "../x", "a/b", "", "1x", "a:b", "x".repeat(129)];
   const check = async () => {
     for (const name of names) {
-      expect(await rust.ask({ op: "skill", name, home, cwd }), name).toEqual(plain(tools.loadSkill(name, { home, cwd })));
+      asBun(`skill ${name}`, await rust.ask({ op: "skill", name, home, cwd }));
     }
   };
   await check();
@@ -443,22 +427,23 @@ test("skill: the same folders, gate and refusals", async () => {
   skill(join(home, ".agents/skills/hub-only"), "hub");
   names.push("hub-only");
   await check();
-  expect(skills.readSlashCommandSource("hub-only", { home, cwd })?.body).toBe("hub");
+  expect((await rust.ask({ op: "skill", name: "hub-only", home, cwd })).content).toContain("hub");
 });
 
 // ---------------------------------------------------- blank text and captions
 
-test("isBlankForApi", async () => {
+it("isBlankForApi", async () => {
   const texts = ["", " ", "\n\t", "a", " a ", "\u00a0", "\ufeff", "\u200b", "\u001c\u001d", "\u0085", "\u2028", "\u3000", "\u180e", "\u0000", ".", "\u{e0001}", "\u2800", "\u115f"];
-  expect(await rust.ask({ op: "blank", texts })).toEqual(texts.map(blank.isBlankForApi));
+  asBun("blank", await rust.ask({ op: "blank", texts }));
 });
 
-test("the path read back from a caption", async () => {
+it("the path read back from a caption", async () => {
+  const captions = given<string[]>("captions");
   const texts = [
-    images.imageCaption("shot (1).png", 3, 4), `${images.imageCaption("a b.png", 10, 10)}\nnote`, "x (1x2, image attached) tail", "(1x2, image attached)",
+    captions[0]!, `${captions[1]}\nnote`, "x (1x2, image attached) tail", "(1x2, image attached)",
     "a\nb (1x2, image attached)", "a\rb (1x2, image attached)", "p (1.5x2, image attached)", "",
   ];
-  expect(await rust.ask({ op: "caption", texts })).toEqual(texts.map((t) => images.pathFromImageCaption(t) ?? null));
+  asBun("caption paths", await rust.ask({ op: "caption", texts }));
 });
 
 // --------------------------------------------------------------------- images
@@ -481,27 +466,25 @@ describe("image shape and normalization", () => {
     Buffer.alloc(0),
   ];
 
-  test("imageShape, from bytes and from a file", async () => {
+  it("imageShape, from bytes and from a file", async () => {
     for (const [i, b] of samples.entries()) {
-      expect(await rust.ask({ op: "shape", data: b.toString("base64") }), `sample ${i}`).toEqual(shapes.imageShapeFromBuffer(b));
+      asBun(`shape ${i}`, await rust.ask({ op: "shape", data: b.toString("base64") }));
       const path = join(root, `shape-${i}`);
       writeFileSync(path, b);
-      expect(await rust.ask({ op: "shape_file", path }), `file ${i}`).toEqual(shapes.imageShape(path));
+      asBun(`shape of file ${i}`, await rust.ask({ op: "shape_file", path }));
     }
   });
 
-  test("normalizeImage, with and without sips", async () => {
+  it("normalizeImage, with and without sips", async () => {
     const big = Buffer.concat([pngHeader(10, 10), Buffer.alloc(4 * 1024 * 1024)]);
     for (const [i, b] of [...samples, big, pngHeader(2001, 1), pngHeader(2000, 2000)].entries()) {
-      for (const platform of ["linux", ...(existsSync("/usr/bin/sips") ? ["darwin"] : [])] as NodeJS.Platform[]) {
-        const ts = plain(await images.normalizeImage(b, "p.png", platform));
-        expect(await rust.ask({ op: "normalize", data: b.toString("base64"), label: "p.png", darwin: platform === "darwin" }), `sample ${i}`).toEqual(ts);
-      }
+      // Only the road without `sips`: what `sips` makes of a picture is the Mac's own, not a case.
+      asBun(`normalize ${i}`, await rust.ask({ op: "normalize", data: b.toString("base64"), label: "p.png", darwin: false }));
     }
     // Where `sips` is missing, asking for it says so the same way.
     if (!existsSync("/usr/bin/sips")) {
       const b = pngHeader(10, 10);
-      expect(await rust.ask({ op: "normalize", data: b.toString("base64"), label: "p", darwin: true })).toEqual(plain(await images.normalizeImage(b, "p", "darwin")));
+      asBun("normalize on a Mac without sips", await rust.ask({ op: "normalize", data: b.toString("base64"), label: "p", darwin: true }));
     }
   }, 30_000);
 });
@@ -525,30 +508,28 @@ describe("tool deferral", () => {
     [{ role: "user", content: [{ type: "tool_result", tool_use_id: "s", content: "text" }, call("mcp__demo__weather").content[0]] }],
   ];
 
-  test("withDeferredMcp, same list in the same order", async () => {
-    const names = topics.topicsToolNames();
+  it("withDeferredMcp, same list in the same order", async () => {
+    const names = given<string[]>("tool names");
+    let n = 0;
     for (const list of [offered, [spec("read_file")], catalog.slice(0, 1), [spec("read_file"), spec("run_command")]]) {
       for (const history of histories) {
         for (const off of [false, true]) {
-          if (off) process.env.TOPICS_TOOL_SEARCH = "off";
-          else delete process.env.TOPICS_TOOL_SEARCH;
-          const ts = JSON.stringify(deferral.withDeferredMcp(list as any, history as any));
           const rs = JSON.stringify(await rust.ask({ op: "defer", tools: list, history, names, off }));
-          expect(rs).toBe(ts);
+          asBun(`defer ${n++}`, rs);
         }
       }
     }
     delete process.env.TOPICS_TOOL_SEARCH;
   });
 
-  test("runToolSearch", async () => {
+  it("runToolSearch", async () => {
     for (const input of [
       {}, { query: "" }, { query: "  weather " }, { query: "select:mcp__demo__weather, mcp__demo__stocks" }, { query: "SELECT:weather" },
       { query: "select:nope" }, { query: "select:weather,weather", max_results: 1 }, { query: "weather +demo" }, { query: "web search +exa", max_results: "1" },
       { query: "+nothing" }, { query: "+" }, { query: "the", max_results: 2.5 }, { query: "the", max_results: -3 }, { query: "weather", max_results: 99 },
       { query: "istanbul äö" }, { query: "İ" }, { query: "city,stock;web" }, { query: 5 }, { query: null },
     ]) {
-      expect(await rust.ask({ op: "tool_search", input, catalog, names: [] }), JSON.stringify(input)).toEqual(plain(deferral.runToolSearch(input, catalog as any)));
+      asBun(`search ${JSON.stringify(input)}`, await rust.ask({ op: "tool_search", input, catalog, names: [] }));
     }
   });
 });
@@ -556,20 +537,19 @@ describe("tool deferral", () => {
 // ------------------------------------------------------------- Topics tools
 
 describe("Topics tools", () => {
-  const table = (profile?: string) => mcpServer.toolsForProfile(profile, process.platform, { cwd: null })
-    .map((t: any) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
+  /** Bun's catalog for a profile, in the MCP shape. */
+  const table = (profile?: string) => given<unknown[]>(`catalog ${profile}`);
 
-  test("topicsToolSpecs filters the project-bound tools", async () => {
+  it("topicsToolSpecs filters the project-bound tools", async () => {
     for (const profile of [undefined, "dispatch", "global-orchestrator"]) {
       for (const hasProject of [undefined, true, false]) {
-        const ts = topics.topicsToolSpecs(profile, { hasProject });
-        const rs = await rust.ask({ op: "topics_specs", specs: table(profile), ...(hasProject === undefined ? {} : { hasProject }) });
-        expect(JSON.stringify(rs)).toBe(JSON.stringify(ts));
+        const rs = await rust.ask({ op: "topics_specs", catalog: table(profile), ...(hasProject === undefined ? {} : { hasProject }) });
+        asBun(`specs ${profile} ${hasProject}`, JSON.stringify(rs));
       }
     }
   });
 
-  test("executeTopicsTool: answers, throws, refusals, the inline screenshot", async () => {
+  it("executeTopicsTool: answers, throws, refusals, the inline screenshot", async () => {
     const shot = join(root, "shot.png");
     writeFileSync(shot, pngHeader(1, 1));
     const answers: Record<string, { ok?: string; err?: string }> = {
@@ -578,41 +558,24 @@ describe("Topics tools", () => {
       parity_throws: { err: "boom" },
       parity_list: { ok: "null" },
     };
-    const originals = { ...mcpServer.TOOL_HANDLERS };
-    const seen: unknown[] = [];
-    for (const [name, a] of Object.entries(answers)) {
-      mcpServer.TOOL_HANDLERS[name] = async (args: any, input: unknown) => {
-        const { turnSignal, ...rest } = args;
-        seen.push(plain({ name, args: rest, signal: !!turnSignal, input }));
-        if (a.err) throw new Error(a.err);
-        return a.ok!;
-      };
-    }
-    try {
-      const context = { baseUrl: "http://127.0.0.1:1/", sessionKey: "topic:t", topicsHome: "/h", callId: "c1" };
-      for (const [name, input, profile] of [
-        ["browser_screenshot", { inline: true }], ["browser_screenshot", {}], ["browser_screenshot", { inline: "true" }], ["parity_text", { inline: true }],
-        ["parity_throws", {}], ["parity_nope", {}], ["parity_text", {}, "global-orchestrator"],
-      ] as const) {
-        seen.length = 0;
-        const ctx = { ...context, ...(profile ? { profile } : {}) };
-        const ts = plain(await topics.executeTopicsTool(name, input as any, ctx));
-        const rs = await rust.ask({ op: "topics_call", name, input, context: ctx, names: Object.keys(mcpServer.TOOL_HANDLERS), allowed: mcpServer.isToolAllowedForProfile(profile, name), script: answers });
-        expect(rs.result, name).toEqual(ts);
-        expect(rs.calls, name).toEqual(seen);
-      }
-    } finally {
-      for (const name of Object.keys(answers)) {
-        if (originals[name]) mcpServer.TOOL_HANDLERS[name] = originals[name]!;
-        else delete mcpServer.TOOL_HANDLERS[name];
-      }
+    const context = { baseUrl: "http://127.0.0.1:1/", sessionKey: "topic:t", topicsHome: "/h", callId: "c1" };
+    for (const [name, input, profile] of [
+      ["browser_screenshot", { inline: true }], ["browser_screenshot", {}], ["browser_screenshot", { inline: "true" }], ["parity_text", { inline: true }],
+      ["parity_throws", {}], ["parity_nope", {}], ["parity_text", {}, "global-orchestrator"],
+    ] as const) {
+      const ctx = { ...context, ...(profile ? { profile } : {}) };
+      const key = `call ${name} ${JSON.stringify(input)} ${profile}`;
+      const names = given<string[]>(`${key}, names`);
+      const allowed = given<boolean>(`${key}, allowed`);
+      const rs = await rust.ask({ op: "topics_call", name, input, context: ctx, names, allowed, script: answers });
+      asBun(key, { result: rs.result, calls: rs.calls });
     }
   });
 });
 
 // ------------------------------------------------------------- turn effects
 
-test("applyTurnEffects: the same state and the same commands", async () => {
+it("applyTurnEffects: the same state and the same commands", async () => {
   const now = Date.now();
   const hold = (at: number, window = "five_hour", until = now + 60_000) => ({ e: "hold", at, hold: { untilMs: until, window, reason: "spent" } });
   const lift = (at: number, window = "five_hour") => ({ e: "hold", at, hold: null, lifted: { window, untilMs: now + 60_000 } });
@@ -624,36 +587,17 @@ test("applyTurnEffects: the same state and the same commands", async () => {
     [{ e: "cmd_start", pid: 11, command: "sleep 1", at: now }, { e: "cmd_start", pid: 11, command: "again", at: now }, { e: "cmd_end", pid: 11 }, { e: "cmd_end", pid: 12 }],
     [{ e: "cmd_start", pid: 21, command: "a", at: now }, { e: "cmd_start", pid: 22, command: "b", at: now }, { e: "text", d: "x" }],
   ];
+  // Times are born from this run's clock: they are recorded as distances from it.
+  const fromNow = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, (_k, x) => (typeof x === "number" && Math.abs(x - now) < 1e8 ? `now+${x - now}` : x)));
   for (const [i, events] of scripts.entries()) {
-    holds.clearProviderHold();
-    holds.clearPlanUsage();
-    registry._resetNativeCommands();
-    const controls: unknown[] = [];
-    const fx = effects.applyTurnEffects("topic:x", (c: unknown) => controls.push(c));
-    for (const ev of events) fx.apply(ev as any);
-    const registered = registry.listNativeCommands();
-    for (const c of registered) { c.onFreeze(); c.onThaw(1500, "cpu"); }
-    const active = holds.providerHold();
-    const seen = holds.planUsage();
-    fx.close();
-    expect(registry.listNativeCommands()).toEqual([]);
     const rs = await rust.ask({ op: "effects", events });
-    expect(rs.hold, `script ${i}`).toEqual(active ? { untilMs: active.untilMs, window: active.window } : null);
-    expect(rs.controls, `script ${i}`).toEqual(controls);
-    expect(rs.usageAt, `script ${i}`).toBe(seen?.observedAtMs ?? null);
+    asBun(`script ${i}`, fromNow({ hold: rs.hold, controls: rs.controls, usageAt: rs.usageAt }));
   }
 });
 
 // -------------------------------------------------------------- hosted calls
 
-/** `hosted-calls.ts` with a scripted turn host, in a process of its own: module mocks do not stay here. */
-function hostedInBun(cases: unknown[]): any[] {
-  const run = spawnSync(process.execPath, [join(import.meta.dir, "driver-tools-hosted.ts")], { input: JSON.stringify(cases), env: process.env, encoding: "utf8", timeout: 30_000 });
-  if (run.status !== 0) throw new Error(run.stderr);
-  return JSON.parse(run.stdout.trim().split("\n").at(-1)!);
-}
-
-test("hosted calls: the same spec, the same answer and the same failures", async () => {
+it("hosted calls: the same spec, the same answer and the same failures", async () => {
   const history = [{ role: "user", content: "name this" }];
   const ask = { history, model: "m", workspace: "/ws" };
   const round = { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, cacheWrite1h: 5 };
@@ -680,17 +624,13 @@ test("hosted calls: the same spec, the same answer and the same failures", async
         { op: "ping", ask: { model: "m", history }, script },
       ]),
   ];
-  const ts = hostedInBun(cases);
-  const names = topics.topicsToolNames();
+  const names = given<string[]>("tool names");
   const clean = (r: any) => {
-    for (const s of r.specs) s.sessionKey = s.sessionKey.replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, "<id>");
-    return r;
+    for (const spec of r.specs) spec.sessionKey = spec.sessionKey.replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, "<id>");
+    return { specs: JSON.stringify(r.specs), outcome: r.outcome, rounds: r.rounds };
   };
   for (const [i, c] of cases.entries()) {
     const rs = clean(await rust.ask({ ...c, names }));
-    const expected = clean(ts[i]);
-    expect(JSON.stringify(rs.specs), `spec ${i}`).toBe(JSON.stringify(expected.specs));
-    expect(rs.outcome, `case ${i}`).toEqual(expected.outcome);
-    expect(rs.rounds, `rounds ${i}`).toEqual(expected.rounds);
+    asBun(`case ${i}`, rs);
   }
 }, 60_000);

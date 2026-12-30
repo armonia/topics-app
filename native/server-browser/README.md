@@ -40,10 +40,9 @@ engine; the routes of the pane are `server-browser-api`.
 
 ```
 cargo test --release                       # needs a Chromium, says SKIPPED without
-cargo build --release --example probe
-bun native/server-browser/parity/compare.ts      # from the repository root
-bun native/server-browser/page-js/generate.ts --check
+cargo build --release --example probe      # drives the engine by hand
 ```
 
-`page-js/` is generated from the functions Bun evaluates; `vendor/` holds
-Playwright 1.60.0's injected scripts (Apache-2.0).
+`page-js/` holds the scripts the engine evaluates in the page, first generated
+from the functions the Bun server evaluated; `vendor/` holds Playwright 1.60.0's
+injected scripts (Apache-2.0).

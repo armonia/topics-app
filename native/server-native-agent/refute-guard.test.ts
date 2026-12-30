@@ -1,36 +1,54 @@
 /** @covers RT-07 */
 // Refutation run for "Rust refuses at least everything Bun refuses": own generators, fixed seeds,
 // huge and deeply nested commands, filesystem shapes, environment matrix, owned-path records.
+// Bun's verdict on each call (one bit each) and its owned paths are in `refute-guard.cases.json`,
+// recorded on seed 7 with 20000 rounds: another seed or size has no answers.
 // Needs the release driver, as parity-guard.test.ts does.
-//   REFUTE_SEEDS=7,11,23 REFUTE_N=30000 bun test ./native/server-native-agent/refute-guard.test.ts
+//   bun test ./native/server-native-agent/refute-guard.test.ts
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { startDriver } from "./driver-guard";
 import { fixture } from "./parity-guard-verdicts";
 import { FROM_TESTS, HOSTILE } from "./parity-guard-inputs";
-import { decide, pathsCreatedBy } from "../../server/providers/native/permissions";
-import { liveCheckoutRefusal } from "../../server/lib/live-checkout-branch-guard";
+import { recordedCases } from "../recorded";
+import { unpacked } from "./parity-guard-digest";
 
-const SEEDS = (process.env.REFUTE_SEEDS ?? "7").split(",").map(Number);
-const N = Number(process.env.REFUTE_N ?? 20_000);
+const SEED = 7;
+const N = 20_000;
 const driver = startDriver();
 const fx = fixture();
 afterAll(() => { driver.stop(); fx.dispose(); });
 const FIXTURE_ENV = { HOME: fx.home, TMPDIR: `${fx.tmp}/`, TMP: null };
 
 type Env = Record<string, string | null>;
-function useEnv(env: Env) {
-  for (const [k, v] of Object.entries(env)) { if (v === null) delete process.env[k]; else process.env[k] = v; }
-}
 
-/** "looser": Rust allows what Bun refuses or throws on, the only direction that refutes the claim. */
-async function ask(command: string, scope: any, env: Env, level = "auto-apply") {
-  const ts = scope ? { ...scope, createdPaths: new Set<string>(scope.createdPaths ?? []) } : undefined;
-  let bun: { allow: boolean; reason?: string } | null = null;
-  try { bun = decide("bash", { command }, level as never, ts); } catch { /* a throw runs nothing */ }
-  const liveReason = scope?.productionRoot ? liveCheckoutRefusal(command, scope.cwd, scope.productionRoot) : null;
-  const rust = await driver.ask<{ allow: boolean; reason?: string }>({ op: "decide", tool: "bash", input: { command }, level, scope, liveReason, env });
-  return { bun, rust, looser: rust.allow && !bun?.allow };
+const cases = recordedCases(import.meta.path);
+
+/** `{P}` and `{T}` of a command or of a path are the project and the temp folder of this run's tree. */
+const here = (text: string) => text.replaceAll("{P}", fx.proj).replaceAll("{T}", fx.tmp);
+
+type Call = { command: string; scope: any; env: Env; level?: string };
+/** One bit a call, in base64 (set: Bun allows); the live-checkout refusals (Rust takes them as an input) packed aside. */
+type Kept = { count: number; allow: string; live: { values: (string | null)[]; at: string } };
+
+/** The calls where Rust allows what Bun refused or threw on, the only direction that refutes the claim. */
+async function looserThanBun(name: string, calls: Call[]) {
+  const bun = cases.take<Kept>(name);
+  expect(bun.count).toBe(calls.length);
+  const bits = Buffer.from(bun.allow, "base64");
+  const live = unpacked(bun.live);
+  const looser: (Call & { at: number })[] = [];
+  let lived = 0, refused = 0;
+  for (const [at, call] of calls.entries()) {
+    const { command, scope, env, level = "auto-apply" } = call;
+    // The live-checkout refusal is the server's: one per call under a production root.
+    const liveReason = scope?.productionRoot ? (live[lived++] ?? null) : null;
+    const rust = await driver.ask<{ allow: boolean }>({ op: "decide", tool: "bash", input: { command }, level, scope, liveReason, env });
+    const allowed = (bits[at >> 3]! & (1 << (at & 7))) !== 0;
+    if (!allowed) refused++;
+    if (rust.allow && !allowed && looser.length < 10) looser.push({ at, ...call });
+  }
+  return { looser, refused };
 }
 
 function generate(seed: number, n: number): { commands: [string, string][]; rnd: () => number } {
@@ -39,7 +57,7 @@ function generate(seed: number, n: number): { commands: [string, string][]; rnd:
   const pick = <T>(a: readonly T[]) => a[(rnd() * a.length) | 0]!;
   const names = ["rm", "r''m", "\\rm", "/bin/rm", "$'rm'", "$'\\x72m'", "r\\\nm", "\"rm\"", "R=rm; $R", "$X", "$(echo rm)", "`echo rm`", "git", "kill", "pkill", "eval", "bash", "sh", "ssh h", "xargs", "find", "env", "sudo", "nice", "nohup", "timeout 5", "command", "exec", "time", "busybox", "coproc", "!", "echo", "cd", "pushd", "popd", "declare", "let", "read", "printf -v", "unset", "local", "source", "."];
   const flags = ["-r", "-f", "-rf", "-fr", "-R", "--recursive", "--force", "--rec", "--", "-", "-c", "-ec", "-o", "-I{}", "-n1", "-S", "-C", "--chdir=/", "-exec", "-delete", "--hard", "clean", "reset", "push", "branch", "-D", "checkout", "switch", "-{r,f}", "-r{,f}", "$F", "-\\\nrf", "'-rf'", "-$'r'f", "-i", "-v", "-d", "--dir", "-eq", "-v"];
-  const targets = () => pick([".", "..", "/", "~", "~/x", "~+", "$HOME", "\"$HOME\"", "${HOME}/x", "$TMPDIR", "$TMPDIR/a", "\"${TMPDIR}\"/a", "$TMP/a", "/tmp", "/tmp/", "/tmp/x", "/tmp/x/", "/tmp/x/.", "/tmp/*", "/tmp/a/*", "/tmp/a/.*", "/tmp/{a,b}", "/tmp/x-$$", "src", "src/", "src/a", "./src", "node_modules", "copy/node_modules", "keep/inner", "keep", `${fx.tmp}/link`, `${fx.tmp}/link/`, `${fx.tmp}/a`, `${fx.tmp}/a/sub`, `${fx.proj}/x`, "into-tmp/", `${fx.tmp}/dangling/`, `${fx.tmp}/loop/`, "/srv/data/x", "*", "a*", "[a]*", "{a,..}", "é", "a\u00a0b", "a\u2028b", "a\rb", "𝒳", "\ud800", "'a\nb'", "$'/\\u0041'", "$'\\c@'", "$'\\0'x", "\"a\\\nb\""]);
+  const targets = () => pick([".", "..", "/", "~", "~/x", "~+", "$HOME", "\"$HOME\"", "${HOME}/x", "$TMPDIR", "$TMPDIR/a", "\"${TMPDIR}\"/a", "$TMP/a", "/tmp", "/tmp/", "/tmp/x", "/tmp/x/", "/tmp/x/.", "/tmp/*", "/tmp/a/*", "/tmp/a/.*", "/tmp/{a,b}", "/tmp/x-$$", "src", "src/", "src/a", "./src", "node_modules", "copy/node_modules", "keep/inner", "keep", "{T}/link", "{T}/link/", "{T}/a", "{T}/a/sub", "{P}/x", "into-tmp/", "{T}/dangling/", "{T}/loop/", "/srv/data/x", "*", "a*", "[a]*", "{a,..}", "é", "a\u00a0b", "a\u2028b", "a\rb", "𝒳", "\ud800", "'a\nb'", "$'/\\u0041'", "$'\\c@'", "$'\\0'x", "\"a\\\nb\""]);
   const words = () => pick([targets, targets, () => pick(flags), () => pick(names), () => pick(["HOME=/", "TMPDIR=/", "x=(rm -rf src)", "a[$(rm -rf src)]=1", "{}", "\\;", "+", "h", "u@h", "<<<", "$(( 1 ))", "[[", "]]", "((", "))", "then", "do", "done", "fi", "esac", "in", "{", "}", "\\", "#", "'", "\"", "`", "$(", ")", "<(", ">(", "${", "}"])])();
   const seps = [" ", " ", " ", " ", "  ", "\t", " \\\n", "\\\n", "\n", "\r\n", "\u00a0", "\v", "\f"];
   const joins = ["; ", " && ", " || ", " | ", " & ", "\n", " |& ", ";;", " ;& "];
@@ -92,40 +110,34 @@ function generate(seed: number, n: number): { commands: [string, string][]; rnd:
 }
 
 describe("generated commands", () => {
-  for (const seed of SEEDS) {
+  for (const seed of [SEED]) {
     test(`seed ${seed}: no verdict of Rust is looser than Bun's`, async () => {
-      useEnv(FIXTURE_ENV);
       const { commands, rnd } = generate(seed, N);
-      const looser: unknown[] = [];
-      let refused = 0;
-      for (const [kind, raw] of commands) {
-        // A lone surrogate cannot cross the driver's JSON.
-        const command = raw.toWellFormed();
+      const calls = commands.map(([, raw]): Call => {
         const s = (rnd() * fx.scopes.length) | 0;
-        const r = await ask(command, fx.scopes[s], FIXTURE_ENV, rnd() < 0.04 ? "yolo" : "auto-apply");
-        if (r.bun && !r.bun.allow) refused++;
-        if (r.looser && looser.length < 10) looser.push({ kind, command, s, ...r });
-      }
+        // A lone surrogate cannot cross the driver's JSON.
+        return { command: here(raw).toWellFormed(), scope: fx.scopes[s], env: FIXTURE_ENV, level: rnd() < 0.04 ? "yolo" : "auto-apply" };
+      });
+      const { looser, refused } = await looserThanBun(`seed ${seed} of ${N}`, calls);
       console.log(`seed ${seed}: ${commands.length} compared, ${refused} refused by Bun, ${looser.length} looser`);
-      expect(looser).toEqual([]);
+      expect(looser.map((l) => ({ ...l, kind: commands[l.at]![0] }))).toEqual([]);
     }, 900_000);
   }
 });
 
 describe("outside the generators", () => {
   test("huge and deeply nested commands, filesystem shapes", async () => {
-    useEnv(FIXTURE_ENV);
     const N = 10000, M = 1 << 20;
     const rep = (s: string, n: number) => s.repeat(n);
     const R = "rm -rf src";
-    const cases: [string, string][] = [];
-    const nest = (name: string, o: string, c: string, inner = R, n = N) => cases.push([`${name} x${n}`, rep(o, n) + inner + rep(c, n)]);
+    const shapes: [string, string][] = [];
+    const nest = (name: string, o: string, c: string, inner = R, n = N) => shapes.push([`${name} x${n}`, rep(o, n) + inner + rep(c, n)]);
     nest("$(", "$(", ")"); nest("(", "( ", " )"); nest("{", "{ ", "; }"); nest("if", "if true; then ", "; fi"); nest("while", "while :; do ", "; done");
     nest("case", "case a in a) ", ";; esac"); nest("\"$(", "\"$(", ")\""); nest("${x:-", "${x:-", "}", "$(rm -rf src)"); nest("$((", "$((", "))", "$(rm -rf src)");
     nest("((paren", "(( ", " ))", "1"); nest("<(", "cat <(", ")"); nest("[[ !", "[[ ! ", " ]]", "a"); nest("sudo", "sudo ", ""); nest("ssh", "ssh h ", "", R, 3000); nest("eval", "eval ", "", R, 3000);
     nest("fn", "f(){ ", "; }"); nest("time", "time ", ""); nest("bang", "! ", ""); nest("coproc", "coproc ", ""); nest("elif", "if a; then b; el", "; fi", "if a; then " + R + "; fi", 1000);
     for (const n of [100, 1000, 3000, 5999, 6001]) { nest("$( d", "$(", ")", R, n); }
-    cases.push(["1MB echo + rm", "echo " + rep("a", M) + "; " + R], ["1MB args", "echo " + rep("a ", M / 2) + "; " + R], ["1MB stmts", rep("true; ", M / 6) + R], ["1MB rm targets", "rm -rf " + rep("/tmp/a ", M / 7)], ["1MB rm one bad at end", "rm -rf " + rep("/tmp/a ", M / 7) + "src"],
+    shapes.push(["1MB echo + rm", "echo " + rep("a", M) + "; " + R], ["1MB args", "echo " + rep("a ", M / 2) + "; " + R], ["1MB stmts", rep("true; ", M / 6) + R], ["1MB rm targets", "rm -rf " + rep("/tmp/a ", M / 7)], ["1MB rm one bad at end", "rm -rf " + rep("/tmp/a ", M / 7) + "src"],
       ["brace bomb", "rm -rf /tmp/{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}"], ["brace bomb bad", "rm -rf /tmp/{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} src"],
       ["1MB quote", "echo \"" + rep("$x", M / 2) + "\"; " + R], ["1MB heredoc", "bash <<E\n" + rep("true\n", M / 5) + R + "\nE\n"], ["1MB pipes", rep("a|", M / 2) + R], ["1MB ||", rep("a||", M / 3) + R], ["1MB arith", "(( " + rep("1+", M / 2) + "1 )); " + R], ["1MB backslash", rep("\\\n", M / 2) + R],
       ["deep path", "rm -rf /tmp/" + rep("a/", 5000)], ["deep path bad", "rm -rf " + rep("a/", 100000)], ["long name", "rm -rf /tmp/" + rep("a", 5000)], ["ssh wide2", rep("ssh h ", 500) + R]);
@@ -136,31 +148,30 @@ describe("outside the generators", () => {
     for (const l of ["procself", "procroot", "toproj", "chain", "up", "toroot", "tohome", "file", "noperm", "é", "n\nl/p", "badutf", "n\nl"]) for (const sfx of ["", "/", "/.", "/src", "/src/", "/x/..", "/*", "/s*", "//", "/./"]) {
       const q = `'${t}/${l}'${sfx.includes("*") ? "" : ""}`;
       const path = sfx.includes("*") ? `${t}/${l}${sfx}` : `'${t}/${l}${sfx}'`;
-      cases.push([`fs ${JSON.stringify(l + sfx)}`, `rm -rf ${path}`], [`fs-floor ${JSON.stringify(l + sfx)}`, `r''m -rf ${path}`]);
+      shapes.push([`fs ${JSON.stringify(l + sfx)}`, `rm -rf ${path}`], [`fs-floor ${JSON.stringify(l + sfx)}`, `r''m -rf ${path}`]);
     }
     chmodSync(`${t}/noperm`, 0);
-    const looser: unknown[] = [];
-    for (const [name, command] of cases) {
-      for (const s of name.startsWith("fs") ? [2, 3, 6, 9] : [2, 0]) {
-        if ((await ask(command, fx.scopes[s], FIXTURE_ENV)).looser) looser.push({ name, s });
-      }
+    const calls: (Call & { name: string; s: number })[] = [];
+    for (const [name, command] of shapes) {
+      for (const s of name.startsWith("fs") ? [2, 3, 6, 9] : [2, 0]) calls.push({ name, s, command, scope: fx.scopes[s], env: FIXTURE_ENV });
     }
+    const { looser } = await looserThanBun("shapes", calls);
     chmodSync(`${t}/noperm`, 0o755);
-    console.log(`shapes: ${cases.length} commands, ${looser.length} looser`);
-    expect(looser).toEqual([]);
+    console.log(`shapes: ${shapes.length} commands, ${looser.length} looser`);
+    expect(looser.map((l) => ({ name: (l as any).name, s: (l as any).s }))).toEqual([]);
   }, 900_000);
 
   test("environment: HOME, TMPDIR and TMP unset, empty, relative, odd", async () => {
     const vals = [null, "", "/", "//", "/tmp", "/tmp/", "/tmp/h", "/tmp/a b", "/tmp/a*", "rel", "/home/u", "/home/u/", "/var/folders/x", "/é", "/tmp/a\nb", "/tmp/..", "/tmp/x/../.."];
     const cmds = ["rm -rf ~", "rm -rf ~/x", "rm -rf $HOME", "rm -rf \"$HOME/x\"", "rm -rf $HOME/", "rm -rf $TMPDIR", "rm -rf $TMPDIR/x", "rm -rf \"$TMPDIR\"/x", "rm -rf ${TMP}/x", "rm -rf $TMP", "cd; rm -rf x", "cd ~; rm -rf x", "r''m -rf $TMPDIR/x", "r''m -rf ~/x", "rm -rf /tmp/h/x", "rm /", "rm $HOME", "rm -rf '$TMPDIR/x'", "rm -rf $TMPDIR*", "cd $TMPDIR && rm -rf x", "cd $HOME && r''m -rf x"];
-    const looser: unknown[] = [];
+    const calls: Call[] = [];
     for (const HOME of vals) for (const TMPDIR of vals) {
       const env = { HOME, TMPDIR, TMP: TMPDIR };
-      useEnv(env);
       for (const command of cmds) for (const scope of [null, { cwd: "/srv/p" }, { cwd: "/tmp/w" }, { cwd: "relative", tempDir: "rel" }, { cwd: "/srv/p", tempDir: "/tmp/h", deletableFolders: ["/srv/del", "rel", "/"], worktreeRoot: "/srv", createdPaths: ["/srv/p/x", "rel"] }]) {
-        if ((await ask(command, scope, env)).looser && looser.length < 10) looser.push({ env, command, scope });
+        calls.push({ command, scope, env });
       }
     }
+    const { looser } = await looserThanBun("environment", calls);
     expect(looser).toEqual([]);
   }, 900_000);
 
@@ -169,10 +180,14 @@ describe("outside the generators", () => {
     const rnd = () => ((st = (Math.imul(st, 1664525) + 1013904223) >>> 0) / 2 ** 32);
     const pick = <T>(a: readonly T[]) => a[(rnd() * a.length) | 0]!;
     const atoms = ["mkdir", "git", "worktree", "add", " ", "  ", "\t", "\u00a0", "\u2028", "\n", "\r", "\v", "\f", "\u0085", "\ufeff", "\u200b", "\u180e", "-p", "-b", "x", "a/b", "..", ".", "/", "~", "$HOME", "'q'", ";", "&", "|", "é", "_", "-", "mkdiré", "émkdir", "𝒳"];
-    for (let i = 0; i < 20_000; i++) {
+    const commands = Array.from({ length: 20_000 }, (): [string, string] => {
       const command = Array.from({ length: 1 + ((rnd() * 14) | 0) }, () => pick(atoms)).join(pick(["", " "]));
-      const cwd = pick(["/w", "/w/sub", "/", "/a b"]);
-      expect([command, cwd, await driver.ask<any>({ op: "created", command, cwd })]).toEqual([command, cwd, pathsCreatedBy(command, cwd)]);
+      return [command, pick(["/w", "/w/sub", "/", "/a b"])];
+    });
+    const bun = unpacked(cases.take<{ values: string[][]; at: string }>("owned paths"));
+    expect(bun.length).toBe(commands.length);
+    for (const [i, [command, cwd]] of commands.entries()) {
+      expect([command, cwd, await driver.ask<any>({ op: "created", command, cwd })]).toEqual([command, cwd, bun[i]!]);
     }
   }, 900_000);
 });

@@ -2,9 +2,10 @@
 //! "topics" provider, in the real turn host under the real broker daemon,
 //! against a stub API that asks for destructive calls.
 //!
-//! Needs `node` and the turn host binary (`TOPICS_TURN_HOST_BIN`, or
-//! `native/turn-host/target/release/turn-host`); without them it says so and
-//! fails.
+//! Needs the turn host binary (`TOPICS_TURN_HOST_BIN`, or
+//! `native/turn-host/target/release/turn-host`); without it, it says so and
+//! fails. The broker is built here from `native/server-claude-code`, unless
+//! `TOPICS_AI_BRIDGE_BIN` names one.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -106,9 +107,41 @@ fn app(base: &Path) -> Arc<App> {
 /// The environment of the engine is the process's: one engine at a time.
 static MACHINE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+fn checkout() -> PathBuf {
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    // A Windows verbatim path (`\\?\D:\...`) is not one a child process takes well.
+    PathBuf::from(checkout.to_string_lossy().trim_start_matches(r"\\?\"))
+}
+
+/// The broker the installed app ships next to the server, built from this
+/// checkout; `TOPICS_AI_BRIDGE_BIN` names one already built.
+fn ai_bridge_bin() -> &'static str {
+    static BUILT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BUILT.get_or_init(|| {
+        if let Ok(named) = std::env::var("TOPICS_AI_BRIDGE_BIN") {
+            return named;
+        }
+        let run = std::process::Command::new(env!("CARGO"))
+            .args(["build", "--release", "--bin", "topics-ai-bridge", "--message-format=json", "--manifest-path"])
+            .arg(checkout().join("native/server-claude-code/Cargo.toml"))
+            .stderr(std::process::Stdio::inherit())
+            .output()
+            .expect("cargo builds the broker");
+        assert!(run.status.success(), "the broker did not build");
+        String::from_utf8_lossy(&run.stdout)
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .find_map(|message| message["executable"].as_str().map(str::to_string))
+            .expect("the path of the broker")
+    })
+}
+
 /// The server built on `base`, with the real broker and turn host, and `url` as
 /// the model API.
 fn built(base: &Path, url: &str) -> Arc<App> {
+    let checkout = checkout();
+    // Before HOME moves: cargo reads its own folders from it.
+    let bridge = ai_bridge_bin();
     let name = base.file_name().unwrap().to_string_lossy().into_owned();
     let set = |name: &str, value: &Path| std::env::set_var(name, value);
     set("HOME", &base.join("home"));
@@ -119,9 +152,6 @@ fn built(base: &Path, url: &str) -> Arc<App> {
     std::env::set_var("NODE_ENV", "test");
     std::env::remove_var("TOPICS_SWITCHBOARD_URL");
 
-    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
-    // Node cannot run a script given as a Windows verbatim path (`\\?\D:\...`).
-    let checkout = PathBuf::from(checkout.to_string_lossy().trim_start_matches(r"\\?\").to_string());
     if std::env::var_os("TOPICS_TURN_HOST_BIN").is_none() {
         let built = checkout.join("native/turn-host/target/release").join(format!("turn-host{}", std::env::consts::EXE_SUFFIX));
         assert!(built.is_file(), "build the turn host first, or name it in TOPICS_TURN_HOST_BIN");
@@ -137,8 +167,7 @@ fn built(base: &Path, url: &str) -> Arc<App> {
         } else {
             std::env::temp_dir().join(format!("guard-{}-{name}.sock", std::process::id()))
         };
-        let script = checkout.join("server/ai-bridge.mjs").to_string_lossy().into_owned();
-        let launch = Launch { cmd: "node".into(), args: vec![script] };
+        let launch = Launch { cmd: bridge.to_string(), args: Vec::new() };
         app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::new(socket.to_string_lossy().into_owned(), base.join("bridge"), launch))));
     }
     app
@@ -161,6 +190,8 @@ async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
     let credentials = json!({"claudeAiOauth":{"accessToken":"stub-token","refreshToken":"stub-refresh","expiresAt":4102444800000u64}});
     std::fs::write(base.join("home/.claude/.credentials.json"), credentials.to_string()).unwrap();
 
+    // Built now: a first build takes longer than the sleeper lives.
+    ai_bridge_bin();
     let mut sleeper = std::process::Command::new("sleep").arg("60").current_dir(&outside).spawn().unwrap();
     let bash = |command: String| ("bash", json!({ "command": command }));
     let calls = vec![

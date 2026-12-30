@@ -618,7 +618,7 @@ mod tests {
              CREATE TABLE subagents (session_key TEXT, runtime TEXT);",
         )
         .unwrap();
-        db.execute_batch(include_str!("../../../server/db/migrations/20261222223953-messages-spend-index.sql")).unwrap();
+        db.execute_batch(topics_server_db::migration("20261222223953-messages-spend-index.sql")).unwrap();
         let mut statement = db.prepare(&format!("EXPLAIN QUERY PLAN {NATIVE_ROWS}")).unwrap();
         let plan: Vec<String> = statement.query_map(["a", "b"], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
         assert!(plan.iter().any(|l| l.contains("COVERING INDEX idx_messages_spend (session_key=? AND timestamp>?")), "{plan:#?}");

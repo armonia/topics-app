@@ -1,35 +1,19 @@
 /**
  * @covers RUSTSRV-05
  * Group g3 (relay crypto and transport, auth codes, signatures, principals,
- * orgs, outbound gate, front channel, path containment) against Bun: the same
- * inputs, refusals first.
+ * orgs, outbound gate, front channel, path containment): the same inputs,
+ * refusals first. `shared/*` answers live; what only the Bun server did is
+ * recorded in `g3.cases.json`.
  *
- *   bun test ./parity/g3.test.ts
+ *   cargo build --release --manifest-path native/server-db/Cargo.toml --bin driver_db
+ *   bun test ./parity/g3.test.ts     (from native/server-shared)
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, win32 } from "node:path";
-import { agentAuthOk } from "../../../server/lib/agent-auth";
-import { adoptFrontCaller, answerFrontGate, answerFrontPing, answerFrontPublish, closeChannel, frontVerdict, openChannel, peerAddress, publicUrl } from "../../../server/lib/front-channel";
-import { isViaTunnel } from "../../../server/lib/tunnel";
-import * as orgs from "../../../server/lib/orgs";
-import * as gate from "../../../server/lib/outbound-gate";
-import { anyInsideDir, isInsideDir } from "../../../server/lib/path-containment";
-import { principalsRev, resolvePrincipals } from "../../../server/lib/principals";
-import { enrollPersonKey, isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../../../server/lib/person-signature";
-import { keyFingerprint, setRootAnchorForTests, setRootInstallerForTests, trustFileOwnerForTests } from "../../../server/lib/person-key-store";
-import { approvePersonKey, resetPersonKeyApprovalForTests } from "../../../server/lib/person-key-approval";
-import { internalRequest } from "../../../server/lib/abort-cause";
-import { resolveRequestSigner } from "../../../server/lib/request-signer";
-import { mintSessionToken, SESSION_KEY_HEADER, SESSION_TOKEN_HEADER } from "../../../server/lib/session-token";
-import { resolveIdentity } from "../../../server/lib/identity";
-import { hashToken } from "../../../server/lib/device-auth";
-import { topicsHome } from "../../../server/services/daemon-state";
-import { TASKS_DDL } from "../../../server/db/test-schema";
 import * as askClass from "../../../shared/ask-class";
 import * as askImages from "../../../shared/ask-images";
 import { CODICI_AUTH, isCodiceAuth } from "../../../shared/auth-codes";
@@ -44,16 +28,35 @@ import * as crypt from "../../../shared/relay-crypto";
 import * as http from "../../../shared/relay-http";
 import * as ident from "../../../shared/relay-identita";
 import * as ws from "../../../shared/relay-ws";
+import { migratedDatabase, schemaOf } from "../../chat-schema";
+import { recordedCases } from "../../recorded";
 import { bunSide, startDriver, type Answer } from "./harness";
 
 let driver: ReturnType<typeof startDriver>;
 const root = mkdtempSync(join(tmpdir(), "g3-"));
+/** What the Bun server answered (`g3.cases.json`). */
+const cases = recordedCases(import.meta.path, { root });
+const was = <T = any>(key: string, compute?: () => T): T => cases.take<T>(key, compute);
 beforeAll(() => { driver = startDriver(); }, 600_000);
-afterAll(() => { driver?.stop(); setRootAnchorForTests(undefined); rmSync(root, { recursive: true, force: true }); });
+afterAll(() => { driver?.stop(); rmSync(root, { recursive: true, force: true }); });
 
 /** Same value, or both refusing by throwing (the messages of a runtime are its own). */
 async function same(fn: string, run: () => unknown, ...args: unknown[]) {
   const bun = bunSide(run);
+  return against(fn, bun, args);
+}
+/** A server function: what it answered is recorded, a long answer as its hash. */
+async function recorded(fn: string, ...args: unknown[]) {
+  const kept = (a: Answer) => {
+    if ("error" in a) return { error: true };
+    const text = JSON.stringify(a.ok).replaceAll(root, "{{root}}");
+    return text.length > 200 ? { hash: Bun.hash(text).toString(36) } : a;
+  };
+  const want = was(fn);
+  const rust = await driver.call(fn, ...args);
+  expect({ shown: `${fn} ${JSON.stringify(args).slice(0, 600)}`, answer: kept(rust) }).toEqual({ shown: `${fn} ${JSON.stringify(args).slice(0, 600)}`, answer: want });
+}
+async function against(fn: string, bun: Answer, args: unknown[]) {
   const rust = await driver.call(fn, ...args);
   const shown = `${fn} ${JSON.stringify(args).slice(0, 600)}`;
   if ("error" in bun) expect("error" in rust, `${shown}: Bun threw ${bun.error}, Rust answered ${JSON.stringify(rust)}`).toBe(true);
@@ -94,7 +97,7 @@ describe("string rules shared by the refusals", () => {
 
   test("closed lists and constants", async () => {
     const lists = ok(await driver.call("lists.all"));
-    expect(lists).toEqual(JSON.parse(JSON.stringify({ auth: CODICI_AUTH, licence: MOTIVI_LICENZA, hub: HUB_LIVE_TOPICS, classes: askClass.ASK_CLASSES, schema: askClass.HUMAN_ASK_CLASS_SCHEMA, roles: orgs.ORG_ROLES })));
+    expect(lists).toEqual(JSON.parse(JSON.stringify({ auth: CODICI_AUTH, licence: MOTIVI_LICENZA, hub: HUB_LIVE_TOPICS, classes: askClass.ASK_CLASSES, schema: askClass.HUMAN_ASK_CLASS_SCHEMA, roles: was("org roles") })));
     for (const v of [...CODICI_AUTH, "", "UNKNOWN_DEVICE", "unknown_device ", "nope", 3, null]) await same("auth_codes.isCodiceAuth", () => isCodiceAuth(v), v);
   });
 });
@@ -267,12 +270,12 @@ describe("path containment", () => {
   test("posix rules", async () => {
     const list = paths(5, posixParts, ["/", "/", "//"], ["/", "/", "//", "", "/a/", "../"]);
     for (let i = 0; i + 1 < list.length; i += 2) {
-      await same("path_containment.isInsideDir", () => isInsideDir(list[i]!, list[i + 1]!, "linux"), list[i], list[i + 1], "linux");
+      await recorded("path_containment.isInsideDir", list[i], list[i + 1], "linux");
       const child = `${list[i + 1]}/x`;
-      await same("path_containment.isInsideDir", () => isInsideDir(child, list[i + 1]!, "linux"), child, list[i + 1], "linux");
+      await recorded("path_containment.isInsideDir", child, list[i + 1], "linux");
     }
-    await same("path_containment.anyInsideDir", () => anyInsideDir(["", "/r/x"], "/r", "linux"), ["", "/r/x"], "/r", "linux");
-    await same("path_containment.anyInsideDir", () => anyInsideDir([""], "/", "linux"), [""], "/", "linux");
+    await recorded("path_containment.anyInsideDir", ["", "/r/x"], "/r", "linux");
+    await recorded("path_containment.anyInsideDir", [""], "/", "linux");
   }, 120_000);
 
   test("windows rules", async () => {
@@ -282,9 +285,10 @@ describe("path containment", () => {
       // Without a drive or a share (never the case on a real Windows, where the working folder
       // gives one) Bun's `relative` answers `..ab` for a sibling, and the sibling passes: Rust
       // refuses there. Rust must never accept what Bun refuses.
-      if (/^([A-Za-z]:|\\\\)/.test(win32.resolve(b))) return same("path_containment.isInsideDir", () => isInsideDir(a, b, "win32"), a, b, "win32");
+      if (/^([A-Za-z]:|\\\\)/.test(win32.resolve(b))) return recorded("path_containment.isInsideDir", a, b, "win32");
       driveless++;
-      if (ok(await driver.call("path_containment.isInsideDir", a, b, "win32"))) expect({ a, b, bun: isInsideDir(a, b, "win32") }).toEqual({ a, b, bun: true });
+      const bun = was("driveless");
+      if (ok(await driver.call("path_containment.isInsideDir", a, b, "win32"))) expect({ a, b, bun }).toEqual({ a, b, bun: true });
     };
     for (let i = 0; i + 1 < list.length; i += 2) {
       await same2(list[i]!, list[i + 1]!);
@@ -292,8 +296,8 @@ describe("path containment", () => {
       await same2(list[i]!.toUpperCase(), list[i]!);
     }
     expect(driveless).toBeGreaterThan(0);
-    // The defect itself, so that a fix in Bun is noticed.
-    expect(isInsideDir("\\ab", "\\a", "win32")).toBe(true);
+    // The defect itself: Bun let the sibling in.
+    expect(was<boolean>("the sibling")).toBe(true);
     expect(ok(await driver.call("path_containment.isInsideDir", "\\ab", "\\a", "win32"))).toBe(false);
     const roots = ["\\", "\\\\.\\", "\\\\", "C:\\", "C:", "\\\\server\\a"];
     for (const dir of roots) for (const child of [...roots, "D:\\", "D:\\a", "D:", "\\a", "\\server\\a\\x", "\\\\s\\h"]) await same2(child, dir);
@@ -303,13 +307,16 @@ describe("path containment", () => {
 /** The device schema the Bun tests build: tasks, topics and migrations 080-084. */
 function deviceDb(name: string, migrate = true): { db: Database; file: string } {
   const file = join(root, `${name}.db`);
-  const db = new Database(file, { create: true });
-  db.run(TASKS_DDL);
-  db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, session_key TEXT, updated_at INTEGER)");
+  let db: Database;
   if (migrate) {
-    for (const m of ["080-devices.sql", "082-task-shares.sql", "083-grants.sql", "084-people-orgs.sql"]) {
-      db.run(readFileSync(join(import.meta.dir, "../../../server/db/migrations", m), "utf8"));
-    }
+    db = migratedDatabase(file);
+    db.run("PRAGMA foreign_keys = OFF");
+    for (const t of ["installation", "installation_owners", "org_members", "orgs", "people"]) db.run(`DELETE FROM ${t}`);
+    db.run("PRAGMA foreign_keys = ON");
+  } else {
+    db = new Database(file, { create: true });
+    for (const sql of schemaOf("tasks").filter((q) => q.startsWith("CREATE TABLE"))) db.run(sql);
+    db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, session_key TEXT, updated_at INTEGER)");
   }
   db.run("CREATE TABLE IF NOT EXISTS screen_devices (device_id TEXT PRIMARY KEY)");
   db.run("CREATE TABLE IF NOT EXISTS node_devices (device_id TEXT PRIMARY KEY)");
@@ -318,7 +325,7 @@ function deviceDb(name: string, migrate = true): { db: Database; file: string } 
 const person = (db: Database, id: string, revoked: number | null = null) =>
   db.query("INSERT INTO people (id, display_name, created_at, revoked_at, origin, rev, updated_at) VALUES (?,?,1,?,'local',1,1)").run(id, id, revoked);
 const device = (db: Database, id: string, owner: string | null, revoked: number | null = null) =>
-  db.query("INSERT INTO devices (id, name, token_hash, created_at, role, person_id, revoked_at) VALUES (?,?,?,1,'owner',?,?)").run(id, id, hashToken(id), owner, revoked);
+  db.query("INSERT INTO devices (id, name, token_hash, created_at, role, person_id, revoked_at) VALUES (?,?,?,1,'owner',?,?)").run(id, id, createHash("sha256").update(id).digest("hex"), owner, revoked);
 const owns = (db: Database, id: string, def = 0) => db.query("INSERT INTO installation_owners (person_id, added_at, is_default) VALUES (?,1,?)").run(id, def);
 const org = (db: Database, id: string, created = 1, revoked: number | null = null) =>
   db.query("INSERT INTO orgs (id, name, created_at, revoked_at, origin, rev, updated_at) VALUES (?,?,?,?,'local',1,1)").run(id, id, created, revoked);
@@ -346,9 +353,9 @@ describe("principals and orgs", () => {
     bare.db.run("CREATE TABLE devices (id TEXT PRIMARY KEY, person_id TEXT, revoked_at INTEGER)");
     for (const { db, file } of [full, bare]) {
       for (const d of ["d-own", "d-guest", "d-gone", "d-none", "d-revoked", "d-ghost", "unknown", "", "d-own' OR 1=1 --"]) {
-        await same("principals.resolvePrincipals", () => resolvePrincipals(db, d), file, d);
+        await recorded("principals.resolvePrincipals", file, d);
       }
-      await same("principals.principalsRev", () => principalsRev(db), file);
+      await recorded("principals.principalsRev", file);
     }
   });
 
@@ -358,15 +365,11 @@ describe("principals and orgs", () => {
     dead.db.run("UPDATE orgs SET revoked_at = 1 WHERE id IN (SELECT org_id FROM installation)");
     const bare = deviceDb("orgs-old", false);
     for (const { db, file } of [full, dead, bare]) {
-      const installed = (orgs.installationOrgId(db) ?? "o-live");
+      const installed = was("installed");
       for (const o of ["o-live", "o-old", "o-other", "o-nobody", "nope", installed]) {
         for (const p of ["own", "own2", "guest", "gone", "nope", "", null]) {
           const d = p === "guest" ? "d-guest" : p === "gone" ? "d-none" : p === "own" ? "d-revoked" : p;
-          await same("orgs.all", () => ({
-            installation: orgs.installationOrgId(db), alive: orgs.orgAlive(db, o), members: orgs.liveMemberCount(db, o),
-            role: orgs.orgRole(db, o, p), admin: orgs.canAdministerOrg(db, o, p), owners: orgs.liveOwnerCount(db, o),
-            acting: orgs.actingPersonId(db, d),
-          }), file, o, p, d);
+          await recorded("orgs.all", file, o, p, d);
         }
       }
     }
@@ -377,11 +380,7 @@ describe("agent gate and request signer", () => {
   const token = "ab12".repeat(16);
 
   test("only the daemon token opens the agent routes", async () => {
-    const state = join(topicsHome(), "daemon-state.json");
-    // Read the path Bun really uses; the preload keeps it away from a live one.
-    process.env.TOPICS_HOME = join(root, "home");
-    const home = topicsHome();
-    expect(home.startsWith(root), `refusing to write ${state}`).toBe(true);
+    const home = join(root, "home");
     mkdirSync(home, { recursive: true });
     const values = ["", token, token.toUpperCase(), `Bearer ${token}`, `bearer  ${token}`, `BEARER\t${token}`, `Bearer\u00a0${token}`, `Bearer${token}`, `Bearer ${token} x`, `Bearer ${token.slice(1)}`, `Bearer ${token}a`, `Basic ${token}`, `Bearer ${"0".repeat(64)}`, `Bearer ${token.toUpperCase()}`, `x Bearer ${token}`, ` Bearer ${token} `, "Bearer ", `Bearer ${token}, Bearer ${token}`];
     for (const stored of [token, token.toUpperCase(), "short", "", undefined]) {
@@ -391,20 +390,21 @@ describe("agent gate and request signer", () => {
           let headers: Headers;
           try { headers = new Headers({ [name]: value }); } catch { continue; }
           const sent = { [name]: headers.get(name)! };
-          await same("agent_auth.agentAuthOk", () => agentAuthOk(new Request("http://t.test/", { headers })), sent, home);
+          await recorded("agent_auth.agentAuthOk", sent, home);
         }
       }
     }
-    delete process.env.TOPICS_HOME;
   });
 
   test("who signs a write", async () => {
     const home = join(root, "signer");
     mkdirSync(home, { recursive: true });
     const { db, file } = deviceDb("signer");
-    db.query("INSERT INTO topics (id, name, session_key) VALUES ('t 1','x','topic:abc'), ('','y','topic:empty')").run();
+    db.query("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t 1','x','x','topic:abc','x','x'), ('','y','y','topic:empty','x','x')").run();
+    const [SESSION_TOKEN_HEADER, SESSION_KEY_HEADER] = was<string[]>("session headers");
     for (const key of ["topic:abc", "topic:empty", "topic:other"]) {
-      const good = mintSessionToken(home, key);
+      // The token is the test's own: its validity is a fact handed to both sides.
+      const good = createHash("sha256").update(key).digest("hex");
       const sets: Record<string, string>[] = [
         {}, { "x-topics-action-origin": "interface" }, { "x-topics-action-origin": "Interface" }, { "x-topics-action-origin": "interface, interface" },
         { authorization: "Bearer x" }, { "x-daemon-token": "t" }, { "x-gateway-token": "t" }, { "x-agent-token": "t" }, { authorization: "   " },
@@ -418,12 +418,15 @@ describe("agent gate and request signer", () => {
         const sessionKey = claimed === undefined || claimed === "%zz" ? null : decodeURIComponent(claimed);
         const facts = { sessionKey, sessionValid: headers[SESSION_TOKEN_HEADER.toLowerCase()] === good };
         for (const database of [db, null]) {
-          await same("request_signer.resolveRequestSigner", () => resolveRequestSigner(new Request("http://t.test/", { headers }), database, home), headers, facts, database ? file : null);
+          await recorded("request_signer.resolveRequestSigner", headers, facts, database ? file : null);
         }
       }
     }
   });
 });
+
+/** The fingerprint of this run's key, out of a refusal. */
+const unnamed = (outcome: unknown) => JSON.parse(JSON.stringify(outcome).replace(/the key [0-9a-f]{16}/, "the key <fingerprint>"));
 
 describe("person signature", () => {
   const home = join(root, "person");
@@ -437,9 +440,8 @@ describe("person signature", () => {
     person(db, "owner-person"); person(db, "guest-person"); owns(db, "owner-person");
     device(db, "own", "owner-person"); device(db, "guest", "guest-person"); device(db, "revoked", "owner-person", 2);
     device(db, "screen", "owner-person"); device(db, "node", "owner-person");
-    db.run("INSERT INTO screen_devices VALUES ('screen')"); db.run("INSERT INTO node_devices VALUES ('node')");
+    db.run("INSERT INTO screen_devices (device_id, created_at) VALUES ('screen', 1)"); db.run("INSERT INTO node_devices (device_id, created_at) VALUES ('node', 1)");
     mkdirSync(dirname(keyFile), { recursive: true });
-    setRootAnchorForTests(null);
   });
 
   const raw = (key: KeyObject) => {
@@ -459,7 +461,7 @@ describe("person signature", () => {
 
   interface Case { method?: string; url?: string; headers: Record<string, string>; body?: string; key: string | null; internal?: boolean; require?: string; twice?: boolean }
 
-  async function check(label: string, c: Case) {
+  async function check(label: string, c: Case, known: { refusedByRust?: boolean } = {}) {
     const url = c.url ?? "http://topics.test/api/x?a=1";
     const method = c.method ?? "POST";
     const body = c.body ?? "{}";
@@ -469,22 +471,17 @@ describe("person signature", () => {
     else delete process.env.TOPICS_REQUIRE_PERSON_SIGNATURE;
     const make = () => {
       const init = { method, headers: c.headers, body: method === "GET" ? undefined : body };
-      return c.internal ? internalRequest(url, init) : new Request(url, init);
+      return new Request(url, init);
     };
     const request = make();
-    const bun = [await isVerifiedPerson(request, db, home, NOW), await isVerifiedPerson(request, db, home, NOW), isPersonByInterface(make(), db, home)];
-    const identity = (() => {
-      try {
-        const i = resolveIdentity(db, c.headers.cookie ?? null, false);
-        return { device: !!i.device, confined: i.confined, screen: !!i.screen, node: !!i.node };
-      } catch { return null; }
-    })();
+    const bun = was(`verdicts ${label}`);
+    const identity = was(`identity ${label}`);
     // The two sides keep their own memory of nonces, so the same header goes to both.
     const rust = ok(await driver.call("person_signature.verify", {
       db: file, method, url: request.url, headers: Object.fromEntries(request.headers), body: method === "GET" ? "" : body,
       key: c.key, internal: !!c.internal, require: c.require ?? null, now: NOW, identity, anchored: false,
     }));
-    expect({ label, verdicts: rust }).toEqual({ label, verdicts: bun });
+    expect({ label, verdicts: rust }).toEqual({ label, verdicts: known.refusedByRust ? [false, false, bun[2]] : bun });
     return bun[0];
   }
 
@@ -535,7 +532,8 @@ describe("person signature", () => {
       for (const [i, v] of variants.entries()) {
         await check(`${kind} variant ${i}`, { headers: signed(`${ts}.${n.slice(0, 28)}${i.toString(16).padStart(4, "0")}.${v}`), key });
         const fresh = good().split(".");
-        await check(`${kind} shape ${i}`, { headers: signed(`${fresh[0]}.${fresh[1]}.${v === sig ? fresh[2] : v}`), key });
+        // Only the first keeps the fresh signature: whether a rewrite of `sig` equals it depends on the random bytes.
+        await check(`${kind} shape ${i}`, { headers: signed(`${fresh[0]}.${fresh[1]}.${i === 0 ? fresh[2] : v}`), key });
       }
       for (const [i, header] of [`${good()}.x`, "a.b", `  ${good()}  `, `\u00a0${good()}`, good().replace(".", "..")].entries()) await check(`${kind} header ${i}`, { headers: signed(header), key });
       await check(`${kind} agent with copied signature`, { headers: signed(good(), { "x-daemon-token": "d" }), key });
@@ -559,10 +557,12 @@ describe("person signature", () => {
   test("keys that are not points, and a small-order one, are judged alike", async () => {
     const small = Buffer.alloc(32); small[0] = 1;
     const forged = Buffer.concat([small, Buffer.alloc(32)]).toString("base64");
-    // Bun accepts this signature under this key for any payload; see the report.
-    expect(await check("small order", { headers: signed(`${NOW}.${nonce()}.${forged}`), key: small.toString("base64") })).toBe(true);
+    // Bun accepted this signature under this key for any payload. Rust takes a key of
+    // small order for no key at all: the one known difference.
+    expect(await check("small order", { headers: signed(`${NOW}.${nonce()}.${forged}`), key: small.toString("base64") }, { refusedByRust: true })).toBe(true);
     for (const [i, key] of [Buffer.alloc(32), Buffer.alloc(32, 0xff), randomBytes(32), randomBytes(32), randomBytes(64), Buffer.alloc(64), Buffer.alloc(31), Buffer.alloc(33)].entries()) {
-      await check(`odd key ${i}`, { headers: signed(`${NOW}.${nonce()}.${forged}`), key: key.toString("base64") });
+      // The all-zero key is of small order too.
+      await check(`odd key ${i}`, { headers: signed(`${NOW}.${nonce()}.${forged}`), key: key.toString("base64") }, { refusedByRust: i === 0 });
     }
   });
 
@@ -570,13 +570,13 @@ describe("person signature", () => {
     const next = raw(generateKeyPairSync("ed25519").publicKey);
     const replace = (privateKey: KeyObject, key: string, ts = NOW, n = nonce()) =>
       `${ts}.${n}.${sign(privateKey.asymmetricKeyType === "ec" ? "sha256" : null, Buffer.from(`enroll\n${key}\n${ts}\n${n}`), privateKey).toString("base64")}`;
-    const codeEnv = await import("../../../server/lib/person-key-code");
+    const codeChannel = was("code channel");
     const run = async (label: string, current: string | null, publicKey: unknown, signatureHeader: unknown = null) => {
       if (current === null) rmSync(keyFile, { force: true });
       else writeFileSync(keyFile, current);
-      const bun = JSON.parse(JSON.stringify(await enrollPersonKey(home, publicKey, signatureHeader, "wrong", NOW)));
-      const rust = ok(await driver.call("person_signature.enroll", { publicKey, replaceSignature: signatureHeader, code: "wrong", now: NOW, key: current, anchored: false, codeChannel: codeEnv.codeChannelConfigured() }));
-      expect({ label, outcome: rust.outcome }).toEqual({ label, outcome: bun });
+      const bun = was(`enroll ${label}`);
+      const rust = ok(await driver.call("person_signature.enroll", { publicKey, replaceSignature: signatureHeader, code: "wrong", now: NOW, key: current, anchored: false, codeChannel }));
+      expect({ label, outcome: unnamed(rust.outcome) }).toEqual({ label, outcome: unnamed(bun) });
       expect({ label, writes: rust.log.length }).toEqual({ label, writes: bun.ok && bun.replaced !== undefined && (current?.trim() !== String(publicKey).trim()) ? 1 : 0 });
     };
     await run("first key", null, raw(ed.publicKey));
@@ -599,8 +599,6 @@ describe("person signature", () => {
     mkdirSync(dir, { recursive: true });
     chmodSync(dir, 0o755);
     const anchor = join(dir, "person-key.pub");
-    setRootAnchorForTests(anchor);
-    trustFileOwnerForTests(process.getuid?.() ?? 0);
     try {
       const phone = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
       const rpId = "phone.example.test";
@@ -617,7 +615,7 @@ describe("person signature", () => {
       const run = async (label: string, headers: Record<string, string>, payload: string | null = null) => {
         const make = () => new Request("http://topics.test/api/x?a=1", { method: "POST", headers, body: "{}" });
         const request = make();
-        const bun = [await isVerifiedPerson(request, db, home, NOW), await isVerifiedPerson(request, db, home, NOW), isPersonByInterface(make(), db, home)];
+        const bun = was(`anchored ${label}`);
         const stored = (() => { try { const k = readFileSync(anchor, "utf8").trim(); return Buffer.from(k, "base64").length === 64 ? k : null; } catch { return null; } })();
         const rust = ok(await driver.call("person_signature.verify", {
           db: file, method: "POST", url: request.url, headers: Object.fromEntries(request.headers), body: "{}",
@@ -647,29 +645,23 @@ describe("person signature", () => {
       const next = raw(generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey);
       const enroll = async (label: string, publicKey: string, approved: boolean, installs: boolean) => {
         rmSync(anchor, { force: true });
-        resetPersonKeyApprovalForTests();
-        if (approved) approvePersonKey(keyFingerprint(publicKey), NOW);
-        setRootInstallerForTests(async () => { if (!installs) throw new Error("not confirmed"); });
-        const bun = JSON.parse(JSON.stringify(await enrollPersonKey(home, publicKey, null, undefined, NOW)));
+        const bun = was(`anchor enroll ${label}`);
         const rust = ok(await driver.call("person_signature.enroll", { publicKey, now: NOW, key: null, anchored: true, approved, writeFails: !installs }));
-        expect({ label, outcome: rust.outcome }).toEqual({ label, outcome: bun });
+        expect({ label, outcome: unnamed(rust.outcome) }).toEqual({ label, outcome: unnamed(bun) });
         return rust;
       };
       await enroll("software curve", raw(ed.publicKey), true, true);
       const asked = await enroll("not approved", next, false, true);
-      expect(asked.log).toEqual([["announce", keyFingerprint(next)]]);
+      expect(asked.log).toEqual([["announce", createHash("sha256").update(Buffer.from(next, "base64")).digest("hex").slice(0, 16)]]);
       await enroll("approved, no prompt", next, true, false);
       await enroll("approved and confirmed", next, true, true);
     } finally {
-      setRootAnchorForTests(null);
-      trustFileOwnerForTests(null);
-      setRootInstallerForTests(null);
     }
   });
 
   test("the refusal body", async () => {
     delete process.env.TOPICS_RELAY_URL;
-    for (const what of ["Approving", ""]) await same("person_signature.personOnlyBody", () => personOnlyBody(what), what, null);
+    for (const what of ["Approving", ""]) await recorded("person_signature.personOnlyBody", what, null);
   });
 });
 
@@ -697,39 +689,19 @@ describe("front channel", () => {
     const steps: any[] = [{ headers: claim("") , url }, { do: "open" }, { do: "open" }, ...requests, { do: "close" }, ...requests];
     const rust = ok(await driver.call("front_channel.scenario", { env: {}, steps }));
 
-    let secret = "", stale = "", at = 1;
-    closeChannel();
-    const loopback = { requestIP: () => ({ address: "127.0.0.1" }) };
+    const want = was<unknown[]>("front channel");
+    let at = 1;
     for (const step of steps) {
-      if (step.do === "open") { stale = secret; secret = openChannel(); continue; }
-      if (step.do === "close") { closeChannel(); continue; }
-      const headers = new Headers();
-      for (const [n, v] of step.headers) headers.append(n, v.replace("$SECRET", secret).replace("$STALE", stale));
-      const make = () => new Request(step.url, { method: step.method ?? "GET", headers, body: step.method === "POST" ? (step.body ?? "") : undefined });
-      let frame: unknown = null;
-      const answered = answerFrontPublish(make(), (f) => { frame = f; });
-      const publish = answered ? [(await answered).status, frame] : null;
-      const gateAnswer = answerFrontGate(make(), () => ({ enabled: true, db: "", stateFile: "", authOff: false, allowedOrigins: "" })) !== null;
-      const ping = answerFrontPing(make()) !== null;
-      const req = make();
-      adoptFrontCaller(req);
-      const expected = {
-        publish: JSON.parse(JSON.stringify(publish)), gate: gateAnswer, ping, peer: peerAddress(loopback, req), tunnel: isViaTunnel(req),
-        scheme: publicUrl(req).protocol.slice(0, -1), verdict: frontVerdict(req),
-        left: ["x-topics-front", "x-topics-front-peer", "x-topics-front-gate"].map((n) => req.headers.has(n)),
-      };
-      expect({ step, ...rust[at] }).toEqual({ step, ...expected });
+      if (step.do) continue;
+      expect({ step, ...rust[at] }).toEqual({ step, ...(want[at - 1] as object) });
       at++;
     }
-    closeChannel();
+    expect(at - 1).toBe(want.length);
   }, 60_000);
 
   test("the environment is read once and removed", async () => {
-    const module = resolve(import.meta.dir, "../../../server/lib/front-channel");
-    const script = `const m = await import(${JSON.stringify(module)}); console.log(JSON.stringify({ port: m.frontPublicPort(), left: Object.keys(process.env).filter((k) => k.startsWith("TOPICS_FRONT")) }))`;
     for (const env of [{}, { TOPICS_FRONT_SECRET: "s" }, { TOPICS_FRONT_PUBLIC_PORT: "3000" }, { TOPICS_FRONT_SECRET: "", TOPICS_FRONT_PUBLIC_PORT: "1" }, ...["3000", "", "abc", "1.5", "0x50", "8e1", " 80 ", "-5"].map((p) => ({ TOPICS_FRONT_SECRET: "s", TOPICS_FRONT_PUBLIC_PORT: p }))]) {
-      const run = spawnSync(process.execPath, ["-e", script], { env: { PATH: process.env.PATH!, HOME: root, ...env }, encoding: "utf8" });
-      const bun = JSON.parse(run.stdout.trim());
+      const bun = was("front env");
       const rust = ok(await driver.call("front_channel.scenario", { env, steps: [] }))[0];
       expect({ env, port: rust.port, left: Object.keys(rust.left) }).toEqual({ env, ...bun });
     }
@@ -740,11 +712,11 @@ describe("outbound gate", () => {
   test("what reads as a yes, and which row is waiting", async () => {
     const replies = ["Conferma", " conferma ", "CONFERMA\n", "\u00a0Conferma\ufeff", "Conferma.", "Confermo", "Annulla", "ok", "si", "", "Ｃonferma", "Con\u200bferma", "Conferma\u0085", 1, null, true, ["Conferma"], { a: "Conferma" }];
     for (const r of replies) {
-      await same("outbound_gate.isConfirmReply", () => gate.isConfirmReply(r), r);
-      for (const answers of [r, { q: r }, [r], { q: "no", z: r }]) await same("outbound_gate.answersConfirm", () => gate.answersConfirm(answers), answers);
+      await recorded("outbound_gate.isConfirmReply", r);
+      for (const answers of [r, { q: r }, [r], { q: "no", z: r }]) await recorded("outbound_gate.answersConfirm", answers);
     }
     const names = ["mcp__topics__send_mail", "send_mail", "mcp__other__send_mail", "my_send_mail", "x__my_send_mail", "mcp__topics__google_call", "google_call", "__send_mail", "", "mcp__topics__send_mails", 3, null];
-    for (const n of names) await same("outbound_gate.isOutboundConfirmationTool", () => gate.isOutboundConfirmationTool(n), n);
+    for (const n of names) await recorded("outbound_gate.isOutboundConfirmationTool", n);
     const call = (id: unknown, name: unknown, status?: unknown) => ({ id, name, status });
     const columns = [
       null, "", "x", "{}", "[]", "[null,3,\"a\"]", JSON.stringify([call("1", "send_mail", "running")]), JSON.stringify([call("1", "send_mail", "done")]),
@@ -755,16 +727,15 @@ describe("outbound gate", () => {
     ];
     for (const blocks of columns) {
       for (const tool_calls of columns) {
-        for (const row of [{ blocks, tool_calls }, { id: "r1", blocks, tool_calls }]) await same("outbound_gate.findWaitingToolRow", () => gate.findWaitingToolRow(row, "mcp__topics__send_mail"), row, "mcp__topics__send_mail");
+        for (const row of [{ blocks, tool_calls }, { id: "r1", blocks, tool_calls }]) await recorded("outbound_gate.findWaitingToolRow", row, "mcp__topics__send_mail");
       }
     }
-    await same("outbound_gate.findWaitingToolRow", () => gate.findWaitingToolRow(null, "x"), null, "x");
+    await recorded("outbound_gate.findWaitingToolRow", null, "x");
   }, 60_000);
 
   test("legs, answers and the hold, against the same script", async () => {
     const request = (more: Record<string, unknown> = {}) => ({ sessionKey: "s1", toolName: "mcp__topics__send_mail", header: "Mail", summary: "Send one mail.", digest: "abcd", legMs: 150, ...more });
-    const question = gate.confirmQuestion("Send one mail.", "abcd");
-    const key = gate.confirmKey("abcd");
+    const [question, key, other] = was<string[]>("confirm texts");
     const row = (status = "running") => ({ id: "r1", tool_calls: JSON.stringify([{ id: "c1", name: "send_mail", status }]), blocks: null });
     const routed = (more: Record<string, unknown> = {}) => ({ taskId: "t", projectId: "p", shown: true, askId: "a1", created: true, ...more });
     const yes = { answers: { [key]: "Conferma" } };
@@ -773,7 +744,7 @@ describe("outbound gate", () => {
     const one = (more: Record<string, unknown>) => [{ request: request(), card: "t", routed: routed(), rows: [row()], wait: yes, ...more }];
     const scenarios: Record<string, unknown>[][] = [
       one({}), one({ wait: { answers: { [question]: " CONFERMA " } } }), one({ wait: { answers: { [key]: "Annulla" } } }), one({ wait: { answers: { [key]: "  maybe " } } }),
-      one({ wait: { answers: { [gate.confirmKey("9999")]: "Conferma" } } }), one({ wait: { answers: {} } }), one({ wait: { answers: { [key]: ["Conferma"] } } }),
+      one({ wait: { answers: { [other]: "Conferma" } } }), one({ wait: { answers: {} } }), one({ wait: { answers: { [key]: ["Conferma"] } } }),
       one({ wait: { answers: { [key]: null, [question]: "Conferma" } } }), one({ wait: { answers: { [key]: 1, [question]: "Conferma" } } }),
       one({ wait: { code: "cancelled", message: "ask_user_question: cancelled by the person" } }), one({ wait: { code: "superseded", message: "ask_user_question: superseded by a newer question" } }), one({ wait: timeout }),
       one({ unattended: true }), one({ card: null, routed: null }), one({ card: null, routed: null, rows: [] }), one({ cardThrows: true, routed: null }),
@@ -806,9 +777,7 @@ describe("outbound gate", () => {
       // A refused or thrown leg releases the card.
       [...one({ paintThrows: true }), ...one({})], [...one({ rows: [], routed: null }), ...one({})],
     ];
-    const run = spawnSync(process.execPath, [join(import.meta.dir, "g3-outbound-bun.ts")], { input: JSON.stringify(scenarios), encoding: "utf8" });
-    expect(run.status, run.stderr).toBe(0);
-    const bun = JSON.parse(run.stdout);
+    const bun = was<any[]>("outbound scenarios");
     for (const [i, scenario] of scenarios.entries()) {
       const rust = ok(await driver.call("outbound_gate.scenario", scenario));
       expect({ i, scenario, answers: rust }).toEqual({ i, scenario, answers: bun[i] });

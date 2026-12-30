@@ -13,7 +13,7 @@ use crate::post::waits::wake::{ChatWakeTarget, Wake};
 
 /// 2026-12-26T10:00:00Z.
 const NOW: i64 = 1_798_279_200_000;
-const SCHEMA: &str = include_str!("../../../../server/db/migrations/20261226154600-local-waits.sql");
+const SCHEMA: &str = "20261226154600-local-waits.sql";
 
 #[derive(Default)]
 struct World {
@@ -85,7 +85,7 @@ impl Setup {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("t.db");
         let messages = "CREATE TABLE messages (session_key TEXT, client_message_id TEXT);";
-        Connection::open(&file).unwrap().execute_batch(&format!("{SCHEMA}{messages}")).unwrap();
+        Connection::open(&file).unwrap().execute_batch(&format!("{}{messages}", topics_server_db::migration(SCHEMA))).unwrap();
         let db = Db::new(Some(file), [topics_server_core::SOLE_WRITER.to_string()]);
         let world = Arc::new(World::default());
         let waits = Arc::new(LocalWaits::new(db.clone(), world.clone(), probes));

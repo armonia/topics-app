@@ -1,6 +1,6 @@
 //! What this crate needs and does not own: each function is one of another
 //! slice or of a file nobody ports here. The integrator wires them; the parity
-//! driver answers them with Bun's own code and the unit tests with a fake.
+//! driver answers them from what Bun answered (or `shared/`) and the unit tests with a fake.
 
 use std::path::Path;
 

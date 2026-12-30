@@ -332,15 +332,16 @@ impl Translator for AppleTranslator {
 
 #[cfg(test)]
 mod helper_source_tests {
-    use super::APPLE_HELPER_SOURCE;
+    use super::{hash_sentence, APPLE_HELPER_SOURCE};
 
-    /// The Swift helper is Bun's, to the byte: a fix made there (it ends with the server that
-    /// started it, #5455) cannot stay behind here. macOS is needed to run it, not to compare it.
+    /// The SHA-256 of the Swift helper the Bun server shipped, line ends as `\n`.
+    const BUN_HELPER_SHA256: &str = "4e182c933f93ebe04ff384d8ea944ac88a1001acdc2635ce1c4c27f3301ef3e3";
+
+    /// The Swift helper is Bun's, to the byte (it ends with the server that started it, #5455).
+    /// macOS is needed to run it, not to compare it: a deliberate change updates the hash.
     #[test]
     fn the_translation_helper_is_the_one_bun_ships() {
-        let bun = include_str!("../../../../server/reasoning-translation/apple-helper-source.ts").replace("\r\n", "\n");
-        let source = bun.split_once("String.raw`").and_then(|(_, rest)| rest.rsplit_once("`;")).map(|(swift, _)| swift).unwrap();
-        assert_eq!(APPLE_HELPER_SOURCE.replace("\r\n", "\n"), source);
+        assert_eq!(hash_sentence(&APPLE_HELPER_SOURCE.replace("\r\n", "\n")), BUN_HELPER_SHA256);
         assert!(APPLE_HELPER_SOURCE.contains("parentGone.setEventHandler { _exit(0) }"), "the helper watches its parent");
     }
 }

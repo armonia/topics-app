@@ -1,42 +1,36 @@
-/** Parity cases of the self-contained helpers. */
+/**
+ * The self-contained helpers: the same inputs into Rust as into Bun's functions,
+ * held to what those answered (`../parity.cases.json`), errors included.
+ */
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as support from "../../../server/services/task-dispatcher-support";
-import * as free from "../../../server/services/task-dispatcher-free";
-import * as delegated from "../../../server/services/task-dispatcher-delegated";
-import * as spend from "../../../server/services/task-dispatcher-spend-cap";
-import * as carry from "../../../server/services/task-dispatcher-carryover";
-import * as empty from "../../../server/services/task-dispatcher-remote-node-empty";
-import { languageDirective } from "../../../server/lib/topics-agent-prompt";
-import { clockHM, dayOf, deviceTimeZone } from "../../../server/lib/device-time-zone";
-import { resolveOutputLanguage } from "../../../server/services/app-settings";
 import { countFreeGateRejections, freeRouteVerdict, isFreeAutoSelection, isFreeTaskModel } from "../../../shared/free-models";
-import { costTokens } from "../../../shared/token-cost";
-import { isThreadSpeech, pendingQuestionComment } from "../../../shared/board";
-import { calculateCostWithCache, modelPrice } from "../../../server/usage/pricing";
-import { reopenedByMainRed } from "../../../server/services/red-bounce";
-import { namesMacOnlyPaths } from "../../../server/services/dispatch-overflow";
-import { missingCapabilities } from "../../../server/services/machine-capabilities";
+import { isThreadSpeech } from "../../../shared/board";
+import { spendWords } from "../../../shared/usage-amount";
 import type { Driver } from "../driver";
+import { cases, digest, roots } from "./cases";
 
 /** What crosses the pipe: `undefined` keys dropped, as the Rust side writes them. */
 const wire = <T>(value: T): T => (value === undefined ? null : JSON.parse(JSON.stringify(value))) as T;
 
+/** Long answers asked hundreds of times: their cases keep a digest. */
+const HASHED = new Set(["remote_node_empty.returnEmptyNodeRunToTodo", "carryover.resolveCarriedWorktree"]);
+
 export function helperCases(driver: Driver): void {
-  const same = async (fn: string, args: unknown, expected: unknown) => {
-    expect({ args, out: await driver.call(fn, args) }).toEqual({ args, out: wire(expected) });
+  const same = async (fn: string, args: unknown) => {
+    const short = HASHED.has(fn) ? digest : (v: unknown) => v;
+    expect({ args, out: short(await driver.call(fn, args)) }).toEqual({ args, out: cases.take(fn) });
   };
 
   describe("support", () => {
     test("constants", async () => {
       const got = await driver.call("support.constants") as Record<string, unknown>;
       for (const [name, value] of Object.entries(got)) {
-        const bun = (support as Record<string, unknown>)[name];
-        expect({ name, value }).toEqual({ name, value: bun instanceof Set ? [...bun] : wire(bun) });
+        expect({ name, value }).toEqual({ name, value: cases.take(`constant ${name}`) });
       }
-      const exported = Object.entries(support).filter(([, v]) => typeof v !== "function").map(([k]) => k);
+      const exported = cases.take<string[]>("constant names");
       expect(exported.filter((k) => !(k in got))).toEqual([]);
     });
 
@@ -49,14 +43,14 @@ export function helperCases(driver: Driver): void {
         { url: "u" }, { description: "d", prompt: "p" }, { prompt: "p" }, { zzz: "last resort", a: "second" }, { b: "  ", "10": "ten", "2": "two", a: "a" },
         { n: 1, o: { s: "nested" } },
       ];
-      for (const name of names) for (const input of inputs) await same("support.summarizeToolInput", { name, input }, support.summarizeToolInput(name, input));
+      for (const name of names) for (const input of inputs) await same("support.summarizeToolInput", { name, input });
       // A cut through a surrogate pair: Rust cannot hold the lone half.
       const split = "x".repeat(199) + "\u{1F600}tail";
-      await same("support.summarizeToolInput", { name: "x", input: split }, support.summarizeToolInput("x", split)!.toWellFormed());
+      await same("support.summarizeToolInput", { name: "x", input: split });
     });
 
     test("thread notes about empty reviews", async () => {
-      const note = support.EMPTY_REVIEW_NOTE;
+      const note = cases.take<string>("empty review note");
       const c = (author: string, content: string) => ({ author, content });
       const threads = [
         [], [c("system", note)], [c("system", `${note} (evitato: codex)`)], [c("system", `${note} (evitato:  claude `)], [c("system", `${note} (evitato: )`)],
@@ -64,8 +58,8 @@ export function helperCases(driver: Driver): void {
         [c("system", `x ${note}`), c("agent:1", `${note} (evitato: z) (evitato: y)`)], [c("system", note), c("user", "stop")],
       ];
       for (const comments of threads) {
-        await same("support.emptyReviewRounds", { comments }, support.emptyReviewRounds(comments));
-        await same("support.emptyReviewAvoidedProvider", { comments }, support.emptyReviewAvoidedProvider(comments));
+        await same("support.emptyReviewRounds", { comments });
+        await same("support.emptyReviewAvoidedProvider", { comments });
       }
     });
 
@@ -73,20 +67,20 @@ export function helperCases(driver: Driver): void {
       for (const kind of [null, "resources", "plan", "spend"] as const) {
         for (const reason of [null, "", "Memoria: 5.9 GB su 16,0 e 1.2.3", "no figures", "v2 . 3, 4."]) {
           for (const floor of [null, "memory", "disk"] as const) {
-            await same("support.holdKey", { kind, reason, floor }, support.holdKey(kind as never, reason, floor as never));
+            await same("support.holdKey", { kind, reason, floor });
           }
         }
       }
       for (const items of [[], [1], [1, 2, 3, 4, 5]]) {
-        for (const cursor of [0, 1, 4, 5, 13, -1, -7]) await same("support.rotateFrom", { items, cursor }, support.rotateFrom(items, cursor));
+        for (const cursor of [0, 1, 4, 5, 13, -1, -7]) await same("support.rotateFrom", { items, cursor });
       }
       const a = { cwd: "/r", branch: "b" }, z = { cwd: "/s", branch: null };
       for (const intruders of [[], [a], [z], [{ cwd: "/t", branch: "" }], [a, z], [z, a, a]]) {
-        await same("support.describeIntruders", { intruders }, support.describeIntruders(intruders));
+        await same("support.describeIntruders", { intruders });
       }
-      for (const platform of ["darwin", "linux", "win32"] as const) await same("support.longCommandsRule", { platform }, support.longCommandsRule(platform));
+      for (const platform of ["darwin", "linux", "win32"] as const) await same("support.longCommandsRule", { platform });
       for (const task of [null, {}, { claudeTaskId: null }, { claudeTaskId: "" }, { claudeTaskId: "node-run:1" }, { claudeTaskId: "x node-run:" }]) {
-        await same("support.isMirrorCard", { task }, support.isMirrorCard(task));
+        await same("support.isMirrorCard", { task });
       }
     });
 
@@ -95,7 +89,7 @@ export function helperCases(driver: Driver): void {
         for (const requeue of [true, false]) {
           for (const reason of [undefined, "", "why"]) {
             for (const parkState of [undefined, null, "blocked", "failed", "waited_out", "other"]) {
-              await same("support.parkedEdgeEvent", { task, requeue, reason, parkState }, support.parkedEdgeEvent(task, { requeue, reason, parkState }));
+              await same("support.parkedEdgeEvent", { task, requeue, reason, parkState });
             }
           }
         }
@@ -103,14 +97,15 @@ export function helperCases(driver: Driver): void {
     });
 
     test("clock and language sentences", async () => {
-      const directives = { auto: languageDirective("auto"), it: languageDirective("it"), en: languageDirective("en"), global: languageDirective() };
-      const outputLanguage = resolveOutputLanguage();
-      for (const lang of [undefined, "auto", "it", "en"] as const) await same("support.rolePrompt", { lang, directives }, support.rolePrompt(lang));
+      const directives = cases.take("language directives");
+      const outputLanguage = cases.take("output language");
+      for (const lang of [undefined, "auto", "it", "en"] as const) await same("support.rolePrompt", { lang, directives });
       for (const language of [undefined, "", "  IT ", "en", "auto", "inherit", "fr", "\u00a0en\ufeff"]) {
-        await same("support.boardLanguage", { language, outputLanguage }, support.boardLanguage({ language }));
+        await same("support.boardLanguage", { language, outputLanguage });
       }
-      const now = 1_800_000_000_000, zone = deviceTimeZone();
-      await same("support.userClockLine", { zone, day: dayOf(now, zone), clock: clockHM(now, zone) }, support.userClockLine(now));
+      const now = 1_800_000_000_000;
+      const clockFacts = cases.take("clock facts");
+      await same("support.userClockLine", clockFacts);
       const line = await driver.call("support.dispatcherLogLine", { message: "held" }) as string;
       expect(line).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \[dispatcher\] held$/);
     });
@@ -126,11 +121,6 @@ export function helperCases(driver: Driver): void {
             for (const providerThrows of [false, true]) {
               const task = { projectId: "proj", text, description: null, model };
               const comments: Array<{ content: string }> = [];
-              const asked: unknown[] = [];
-              const result = free.resolveFreeSelection({
-                task, boardModel, boardPath: "/w/app", comments,
-                resolveProvider: (value) => { asked.push(["resolveProvider", value]); if (providerThrows) throw new Error("no"); },
-              });
               const all = [model, boardModel].filter((v): v is string => typeof v === "string");
               const rules = {
                 autoValues: all.filter(isFreeAutoSelection),
@@ -138,7 +128,7 @@ export function helperCases(driver: Driver): void {
                 verdict: freeRouteVerdict({ board: { id: "proj", path: "/w/app" }, text, description: null, gateRejections: countFreeGateRejections(comments) }),
                 providerThrows,
               };
-              await same("free.resolveFreeSelection", { task, boardModel, boardPath: "/w/app", comments, rules }, { result, calls: asked });
+              await same("free.resolveFreeSelection", { task, boardModel, boardPath: "/w/app", comments, rules });
             }
           }
         }
@@ -154,7 +144,7 @@ export function helperCases(driver: Driver): void {
           for (const [timeoutMin, maxDurationMinutes] of [[10, 30], [30, 10], [5, 5], [1.5, 2]]) {
             const settings = { timeoutMin, effort: boardEffort, model: "board", keep: [1] };
             const policy = { effort, maxDurationMinutes, model: "policy" };
-            await same("delegated.effectiveDelegatedSettings", { settings, policy }, delegated.effectiveDelegatedSettings(settings, policy as never));
+            await same("delegated.effectiveDelegatedSettings", { settings, policy });
           }
         }
       }
@@ -167,38 +157,28 @@ export function helperCases(driver: Driver): void {
         { policy: "granted", deadlineAt: 30 }, { policy: "granted", deadlineAt: 30, heldUntil: 100 },
       ];
       for (const c of cases) {
-        const started = Date.now();
-        const clock = () => Date.now() - started;
-        let aborts = 0;
-        let expected: unknown;
-        try {
-          const out = await delegated.runWithDelegatedDeadline({
-            resolvePolicy: () => (c.policy === "none" ? undefined : c.policy === "null" ? null : ({} as never)),
-            persistedDeadlineAt: c.deadlineAt,
-            sessionKey: "s",
-            clock,
-            abortTurn: c.noAbort ? undefined : async () => { aborts += 1; },
-            run: () => new Promise((resolve) => { if (c.runMs !== undefined) setTimeout(() => resolve({ end: "end_turn" } as never), c.runMs); }),
-            isHumanHold: () => clock() < (c.heldUntil ?? 0),
-          });
-          expected = { out, aborts };
-        } catch (err) {
-          expected = { thrown: (err as Error).message };
-        }
-        await same("delegated.runWithDelegatedDeadline", c, expected);
+        await same("delegated.runWithDelegatedDeadline", c);
       }
     }, 30_000);
   });
 
   describe("spend_cap", () => {
-    test("usd and the per-card cap", async () => {
+    test("spend words and the per-card cap", async () => {
       const cents = [0, 1, -1, 0.4, 0.5, 1.5, 12.5, 37.5, 62.5, 87.5, -12.5, -0.1, 100.5, 101.5, 1234.5, 256_900, 3_559, 99.999, 1e9 + 0.5, 1e23];
       for (let i = 0; i < 400; i++) cents.push(i * 12.5, i / 7, i + 0.5);
-      for (const c of cents) await same("spend_cap.usd", { cents: c }, spend.usd(c));
+      // The figures of a spend sentence: a share of the week with a rate, tokens without one.
+      for (const [i, c] of cents.entries()) {
+        const tokens = [null, 0, i * 997 + 3, 999_499, 999_500, 12_345_678_900][i % 6]!;
+        for (const pointsPerUsd of [null, 0.004, 3.7]) {
+          const figures = { spentCents: c, capCents: (i % 7) * 100.5, tokens, pointsPerUsd };
+          expect({ figures, out: await driver.call("spend_cap.spendWords", figures) }).toEqual({ figures, out: spendWords(figures, "it") });
+        }
+      }
       for (const spent of [undefined, null, -1, 0, 1, 99, 100, 101]) {
         for (const cap of [-1, 0, 1, 100]) {
-          await same("spend_cap.overTaskSpendCap", { spent, cap }, spend.overTaskSpendCap(spent, cap));
-          await same("spend_cap.taskSpendMessage", { spent, cap }, spend.taskSpendMessage(spent, cap));
+          await same("spend_cap.overTaskSpendCap", { spent, cap });
+          await same("spend_cap.taskSpendMessage", { spent, cap });
+          for (const unit of [{ tokens: 123_456 }, { pointsPerUsd: 3.7 }]) await same("spend_cap.taskSpendMessage", { spent, cap, ...unit });
         }
       }
     });
@@ -217,21 +197,12 @@ export function helperCases(driver: Driver): void {
         { caps, spent: 1001, clearsAt: 7 },
         { caps: boom, spent: 1001, clearsAt: 7, cardCents: 500 },
         { caps, spent: 1001, clearsAt: 7 },
+        { caps, spent: 1, clearsAt: 7 },
+        { caps, spent: 2500, clearsAt: 7, tokens24h: 4_321_000, cardCents: 700, cardTokens: 88_000 },
+        { caps, spent: 1, clearsAt: 7 },
+        { caps, spent: 2500, clearsAt: 7, tokens24h: 4_321_000, pointsPerUsd: 0.8, cardCents: 700, cardTokens: 88_000 },
       ];
-      const throwing = <T>(v: T) => { if (v && typeof v === "object" && "throw" in v) throw new Error("x"); return v; };
-      let step = steps[0]!;
-      const calls: unknown[] = [];
-      const brake = spend.createSpendBrake({
-        getSpendCaps: () => throwing(step.caps) as never,
-        spent24hCents: () => throwing(step.spent) as number,
-        clearsAtMs: () => throwing(step.clearsAt) as number | null,
-        log: (m) => calls.push(["log", m]),
-      });
-      const results = steps.map((next) => {
-        step = next;
-        return { caps: brake.caps(), stop: brake.dayStop(), block: brake.dayBlock(), task: brake.taskBlock((next as { cardCents?: number }).cardCents) };
-      });
-      await same("spend_cap.brake", { steps }, { results, calls });
+      await same("spend_cap.brake", { steps });
     });
 
     test("bookSessionCost", async () => {
@@ -245,17 +216,17 @@ export function helperCases(driver: Driver): void {
           for (const reading of readings) {
             for (const start of [0, 250]) {
               const ledger = { offset, tokens: 0, cacheRead: 0, costCents: start, unpricedCostTokens: start, model };
-              const bun = structuredClone(ledger);
-              spend.bookSessionCost(bun as never, reading as never);
-              // The fake records what Rust asks of the price list; its answer is Bun's price of those very parts.
-              const hasPrice = !!model && !!modelPrice(model);
+              // The fake records what Rust asks of the price list; it is answered with what Bun's gave for those very parts.
+              const hasPrice = cases.take<boolean>("has price");
               const probe = await driver.call("spend_cap.bookSessionCost", { ledger, reading, hasPrice }) as { calls: any[] };
               const asked = probe.calls[0];
-              const dollars = asked && "model" in asked ? calculateCostWithCache(asked) : 0;
-              const tokens = asked && !("model" in asked) ? costTokens(asked) : 0;
+              const price = cases.take<{ asked: unknown; dollars: number; tokens: number }>("price");
+              expect(asked ?? null).toEqual(price.asked);
+              const { dollars, tokens } = price;
               const got = await driver.call("spend_cap.bookSessionCost", { ledger, reading, hasPrice, dollars, tokens }) as Record<string, unknown>;
+              const booked = cases.take<{ cents: number; unpriced: number }>("booked");
               expect({ model, offset, reading, start, cents: got.costCents, unpriced: got.unpricedCostTokens })
-                .toEqual({ model, offset, reading, start, cents: bun.costCents, unpriced: bun.unpricedCostTokens });
+                .toEqual({ model, offset, reading, start, ...booked });
             }
           }
         }
@@ -271,37 +242,35 @@ export function helperCases(driver: Driver): void {
       for (const patch of [{}, { error: "boom" }, { error: "" }, { pendingOp: "rebase" }, { landed: true }, { landed: true, uncommitted: [] },
         { landed: true, uncommitted: lines, worktreePath: "/w" }, { landed: true, uncommitted: [" M a"], worktreePath: null }, { base: null }, { base: "" }, { base: "dev" }]) {
         const facts = { ...base, ...patch };
-        await same("carryover.resumeBlockReason", { facts, baseBranch: "main" }, carry.resumeBlockReason(facts, "main"));
+        await same("carryover.resumeBlockReason", { facts, baseBranch: "main" });
       }
       for (const ref of [null, "", "main", "origin/main", "refs/heads/dev", "refs/remotes/origin/x/y", "refs/topics/carried", "abcdef0", "ABCDEF0", "abcdef", "a".repeat(41), "topics/attempt", "origin/topics/a", "origin/", "origin/origin/m"]) {
-        await same("carryover.normalizeBaseRef", { ref }, carry.normalizeBaseRef(ref));
+        await same("carryover.normalizeBaseRef", { ref });
       }
       for (const uncommitted of [[], [" M a", "?? b"], lines]) {
-        await same("carryover.carryOverKickoffNote", { branch: "topics/x", uncommitted }, carry.carryOverKickoffNote("topics/x", uncommitted));
+        await same("carryover.carryOverKickoffNote", { branch: "topics/x", uncommitted });
       }
-      for (const files of [[], ["a"], ["a", "b c"]]) await same("carryover.mergeConflictNote", { branch: "b", baseBranch: "main", files }, carry.mergeConflictNote("b", "main", files));
-      await same("carryover.freshStartKickoffNote", { reason: "r" }, carry.freshStartKickoffNote("r"));
+      for (const files of [[], ["a"], ["a", "b c"]]) await same("carryover.mergeConflictNote", { branch: "b", baseBranch: "main", files });
+      await same("carryover.freshStartKickoffNote", { reason: "r" });
     });
 
     const attempt = (idx: number, patch: object = {}) => ({ idx, state: "done", worktreeId: `w${idx}`, branch: `b${idx}`, topicId: `topic-${idx}-long-id`, ...patch });
 
     test("previous and live attempts, deferred launches", async () => {
       for (const attempts of [[], [attempt(1), attempt(3), attempt(2)], [attempt(1), attempt(2, { state: "discarded" })], [attempt(1, { worktreeId: null }), attempt(0, { worktreeId: "" })]]) {
-        await same("carryover.previousAttemptWithWorktree", { attempts }, carry.previousAttemptWithWorktree(attempts as never)?.idx ?? null);
+        await same("carryover.previousAttemptWithWorktree", { attempts });
       }
       const running = [attempt(1, { state: "running", topicId: null }), attempt(2, { state: "running", topicId: "abcdefghij" }), attempt(3, { state: "running", topicId: "12345678zz" })];
       for (const busy of [[], ["topic:abcdefgh"], ["topic:12345678"], ["topic:abcdefgh", "topic:12345678"]]) {
         for (const throwing of [[], ["topic:abcdefgh"]]) {
           const isBusy = (k: string) => { if ((throwing as string[]).includes(k)) throw new Error("?"); return (busy as string[]).includes(k); };
-          await same("carryover.liveAttemptSession", { attempts: running, busy, throwing }, carry.liveAttemptSession(running as never, isBusy));
+          await same("carryover.liveAttemptSession", { attempts: running, busy, throwing });
         }
       }
-      await same("carryover.liveAttemptSession", { attempts: running, noProbe: true }, carry.liveAttemptSession(running as never));
+      await same("carryover.liveAttemptSession", { attempts: running, noProbe: true });
       for (const reused of [true, false]) {
         for (const revived of [undefined, true, false]) {
-          const cleaned: string[] = [];
-          await carry.releaseDeferredWorktree({ worktreeId: "w", carriedBranch: null, reused, revived }, async (id) => { cleaned.push(id); });
-          await same("carryover.releaseDeferredWorktree", { worktreeId: "w", reused, revived }, cleaned[0] ?? null);
+          await same("carryover.releaseDeferredWorktree", { worktreeId: "w", reused, revived });
         }
       }
     });
@@ -319,29 +288,12 @@ export function helperCases(driver: Driver): void {
       const inputs = [
         {}, { baseBranch: "dev", publishedOnly: true }, { baseBranch: "" }, { landingState: "landed" }, { landingState: "queued", landIntent: "merge" },
       ];
-      const throwing = (v: any) => { if (v && typeof v === "object" && "throw" in v) throw new Error(v.throw); return v; };
       for (const world of worlds) {
         for (const input of inputs) {
-          const calls: unknown[] = [];
-          let expected: unknown, error: string | undefined;
-          try {
-            const carried = await carry.resolveCarriedWorktree({
-              taskId: "t", projectStoreId: "p", baseBranch: (input as any).baseBranch, publishedOnly: (input as any).publishedOnly,
-              landing: input as never,
-              attempts: world.attempts === null ? undefined : ({ list: () => throwing(world.attempts) } as never),
-              createWorktree: async (p, opts) => { calls.push(["createWorktree", p, opts?.baseBranch ?? null, !!opts?.publishedOnly]); return throwing(world.created) ?? "new"; },
-              worktreeBranch: () => throwing(world.registered) ?? null,
-              resumeProbe: world.noProbe ? undefined : (ref) => { calls.push(["resumeProbe", ref.projectStoreId, ref.worktreeId, ref.branch, ref.baseBranch]); return throwing(world.probe) ?? null; },
-              reviveWorktree: world.revive ? async (p, branch, o) => { calls.push(["reviveWorktree", p, branch, o.baseBranch]); return throwing(world.revive); } : undefined,
-              log: (m) => calls.push(["log", m]),
-            });
-            expected = { carried, calls };
-          } catch (err) {
-            error = (err as Error).message;
-          }
           const args = { taskId: "t", projectStoreId: "p", ...input, world };
-          if (error !== undefined) expect(await driver.ask("carryover.resolveCarriedWorktree", args)).toEqual({ err: error });
-          else await same("carryover.resolveCarriedWorktree", args, expected);
+          // A worktree that cannot be created is the one world Bun threw on.
+          if (world.created?.throw) expect(await driver.ask("carryover.resolveCarriedWorktree", args)).toEqual({ err: cases.take("resolveCarriedWorktree error") });
+          else await same("carryover.resolveCarriedWorktree", args);
         }
       }
     });
@@ -350,8 +302,9 @@ export function helperCases(driver: Driver): void {
       const root = realpathSync(mkdtempSync(join(tmpdir(), "carry-")));
       afterAll(() => rmSync(root, { recursive: true, force: true }));
       const repo = join(root, "repo"), origin = join(root, "origin.git");
+      roots.carry = root;
       const git = (cwd: string, ...args: string[]) => {
-        const r = Bun.spawnSync(["git", "-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd });
+        const r = Bun.spawnSync(["git", "-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd, env: { ...process.env, GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" } });
         if (r.exitCode !== 0 && args[0] !== "merge") throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
         return r.stdout.toString().trim();
       };
@@ -400,7 +353,7 @@ export function helperCases(driver: Driver): void {
       ];
       for (const c of cases) {
         const args = { repoPath: repo, ...c };
-        await same("carryover.probeResumeGit", args, await carry.probeResumeGit(args));
+        await same("carryover.probeResumeGit", args);
       }
     }, 120_000);
   });
@@ -422,48 +375,18 @@ export function helperCases(driver: Driver): void {
     test("agent words and requires", async () => {
       for (const thread of threads) {
         const world = { comments: speech(thread) };
-        await same("remote_node_empty.agentSaysNeedsMac", { world }, empty.agentSaysNeedsMac(thread));
-        await same("remote_node_empty.emptyRunBlock", { world }, empty.emptyRunBlock(thread));
+        await same("remote_node_empty.agentSaysNeedsMac", { world });
+        await same("remote_node_empty.emptyRunBlock", { world });
       }
       for (const card of [null, [], ["os:linux", "tool:gh"], ["secret:z", "tool:gh"]]) {
         for (const node of [[], ["os:macos"], ["tool:gh", "tool:a"], ["os:macos", "os:macos"]]) {
-          await same("remote_node_empty.mergeRequires", { card, node }, empty.mergeRequires(card, node));
+          await same("remote_node_empty.mergeRequires", { card, node });
         }
       }
     });
 
-    const thrower = (v: any) => { if (v && typeof v === "object" && "throw" in v) throw new Error(v.throw); return v; };
-
-    /** Bun's side of a scripted world; fills in what the real predicates say about it. */
-    function bunDeps(task: any, world: Record<string, any>, node: any) {
-      const calls: unknown[] = [];
-      const fails = (name: string) => { if (world.throws?.includes(name)) throw new Error(`${name} failed`); };
-      const comments = speech(world.comments ?? []);
-      Object.assign(world, {
-        comments,
-        pendingQuestion: !!pendingQuestionComment(comments as never),
-        reopenedByMainRed: reopenedByMainRed(comments as never),
-        macOnly: namesMacOnlyPaths({ text: task.text, description: task.description ?? task.descriptionPreview }),
-        lacks: !!node?.reported?.length && missingCapabilities(node.capabilities, node.reported).length > 0,
-      });
-      const deps = {
-        svc: {
-          get: () => { fails("get"); return { comments }; },
-          update: (a: any) => { calls.push(["update", a.taskId, a.actor, a.patch]); fails("update"); return { id: a.taskId }; },
-          addComment: (a: any) => { calls.push(["addComment", a.taskId, a.content]); fails("addComment"); },
-          settleLanded: (a: any) => { calls.push(["settleLanded", a.taskId, a.reason]); fails("settleLanded"); return world.closed ?? null; },
-        } as never,
-        releaseAndEmit: (a: any) => { calls.push(["release", a.taskId]); fails("release"); return task; },
-        emit: (t: unknown) => { calls.push(["emit", t]); },
-        log: (m: string) => { calls.push(["log", m]); },
-        nameOf: (id: string) => world.names?.[id] ?? id,
-        deliveryLanded: world.noProbe ? undefined : async (repo: string, commit: string) => { calls.push(["deliveryLanded", repo, commit]); return thrower(world.landed) ?? null; },
-        repoPathOfTask: () => world.repoPath ?? null,
-        mainIsRed: async () => thrower(world.mainRed) ?? true,
-        node,
-      };
-      return { deps, calls };
-    }
+    /** Fills in the thread as Rust reads it and what Bun's predicates said about the world. */
+    const factsOf = (world: Record<string, any>) => Object.assign(world, { comments: speech(world.comments ?? []) }, cases.take("node facts"));
 
     const capabilities = { os: "linux", tools: [], secrets: [] };
     const nodes = [undefined, { reported: null, capabilities: null }, { reported: [], capabilities }, { reported: ["tool:gh"], capabilities }, { reported: ["os:linux"], capabilities }];
@@ -474,19 +397,15 @@ export function helperCases(driver: Driver): void {
           for (const throws of [[], ["release"], ["update"], ["addComment"]]) {
             const task = { id: "t", text: "x", requires: ["tool:a"] };
             const world = { comments, throws };
-            const { deps, calls } = bunDeps(task, world, node);
-            const left = empty.leaveUnfitNode(deps, task as never, "PC", node);
-            await same("remote_node_empty.leaveUnfitNode", { task, world, node, nodeName: "PC" }, { left, calls });
+            factsOf(world);
+            await same("remote_node_empty.leaveUnfitNode", { task, world, node, nodeName: "PC" });
           }
         }
       }
     });
 
     test("returnEmptyNodeRunToTodo", async () => {
-      const realNow = Date.now;
       const now = 1_800_000_000_000;
-      Date.now = () => now;
-      try {
         const tasks = [
           {}, { overflowedAt: "2026-01-01" }, { overflowedAt: "x", machineId: "m1" }, { overflowedAt: "x", machineId: "m1", overflowSkipMachine: "m2" },
           { overflowedAt: "x", overflowSkipMachine: "m9" }, { deliveryCommit: "abcdef0123456789" }, { deliveryCommit: "abcdef0123", reopenedActor: "human" },
@@ -507,19 +426,11 @@ export function helperCases(driver: Driver): void {
             for (const [runs, noMemory] of [[1, false], [2, false], [2, true]] as const) {
               const task = { id: "t", text: "fai", ...patch };
               const world = { ...script, now };
-              const { deps, calls } = bunDeps(task, world, undefined);
-              const memory = new Map<string, string>();
-              const results: boolean[] = [];
-              for (let i = 0; i < runs; i++) {
-                results.push(await empty.returnEmptyNodeRunToTodo({ ...deps, lastBlock: noMemory ? undefined : memory }, task as never, "PC"));
-              }
-              await same("remote_node_empty.returnEmptyNodeRunToTodo", { task, world, nodeName: "PC", runs, noMemory }, { results, calls, block: memory.get("t") ?? null });
+              factsOf(world);
+              await same("remote_node_empty.returnEmptyNodeRunToTodo", { task, world, nodeName: "PC", runs, noMemory });
             }
           }
         }
-      } finally {
-        Date.now = realNow;
-      }
     });
 
     test("the block survives a restart, in the same file", async () => {
@@ -527,13 +438,10 @@ export function helperCases(driver: Driver): void {
       const task = { id: "t", text: "fai" };
       const world = { comments: speech([say("agent:1", "Stesso blocco: 42")]), now: 0 };
       try {
-        const bunFile = join(dir, "bun.json"), rustFile = join(dir, "rust.json");
-        for (const file of [bunFile, rustFile]) writeFileSync(file, "not json");
-        const blocks = new empty.EmptyRunBlocks();
-        blocks.persistTo(bunFile);
-        blocks.set("t", empty.emptyRunBlock(world.comments)!);
+        const rustFile = join(dir, "rust.json");
+        writeFileSync(rustFile, "not json");
         await driver.call("remote_node_empty.returnEmptyNodeRunToTodo", { task, world, nodeName: "PC", file: rustFile });
-        expect(readFileSync(rustFile, "utf8")).toBe(readFileSync(bunFile, "utf8"));
+        expect(readFileSync(rustFile, "utf8")).toBe(cases.take("blocks file"));
         const again = await driver.call("remote_node_empty.returnEmptyNodeRunToTodo", { task, world, nodeName: "PC", file: rustFile }) as { results: boolean[] };
         expect(again.results).toEqual([true]);
         expect(readFileSync(rustFile, "utf8")).toBe("{}");

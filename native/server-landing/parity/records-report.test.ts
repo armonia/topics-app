@@ -1,7 +1,8 @@
 /**
- * The Rust delivery-report checks and probe against the Bun ones, on the same
- * inputs: extraction, the checks with an injected probe described as data, and
- * the real probe on temporary git repositories.
+ * The Rust delivery-report checks and probe against what Bun answered on the
+ * same inputs, recorded in `records-report.cases.json` (the large sets as
+ * hashes): extraction, the checks with an injected probe described as data, and
+ * the real probe on temporary git repositories, whose commits have a fixed date.
  *
  *   cargo build --release --manifest-path native/server-landing/Cargo.toml
  *   bun test ./native/server-landing/parity/records-report.test.ts
@@ -9,18 +10,27 @@
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { spawn, spawnSync, execFileSync } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { checkReport, extractClaims, gitQuestions, type RepoProbe } from "../../../server/services/deliveryReportChecks";
 import { BUN_CASES, STRESS, fixtureReports, generated } from "./records-report-corpus";
-import { askBun, boardOf, type Scene } from "./records-report-probe";
+import { recordedCases } from "../../recorded";
 
 const DRIVER = process.env.TOPICS_RECORDS_REPORT_DRIVER ?? join(
   process.env.CARGO_TARGET_DIR ?? join(import.meta.dir, "../target"),
   "release", process.platform === "win32" ? "driver_records_report.exe" : "driver_records_report");
+
+interface Scene {
+  root: string;
+  reports: string[];
+  knownRoots?: string[];
+  home?: string;
+  knownIds?: string[];
+  board?: { selfId: string; blockedBy: [string, string | null][] };
+  prepare?: boolean;
+}
 
 function startDriver(env: NodeJS.ProcessEnv = { ...process.env }) {
   if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-landing/Cargo.toml`);
@@ -36,11 +46,21 @@ function startDriver(env: NodeJS.ProcessEnv = { ...process.env }) {
   };
 }
 
+/** The folders of this run, by the name of the scratch: the cases hold the name. */
+const roots: Record<string, string> = {};
+const cases = recordedCases(import.meta.path, roots);
+
+/** Keys in one order, so that two equal values have one hash. */
+const sorted = (value: unknown): string => JSON.stringify(value, (_key, v) =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
+const hash = (value: unknown) => String(Bun.hash(sorted(value)));
+
 let driver: ReturnType<typeof startDriver>;
 const scratches: string[] = [];
 function scratch(name: string): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), `report-parity-${name}-`)));
   scratches.push(dir);
+  roots[name] = dir;
   return dir;
 }
 
@@ -49,8 +69,6 @@ afterAll(() => {
   driver?.stop();
   for (const dir of scratches) rmSync(dir, { recursive: true, force: true });
 });
-
-const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 const KNOWN = [
   "33d7406100000000", "83439716aaaaaaaa", "65ed253fbbbbbbbb", "157b364b0000000000000000000000aa",
@@ -63,13 +81,13 @@ const BOARD: NonNullable<Scene["board"]> = {
 
 const corpus = () => [...BUN_CASES, ...STRESS, ...fixtureReports(), ...generated(5000, 1)];
 
-/** First disagreement only: a diff of thousands of reports is unreadable. */
-function same(reports: string[], got: unknown[], expected: (report: string) => unknown) {
+/** One hash per report; the first disagreement only, thousands of them are unreadable. */
+function same(key: string, reports: string[], got: unknown[]) {
   expect(got.length).toBe(reports.length);
-  for (const [i, report] of reports.entries()) {
-    const want = plain(expected(report));
-    if (!Bun.deepEquals(got[i], want)) expect({ report, got: got[i] }).toEqual({ report, got: want });
-  }
+  const want = cases.take<string[]>(key);
+  expect(want.length).toBe(reports.length);
+  const at = got.findIndex((value, i) => hash(value) !== want[i]);
+  expect(at < 0 ? null : { report: reports[at], got: got[at] }).toBeNull();
 }
 
 describe("extraction", () => {
@@ -77,9 +95,8 @@ describe("extraction", () => {
     test(`claims and git questions, ${knownIds ? "with" : "without"} the board ids`, async () => {
       const reports = corpus();
       expect(STRESS.length).toBeGreaterThanOrEqual(40);
-      const known = knownIds && new Set(knownIds);
       const got = await driver.ask<unknown[]>({ op: "claims", reports, knownIds });
-      same(reports, got, (report) => ({ claims: extractClaims(report, known), questions: gitQuestions(report, known) }));
+      same(`claims ${knownIds ? "with" : "without"} ids`, reports, got);
     }, 60_000);
   }
 });
@@ -97,45 +114,9 @@ const MIGRATIONS = [
 ];
 const TEXTS = { "054-app-settings.sql": "CREATE TABLE app_settings (dispatchIdleMin)", "098-mio.sql": "ADD COLUMN done_actor TEXT" };
 
-/** The same rules as `Described` in the driver. */
-function described(spec: Spec): RepoProbe {
-  const picked = (kind: number, value: string, modulo: number) => {
-    if (spec.seed === undefined) return undefined;
-    let sum = 0;
-    for (let i = 0; i < value.length; i++) sum += value.charCodeAt(i);
-    return (sum + spec.seed + kind) % modulo === 0;
-  };
-  return {
-    shaExists: (sha) => !(picked(0, sha, 3) ?? (spec.allMissing === true || (spec.missing ?? []).includes(sha))),
-    shaSearchUnverifiableLocations: (sha) => {
-      const hit = picked(1, sha, 7);
-      return hit === undefined ? spec.unverifiable?.[sha] ?? [] : hit ? ["~/u", "/v"] : [];
-    },
-    shaSearchLocations: (sha) => {
-      const hit = picked(2, sha, 2);
-      return hit === undefined ? spec.locations?.[sha] ?? [] : hit ? ["~", "~/r"] : [];
-    },
-    shaOffMain: (sha) => {
-      const hit = picked(3, sha, 4);
-      if (hit === undefined) return spec.offMain?.[sha] ?? null;
-      return hit ? { repo: "~/o", branches: picked(4, sha, 2) ? [] : ["a", "b"] } : null;
-    },
-    migrations: () => spec.migrations ?? [],
-    fileMatches: (citation) => !(picked(5, citation, 3) ?? (spec.absent ?? []).includes(citation)),
-    readMigration: (name) => spec.texts?.[name] ?? "",
-    readLine: (path, line) => {
-      if (picked(7, path, 3)) return null;
-      const hit = picked(8, path, 2);
-      return hit === undefined ? spec.lines?.[`${path}:${line}`] ?? null : hit ? "const dispatchIdleMin = 1" : "nothing here";
-    },
-    symbolInHistory: (name) => !(picked(6, name, 2) ?? (spec.unwritten ?? []).includes(name)),
-  };
-}
-
 async function sameFindings(reports: string[], spec: Spec, knownIds?: string[], board?: Scene["board"]) {
   const got = await driver.ask<unknown[]>({ op: "check", reports, probe: spec, knownIds, board });
-  const probe = described(spec);
-  same(reports, got, (report) => checkReport(report, probe, knownIds && new Set(knownIds), boardOf(board)));
+  same(`check ${hash({ spec, knownIds, board, reports: reports.length })}`, reports, got);
   return (got as Array<Array<{ code: string }>>).flat().map((f) => f.code);
 }
 
@@ -183,28 +164,18 @@ describe("checks with an injected probe", () => {
   test("time per 1000 reports", async () => {
     const reports = [...fixtureReports(), ...generated(5000, 7)];
     const spec: Spec = { seed: 3, migrations: MIGRATIONS, texts: TEXTS };
-    const probe = described(spec);
-    const [known, board] = [new Set(KNOWN), boardOf(BOARD)];
-    const bun = () => {
-      const started = performance.now();
-      let found = 0;
-      for (const report of reports) found += checkReport(report, probe, known, board).length;
-      return { ms: performance.now() - started, findings: found };
-    };
-    bun();
     await driver.ask({ op: "bench", reports, probe: spec, knownIds: KNOWN, board: BOARD });
-    const a = bun();
     const b = await driver.ask<{ ms: number; findings: number }>({ op: "bench", reports, probe: spec, knownIds: KNOWN, board: BOARD });
     const per = (ms: number) => ((ms * 1000) / reports.length).toFixed(2);
-    console.log(`checkReport, ms per 1000 reports (${reports.length}, ${Math.round(reports.join("").length / reports.length)} chars each): Bun ${per(a.ms)}, Rust ${per(b.ms)}`);
-    expect(b.findings).toBe(a.findings);
+    console.log(`checkReport, ms per 1000 reports (${reports.length}, ${Math.round(reports.join("").length / reports.length)} chars each): Rust ${per(b.ms)}`);
+    expect(b.findings).toBe(cases.take("bench findings"));
   }, 60_000);
 });
 
 // ---- the real probe on temporary repositories --------------------------------
 
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, env: { ...process.env }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  execFileSync("git", args, { cwd, env: { ...process.env, GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 function write(root: string, file: string, content = "fixture\n"): void {
   mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -232,13 +203,12 @@ const repo = (root: string) => {
   return root;
 };
 
-/** Both probes see the same calls in the same order, so their memories match. */
+/** The probe of the crate remembers across scenes: they are asked in the order they were recorded. */
 async function sameProbe(scene: Scene) {
-  const bun = plain(await askBun(scene));
+  const want = cases.take<{ findings: Array<Array<{ code: string }>> }>("probe");
   const rust = await driver.ask({ op: "probe", ...scene });
-  expect({ reports: scene.reports, ...rust }).toEqual({ reports: scene.reports, ...bun });
-  const codes = bun.findings.flat().map((f) => f.code);
-  return { ...bun, codes };
+  expect({ reports: scene.reports, ...rust }).toEqual({ reports: scene.reports, ...want });
+  return { codes: want.findings.flat().map((f) => f.code) };
 }
 
 describe("the real probe", () => {
@@ -446,9 +416,7 @@ describe("the real probe", () => {
     const card = repo(join(home, "card"));
     const env = { ...process.env, PATH: join(home, "no-bin") };
     const scene: Scene = { root: card, reports: ["commit 0000000deadbee1 in `inventato.ts`, `neverWritten`"], home };
-    const child = spawnSync(process.execPath, [join(import.meta.dir, "records-report-probe.ts"), JSON.stringify(scene)], { env, encoding: "utf8" });
-    expect(child.status, child.stderr).toBe(0);
-    const bun = JSON.parse(child.stdout) as { findings: Array<Array<{ code: string }>> };
+    const bun = cases.take<{ findings: Array<Array<{ code: string }>> }>("probe without git");
     const bare = startDriver(env);
     const rust = await bare.ask({ op: "probe", ...scene });
     bare.stop();

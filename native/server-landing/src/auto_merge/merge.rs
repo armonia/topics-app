@@ -205,11 +205,13 @@ impl Landing<'_> {
         let Some(mixed) = &self.mixed else { return Ok(None) };
         let probe = Probe { ports: self.ports, repo: &self.repo, task_id: self.task_id, main: &self.main_ref, branch: &self.branch };
         let missing = if isolated { probe.not_on_main_isolated(cwd, mixed)? } else { probe.not_on_main(cwd, mixed)? };
-        let refused = probe.refusal(cwd, mixed, missing)?;
-        if refused.is_some() && self.lands_by_pull_request()? {
+        // As Bun: the green pull request is asked before a refusal is worded.
+        if !missing.as_ref().is_some_and(Vec::is_empty) && self.lands_by_pull_request()? {
             return Ok(None);
         }
-        Ok(refused)
+        let Some(mixed) = &self.mixed else { return Ok(None) };
+        let probe = Probe { ports: self.ports, repo: &self.repo, task_id: self.task_id, main: &self.main_ref, branch: &self.branch };
+        probe.refusal(cwd, mixed, missing)
     }
 
     /// The automatic land's last word, a moment before the merge.

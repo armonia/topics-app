@@ -1,6 +1,6 @@
 //! Answers the parity test (`parity.test.ts`) on stdio. Not a server. One
 //! command at a time; a function of another slice is asked back to the test,
-//! which answers it with Bun's own code.
+//! which answers it from what Bun answered, or with `shared/`.
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
