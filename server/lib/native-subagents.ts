@@ -374,6 +374,20 @@ export async function sendToNativeChild(row: SubagentRow, input: string, sender?
   return sent.ok ? { ok: true, resumed } : sent;
 }
 
+/**
+ * Writes to a chat what it must know, as a turn no person typed: a busy chat
+ * takes it into its line. A session that is a terminal has no chat.
+ */
+export async function tellChat(sessionKey: string, content: string): Promise<void> {
+  if (!deps?.getTopicBySessionKey(sessionKey)) return;
+  const url = new URL("http://localhost/api/chat");
+  const body = { sessionKey, messages: [{ role: "user", content }], clientMessageId: `child-send-${crypto.randomUUID()}`, fromAgent: true, origin: "automation", deliverWhenIdle: true };
+  const resp = await deps.route(new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), url, "/api/chat", "POST");
+  if (!resp?.ok) { deps.log?.(`${sessionKey} was not told: HTTP ${resp?.status ?? "none"}`); return; }
+  const reader = resp.body?.getReader();
+  if (reader) void (async () => { while (!(await reader.read()).done) { /* drain, so the turn runs */ } })().catch(() => {});
+}
+
 /** Every live child under a session, native or CLI, and theirs below them. */
 interface LiveTree { native: SubagentRow[]; cli: SubagentRow[] }
 

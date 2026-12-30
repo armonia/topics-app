@@ -45,6 +45,16 @@ impl SteerState {
 pub trait SteerSink: Send + Sync {
     fn taken(&self, session_key: &str, item: &SteerItem) -> Result<(), String>;
     fn returned(&self, session_key: &str, item: &SteerItem) -> Result<(), String>;
+    /// The person pressed Stop before the turn read it: it is not sent.
+    fn held(&self, _session_key: &str, _item: &SteerItem) -> Result<(), String> {
+        Ok(())
+    }
+    /// About to be written to the agent CLI's stdin under `uuid`.
+    fn written(&self, _session_key: &str, _item: &SteerItem, _uuid: &str) {}
+    /// What a previous server wrote to the CLI of this session, still unaccounted for.
+    fn claim(&self, _session_key: &str) -> Vec<(String, SteerItem)> {
+        Vec::new()
+    }
 }
 
 /// The control channel of a detached turn.
@@ -127,13 +137,13 @@ impl TurnSteer {
         self.lock().sink = sink;
     }
 
-    /// Hands `text` to the turn running on the session. `None`: no turn there
-    /// takes messages, the caller goes the usual way.
     /// Whether the turn running on `session_key` takes messages.
     pub fn takes(&self, session_key: &str) -> bool {
         self.lock().targets.contains_key(session_key)
     }
 
+    /// Hands `text` to the turn running on the session. `None`: no turn there
+    /// takes messages, the caller goes the usual way.
     pub fn offer(&self, session_key: &str, text: &str, meta: Value) -> Option<SteerItem> {
         let now = (self.clock)();
         let (item, forward) = {
@@ -162,12 +172,30 @@ impl TurnSteer {
             let done = match outcome {
                 SteerOutcome::Taken => sink.taken(session_key, item),
                 SteerOutcome::Returned => sink.returned(session_key, item),
-                SteerOutcome::Held | SteerOutcome::Unknown => Ok(()),
+                SteerOutcome::Held => sink.held(session_key, item),
+                SteerOutcome::Unknown => Ok(()),
             };
             if let Err(error) = done {
                 eprintln!("[steer] {session_key} {}: the sink failed on {}: {error}", item.id, outcome.word());
             }
         }
+    }
+
+    pub fn written(&self, session_key: &str, item: &SteerItem, uuid: &str) {
+        let sink = self.lock().sink.clone();
+        if let Some(sink) = sink {
+            sink.written(session_key, item, uuid);
+        }
+    }
+
+    pub fn claim(&self, session_key: &str) -> Vec<(String, SteerItem)> {
+        let sink = self.lock().sink.clone();
+        sink.map_or_else(Vec::new, |sink| sink.claim(session_key))
+    }
+
+    /// What became of messages no queue of this process holds.
+    pub fn settled(&self, session_key: &str, items: &[SteerItem], outcome: SteerOutcome) {
+        self.settle(session_key, items, outcome);
     }
 
     fn drain(inner: &mut Inner, session_key: &str) -> Vec<Pending> {
@@ -225,6 +253,21 @@ impl TurnSteer {
         self.lock().state(session_key, id)
     }
 
+    /// A message the chat route holds in line for a later turn.
+    pub fn in_line(&self, session_key: &str, id: &str) {
+        let now = (self.clock)();
+        self.lock().set_state(session_key, id, SteerState::Pending, now);
+    }
+
+    /// A turn carries it: its row is `message_id`. An outcome already said stays.
+    pub fn carried(&self, session_key: &str, id: &str, message_id: &str) {
+        if self.state(session_key, id).is_none_or(|s| s == SteerState::Pending) {
+            let now = (self.clock)();
+            self.lock().set_state(session_key, id, SteerState::Done { outcome: SteerOutcome::Taken, message_id: None }, now);
+        }
+        self.note_message(session_key, id, message_id);
+    }
+
     /// Opens the session to steering for the length of one turn.
     pub fn open(&self, session_key: &str) -> SteerTarget {
         let mut inner = self.lock();
@@ -267,6 +310,19 @@ impl TurnSteer {
             .into_iter()
             .map(|i| i.meta["prompt"].as_str().map_or_else(|| topics_server_shared::shared::mention::with_mention_note(&i.text), str::to_string))
             .collect()
+    }
+
+    /// The host gave a forwarded message back unread.
+    pub fn take_back(&self, target: &SteerTarget, id: &str) {
+        let mut inner = self.lock();
+        if !inner.current(target) {
+            return;
+        }
+        for pending in inner.queues.get_mut(&target.session_key).into_iter().flatten() {
+            if pending.item.id == id {
+                pending.forwarded = false;
+            }
+        }
     }
 
     /// The turn is over: what it did not take is handed back, held after a

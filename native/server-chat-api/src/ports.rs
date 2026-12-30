@@ -156,7 +156,7 @@ pub trait IntakePort {
     fn new_uuid(&self) -> String;
     fn chat_turn_origin(&self, input: Value) -> Value;
     fn turn_gate_allowed(&self, origin: &Value, project_id: &str) -> bool;
-    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value);
+    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) -> Result<(), String>;
     /// The machine ceiling on turns (`turn-ceiling.ts`): may a turn nobody typed
     /// start now? Takes the place when it may.
     fn machine_has_room(&self, _session_key: &str) -> bool {
@@ -164,8 +164,9 @@ pub trait IntakePort {
     }
     /// Parks the message until its turn comes (`holdAtCeiling`); false when it
     /// may start now.
-    fn hold_at_ceiling(&self, _session_key: &str, _key: &str, _payload: String, _sender: &Value) -> bool {
-        false
+    /// `Err`: it could not be written.
+    fn hold_at_ceiling(&self, _session_key: &str, _key: &str, _payload: String, _sender: &Value) -> Result<bool, String> {
+        Ok(false)
     }
     /// The turn the ceiling let through is opening.
     fn gated_turn_opens(&self, _session_key: &str) {}
@@ -187,6 +188,10 @@ pub trait IntakePort {
     fn offer_steer(&self, key: &str, text: &str, meta: Value) -> Option<String>;
     fn note_steer_message(&self, key: &str, id: &str, row_id: &str);
     fn note_steer_failed(&self, key: &str, id: &str);
+    /// A message waits for a turn: `GET /api/chat/steer` answers `pending`.
+    fn waiting_in_line(&self, _key: &str, _id: &str) {}
+    /// Its row was written and a turn carries it.
+    fn waiting_taken(&self, _key: &str, _id: &str, _row_id: &str) {}
     fn steered_mark(&self, meta: &Value) -> Value;
     fn attended_by_steer(&self, key: &str, meta: &Value);
     /// Resolves at the next turn end of this session.

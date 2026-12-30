@@ -29,6 +29,8 @@ import type { MessageRoute } from "../../shared/types";
 import { withMentionNote } from "../../shared/mention";
 /** What the server needs to write the row of a steered message, whoever writes it. */
 export interface SteerMeta {
+  /** Read back from the store: `replay` is the server's own copy of the request. */
+  restored?: boolean;
   /** The sender's idempotency key; the row carries it. */
   key: string | null;
   dispatched: boolean;
@@ -60,6 +62,10 @@ export type SteerState =
 export interface SteerSink {
   taken: (sessionKey: string, item: SteerItem) => void;
   returned: (sessionKey: string, item: SteerItem) => void;
+  /** About to be written to the agent CLI's stdin under `uuid`. */
+  written?: (sessionKey: string, item: SteerItem, uuid: string) => void;
+  /** What a previous server wrote to the CLI of this session, still unaccounted for. */
+  claim?: (sessionKey: string) => Array<{ uuid: string; item: SteerItem }>;
 }
 
 interface Pending extends SteerItem {
@@ -126,6 +132,19 @@ function settle(sessionKey: string, items: SteerItem[], outcome: SteerOutcome): 
   }
 }
 
+export function steerWritten(sessionKey: string, item: SteerItem, uuid: string): void {
+  sink?.written?.(sessionKey, item, uuid);
+}
+
+export function claimWritten(sessionKey: string): Array<{ uuid: string; item: SteerItem }> {
+  return sink?.claim?.(sessionKey) ?? [];
+}
+
+/** What became of messages no queue of this process holds. */
+export function steerSettled(sessionKey: string, items: SteerItem[], outcome: "returned" | "held"): void {
+  settle(sessionKey, items, outcome);
+}
+
 /**
  * The detached host took these. An id the queue does not know is a message
  * offered before a server restart: the journal carries it whole, so its row
@@ -167,7 +186,21 @@ export function steerState(sessionKey: string, id: string): SteerState | null {
   return st && st.sessionKey === sessionKey ? st.s : null;
 }
 
+/** A message the chat route holds in line for a later turn. */
+export function waitingInLine(sessionKey: string, id: string): void {
+  setState(sessionKey, id, { state: "pending" });
+}
+
+/** A turn carries it: its row is `messageId`. An outcome already said stays. */
+export function waitingCarried(sessionKey: string, id: string, messageId: string): void {
+  const state = steerState(sessionKey, id)?.state;
+  if (state === undefined || state === "pending") setState(sessionKey, id, { state: "taken" });
+  noteSteerMessage(sessionKey, id, messageId);
+}
+
 export interface SteerTarget {
+  /** The host gave a forwarded message back unread. */
+  takeBack: (id: string) => void;
   /**
    * The detached turn's control channel: every message waiting and every
    * later one goes there, and the host acknowledges through `steerTaken`.
@@ -191,6 +224,10 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
   const target: Target = { forward: null };
   targets.set(sessionKey, target);
   return {
+    takeBack(id) {
+      if (targets.get(sessionKey) !== target) return;
+      for (const it of queues.get(sessionKey) ?? []) if (it.id === id) it.forwarded = false;
+    },
     forwardTo(forward) {
       if (targets.get(sessionKey) !== target) return;
       target.forward = forward;
@@ -230,10 +267,4 @@ export function resetTurnSteer(): void {
   targets.clear();
   queues.clear();
   states.clear();
-}
-
-/** The text of the request's last message when it is the person's, else empty. */
-export function lastUserText(messages: Array<{ role?: unknown; content?: unknown }>): string {
-  const last = messages[messages.length - 1];
-  return last?.role === "user" && typeof last.content === "string" ? last.content : "";
 }

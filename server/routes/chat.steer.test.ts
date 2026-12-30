@@ -150,14 +150,20 @@ describe("steer into a running native turn", () => {
     await endTurns();
   });
 
-  test("a turn that takes no messages answers the usual stream_in_flight", async () => {
+  test("a turn that takes no messages queues it: 202, then its own turn once the session is free", async () => {
     const sk = topic("steer-closed");
     expect((await post(sk, "primo")).status).toBe(200);
     const resp = await post(sk, "secondo", { steer: true });
-    expect(resp.status).toBe(409);
-    expect((await resp.json()).code).toBe("stream_in_flight");
+    expect(resp.status).toBe(202);
+    const { steerId, queued } = await resp.json() as { steerId: string; queued: boolean };
+    expect(queued).toBe(true);
+    expect(await (await steerStatus(sk, steerId)).json()).toEqual({ state: "pending" });
     await endTurns();
-  });
+    for (let i = 0; i < 400 && sent < 2; i++) await Bun.sleep(25);
+    expect(sent).toBe(2);
+    expect(userRows(sk, "secondo")).toHaveLength(1);
+    await endTurns();
+  }, 20_000);
 
   test("a message the turn never took goes as a turn of its own once the session is free", async () => {
     const sk = topic("steer-returned");

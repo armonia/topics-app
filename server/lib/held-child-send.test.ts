@@ -54,9 +54,32 @@ describe("holdChildSend", () => {
 
   test("a child still busy on resume (409) is tried again until it takes the message", async () => {
     let calls = 0;
-    holdChildSend(PAUSED_PROJECT_ID, "child-1", "later", async () => (++calls < 3 ? new Response("{}", { status: 409 }) : new Response("{}")), 1);
+    holdChildSend(PAUSED_PROJECT_ID, "child-1", "later", async () => (++calls < 3 ? Response.json({ code: "child_busy" }, { status: 409 }) : new Response("{}")), undefined, 1);
     resumeFixtureProject(db);
     await new Promise((r) => setTimeout(r, 60));
     expect(calls).toBe(3);
+  });
+
+  test("a child busy for longer than any count of tries still gets the message, once", async () => {
+    let calls = 0;
+    const sent: string[] = [];
+    holdChildSend(PAUSED_PROJECT_ID, "child-1", "patient", async (t) => {
+      if (++calls <= 20) return Response.json({ code: "child_busy" }, { status: 409 });
+      sent.push(t);
+      return new Response("{}");
+    }, undefined, 1);
+    resumeFixtureProject(db);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(sent).toEqual(["patient"]);
+  });
+
+  test("a refusal that will not end is told to the parent, with the words", async () => {
+    const told: string[] = [];
+    holdChildSend(PAUSED_PROJECT_ID, "child-1", "lost words", async () => Response.json({ error: "runs on a paired node" }, { status: 409 }), (t) => { told.push(t); }, 1);
+    resumeFixtureProject(db);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("runs on a paired node");
+    expect(told[0]).toContain("lost words");
   });
 });
