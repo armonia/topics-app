@@ -359,3 +359,36 @@ fn a_card_running_on_another_computer_stops_neither_the_dispatcher_nor_that_card
 }
 
 mod auto_model;
+
+/// The open-question slot is a list of openings: it must cross the host to the
+/// task service, and empty the old wording too.
+#[test]
+fn a_slot_of_two_openings_leaves_one_row_through_the_store() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let app = {
+        let _entered = server.enter();
+        app(&folder)
+    };
+    sql(
+        &app,
+        "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES
+           ('c1', 'b', 'asking', 'in_progress', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+         INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES
+           ('o1', 'c1', 'system', 'old wording: waiting', 'service', '2026-01-01T00:00:00.000Z'),
+           ('o2', 'c1', 'system', 'old wording: waiting', 'service', '2026-01-01T00:03:00.000Z')",
+    );
+    let host = DispatcherHost { app: app.clone() };
+    let engine = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    engine.block_on(async {
+        for _ in 0..2 {
+            let args = json!({ "taskId": "c1", "note": "new wording", "slot": ["new wording", "old wording"] });
+            host.claim_interruption(args).unwrap();
+            // The claim window of three minutes has passed.
+            sql(&app, "UPDATE tasks SET interrupt_claimed_at = '2026-01-01T00:00:00.000Z' WHERE id = 'c1'");
+        }
+    });
+    let db = Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false)).unwrap();
+    let rows: String = db.query_row("SELECT group_concat(content, '|') FROM task_comments WHERE task_id = 'c1'", [], |r| r.get(0)).unwrap();
+    assert_eq!(rows, "new wording");
+}

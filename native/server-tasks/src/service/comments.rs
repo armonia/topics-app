@@ -201,7 +201,7 @@ pub(crate) fn add_comment(svc: &TaskService, args: &AddCommentArgs) -> Result<Ta
     comment_by_id(svc, &id)
 }
 
-pub(crate) fn claim_interruption(svc: &TaskService, task_id: &str, note: &str, by: Option<&str>, slot: Option<&str>) -> Result<Option<TaskComment>> {
+pub(crate) fn claim_interruption(svc: &TaskService, task_id: &str, note: &str, by: Option<&str>, slot: Option<&Value>) -> Result<Option<TaskComment>> {
     let body = js_text::trim(note);
     if body.is_empty() {
         return Ok(None);
@@ -211,7 +211,8 @@ pub(crate) fn claim_interruption(svc: &TaskService, task_id: &str, note: &str, b
     if truthy_text(&row, "interrupt_claimed_at").is_some_and(|held| held >= from) {
         return Ok(None);
     }
-    let slot = slot.filter(|s| !s.is_empty());
+    // One opening or a list of them, as `replaces` takes it.
+    let slot = slot.filter(|s| !openings_of(Some(s)).is_empty());
     let written = add_comment(
         svc,
         &AddCommentArgs {
@@ -219,7 +220,7 @@ pub(crate) fn claim_interruption(svc: &TaskService, task_id: &str, note: &str, b
             author: by.unwrap_or("system").into(),
             content: body.into(),
             kind: Some("service".into()),
-            replaces: slot.map(Value::from),
+            replaces: slot.cloned(),
             once: slot.map(|_| true),
             ..Default::default()
         },
