@@ -101,18 +101,26 @@ impl World {
 
     async fn until_taken(&self, id: &str) {
         for _ in 0..200 {
-            if self.card(id).3 > 0 {
+            // The claim itself: what the turn does next depends on the models of the machine.
+            if self.thread().contains("todo→in_progress") {
                 return;
             }
             self.engine.reconcile(false).await;
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        panic!("never taken: {:?}", self.card(id));
+        panic!("never taken: {:?} {}", self.card(id), self.thread());
+    }
+
+    fn thread(&self) -> String {
+        one(&self.app, "SELECT COALESCE(group_concat(content, ' / '), '') FROM task_comments")
     }
 
     fn assert_held(&self, id: &str, pr: i64) {
         let (status, chip, waits, taken) = self.card(id);
         assert_eq!((status.as_str(), chip.as_deref(), waits, taken), ("todo", Some("waiting"), Some(pr), 0));
+        // A named wait: the check of still cards leaves it alone.
+        let thread = self.thread();
+        assert!(!thread.contains("ferma senza un motivo"), "{thread}"); // allow-italian: card thread text
     }
 }
 
