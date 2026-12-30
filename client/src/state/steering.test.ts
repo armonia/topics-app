@@ -1,0 +1,54 @@
+/** «Send now» hands the queue to the running turn instead of stopping it. */
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { ApiError } from '../lib/apiBase';
+import { __setQueueStorage, clearQueue, enqueueTurn, getQueue, waitingTurns } from './chatQueue';
+import { settleSteered, steerQueued, type SteerApi } from './steering';
+
+const SK = 'topic:steering';
+
+function fake(over: Partial<SteerApi> = {}) {
+  const posted: Parameters<SteerApi['steer']>[0][] = [];
+  const api: SteerApi = {
+    steer: async (data) => { posted.push(data); return { steerId: 's1' }; },
+    steerStatus: async () => ({ state: 'pending' }),
+    ...over,
+  };
+  return { api, posted };
+}
+
+beforeEach(() => __setQueueStorage(null));
+
+// @covers CHAT-QUEUE-10
+describe('steering the queue into the running turn', () => {
+  test('posts under the queue key, keeps the line until the turn reads it', async () => {
+    const item = enqueueTurn(SK, 'use port 2222')!;
+    const { api, posted } = fake();
+    await steerQueued(SK, 'window', api);
+    expect(posted.map((p) => [p.clientMessageId, p.messages[0]!.content])).toEqual([[item.id, 'use port 2222']]);
+    expect(getQueue(SK).map((i) => [i.id, i.steer?.id])).toEqual([[item.id, 's1']]);
+    expect(waitingTurns(SK)).toHaveLength(0);
+
+    // What the turn holds is neither thrown away nor posted again.
+    clearQueue(SK);
+    await steerQueued(SK, 'window', api);
+    expect(getQueue(SK)).toHaveLength(1);
+    expect(posted).toHaveLength(1);
+
+    expect(await settleSteered(SK, api)).toBe(1);
+    expect(await settleSteered(SK, fake({ steerStatus: async () => ({ state: 'taken', messageId: 'm1' }) }).api)).toBe(0);
+    expect(getQueue(SK)).toHaveLength(0);
+  });
+
+  test('a refused post leaves the message waiting', async () => {
+    enqueueTurn(SK, 'use port 2222');
+    await steerQueued(SK, 'window', fake({ steer: async () => { throw new ApiError(409, 'stream_in_flight'); } }).api);
+    expect(waitingTurns(SK).map((i) => i.content)).toEqual(['use port 2222']);
+  });
+
+  test('given back held: it waits to be sent again under the same key', async () => {
+    const item = enqueueTurn(SK, 'use port 2222')!;
+    await steerQueued(SK, 'window', fake().api);
+    await settleSteered(SK, fake({ steerStatus: async () => ({ state: 'held' }) }).api);
+    expect(waitingTurns(SK).map((i) => i.id)).toEqual([item.id]);
+  });
+});

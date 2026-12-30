@@ -5,7 +5,9 @@ import { useSwapFreeze } from '../../state/swapFreeze';
 import { TopicBrowserReopen } from '../Browser/TopicBrowserReopen';
 import { TopicBrowserWindow, useTopicBrowserPresence, usePaneWindowDoor, hasTopicBrowserWindow, DEFAULT_EXPANDED_WIDTH, useTopicBrowserInset } from '../Browser/topicBrowserWindowLazy';
 import { isOwnFrame } from '@/state/wsIdentity';
-import { adoptLegacyQueue, clearQueue, getQueue, releaseHold, removeTurn, updateTurn, useChatQueue } from '@/state/chatQueue';
+import { useSteering } from '@/hooks/useSteering';
+import { settleSteered } from '@/state/steering';
+import { adoptLegacyQueue, clearQueue, waitingTurns,releaseHold, removeTurn, updateTurn, useChatQueue } from '@/state/chatQueue';
 import { Pin, Bot } from 'lucide-react';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { requestHistoryCompletion } from '../../state/historyCompleteness';
@@ -1088,15 +1090,21 @@ function ChatPaneComponent({
     // Only the turn, to send the correction: the sub-agents it delegated to
     // keep working. The tree stops on the explicit Stop alone.
     if (currentStreaming) await stopSession(topic.sessionKey, { sendNow: true });
+    // What the stopped turn had not read comes back to wait here.
+    for (let attempt = 0; attempt < QUEUE_KICK_ATTEMPTS; attempt++) {
+      if (await settleSteered(topic.sessionKey) === 0) break;
+      await new Promise((r) => setTimeout(r, QUEUE_KICK_RETRY_MS));
+    }
     releaseHold(topic.sessionKey);
     for (let tentativo = 0; tentativo < QUEUE_KICK_ATTEMPTS; tentativo++) {
-      const prima = getQueue(topic.sessionKey).length;
+      const prima = waitingTurns(topic.sessionKey).length;
       if (prima === 0) return;
       void sendMessage(topic.sessionKey, '').catch(() => {});
       await new Promise((r) => setTimeout(r, QUEUE_KICK_RETRY_MS));
-      if (getQueue(topic.sessionKey).length < prima) return;
+      if (waitingTurns(topic.sessionKey).length < prima) return;
     }
   }, [stopSession, sendMessage, topic.sessionKey, currentStreaming]);
+  const { accepting: turnTakesMessages, steerNow: handleSteerQueued } = useSteering(topic.sessionKey, messageQueue, currentStreaming);
   // Not at every flush of the stream: it reads the whole history for a panel that
   // is nearly always closed, and the pinned messages change only on a click.
   const pinnedIds = topic.pinnedMessages;
@@ -1273,7 +1281,7 @@ function ChatPaneComponent({
       <ChatRootContext.Provider value={chatRoot}>
       <DeckAskContext.Provider value={deckAsk?.toolCallId ?? null}>
       <RowSendContext.Provider value={sendMessageRef}>
-      <MessageList isMobile={isMobile} topic={topic} currentMessages={currentMessages} compactionMarkers={currentMarkers} currentLoading={currentLoading} currentStreaming={currentStreaming} copiedMsgId={copiedMsgId} fileDragOver={fileDragOver} chatContainerRef={chatContainerRef} messagesEndRef={messagesEndRef} onReply={setReplyingTo} onCopy={handleCopyMessage} onTogglePin={handleTogglePin} onFileDragOver={handleFileDragOver} onFileDragLeave={handleFileDragLeave} onFileDrop={handleFileDrop} onPlanDecision={handlePlanDecision} onRemember={isGlobalOrchestrator ? undefined : handleRememberMessage} onEdit={!isGlobalOrchestrator && editMessage ? handleEditMessage : undefined} onRegenerate={!isGlobalOrchestrator && regenerateMessage && !currentStreaming ? handleRegenerateMessage : undefined} onFork={canFork ? handleFork : undefined} onDeleteMessage={!isGlobalOrchestrator && deleteMessage && !currentStreaming ? handleDeleteMessage : undefined} onSwitchBranch={!isGlobalOrchestrator && switchBranch ? handleSwitchBranch : undefined} onMessage={onWSMessage} onRetry={handleRetry} inputAreaHeight={inputAreaHeight} composerResizeRef={composerResizeRef} composerCentered={composerCentered} bornFromDraft={bornFromDraft || wasBornSending(topic.id)} initialScrollOffset={initialScrollOffset} onScrollOffsetChange={handleScrollOffsetChange} queuedTurns={messageQueue} onUpdateQueued={handleUpdateQueueItem} onRemoveQueued={handleRemoveQueueItem} onClearQueue={handleClearQueue} onSendQueueNow={handleSendQueueNow} queueBusy={currentStreaming} footerStrips={stripsInTranscript ? strips : null} />
+      <MessageList isMobile={isMobile} topic={topic} currentMessages={currentMessages} compactionMarkers={currentMarkers} currentLoading={currentLoading} currentStreaming={currentStreaming} copiedMsgId={copiedMsgId} fileDragOver={fileDragOver} chatContainerRef={chatContainerRef} messagesEndRef={messagesEndRef} onReply={setReplyingTo} onCopy={handleCopyMessage} onTogglePin={handleTogglePin} onFileDragOver={handleFileDragOver} onFileDragLeave={handleFileDragLeave} onFileDrop={handleFileDrop} onPlanDecision={handlePlanDecision} onRemember={isGlobalOrchestrator ? undefined : handleRememberMessage} onEdit={!isGlobalOrchestrator && editMessage ? handleEditMessage : undefined} onRegenerate={!isGlobalOrchestrator && regenerateMessage && !currentStreaming ? handleRegenerateMessage : undefined} onFork={canFork ? handleFork : undefined} onDeleteMessage={!isGlobalOrchestrator && deleteMessage && !currentStreaming ? handleDeleteMessage : undefined} onSwitchBranch={!isGlobalOrchestrator && switchBranch ? handleSwitchBranch : undefined} onMessage={onWSMessage} onRetry={handleRetry} inputAreaHeight={inputAreaHeight} composerResizeRef={composerResizeRef} composerCentered={composerCentered} bornFromDraft={bornFromDraft || wasBornSending(topic.id)} initialScrollOffset={initialScrollOffset} onScrollOffsetChange={handleScrollOffsetChange} queuedTurns={messageQueue} onUpdateQueued={handleUpdateQueueItem} onRemoveQueued={handleRemoveQueueItem} onClearQueue={handleClearQueue} onSendQueueNow={handleSendQueueNow} onSteerQueued={turnTakesMessages ? handleSteerQueued : undefined} queueBusy={currentStreaming} footerStrips={stripsInTranscript ? strips : null} />
       </RowSendContext.Provider>
       </DeckAskContext.Provider>
       </ChatRootContext.Provider>

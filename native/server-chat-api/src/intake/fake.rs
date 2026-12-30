@@ -183,6 +183,7 @@ impl IntakePort for FakePort {
     fn relay_heard(&self, carry: &Value) { self.record("heard", carry.clone()) }
     fn register_recall(&self, key: &str, place: Value) { self.record("recall", place) }
 
+    fn takes_steer(&self, key: &str) -> bool { self.world["steerTargets"][key] == Value::Bool(true) }
     fn steer_state(&self, key: &str, id: &str) -> Option<Value> { self.world["steerStates"].get(format!("{key} {id}")).cloned() }
     fn offer_steer(&self, key: &str, text: &str, meta: Value) -> Option<String> { self.record("steerMeta", meta); self.text("steerId") }
     fn note_steer_message(&self, key: &str, id: &str, row_id: &str) { self.record("steerRow", json!(row_id)) }

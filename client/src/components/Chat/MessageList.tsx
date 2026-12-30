@@ -247,6 +247,8 @@ interface MessageListProps {
   onClearQueue?: () => void;
   /** Ferma il turno in volo e fa partire la coda adesso. */
   onSendQueueNow?: () => void;
+  /** Present only while the running turn takes messages. */
+  onSteerQueued?: () => void;
   /** Un turno è in volo: solo allora «invia subito» ha qualcosa da anticipare. */
   queueBusy?: boolean;
   /** The chat's strips, drawn after the last row inside the scroll (`ChatFooter`). */
@@ -292,6 +294,7 @@ export function MessageList({
   onRemoveQueued,
   onClearQueue,
   onSendQueueNow,
+  onSteerQueued,
   queueBusy,
   footerStrips,
 }: MessageListProps) {
@@ -428,11 +431,12 @@ export function MessageList({
         onRemove={onRemoveQueued}
         onClear={onClearQueue}
         onSendNow={onSendQueueNow}
+        onSteer={onSteerQueued}
         busy={queueBusy}
         unsaved={queued.length > 0 && hasQueuePersistError(topic.sessionKey)}
       />
     </>
-  ), [queued, isMobile, onUpdateQueued, onRemoveQueued, onClearQueue, onSendQueueNow, queueBusy, topic.id, topic.sessionKey]);
+  ), [queued, isMobile, onUpdateQueued, onRemoveQueued, onClearQueue, onSendQueueNow, onSteerQueued, queueBusy, topic.id, topic.sessionKey]);
 
   /**
    * LA CODA VIVA SI SEPARA DAL RESTO — perché è l'unica cosa che cambia.

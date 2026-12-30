@@ -135,6 +135,21 @@ describe("steer into a running native turn", () => {
     expect(sent).toBe(1);
   });
 
+  // @covers CHAT-QUEUE-10
+  test("GET without an id says whether the running turn takes messages", async () => {
+    const sk = topic("steer-accepting");
+    const accepting = async () => {
+      const url = new URL(`http://topics.test/api/chat/steer?sessionKey=${encodeURIComponent(sk)}`);
+      return (await (await chat(new Request(url), url, url.pathname, "GET"))!.json()) as { accepting: boolean };
+    };
+    expect((await post(sk, "go")).status).toBe(200);
+    expect(await accepting()).toEqual({ accepting: false });
+    const target = openSteerTarget(sk);
+    expect(await accepting()).toEqual({ accepting: true });
+    target.close();
+    await endTurns();
+  });
+
   test("a turn that takes no messages answers the usual stream_in_flight", async () => {
     const sk = topic("steer-closed");
     expect((await post(sk, "primo")).status).toBe(200);

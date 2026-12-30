@@ -88,7 +88,7 @@ import {
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
-import { lastUserText, steerState, type SteerItem } from "../lib/turn-steer";
+import { lastUserText, steerState, takesSteer, type SteerItem } from "../lib/turn-steer";
 import { createChatSteering } from "./chat-steer";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
 import { ARCHIVED_WORKTREE_ERROR_CODE } from "../services/archived-worktree";
@@ -411,6 +411,8 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
     if (method === "GET" && pathname === "/api/chat/steer") {
       const sk = _url.searchParams.get("sessionKey") ?? "";
       const id = _url.searchParams.get("id") ?? "";
+      // Without an id the question is whether the running turn takes messages at all.
+      if (!id) return json({ accepting: takesSteer(sk) });
       const st = steerState(sk, id);
       return st ? json(st) : json({ error: "unknown steer id", code: "steer_unknown" }, 404);
     }

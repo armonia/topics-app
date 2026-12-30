@@ -94,6 +94,11 @@ function setState(sessionKey: string, id: string, s: SteerState): void {
   states.set(id, { sessionKey, at: now, s });
 }
 
+/** Whether the turn running on `sessionKey` takes messages: what the sender's button promises. */
+export function takesSteer(sessionKey: string): boolean {
+  return targets.has(sessionKey);
+}
+
 /** Hands `text` to the turn running on `sessionKey`. Null when no turn there takes messages: the caller goes the usual way. */
 export function offerSteer(sessionKey: string, text: string, meta: SteerMeta): SteerItem | null {
   const target = targets.get(sessionKey);

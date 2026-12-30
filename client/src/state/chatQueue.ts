@@ -85,6 +85,12 @@ export interface QueuedTurn {
    * new words away with it (verifier, 03/10).
    */
   sent?: true;
+  /**
+   * Handed to the turn that is running (`steer: true`) and not read yet. The
+   * server owns it from here: the drain skips it, and it leaves the queue when
+   * its row is written or comes back as an ordinary waiting message.
+   */
+  steer?: { id: string };
 }
 
 export const QUEUE_PREFIX = 'msgQueue:v2:';
@@ -180,6 +186,7 @@ export function parseQueue(raw: string | null): QueuedTurn[] {
       queuedAt: typeof rec.queuedAt === 'string' ? rec.queuedAt : new Date(0).toISOString(),
       ...(w && typeof w.boot === 'string' && typeof w.turnId === 'number' ? { waitsFor: { boot: w.boot, turnId: w.turnId } } : {}),
       ...(rec.sent === true ? { sent: true as const } : {}),
+      ...(typeof rec.steer?.id === 'string' ? { steer: { id: rec.steer.id } } : {}),
     });
   }
   return out;
@@ -352,6 +359,28 @@ function newItem(content: string, options?: SendMessageOptions, waitsFor?: TurnR
   return { id: key ?? newId(), content, options, queuedAt: new Date().toISOString(), ...(waitsFor ? { waitsFor } : {}), ...(key ? { sent: true as const } : {}) };
 }
 
+/** The messages still to be sent: the queue without what the running turn already holds. */
+export function waitingTurns(sessionKey: string): QueuedTurn[] {
+  return getQueue(sessionKey).filter((i) => !i.steer);
+}
+
+/** A claimed batch was handed to the running turn: it stays on screen as one message, under the key it left with. */
+export function markSteered(sessionKey: string, batch: QueuedTurn[], sentAs: { content: string; options?: SendMessageOptions }, steerId: string): void {
+  const head = batch[0];
+  if (!head) return;
+  const item: QueuedTurn = { ...head, content: sentAs.content, options: sentAs.options, sent: true, steer: { id: steerId } };
+  setQueue(sessionKey, [item, ...readFresh(sessionKey).filter((i) => i.id !== head.id)]);
+}
+
+/** The running turn gave a message back unread: it waits to be sent again, under the same key. */
+export function releaseSteered(sessionKey: string, id: string): void {
+  setQueue(sessionKey, readFresh(sessionKey).map((i) => {
+    if (i.id !== id || !i.steer) return i;
+    const { steer: _steer, waitsFor: _waitsFor, ...waiting } = i;
+    return waiting;
+  }));
+}
+
 /** Accoda in FONDO. Ritorna l'item, o null se non c'era niente da accodare. */
 export function enqueueTurn(sessionKey: string, content: string, options?: SendMessageOptions, waitsFor?: TurnRef): QueuedTurn | null {
   const trimmed = content.trim();
@@ -433,7 +462,8 @@ export function dropStoredTurns(sessionKey: string, rows: ReadonlyArray<{ role: 
 }
 
 export function clearQueue(sessionKey: string): void {
-  setQueue(sessionKey, []);
+  // What the running turn holds cannot be thrown away from here.
+  setQueue(sessionKey, readFresh(sessionKey).filter((i) => i.steer));
   // Il freno è DUREVOLE e finora lo toglieva solo un invio riuscito
   // (`performSend`/`editMessage`). Su una sessione fermata e mai più usata la
   // chiave `msgQueue:hold:<sessionKey>` restava in `localStorage` a vita — una
@@ -509,7 +539,8 @@ export function claimBatch(sessionKey: string, clientId: string, now: number = D
   const readback = parseClaim(storage.getItem(CLAIM_PREFIX + sessionKey));
   if (!readback || readback.clientId !== clientId) return [];
 
-  const items = readFresh(sessionKey);
+  const all = readFresh(sessionKey);
+  const items = all.filter((i) => !i.steer);
   const head = items[0];
   if (!head) { releaseClaim(sessionKey, clientId); return []; }
   let end = 1;
@@ -517,7 +548,8 @@ export function claimBatch(sessionKey: string, clientId: string, now: number = D
   while (!head.sent && end < items.length && !items[end].sent && sameOptions(head.options, items[end].options)) end++;
   // Before the queue announces itself: who asks `isWaitingToSend` must not see a gap.
   claimed.set(sessionKey, items.slice(0, end));
-  setQueue(sessionKey, items.slice(end));
+  const taken = new Set(items.slice(0, end).map((i) => i.id));
+  setQueue(sessionKey, all.filter((i) => !taken.has(i.id)));
   return items.slice(0, end);
 }
 
@@ -627,7 +659,7 @@ export function isHeld(sessionKey: string): boolean {
  * holds nothing (`stopHolds`).
  */
 function holdForStop(sessionKey: string, stop: TurnRef): void {
-  const head = getQueue(sessionKey)[0];
+  const head = waitingTurns(sessionKey)[0];
   if (!head || !stopHolds(stop, liftedStop(sessionKey), head)) return;
   // The hold keeps the newest Stop of the boot. The one this window pressed is
   // written by `stopSession` before the server has said it, so `stop` (this
