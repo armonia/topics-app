@@ -57,6 +57,8 @@ pub struct EngineConfig {
     pub cleanup_interval: Duration,
     pub inactivity_timeout: Duration,
     pub browser_idle_timeout: Duration,
+    /// How long an unwatched page keeps running after its last use (BROWSER-REST-01).
+    pub rest_after: Duration,
     pub default_viewport: Viewport,
     pub screenshot_quality: u8,
     /// `BROWSER_ALLOW_ALL_SCHEMES=1`.
@@ -77,6 +79,7 @@ impl EngineConfig {
             cleanup_interval: Duration::from_secs(60),
             inactivity_timeout: Duration::from_secs(30 * 60),
             browser_idle_timeout: Duration::from_secs(5 * 60),
+            rest_after: Duration::from_secs(30),
             default_viewport: Viewport { width: 1280, height: 720 },
             screenshot_quality: 70,
             allow_all_schemes: std::env::var("BROWSER_ALLOW_ALL_SCHEMES").is_ok_and(|v| v == "1"),
@@ -981,6 +984,8 @@ impl ChromiumEngine {
             if !ctx.is_dead() {
                 ctx.touch();
                 lock(&self.inner).last_activity = now_ms();
+                // Input is posted, not sent: the page has to be awake before it.
+                ctx.page.wake().await;
                 return Ok(ctx);
             }
             self.forget(id);
@@ -1100,6 +1105,19 @@ impl ChromiumEngine {
                 engine.sweep_idle().await;
             }
         });
+        let me = self.me.clone();
+        let every = self.cfg.rest_after.min(Duration::from_secs(5));
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(every);
+            loop {
+                tick.tick().await;
+                let Some(engine) = me.upgrade() else { return };
+                if engine.closed.load(Ordering::SeqCst) {
+                    return;
+                }
+                engine.rest_unwatched().await;
+            }
+        });
         // Storage state every 30s, only where something happened.
         let me = self.me.clone();
         tokio::spawn(async move {
@@ -1123,6 +1141,33 @@ impl ChromiumEngine {
                 }
             }
         });
+    }
+
+    /// A page nobody watches and nobody has used for a while stops running, and
+    /// a browser with nothing watched goes to the macOS background band.
+    async fn rest_unwatched(&self) {
+        let contexts: Vec<Arc<Context>> = lock(&self.inner).contexts.values().cloned().collect();
+        let rest_after = self.cfg.rest_after.as_millis() as u64;
+        let mut browsers = std::collections::HashMap::new();
+        for ctx in contexts.iter().filter(|c| !c.is_sidecar() && !c.is_dead()) {
+            let watched = ctx.casting.load(Ordering::SeqCst) || (self.hooks.is_watched)(&ctx.id);
+            if let Owner::Ours { browser, .. } = &ctx.owner {
+                if let Some(pid) = browser.pid() {
+                    browsers.entry(pid).or_insert_with(|| (browser.clone(), true)).1 &= !watched;
+                }
+            }
+            if watched {
+                ctx.page.wake().await;
+            } else if now_ms().saturating_sub(lock(&ctx.data).last_activity) >= rest_after && !self.flights.in_flight(&ctx.id) {
+                ctx.page.rest().await;
+            }
+        }
+        for (pid, (browser, unwatched)) in browsers {
+            // Only macOS can undo the demotion.
+            if cfg!(target_os = "macos") && browser.background.swap(unwatched, Ordering::SeqCst) != unwatched {
+                tokio::task::spawn_blocking(move || topics_server_shared::server::low_priority::set_background_tree(i64::from(pid), unwatched));
+            }
+        }
     }
 
     /// Close contexts nobody used for a while, then the browser with none left.

@@ -19,6 +19,7 @@ function env(platform: NodeJS.Platform, answers: (cmd: string[]) => Partial<RunR
       hasPlaywrightWebkit: async () => webkit,
       playwrightModule: () => "/pw/index.js",
       sleep: async () => {},
+      loadPerCore: () => null,
     },
   };
 }
@@ -40,6 +41,49 @@ describe("phone_test", () => {
     expect(out).toContain("does not measure fps");
     expect(out).toMatch(/\[media: .*phone-ios-1\.png\]/);
     expect(calls.some((c) => c.join(" ") === "xcrun simctl openurl U1 http://localhost:3000")).toBe(true);
+  });
+
+  const OFF = (cmd: string[]): Partial<RunResult> =>
+    cmd.join(" ").includes("list devices -j") ? { stdout: JSON.stringify({ devices: { rt: [{ name: "topics-phone-iphone", udid: "U1", state: "Shutdown" }] } }) } : MAC(cmd);
+  const booted = (calls: string[][]) => calls.some((c) => c.join(" ") === "xcrun simctl boot U1");
+
+  // @covers PHONETEST-04
+  test("a busy Mac answers auto with WebKit and boots nothing", async () => {
+    const { env: e, calls } = env("darwin", (c) => (c[0] === "node" ? { stdout: "[]" } : OFF(c)), true);
+    e.loadPerCore = () => 8;
+    const out = await phoneTest(e, { action: "open", url: "http://x" });
+    expect(out).toContain("The Mac is busy");
+    expect(out).toContain(BACKEND_NOTES["webkit-playwright"]);
+    expect(booted(calls)).toBe(false);
+  });
+
+  // @covers PHONETEST-04
+  test("a simulator asked by name waits for the load, and gives up with the reason", async () => {
+    const { env: e, calls } = env("darwin", OFF, true);
+    let slept = 0;
+    e.loadPerCore = () => 8;
+    e.sleep = async (s) => { slept += s; };
+    const out = await phoneTest(e, { action: "open", url: "http://x", backend: "ios-simulator" });
+    expect(out).toContain("still busy after 120s");
+    expect(slept).toBe(120);
+    expect(booted(calls)).toBe(false);
+
+    let looks = 0;
+    e.loadPerCore = () => (++looks > 3 ? 0.5 : 8);
+    await phoneTest(e, { action: "open", url: "http://x", backend: "ios-simulator" });
+    expect(booted(calls)).toBe(true);
+  });
+
+  // @covers PHONETEST-04
+  test("a quiet Mac boots the simulator, and a busy one keeps using a booted one", async () => {
+    const quiet = env("darwin", OFF, true);
+    quiet.env.loadPerCore = () => 0.5;
+    expect(await phoneTest(quiet.env, { action: "open", url: "http://x" })).toContain("ios-simulator");
+    expect(booted(quiet.calls)).toBe(true);
+
+    const busy = env("darwin", MAC, true);
+    busy.env.loadPerCore = () => 8;
+    expect(await phoneTest(busy.env, { action: "screenshot" })).toContain("Backend ios-simulator");
   });
 
   test("Linux falls back to WebKit and says it is not Safari on iOS", async () => {
