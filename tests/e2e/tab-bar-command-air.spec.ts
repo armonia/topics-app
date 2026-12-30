@@ -59,6 +59,9 @@ const BACK = { left: 50, box: 44, gap: 2 };
  *  bordo + box + bordo. È `CHROME_ROW_ACTION_RESERVE_LEFT` (`pl-[48px]
  *  md:pl-[40px]`) e la riserva derivata a destra, dette in numeri. */
 const riserva = (box: number) => ROW_INSET + box + ROW_INSET;
+/** Back and forward stand beside the command that reopens the column (NAV-TRAIL-02):
+ *  two of 28 that touch, and the step after them. */
+const ARROWS = 2 * 28 + ROW_INSET;
 
 const ids: string[] = [];
 const nomi: string[] = [];
@@ -258,11 +261,16 @@ test.describe("Barra delle tab a 1280px", () => {
     // With the column open its toggle is in the sidebar header (25/11): the
     // left end of the row has no command, and keeps only its inset.
     expect(m.strip?.pl, "left end, column open: the inset alone").toBe(ROW_INSET);
-    // With the column away the toggle is back, and its reserve with it.
+    // With the column away the toggle is back with the two arrows, and their reserve with them.
     await page.getByTestId("sidebar-collapse").click();
     await expect
-      .poll(async () => (await readRow(page)).strip?.pl, { message: "left reserve, column away (its toggle)" })
-      .toBe(riserva(BOX_MOUSE));
+      .poll(async () => (await readRow(page)).strip?.pl, { message: "left reserve, column away (its toggle and the arrows)" })
+      .toBe(riserva(BOX_MOUSE) + ARROWS);
+    // A reserve with nothing in it would be a hole: the last of the three ends where the step begins.
+    const before = (await readRow(page)).comandi.filter((c) => c.daSx < c.daDx).sort((a, b) => a.daSx - b.daSx);
+    expect(before.map((c) => c.w), "the toggle and the two arrows").toEqual([BOX_MOUSE, 28, 28]);
+    const last = before.at(-1)!;
+    expect(last.daSx + last.w + ROW_INSET, "the step between the arrows and the first tab").toBe(riserva(BOX_MOUSE) + ARROWS);
   });
 
   test("ARIA-4: a inizio scroll la prima tab non tocca il comando", async ({ page }) => {
@@ -284,7 +292,7 @@ test.describe("Barra delle tab a 1280px", () => {
     // header), the first tab sits at the row's inset.
     expect(await firstTabFromEdge(), "edge → first tab, column open").toBe(ROW_INSET);
     await page.getByTestId("sidebar-collapse").click();
-    await expect.poll(firstTabFromEdge, { message: "edge → first tab, column away" }).toBe(riserva(BOX_MOUSE));
+    await expect.poll(firstTabFromEdge, { message: "edge → first tab, column away" }).toBe(riserva(BOX_MOUSE) + ARROWS);
   });
 });
 

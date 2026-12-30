@@ -27,6 +27,7 @@
  * instead of walking off screen (`resolveMinRect`).
  */
 
+import { noteAgentPage } from './pageAudio';
 import { getTabId } from './pane/middleware/syncCrossTab';
 import { topicBrowserKeyFor as keyFor, topicIdFromKey } from './topicBrowserKey';
 import { createUiStatePersister } from './uiStatePersist';
@@ -524,6 +525,8 @@ async function hydrate(topicId: string): Promise<void> {
     if (sanitized) {
       cache.set(topicId, sanitized);
       publishTopicPages(topicId, sanitized.tabs);
+      // A device that was not here when the agent opened it learns it now.
+      for (const t of sanitized.tabs) if (t.openedBy === 'agent') noteAgentPage(t.contextId);
       writes.noteApplied(keyFor(topicId), read?.seq ?? null);
       // A device that was away when another one took a page back still holds
       // that page in its layout record. If its project window has already
@@ -723,8 +726,10 @@ export function __resetTopicWindows(): void {
 export const topicBrowserWindow = {
   ensureLoaded: ensureTopicWindowLoaded,
   get: getTopicWindow,
-  open: (topicId: string, sheet: { contextId: string; url?: string; title?: string; openedBy?: TopicBrowserOpenedBy }, mode?: TopicBrowserMode) =>
-    commit(topicId, open(getTopicWindow(topicId), sheet, mode)),
+  open: (topicId: string, sheet: { contextId: string; url?: string; title?: string; openedBy?: TopicBrowserOpenedBy }, mode?: TopicBrowserMode) => {
+    if (sheet.openedBy === 'agent') noteAgentPage(sheet.contextId, sheet.url);
+    commit(topicId, open(getTopicWindow(topicId), sheet, mode));
+  },
   activate: (topicId: string, contextId: string) => commit(topicId, activate(getTopicWindow(topicId), contextId)),
   updateSheet: (topicId: string, contextId: string, patch: { url?: string; title?: string }) =>
     commit(topicId, updateSheet(getTopicWindow(topicId), contextId, patch)),

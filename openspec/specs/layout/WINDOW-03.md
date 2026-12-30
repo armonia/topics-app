@@ -5,6 +5,15 @@ forward the window that holds it, with that tab selected, and SHALL NOT open a
 copy. The row SHALL carry the "in another window" mark. If that window cannot be
 reached, the tab SHALL be opened here.
 
+What is asked IN a project that another window has (its «+», its board, a view of it
+chosen in the new tab) SHALL open there, and that window SHALL come forward.
+
+#### Scenario: the «+» of a project that is in the main window
+- **GIVEN** a project in the main window and a chat of it in a torn-off one
+- **WHEN** the user presses the «+» on the project's row in the torn-off window
+- **THEN** the main window SHALL come forward with a new tab in the project
+- **AND** nothing SHALL be opened in the torn-off window
+
 #### Scenario: a tab in a torn-off window
 - **GIVEN** the board in a torn-off window
 - **WHEN** the user clicks Board in the main window

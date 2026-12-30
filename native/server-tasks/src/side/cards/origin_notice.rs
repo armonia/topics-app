@@ -26,7 +26,8 @@ pub struct CardOriginInput {
     pub topic_id: String,
 }
 
-fn last_row(db: &Connection, session_key: &str) -> topics_server_core::rusqlite::Result<(i64, Option<String>)> {
+/// The highest order of a chat and its last row.
+pub fn last_row(db: &Connection, session_key: &str) -> topics_server_core::rusqlite::Result<(i64, Option<String>)> {
     let max: i64 = db.query_row("SELECT COALESCE(MAX(sort_order), -1) FROM messages WHERE session_key = ?1", [session_key], |r| r.get(0))?;
     let last = db
         .query_row("SELECT id FROM messages WHERE session_key = ?1 ORDER BY sort_order DESC, rowid DESC LIMIT 1", [session_key], |r| r.get(0))

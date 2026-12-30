@@ -51,7 +51,7 @@ beforeAll(async () => {
     activeSessions: () => [...busyElsewhere, ...started],
     loadPerCore: () => null,
     onQueued: (sk, queued) => { if (queued) queuedLines.push(sk); },
-  }, { ...turnCeilingDefaults(12, {}), pollMs: 3_600_000 });
+  }, { ...turnCeilingDefaults(12, {}), mostActive: 12, pollMs: 3_600_000 });
   setSharedTurnCeiling(ceiling);
 });
 afterAll(async () => {

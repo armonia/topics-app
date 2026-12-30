@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  SIDEBAR_INDENT_STEP, SIDEBAR_HOVER, RESTING_SURFACE, TAB_BUTTON, TAB_BUTTON_SQUARE, TAB_BUTTON_H, TAB_BUTTON_PX, SECTION_H, tabButton, CHROME_BAR, CHROME_BAR_H, CHROME_BAR_PHONE_H, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_SIDE_PX, CHROME_ROW_TAB_RESERVE_LEFT, chromeRowPx, trafficLightsRowPx, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, COLUMN_GAP, CARD_H, ROW_ACTION_BOX, ROW_GAP, ROW_H, ROW_INSET, ROW_PX, SECTION_CARD, TAB_GAP_CLASS, TAB_LABEL, TAB_LABEL_TYPE, sectionCard, sectionIsland, sidebarRowCard,
+  SIDEBAR_INDENT_STEP, SIDEBAR_HOVER, RESTING_SURFACE, TAB_BUTTON, TAB_BUTTON_SQUARE, TAB_BUTTON_H, TAB_BUTTON_PX, SECTION_H, tabButton, CHROME_BAR, CHROME_BAR_H, CHROME_BAR_PHONE_H, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_SIDE_PX, CHROME_ROW_TAB_RESERVE_LEFT, NAV_ARROWS_ROOM, TAB_BUTTON_PAIRED, chromeRowPx, trafficLightsRowPx, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, COLUMN_GAP, CARD_H, ROW_ACTION_BOX, ROW_GAP, ROW_H, ROW_INSET, ROW_PX, SECTION_CARD, TAB_GAP_CLASS, TAB_LABEL, TAB_LABEL_TYPE, sectionCard, sectionIsland, sidebarRowCard,
 } from './selectionStyles';
 
 /**
@@ -78,9 +78,9 @@ describe('la riga di chrome e il comando in coda', () => {
     // Era un `paddingLeft: 30` in linea: fisso sui due breakpoint, quindi
     // sbagliato su almeno uno dei due. I due capi della strip ospitano bottoni
     // gemelli e devono riservare lo stesso spazio.
-    expect(risolvi(CHROME_ROW_ACTION_RESERVE_LEFT, 'pl')).toEqual(
-      risolvi(CHROME_ROW_ACTION_RESERVE, 'pr'),
-    );
+    // From 768 up the left end also has back and forward.
+    const right = risolvi(CHROME_ROW_ACTION_RESERVE, 'pr');
+    expect(risolvi(CHROME_ROW_ACTION_RESERVE_LEFT, 'pl')).toEqual({ ...right, wide: right.wide + NAV_ARROWS_ROOM });
     // Under a finger the box is 44, and the room follows it.
     expect(ROW_ACTION_BOX.split(' ')).toContain('coarse:max-md:w-11');
     expect(CHROME_ROW_ACTION_RESERVE_LEFT.split(' ')).toContain(`coarse:max-md:pl-[${ROW_INSET + 44 + ROW_INSET}px]`);
@@ -120,8 +120,9 @@ describe('the title row is a tab and one step above and below', () => {
   test("the room for the column's toggle is step + tab button + step", () => {
     const box = { wide: risolvi(TAB_BUTTON_SQUARE, 'w').wide, compact: risolvi(TAB_BUTTON_SQUARE, 'w').compact };
     const pl = risolvi(CHROME_ROW_TAB_RESERVE_LEFT, 'pl');
-    expect(pl.wide).toBe(ROW_INSET + box.wide + ROW_INSET);
+    expect(pl.wide).toBe(ROW_INSET + box.wide + ROW_INSET + NAV_ARROWS_ROOM);
     expect(pl.compact).toBe(ROW_INSET + box.compact + ROW_INSET);
+    expect(risolvi(TAB_BUTTON_PAIRED, 'w').wide * 2 + ROW_INSET).toBe(NAV_ARROWS_ROOM);
   });
 });
 

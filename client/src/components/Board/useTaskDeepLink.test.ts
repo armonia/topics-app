@@ -136,12 +136,17 @@ describe("the board's end", () => {
   // the e2e (chat-changed-files-task-range.spec.ts, the drawer's file row
   // `data-focused`).
   const board = readFileSync(join(import.meta.dir, 'KanbanBoardPane.tsx'), 'utf8');
-  const pin = (needle: string) => expect(board.includes(needle) ? needle : `MISSING: ${needle}`).toBe(needle);
+  // The two promotions live in `useBoardDrawerSync`, which the board calls.
+  const sync = readFileSync(join(import.meta.dir, 'useBoardDrawerSync.ts'), 'utf8');
+  const pinIn = (source: string, needle: string) => expect(source.includes(needle) ? needle : `MISSING: ${needle}`).toBe(needle);
+  const pin = (needle: string) => pinIn(board, needle);
 
   test('the board takes selection and focus from this hook, promotes through it and hands the focus to the drawer', () => {
     pin('= useTaskDeepLink(global);');
-    pin('promote(pendingSelect);');
-    pin('promote(wantId);');
+    pin('useBoardDrawerSync({');
+    pin('pendingSelect, setPendingSelect, promote, setOutsider');
+    pinIn(sync, 'promote(pendingSelect);');
+    pinIn(sync, 'promote(wantId);');
     pin('focusPaneId={pendingPaneId ?? undefined}');
   });
 });
