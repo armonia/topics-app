@@ -5,7 +5,8 @@ says the same report again, the chat SHALL draw only the new report: the old
 one and the hook's service line SHALL leave the view, and the new report SHALL
 take their place. The older wordings SHALL open from the new message's menu, in
 order, each with the line of the hook that asked again, and SHALL close from the
-same control. No row SHALL be changed or deleted: this is how the chat reads
+same control. They SHALL open from their first line under that control, which
+stays where it was pressed. No row SHALL be changed or deleted: this is how the chat reads
 them, so it holds for chats written before, after a reload and in a forked chat.
 
 **The report** of a reply is its last run of text blocks. What stands above it
