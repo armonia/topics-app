@@ -34,11 +34,34 @@ pub(crate) struct SoundMsg {
 
 static SOUNDS: LazyLock<Mutex<HashMap<String, Sound>>> = LazyLock::new(Default::default);
 
+/// True when the pane is new here, or something about its sound is.
+fn write(id: &str, change: impl FnOnce(&mut Sound)) -> bool {
+    let Ok(mut sounds) = SOUNDS.lock() else { return false };
+    let before = sounds.get(id).copied();
+    let sound = sounds.entry(id.to_string()).or_default();
+    change(sound);
+    sound.tried = sound.muted && (sound.tried || sound.playing);
+    before != Some(*sound)
+}
+
 fn update(id: &str, change: impl FnOnce(&mut Sound)) {
-    if let Ok(mut sounds) = SOUNDS.lock() {
-        let sound = sounds.entry(id.to_string()).or_default();
-        change(sound);
-        sound.tried = sound.muted && (sound.tried || sound.playing);
+    if write(id, change) {
+        tell_windows();
+    }
+}
+
+/// The whole list goes to every window of the app at each change, so that none
+/// has to ask in between. Reads `SOUNDS`: the caller has let go of it.
+fn tell_windows() {
+    use tauri::Manager;
+    let Some(app) = crate::window_chrome::SHELL_APP.get() else { return };
+    let Ok(detail) = serde_json::to_string(&states()) else { return };
+    let js = format!("window.dispatchEvent(new CustomEvent('topics:page-audio',{{detail:{detail}}}))");
+    for (label, page) in app.webviews() {
+        // Never to a site: a pane is a webview too, and so is a popup it opened.
+        if crate::windows_acrylic::is_app_shell(&label) {
+            let _ = page.eval(&js);
+        }
     }
 }
 
@@ -60,8 +83,9 @@ pub(crate) fn note_new_page(id: &str) {
 }
 
 pub(crate) fn forget(id: &str) {
-    if let Ok(mut sounds) = SOUNDS.lock() {
-        sounds.remove(id);
+    let gone = SOUNDS.lock().ok().and_then(|mut sounds| sounds.remove(id));
+    if gone.is_some() {
+        tell_windows();
     }
 }
 
@@ -129,7 +153,7 @@ pub(crate) fn browser_set_muted(app: tauri::AppHandle, id: String, muted: bool) 
 }
 
 /// Who is muted, who plays, who tried to: every pane of the app, whatever window
-/// it is in. Reads what the engines reported, no view is asked.
+/// it is in. Asked once by a page that loads; the changes reach it by themselves.
 // ENGINES: wkwebview, webview2, webkitgtk - one body: each engine reports its changes through `watch`.
 #[tauri::command]
 pub(crate) fn browser_audio_states() -> Vec<SoundMsg> {
@@ -289,6 +313,15 @@ mod tests {
         assert_eq!(of("b"), Some((false, true, false)));
         note_muted("b", true);
         assert_eq!(of("b"), Some((true, true, true)));
+    }
+
+    #[test]
+    fn the_same_news_is_told_once() {
+        assert!(write("d", |s| s.muted = false), "a new pane is news, even a silent one");
+        assert!(!write("d", |s| s.playing = false));
+        assert!(write("d", |s| s.playing = true));
+        assert!(!write("d", |s| s.playing = true));
+        assert!(write("d", |s| s.muted = true));
     }
 
     #[test]

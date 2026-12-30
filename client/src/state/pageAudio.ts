@@ -11,7 +11,7 @@
  * other windows of the app hear of a choice, and a reload keeps it.
  *
  * What a page plays comes from whoever renders it: the shell for a native page
- * (`browser_audio_states`), the mirror for a page of the server
+ * (its `topics:page-audio` event), the mirror for a page of the server
  * (`lib/mirrorAudio`). A page nobody reports on has no sound of its own here,
  * and no speaker.
  *
@@ -21,7 +21,6 @@
 import { useSyncExternalStore } from 'react';
 import { isTauri } from '../lib/shell';
 import { tauriInvoke } from '../lib/shell/tauri';
-import { startVisibilityGatedPoll } from '../lib/shell/visibilityPoll';
 import { subscribeFrames } from '../lib/wsFrameBus';
 
 interface PageRecord {
@@ -43,7 +42,6 @@ type PageSound = Omit<PageAudio, 'muted'>;
 const KEY = 'topics:page-audio';
 /** Far more pages than anybody keeps; the oldest go first. */
 const MAX_RECORDS = 300;
-const POLL_MS = 1000;
 
 let records = readRecords();
 /** By the shell, all at once; by the mirrors of this document, one each. */
@@ -198,19 +196,21 @@ if (typeof window !== 'undefined') {
 }
 
 if (isTauri) {
-  startVisibilityGatedPoll({
-    intervalMs: POLL_MS,
-    prime: true,
-    tick: () => {
-      void tauriInvoke<Array<{ id: string; playing: boolean; tried: boolean }>>('browser_audio_states')
-        .then((states) => {
-          if (!Array.isArray(states)) return;
-          native = new Map(states.map((s) => [s.id, { playing: s.playing, tried: s.tried }]));
-          publish();
-        })
-        .catch(() => { /* a shell from before the speaker: no page reports, none is drawn */ });
-    },
+  let told = false;
+  const take = (states: unknown): void => {
+    if (!Array.isArray(states)) return;
+    native = new Map((states as Array<PageSound & { id: string }>).map((s) => [s.id, { playing: s.playing, tried: s.tried }]));
+    publish();
+  };
+  window.addEventListener('topics:page-audio', (e) => {
+    told = true;
+    take((e as CustomEvent).detail);
   });
+  // Asked once, for the pages older than this document. An answer that arrives
+  // after the first event is the older of the two.
+  void tauriInvoke('browser_audio_states')
+    .then((states) => { if (!told) take(states); })
+    .catch(() => { /* a shell from before the speaker: no page reports, none is drawn */ });
 }
 
 /** Tests only: forget every page. */
