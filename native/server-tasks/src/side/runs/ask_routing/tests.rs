@@ -1,4 +1,6 @@
 //! A question and the server restarting under it: one row in the thread.
+//!
+//! @covers ASK-03
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
