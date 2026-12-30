@@ -77,12 +77,16 @@ export function notPortedRoutes(home: string, since: number, withinMs: number): 
   return [...found];
 }
 
+/** What the Rust server ends with when a restart was asked of it (`server-rs/src/boot.rs`, the same number). */
+const RESTART_ASKED = 76;
+
 /**
- * The supervisor saw the server end with `code`. Every restart somebody asks for
- * ends with 0; anything else is counted. Says the reason when there are too many.
+ * The supervisor saw the server end with `code`. A stop somebody asks for ends with
+ * 0 and a restart with `RESTART_ASKED`; anything else is counted. Says the reason
+ * when there are too many.
  */
 export function unaskedExit(home: string, code: number, now: number, l: Limits): string | null {
-  if (code === 0) return null;
+  if (code === 0 || code === RESTART_ASKED) return null;
   const recent = lines(exitsPath(home)).map(Number).filter((at) => now - at < l.exitsMs);
   recent.push(now);
   writeFileSync(exitsPath(home), `${recent.join("\n")}\n`);

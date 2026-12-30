@@ -466,6 +466,38 @@ fn off_default_branch(runner: &dyn Runner, root: &str, sha: &str) -> Option<Vec<
     Some(branches)
 }
 
+/// Is the branch holding `sha` one nobody else can see? `true` only when every
+/// question was answered: origin lists none of the holding branches and none has
+/// a pull request. A silent origin, a silent GitHub, a commit on no branch or a
+/// copy on another remote all answer `false`: nothing is blocked on a doubt.
+fn never_published(runner: &dyn Runner, root: &str, sha: &str) -> bool {
+    let contains = format!("--contains={sha}");
+    let args = ["for-each-ref", &contains, "--format=%(refname)", "refs/heads", "refs/remotes"];
+    let Git::Out(refs) = git(runner, &args, GIT_LOOKUP_TIMEOUT, root) else { return false };
+    let mut names: Vec<&str> = Vec::new();
+    for full in refs.split('\n').map(|line| line.trim_matches(is_js_space)).filter(|line| !line.is_empty()) {
+        let Some(name) = full.strip_prefix("refs/heads/").or_else(|| full.strip_prefix("refs/remotes/origin/")) else { return false };
+        if name != "HEAD" && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    if names.is_empty() {
+        return false;
+    }
+    let heads: Vec<String> = names.iter().map(|name| format!("refs/heads/{name}")).collect();
+    let mut args = vec!["ls-remote", "--heads", "origin"];
+    args.extend(heads.iter().map(String::as_str));
+    match git(runner, &args, GIT_SLOW_TIMEOUT, root) {
+        Git::Out(out) if out.trim().is_empty() => {}
+        _ => return false,
+    }
+    names.iter().all(|name| {
+        let argv = ["gh", "pr", "list", "--head", name, "--state", "all", "--json", "number", "--limit", "1"];
+        let out = runner.run(&Command { argv: &argv, cwd: Some(root), timeout: GIT_SLOW_TIMEOUT, ..Command::default() });
+        out.code == 0 && out.stdout.trim() == "[]"
+    })
+}
+
 /// Only an ignore rule whose last segment is the cited name counts, and the
 /// folder has to exist.
 fn ignored_by_name(runner: &dyn Runner, root: &str, citation: &str) -> bool {
@@ -881,7 +913,8 @@ impl GitProbe {
             if let (true, Some(false), Some(other)) = (found, in_card, other) {
                 if let Some(branches) = off_default_branch(runner, other, sha) {
                     let repo = display_root(other, &home);
-                    answers.off_main.insert(sha.to_string(), OffMain { repo, branches });
+                    let unpublished = never_published(runner, other, sha);
+                    answers.off_main.insert(sha.to_string(), OffMain { repo, branches, unpublished });
                 }
             }
         };

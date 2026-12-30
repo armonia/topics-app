@@ -27,6 +27,10 @@
  * nobody saw it where it was put. Leaving its parent, it is the person's chat:
  * it opens again and is listed in its project though no tab holds it.
  *
+ * ASKED INTO A PROJECT. A child placed in a registered project by name is that
+ * project's row, its parent kept or not: only working in the folder, it was
+ * archived at the end of its turn and the owner found nothing (29/12).
+ *
  * UNDO. Every answer carries the move that puts the chat back where it was.
  */
 import type { Database } from "bun:sqlite";
@@ -106,6 +110,11 @@ export function placementOf(db: Db, topic: Topic): Required<ChatDestination> {
   return { parent: getSubagentBySessionKey(db, topic.sessionKey)?.parentSessionKey ?? null, projectPath: topic.projectPath ?? null };
 }
 
+/** Is this folder a live row of `projects`? */
+function isLiveProject(db: Db, path: string): boolean {
+  return db.query("SELECT 1 FROM projects WHERE path = ? AND archived = 0 LIMIT 1").get(path) != null;
+}
+
 // ── The move ─────────────────────────────────────────────────────────────────
 
 const refuse = (status: 400 | 403 | 404 | 409, code: string, error: string): MoveAnswer => ({ ok: false, status, code, error });
@@ -150,7 +159,8 @@ export function moveChat(deps: ChatMoveDeps, actor: MoveActor, topicId: string, 
     if (!parent) return refuse(404, "parent_not_found", `parent chat ${wantParent} not found`);
     if (parent.id === chat.id) return refuse(400, "own_parent", "a chat cannot be placed under itself");
     if (isWithin(db, parent.sessionKey, chat.sessionKey)) return refuse(400, "circular", "a chat cannot be placed under a chat that is below it");
-    if (parent.archived) return refuse(409, "parent_archived", `the chat "${parent.name}" is archived: restore it before placing chats under it`);
+    // Staying under the parent it has asks nothing of that parent, closed or not.
+    if (parent.archived && placementOf(db, chat).parent !== parent.sessionKey) return refuse(409, "parent_archived", `the chat "${parent.name}" is archived: restore it before placing chats under it`);
   }
 
   const refusal = moveRefusal(db, actor, chat, parent?.sessionKey ?? wantParent);
@@ -191,19 +201,20 @@ export function moveChat(deps: ChatMoveDeps, actor: MoveActor, topicId: string, 
   const leavesParent = parentChanges && parentKey === null;
   // Only a child's chat: one that was nobody's child was archived on purpose, and stays so.
   if (leavesParent && chat.archived) deps.reopen(chat.id);
-  if (projectChanges || leavesParent) {
+  const asked = !!row && !chat.listed && !chat.archived && !chat.standalone && !!to.projectPath && isLiveProject(db, to.projectPath);
+  if (projectChanges || leavesParent || asked) {
     const fresh = deps.getTopicById(chat.id) ?? chat;
     const projectPath = projectChanges ? to.projectPath ?? undefined : fresh.projectPath;
     const next: Topic = {
       ...fresh, projectPath,
-      ...(leavesParent ? { listed: true } : {}),
+      ...(leavesParent || asked ? { listed: true } : {}),
       updatedAt: new Date().toISOString(),
     };
     if (projectChanges) listIfOnlyProjectChat(deps, next);
     deps.saveTopic(next);
   }
 
-  const changed = parentChanges || projectChanges;
+  const changed = parentChanges || projectChanges || asked;
   if (changed) deps.announce(chat.id);
   const undo: ChatDestination = {};
   if (parentChanges) undo.parent = before.parent;

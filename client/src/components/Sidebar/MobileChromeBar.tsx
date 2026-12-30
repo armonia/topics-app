@@ -324,7 +324,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           ferma — giustamente, perché renderebbe la misura di questa fila una
           cosa che un altro componente può rompere da fuori. */}
       <div ref={(n) => { slotRefs.current[0] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(0).alzata }}>
-        <BottoneFila etichetta="Cerca" onClick={onSearch} testId="mobile-chrome-search" forma={forma(0)}>
+        <BottoneFila etichetta={tr('palette.sheetTitle')} onClick={onSearch} testId="mobile-chrome-search" forma={forma(0)}>
           <Search {...BAR_GLYPH} aria-hidden="true" />
         </BottoneFila>
       </div>
@@ -345,7 +345,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           // Il tasto dice DOVE PORTA, e lo dice anche a chi non vede: con la
           // board davanti porta indietro alla lista, altrimenti alla board.
           // Ed è per questo che NON dichiara `aria-pressed`: vedi `BottoneFila`.
-          titolo={boardInFront ? 'Torna alla lista delle tab' : 'Apri la lista dei task'}
+          titolo={tr(boardInFront ? 'sidebar.backToTabs' : 'sidebar.openTaskList')}
         >
           {boardInFront ? <Rows3 {...BAR_GLYPH} aria-hidden="true" /> : <BoardGlyph {...BAR_GLYPH} aria-hidden="true" />}
         </BottoneFila>
@@ -413,7 +413,7 @@ function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaSca
 
   return (
     <BottoneFila
-      etichetta="Profilo"
+      etichetta={tr('sidebar.profileDoor')}
       onClick={onClick}
       testId="mobile-chrome-profile"
       forma={forma}

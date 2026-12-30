@@ -348,14 +348,16 @@ impl TranscriptUsageReader {
     /// counted. Zero would be a lie a difference is later taken from.
     pub fn try_read(&mut self, path: &Path) -> Option<SessionUsage> {
         let meta = match std::fs::metadata(path) {
-            Ok(meta) => meta,
+            // What is not a file has no size to go by: on Windows a directory
+            // says 0 and would pass for a transcript already read to the end.
+            Ok(meta) if meta.is_file() => meta,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 // A recreated file is read again from the start.
                 self.states.remove(path);
                 self.order.retain(|p| p != path);
                 return Some(SessionUsage::zero());
             }
-            Err(_) => return self.states.get(path).filter(|s| s.offset > 0).map(PathState::usage),
+            _ => return self.states.get(path).filter(|s| s.offset > 0).map(PathState::usage),
         };
         if !self.states.contains_key(path) {
             self.states.insert(path.to_path_buf(), PathState::new());

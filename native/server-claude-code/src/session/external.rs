@@ -57,7 +57,8 @@ pub fn parse_transcript_facts(text: &str) -> TranscriptFacts {
             f.permission_mode = filled(&obj, "permissionMode").map(str::to_string);
         }
         if f.cwd.is_none() {
-            if let Some(cwd) = obj.get("cwd").and_then(Value::as_str).filter(|c| Path::new(c).is_absolute()) {
+            // Rooted, as Node's `isAbsolute` reads it: on Windows `/srv` counts.
+            if let Some(cwd) = obj.get("cwd").and_then(Value::as_str).filter(|c| Path::new(c).has_root()) {
                 f.cwd = Some(cwd.to_string());
                 f.sidechain = obj.get("isSidechain") == Some(&Value::Bool(true));
                 f.branch = filled(&obj, "gitBranch").map(str::to_string).or(f.branch);
@@ -82,7 +83,7 @@ pub(crate) fn inside(candidate: &str, dir: &str) -> bool {
 /// `resolveOwningProject`: the longest candidate that holds `cwd`.
 pub fn resolve_owning_project(cwd: &str, candidates: &[String]) -> Option<String> {
     let mut best: Option<String> = None;
-    for raw in candidates.iter().filter(|c| Path::new(c).is_absolute()) {
+    for raw in candidates.iter().filter(|c| Path::new(c).has_root()) {
         let p = paths::text(&paths::resolve(raw));
         if inside(cwd, &p) && best.as_ref().is_none_or(|b| jsval::len(&p) > jsval::len(b)) {
             best = Some(p);

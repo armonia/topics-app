@@ -48,6 +48,8 @@ test.describe("a file being written", () => {
     expect(await native({ on: true, workspace })).toEqual({ ok: true, connected: true });
   });
   test.afterAll(async () => {
+    // Switching the runtime off waits for the last turn, which writes its file for 26 seconds.
+    test.setTimeout(120_000);
     await native({ on: false }).catch(() => {});
     undoFake?.();
     await fake?.close();

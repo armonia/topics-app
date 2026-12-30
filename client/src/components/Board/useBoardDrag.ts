@@ -12,7 +12,7 @@ import { resolveProjectRefs, type useBoardProjectLabels } from '../../lib/boardP
 import type { useBoardFeed } from '../../hooks/useBoardFeed';
 import { columnIdOfDropTarget, dropsOnOtherProject } from './boardLanes';
 import { laneProjectOf, projectOfPath, type GroupKey } from './boardGrouping';
-import { PRIORITY_LABEL } from './constants';
+import { priorityLabel } from './constants';
 import { taskActionErrorMessage } from './taskActionError';
 import type { useBoardMotion } from './useBoardMotion';
 import type { useRowSnapHold } from './useRowSnapHold';
@@ -236,6 +236,7 @@ export function useDragPreview(
   mode: 'project' | 'all',
   projectIndex: ReturnType<typeof useBoardProjectLabels>,
 ) {
+  const tr = useT();
   return useMemo(() => {
     if (!activeTask) return null;
     // The project ONLY where it tells something apart. On a project board it
@@ -258,9 +259,9 @@ export function useDragPreview(
     // `filter(Boolean)` covers an out-of-range priority, which has no entry in
     // the names map and would leave a badge without text.
     const badges = [
-      PRIORITY_LABEL[activeTask.priority],
+      priorityLabel(tr, activeTask.priority),
       ...activeTask.labels.map((l) => l.label),
     ].filter(Boolean).slice(0, 3);
     return { subtitle, badges };
-  }, [activeTask, mode, projectIndex]);
+  }, [activeTask, mode, projectIndex, tr]);
 }

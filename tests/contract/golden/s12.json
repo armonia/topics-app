@@ -3553,6 +3553,7 @@
    "icon": "null",
    "id": "string",
    "incognito": "boolean",
+   "listed": "boolean",
    "mergeMode": "string",
    "name": "string",
    "orgId": "string",

@@ -115,6 +115,10 @@ pub(crate) fn start(app: &tauri::AppHandle, port: u16, data_dir: std::path::Path
     // back to whatever serves the default port.
     let Some(started) = server_fallback::begin(built_program(), &marker, version, &mut launch) else {
         eprintln!("[sidecar] no server could be started — falling back to external target");
+        // With the Rust server in the build the person is told: nothing may be there to answer.
+        if built_program() == Program::Rust {
+            server_fallback::note(server_fallback::Event::Stranded);
+        }
         let _ = UPSTREAM.set(Upstream { host: Loopback::V4, port: DEFAULT_UPSTREAM_PORT, tls: true });
         return;
     };

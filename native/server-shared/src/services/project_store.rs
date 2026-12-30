@@ -96,6 +96,7 @@ pub struct Project {
     pub org_id: Option<String>,
     pub owner_person_id: Option<String>,
     pub incognito: bool,
+    pub listed: bool,
     pub parent_id: Option<String>,
     pub merge_mode: MergeMode,
     pub publish_mode: String,
@@ -143,6 +144,7 @@ fn row_to_project(row: &Map<String, Value>, channels: &HashMap<String, Vec<Strin
         org_id: text(row, "org_id"),
         owner_person_id: text(row, "owner_person_id"),
         incognito: flag(row, "incognito"),
+        listed: flag(row, "listed"),
         parent_id: text(row, "parent_id"),
         merge_mode: merge_mode_of(row),
         publish_mode: publish.unwrap_or_else(|| "github".into()),
@@ -193,6 +195,9 @@ pub struct NewProject {
     pub org_id: Option<String>,
     #[serde(default)]
     pub owner_person_id: Option<String>,
+    /// Created on purpose: a row in the sidebar before anyone opens it (PROJECT-LISTED-01).
+    #[serde(default)]
+    pub listed: bool,
 }
 
 pub fn create(db: &Connection, input: &NewProject) -> Result<Project, ProjectStoreError> {
@@ -200,12 +205,13 @@ pub fn create(db: &Connection, input: &NewProject) -> Result<Project, ProjectSto
     let id = uuid::Uuid::new_v4().to_string();
     let inserted = db
         .prepare(
-            "INSERT INTO projects (id, name, slug, path, color, icon, archived, created_at, updated_at, org_id, owner_person_id)
-             VALUES ($id, $name, $slug, $path, $color, $icon, 0, $created_at, $updated_at, $org_id, $owner_person_id)",
+            "INSERT INTO projects (id, name, slug, path, color, icon, archived, created_at, updated_at, org_id, owner_person_id, listed)
+             VALUES ($id, $name, $slug, $path, $color, $icon, 0, $created_at, $updated_at, $org_id, $owner_person_id, $listed)",
         )?
         .execute(named_params! {
             "$id": id, "$name": input.name, "$slug": input.slug, "$path": input.path, "$color": input.color, "$icon": input.icon,
             "$created_at": now, "$updated_at": now, "$org_id": input.org_id, "$owner_person_id": input.owner_person_id,
+            "$listed": input.listed,
         });
     if let Err(error) = inserted {
         let message = sql_message(&error);
@@ -398,7 +404,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, slug TEXT UNIQUE, path TEXT, color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0,
-                org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT, publish_mode TEXT,
+                org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, listed INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT, publish_mode TEXT,
                 permission_policy TEXT, permission_rules TEXT, created_at TEXT, updated_at TEXT);
              CREATE TABLE project_channels (project_id TEXT, chat TEXT, created_at TEXT, PRIMARY KEY (project_id, chat));
              CREATE TABLE topics (id TEXT, project_path TEXT, permission_policy TEXT, autonomy_level TEXT);

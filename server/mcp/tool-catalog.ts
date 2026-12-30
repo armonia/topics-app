@@ -725,7 +725,7 @@ export const TOOLS = [
       properties: {
         topic_id: { type: "string", description: "The chat to move: its topic id or session key." },
         under: { type: "string", description: "The chat to place it under: a topic id, a session key, or \"self\" for this chat." },
-        project_path: { type: "string", description: "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project." },
+        project_path: { type: "string", description: "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project. With 'under' (its present parent, for a chat still at work) it keeps that parent and shows in the project too, if the project is registered." },
         detach: { type: "boolean", description: "true: the chat stands on its own again, no parent." },
       },
       required: ["topic_id"],

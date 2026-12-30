@@ -83,7 +83,7 @@ import { projectNamesForBoard, useBoardFamilies, useBoardProjectLabels } from '.
 import { mergedParentMap } from '../../../../shared/project-family';
 import { MergedBoardsContext } from './mergedBoards';
 import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
-import { PRIORITY_DOT, PRIORITY_LABEL, TOOLBAR_CONTROL_H, toolbarGlyphClass, type BoardFilters, type OpenTask } from './constants';
+import { PRIORITY_DOT, priorityLabel, TOOLBAR_CONTROL_H, toolbarGlyphClass, type BoardFilters, type OpenTask } from './constants';
 import { BOARD_PRESET_STORAGE_KEY, initialBoardFilters, presetFilters, taskMatchesFilters } from './taskFilter';
 import { boardCollision } from './boardCollision';
 import { FloatingTaskComposer } from './FloatingTaskComposer';
@@ -621,7 +621,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     switch (level) {
       case 'status': return STATUS_LABEL[key as TaskStatus] ?? key;
       case 'owner': return ownerLabel(key, tr);
-      case 'priority': return PRIORITY_LABEL[Number(key)] ?? key;
+      case 'priority': return priorityLabel(tr, Number(key)) ?? key;
       default: return key;
     }
   }, [tr]);
