@@ -20,7 +20,7 @@ afterEach(() => {
 /** Start the report in a fake desktop shell and hand back a way to tick it. */
 function start(shell: 'tauri' | 'web') {
   globals.window = shell === 'tauri' ? { __TAURI_INTERNALS__: {} } : {};
-  __setPaneAttachTraceSendForTests(async () => {});
+  __setPaneAttachTraceSendForTests(async () => true);
   let handledAt = 0;
   let onTick: ((sentAt: number) => void) | null = null;
   startStallReport((cb) => {
