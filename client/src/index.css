@@ -2658,11 +2658,11 @@ input[type="range"]::-webkit-slider-thumb {
   .dark .project-rows .open-tab-row:not(:hover, :has(> .row-end[data-fill])) { background-color: rgb(255 255 255 / 0.03); }
   /* The command still ends where the header's does, 8px from the card's edge. */
   .project-rows .row-card > .row-actions { right: -2px; }
-  /* ONE LINE AT THE RIGHT, at any depth. A folder inside a folder is a box already 4px in: its header is flush with
-   * it, as the first one's is, and what it holds runs to its edge. Stepping in again put its times 4px off the others. */
-  .project-rows [data-sidebar-folder-head] { margin-right: 0; }
-  .project-rows .project-rows { --row-base-end: 0px; }
-  .project-rows .project-rows .row-card { margin-right: 0; }
+  /* ONE LINE AT THE RIGHT, at any depth: each box stands 4px inside the one around it, and the padding gives those
+   * 4px back, so a sign or a time ends 18px from the column's edge on every row. */
+  .row-card:where(:has(> .row-end)) { padding-right: 12px; }
+  .project-rows .row-card:where(:has(> .row-end)) { padding-right: 8px; }
+  .project-rows .project-rows .row-card, .project-rows [data-sidebar-folder-head] { padding-right: 4px; }
 }
 
 /* A finger on a wide screen: the row's step is 44 there too. */
