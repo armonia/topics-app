@@ -9,7 +9,7 @@ import { createSavingHold, setSavingHold, type SavingHold } from "../services/sa
 
 export function wireSavingHold(
   ctx: Pick<AppContext, "STATE_DIR" | "getTopicBySessionKey" | "appendLocalMessage" | "updateToolCallFields" | "broadcastToAll">,
-  resend: (sessionKey: string, payload: string) => Promise<void>,
+  resend: (sessionKey: string, payload: string) => Promise<unknown>,
 ): SavingHold | null {
   // A context without a state directory (a bare unit test) has nowhere to keep a hold: no brake.
   if (!ctx.STATE_DIR) return null;

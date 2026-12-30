@@ -316,6 +316,7 @@ pub(super) struct Host {
     pub consumed_forks: Mutex<Vec<String>>,
     pub ended_asks: Mutex<Vec<String>>,
     pub api_down: Mutex<Vec<&'static str>>,
+    pub steer: Mutex<Option<topics_server_chat::api::TurnSteer>>,
 }
 
 impl Host {
@@ -425,6 +426,9 @@ impl EngineHost for Host {
     }
     fn declared_windows(&self, _: &[String]) -> BTreeMap<String, u64> {
         BTreeMap::new()
+    }
+    fn turn_steer(&self) -> Option<topics_server_chat::api::TurnSteer> {
+        lock(&self.steer).clone()
     }
 }
 
