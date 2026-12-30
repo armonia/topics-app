@@ -13,6 +13,8 @@ without a bounce, as the system's Quick Look panel goes back to the icon of its 
   has taken the place of the grey rows of an opening chat, for 450 ms at most;
 - the main window SHALL come forward once the picture is laid, 250 ms after the click at
   most: raising it first kept the shell busy, and the picture was laid too late to fly;
+- the picture SHALL have a light edge, as a dark window of the system: a dark one is
+  otherwise lost on the dark window it flies over;
 - the picture SHALL wait for the tab 1000 ms at most, then leave;
 - a window that gives up its last tab SHALL go out of sight under its picture, before it
   sets off, SHALL NOT be drawn empty, and SHALL close when the flight is over: closing it
