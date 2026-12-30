@@ -31,6 +31,25 @@ export function fieldSpan(tab: Span, row: Span, area: Span): { left: number; wid
   return { left: bounds.right - width, width };
 }
 
+/** The gap between two tabs of a strip. */
+const TAB_GAP = 6;
+
+/**
+ * No neighbour is left cut in two: half a name at the end of the field reads as
+ * a mistake. The field ends before the tab it would cut, if it keeps its least
+ * width, or else covers it whole; and on the left it covers it whole.
+ */
+export function clearOfNeighbours(span: { left: number; width: number }, neighbours: readonly Span[], row: Span): { left: number; width: number } {
+  let { left } = span;
+  let right = left + span.width;
+  const cutBy = (edge: number) => neighbours.find((n) => n.left < edge - 0.5 && n.right > edge + 0.5);
+  const after = cutBy(right);
+  if (after) right = after.left - TAB_GAP - left >= FIELD_MIN ? after.left - TAB_GAP : Math.max(right, Math.min(after.right, row.right));
+  const before = cutBy(left);
+  if (before) left = Math.max(before.left, row.left);
+  return { left, width: right - left };
+}
+
 /**
  * Where the text goes. The address is written short, so the text left as it was
  * is the page's own address, whole; and when only what follows the host was

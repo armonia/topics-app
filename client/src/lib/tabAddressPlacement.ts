@@ -8,7 +8,7 @@
 import { fixedFrame } from './fixedFrame';
 import { visibleBottom } from './onScreenKeyboard';
 import { POPOVER_MARGIN } from './popoverStyles';
-import { fieldSpan, type Span } from './tabAddressField';
+import { clearOfNeighbours, fieldSpan, type Span } from './tabAddressField';
 
 /** Kept free at the end of the field for the dots. */
 const DOTS_ROOM = 32;
@@ -75,6 +75,13 @@ function areaOf(row: Span): Span {
   return { left, right };
 }
 
+/** The other tabs of its strip, as drawn. */
+function neighboursOf(tab: HTMLElement): Span[] {
+  const strip = tab.closest('[data-testid="topic-browser-strip"], [data-testid="panel-tab-bar"]');
+  if (!strip) return [];
+  return Array.from(strip.querySelectorAll('[role="tab"], [data-testid="topic-browser-tab"]')).filter((el) => el !== tab && !tab.contains(el) && !el.contains(tab)).flatMap((el) => shown(el) ?? []);
+}
+
 export function placeField(tab: HTMLElement): FieldPlacement {
   const tabRect = tab.getBoundingClientRect();
   const frame = fixedFrame();
@@ -83,7 +90,7 @@ export function placeField(tab: HTMLElement): FieldPlacement {
   const inWindow = tab.closest('[data-testid="topic-browser-strip"]') !== null;
   const span = onPhone
     ? { left: tabRect.left, width: Math.max(tabRect.width, row.right - tabRect.left) }
-    : fieldSpan(tabRect, row, inWindow ? row : areaOf(row));
+    : clearOfNeighbours(fieldSpan(tabRect, row, inWindow ? row : areaOf(row)), neighboursOf(tab), row);
   const top = onPhone ? row.top : tabRect.top;
   const height = onPhone ? row.height : tabRect.height;
 

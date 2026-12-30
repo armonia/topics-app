@@ -38,6 +38,18 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => { try { localStorage.removeItem("pane-store-v2"); } catch { /* about:blank has none */ } });
 });
 
+/** Tabs the field covers in part: half a name at its end reads as a mistake. */
+const cutTabs = (field: { x: number; width: number }, tabs: Awaited<ReturnType<typeof rowBoxes>>, own: string) => tabs.filter(([id, left, width]) => {
+  const from = Number(left), to = from + Number(width), end = field.x + field.width;
+  return id !== own && ((from < end - 0.6 && to > end + 0.6) || (from < field.x - 0.6 && to > field.x + 0.6));
+}).map(([id]) => id);
+/** Nothing is drawn around the words: the tab is the field. */
+const expectBareWords = async (page: Page) => {
+  await expect(addressInput(page)).toBeFocused();
+  await expect(addressInput(page)).toHaveCSS("outline-style", "none");
+  await expect(addressInput(page)).toHaveCSS("box-shadow", "none");
+};
+
 test.describe("tabs at the side: the field is the title", () => {
   test.use({ storageState: tabsAt("side"), viewport: { width: 1440, height: 900 } });
 
@@ -91,7 +103,9 @@ test.describe("tabs on top: the field is over the row", () => {
     await photos(page, "twelve-1440-rest");
     await tab.getByTestId("pane-tab-label").click();
     const field = await settledField(addressField(page));
-    expect(Math.round(field.width)).toBe(640);
+    expect(field.width).toBeGreaterThanOrEqual(420);
+    expect(cutTabs(field, rest, FRONT.id), "no neighbour is cut in two").toEqual([]);
+    await expectBareWords(page);
     expect(Math.abs(field.x - tabBox.x)).toBeLessThanOrEqual(0.5);
     expect(await rowBoxes(page), "no neighbour moved").toEqual(rest);
     await photos(page, "twelve-1440-edit");
@@ -111,6 +125,7 @@ test.describe("tabs on top: the field is over the row", () => {
       expect(field.width, "wide enough to write in").toBeGreaterThanOrEqual(420);
       expect(field.x + field.width, "inside the window").toBeLessThanOrEqual(width);
       expect(field.x, "the column is not covered").toBeGreaterThanOrEqual(await columnEdge(page));
+      expect(cutTabs(field, rest, TWELVE[TWELVE.length - 1]!.id), "no neighbour is cut in two").toEqual([]);
       expect(await rowBoxes(page), "no neighbour moved").toEqual(rest);
       await photos(page, `last-${width}-edit`);
     });
@@ -289,6 +304,15 @@ test.describe("on a phone", () => {
     const field = await settledField(addressField(page));
     await expect(addressInput(page)).toHaveValue(URL_SHORT);
     await expectSameText(before, addressInput(page), "phone");
+    await expectBareWords(page);
+    // The row keeps its colour: a sheet's grey there began in the middle of it.
+    expect(await addressInput(page).evaluate((el) => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = "var(--bg)";
+      const own = getComputedStyle(probe).color;
+      probe.remove();
+      return getComputedStyle(el.parentElement!).backgroundColor === own;
+    }), "the title row's own colour").toBe(true);
     // iOS zooms the page on a field declared smaller than this.
     expect(await addressInput(page).evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
     expect(field.x + field.width, "to the end of the row").toBeGreaterThanOrEqual(390 - 16);
