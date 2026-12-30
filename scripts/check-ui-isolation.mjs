@@ -42,6 +42,11 @@ const PACKAGES = new Set(["react", "react/jsx-runtime", "lucide-react", "clsx"])
 const PURE_MODULES = new Set([
   "client/src/lib/selectionStyles.ts",
   "client/src/lib/attentionSurfaces.ts",
+  // Split out of selectionStyles.ts, which re-exports them.
+  "client/src/lib/chromeRowStyles.ts",
+  "client/src/lib/mobileChromeStyles.ts",
+  "client/src/lib/rowLeadStyles.ts",
+  "client/src/lib/tabLabelStyles.ts",
   "client/src/lib/popoverStyles.ts",
   "client/src/lib/statusVisual.ts",
   "client/src/lib/isComposingKey.ts",

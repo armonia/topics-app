@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sqlite3
 import sys
 import tempfile
@@ -423,6 +424,9 @@ def analyse(args):
         if label.startswith("eventi Discord") and len(ids) >= 20 or not label.startswith("eventi Discord") and ids:
             bad.append((slug(label), f"{len(ids)} {label}{refs}"))
     print("\nSoglie: " + ("ROSSO: " + "; ".join(t for _, t in bad) if bad else "verde"))
+    if args.only:
+        # a check run by whoever reviews the card: it never writes on the board
+        return 1 if args.only in dict(bad) else 0
     if args.thresholds and args.board:
         try:
             api = board_api(args.board, os.environ.get("TOPICS_TOKEN"))
@@ -448,6 +452,11 @@ BOARD_TITLES = {
     "promessa_senza_seguito": "Canali: una promessa fatta in chat non ha avuto seguito",
     "lavoro_non_seguito": "Canali: un lavoro annunciato in chat non è stato seguito",
 }
+
+
+def board_bar(key):
+    """The bar of an alarm card: a read-only command that looks at that entry alone, runnable from any folder."""
+    return f"python3 -I {shlex.quote(os.path.abspath(__file__))} --thresholds --only {key}"
 
 
 def board_api(base, token):
@@ -502,7 +511,7 @@ def sync_board(bad, project, state_path, api):
             "description": f"{ask} Si chiude da sola quando la soglia torna verde.",
             "status": "review", "fingerprint": BOARD_FINGERPRINT + key, "createdBy": "cron:channel-reliability",
             "human_ask": ask, "human_ask_class": "decision",
-            "bar": "reliability.py --thresholds non elenca più questa voce",
+            "bar": board_bar(key),
         })
         tid = card.get("id")
         if not isinstance(tid, str) or not tid:
@@ -682,6 +691,7 @@ def main():
     ap.add_argument("--days", type=float, default=7)
     ap.add_argument("--list-days", type=float, default=3, help="giorni per l'elenco dei messaggi del proprietario senza risposta")
     ap.add_argument("--thresholds", action="store_true", help="esce 1 se una soglia è superata")
+    ap.add_argument("--only", metavar="KEY", help="con --thresholds: esce 1 solo se è rossa questa voce, senza toccare la board")
     ap.add_argument("--max-rows", type=int, default=25)
     ap.add_argument("--board", default=os.environ.get("TOPICS_URL"), help="URL del server Topics: con --thresholds, il rosso diventa una voce del «Ti aspetta» (token in TOPICS_TOKEN)")
     ap.add_argument("--board-project", default=os.environ.get("TOPICS_BOARD_PROJECT"), help="id della board che riceve le voci")
@@ -689,7 +699,9 @@ def main():
     ap.add_argument("--db", default=os.path.join(APP, "channels.sqlite"))
     ap.add_argument("--config", default=os.path.join(APP, "config.json"))
     args = ap.parse_args()
-    if args.thresholds and bool(args.board) != bool(args.board_project):
+    if args.only and not args.thresholds:
+        ap.error("--only vale con --thresholds.")
+    if args.thresholds and not args.only and bool(args.board) != bool(args.board_project):
         ap.error("Per sincronizzare «Ti aspetta» servono sia --board sia --board-project.")
     sys.exit(analyse(args))
 

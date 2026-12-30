@@ -143,7 +143,7 @@ fn device_still_owner(db: &Connection, device_id: &str) -> topics_server_core::r
 
 pub fn install(app: &Arc<App>) {
     let env: Env = Arc::new(|| std::env::vars().collect());
-    app.services.put(Arc::new(VoiceCalls::new(Arc::new(http::Net::default()), Arc::new(bridge::Gemini), env)));
+    app.services.put(Arc::new(VoiceCalls::new(Arc::new(http::Net::default()), Arc::new(bridge::Gemini::default()), env)));
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {

@@ -8,7 +8,7 @@
 //! are paused too) are listed by folder in `<state>/machine-heat.json`:
 //! `{ "pauseFirst": ["/path/to/project"] }`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -27,16 +27,16 @@ use topics_server_fleet::machine::host::{cpu_times, load_average};
 use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_metering::api::{signal_process_tree, BudgetGovernor, Fleet, Signal};
 use topics_server_metering::machine::heat::{
-    agent_processes, heat_signal_it, heat_targets, heaviest_app, parse_gpu_percent, parse_thermal_state, Choice, HeatHost, HeatOwners, HeatProcess, HeatRow,
+    agent_processes, heat_signal_it, heat_targets, parse_gpu_percent, parse_thermal_state, weighs_most, Choice, GoneCpu, HeatHost, Heaviest, HeatOwners, HeatProcess, HeatRow,
     HeatSample, HeatSnapshot, MachineHeat, PausableJob, PersonalShells, ShellProcesses, TargetsInput,
 };
-use topics_server_metering::machine::fleet::FleetTable;
+use topics_server_metering::machine::fleet::{responsible_pid, FleetTable};
 use topics_server_metering::machine::ports::GovernorHost;
 use topics_server_native_agent::host::NativeAgent;
 use topics_server_shared::server::atomic_write::write_file_atomic;
 use topics_server_shared::server::low_priority::{set_background, set_background_tree};
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
-use topics_server_shared::server::turn_ceiling::machine_noun;
+use topics_server_shared::server::turn_ceiling::{machine_noun, HeatReading};
 use topics_server_shared::services::app_settings::{get_app_settings, resolve_owner_names};
 use topics_server_system_around::processes::offload_guard::parse_offload_guard_config;
 use topics_server_system_around::processes::probes::capture_with_deadline;
@@ -135,8 +135,8 @@ struct Host {
     levers: Governed,
     state_dir: PathBuf,
     sensors: Mutex<Sensors>,
-    /// The last table read and the agents' processes in it.
-    table: Mutex<(Vec<HeatRow>, Vec<HeatProcess>)>,
+    /// The last table read, the agents' processes in it and what is in no row of it.
+    table: Mutex<(Vec<HeatRow>, Vec<HeatProcess>, GoneCpu)>,
 }
 
 impl Host {
@@ -217,6 +217,19 @@ pub(super) fn heat_rows(table: &FleetTable) -> Vec<HeatRow> {
     table.rows.iter().map(|r| HeatRow { pid: r.pid, ppid: r.ppid, pgid: group_of(r.pid), command: r.command.clone(), cpu_pct: cpu(r.pid) }).collect()
 }
 
+/// The pages an app shows run in processes of the system's own web engine: their
+/// weight is the app's, and macOS knows which app answers for them.
+fn name_web_pages(rows: &mut [HeatRow]) {
+    let page = |row: &HeatRow| row.command.contains("/com.apple.WebKit.");
+    let owners: HashMap<i64, i64> = rows.iter().filter(|row| page(row)).filter_map(|row| Some((row.pid, responsible_pid(row.pid)?))).collect();
+    let apps: HashMap<i64, String> = rows.iter().filter(|row| owners.values().any(|pid| *pid == row.pid)).map(|row| (row.pid, row.command.clone())).collect();
+    for row in rows {
+        if let Some(app) = owners.get(&row.pid).and_then(|pid| apps.get(pid)) {
+            row.command.clone_from(app);
+        }
+    }
+}
+
 /// The process group of a live pid, 0 when there is none to tell: the fleet's
 /// table has no column for it.
 fn group_of(pid: i64) -> i64 {
@@ -271,7 +284,7 @@ impl HeatHost for Host {
             personal_jobs: theirs.jobs,
         };
         let processes = agent_processes(&rows, &owners);
-        *lock(&self.table) = (rows, processes.clone());
+        *lock(&self.table) = (rows, processes.clone(), table.gone);
         processes
     }
 
@@ -302,9 +315,10 @@ impl HeatHost for Host {
         set.ok().flatten().is_none_or(|on| on == 1)
     }
 
-    /// Over the whole table: what is not ours is named too.
-    fn heaviest_app(&self) -> Option<String> {
-        heaviest_app(&lock(&self.table).0)
+    fn heaviest(&self) -> Option<Heaviest> {
+        let (mut rows, processes, gone) = lock(&self.table).clone();
+        name_web_pages(&mut rows);
+        weighs_most(&rows, &processes, i64::from(std::process::id()), gone)
     }
 
     fn turns_waiting(&self) -> usize {
@@ -318,7 +332,7 @@ impl HeatHost for Host {
         let frozen = app.services.find::<BudgetGovernor>().map(|governor| governor.frozen_ids()).unwrap_or_default();
         let commands = freezer.agent_commands().into_iter().filter(|run| !frozen.contains(&run.id)).collect();
         let detached = app.services.find::<Fleet>().map(|fleet| fleet.detached_pids()).unwrap_or_default().into_values().collect();
-        let (rows, processes) = lock(&self.table).clone();
+        let (rows, processes, _) = lock(&self.table).clone();
         let launcher = offload_command();
         let input = TargetsInput { rows: &rows, processes: &processes, commands, detached, hobbies: &self.hobbies(), launcher: &launcher };
         heat_targets(input, &mut |pid| freezer.stoppable(pid))
@@ -407,6 +421,18 @@ pub(in crate::wire) fn service(app: &App) -> Option<Arc<MachineHeat>> {
 
 pub(in crate::wire) fn level(app: &App) -> u8 {
     service(app).map_or(0, |heat| heat.level())
+}
+
+/// What a turn that starts by itself reads of the machine, from the last beat.
+pub(in crate::wire) fn reading(app: &App) -> HeatReading {
+    let Some(heat) = service(app) else { return HeatReading::default() };
+    let seen = heat.reading().unwrap_or_default();
+    let at_limit = if seen.memory_pressure {
+        Some("the computer is out of memory".to_string())
+    } else {
+        seen.thermal.is_some_and(|state| state >= 2.0).then(|| "the computer is too hot".to_string())
+    };
+    HeatReading { cpu_pct: seen.cpu_pct, busy: heat.level() >= 3, at_limit }
 }
 
 /// For a window that has just connected. Calm says nothing.

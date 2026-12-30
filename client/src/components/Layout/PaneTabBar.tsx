@@ -46,6 +46,8 @@ import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import {
   BrowserTabIcon, BrowserTabMenuButton, BrowserTabCornerMark, BrowserTabTakeControl,
 } from '../Browser/BrowserTabChrome';
+import { getBrowserContextFromPaneId } from '../../state/pane/adapters/paneConfig';
+import { PageSoundButton } from '../Browser/PageSoundButton';
 import { useBrowserKindNames } from '../Browser/browserKindNames';
 import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
 import { prefetchTabSheet } from '../Shared/tabSheetLazy';
@@ -1724,7 +1726,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               // or its console errors are a mark on its corner.
               <span className="relative flex flex-shrink-0">
                 <BrowserTabIcon paneId={pane.id} url={pane.url || getBrowserPaneUrl(pane.id) || ''} />
-                <BrowserTabCornerMark paneId={pane.id} />
+                <BrowserTabCornerMark paneId={pane.id} sound={isSquareInactive || browserExtrasClass !== ''} />
               </span>
             ) : isClaudeCodeTab ? (
               <span className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
@@ -1804,6 +1806,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               <span className={`tab-extras ${isSquareInactive ? 'hidden' : browserExtrasClass}`}>
                 {!denseBrowserExtras && <BrowserTabTakeControl paneId={pane.id} />}
                 <BrowserTabMenuButton paneId={pane.id} />
+                {!denseBrowserExtras && <PageSoundButton contextId={getBrowserContextFromPaneId(pane.id)} whenQuiet />}
               </span>
             )}
             {/* ZONE 3, THE SLOT: one signal at rest, one command under the

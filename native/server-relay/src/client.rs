@@ -14,9 +14,10 @@ use tokio::time::{sleep, Instant};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message as Frame;
 
+use crate::dial::Addresses;
 use crate::identity::{create_host_proof, KeyError, HOST_PROOF_HEADER};
 use crate::js;
-use crate::local::{close, unlimited, Tunnel};
+use crate::local::{close, Tunnel};
 use crate::protocol::{self, Message, Role, BAD_MESSAGE_CLOSE, PING_FRAME};
 use crate::proxy::{Local, LocalEvent, Log, ProxyOptions, ProxyTube, TaskId};
 use crate::ws::WsClose;
@@ -82,17 +83,31 @@ pub trait Dialer: Send + 'static {
     fn dial(&mut self, url: String, proof: String) -> Thread;
 }
 
-pub struct WebSocketDialer;
+#[derive(Clone, Default)]
+pub struct WebSocketDialer {
+    addresses: Addresses,
+}
+
+impl WebSocketDialer {
+    /// Dials these addresses in this order, whatever the name in the URL says.
+    #[doc(hidden)]
+    pub fn resolving_to(addrs: Vec<std::net::SocketAddr>) -> Self {
+        let mut dialer = Self::default();
+        dialer.addresses.fixed = Some(addrs);
+        dialer
+    }
+}
 
 impl Dialer for WebSocketDialer {
     fn dial(&mut self, url: String, proof: String) -> Thread {
         let (outgoing, mut commands) = mpsc::unbounded_channel();
         let (events, incoming) = mpsc::unbounded_channel();
+        let addresses = self.addresses.clone();
         tokio::spawn(async move {
             let connect = async {
                 let mut request = url.into_client_request().ok()?;
                 request.headers_mut().insert(HOST_PROOF_HEADER, proof.parse().ok()?);
-                tokio_tungstenite::connect_async_with_config(request, Some(unlimited()), false).await.ok()
+                addresses.open(request).await
             };
             tokio::pin!(connect);
             let connected = tokio::select! {
@@ -100,7 +115,7 @@ impl Dialer for WebSocketDialer {
                 // Closed or dropped during the handshake.
                 _ = commands.recv() => None,
             };
-            let Some((mut ws, _)) = connected else {
+            let Some(mut ws) = connected else {
                 let _ = events.send(Incoming::Closed);
                 return;
             };
@@ -253,7 +268,7 @@ impl RelayClient {
         let (events, local_events) = mpsc::unbounded_channel();
         // Self signed certificate of the loopback listener: see `Tunnel::new`.
         let tunnel = Tunnel::new(events, options.proxy.tunnel_tls).map_err(ClientError::Http)?;
-        Self::with_transport(options, store, WebSocketDialer, tunnel, local_events)
+        Self::with_transport(options, store, WebSocketDialer::default(), tunnel, local_events)
     }
 
     /// The same with both ends injected.

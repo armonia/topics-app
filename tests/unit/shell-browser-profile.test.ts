@@ -7,7 +7,7 @@
  * @covers BROWSER-PROFILE-01, BROWSER-PROFILE-02, BROWSER-PROFILE-03, BROWSER-PROFILE-04
  */
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isPersonBrowserContext, newBrowserContextId } from '../../client/src/state/pane/adapters/paneConfig';
 
@@ -36,7 +36,9 @@ describe('browser profiles', () => {
   });
 
   test('no cookie leaves but through the open site', () => {
-    const panes = shell('browser_panes.rs');
+    // Every file of the panes: a second reader could sit in any of them.
+    const parts = readdirSync(join(root, 'desktop-tauri/src-tauri/src/browser_panes')).map((f) => `browser_panes/${f}`);
+    const panes = ['browser_panes.rs', ...parts].map(shell).join('\n');
     expect(body(panes, 'browser_pane_get_cookies')).toContain('jar.retain(|c| belongs_to(');
     // The whole jar is read by one function, and only the shell calls it.
     expect(panes.match(/[^_]cookies_get_blocking\(&wv\)/g)).toHaveLength(3);
@@ -44,7 +46,7 @@ describe('browser profiles', () => {
 
   test('the commands are registered, the import runs at launch, the check runs in CI', () => {
     const lib = shell('lib.rs');
-    for (const name of ['browser_agent_may_open', 'browser_keep_separate']) expect(lib).toContain(`browser_panes::${name},`);
+    for (const name of ['browser_agent_may_open', 'browser_keep_separate']) expect(lib).toContain(`browser_panes::data_stores::${name},`);
     expect(lib).toContain('browser_panes::import_sign_ins(app.handle())');
     expect(read('.github/workflows/tauri-macos-check.yml')).toContain('cargo run --example pane_profile');
   });
