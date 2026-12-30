@@ -5117,9 +5117,11 @@ ferme», prima del Profilo, con il glifo `Hourglass` della sezione «Attende te�
   SHALL aprire la pagina Da guardare (il Now dell'Inbox, evento
   `topics:open-inbox`) invece di restare muta (mobile-chrome-feedback A5): le
   altre porte NON SHALL spostarsi quando il numero cambia.
+- A coda vuota la porta SHALL dire dove porta: il nome e il numero della
+  campanella («Da guardare», e quante cose ci sono dentro), dalla stessa lettura.
 - Il nome accessibile della porta SHALL portare il numero, zero compreso
-  («Chat ferme ad aspettarti: 3», «…: 0»): il numero sulla porta è solo disegnato, e il
-  titolo resta il suggerimento.
+  («Chat ferme ad aspettarti: 3», «Da guardare: 0»): il numero sulla porta è solo
+  disegnato, e il titolo resta il suggerimento.
 - Le parole SHALL distinguere i due conti: la porta dice le chat FERME, la
   campanella quante cose da guardare sono «da decidere» (card, decisioni,
   domande). Due numeri diversi non SHALL avere lo stesso nome.
