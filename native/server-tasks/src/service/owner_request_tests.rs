@@ -106,6 +106,21 @@ fn a_card_that_names_the_owner_is_protected_without_a_quote() {
     assert!(check_archive_owner_quote(&db, "named", false, "archivio perché «il banner di benvenuto» è già sul sito").is_ok());
 }
 
+/// Two quotes on one line cut the second window inside a guillemet: archiving or merging such a card answered 500.
+#[test]
+fn a_second_quote_on_the_same_line_does_not_break_the_archive() {
+    let db = with_project();
+    db.execute("UPDATE people SET display_name = 'Ann Example' WHERE id = (SELECT person_id FROM installation_owners WHERE is_default = 1)", []).unwrap();
+    card(&db, "twice", "agent", "a card an agent wrote");
+    db.execute(
+        "UPDATE tasks SET description = 'Ann, 17/12: «attiva il banner di benvenuto» nella chat «Sito e pagina home»' WHERE id = 'twice'",
+        [],
+    )
+    .unwrap();
+    assert!(owner_words_of(&db, "twice").unwrap().contains(&"attiva il banner di benvenuto".to_string()));
+    assert!(check_archive_owner_quote(&db, "twice", false, "archivio perché «il banner di benvenuto» è già sul sito").is_ok());
+}
+
 #[test]
 fn a_name_that_is_not_the_owners_does_not_protect_the_card() {
     let db = with_project();
