@@ -45,6 +45,7 @@ export type Finding = {
     | "sha-missing"
     | "sha-unverifiable"
     | "sha-off-main"
+    | "sha-unpublished"
     | "migration-missing"
     | "migration-belongs-elsewhere"
     | "file-missing"
@@ -55,6 +56,8 @@ export type Finding = {
     | "nothing-to-check";
   detail: string;
 };
+
+export type OffMain = { repo: string; branches: readonly string[]; unpublished?: boolean };
 
 export interface RepoSearchContext {
   /** Additional repository directories known to the server. */
@@ -78,9 +81,10 @@ export interface RepoProbe {
   /**
    * A cited commit that lives ONLY in another repository, off that repository's
    * default branch: which repo and which branches hold it. `null` = on main, in
-   * the card's own repo, or unknown (no accusation).
+   * the card's own repo, or unknown (no accusation). `unpublished` is set only
+   * when origin and GitHub both answered: no such branch there, no pull request.
    */
-  shaOffMain?(sha: string): { repo: string; branches: readonly string[] } | null;
+  shaOffMain?(sha: string): OffMain | null;
   /** File names under `server/db/migrations`. */
   migrations(): readonly string[];
   /**
@@ -339,10 +343,15 @@ export function checkReport(report: string, probe: RepoProbe, knownIds?: Readonl
         const off = probe.shaOffMain?.(c.value);
         if (off) {
           const where = off.branches.length > 0 ? `sul ramo ${off.branches.join(", ")}` : "fuori da ogni ramo";
-          findings.push({
-            code: "sha-off-main",
-            detail: `il commit ${c.value} sta solo ${where} di ${off.repo}: chiudere la card non lo porta su main`,
-          });
+          findings.push(off.unpublished
+            ? {
+                code: "sha-unpublished",
+                detail: `il commit ${c.value} sta solo ${where} di ${off.repo}, che non e' su origin e non ha una PR: pubblica il ramo e apri la PR`,
+              }
+            : {
+                code: "sha-off-main",
+                detail: `il commit ${c.value} sta solo ${where} di ${off.repo}: chiudere la card non lo porta su main`,
+              });
         }
         continue;
       }
@@ -480,4 +489,15 @@ export function checkReport(report: string, probe: RepoProbe, knownIds?: Readonl
     });
   }
   return findings;
+}
+
+/**
+ * The one finding that sends a delivery back: work cited on a branch nobody
+ * else can read. Everything else stays a note for the reviewer.
+ */
+export function unpublishedRefusal(reports: readonly string[], probe: RepoProbe, knownIds?: ReadonlySet<string>): string | null {
+  const found = reports.flatMap((r) => checkReport(r, probe, knownIds)).filter((f) => f.code === "sha-unpublished");
+  if (found.length === 0) return null;
+  const lines = [...new Set(found.map((f) => f.detail))].slice(0, 3).join("; ");
+  return `${lines}. Then set status='review' again; if you cannot publish it, ask the person with options.`;
 }
