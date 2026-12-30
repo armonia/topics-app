@@ -4,7 +4,7 @@
  * @covers KANBAN-108
  */
 import { describe, expect, test } from 'bun:test';
-import { anchorScroll, between, frameOf, onScreen, type Box } from './zoomFlight';
+import { along, anchorScroll, between, frameOf, HOP_TRAVEL, hopPath, onScreen, seedOf, windowOf, type Box } from './zoomFlight';
 
 const box = (left: number, top: number, width: number, height: number): Box => ({ left, top, width, height });
 const clip = box(0, 100, 300, 500);
@@ -39,6 +39,27 @@ test('a card half under its column head lands cut as the real one is', () => {
 test('a flight interrupted halfway starts again from where it is', () => {
   expect(between(box(0, 0, 10, 10), box(100, 200, 210, 110), 0.5)).toEqual(box(50, 100, 110, 60));
   expect(between(box(0, 0, 10, 10), box(100, 200, 210, 110), 1)).toEqual(box(100, 200, 210, 110));
+});
+
+describe('a change of container', () => {
+  const tile = Array.from({ length: 40 }, (_, i) => box(20 + (i % 10) * 16, 60 + Math.floor(i / 10) * 16, 13, 13));
+  const rows = Array.from({ length: 40 }, (_, i) => box(300 + (i % 4) * 260, 110 + Math.floor(i / 4) * 34, 250, 30));
+  test('only squares travel, and a card is wider than its square only once it is home', () => {
+    const [, lands] = HOP_TRAVEL.open;
+    for (let t = 0; t <= lands; t += 0.05) for (const [i, row] of rows.entries()) expect(along(hopPath('open', tile[i]!, seedOf(row)), t).width).toBeLessThanOrEqual(13);
+    expect(along(hopPath('open', tile[7]!, seedOf(rows[7]!)), lands)).toEqual(seedOf(rows[7]!));
+    expect(along(hopPath('open', tile[7]!, seedOf(rows[7]!)), 1)).toEqual(seedOf(rows[7]!));
+  });
+  test('going back the square waits for its card to close', () => {
+    const [leaves] = HOP_TRAVEL.close;
+    expect(along(hopPath('close', seedOf(rows[3]!), tile[3]!), leaves / 2)).toEqual(seedOf(rows[3]!));
+    expect(along(hopPath('close', seedOf(rows[3]!), tile[3]!), 1)).toEqual(tile[3]!);
+  });
+  test('the card opens in its own place, from its square', () => {
+    const row = rows[0]!;
+    expect(windowOf(row, seedOf(row), 0)).toBe('inset(10px 231px 10px 9px round 0px)');
+    expect(windowOf(row, row, 6)).toBe('inset(0px 0px 0px 0px round 6px)');
+  });
 });
 
 describe('the anchor', () => {

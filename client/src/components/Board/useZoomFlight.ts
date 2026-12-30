@@ -13,8 +13,11 @@
  *     with the smaller form fading on top. The real ones wait, invisible, in
  *     their place, and the shell gives way to the new one.
  *
- * Both layouts are real ones, so on the way no card runs over the next: a row
- * that ends below the column slides past its edge at its own distance.
+ * In the same container both layouts keep the order, so on the way no card runs
+ * over the next: a row that ends below the column slides past its edge at its
+ * own distance. When the cards change container (the tiles of the projects, the
+ * columns of the states) the ways cross: there only the squares travel, and a
+ * card opens, or closes, in its own place (`Hop`, zoomFlight.ts).
  *
  * WHAT IT COSTS is kept to what is in view. Squares that move alike (all those
  * of a tile) are one layer with one animation; the clip and the radius are read
@@ -31,7 +34,9 @@ import { setFlying } from '../../lib/afterFlight';
 import { roomUnderBar } from '../../lib/contentUnderBar';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 import { HELD, HOLDS_ATTR } from './zoomHeld';
-import { anchorScroll, areaOf, between, frameOf, intersect, onScreen, type Box, type Spot } from './zoomFlight';
+import {
+  along, anchorScroll, areaOf, frameOf, HOP_TRAVEL, hopPath, intersect, onScreen, SEED, seedOf, windowOf, type Box, type Hop, type Path, type Spot,
+} from './zoomFlight';
 
 /** `slot`: a card with no element of its own (a virtual row not drawn, a card behind «show more»). `part`: a piece that travels as it is. `box`: a version, which grows like a card and whose squares travel on their own. */
 type Kind = 'card' | 'square' | 'slot' | 'part' | 'box' | 'tile';
@@ -50,9 +55,11 @@ interface Form extends Spot {
 }
 type Forms = Map<string, Form>;
 
-interface Item { from: Box; to: Box; cover: HTMLElement | null }
+/** `look`: it travels as a square, whatever it grows into. */
+interface Item { path: Path; cover: HTMLElement | null; look?: string }
 interface Flight { items: Map<string, Item>; animations: Animation[]; clock: Animation; layers: HTMLElement[] }
-interface Pending { anchor: string | null; was: number; before: Forms | null; shell: Shell | null; old: Flight | null }
+/** `fold`: something opened or closed in its place, so its cards stay in their container. */
+interface Pending { anchor: string | null; was: number; before: Forms | null; shell: Shell | null; old: Flight | null; fold: boolean }
 interface Shell { root: HTMLElement; frames: Map<string, HTMLElement>; scrolls: [HTMLElement, number, number][]; columns: string }
 
 /** On the row, while its real cards wait for their copies (index.css). `NEW`: a card nothing flies into shows by itself. */
@@ -196,7 +203,8 @@ const shift = (from: Box, to: Box): string => `translate(${from.left - to.left}p
 class Squads {
   private all = new Map<string, { layer: HTMLElement; frames: Keyframe[] }>();
   constructor(private front: HTMLElement, private origin: Box) {}
-  add(id: string, a: Form, from: Box, to: Box, seen: [number, number]): void {
+  /** `travel`: the moments it leaves and lands. */
+  add(id: string, a: Form, from: Box, to: Box, seen: [number, number], travel: readonly [number, number]): void {
     const scale = from.width / to.width;
     const still = Math.abs(scale - 1) < 0.01;
     const key = still ? `${Math.round(from.left - to.left)},${Math.round(from.top - to.top)},${seen}` : id;
@@ -204,7 +212,8 @@ class Squads {
     if (!squad) {
       const el = document.createElement('div');
       Object.assign(el.style, { position: 'absolute', inset: '0', transformOrigin: `${to.left - this.origin.left}px ${to.top - this.origin.top}px` });
-      squad = { layer: el, frames: [{ transform: still ? shift(from, to) : `${shift(from, to)} scale(${scale})`, opacity: seen[0] }, { transform: 'none', opacity: seen[1] }] };
+      const start = { transform: still ? shift(from, to) : `${shift(from, to)} scale(${scale})`, opacity: seen[0] }, end = { transform: 'none', opacity: seen[1] };
+      squad = { layer: el, frames: [start, ...(travel[0] > 0 ? [{ ...start, offset: travel[0] }] : []), ...(travel[1] < 1 ? [{ ...end, offset: travel[1] }] : []), end] };
       this.all.set(key, squad);
     }
     const square = document.createElement('span');
@@ -314,7 +323,9 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
       for (const [key, item] of now.items) {
         const form = forms.get(key);
         if (!form) continue;
-        form.box = between(item.from, item.to, t);
+        form.box = along(item.path, t);
+        // Still a square on its way: that is what the next flight starts from.
+        if (item.look && form.box.width <= SEED * 2.5) Object.assign(form, { kind: 'square', look: item.look });
         form.clip = rowBox;
         form.cover = covers.get(key);
       }
@@ -323,7 +334,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     const reading = row.scrollTop > 4 ? [...forms].find(([key, h]) => key.startsWith('h:') && h.box.top >= rowBox.top)?.[0].slice(2) ?? null : null;
     const at = anchor ?? reading;
     const head = at === null ? undefined : forms.get(`h:${at}`);
-    const p: Pending = { anchor: head ? at : null, was: head ? Math.max(head.box.top, rowBox.top + 8) : 0, before: null, shell: null, old: now };
+    const p: Pending = { anchor: head ? at : null, was: head ? Math.max(head.box.top, rowBox.top + 8) : 0, before: null, shell: null, old: now, fold: false };
     pending.current = p;
     busy.current = true;
     setFlying(true);
@@ -336,7 +347,9 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
   const play = useCallback((row: HTMLElement, p: Pending) => {
     const area = boxOf(row.parentElement!), rowBox = viewOf(row);
     const before = p.before!, shell = p.shell!, after = collect(row);
-    const steady = shell.columns !== '' && shell.columns === columnsOf(row);
+    const columns = columnsOf(row), steady = shell.columns !== '' && shell.columns === columns;
+    const hop: Hop | null = steady || p.fold || row.querySelector('[data-zoom-group][data-open]') ? null : columns !== '' ? 'open' : shell.columns !== '' ? 'close' : 'level';
+    const [leaves, lands] = HOP_TRAVEL[hop ?? 'level'];
     const back = layer(rowBox, area, 0), front = layer(rowBox, area, 2);
     const squads = new Squads(front, rowBox);
     const items = new Map<string, Item>(), jobs: [HTMLElement, Keyframe[], number?][] = [], fresh: HTMLElement[] = [];
@@ -345,6 +358,43 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     const slide = (key: string, form: Form, from: Box, to: Box, seen: [number, number]) => {
       const wrap = copyIn(front, form, rowBox, key);
       run(wrap, [{ transform: shift(from, form.laid), opacity: seen[0] }, { transform: shift(to, form.laid), opacity: seen[1] }]);
+    };
+
+    /** What stays behind fades where it stands; in a hop before anything passes over it. */
+    const leave = (key: string, form: Form) => {
+      const wrap = copyIn(front, form, rowBox, key), transform = shift(form.box, form.laid);
+      run(wrap, hop ? [{ transform, opacity: 1 }, { transform, opacity: 0, offset: 0.3 }, { transform, opacity: 0 }] : [{ transform, opacity: 1 }, { transform, opacity: 0 }]);
+    };
+    /** One square on its own path; `ends`: how much of it is seen where it leaves and where it lands. */
+    const fleck = (id: string, look: string, path: Path, ends: [number, number], opened: boolean) => {
+      const to = path[path.length - 1]![1], el = document.createElement('span');
+      el.className = look;
+      el.setAttribute('data-zoom-copy', id);
+      place(el, to, rowBox);
+      el.style.transformOrigin = '0 0';
+      front.append(el);
+      run(el, path.map(([offset, at]) => ({ offset, transform: `${shift(at, to)} scale(${at.width / to.width})`, opacity: offset === 1 && opened ? 0 : offset <= leaves ? ends[0] : ends[1] })));
+    };
+    /** A card in a hop: its square goes, and the card opens or closes where it belongs. */
+    const hopCard = (id: string, a: Form, b: Form, seen: [number, number]): boolean => {
+      const look = a.kind === 'square' ? a.look : b.kind === 'square' ? b.look : null;
+      if (look === null || hop === null) return false;
+      const from = b.kind === 'square' ? b.box : seedOf(b.laid), to = a.kind === 'square' ? a.box : seedOf(a.laid);
+      const path = hopPath(hop, from, to), opens = a.kind === 'card' && seen[1] === 1;
+      if (b.kind === 'card' && b.copy && seen[0] === 1) {
+        // Before its square, so the square is drawn over it.
+        const wrap = copyIn(front, b, rowBox, `c:${id}`), shut = windowOf(b.laid, intersect(from, b.clip), 0);
+        run(wrap, [{ clipPath: windowOf(b.laid, intersect(b.box, b.clip), b.radius), opacity: 1 }, { clipPath: shut, opacity: 1, offset: leaves }, { clipPath: shut, opacity: 0, offset: leaves + 0.01 }, { clipPath: shut, opacity: 0 }]);
+      }
+      fleck(id, look, path, seen, opens);
+      items.set(`c:${id}`, { path: opens ? [...path.slice(0, -1), [1, a.box]] : path, cover: null, look });
+      if (opens) {
+        // The real card, not a copy: it does not move, it is only uncovered.
+        fresh.push(a.el);
+        const shut = windowOf(a.laid, intersect(to, a.clip), 0);
+        run(a.el, [{ clipPath: shut, opacity: 0 }, { clipPath: shut, opacity: 0, offset: lands - 0.01 }, { clipPath: shut, opacity: 1, offset: lands }, { clipPath: windowOf(a.laid, a.laid, a.radius), opacity: 1 }]);
+      }
+      return true;
     };
 
     for (const [key, a] of after) {
@@ -359,7 +409,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
       const seenBefore = onScreen(b);
       if (!seenBefore && !seenAfter) continue;
       const from = b.box, to = a.box;
-      const item: Item = { from, to, cover: null };
+      const item: Item = { path: [[0, from], [1, to]], cover: null };
 
       if (a.kind === 'tile') {
         // A lane of the grouped columns has no frame: the tile's one fades as it gets there.
@@ -379,8 +429,16 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
       // Behind «show more» a card has no form of its own: it fades at that end. So does one that leaves the view.
       const held = (f: Form) => f.kind === 'slot' && f.el.hasAttribute(HOLDS_ATTR);
       const seen: [number, number] = [seenBefore && !held(b) ? 1 : 0, seenAfter && !held(a) ? 1 : 0];
+      if (hop && (a.kind === 'part' || a.kind === 'box')) {
+        // Words do not cross the board: a name, a version goes where it was and comes where it is.
+        if (seenAfter) fresh.push(a.el);
+        if (seenBefore && b.copy) leave(key, b);
+        continue;
+      }
+      if (hop && a.kind !== b.kind && hopCard(key.slice(2), a, b, seen)) continue;
       if (a.kind === 'square' && b.kind === 'square') {
-        squads.add(key.slice(2), a, from, to, seen);
+        squads.add(key.slice(2), a, from, to, seen, [leaves, lands]);
+        if (hop) item.path = hopPath(hop, from, to);
         items.set(key, item);
         continue;
       }
@@ -412,8 +470,8 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     // What was in view and is nowhere now leaves by fading where it stands.
     for (const [key, b] of before) {
       if (b.kind === 'tile' || after.has(key) || !onScreen(b) || (b.kind !== 'square' && !b.copy)) continue;
-      if (b.kind === 'square') squads.add(key.slice(2), b, b.box, b.box, [1, 0]);
-      else slide(key, b, b.box, b.box, [1, 0]);
+      if (b.kind === 'square') squads.add(key.slice(2), b, b.box, b.box, [1, 0], [0, 1]);
+      else leave(key, b);
     }
     squads.launch(run);
 
@@ -422,7 +480,8 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     for (const key of items.keys()) shell.frames.get(key)?.style.setProperty('visibility', 'hidden');
     drop(p.old);
     p.old = null;
-    place(shell.root, rowBox, area);
+    // The shell is the whole row, its room under the bar included; the flight is cut on what is seen of it.
+    place(shell.root, boxOf(row), area);
     // The same columns before and after: the old shell stays under the new one until it is whole, so nothing standing still blinks.
     Object.assign(shell.root.style, { pointerEvents: 'none', zIndex: steady ? '0' : '2', visibility: 'visible' });
     for (const [name, value] of [['aria-hidden', 'true'], ['data-zoom-layer', '']] as const) shell.root.setAttribute(name, value);
@@ -434,9 +493,14 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     row.setAttribute(FLYING, '');
     Object.assign(row.style, { opacity: '', position: 'relative', zIndex: '1' });
     const old = Number(shell.root.style.opacity || 1);
-    jobs.push([shell.root, steady ? [{ opacity: old }, { opacity: old, offset: 0.5 }, { opacity: 0 }] : [{ opacity: old }, { opacity: 0 }], steady ? MOTION.slow : MOTION.base]);
-    const fly = (el: HTMLElement, frames: Keyframe[], duration: number = MOTION.slow) => animateEl(el, frames, { duration, easing: EASE.standard, fill: 'both' });
-    const clock = fly(row, [{ opacity: 0 }, { opacity: 1, offset: steady ? 0.5 : 1 }, { opacity: 1 }]);
+    // In a hop the two grounds never show through each other: one is gone, then the other comes, its names once the squares are home.
+    const gone = hop === 'close' ? [leaves, leaves + 0.2] : [0, 0.3], comes = hop === 'open' ? [0.45, lands + 0.1] : [lands - 0.06, 1];
+    const whole: number = hop ? MOTION.base * 2 : MOTION.slow;
+    jobs.push([shell.root, hop ? [{ opacity: old }, { opacity: old, offset: gone[0] }, { opacity: 0, offset: gone[1] }, { opacity: 0 }]
+      : steady ? [{ opacity: old }, { opacity: old, offset: 0.5 }, { opacity: 0 }] : [{ opacity: old }, { opacity: 0 }], hop || steady ? whole : MOTION.base]);
+    const fly = (el: HTMLElement, frames: Keyframe[], duration: number = whole) => animateEl(el, frames, { duration, easing: EASE.standard, fill: 'both' });
+    const clock = fly(row, hop ? [{ opacity: 0 }, { opacity: 0, offset: comes[0] }, { opacity: 1, offset: comes[1] }, ...(comes[1]! < 1 ? [{ opacity: 1 }] : [])]
+      : [{ opacity: 0 }, { opacity: 1, offset: steady ? 0.5 : 1 }, { opacity: 1 }]);
     const layers = [back, front, shell.root];
     pending.current = null;
     if (!clock) { for (const l of layers) l.remove(); land(); return; }
@@ -471,6 +535,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
 
   const fold = useCallback((change: () => void) => {
     capture(null);
+    if (pending.current) pending.current.fold = true;
     flushSync(change);
     launch();
   }, [capture, launch]);

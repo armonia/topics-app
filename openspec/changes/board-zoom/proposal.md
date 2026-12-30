@@ -9,6 +9,7 @@ Con una trentina di progetti e più di duecento card la board non si legge in un
 - **Versioni**: gli stessi riquadri con le versioni vere; una versione apre il suo pannello.
 - **Apertura sul posto**: un progetto premuto si allarga a tutta la riga e mostra le sue colonne vere, con gli altri intorno.
 - **Continuità**: cambiando livello ogni card in vista cresce o si restringe da dov'è a dove va.
+- **Quando cambia il contenitore** (dai riquadri dei progetti alle colonne degli stati, e ritorno) viaggia solo il quadratino: il titolo si apre quando è arrivato, o si chiude prima di partire. Così nessuna scritta passa sopra un'altra.
 - **Ciò che è chiuso resta visibile**: una versione, un gruppo «In attesa», un progetto chiuso mostrano un quadratino per card; aprendoli diventano righe, e un quadratino premuto apre la sua card. A ogni livello ogni card ha una forma.
 - **Il cursore non cambia mai il layout** scelto (Kanban o Lista): un cursore che lo faceva fu tolto il 9/11 proprio per questo.
 - **Cursore**: ogni scatto è una cella col suo nome; si preme, si trascina, risponde a frecce, Home, Fine, `+`, `-` e al pizzico sul trackpad.
@@ -29,7 +30,7 @@ Con una trentina di progetti e più di duecento card la board non si legge in un
 
 - A «Titoli» il titolo prende tutta la larghezza; progetto, canale e agente stanno in una seconda riga piccola, la priorità è un segno.
 - La Review resta in due parti anche in un progetto aperto sul posto; a «Titoli» anche le card che vanno avanti da sole sono una riga.
-- A uno schermo molto largo le colonne si fermano alla loro larghezza di lettura, in un progetto aperto come nella board intera: è il tetto che c'era.
+- A uno schermo molto largo le colonne della board intera si fermano alla loro larghezza di lettura; dentro un progetto aperto si dividono tutto il riquadro.
 - Lingua e misure dello schermo le ascolta un posto solo per tutta l'app (`lib/windowStore.ts`): prima ogni card aggiungeva decine di ascoltatori, ed era metà dell'attesa.
 
 ## Non ancora specificato

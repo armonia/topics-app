@@ -28,6 +28,44 @@ export function between(from: Box, to: Box, t: number): Box {
   return { left: mix(from.left, to.left), top: mix(from.top, to.top), width: mix(from.width, to.width), height: mix(from.height, to.height) };
 }
 
+/** A flight as the places it goes through, each at its moment (0 to 1). */
+export type Path = readonly (readonly [at: number, box: Box])[];
+
+/** Where on its path a form is after `t` of the flight. */
+export function along(path: Path, t: number): Box {
+  let last = path[0]!;
+  for (const stop of path) {
+    if (stop[0] >= t) return stop[0] === last[0] ? stop[1] : between(last[1], stop[1], (t - last[0]) / (stop[0] - last[0]));
+    last = stop;
+  }
+  return last[1];
+}
+
+/** The side of a card's square, and where it stands in the row of «Titles»: border, padding, and the line it is centred on. */
+export const SEED = 10;
+const SEED_LEFT = 9;
+const SEED_TOP = 10;
+
+/** The square a card grows out of, in its own place: the one its row draws, or the same corner of a taller card. */
+export function seedOf(card: Box): Box {
+  return { left: card.left + SEED_LEFT, top: card.top + SEED_TOP, width: SEED, height: SEED };
+}
+
+/**
+ * WHEN THE CARDS CHANGE CONTAINER (tiles of projects to columns of states) their
+ * ways cross, so nothing with words on it travels: the square does, alone, and
+ * the card opens out of it once it is home; going back it closes in place first.
+ * These are the moments the travel begins and ends.
+ */
+export type Hop = 'open' | 'close' | 'level';
+export const HOP_TRAVEL: Record<Hop, readonly [from: number, to: number]> = { open: [0, 0.62], close: [0.3, 0.86], level: [0, 0.8] };
+
+/** The path of a square in a hop: it waits, travels, and is there. */
+export function hopPath(hop: Hop, from: Box, to: Box): Path {
+  const [leaves, lands] = HOP_TRAVEL[hop];
+  return [[0, from], ...(leaves > 0 ? [[leaves, from] as const] : []), [lands, to], ...(lands < 1 ? [[1, to] as const] : [])];
+}
+
 /**
  * The frame that shows `form` (the big one, laid out where it belongs) as if it
  * were `shown`: moved onto its corner and cut to its size. `clip` cuts it
@@ -45,6 +83,11 @@ export function frameOf(form: Box, shown: Box, radius: number, clip?: Box): { tr
     transform: `translate(${shown.left - form.left}px, ${shown.top - form.top}px)`,
     clipPath: `inset(${inset.join(' ')} round ${radius}px)`,
   };
+}
+
+/** Cuts `form`, where it stands, to what is seen of it. */
+export function windowOf(form: Box, seen: Box, radius: number): string {
+  return frameOf(form, form, radius, seen).clipPath;
 }
 
 /** How far the page has to scroll so an anchor drawn at `now` is seen again at `was`, and the room missing at either end. */

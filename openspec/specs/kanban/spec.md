@@ -5609,7 +5609,9 @@ SHALL be drawn at it. The slider SHALL NOT change the layout the person chose.
 At every stop every card of the board SHALL have a form on the page: a card, or, for what is folded (a project, a
 version, a closed group), a square with the colour of how it stands, which opens its card. Changing stop, or
 unfolding, SHALL move each card from where it was to where it goes, growing or shrinking; with reduced motion
-nothing moves. A project pressed at «Projects» or «Versions» SHALL open in place on its own columns, with its head
+nothing moves. Where the cards change container (the tiles of the projects, the columns of the states) only their
+squares SHALL travel: a card opens once its square is in place, or closes before it leaves, and no written word
+SHALL pass over another. Work that is not the flight (a live push, what a card downloads) SHALL NOT stop it midway. A project pressed at «Projects» or «Versions» SHALL open in place on its own columns, with its head
 where it was, and Escape SHALL go one step back.
 
 #### Scenario: every card has a form at every stop
@@ -5624,6 +5626,14 @@ where it was, and Escape SHALL go one step back.
 #### Scenario: a project opens in place
 - **WHEN** the person presses a project at «Projects»
 - **THEN** its columns SHALL open with its head within 2 px of where it was, a card SHALL be draggable between them, and Escape SHALL close it
+
+#### Scenario: from the projects to the titles
+- **WHEN** the person goes from «Projects» to «Titles» on the board of every project, or back
+- **THEN** at no moment of the flight SHALL a title be drawn over another one
+
+#### Scenario: a project opened on an ultrawide board
+- **GIVEN** a board wider than 1920 px with a project opened in place
+- **THEN** its columns SHALL share the whole width of the tile, and on the whole board they SHALL keep their reading width
 
 #### Scenario: only the keyboard
 - **WHEN** the person moves the slider with the arrows, opens a project with Enter and walks the squares with the arrows
