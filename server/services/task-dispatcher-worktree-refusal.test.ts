@@ -192,4 +192,17 @@ describe("a refused worktree parks the card with the refusal, it is not retried 
     const comments = h.db.query("SELECT content FROM task_comments WHERE task_id = 't1'").all() as { content: string }[];
     expect(comments.some((c) => c.content.includes('model "sonnet"'))).toBe(true);
   });
+
+  it("a creation that never started costs the card no attempt and never parks it", async () => {
+    const h = harness(async () => { throw new Error("Worktree w never started: the line of creations is stuck"); });
+    h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true, dispatchRetryCap: 1 });
+    seedTask(h.db, "t1");
+
+    for (let i = 0; i < 3; i++) {
+      await h.dispatcher.tick(PID);
+      await flush();
+      const task = h.svc.get("t1")!.task;
+      expect([task.status, task.dispatchAttempts]).toEqual(["todo", 0]);
+    }
+  });
 });
