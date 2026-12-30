@@ -61,6 +61,15 @@ pub fn parse_question_block(text: &str) -> Option<Question> {
     })
 }
 
+/// The thread row of a question that offers buttons: the block `parse_question_block` reads.
+pub(crate) fn question_block(body: &str, options: &[&str]) -> String {
+    let flat = body.replace("\r\n", " ").replace('\n', " ");
+    let mut lines = vec!["```question".to_string(), trim(&flat).to_string()];
+    lines.extend(options.iter().map(|o| format!("- {o}")));
+    lines.push("```".into());
+    lines.join("\n")
+}
+
 /// Whether a question is for a person: its buttons are not all the board's own.
 pub fn question_asks_human<S: AsRef<str>>(options: Option<&[S]>) -> bool {
     options.is_some_and(|o| o.is_empty() || !o.iter().all(|label| is_board_action_label(Some(label.as_ref()))))
