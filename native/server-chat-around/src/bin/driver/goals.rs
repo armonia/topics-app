@@ -683,6 +683,7 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
                 pending_ask: v["pendingAsk"] == true,
                 goal_owns_turn: v["goalOwnsTurn"] == true,
                 asked_by: v["askedBy"].as_object().cloned().map(Value::Object),
+                requests: v["requests"].as_array().map(|list| list.iter().map(hook::OwedNudge::from_json).collect()),
             };
             let db = Db::new(Some(str_of(&arg(0)).into()), []);
             let codec: Arc<dyn RowCodec> = Arc::new(codec(2));

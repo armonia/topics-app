@@ -433,7 +433,7 @@ mod tests {
         rig.park(nudge("turn-end"));
         add_row(&rig.app, "person", 2).await;
         assert_eq!(rig.free().await, Vec::<Value>::new());
-        assert_eq!(owed_nudges(&rig.app).get("s").map(|o| o.text), Some("go on".into()), "owed to the next turn end");
+        assert_eq!(owed_nudges(&rig.app).get("s").map(|o| o.into_iter().map(|r| r.text).collect::<Vec<_>>()), Some(vec!["go on".to_string()]), "owed to the next turn end");
     }
 
     #[tokio::test(flavor = "multi_thread")]
