@@ -193,6 +193,7 @@ describe("a refused worktree parks the card with the refusal, it is not retried 
     expect(comments.some((c) => c.content.includes('model "sonnet"'))).toBe(true);
   });
 
+  /** @covers WORKTREE-24 */
   it("a creation that never started costs the card no attempt and never parks it", async () => {
     const h = harness(async () => { throw new Error("Worktree w never started: the line of creations is stuck"); });
     h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true, dispatchRetryCap: 1 });
