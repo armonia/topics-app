@@ -4646,6 +4646,15 @@ html.native-frost:not(.dark) .chrome-glass {
   -webkit-backdrop-filter: blur(14px) saturate(40%);
   backdrop-filter: blur(14px) saturate(40%);
 }
+/* Between the bar and the head the board's own air would show a slice of a card: while cards go by it is the page's
+ * ground, so they are behind the head, then behind the bar, and never read in between. */
+[data-content-under] .under-chrome-column > .under-chrome-column-head::before {
+  content: '';
+  position: absolute;
+  inset: calc(-0.75rem - 1px) -1px 100%;
+  background-color: var(--bg-surface);
+  pointer-events: none;
+}
 .dark .under-chrome-column > .under-chrome-column-head { background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #fff) 99%, transparent); }
 .under-chrome-column > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
 .under-chrome-aside { margin-top: var(--chat-gutter, 0px); }
@@ -5947,7 +5956,8 @@ details[open] > :not(summary) {
   }
   .board-phone-head ~ * { --chat-gutter: calc(var(--chrome-bar-h, 0px) + var(--board-head-h, 0px)); }
   /* A card's sheet covers the search too: it starts at the bar. */
-  .board-phone-head ~ :is(.under-chrome-aside, * .under-chrome-aside) { margin-top: var(--chrome-bar-h, 0px); }
+  .board-phone-head ~ .under-chrome-aside,
+  .board-phone-head ~ * .under-chrome-aside { margin-top: var(--chrome-bar-h, 0px); }
   [data-content-under] .board-phone-head {
     background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
     -webkit-backdrop-filter: blur(14px) saturate(150%);
