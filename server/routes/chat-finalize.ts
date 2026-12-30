@@ -675,7 +675,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
           }).then(async (verdict) => {
             if (verdict.ok) {
               const text = [verdict.continueWith, askToPin ? PIN_YOUR_QUESTION : null].filter(Boolean).join("\n\n");
-              if (!text) return;
+              // Called with no text too: an earlier request may still be owed.
               // ONE TURN PER TURN END, the goal loop first: the hook's
               // request is decided only once the goal loop has, and it
               // yields only when the goal loop really bought a turn. A goal

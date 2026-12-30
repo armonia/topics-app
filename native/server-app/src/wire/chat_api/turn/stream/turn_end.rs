@@ -125,11 +125,13 @@ impl Ports {
             ended_cleanly: flag("endedCleanly"),
             pending_ask: flag("pendingAsk"),
             goal_owns_turn: flag("goalOwnsTurn"),
+            asked_by: Some(request["askedBy"].clone()).filter(Value::is_object),
         };
-        let (app, asked_by) = (self.app.clone(), Some(request["askedBy"].clone()).filter(Value::is_object));
+        let app = self.app.clone();
         tokio::spawn(async move {
             let db = app.ctx.db.clone();
-            continue_after_turn_end_hook(&input, &db, Arc::new(Columns), &around::Resender { app, decided_on: input.turn_last_row_id.clone(), asked_by }).await;
+            let owed = crate::wire::turn_ceiling::owed_nudges(&app);
+            continue_after_turn_end_hook(&input, &db, Arc::new(Columns), &around::Resender { app, decided_on: input.turn_last_row_id.clone() }, &owed).await;
         });
     }
 

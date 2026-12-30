@@ -17,7 +17,7 @@ use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_chat::api::{TurnLedger, TurnSource};
 use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route, HELD_CHAT_RETRY};
 use topics_server_chat_around::goals::get_active_goal;
-use topics_server_chat_around::hook_continuation::last_row_id_of;
+use topics_server_chat_around::hook_continuation::{last_row_id_of, OwedNudges};
 use topics_server_core::js::now_ms;
 use topics_server_core::Db;
 use topics_server_fleet::machine::cpu::machine_cores;
@@ -168,6 +168,11 @@ pub(crate) async fn wait_place(app: &App, session_key: &str) -> bool {
 /// The body field of a parked `turn-end` nudge: the row it was decided on.
 pub(crate) const HOOK_NUDGE_AFTER: &str = "hookNudgeAfter";
 
+/// The `turn-end` requests the chats of this server are still owed.
+pub(crate) fn owed_nudges(app: &App) -> Arc<OwedNudges> {
+    app.services.get_or_put(OwedNudges::default)
+}
+
 /// A goal nudge that waited: the person may have stopped or replaced the goal
 /// meanwhile (`goalNudgeIsStale` of Bun).
 fn goal_is_gone(c: &Connection, session_key: &str, goal_id: &str) -> bool {
@@ -177,12 +182,14 @@ fn goal_is_gone(c: &Connection, session_key: &str, goal_id: &str) -> bool {
 }
 
 /// The chat route as a held message sees it. A `turn-end` nudge is a verdict on
-/// one row: when the chat has a newer one, it is dropped instead of posted. A
-/// goal nudge is dropped when its goal no longer runs. Asked before every try,
-/// since the chat may move on while the send waits out a turn.
+/// one row: when the chat has a newer one, it is not posted and is owed to the
+/// chat's next turn end. A goal nudge is dropped when its goal no longer runs.
+/// Asked before every try, since the chat may move on while the send waits out a
+/// turn.
 struct StillCurrent<R> {
     route: R,
     db: Db,
+    owed: Arc<OwedNudges>,
 }
 
 impl<R: Route + Sync> Route for StillCurrent<R> {
@@ -199,7 +206,9 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
                 let session = session_key.to_string();
                 let newest = self.db.read(move |c| Ok(last_row_id_of(c, &Columns, &session))).await.ok().flatten();
                 if newest.as_deref() != Some(decided_on) {
-                    println!("[turn-ceiling] {session_key}: held turn-end nudge dropped, the chat moved on while it waited");
+                    let asked_by = Some(body["hookAsker"].clone()).filter(Value::is_object);
+                    self.owed.owe_dropped(session_key, body["messages"][0]["content"].as_str().unwrap_or_default(), asked_by);
+                    println!("[turn-ceiling] {session_key}: held turn-end nudge dropped, the chat moved on while it waited: kept for the next turn end");
                     return Ok(Answer::Json { status: 200, body: json!({ "superseded": true }) });
                 }
             }
@@ -243,8 +252,8 @@ pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
         let app = app.clone();
         Box::pin(async move {
             let app = app.upgrade().ok_or("the server is closing")?;
-            let db = app.ctx.db.clone();
-            send_held(StillCurrent { route: Again(app), db }, HELD_CHAT_RETRY, session_key, payload, sender).await
+            let (db, owed) = (app.ctx.db.clone(), owed_nudges(&app));
+            send_held(StillCurrent { route: Again(app), db, owed },HELD_CHAT_RETRY, session_key, payload, sender).await
         })
     })
 }
@@ -312,9 +321,10 @@ mod tests {
         }
     }
 
-    fn sender(db: Db, route: Posted) -> SendHeld {
+    fn sender(app: &App, route: Posted) -> SendHeld {
         let every = Duration::from_millis(2);
-        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone() }, every, session_key, payload, from)))
+        let (db, owed) = (app.ctx.db.clone(), owed_nudges(app));
+        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone(), owed: owed.clone() }, every, session_key, payload, from)))
     }
 
     async fn add_row(app: &App, id: &'static str, order: i64) {
@@ -376,7 +386,7 @@ mod tests {
         }
 
         fn park(&self, payload: String) {
-            assert!(self.door.hold("s", "go on", payload, None, sender(self.app.ctx.db.clone(), self.posted.clone())));
+            assert!(self.door.hold("s", "go on", payload, None, sender(&self.app, self.posted.clone())));
         }
 
         /// Frees the machine and waits for the line to empty.
@@ -423,6 +433,7 @@ mod tests {
         rig.park(nudge("turn-end"));
         add_row(&rig.app, "person", 2).await;
         assert_eq!(rig.free().await, Vec::<Value>::new());
+        assert_eq!(owed_nudges(&rig.app).get("s").map(|o| o.text), Some("go on".into()), "owed to the next turn end");
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -25,6 +25,7 @@ import { createChatRouter } from "./chat";
 import { setGoal } from "../services/goals";
 import { listOpenQuestions } from "../services/open-questions";
 import { PIN_YOUR_QUESTION } from "../services/declared-wait";
+import { CARRIED_NUDGE_PREFIX, continueAfterTurnEndHook } from "../services/hook-continuation";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, Topic } from "../types";
 import type { LifecycleHookPayload, HookOutcome } from "../services/lifecycle-hooks";
@@ -331,6 +332,69 @@ describe("a turn-end hook that asks to carry on (HOOKS-04)", () => {
     release({ ok: true, continueWith: "stale verdict about T0" });
     await settle();
     expect(hookRows(h, sk)).toEqual([]);
+  });
+
+  test("a request dropped because the chat moved on goes at the next turn end", async () => {
+    let release: (v: HookOutcome) => void = () => {};
+    let first = true;
+    const h = await harness({
+      providerName: "topics",
+      // Asks once, like a guard that remembers it asked.
+      answer: () => {
+        if (!first) return Promise.resolve({ ok: true });
+        first = false;
+        return new Promise<HookOutcome>((r) => { release = r; });
+      },
+    });
+    const sk = "topic:turn-end-owed";
+    const t0 = await h.startTurn(sk);
+    end(t0, "done"); await settle();
+    const t1 = (await h.post(sk, "one more thing"))!;
+    release({ ok: true, continueWith: "close what you opened" });
+    await settle();
+    expect(hookRows(h, sk)).toEqual([]);
+    end(t1, "done too");
+    await nextTurn(h, t1);
+    await settle();
+    expect(hookRows(h, sk).map((u) => u.content)).toEqual([`${CARRIED_NUDGE_PREFIX}close what you opened`]);
+  });
+
+  test("a request that lost its turn end to the goal loop goes after the goal's turn", async () => {
+    let asks = 1;
+    const h = await harness({
+      providerName: "topics",
+      verdicts: ["continue", "met"],
+      answer: async () => (asks-- > 0 ? { ok: true, continueWith: "close what you opened" } : { ok: true }),
+    });
+    const sk = "topic:turn-end-owed-goal";
+    const t0 = await h.startTurn(sk);
+    setGoal(h.ctx.db as never, { topicId: `t-${sk}`, content: "finish the refactor" });
+    end(t0, "step done");
+    const goalTurn = await nextTurn(h, t0);
+    await settle();
+    expect(hookRows(h, sk)).toEqual([]);
+    end(goalTurn!, "all done");
+    await nextTurn(h, goalTurn!);
+    await settle();
+    expect(hookRows(h, sk).map((u) => u.content)).toEqual([`${CARRIED_NUDGE_PREFIX}close what you opened`]);
+  });
+
+  test("the same hook asking again replaces what was owed, and the log says so", async () => {
+    const db = (await createTestAppContext()).db;
+    const sent: string[] = [];
+    const lines: string[] = [];
+    const sk = "topic:turn-end-owed-replaced";
+    db.run("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES ('owed-row', ?, 'user', 'hi', 'now', 1)", [sk]);
+    const ask = (text: string, turnLastRowId: string, hook = "guard.sh") => continueAfterTurnEndHook(
+      { sessionKey: sk, subagentChat: false, text, askedBy: { hook, endOfWork: false }, chainLength: 0, turnLastRowId, endedCleanly: true, pendingAsk: false, goalOwnsTurn: false },
+      { db, resend: async (i) => { sent.push(i.text); }, log: (m) => lines.push(m) },
+    );
+    expect(await ask("old verdict", "gone")).toBe("stale");
+    expect(await ask("new verdict", "owed-row")).toBe("sent");
+    expect(sent).toEqual(["new verdict"]);
+    expect(lines.some((l) => l.includes("not needed: guard.sh asked again"))).toBe(true);
+    // Paid: the next quiet turn end sends nothing.
+    expect(await ask("", "owed-row")).toBe("nothing");
   });
 
   test("defect 4: a native sub-agent's chat is never continued by a hook", async () => {
