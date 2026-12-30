@@ -4075,8 +4075,15 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
    readable when it comes back, not pinned at opacity 0. */
 /* A question born while the window is away must be there when it is looked at. */
 .anims-paused .deck-enter,
+.anims-paused .late-rows,
 .anims-paused .stream-fade {
   animation: none !important;
+}
+/* Switched off, the loading rows would show at once: the flash they are kept back
+   for. A window that is not in use does without them, and their wait starts when
+   it is looked at. */
+.anims-paused .late-rows {
+  visibility: hidden;
 }
 
 /* `scrollbar-auto-hide` — desktop polish: scrollbars only paint on hover/focus */
