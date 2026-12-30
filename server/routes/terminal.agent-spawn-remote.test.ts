@@ -6,6 +6,7 @@
  * its branch lands in the parent and the parent's row retires.
  *
  * @covers SUBAGENT-28
+ * @covers SUBAGENT-43
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import * as net from "net";
@@ -185,6 +186,18 @@ test("a spawn in a git repo with origin and a free node starts remotely, never a
     const createRunBody = (calls[0] as { body: { baseBranch?: string | null; branchBundle?: string } }).body;
     expect(createRunBody.baseBranch).toBe(body.branch);
     expect(typeof createRunBody.branchBundle).toBe("string");
+
+    // A chat's child reads the person's own words under its mandate (SUBAGENT-43).
+    getDatabase().run(
+      "INSERT INTO messages (id, session_key, role, content, sort_order, timestamp, client_message_id) VALUES ('m1', 'topic:parent', 'user', 'keep the banner', 1, ?, '00000000-0000-4000-8000-000000000001')",
+      [new Date(Date.now() - 60_000).toISOString()],
+    );
+    const chatUrl = new URL("http://topics.test/api/sessions/topic%3Aparent/agents/spawn");
+    await router(
+      new Request(chatUrl, { method: "POST", headers: { "content-type": "application/json", "x-daemon-token": AGENT_TOKEN }, body: JSON.stringify({ prompt: "do it", cwd: childRepo, machine: "node" }) }),
+      chatUrl, chatUrl.pathname, "POST",
+    );
+    expect(JSON.stringify(calls[1])).toContain("keep the banner");
   } finally {
     try { closeDatabase(); } catch { /* best effort */ }
   }

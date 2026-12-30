@@ -16,13 +16,14 @@ import { conflictedFiles, failedTestNames, inspectDelivery } from "../../server/
 import { judgeNoCode, personSpokeAfterDelivery, proofLine, touchesPeopleOrMoney, type ThreadLine } from "../../server/services/scheduled-review-nocode";
 import {
   MAX_DIFF_CHUNKS, noProofMessage, redeliveryMessage, reviewScheduled, scheduledReviewDue, scheduledReviewMessage, splitMessage,
-  type InspectionReport, type ScheduledReviewCard, type ScheduledReviewDeps,
+  type InspectionReport, type ScheduledReviewCard, type ScheduledReviewDeps, type SenseVerdict,
 } from "../../server/services/scheduled-review";
 import { replayEligible, replayScheduledReview, type ReplayCard, type ReplayComment, type ReplayInput } from "../../server/services/scheduled-review-replay";
 import {
   buildSensePrompt, claimedMainShas, commitsSinceMain, deliveryClaimWords, deliveryDiff, diffIsClipped, falseMainClaims, isOnMain,
-  landIsDeniedInWords, mainClaimReviewNote, newSenseNonce, parseSense, runSense, senseModelFor, splitDiff, threadLinesOf,
+  earlierSendBack, landIsDeniedInWords, mainClaimReviewNote, newSenseNonce, parseSense, readCardVerdict, prMark, runSense, senseModelFor, splitDiff, threadLinesOf,
 } from "../../server/services/scheduled-review-sense";
+import OK_CASES from "./src/review/card-ok-cases.json";
 import { PERSON_ASK_CLASSES } from "../../shared/ask-class";
 import { REAL_DATA_RULE } from "../../shared/board";
 import { commentAuthorLabel } from "../../shared/comment-author";
@@ -167,7 +168,37 @@ test("the prompt byte for byte, clips on both ends included", async () => {
     const input = { title: "Card \"t\"", description: sentence(), thread: threads[i % threads.length]!, humanAsk: i % 3 ? "" : "Map?", diff: diffs[i % diffs.length]!, nonce: "abc123", options: options[i % options.length] };
     const bytes = Buffer.from(buildSensePrompt(input)).toString();
     expect(await rust("prompt", { input, policy: policy() })).toBe(bytes);
+    const asked = { ...input, prBody: i % 2 ? sentence() : threads[i % threads.length]!, origin: { requests: sentence(), otherCards: i % 3 ? sentence() : "", later: i % 4 ? sentence() : "", ...(i % 2 ? { delivered: sentence() } : {}) } };
+    expect(await rust("prompt", { input: asked, policy: policy() })).toBe(Buffer.from(buildSensePrompt(asked)).toString());
   }
+});
+
+/** @covers KANBAN-REVIEW-REQUESTS-02 */
+test("the card reviewer's verdict as it can be taken", async () => {
+  const verdicts: SenseVerdict[] = [
+    ...(OK_CASES as Array<[{ note?: string; requests?: string[] }, string]>).map(([answer]) => ({ kind: "ok" as const, note: "il diff fa ciò che chiede la card", ...answer })), // allow-italian: the default note
+    { kind: "reject", why: "the export is missing" }, { kind: "unmeasured", why: "timeout" },
+  ];
+  for (const verdict of verdicts) for (const [origin, originLost] of [[false, false], [true, false], [false, true]] as const) {
+    expect(await rust("cardVerdict", { verdict, origin, originLost })).toEqual(wire(readCardVerdict(verdict, { origin, originLost })));
+  }
+});
+
+/** @covers KANBAN-REVIEW-REQUESTS-01 */
+test("a send-back read again: the PR mark, the changed body, the agent's answer", async () => {
+  const marker = "Ripasso a orario su `abcdef12`";
+  const marked = `${marker}: write the reason\n\n${prMark("old body")}`;
+  const said = (author: string, content: string) => ({ author, content, kind: "comment", createdAt: null, quiet: false });
+  for (const thread of [[], [said("system", marked)], [said("system", marked), said("agent", "the reason is X")], [said("system", `${marker}: red gates`), said("agent", "why")]]) {
+    for (const body of [null, "old body", "old body, and why 🎉"]) {
+      expect(await rust("earlierSendBack", { comments: thread, marker, body, policy: policy() })).toEqual({
+        standing: await earlierSendBack(thread, marker, async () => body), mark: prMark(body),
+      });
+    }
+  }
+  expect(await rust("messages", { commit: "abcdef1234", report: null, earlier: marked, chunks: 2 })).toEqual([
+    null, redeliveryMessage("abcdef1234", marked), splitMessage("abcdef1234", 2), noProofMessage(),
+  ]);
 });
 
 test("the diff cut on file boundaries", async () => {
@@ -265,6 +296,7 @@ function randomScript() {
     thread: random() < 0.15 ? null : failing(random() < 0.1 ? null : some(["agent", "person", "other"] as const, 4).map((role) => ({ role, content: sentence(), at: pick(TIMES) }))),
     turnIsLive: random() < 0.07,
     decidedAfter: random() < 0.9 ? null : pick([0, 1, 2]),
+    roundsSpent: random() < 0.4, leftAtCap: random() < 0.05,
     bounce: random() < 0.85, answer: random() < 0.85, land: random() < 0.8, close: random() < 0.8,
     closeWithProof: random() < 0.2 ? null : random() < 0.8,
     record: random() < 0.93 ? null : "Error: no such table",
@@ -303,6 +335,9 @@ async function bunPass(card: ScheduledReviewCard, script: ReturnType<typeof rand
     decidedSince: () => { decided += 1; return script.decidedAfter !== null && decided > script.decidedAfter; },
     bounce: write("bounce", script.bounce),
     answer: write("answer", script.answer),
+    roundsSpent: () => script.roundsSpent,
+    leftAtCap: () => script.leftAtCap,
+    sayCapped: (_c, why) => { trace.push(["sayCapped", why]); },
     clear: (_c, note) => { trace.push(["clear", note]); },
     land: async () => { trace.push(["land", ""]); return script.land; },
     close: write("close", script.close),

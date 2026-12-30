@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, Row};
-use topics_server_shared::shared::prompt_number::{has_machine_mark, machine_row_sql, CARD_NOTICE_SQL};
+use topics_server_shared::shared::prompt_number::{has_machine_mark, is_agent_block, machine_row_sql, AUDIT_NOTICE_SQL, CARD_NOTICE_SQL};
 
 use super::phrase::{read_close_phrase, Reading, Said};
 use crate::external::util::js_trim;
@@ -64,7 +64,7 @@ fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
     if has("dispatched-envelope") && content.is_some_and(|c| c.contains(CHANNEL_AUTHOR)) {
         return Opener::Person;
     }
-    if has_machine_mark(Some(&marks)) || has("agent-message") {
+    if has_machine_mark(Some(&marks)) || list.iter().any(is_agent_block) {
         return Opener::News;
     }
     if has("tool-budget-resume") {
@@ -72,6 +72,11 @@ fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
     } else {
         Opener::Person
     }
+}
+
+/// Did a person open this `user` row? Wakes, nudges and agents' messages did not.
+pub(crate) fn is_person_row(content: &str, marks: Option<&str>) -> bool {
+    opener_of(Some(content), marks) == Opener::Person
 }
 
 struct TailRow {
@@ -85,6 +90,8 @@ struct TailRow {
     marks: Option<String>,
     /// The card's service line: no words of the agent's and nothing that reached the chat.
     card_notice: bool,
+    /// The line of the request check: a machine row, though it is stored as a finished answer.
+    audit_notice: bool,
 }
 
 /// A text column; anything else in it reads as nothing.
@@ -98,7 +105,8 @@ fn rows_back_sql() -> String {
     format!(
         "SELECT rowid, role, content, timestamp, sort_order, COALESCE(partial, 0), end_reason,
          CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END,
-         CASE WHEN role = 'assistant' THEN {CARD_NOTICE_SQL} END
+         CASE WHEN role = 'assistant' THEN {CARD_NOTICE_SQL} END,
+         CASE WHEN role = 'assistant' THEN {AUDIT_NOTICE_SQL} END
     FROM messages INDEXED BY idx_messages_session_order WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?"
     )
 }
@@ -117,6 +125,7 @@ fn rows_back(db: &Connection, session_key: &str, limit: usize, offset: usize) ->
                 ended: text(r, 6)?,
                 marks: text(r, 7)?,
                 card_notice: r.get::<_, Option<bool>>(8)?.unwrap_or(false),
+                audit_notice: r.get::<_, Option<bool>>(9)?.unwrap_or(false),
             })
         })?
         .collect();
@@ -192,7 +201,13 @@ pub fn read_tail(db: &Connection, session_key: &str, phrases: &[String]) -> rusq
                 }
                 continue;
             }
-            let notice = if m.ended.is_none() { notice_kind(db, m.rowid)? } else { None };
+            let notice = if m.audit_notice {
+                Some(Notice::Machine)
+            } else if m.ended.is_none() {
+                notice_kind(db, m.rowid)?
+            } else {
+                None
+            };
             match notice {
                 Some(Notice::StopLine) => continue,
                 Some(Notice::Machine) => {
@@ -305,5 +320,31 @@ mod tests {
         let mut explain = db.prepare(&format!("EXPLAIN QUERY PLAN {}", rows_back_sql())).unwrap();
         let plan: Vec<String> = explain.query_map(params!["sk", 3, 0], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
         assert!(plan.join(" | ").contains("idx_messages_session_order (session_key=?)"), "{plan:?}");
+    }
+
+    /// @covers KANBAN-REVIEW-REQUESTS-03
+    #[test]
+    fn the_line_of_the_request_check_reaches_the_chat_though_its_row_ended_done() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, timestamp TEXT, sort_order INTEGER, partial INTEGER, end_reason TEXT);
+             CREATE INDEX idx_messages_session_order ON messages(session_key, sort_order);
+             INSERT INTO messages (session_key, role, content, blocks, timestamp, sort_order, end_reason) VALUES
+               ('sk', 'user', 'two things', NULL, '10:00', 0, NULL),
+               ('sk', 'assistant', 'You can close this.', NULL, '10:01', 1, 'done'),
+               ('sk', 'assistant', 'Still open: the export.', '[{\"kind\":\"request-audit\"}]', '10:02', 2, 'done');",
+        )
+        .unwrap();
+        let tail = read_tail(&db, "sk", &["you can close this".to_string()]).unwrap();
+        assert_eq!((tail.broken_at.as_deref(), tail.stands), (Some("10:02"), false));
+    }
+
+    /// @covers KANBAN-REVIEW-REQUESTS-03
+    #[test]
+    fn another_agents_steer_is_not_the_persons_row() {
+        for marks in [r#"[{"kind":"steered","byAgent":true}]"#, r#"[{"kind":"steered","route":{"kind":"channel"}}]"#] {
+            assert!(!is_person_row("do it all", Some(marks)), "{marks}");
+        }
+        assert!(is_person_row("do it all", Some(r#"[{"kind":"steered"}]"#)));
     }
 }

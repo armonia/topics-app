@@ -7,10 +7,11 @@
  * with the file named, a reviewer's reject stops a card whose tests are green.
  *
  * @covers LAND-17
+ * @covers KANBAN-REVIEW-REQUESTS-01
  */
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
@@ -20,6 +21,7 @@ import type { Task } from "../services/task-shapes";
 import type { InspectionReport, SenseVerdict } from "../services/scheduled-review";
 import type { ChecksGate } from "../services/checks-gate";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const MERGED = {
   status: "merged", commit: "a5f83e0e", branch: "topics/auto", repoPath: "/repo",
@@ -109,6 +111,24 @@ describe("the scheduled review, end to end through the sweep", () => {
     await sweep!(); await Bun.sleep(120);
     expect(merges).toEqual([d.id]);
     expect(d.read().task.status).toBe("done");
+  }, 30_000);
+
+  /** @covers KANBAN-REVIEW-REQUESTS-02 */
+  test("three reads with no verdict leave the card to a person, said on the card", async () => {
+    const d = await deliverAndSweep({ inspect: { kind: "green", tested: [] }, sense: { kind: "unmeasured", why: "an ok with no outcome line for the requests" } });
+    const stopped = () => d.read().comments.filter((c) => c.content.includes("3 tentativi"));
+    expect([stopped().length, d.read().task.waitOnPerson]).toEqual([0, undefined]);
+    for (let read = 2; read <= 4; read++) {
+      db.run("UPDATE tasks SET ai_review_reminded_at = NULL WHERE id = ?", [d.id]);
+      await sweep!();
+      await Bun.sleep(200);
+    }
+    expect(stopped().length).toBe(1);
+    expect(stopped()[0]!.content).toContain("no outcome line");
+    expect(d.read().task.waitOnPerson).toEqual({ reason: "review" });
+    expect(d.read().task.status).toBe("review");
+    expect((db.query("SELECT COUNT(*) AS n FROM scheduled_review_outcomes WHERE task_id = ?").get(d.id) as { n: number }).n).toBe(3);
+    expect(merges).toEqual([]);
   }, 30_000);
 
   test("a red test goes back to the agent with the file and the test named", async () => {
@@ -496,4 +516,108 @@ describe("the scheduled review with reviewerCovers, end to end", () => {
     expect(after.task.status).not.toBe("review");
     expect(after.comments.map((c) => c.content).join("\n")).toContain("prova");
   }, 30_000);
+});
+
+describe("the scheduled review: the real sense door, with the PR read and the model replaced", () => {
+  const repo = mkdtempSync(join(tmpdir(), "tasks-scheduled-review-sense-"));
+  const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, env: gitEnv() }).stdout.toString().trim();
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
+  git("add", "a.ts");
+  git("commit", "-q", "-m", "delivery");
+  const sha = git("rev-parse", "HEAD");
+  afterAll(() => { rmSync(repo, { recursive: true, force: true }); });
+
+  async function setup(verdict: SenseVerdict) {
+    const db = freshDb();
+    const svc = createTaskService(db);
+    const prompts: string[] = [];
+    const pr = { body: "first body" };
+    let pass: () => Promise<number> = async () => 0;
+    const router = createTasksRouter(makeCtx(db, []), undefined, {
+      taskCheckoutRef: async () => ({ cwd: repo, commit: sha }),
+      realignForChecks: async () => ({ ok: true, note: null }),
+      taskDeliveryRef: async () => ({ branch: "topics/auto", commit: sha, repoPath: repo }),
+      ownCommitFiles: async () => [{ path: "a.ts", added: true }],
+      deliveryFiles: async () => ["server/lib/a.ts"],
+      deliveryReferenced: async () => [],
+      integrationRepo: async () => repo,
+      liveTurnCount: () => 0,
+      autoLandPollMs: 5,
+      scheduledReviewDoors: {
+        inspect: async () => ({ kind: "green", tested: [] }) as InspectionReport,
+        falseMainClaims: async () => [],
+        onMain: async () => false,
+        prBody: async () => pr.body,
+        runSense: async (prompt) => { prompts.push(prompt); return verdict; },
+      },
+      onAutoLand: (api: { sweepAutoLand: () => Promise<number> }) => { pass = api.sweepAutoLand; },
+      autoMerge: { tryMerge: async () => ({ status: "skipped", code: "auto-land-stopped", reason: "held" }), buildClient: async () => ({ code: 0, stderr: "" }) } as never,
+      confirmLandedOnMain: async () => true,
+      stampLanding: async () => undefined,
+    } as Parameters<typeof createTasksRouter>[2]);
+    const id = (await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "say why" }))!.json()).id as string;
+    svc.updateBoardSettings(svc.get(id)!.task.projectId, { dispatchAutoMerge: true, reviewChecks: [{ name: "ok", cmd: "true" }] });
+    db.run("CREATE TABLE IF NOT EXISTS board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, updated_at TEXT NOT NULL)");
+    writeWorkflowRules(db, "*", { scheduledReviewMinutes: 10 }, new Date().toISOString());
+    const bar = JSON.stringify([{ name: "ok", cmd: "true", ok: true, code: 0, ms: 1, timedOut: false }]);
+    const deliver = async (done: () => boolean) => {
+      db.prepare("UPDATE tasks SET status = 'review', review_at = ?, ai_review_reminded_at = NULL, delivery_branch = 'topics/auto', delivery_commit = ?, checks_state = 'pass', checks_commit = ?, checks_json = ? WHERE id = ?").run(new Date(Date.now() - 3_600_000).toISOString(), sha, sha, bar, id);
+      await pass();
+      const end = Date.now() + 10_000;
+      while (!done() && Date.now() < end) await Bun.sleep(10);
+      await Bun.sleep(100);
+    };
+    const left = () => svc.get(id)!.task.status !== "review";
+    const say = (author: string, content: string, kind: "comment" | "service") => { svc.addComment({ taskId: id, author, content, kind }); };
+    const leftAt = () => (db.query("SELECT ai_review_person_commit AS at FROM tasks WHERE id = ?").get(id) as { at: string | null }).at;
+    return { deliver, left, prompts, pr, say, leftAt, read: () => svc.get(id)! };
+  }
+
+  test("the same commit is judged again only when the PR body changed", async () => {
+    const d = await setup({ kind: "reject", why: "write the reason in the PR" });
+    await d.deliver(d.left);
+    expect(d.prompts).toHaveLength(1);
+    expect(d.prompts[0]).toContain("first body");
+    await d.deliver(d.left);
+    expect(d.prompts).toHaveLength(1);
+    expect(d.read().comments.map((c) => c.content).join("\n")).toContain("lo stesso commit");
+    d.pr.body = "first body, and the reason";
+    await d.deliver(d.left);
+    expect(d.prompts).toHaveLength(2);
+    expect(d.prompts[1]).toContain("and the reason");
+  }, 60_000);
+
+  test("with the three send-backs spent the card says so, and the model is not asked again until a person speaks", async () => {
+    const d = await setup({ kind: "reject", why: "the export is missing" });
+    for (let round = 1; round <= 3; round++) d.say("system", `Rimandata dal ripasso a orario (giro ${round} di 3).`, "service");
+    const notes = () => d.read().comments.filter((c) => c.content.startsWith("Ripasso a orario fermo sul commit"));
+    await d.deliver(() => notes().length > 0);
+    expect(d.prompts).toHaveLength(1);
+    expect(notes().map((c) => c.content)).toEqual([expect.stringContaining("the export is missing")]);
+    expect(d.leftAt()).toBe(sha);
+    for (let pass = 0; pass < 2; pass++) await d.deliver(() => true);
+    expect(d.prompts).toHaveLength(1);
+    d.say("user", "try again", "comment");
+    await d.deliver(d.left);
+    expect(d.prompts).toHaveLength(2);
+  }, 60_000);
+
+  test("an ok with no list of the requests clears nothing", async () => {
+    for (const note of ["il diff fa ciò che chiede la card", "fatta: a\nnon fatta: b"]) { // allow-italian: the reviewer's vocabulary
+      const d = await setup({ kind: "ok", note });
+      await d.deliver(() => d.prompts.length > 0);
+      expect(d.read().task.checks?.some((r) => r.cmd.startsWith("scheduled-review:"))).toBeFalsy();
+    }
+  }, 60_000);
+
+  test("the row of an ok verdict keeps the whole list", async () => {
+    const note = Array.from({ length: 12 }, (_, i) => `fatta: request ${i} (prova: server/lib/a.ts, case ${i})`).join("\n");
+    const d = await setup({ kind: "ok", note });
+    const row = () => d.read().task.checks?.find((r) => r.cmd.startsWith("scheduled-review:"));
+    await d.deliver(() => !!row());
+    expect(row()?.tail).toBe(note);
+  }, 60_000);
 });

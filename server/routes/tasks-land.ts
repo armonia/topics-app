@@ -9,7 +9,7 @@ import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
 import { commitCiGreen, createSharedCommitCi } from "../services/commit-ci-green";
 import { githubRedMessage, sqliteReviewWaitStore, type DeliveryCi } from "../services/node-review-gate";
-import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
+import { REVIEWER_ANSWER_NOTE, REVIEW_CAPPED_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, type CheckRun } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
@@ -53,10 +53,11 @@ import { commentAuthorLabel, isAgentAuthor } from "../../shared/comment-author";
 import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { isHeldByBounceCap } from "../services/tasks/review-bounce";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
-import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
+import { buildSensePrompt, readCardVerdict, deliveryClaimWords, deliveryDiff, deliveryPrBody, earlierSendBack, prMark, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
 import { cardWorkDirs } from "../services/card-work-dirs";
+import { cardOriginLost, cardRequestSources } from "../services/request-audit";
 import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
-import { isReconcilerOn } from "../services/bounce-rounds"; import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
+import { isReconcilerOn } from "../services/bounce-rounds"; import { inCiPhase, MAX_SENSE_TEXT, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
 /** What a queued land is asked besides landing. */
 export interface LandRunOpts {
@@ -404,7 +405,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return ciPhase.afterDelivery(projectId, taskId);
   };
 
-  const { conflictStep, returnConflict, landConflict } = createLandConflicts({
+  const { conflictStep, returnConflict, landConflict, cappedOut } = createLandConflicts({
     db, svc, opts, capture: capturaConsegna, turnIsLive: cardTurnIsLive, broadcast: broadcastToAll,
     onNode: (task) => isNodeCard(ctx.machineStore, task),
     bounce: (projectId, taskId, message) => ciPhase.bounceWithReason(projectId, taskId, message),
@@ -518,8 +519,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     };
     if (!scheduledReviewDue(card, Date.now(), minutes, { immediate, noDelivery: reviewerCovers(t.projectId).length > 0 })) return;
     // A commit that could not be measured MAX_UNMEASURED_PASSES times in a row is left alone until it changes.
-    const tries = unmeasuredPasses.get(t.id);
-    if (tries && tries.commit === (card.deliveryCommit ?? "") && tries.count >= MAX_UNMEASURED_PASSES) return;
+    const tries = unmeasuredTries(t.id, card.deliveryCommit ?? "");
+    if (tries >= MAX_UNMEASURED_PASSES) return;
     scheduledRunning.add(t.id);
     void runScheduledPass(t, card)
       .then((outcome) => {
@@ -529,11 +530,38 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           leftToPerson(t.id, card.deliveryCommit);
         }
         if (outcome !== "unmeasured") { unmeasuredPasses.delete(t.id); return; }
-        const count = tries && tries.commit === (card.deliveryCommit ?? "") ? tries.count + 1 : 1;
-        unmeasuredPasses.set(t.id, { commit: card.deliveryCommit ?? "", count });
+        unmeasuredPasses.set(t.id, { commit: card.deliveryCommit ?? "", count: tries + 1 });
+        if (tries + 1 === MAX_UNMEASURED_PASSES) giveUpOnReading(card);
       })
       .catch((err) => console.warn(`[scheduled-review] ${t.id.slice(0, 8)}:`, err))
       .finally(() => { scheduledRunning.delete(t.id); });
+  }
+
+  /** Passes in a row that could not measure this commit; after a restart, read back from the table of outcomes. */
+  function unmeasuredTries(taskId: string, commit: string): number {
+    const known = unmeasuredPasses.get(taskId);
+    if (known) return known.commit === commit ? known.count : 0;
+    const last = db.query("SELECT outcome FROM scheduled_review_outcomes WHERE task_id = ? AND commit_sha IS ? ORDER BY rowid DESC LIMIT ?")
+      .all(taskId, commit || null, MAX_UNMEASURED_PASSES) as { outcome: string }[];
+    const read = last.findIndex((r) => r.outcome !== "unmeasured");
+    return read === -1 ? last.length : read;
+  }
+
+  /** No pass will read this commit again: the card says why and becomes a person's. */
+  function giveUpOnReading(card: ScheduledReviewCard): void {
+    const fresh = svc.get(card.id, { projectId: card.projectId })?.task;
+    if (!fresh || fresh.status !== "review" || inCiPhase(fresh)) return;
+    const commit = card.deliveryCommit ?? "";
+    const row = db.query("SELECT reason FROM scheduled_review_outcomes WHERE task_id = ? AND commit_sha IS ? ORDER BY rowid DESC LIMIT 1").get(card.id, commit || null) as { reason: string } | null;
+    const head = `${REVIEW_CAPPED_NOTE} \`${commit.slice(0, 8)}\``;
+    const why = row?.reason || "il repository della card non si legge"; // allow-italian: note on the card
+    svc.addComment({ taskId: card.id, author: "system", kind: "service", content: `${head}: non è riuscito a leggere il lavoro in ${MAX_UNMEASURED_PASSES} tentativi, serve una persona. Ultimo motivo: ${why}`, replaces: head, once: true }); // allow-italian: note on the card
+    if (commit) {
+      db.run("UPDATE tasks SET ai_review_person_commit = ? WHERE id = ?", [commit, card.id]);
+      leftToPerson(card.id, commit);
+    }
+    const said = svc.get(card.id, { projectId: card.projectId })?.task;
+    if (said) broadcastToAll({ type: "task:updated", projectId: card.projectId, task: said });
   }
 
   /** A bar that just turned green: the pass starts now, not at the next sweep (a delegated landing keeps its own door). */
@@ -556,6 +584,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const commit = card.deliveryCommit ?? "";
     const marker = `Ripasso a orario su \`${commit.slice(0, 8)}\``;
     const doors = opts?.scheduledReviewDoors ?? {};
+    const readPrBody = async (c: ScheduledReviewCard) => (c.deliveryBranch ? (doors.prBody ?? deliveryPrBody)(repo, c.deliveryBranch) : null);
     return reviewScheduled(card, {
       files: async (c) => (opts?.deliveryFiles ? opts.deliveryFiles(c.id, c.deliveryCommit!) : null),
       personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths,
@@ -574,10 +603,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         }
         return work === "there" ? true : work === "gone" ? "undone" : "unclear";
       }),
-      bouncedBefore: () => {
-        const earlier = thread().filter((c) => c.content.includes(marker)).pop();
-        return earlier ? earlier.content.slice(earlier.content.indexOf(marker) + marker.length).replace(/^:\s*/, "").split("\n")[0]!.slice(0, 400) : null;
-      },
+      bouncedBefore: (c) => earlierSendBack(thread(), marker, () => readPrBody(c)),
       // Every model judgment is counted against the day's cap (see `senseCallsToday`).
       sense: ((real: NonNullable<typeof doors.sense>) => (c: ScheduledReviewCard, files: readonly string[], o?: SenseOptions) => { recordSenseCall(); return real(c, files, o); })(doors.sense ?? (async (c, _files, o) => {
         // A card with no delivery has no diff: the reviewer reads the thread and the question only.
@@ -590,12 +616,15 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         try {
           const lines = thread().map((m) => `${commentAuthorLabel(m.author).kind}: ${m.content}`).join("\n\n");
           const nonce = newSenseNonce();
-          const prompt = buildSensePrompt({ title: t.text, description: t.description ?? "", thread: lines, humanAsk: c.humanAsk ?? "", diff: shown, nonce, options: o, workDirs: cardWorkDirs(t.description) });
+          const prBody = await readPrBody(c);
+          const origin = cardRequestSources(db, t.id);
+          const prompt = buildSensePrompt({ prBody, title: t.text, description: t.description ?? "", thread: lines, humanAsk: c.humanAsk ?? "", diff: shown, nonce, options: o, workDirs: cardWorkDirs(t.description), origin });
           // The writer is the card's own model, or the board's dispatch model when the card has none.
           let boardModel: string | null = null;
           try { const m = svc.getBoardSettings(t.projectId).dispatchModel; boardModel = m && m !== "auto" ? m : null; } catch { /* no board settings: the card's own model decides */ }
           const model = senseModelFor((t as { model?: string | null }).model ?? boardModel, readWorkflowRules(db, t.projectId).reviewerModels);
-          const verdict = await runSense(prompt, model, cwd, nonce);
+          const verdict = readCardVerdict(await (doors.runSense ?? runSense)(prompt, model, cwd, nonce), { origin: !!origin, originLost: cardOriginLost(db, t.id) });
+          if (verdict.kind === "reject") return { ...verdict, mark: prMark(prBody) };
           // A diff cut by the prompt's limit was not seen whole: it can be bounced or handed to a person, never cleared.
           // With pieces (`chunk`) each one was seen whole, and the pass clears only when every piece is ok.
           return !o?.chunk && verdict.kind === "ok" && diffIsClipped(diff) ? { kind: "person", why: "the diff is larger than the reviewer can read whole" } : verdict;
@@ -622,6 +651,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       turnIsLive: () => cardTurnIsLive(t),
       decidedSince: (c) => { const f = svc.get(c.id, { projectId: c.projectId })?.task; return !f || f.status !== "review" || inCiPhase(f); },
       bounce: (c, why) => ciPhase.bounceWithReason(c.projectId, c.id, why, { as: "scheduled" }),
+      roundsSpent: (c) => cappedOut(c.id),
+      // Left to a person on this very commit: no more model calls until they speak, which resets the rounds.
+      leftAtCap: (c) => cappedOut(c.id) && !!c.deliveryCommit
+        && (db.query("SELECT ai_review_person_commit AS at FROM tasks WHERE id = ?").get(c.id) as { at?: string | null } | null)?.at === c.deliveryCommit,
+      sayCapped: (c, why) => {
+        const head = `${REVIEW_CAPPED_NOTE} \`${(c.deliveryCommit ?? "").slice(0, 8)}\``;
+        svc.addComment({ taskId: c.id, author: "system", kind: "service", content: `${head}: i rimandi automatici sono finiti, serve una persona. Motivo: ${why}`, replaces: head, once: true });
+      },
       // The question stays on the card until the send-back happened: the review decision clears it, a refusal leaves it with the person.
       answer: (c, text) => ciPhase.bounceWithReason(c.projectId, c.id, `${REVIEWER_ANSWER_NOTE}: ${text}`, { as: "answer" }),
       close: (c, proof) => {
@@ -657,7 +694,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         const fresh = svc.get(c.id, { projectId: c.projectId })?.task;
         if (!fresh || fresh.status !== "review") return;
         const cmd = scheduledReviewCmd(c.deliveryCommit!);
-        const row: CheckRun = { name: "Revisione a orario", cmd, ok: true, code: 0, ms: 0, timedOut: false, tail: note.slice(0, 400) };
+        const row: CheckRun = { name: "Revisione a orario", cmd, ok: true, code: 0, ms: 0, timedOut: false, tail: note.slice(0, MAX_SENSE_TEXT) };
         const runs = [...(fresh.checks ?? []).filter((r) => !r.cmd.startsWith(SCHEDULED_REVIEW_PREFIX)), row];
         const updated = svc.recordChecks({ taskId: c.id, state: fresh.checksState, commit: fresh.checksCommit, runs });
         broadcastToAll({ type: "task:updated", projectId: c.projectId, task: updated });

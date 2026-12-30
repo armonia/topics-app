@@ -8,10 +8,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::http::Method;
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio::runtime::Handle;
 use topics_server_chat::api::{declared_wait, open_questions, TurnLedger};
-use topics_server_chat::external::finished_session_archive::{has_open_todos, session_is_live, sweep_finished_sessions, LiveProbes};
+use topics_server_chat::external::finished_session_archive::{finished_session_keys, has_open_todos, session_is_live, sweep_finished_sessions, LiveProbes};
+use topics_server_chat::external::request_audit::{ChatRequestAudit, Judged};
+use topics_server_metering::review::api as review;
 use topics_server_chat::ports::{Checkouts, GitOut};
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
 use topics_server_chat::resume::native_chat_sweep::{NativeChatSweeper, SweepGate, SweepOptions, NATIVE_CHAT_SWEEP_EVERY_MS};
@@ -21,6 +23,7 @@ use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::Registry;
 use topics_server_fleet::api::commands::{Commands, Status};
 use topics_server_shared::server::subagent_store::parent_has_pending_results;
+use topics_server_shared::shared::sha1::sha1_hex;
 use topics_server_shared::shared::direct_endpoints::is_direct_provider_name;
 use topics_server_worktrees::api as wt;
 
@@ -31,6 +34,7 @@ use super::route;
 use super::state::lock;
 use crate::wire::chat_around::close_state::{finished_phrases, Closing};
 use crate::wire::chat_around::AskPictures;
+use crate::wire::review::reviewer_tools::{Machine, Policy};
 use crate::wire::worktrees::cleanup_gate;
 use crate::App;
 use topics_server_chat::ports::ResumeRole;
@@ -115,7 +119,52 @@ fn sessions_with_unsaved_work(db: &Connection, archivable: &HashSet<String>) -> 
     Ok(unsaved)
 }
 
-fn finished_pass(app: &Arc<App>, handle: &Handle) -> Result<(), String> {
+/// The one line of the request check, as an assistant row carrying its machine
+/// mark: the chat no longer reads as closable.
+fn say_missing(app: &Arc<App>, handle: &Handle, session_key: &str, line: &str) -> Result<(), String> {
+    let prompt = app.services.find::<PromptService>().ok_or("server-prompt::service::PromptService")?;
+    let db = open_connection(app)?;
+    let topic: String = db.query_row("SELECT id FROM topics WHERE session_key = ?", [session_key], |r| r.get(0)).map_err(|e| e.to_string())?;
+    let (at, said) = (session_key.to_string(), line.to_string());
+    let blocks = json!([{ "kind": "request-audit", "text": line }]);
+    let stored = handle
+        .block_on(app.ctx.db.write(move |db| Ok(prompt.thread(db).append_local_message(&at, "assistant", &said, &Default::default(), Some(&blocks), None))))
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    let message = json!({ "id": stored.get("id"), "role": "assistant", "content": line, "timestamp": stored.get("timestamp") });
+    app.ctx.events.publish(json!({ "type": "message", "sessionKey": session_key, "message": message }));
+    app.ctx.events.publish(json!({
+        "type": "message:new", "topicId": topic, "sessionKey": session_key, "role": "assistant", "messageId": stored.get("id"), "content": line, "preview": line,
+    }));
+    Ok(())
+}
+
+fn strings(v: &Value) -> Vec<String> {
+    v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+}
+
+/// One reviewer session, with no tools, asked whether every request has an answer.
+fn judge_chat(app: &Arc<App>, handle: &Handle, prompt: &str, nonce: &str) -> Judged {
+    let run = || -> Result<Judged, String> {
+        let dir = app.ctx.home.join("tmp").join(format!("request-audit-{nonce}"));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let model = review::sense_model_for(None, &review::SenseModels::default(), &Policy);
+        let verdict = review::run_sense(prompt, &model, &dir, nonce, &Machine::of(app, handle.clone()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(match serde_json::to_value(verdict).map_err(|e| e.to_string())? {
+            v if v["kind"] == "ok" => Judged::Ok(strings(&v["requests"])),
+            v if v["kind"] == "reject" => Judged::Missing {
+                why: v["why"].as_str().unwrap_or_default().to_string(),
+                missing: strings(&v["missing"]),
+                requests: strings(&v["requests"]),
+            },
+            v => Judged::Unmeasured(v["why"].as_str().unwrap_or("no verdict").to_string()),
+        })
+    };
+    run().unwrap_or_else(Judged::Unmeasured)
+}
+
+fn finished_pass(app: &Arc<App>, handle: &Handle, audit: &mut ChatRequestAudit) -> Result<(), String> {
     let db = open_connection(app)?;
     let phrases = finished_phrases(&db);
     if phrases.is_empty() {
@@ -135,10 +184,20 @@ fn finished_pass(app: &Arc<App>, handle: &Handle) -> Result<(), String> {
         let body = handle.block_on(axum::body::to_bytes(answer.into_body(), 4096)).unwrap_or_default();
         Err(format!("DELETE answered {status}: {}", String::from_utf8_lossy(&body)))
     };
-    let done = sweep_finished_sessions(&db, &phrases, &archivable, now_ms(), &|key| unsaved.contains(key) || session_is_live(&probes, key), &archive, &|line| {
-        eprintln!("{line}")
-    })
-    .map_err(|e| e.to_string())?;
+    let busy = |key: &str| unsaved.contains(key) || session_is_live(&probes, key);
+    let mut asked = finished_session_keys(&db, &archivable, now_ms()).map_err(|e| e.to_string())?;
+    asked.retain(|key| !busy(key));
+    let say = |key: &str, line: &str| {
+        if let Err(error) = say_missing(app, handle, key, line) {
+            eprintln!("[request-audit] {key}: the line was not written: {error}");
+        }
+    };
+    let log = |line: String| eprintln!("{line}");
+    let held = audit.held(&db, &asked, &review::new_sense_nonce, &|prompt, nonce| judge_chat(app, handle, prompt, nonce), &say, &log);
+    // Judging takes time: verdicts and probes are read again, and only a chat that was asked about goes.
+    let archivable = closing.archivable()?;
+    let keep = |key: &str| held.contains(key) || !asked.iter().any(|a| a == key) || busy(key);
+    let done = sweep_finished_sessions(&db, &phrases, &archivable, now_ms(), &keep, &archive, &|line| eprintln!("{line}")).map_err(|e| e.to_string())?;
     if !done.is_empty() {
         eprintln!("[finished-session] {} chat(s) archived", done.len());
     }
@@ -186,47 +245,15 @@ fn scratch_dir(db: &Connection) -> PathBuf {
     from_env.or_else(chosen).unwrap_or_else(|| topics_server_core::dirs::topics_home().join("worktrees")).join("_scratch").join("native-chat")
 }
 
-/// SHA-1, as `scratchId` names the folder of a chat.
-fn sha1_hex(data: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
-    let mut message = data.to_vec();
-    message.push(0x80);
-    while message.len() % 64 != 56 {
-        message.push(0);
-    }
-    message.extend_from_slice(&((data.len() as u64) * 8).to_be_bytes());
-    for block in message.chunks_exact(64) {
-        let mut w = [0u32; 80];
-        for (i, word) in block.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e] = h;
-        for (i, word) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | (!b & d), 0x5A82_7999),
-                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
-                _ => (b ^ c ^ d, 0xCA62_C1D6),
-            };
-            let next = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(*word);
-            (e, d, c, b, a) = (d, c, b.rotate_left(30), a, next);
-        }
-        for (slot, value) in h.iter_mut().zip([a, b, c, d, e]) {
-            *slot = slot.wrapping_add(value);
-        }
-    }
-    h.iter().map(|x| format!("{x:08x}")).collect()
-}
-
 pub(super) fn start(app: Arc<App>, handle: Handle) {
     let finished = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(FINISHED_EVERY);
-        if let Err(error) = finished_pass(&finished, &handle) {
-            eprintln!("[finished-session] sweep failed: {error}");
+    std::thread::spawn(move || {
+        let mut audit = ChatRequestAudit::default();
+        loop {
+            std::thread::sleep(FINISHED_EVERY);
+            if let Err(error) = finished_pass(&finished, &handle, &mut audit) {
+                eprintln!("[finished-session] sweep failed: {error}");
+            }
         }
     });
     // A quiet copy shares the folders with the real server: it removes none.
@@ -335,7 +362,7 @@ mod tests {
             .expect("chats");
 
         let (inside, handle) = (app.clone(), tokio::runtime::Handle::current());
-        std::thread::spawn(move || finished_pass(&inside, &handle)).join().expect("thread").expect("pass");
+        std::thread::spawn(move || finished_pass(&inside, &handle, &mut ChatRequestAudit::default())).join().expect("thread").expect("pass");
 
         let archived: Vec<String> = app
             .ctx

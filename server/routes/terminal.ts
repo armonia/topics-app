@@ -15,6 +15,7 @@ import { renderScreen, screenToText } from "../lib/terminal-screen";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { normalizePromptSnippet } from "../lib/claude-subagent-transcript";
 import { resolveSubagentLaunch, withDirectWorkPreamble } from "../lib/subagent-launch";
+import { mandateWithPersonAsks } from "../lib/verbatim-asks";
 import { clearRemoteSilent, pinSubagentLocal, endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, remoteSilentSince, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
 import { stopRemoteChild } from "../lib/subagent-remote-stop";
 import { emptyRemoteChildLog, loggedEvents, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
@@ -830,7 +831,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         });
         if (!resolved.ok) return errorResponse(400, resolved.error);
         const launch = resolved.launch;
-        prompt = withDirectWorkPreamble(prompt, launch.agent);
+        // The person's words travel with the paraphrase (SUBAGENT-43), after the launch is resolved: they must not pin the child's model.
+        prompt = mandateWithPersonAsks(getDatabase(), parentKey, withDirectWorkPreamble(prompt, launch.agent), () => boardTaskForSession(getDatabase(), parentKey)?.taskId ?? null);
         // The memory gate is this machine's: it waits until we know the child stays here.
         const spawnLive = { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) };
         const refusal = subagentLimitRefusal(parentKey, spawnLive, { skipMemory: true });

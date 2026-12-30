@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use topics_server_core::{js, reconciler_mode, rusqlite, step_owners};
 
-use super::words::REVIEWER_ANSWER_NOTE;
+use super::words::{REVIEWER_ANSWER_NOTE, REVIEW_CAPPED_NOTE};
 use super::{filled, head, lock, owned, text, Flow};
 use crate::api::same_commit;
 use crate::auto_merge::{auto_land_verdict, person_spoke_since_review, scheduled_review_cmd, SCHEDULED_REVIEW_PREFIX};
@@ -193,8 +193,8 @@ impl Flow {
             return;
         }
         let under_measure = commit.unwrap_or_default();
-        let tries = lock(&self.sweeping).unmeasured.get(&id).cloned();
-        if tries.as_ref().is_some_and(|(c, n)| *c == under_measure && *n >= MAX_UNMEASURED_PASSES) {
+        let tries = self.unmeasured_tries(&id, &under_measure);
+        if tries >= MAX_UNMEASURED_PASSES {
             return;
         }
         lock(&self.sweeping).passes.insert(id.clone());
@@ -208,18 +208,62 @@ impl Flow {
                             flow.log(&format!("[scheduled-review] {}: {error}", head(&id, 8)));
                         }
                     }
-                    let mut sweeping = lock(&flow.sweeping);
                     if outcome != "unmeasured" {
-                        sweeping.unmeasured.remove(&id);
+                        lock(&flow.sweeping).unmeasured.remove(&id);
                     } else {
-                        let count = tries.filter(|(c, _)| *c == under_measure).map_or(1, |(_, n)| n + 1);
-                        sweeping.unmeasured.insert(id.clone(), (under_measure.clone(), count));
+                        lock(&flow.sweeping).unmeasured.insert(id.clone(), (under_measure.clone(), tries + 1));
+                        if tries + 1 == MAX_UNMEASURED_PASSES {
+                            flow.give_up_on_reading(&id, &project, &under_measure);
+                        }
                     }
                 }
                 Err(error) => flow.log(&format!("[scheduled-review] {}: {error}", head(&id, 8))),
             }
             lock(&flow.sweeping).passes.remove(&id);
         }));
+    }
+
+    /// Passes in a row that could not measure this commit; after a restart,
+    /// read back from the table of outcomes.
+    fn unmeasured_tries(&self, id: &str, commit: &str) -> u32 {
+        if let Some((known, count)) = lock(&self.sweeping).unmeasured.get(id) {
+            return if known == commit { *count } else { 0 };
+        }
+        let mut tries = 0;
+        self.ports.store.with(&mut |db| {
+            let sql = "SELECT outcome FROM scheduled_review_outcomes WHERE task_id = ? AND commit_sha IS ? ORDER BY rowid DESC LIMIT ?";
+            let read = db.prepare(sql).and_then(|mut rows| {
+                let found = rows.query_map(rusqlite::params![id, Some(commit).filter(|c| !c.is_empty()), MAX_UNMEASURED_PASSES], |r| r.get::<_, String>(0))?;
+                found.collect::<rusqlite::Result<Vec<_>>>()
+            });
+            tries = read.map_or(0, |found| found.iter().take_while(|o| *o == "unmeasured").count() as u32);
+        });
+        tries
+    }
+
+    /// No pass will read this commit again: the card says why and becomes a person's.
+    fn give_up_on_reading(&self, id: &str, project: &str, commit: &str) {
+        if self.task(id, Some(project)).is_none_or(|f| text(&f, "status") != Some("review") || self.ports.scheduled.in_ci_phase(&f)) {
+            return;
+        }
+        let mut reason = None;
+        self.ports.store.with(&mut |db| {
+            let sql = "SELECT reason FROM scheduled_review_outcomes WHERE task_id = ? AND commit_sha IS ? ORDER BY rowid DESC LIMIT 1";
+            reason = db.query_row(sql, rusqlite::params![id, Some(commit).filter(|c| !c.is_empty())], |r| r.get::<_, Option<String>>(0)).ok().flatten();
+        });
+        let start = format!("{REVIEW_CAPPED_NOTE} `{}`", head(commit, 8));
+        let why = reason.filter(|r| !r.is_empty()).unwrap_or_else(|| "il repository della card non si legge".into()); // allow-italian: note on the card
+        let content = format!("{start}: non è riuscito a leggere il lavoro in {MAX_UNMEASURED_PASSES} tentativi, serve una persona. Ultimo motivo: {why}"); // allow-italian: note on the card
+        let note = FlowNote { task_id: id, author: "system", kind: Some("service"), content: &content, replaces: Some(&start), once: true };
+        if let Err(error) = self.ports.cards.add_comment(&note) {
+            self.log(&format!("[scheduled-review] {}: {error}", head(id, 8)));
+        }
+        if !commit.is_empty() {
+            if let Err(error) = self.ports.cards.mark_review_person(id, commit) {
+                self.log(&format!("[scheduled-review] {}: {error}", head(id, 8)));
+            }
+        }
+        self.publish(project, id);
     }
 
     fn run_scheduled_pass(self: &Arc<Self>, card: &Value, scheduled: &ScheduledCard) -> Result<String, String> {
@@ -307,13 +351,7 @@ impl ScheduledDoors for Doors<'_> {
         })
     }
     fn bounced_before(&self) -> Option<String> {
-        let marker = self.marker();
-        let comments = self.comments();
-        let earlier = comments.iter().filter_map(|c| text(c, "content")).filter(|c| c.contains(&marker)).next_back()?;
-        let at = earlier.find(&marker)? + marker.len();
-        let rest = &earlier[at..];
-        let rest = rest.strip_prefix(':').map_or(rest, |r| r.trim_start());
-        Some(head(rest.split('\n').next().unwrap_or(""), 400))
+        self.flow.ports.scheduled.earlier_send_back(&self.comments(), &self.marker(), &self.repo, self.scheduled.delivery_branch.as_deref().unwrap_or(""))
     }
     /// The diff is read, the reviewer asked, and a diff it could not see whole is never cleared.
     fn sense(&self, _files: &[String], options: Option<&Value>) -> Result<Value, String> {
@@ -349,6 +387,9 @@ impl ScheduledDoors for Doors<'_> {
         let reviewer_models = self.flow.ports.cards.workflow_rules(&self.scheduled.project_id)?.reviewer_models;
         let cwd_text = cwd.path().to_string_lossy().into_owned();
         let verdict = port.run_sense(&SenseAsk {
+            task_id: &self.scheduled.id,
+            repo: &self.repo,
+            branch: self.scheduled.delivery_branch.as_deref().unwrap_or(""),
             title: text(self.card, "text").unwrap_or(""),
             description: text(self.card, "description").unwrap_or(""),
             thread: &lines,
@@ -407,6 +448,29 @@ impl ScheduledDoors for Doors<'_> {
     fn answer(&self, answer: &str) -> bool {
         self.flow.ports.ci.bounce_with_reason(&self.scheduled.project_id, &self.scheduled.id, &format!("{REVIEWER_ANSWER_NOTE}: {answer}"), "answer")
     }
+    fn rounds_spent(&self) -> bool {
+        self.flow.capped_out(&self.scheduled.project_id, &self.scheduled.id)
+    }
+    /// The person speaking resets the rounds: the model is then asked again.
+    fn left_at_cap(&self) -> bool {
+        if self.commit.is_empty() || !self.rounds_spent() {
+            return false;
+        }
+        let mut left = false;
+        self.flow.ports.store.with(&mut |db| {
+            let read = db.query_row("SELECT ai_review_person_commit FROM tasks WHERE id = ?", [&self.scheduled.id], |r| r.get::<_, Option<String>>(0));
+            left = read.ok().flatten().as_deref() == Some(self.commit.as_str());
+        });
+        left
+    }
+    fn say_capped(&self, why: &str) {
+        let start = format!("{REVIEW_CAPPED_NOTE} `{}`", head(&self.commit, 8));
+        let content = format!("{start}: i rimandi automatici sono finiti, serve una persona. Motivo: {why}"); // allow-italian: note on the card
+        let note = FlowNote { task_id: &self.scheduled.id, author: "system", kind: Some("service"), content: &content, replaces: Some(&start), once: true };
+        if let Err(error) = self.flow.ports.cards.add_comment(&note) {
+            self.flow.log(&format!("[scheduled-review] {}: {error}", head(&self.scheduled.id, 8)));
+        }
+    }
     fn close(&self, proof: &str) -> bool {
         let Some(bundle) = self.flow.bundle(&self.scheduled.id, Some(&self.scheduled.project_id)) else { return false };
         // The verdict the land asks: a person who spoke, a question, open steps still hold.
@@ -449,7 +513,7 @@ impl ScheduledDoors for Doors<'_> {
         let Some(fresh) = self.flow.task(id, Some(project)).filter(|f| text(f, "status") == Some("review")) else { return };
         let mut runs: Vec<Value> = fresh.get("checks").and_then(Value::as_array).cloned().unwrap_or_default();
         runs.retain(|r| !text(r, "cmd").unwrap_or("").starts_with(SCHEDULED_REVIEW_PREFIX));
-        runs.push(json!({ "name": "Revisione a orario", "cmd": scheduled_review_cmd(&self.commit), "ok": true, "code": 0, "ms": 0, "timedOut": false, "tail": head(note, 400) })); // allow-italian: name of the row on the card
+        runs.push(json!({ "name": "Revisione a orario", "cmd": scheduled_review_cmd(&self.commit), "ok": true, "code": 0, "ms": 0, "timedOut": false, "tail": head(note, 4_000) })); // allow-italian: name of the row on the card
         let record = ChecksRecord { task_id: id, state: text(&fresh, "checksState"), commit: text(&fresh, "checksCommit"), runs: Some(runs), progress: None, ci: None };
         match self.flow.ports.cards.record_checks(&record) {
             Ok(updated) => self.flow.updated_frame(project, &updated),
