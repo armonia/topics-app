@@ -89,6 +89,8 @@ export interface MainCiPort {
   entersAt(commit: string, sha: string): Promise<boolean>;
   /** The CI quarantine state (`quarantine.json` on the `ci-state` branch), null when there is none. */
   quarantine?(): Promise<string | null>;
+  /** The last e2e nightly's outcome (`nightly-red.json` on `ci-state`), null when there is none. */
+  nightly?(): Promise<string | null>;
 }
 
 export interface MainCiWatchDeps {
@@ -258,6 +260,12 @@ export function realMainCiPort(repoPath: string): MainCiPort {
     if (r.code !== 0) return null;
     try { return JSON.parse(r.out); } catch { return null; }
   };
+  const ciStateFile = async (file: string): Promise<string | null> => {
+    const fetched = await git(["fetch", "--quiet", "origin", CI_STATE_FETCH]);
+    if (fetched.code !== 0) return null;
+    const r = await git(["show", `origin/ci-state:${file}`]);
+    return r.code === 0 ? r.stdout : null;
+  };
   return {
     async recent() {
       await git(["fetch", "--quiet", "origin", "main"]); // a failed fetch reads the copy this machine has: stale, never wrong
@@ -287,12 +295,8 @@ export function realMainCiPort(repoPath: string): MainCiPort {
       const failedTests = await junitFailuresOf(repoPath, String(run.id));
       return { state: "fail", failed, url, ...(failedTests && failedTests.length ? { failedTests } : {}) };
     },
-    async quarantine() {
-      const fetched = await git(["fetch", "--quiet", "origin", CI_STATE_FETCH]);
-      if (fetched.code !== 0) return null;
-      const r = await git(["show", "origin/ci-state:quarantine.json"]);
-      return r.code === 0 ? r.stdout : null;
-    },
+    quarantine: () => ciStateFile("quarantine.json"),
+    nightly: () => ciStateFile("nightly-red.json"),
     async entersAt(commit, sha) {
       // Exit 1 is "no"; a commit this clone does not have (128) is "not this one" too: no card is held back by a guess.
       const inSha = await git(["merge-base", "--is-ancestor", commit, sha]);
