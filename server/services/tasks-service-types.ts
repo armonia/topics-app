@@ -1,4 +1,5 @@
 /** The task service contract (options, merge outcome, the TaskService surface), split out of tasks.ts (types only). */
+import type { PrWaitService } from "./tasks/pr-blocker";
 import type { CardQuestionsService } from "./card-questions-service-types";
 import type { CheckStep } from "../../shared/check-steps";
 import type { Actor, UpdateBoardSettingsPatch } from "./tasks";
@@ -11,7 +12,6 @@ import type { WorkHoldReason } from "../../shared/work-measure";
 import { type Neighbour } from "../../shared/task-similarity";
 import type { TaskComment, BoardSettings, TaskWeight, GlobalDispatchCap, GlobalCapPatch, TaskActionOrigin } from "../../shared/board";
 import type { Task, CreateTaskInput, UpdateTaskPatch, ListTasksInput } from "./task-shapes";
-
 export interface ServiceOpts {
   now?: () => string;
   uuid?: () => string;
@@ -83,7 +83,7 @@ export type QueueCard = Pick<Task,
   | "blockedByTaskId" | "reuseBlockerContext"
 > & { queueable: boolean };
 
-export interface TaskService extends CardQuestionsService {
+export interface TaskService extends CardQuestionsService, PrWaitService<Task> {
   create(input: CreateTaskInput): Task;
   get(taskId: string, opts?: { projectId?: string }): { task: Task; comments: TaskComment[]; children: Task[] } | null;
   /**
@@ -668,9 +668,6 @@ export interface TaskService extends CardQuestionsService {
    * eligibility filter can never diverge from the claim.
    */
   isDispatchBlocked(taskId: string): boolean;
-  prWaiters(projectId: string): Array<{ taskId: string; pr: number }>;
-  showPrWait(taskId: string): Task | null;
-  endPrWait(args: { taskId: string; outcome: "merged" | "closed" | "missing"; successor?: number | null }): Task | null;
   /**
    * Release a claimed task: clear the topic binding and requeue (`todo`) or park
    * (`backlog`), with a note.

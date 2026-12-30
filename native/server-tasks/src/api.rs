@@ -639,15 +639,6 @@ impl TaskService<'_> {
     pub fn is_dispatch_blocked(&self, task_id:&str) -> Result<bool> {
         crate::service::query::is_dispatch_blocked(self, task_id)
     }
-    pub fn pr_waiters(&self, project_id:&str) -> Result<Vec<(String, i64)>> {
-        crate::service::status::pr_waiters(self, project_id)
-    }
-    pub fn show_pr_wait(&self, task_id:&str) -> Result<Option<Task>> {
-        crate::service::status::show_pr_wait(self, task_id)
-    }
-    pub fn end_pr_wait(&self, task_id:&str, outcome:&str, successor:Option<i64>) -> Result<Option<Task>> {
-        crate::service::status::end_pr_wait(self, task_id, outcome, successor)
-    }
     pub fn add_comment(&self, args:&AddCommentArgs) -> Result<TaskComment> {
         crate::service::comments::add_comment(self, args)
     }

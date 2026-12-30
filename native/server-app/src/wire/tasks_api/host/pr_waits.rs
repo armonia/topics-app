@@ -13,6 +13,7 @@ use topics_server_attention::api::{ChatWakeTarget, Wake};
 use serde_json::Value;
 use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::Db;
+use topics_server_dispatcher::ports::{PortError, PortFuture, PortResult};
 use topics_server_review::api::ci::{argv, repo_from_remote, GhPrReader, PrReader, PrSnapshot, PrWaits, Spawn, CALL_TIMEOUT_MS};
 use topics_server_review::ports::ci::{Chats, Got, Wake as Woken};
 use topics_server_shared::server::quiet_mode::quiet_skip;
@@ -138,7 +139,11 @@ impl CardPrReads {
 }
 
 /// `HostPorts::read_card_pr`.
-pub(in crate::wire) async fn read_card_pr(app: Arc<App>, path: String, pr: i64) -> Got<Option<Value>> {
+pub(in crate::wire) fn read_card_pr(app: Arc<App>, path: String, pr: i64) -> PortFuture<PortResult<Option<Value>>> {
+    Box::pin(async move { card_pr(app, path, pr).await.map_err(PortError::new) })
+}
+
+async fn card_pr(app: Arc<App>, path: String, pr: i64) -> Got<Option<Value>> {
     let origin = super::card::spawner().run(&argv(&["git", "remote", "get-url", "origin"]), &path, CALL_TIMEOUT_MS).await;
     let Some(repo) = (origin.code == 0).then(|| repo_from_remote(&origin.out)).flatten() else { return Ok(None) };
     let cwd = app.root.to_string_lossy().into_owned();

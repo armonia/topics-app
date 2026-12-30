@@ -11,7 +11,6 @@
  * implements that contract. Keeping them at the same address meant a branch
  * adding one column met a branch rewriting dispatch logic, for no reason other
  * than the filename.
- *
  * `tasks.ts` re-exports all four, so every existing import keeps working.
  */
 import type { PrWaitField } from "./tasks/pr-blocker";

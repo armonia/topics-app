@@ -18,6 +18,13 @@ export interface PrWaitField {
   blockedByPr?: number | null;
 }
 
+/** The service's side of the wait. */
+export interface PrWaitService<Card> {
+  prWaiters(projectId: string): Array<{ taskId: string; pr: number }>;
+  showPrWait(taskId: string): Card | null;
+  endPrWait(args: { taskId: string; outcome: "merged" | "closed" | "missing"; successor?: number | null }): Card | null;
+}
+
 export function prWaitNote(pr: number): string {
   return `Aspetta l'unione della PR #${pr}`; // allow-italian: the note on the card
 }

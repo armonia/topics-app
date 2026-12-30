@@ -128,3 +128,25 @@ pub(crate) fn end_pr_wait(svc: &TaskService, task_id: &str, outcome: &str, succe
     );
     Ok(Some(reread(svc, task_id)?))
 }
+
+impl TaskService<'_> {
+    pub fn pr_waiters(&self, project_id: &str) -> Result<Vec<(String, i64)>> {
+        pr_waiters(self, project_id)
+    }
+    pub fn show_pr_wait(&self, task_id: &str) -> Result<Option<Task>> {
+        show_pr_wait(self, task_id)
+    }
+    pub fn end_pr_wait(&self, task_id: &str, outcome: &str, successor: Option<i64>) -> Result<Option<Task>> {
+        end_pr_wait(self, task_id, outcome, successor)
+    }
+}
+
+/// The patch side of the wait, after the card is written. Taking it away goes through its own
+/// door: it also frees the chip and the window.
+pub(crate) fn settle_pr_wait(svc: &TaskService, task_id: &str, patch: Patch<i64>) -> Result<()> {
+    if patch == Some(None) {
+        clear_pr_blocker(svc, task_id, &svc.ports.now())?;
+    }
+    paint_pr_wait(svc, task_id)?;
+    Ok(())
+}
