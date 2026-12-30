@@ -207,6 +207,8 @@ ports! {
     fn task_stray_branches(task_id, timeout_ms);
     fn task_work_ref(task_id, timeout_ms);
     fn task_publish_branch(task_id, timeout_ms);
+    /// `svc.unpublishedDelivery`: the refusal, `null` or `"timeout"`.
+    fn task_unpublished_delivery(task_id, project_id, summary, timeout_ms);
     fn task_worktree_dirt_probe(task_id, timeout_ms);
     fn task_has_branch_attempt(task_id);
     fn task_released_delivery_safe(task_id, project_id, timeout_ms);
