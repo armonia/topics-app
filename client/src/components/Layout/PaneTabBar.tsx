@@ -55,7 +55,6 @@ import type { TabSheetActions } from '../Shared/tabSheetTypes';
 import { openTabSheet } from '../../state/tabSheet';
 import { useTabFieldGesture } from './useTabFieldGesture';
 import { FolderTabWords } from '../Shared/FolderTabWords';
-import { getBrowserPaneChrome } from '../../state/browserPaneChrome';
 import { browserTabLabel, browserTabSubtitle, NEW_TAB_LABEL } from '../../lib/browserTabLabel';
 import { releaseNativeFocus } from '../../lib/shell/tauri';
 import { DRAG_REGION, NO_DRAG_REGION } from '../../lib/shell/dragRegion';

@@ -4428,6 +4428,10 @@ di icone, Pareggia, Reimposta pannelli, Ingrandisci o Riduci, Ingrandisci solo
 questa, Sposta nel gruppo, Sposta in una cella separata o Riporta nel pannello,
 Sposta in una nuova finestra, Chiudi le altre, Elimina la chat.
 
+Tre comandi delle tavole approvate non esistono ancora nell'app e quindi NON
+SHALL essere disegnati: «Permessi e accessi» di un sito (browser), «Cronologia»
+di un file, «Impostazioni del progetto».
+
 «Chiudi» SHALL chiudere subito, e SHALL comparire solo sulle tab chiudibili, con
 lo stesso cancello della X.
 
