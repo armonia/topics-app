@@ -316,9 +316,15 @@ test.describe("un resoconto riscritto, le foto", () => {
         await expect(page.getByTestId("previous-versions")).toContainText(ONLY_OLD);
         await page.mouse.move(0, 0);
         await page.screenshot({ path: join(dir, `${width}-${theme}-open.png`) });
-        // It opened above the report, so the message's menu is now further up.
-        await toggle.scrollIntoViewIfNeeded();
-        await toggle.click({ force: true });
+        // It opened above the report, so the message's menu is now further up:
+        // the reader scrolls to it, and closes from there.
+        await page.mouse.move(width / 2, height / 2);
+        await expect(async () => {
+          await page.mouse.wheel(0, -200);
+          await expect(toggle).toBeInViewport({ timeout: 500 });
+        }).toPass({ timeout: 10_000 });
+        await toggle.click();
+        await expect(page.getByTestId("previous-version")).toHaveCount(0);
       }
     }
     await deleteTopic(request, topic.id);
