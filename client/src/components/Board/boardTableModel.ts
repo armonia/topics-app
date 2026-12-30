@@ -4,7 +4,8 @@
  * Pure, so the order is tested without a DOM (boardTableModel.test.ts).
  */
 import type { BoardTask } from '../../lib/board';
-import { columnOfTask, type WorkflowColumn } from '../../../../shared/workflow';
+import type { WorkflowColumn } from '../../../../shared/workflow';
+import { columnOfCard } from '../../lib/reviewPlace';
 import { cardOwner, compareOwnerKeys } from './cardOrigin';
 
 export const TABLE_SORT_KEYS = ['status', 'title', 'project', 'owner', 'priority', 'updated'] as const;
@@ -38,7 +39,7 @@ const timeOf = (iso: string): number => Date.parse(iso) || 0;
 
 /** The column a task sits in, as its index in the board order (unknown columns last). */
 function columnIndex(columns: TableSortContext['columns'], task: BoardTask): number {
-  const col = columnOfTask(columns as WorkflowColumn[], task);
+  const col = columnOfCard(columns as WorkflowColumn[], task);
   const at = col ? columns.findIndex((c) => c.id === col.id) : -1;
   return at === -1 ? columns.length : at;
 }

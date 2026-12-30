@@ -28,6 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 
 import { flushSync } from 'react-dom';
 import { animateEl, EASE, MOTION, pageIsHidden } from '../../lib/motion';
 import { setFlying } from '../../lib/afterFlight';
+import { roomUnderBar } from '../../lib/contentUnderBar';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 import { HELD, HOLDS_ATTR } from './zoomHeld';
 import { anchorScroll, areaOf, between, frameOf, intersect, onScreen, type Box, type Spot } from './zoomFlight';
@@ -68,6 +69,9 @@ const LATE_FRAMES = 3;
 
 const boxOf = (el: Element): Box => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
 
+/** What a scroller really shows: what lies behind the bar and the heads that stand still is behind their glass. */
+const viewOf = (el: HTMLElement): Box => { const box = boxOf(el), under = roomUnderBar(el); return { ...box, top: box.top + under, height: Math.max(0, box.height - under) }; };
+
 function keyOf(d: DOMStringMap): [string, Kind] | null {
   if (d.taskCard) return [`c:${d.taskCard}`, 'card'];
   if (d.zoomSquare) return [`c:${d.zoomSquare}`, 'square'];
@@ -81,13 +85,13 @@ function keyOf(d: DOMStringMap): [string, Kind] | null {
 
 /** Every form on the board now, with what cuts it. One pass of reads, nothing written in between. */
 function collect(row: HTMLElement): Forms {
-  const rowBox = boxOf(row);
+  const rowBox = viewOf(row);
   const clips = new Map<Element, Box>();
   const clipOf = (el: Element): Box => {
-    const scroller = el.parentElement?.closest(SCROLLERS);
+    const scroller = el.parentElement?.closest<HTMLElement>(SCROLLERS);
     if (!scroller || !row.contains(scroller)) return rowBox;
     let clip = clips.get(scroller);
-    if (!clip) clips.set(scroller, clip = intersect(clipOf(scroller), boxOf(scroller)));
+    if (!clip) clips.set(scroller, clip = intersect(clipOf(scroller), viewOf(scroller)));
     return clip;
   };
   const radii = new Map<Kind, number>();
@@ -116,10 +120,10 @@ function collect(row: HTMLElement): Forms {
 
 /** A row in view is still an empty place: its column has not drawn it yet. */
 function hasLateRows(row: HTMLElement): boolean {
-  const rowBox = boxOf(row);
+  const rowBox = viewOf(row);
   return [...row.querySelectorAll<HTMLElement>('[data-zoom-slot]')].some((el) => {
-    const column = el.closest(COLUMN);
-    return onScreen({ box: boxOf(el), clip: column ? intersect(rowBox, boxOf(column)) : rowBox });
+    const column = el.closest<HTMLElement>(COLUMN);
+    return onScreen({ box: boxOf(el), clip: column ? intersect(rowBox, viewOf(column)) : rowBox });
   });
 }
 
@@ -302,7 +306,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     }
     const now = flight.current;
     const forms = collect(row);
-    const rowBox = boxOf(row);
+    const rowBox = viewOf(row);
     if (now) {
       const t = progressOf(now);
       const covers = new Map([...now.items].flatMap(([key, item]) => (item.cover ? [[key, parseFloat(getComputedStyle(item.cover).opacity)] as const] : [])));
@@ -330,7 +334,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
   }, [rowRef]);
 
   const play = useCallback((row: HTMLElement, p: Pending) => {
-    const area = boxOf(row.parentElement!), rowBox = boxOf(row);
+    const area = boxOf(row.parentElement!), rowBox = viewOf(row);
     const before = p.before!, shell = p.shell!, after = collect(row);
     const steady = shell.columns !== '' && shell.columns === columnsOf(row);
     const back = layer(rowBox, area, 0), front = layer(rowBox, area, 2);

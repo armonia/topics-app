@@ -476,7 +476,8 @@ async fn agent_loop(
                         tools::ToolOut::new(out.content, out.is_error)
                     }
                     (None, None) if crate::mcp::is_mcp(name) => {
-                        let work = crate::mcp::call(spec, name, &t["input"], ctl.abort_tx.subscribe());
+                        let mut say = |text: String| emit(json!({"e":"tool_update","id":id,"r":text}));
+                        let work = crate::mcp::call(spec, name, &t["input"], ctl.abort_tx.subscribe(), &mut say);
                         let out = ctl.pumped(work).await;
                         if let Some(specs) = out.specs {
                             spec["mcpTools"] = specs;
@@ -507,7 +508,8 @@ async fn agent_loop(
                         }
                     }
                     (None, None) if name == "web_fetch" => {
-                        let work = crate::web::fetch(&input, ctl.abort_tx.subscribe());
+                        let mut say = |text: String| emit(json!({"e":"tool_update","id":id,"r":text}));
+                        let work = crate::web::fetch(&input, ctl.abort_tx.subscribe(), &mut say);
                         let out = ctl.pumped(work).await;
                         tools::ToolOut::new(out.content, out.is_error)
                     }

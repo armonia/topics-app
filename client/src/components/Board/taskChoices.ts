@@ -251,6 +251,22 @@ export function taskChoices(
  * so the face and the menu cannot drift from the real choices of the card.
  */
 const MENU_ONLY_CHOICES: TaskChoiceId[] = ['drop'];
+
+/**
+ * THE CARD THAT ASKS has two decisions, «Approve» and «Correct» (which opens the field), and every other exit in its
+ * menu. One of the two is filled: the approval, except where the table says the normal gesture is to send it back (red
+ * checks, nobody delivered). The send-back with no words stays in the menu; `drop` is a row of its own there, `redo` is
+ * what the field does.
+ */
+export function reviewDecisions(task: ChoiceTask, t?: Translate): { approve: TaskChoice | null; correctFirst: boolean; others: TaskChoice[] } {
+  const choices = taskChoices(task, { t });
+  return {
+    approve: choices.find((c) => c.id === 'accept') ?? null,
+    correctFirst: choices.some((c) => c.id === 'send-back' && c.tone === 'primary'),
+    others: choices.filter((c) => !['accept', 'redo', 'drop'].includes(c.id)),
+  };
+}
+
 const NEITHER_PLACE_CHOICES: TaskChoiceId[] = ['redo'];
 
 export function reviewFaceExclude(_task?: ChoiceTask, _t?: Translate): TaskChoiceId[] {
@@ -363,6 +379,16 @@ export function usableQuestionOptions(
     ...(opts?.surfaceLabels ?? []),
   ];
   return options.filter((o) => !labels.some((l) => sameLabel(o, l)));
+}
+
+/**
+ * The card's own action an asker's option is another name of («Landa su main» beside a real question), when the card
+ * can do it. Such an option is still one of the answers: it runs the action, because as words it would send the card back.
+ */
+export function choiceOfOption(task: ChoiceTask, option: string, t?: Translate): TaskChoice | null {
+  const spoken = taskChoices(task, { t: fallbackTranslate });
+  return taskChoices(task, { t }).find((c) => VERDICT_CHOICES.includes(c.id)
+    && [c.label, spoken.find((s) => s.id === c.id)?.label, reservedActionLabel(c.id)].some((l) => l && sameLabel(l, option))) ?? null;
 }
 
 /**

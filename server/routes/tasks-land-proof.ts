@@ -34,17 +34,20 @@ export interface AlreadyLandedDeps {
   waitForGit: (projectId: string, taskId: string) => { outcome: "waiting" | "skipped"; reason: string };
 }
 
+export const restReason = (commit: string): string => `sul ramo c'è anche il commit ${commit.slice(0, 10)}, che non è su main`; // allow-italian: note on the card
+export const staysOpenNote = (reason: string): string => `La card non si chiude: ${reason}. Consegnala di nuovo, oppure approvala come superata.`; // allow-italian: note on the card
+
 /** Proven on main but not all of the branch: the card stays open and nothing is merged on its own. */
 async function holdForRest(deps: AlreadyLandedDeps, projectId: string, taskId: string, toMerge: string, repoPath: string | null) {
   const task = deps.svc.get(taskId, { projectId })?.task;
   if (!repoPath || !task?.deliveryBranch || !deps.opts?.branchOutsideMain) return null;
   const outside = await deps.opts.branchOutsideMain(repoPath, task.deliveryBranch, toMerge).catch(() => undefined);
   if (outside === null) return null;
-  const reason = outside
-    ? `sul ramo c'è anche il commit ${outside.slice(0, 10)}, che non è su main`
-    : "non riesco a leggere se tutto il ramo è su main";
+  // Git or GitHub did not answer: nothing is known about the branch, so the decision to land stays.
+  if (outside === undefined) return deps.waitForGit(projectId, taskId);
+  const reason = restReason(outside);
   deps.svc.setLandIntent({ taskId, who: null });
-  deps.svc.addComment({ taskId, author: "system", once: true, content: `La card non si chiude: ${reason}. Consegnala di nuovo, oppure approvala come superata.` });
+  deps.svc.addComment({ taskId, author: "system", once: true, content: staysOpenNote(reason) });
   const fresh = deps.svc.get(taskId, { projectId })?.task;
   if (fresh) deps.broadcastToAll({ type: "task:updated", projectId, task: fresh });
   return { outcome: "skipped" as const, reason };

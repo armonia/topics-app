@@ -1,5 +1,8 @@
 {
   "light": [
+    "xcrun simctl list devices",
+    "xcrun simctl bootstatus trial",
+    "grep -rn \"xcrun simctl boot\" server",
     "which ffmpeg",
     "which ffmpeg whisper-cli",
     "echo $(which ffmpeg)",
@@ -45,6 +48,10 @@
     "cargo test 2>&1 | tail -5; jc s \"checked\""
   ],
   "heavy": [
+    "xcrun simctl boot trial",
+    "xcrun simctl boot \"iPhone 17 Pro\" && xcrun simctl launch booted app.example",
+    "cd app && simctl boot $DEVICE",
+    "xcrun simctl bootstatus 11111111-1111-1111-1111-111111111111 -b",
     "ffmpeg -i in.mov out.mp4",
     "/opt/homebrew/bin/ffmpeg -i in.mov out.mp4",
     "\"/opt/homebrew/bin/ffmpeg\" -i in.mov out.mp4",

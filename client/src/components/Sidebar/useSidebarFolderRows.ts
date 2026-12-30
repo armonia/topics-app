@@ -7,7 +7,7 @@ import { buildFolderRows, type FolderRows } from '../../lib/sidebarFolderRows';
 import { emptyProject } from '../../lib/sidebarProjectFamilies';
 import { useSidebarFolders } from '../../lib/sidebarFoldersStore';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
-import { boardLitCards, projectChildSubjects } from '../../state/attentionRollups';
+import { askedOf, boardLitCards, projectChildSubjects } from '../../state/attentionRollups';
 import { attentionOf, rollupAttention, type AttentionRows, type SubjectAttention } from '../../state/attention';
 import { useQuestionsByChat } from '../../state/chatQuestions';
 import { useBoardTasks } from '../../lib/boardTasksStore';
@@ -66,7 +66,7 @@ export function useSidebarFolderRows(
       if (asks || view.lit) ringing++;
     }
     const open = tasks.filter((t) => t.status !== 'done' && boards.has(t.projectId));
-    const cardsWaiting = boards.size ? boardLitCards(attention, tasks, [...boards]).length : 0;
+    const cardsWaiting = boards.size ? askedOf(boardLitCards(attention, tasks, [...boards]).map((c) => c.attention)) : 0;
     return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length, cardsWaiting, lastActivity };
   }, [topics, terminalSessions, attention, questions, tasks]);
 

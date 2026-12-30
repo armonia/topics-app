@@ -390,6 +390,20 @@ pub trait HeavySlotMachine {
     fn now_ms(&self) -> i64;
     fn pressure(&self) -> crate::queues::heavy_slot::HeavyPressure;
     fn alive(&self, pid: i64) -> bool;
+
+    // A simulator boot outlives its command (`queues/simulator_boot.rs`): one
+    // boots at a time, and its place stays taken until the watch says it
+    // settled. The defaults are a machine with no simulators.
+    fn is_simulator_boot(&self, _label: &str) -> bool {
+        false
+    }
+    /// `placeless`: the command runs without a place, after waiting too long or being stopped.
+    fn simulator_start(&self, _id: &str, _label: &str, _placeless: bool) {}
+    /// The command that asked is over.
+    fn simulator_ended(&self, _id: &str) {}
+    fn simulator_booting(&self, _id: &str) -> bool {
+        false
+    }
 }
 
 /// What the default heavy-slot machine needs besides the capacity readings.

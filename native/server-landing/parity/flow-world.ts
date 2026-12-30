@@ -142,7 +142,7 @@ export class World {
     clearChecksCommit: (id: string) => { this.do("clearChecksCommit", id); this.task.checksCommit = null; },
     recordChecks: (a: Json) => {
       const runs = a.runs ? a.runs.map((r: Json) => [r.name, r.ok, r.tail]) : null;
-      this.do("recordChecks", a.taskId, a.state ?? null, a.commit ?? null, runs, a.progress ?? null, a.ci ?? null);
+      this.do("recordChecks", a.taskId, a.state ?? null, a.commit ?? null, runs, a.progress ? { ...a.progress, ...(a.progress.steps ? { steps: a.progress.steps.map((s: Json) => (s.since === undefined ? { ...s } : { ...s, since: true })) } : {}) } : null, a.ci ?? null);
       this.task.checksState = a.state ?? null;
       this.task.checksCommit = a.commit ?? null;
       if (a.runs) this.task.checks = clone(a.runs);
@@ -354,7 +354,7 @@ export function installSpies(): void {
     w().log("run", list.map((c) => c.cmd), o.commit);
     if (w().yes("runSwaps")) throw new gateModule.ChecksInterruptedError("swap");
     const red: string[] = w().answer("red") ?? [];
-    return list.map((c, i) => { const row = rowFor(c, red); o.onProgress?.(row, i); return row; });
+    return list.map((c, i) => { o.onStep?.(i, "running"); o.onStep?.(i, "queued"); const row = rowFor(c, red); o.onProgress?.(row, i); return row; });
   });
   spy(checks, "ownReviewChecks", () => w().answer("ownChecks") ?? []);
   spy(checks, "hasTouchedTests", () => w().yes("touched"));

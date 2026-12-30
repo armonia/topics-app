@@ -272,6 +272,7 @@ test.describe("From the whole board to the card", () => {
     test(`axe finds nothing at any stop, ${theme}`, async ({ page }, info) => {
       await page.emulateMedia({ colorScheme: theme });
       await openBoard(page);
+      expect(await page.evaluate(() => document.documentElement.classList.contains("dark")), "the theme it says it reads").toBe(theme === "dark");
       await page.addScriptTag({ path: AXE });
       for (const level of LEVELS) {
         await goTo(page, level);

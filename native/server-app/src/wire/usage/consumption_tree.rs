@@ -155,7 +155,7 @@ impl Live<'_> {
 }
 
 impl ConsumptionTreeDeps for Live<'_> {
-    fn table(&self) -> Option<TreeTable> {
+    fn table(&self, max_age_ms: Option<i64>) -> Option<TreeTable> {
         let fleet = self.sources.fleet();
         self.wire.watched_until.store(now_ms() + WATCHED_MS, Ordering::Relaxed);
         if !self.wire.probing.swap(true, Ordering::Relaxed) {
@@ -166,7 +166,7 @@ impl ConsumptionTreeDeps for Live<'_> {
                     .then(|| rows.iter().filter_map(|r| Some((r.pid, read_child_cpu_seconds(r.pid)?))).collect()),
             });
         }
-        let usage = fleet.usage();
+        let usage = max_age_ms.map_or_else(|| fleet.usage(), |ms| fleet.usage_within(ms as f64));
         let table = fleet.last_table()?;
         if usage["supported"] != Value::Bool(true) {
             return None;

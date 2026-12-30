@@ -25,6 +25,8 @@ import { join } from "node:path";
 
 const DIR = import.meta.dir;
 const PANE = readFileSync(join(DIR, "KanbanBoardPane.tsx"), "utf8");
+/** The bar's commands: they stand on the title bar (`PaneCommands`), out of the pane. */
+const BAR = readFileSync(join(DIR, "BoardCommands.tsx"), "utf8");
 const PICKER = readFileSync(join(DIR, "ProjectFilterPicker.tsx"), "utf8");
 // The header filters and the toolbar controls moved out of the pane into sibling modules.
 const FILTERS = readFileSync(join(DIR, "InlineFilters.tsx"), "utf8");
@@ -111,11 +113,11 @@ function matchingBrace(src: string, open: number): number {
 
 /** The toolbar element itself, found by the test id the app already carries. */
 function toolbarTag(): string {
-  const i = PANE.indexOf('data-testid="board-toolbar"');
+  const i = BAR.indexOf('data-testid="board-toolbar"');
   expect(i, "la barra non si chiama piu' `board-toolbar`: questo test cerca un elemento che non c'e'").toBeGreaterThan(-1);
-  const openAt = PANE.lastIndexOf("<div", i);
-  const closeAt = PANE.indexOf(">", i);
-  return PANE.slice(openAt, closeAt + 1);
+  const openAt = BAR.lastIndexOf("<div", i);
+  const closeAt = BAR.indexOf(">", i);
+  return BAR.slice(openAt, closeAt + 1);
 }
 
 describe("1. sotto la barra non c'e' nessuna linea", () => {
@@ -129,21 +131,18 @@ describe("1. sotto la barra non c'e' nessuna linea", () => {
 
   test("e nemmeno il contenitore che la avvolge", () => {
     // A border can come back in from the parent, and on screen it looks the same.
-    const i = PANE.indexOf('data-testid="board-toolbar"');
-    const before = PANE.slice(Math.max(0, i - 400), i);
+    const i = BAR.indexOf('data-testid="board-toolbar"');
+    const before = BAR.slice(Math.max(0, i - 400), i);
     const parent = before.slice(before.lastIndexOf("<div"));
     expect(parent, `il contenitore della barra ha un bordo inferiore: ${parent}`).not.toContain("border-b");
   });
 
-  // THE THIRD THING THAT DRAWS A LINE, and it is not a border: the toolbar's OWN
-  // horizontal SCROLLBAR. The strip overflows by construction (measured on the
-  // bundle, 2026-08-27: scrollWidth 472 against clientWidth 420), so a horizontal
-  // scrollbar exists, and it lives exactly under the bar's bottom edge. That is
-  // why the element declares it off.
-  test("la barra dichiara di non volere nessuna barra di scorrimento", () => {
-    const tag = toolbarTag();
-    expect(tag, "senza `scrollbar-width:none` la riga di scorrimento torna").toContain("[scrollbar-width:none]");
-    expect(tag, "e la meta' webkit serve ai motori che ignorano la proprieta' standard").toContain("[&::-webkit-scrollbar]:hidden");
+  // THE THIRD THING THAT DRAWS A LINE, and it is not a border: a horizontal
+  // SCROLLBAR under the bar. It exists only if the row scrolls sideways, and
+  // the row no longer does: what does not fit goes behind one button
+  // (CHROME-UNDER-04).
+  test("la barra non scorre di lato", () => {
+    expect(toolbarTag(), "una riga che scorre di lato riporta la sua barra di scorrimento").not.toMatch(/overflow-(x-)?(auto|scroll)/);
   });
 
   test("e nessuna regola FUORI da @layer puo' rimettergliela", () => {
@@ -160,7 +159,7 @@ describe("1. sotto la barra non c'e' nessuna linea", () => {
     const offenders = unlayeredScrollbarRules(CSS);
     expect(
       offenders,
-      `queste regole di index.css stanno fuori da @layer e battono il \`scrollbar-width:none\` della barra: ${offenders.join(" | ")}`,
+      `queste regole di index.css stanno fuori da @layer e battono chi spegne la sua barra di scorrimento: ${offenders.join(" | ")}`,
     ).toEqual([]);
   });
 

@@ -670,3 +670,20 @@ fn a_stuck_creation_still_fails_and_the_line_behind_it_is_given_up_without_a_fol
     assert!(!Path::new(&behind.abs_path).exists());
     assert_eq!(bench.manager.store.get(&behind.id).expect("get").expect("row").status, "error");
 }
+
+/// @covers WORKTREE-22
+#[test]
+fn a_folder_taken_back_before_its_archive_script_does_not_run_it() {
+    let bench = bench();
+    let (row, path) = bench.worktree("work");
+    let ran = bench.base.join("ran");
+    let config = serde_json::json!({ "archive": { "command": "git", "args": ["init", "-q", ran.to_string_lossy()] } });
+    fs::create_dir_all(bench.repo.join(".topics")).expect("mkdir");
+    fs::write(bench.repo.join(".topics/worktree.json"), config.to_string()).expect("write");
+    // Free at the first question, held from the next one on.
+    let asked = std::cell::Cell::new(0);
+    let held = || (asked.replace(asked.get() + 1) > 0).then(|| "a turn started".to_owned());
+    assert!(!bench.manager.delete_unless_held(&row.id, DeleteWorktree::default(), &held, None).expect("delete"));
+    assert!(path.exists(), "the folder stays");
+    assert!(!ran.exists(), "the script would run again at the next attempt");
+}

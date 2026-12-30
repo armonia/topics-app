@@ -23,12 +23,13 @@ Con una trentina di progetti e più di duecento card la board non si legge in un
 - Pubblicazione: il ramo resta locale finché il committente non l'ha visto.
 
 ## Deciso da me
-- Il cursore sta nella riga dei filtri, non nella barra in alto: lì i cinque nomi non ci stanno senza spingere fuori altri comandi. Sul telefono ha una riga sua, sempre in vista.
+- Il cursore sta sulla barra in alto quando ci entra dopo tutti gli altri comandi (schermi molto larghi). Dove non entra sta fermo appena sotto la barra, sopra le colonne: a 1440 i suoi cinque nomi manderebbero nel foglio il filtro dei progetti e il raggruppamento. Le card gli passano dietro, come alla testata di una colonna. Non va mai nel foglio.
 - Il volo è una copia per card in un livello sopra le colonne, ritagliato sulla board: così non passa sopra la barra né sopra il campo in basso.
 - Le card chiuse, quando si chiede di vederle, sono quadratini vuoti in fondo al loro progetto.
 
 - A «Titoli» il titolo prende tutta la larghezza; progetto, canale e agente stanno in una seconda riga piccola, la priorità è un segno.
-- I filtri che non entrano interi nella riga stanno dietro «Altri N».
+- La Review resta in due parti anche in un progetto aperto sul posto; a «Titoli» anche le card che vanno avanti da sole sono una riga.
+- A uno schermo molto largo le colonne si fermano alla loro larghezza di lettura, in un progetto aperto come nella board intera: è il tetto che c'era.
 - Lingua e misure dello schermo le ascolta un posto solo per tutta l'app (`lib/windowStore.ts`): prima ogni card aggiungeva decine di ascoltatori, ed era metà dell'attesa.
 
 ## Non ancora specificato

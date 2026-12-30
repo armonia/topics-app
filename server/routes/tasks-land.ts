@@ -39,9 +39,11 @@ import { releaseLandedMain } from "./tasks-land-release";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import { createLandConflicts, closedOnPurpose, stayedClosedLine } from "./tasks-land-conflict";
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
+import { wireReviewSignals } from "./tasks-review-signals";
+import { VERDICT_REVIEW_MINUTES } from "../../shared/review-place-field";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
-import { settleIfAlreadyLanded } from "./tasks-land-proof";
+import { restReason, settleIfAlreadyLanded, staysOpenNote } from "./tasks-land-proof";
 import { WORK_UNCLEAR, workOnPublishedMain, workTakenBackNote } from "../services/work-on-main";
 import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow, mergeVerdictStands, judgedWithNothingToLand, judgedCommitTag, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -53,6 +55,7 @@ import { isHeldByBounceCap } from "../services/tasks/review-bounce";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
 import { cardWorkDirs } from "../services/card-work-dirs";
+import { waitsLine } from "../../shared/waits-on-person"; import { resolveOwnerNames } from "../services/app-settings";
 import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
 import { isReconcilerOn } from "../services/bounce-rounds"; import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
@@ -207,15 +210,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    * node lane once its bar is measured. The land it queues is told not to
    * realign the branch: the bar measured the delivered commit.
    */
-  const VERDICT_REVIEW_MINUTES = 10;
   const autoLandBoard = (projectId: string): AutoLandBoard => {
     const settings = svc.getBoardSettings(projectId);
     return { autoMerge: settings.dispatchAutoMerge, declaredChecks: settings.reviewChecks.length, scheduledReview: reviewerRuns(projectId), requireVerdict: true };
   };
   const reviewerRuns = (projectId: string): boolean => scheduledMinutes(projectId) > 0 || isReconcilerOn(db, projectId);
   /** A card as the automatic land judges it: with who does each of its steps. */
-  const withOwners = <T extends { id: string; projectId: string }>(task: T) =>
-    ({ ...task, ...landOwners(db, task.id, svc.getBoardSettings(task.projectId).dispatchAutoMerge) });
+  const withOwners = <T extends { id: string; projectId: string; description?: string | null }>(task: T) =>
+    ({ ...task, waitsOnOwner: waitsLine(task.description, resolveOwnerNames()) !== null, ...landOwners(db, task.id, svc.getBoardSettings(task.projectId).dispatchAutoMerge) });
   /** The independent review's pace for this card, 0 = it does not run. */
   const reviewMinutesFor = (t: Task): number => {
     if (isHeld(db, t.id) || isReconcilerOn(db, t.projectId)) return 0; // "on": the one reviewer is the reconciler's
@@ -410,13 +412,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     sendBack: sendBackAfterLand,
   });
 
+  const landInFlight = (projectId: string, taskId: string): boolean => {
+    const phase = landings.status(taskId)?.phase;
+    return phase === "queued" || phase === "running" || ciPhase.pending(projectId).includes(taskId);
+  };
   const reviewSweep = createReviewSweep({
     svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery,
     bounceWithReason: ciPhase.bounceWithReason, returnConflict, reviewPrMergeable: opts?.reviewPrMergeable,
-    landInFlight: (projectId, taskId) => {
-      const phase = landings.status(taskId)?.phase;
-      return phase === "queued" || phase === "running" || ciPhase.pending(projectId).includes(taskId);
-    },
+    landInFlight,
     reviewerCovers: (projectId) => { try { return (readWorkflowRules(db, projectId).reviewerCovers ?? []).length > 0; } catch { return false; } },
     // Same cap the checks gate holds: a second serialization held review cards still.
     maxConcurrent: checksLanes(),
@@ -434,6 +437,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     githubCiGreen: async (t) => !!t.deliveryCommit && commitCiGreen((await opts?.integrationRepo?.(t.id).catch(() => null)) || "", t.deliveryCommit),
   });
   const { unmeasuredInReview, remeasureInReview, probeConflict } = reviewSweep;
+  const reviewSignals = wireReviewSignals({ db, opts, landInFlight, autoLander, nodeMeter, reviewSweep });
   /**
    * The card that waits for a broken CI unblocks itself: the zero-job runs of
    * its commit are asked to run again, within the ceiling the store keeps on the
@@ -570,6 +574,16 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           broadcastToAll({ type: "task:updated", projectId: c.projectId, task: svc.get(c.id, { projectId: c.projectId })?.task ?? fresh });
         }
         return work === "there" ? true : work === "gone" ? "undone" : "unclear";
+      }),
+      outsideMain: doors.outsideMain ?? (async (c) => {
+        if (!opts?.branchOutsideMain) return null;
+        const outside = await opts.branchOutsideMain(repo, c.deliveryBranch!, c.deliveryCommit!);
+        const fresh = outside ? svc.get(c.id, { projectId: c.projectId })?.task : null;
+        if (outside && fresh?.status === "review" && !inCiPhase(fresh)) {
+          svc.addComment({ taskId: c.id, author: "system", once: true, content: staysOpenNote(restReason(outside)) });
+          broadcastToAll({ type: "task:updated", projectId: c.projectId, task: svc.get(c.id, { projectId: c.projectId })?.task ?? fresh });
+        }
+        return outside;
       }),
       bouncedBefore: () => {
         const earlier = thread().filter((c) => c.content.includes(marker)).pop();
@@ -725,6 +739,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   async function sweepAutoLand(): Promise<number> {
     let asked = 0;
     await ciPhase.sweepAfterLand(); // the `after` queue lives in memory (marks back in) and main's own CI is looked at
+    await reviewSignals.refreshRedMains(async (projectId) => await mainRedOf(projectId) !== null);
     const rows = svc.list({ scope: "all", status: "review", rootsOnly: true });
     const inReview = new Set(rows.map((t) => t.id));
     autoLander.forgetExcept(inReview);
@@ -957,10 +972,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
 
   /** A land waits while the CI of main is red, unless the card is the one repairing it. */
   async function redMainStop(projectId: string, taskId: string): Promise<string | null> {
-    if (!opts?.mainCiPort) return null;
-    if (repairsMainCi(taskId)) return null;
-    const port = await opts.mainCiPort(projectId);
-    return port ? mainRedStop(port) : null;
+    return repairsMainCi(taskId) ? null : mainRedOf(projectId);
+  }
+  async function mainRedOf(projectId: string): Promise<string | null> {
+    const port = await opts?.mainCiPort?.(projectId);
+    const stop = port ? await mainRedStop(port) : null;
+    reviewSignals.noteMain(projectId, stop !== null);
+    return stop;
   }
 
   async function landTask(projectId: string, taskId: string, landOpts?: LandRunOpts): Promise<LandOutcomeResult | void> {

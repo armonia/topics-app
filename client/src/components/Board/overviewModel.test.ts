@@ -10,6 +10,7 @@ import { byTone, cardTone, countTones, openedOrder, packColumns, projectColumns,
 import type { Goal } from './goals';
 
 const wait = { reason: 'review' } as BoardTask['waitOnPerson'];
+const moving = { section: 'moving', at: { key: 'review.at.checks' } } as unknown as BoardTask['reviewPlace'];
 const task = (id: string, over: Partial<BoardTask> = {}) => ({ id, status: 'todo', dispatchState: null, waitOnPerson: null, ...over }) as BoardTask;
 
 describe('a square', () => {
@@ -20,7 +21,8 @@ describe('a square', () => {
       [{ dispatchState: 'working' }, 'working'],
       [{ dispatchState: 'starting' }, 'working'],
       [{ dispatchState: 'queued' }, 'idle'],
-      [{ dispatchState: 'working', status: 'review' }, 'idle'],
+      [{ dispatchState: 'working', status: 'review', reviewPlace: moving }, 'idle'],
+      [{ status: 'review' }, 'wait'],
       [{ status: 'done', waitOnPerson: wait }, 'done'],
       [{}, 'idle'],
     ];

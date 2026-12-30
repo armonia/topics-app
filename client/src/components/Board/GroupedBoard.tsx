@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import type { WorkflowColumn } from '../../../../shared/workflow';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
-import { columnOfTask } from '../../../../shared/workflow';
+import { columnOfCard } from '../../lib/reviewPlace';
 import type { GroupKey, GroupNode } from './boardGrouping';
 import { NO_VALUE } from './boardGrouping';
 import { LaneCounts, ProjectGroupHeader } from './ProjectGroupHeader';
@@ -24,7 +24,7 @@ import '../../lib/i18n-card-words';
 function countsOf(node: GroupNode, columns: readonly WorkflowColumn[]): { counts: Record<string, number>; total: number } {
   const counts: Record<string, number> = Object.fromEntries(columns.map((c) => [c.id, 0]));
   for (const t of node.tasks) {
-    const col = columnOfTask(columns, t as BoardTask);
+    const col = columnOfCard(columns, t as BoardTask);
     if (col) counts[col.id] += 1;
   }
   return { counts, total: node.count };

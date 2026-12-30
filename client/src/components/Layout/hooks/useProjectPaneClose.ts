@@ -17,6 +17,7 @@ import {
   addViewTombstone,
   clearBrowserTombstone,
   clearViewTombstone,
+  viewTombstoneSubject,
 } from '../../../state/pane/adapters';
 import type { ClosedTabRecord } from '../../../state/pane/adapters/hooks/useClosedTabs';
 import { replacePaneInGroup } from '../../../lib/previewTabs';
@@ -168,7 +169,7 @@ export function useProjectPaneClose({
         // close committed at unload, and the project hydrate is a UNION - so
         // without this the board tab came back on the next reload (30/08).
         if (pane.type !== 'chat' && pane.type !== 'terminal' && pane.type !== 'browser') {
-          addViewTombstone(projectPath, pane.type);
+          addViewTombstone(projectPath, viewTombstoneSubject(pane));
         }
 
         if (pane.type === 'terminal') {

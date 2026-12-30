@@ -107,6 +107,13 @@ import { useLoadSampler } from '@/hooks/useLoadSampler';
  * Sparisce, e con lei la banda riservata: una fila di comandi sopra la tastiera
  * ruba righe al testo che si sta scrivendo, ed è il momento in cui nessuna
  * delle cinque porte serve.
+ *
+ * ── NOR INSIDE A CHAT (MOBILE-CHROME-17) ───────────────────────────────────
+ * Since 30/12. A chat
+ * is for reading and writing, and the row took 84 px from both: with a chat in
+ * front and the drawer closed it leaves the way it leaves for the keyboard, and
+ * the field takes its place. The doors are one tap away, on the button that
+ * opens the drawer, which also carries the bell's number while the row is off.
  */
 
 /** L'altezza pubblicata: la leggono la radice dell'app e il cassetto. */
@@ -122,6 +129,8 @@ const ALTEZZA = 44;
 /** The slab never goes below this: the glyph is CENTRED, and the word hangs
  *  under it, so a square screen (no band) needs room below the middle for it. */
 const MIN_HEIGHT = 58;
+/** The row's own height before it is drawn, or while a chat has it off. */
+export const MOBILE_BAR_HEIGHT = `calc(${SOPRA}px + max(${MIN_HEIGHT + PASSO}px, ${ALTEZZA}px + var(--sab, 0px)))`;
 /** Il raggio che ha un tasto quando l'arco non lo tocca — `rounded-xl`. */
 const RADIUS_STANDARD = 12;
 
@@ -165,13 +174,15 @@ export interface MobileChromeBarProps {
    * only exists under 768px», and that is finally true.
    */
   mobile: boolean;
+  /** A chat is in front and the drawer is closed: no row (MOBILE-CHROME-17). */
+  hidden: boolean;
   /** How many chats are waiting for you: the length of the ⌘J queue. */
   waitingCount: number;
   /** The ⌘J step, taken by the sidebar. */
   onNextWaiting: () => void;
 }
 
-export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard, onOpenProfile, mobile, waitingCount, onNextWaiting }: MobileChromeBarProps) {
+export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard, onOpenProfile, mobile, hidden, waitingCount, onNextWaiting }: MobileChromeBarProps) {
   const tr = useT();
   // The safe-area insets stay a DEVICE question, not a width one: `useMobile`
   // still answers it. The width does not: it comes in.
@@ -182,7 +193,12 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
   const slotRefs = useRef<Array<HTMLDivElement | null>>([]);
   const [forme, setForme] = useState<FormaScatola[]>([]);
 
-  const attivo = isMobile && !keyboardVisible;
+  const attivo = isMobile && !keyboardVisible && !hidden;
+  // Back from a chat the row arrives with the drawer, at its pace: standing
+  // still it would cover the chat's field before the list gets there.
+  const [withDrawer, setWithDrawer] = useState(false);
+  if (hidden && !withDrawer) setWithDrawer(true);
+  if (keyboardVisible && !hidden && withDrawer) setWithDrawer(false);
   // How tall a slab is: the 44 band it is read in, plus the safe-area strip it
   // now covers instead of floating above. It is also what the arc is given as
   // the box height, so the outer corner can be as round as the glass is: half
@@ -253,16 +269,17 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
   // a frame later, which the page counted as a layout shift on return to a pane.
   useLayoutEffect(() => {
     const radice = document.documentElement;
+    const release = () => radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
     if (!attivo) {
-      radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
-      return () => radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
+      release();
+      return release;
     }
     const h = barraRef.current?.getBoundingClientRect().height ?? 0;
     radice.style.setProperty(MOBILE_CHROME_H_VAR, `${Math.round(h)}px`);
-    return () => radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
+    return release;
   }, [attivo, forme]);
 
-  // Keyboard open: the row steps aside, the reader of the load sample does not (one per window).
+  // Keyboard open, or a chat: the row steps aside, the reader of the load sample does not (one per window).
   if (!attivo) return isMobile ? <LoadSampler /> : null;
 
   // Prima della prima misura non si inventa una curva: raggio standard e
@@ -287,7 +304,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
       // `items-stretch` (the default, and it is the point): every slab is as
       // tall as the strip minus the air above it, and it is `marginBottom` that
       // lifts the two ends by however much the arc eats there.
-      className="phone-bar fixed bottom-0 left-0 right-0 flex"
+      className={`phone-bar fixed bottom-0 left-0 right-0 flex ${withDrawer ? 'phone-bar-with-drawer' : ''}`}
       style={{
         zIndex: 60,
         // ONE STEP FROM THE EDGE, the same as between the buttons (asked on
@@ -308,7 +325,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           ferma — giustamente, perché renderebbe la misura di questa fila una
           cosa che un altro componente può rompere da fuori. */}
       <div ref={(n) => { slotRefs.current[0] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(0).alzata }}>
-        <BottoneFila etichetta="Cerca" onClick={onSearch} testId="mobile-chrome-search" forma={forma(0)}>
+        <BottoneFila etichetta={tr('palette.sheetTitle')} onClick={onSearch} testId="mobile-chrome-search" forma={forma(0)}>
           <Search {...BAR_GLYPH} aria-hidden="true" />
         </BottoneFila>
       </div>
@@ -329,7 +346,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           // Il tasto dice DOVE PORTA, e lo dice anche a chi non vede: con la
           // board davanti porta indietro alla lista, altrimenti alla board.
           // Ed è per questo che NON dichiara `aria-pressed`: vedi `BottoneFila`.
-          titolo={boardInFront ? 'Torna alla lista delle tab' : 'Apri la lista dei task'}
+          titolo={tr(boardInFront ? 'sidebar.backToTabs' : 'sidebar.openTaskList')}
         >
           {boardInFront ? <Rows3 {...BAR_GLYPH} aria-hidden="true" /> : <BoardGlyph {...BAR_GLYPH} aria-hidden="true" />}
         </BottoneFila>
@@ -339,21 +356,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           so its radius is the standard one. Alive at zero too (A5): with an
           empty queue it opens the Inbox's Now instead of stepping. */}
       <div ref={(n) => { slotRefs.current[3] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(3).alzata }}>
-        <BottoneFila
-          etichetta={tr('sidebar.waitingDoor')}
-          onClick={onNextWaiting}
-          testId="mobile-chrome-waiting"
-          forma={forma(3)}
-          titolo={waitingCount === 0 ? tr('inbox.title') : tr('sidebar.waitingDoorTitle')}
-          // The number is only drawn (the badge), so the name has to say it:
-          // the label and the count, zero included when nothing waits.
-          accessibleName={tr('sidebar.waitingDoorName', { n: waitingCount })}
-        >
-          <span className="relative flex">
-            <STATUS_ICON.wait {...BAR_GLYPH} aria-hidden="true" />
-            <NotificationBadge count={waitingCount} className="absolute -top-1.5 left-full -ml-2" />
-          </span>
-        </BottoneFila>
+        <WaitingDoor waitingCount={waitingCount} onClick={onNextWaiting} forma={forma(3)} />
       </div>
 
       {/* Il profilo è l'ULTIMA porta, quindi è lui a prendere la curva dell'angolo
@@ -362,7 +365,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           guardando da che bordo dista meno — e per questo aggiungere una porta
           non ha richiesto di toccare l'arco. */}
       <div ref={(n) => { slotRefs.current[4] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(4).alzata }}>
-        <PortaProfilo onClick={onOpenProfile} forma={forma(4)} />
+        <PortaProfilo onClick={onOpenProfile} forma={forma(4)} saidBeside={waitingCount === 0} />
       </div>
     </div>
     </>
@@ -376,6 +379,36 @@ function LoadSampler() {
 }
 
 /**
+ * THE ⌘J DOOR SAYS WHERE IT GOES. With chats stopped it takes you to the next
+ * one, under their name and their number. With none it opens the bell's sheet
+ * (A5), so it carries the bell's name and the bell's number: five things to look
+ * at behind an empty button read as nothing.
+ */
+function WaitingDoor({ waitingCount, onClick, forma }: { waitingCount: number; onClick: () => void; forma: FormaScatola }) {
+  const tr = useT();
+  const { badge } = useInboxBadge();
+  const bell = waitingCount === 0;
+  const count = bell ? badge.count : waitingCount;
+  return (
+    <BottoneFila
+      etichetta={tr(bell ? 'inbox.title' : 'sidebar.waitingDoor')}
+      onClick={onClick}
+      testId="mobile-chrome-waiting"
+      forma={forma}
+      titolo={tr(bell ? 'inbox.title' : 'sidebar.waitingDoorTitle')}
+      // The number is only drawn (the badge), so the name has to say it:
+      // the label and the count, zero included when nothing waits.
+      accessibleName={tr(bell ? 'inbox.button.total' : 'sidebar.waitingDoorName', { n: count })}
+    >
+      <span className="relative flex">
+        <STATUS_ICON.wait {...BAR_GLYPH} aria-hidden="true" />
+        <NotificationBadge count={count} variant={bell ? 'needsYou' : 'default'} className="absolute -top-1.5 left-full -ml-2" />
+      </span>
+    </BottoneFila>
+  );
+}
+
+/**
  * LA PORTA DEL PROFILO — la faccia, e dietro l'account.
  *
  * È un componente a parte, e non due righe dentro la barra, per una ragione che
@@ -384,20 +417,21 @@ function LoadSampler() {
  * affatto (`return null` arriva DOPO gli hook). Montato solo qui, la domanda si
  * fa solo dove la risposta si vede.
  */
-function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaScatola }) {
+function PortaProfilo({ onClick, forma, saidBeside }: { onClick: () => void; forma: FormaScatola; /** The door beside carries the bell's number (`WaitingDoor`). */ saidBeside: boolean }) {
   const tr = useT();
   const { nome, avatarUrl } = useProfileIdentity();
   const sigla = nome ? iniziali(nome) : '';
   const title = nome ? tr('sidebar.profileDoorTitleNamed', { nome }) : tr('sidebar.profileDoorTitle');
   // THE BELL LIVES BEHIND THIS DOOR, so the door speaks for it, from the bell's own reading: in amber only what waits for
   // the person, the same number the bell says. With nothing to decide and something to read, a neutral dot at most.
+  // Drawn ONCE: the same number on two doors side by side reads as two lots of things.
   const { badge, other } = useInboxBadge();
   const waits = badge.count;
   const name = [title, waits > 0 && tr('sidebar.profileDoorWaits', { n: waits }), other > 0 && tr('sidebar.profileDoorOther', { n: other })].filter(Boolean).join(', ');
 
   return (
     <BottoneFila
-      etichetta="Profilo"
+      etichetta={tr('sidebar.profileDoor')}
       onClick={onClick}
       testId="mobile-chrome-profile"
       forma={forma}
@@ -419,7 +453,7 @@ function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaSca
         ) : (
           <CircleUser {...BAR_GLYPH} aria-hidden="true" />
         )}
-          <NotificationBadge count={waits} variant="needsYou" className="absolute -top-1.5 left-full -ml-2" testId="mobile-chrome-profile-count" />
+          <NotificationBadge count={saidBeside ? 0 : waits} variant="needsYou" className="absolute -top-1.5 left-full -ml-2" testId="mobile-chrome-profile-count" />
           {waits === 0 && other > 0 && <span aria-hidden="true" data-testid="mobile-chrome-profile-dot" className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-app-text-tertiary" />}
         </span>
       </span>

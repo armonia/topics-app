@@ -26,7 +26,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { AgentMeter } from '../Board/WorkMeter';
 import { DoorSheetHeader } from '../Shared/DoorSheet';
-import { atTopAttrs } from '../../lib/doorSheet';
 import {
   Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, KeyRound, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
   MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
@@ -57,6 +56,7 @@ import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
 import { useSharedNow } from '../../state/useSharedNow';
 import { BellTime, HubRow, RowShell, useBellButton } from './BellRows';
+import { RowActions } from './BellRowActions';
 import { History } from './BellHistory';
 import { StaleList } from './BellStale';
 import { MailWaitsList } from '../MailWaits/MailWaitsList';
@@ -259,7 +259,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       {tab === 'now' && present && !answering && <HubDownBand />}
       {tab === 'now' && unread.length > 0 && <HubUnreadBand topics={unread} />}
 
-      <div ref={listRef} tabIndex={-1} role="tabpanel" {...(isMobile ? atTopAttrs : {})} className={`overflow-y-auto overscroll-contain min-h-0 outline-none ${isMobile ? 'edge-fade flex-1' : ''}`} data-testid={`inbox-panel-${tab}`}>
+      <div ref={listRef} tabIndex={-1} role="tabpanel" className={`overflow-y-auto overscroll-contain min-h-0 outline-none ${isMobile ? 'door-sheet-scroll flex-1' : ''}`} data-testid={`inbox-panel-${tab}`}>
         {tab === 'now' ? (
           <>
             {layout.total === 0 && (isTouch ? (
@@ -476,14 +476,15 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
         </>
       )}
       actions={permission ? (
-        <>
+        <RowActions main={(
           <button type="button" tabIndex={-1} disabled={busy} onClick={() => void decide('allow')} className={button.primary} data-testid="bell-allow">
             {tr('bell.action.allow')}
           </button>
+        )}>
           <button type="button" tabIndex={-1} disabled={busy} onClick={() => void decide('deny')} className={button.secondary} data-testid="bell-deny">
             {tr('bell.action.deny')}
           </button>
-        </>
+        </RowActions>
       ) : (
         <button type="button" tabIndex={-1} onClick={() => onOpen(item)} className={button.primary} data-testid="bell-answer">
           {tr(DECIDE_ACTION[item.reason ?? ''] ?? 'bell.open')}

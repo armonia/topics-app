@@ -1,4 +1,4 @@
-import { useRef, useMemo, useState, useCallback, useEffect, useLayoutEffect } from 'react';
+import { useContext, useRef, useMemo, useState, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { Pane, PaneGroup, PaneGroupType, PaneType, GroupLayoutRow } from '../../types';
 import { PaneTabBar, type TabLinkContext } from './PaneTabBar';
@@ -9,6 +9,8 @@ import { startDragPreview } from '../../lib/dragPreview';
 import { equalizeWidths, weightedWidths } from './gridWidths';
 import { DND_TYPES, dragMatchesScope } from '../../lib/dndTypes';
 import { paneCellBg, paneCellTopInset } from '../../lib/paneCellBg';
+import { TitleCommandsSlot } from './titleCommandsSlot';
+import { CellCommandsSlot } from './CellCommandsSlot';
 import { CHROME_BAR, CHROME_BAR_CONSUMED, CHROME_BAR_H_VAR, CHROME_BAR_SUB, CHROME_BAR_SUB_H_CLASS } from '../../lib/selectionStyles';
 import { PaneKeepAlive } from './PaneKeepAlive';
 import { PaneEventLevel, PaneStage, StagedPane } from './PaneStage';
@@ -446,6 +448,13 @@ export function GroupLayout({
   // `edge` may also be 'center': a tab hovering the pane BODY's middle box
   // previews (and drops as) a MERGE into this group — before, the middle of a
   // project pane was a dead drop (nothing painted, release did nothing).
+  // Where each cell's bar takes the commands of its pane (`PaneCommands`). A single
+  // cell has no bar of its own: its commands go to the window's title row.
+  const windowCommands = useContext(TitleCommandsSlot);
+  const [cellCommands, setCellCommands] = useState<Readonly<Record<string, HTMLElement | null>>>({});
+  const onCommandsSlot = useCallback((cell: string, slot: HTMLElement | null) => {
+    setCellCommands((was) => (was[cell] === slot ? was : { ...was, [cell]: slot }));
+  }, []);
   const [edgeDropTarget, setEdgeDropTarget] = useState<{ groupId: string; edge: EdgeZone | 'center' } | null>(null);
   // Ref mirror so the drop handler always sees the latest target — React
   // state from `setEdgeDropTarget` may not be committed yet when `drop`
@@ -1316,7 +1325,7 @@ export function GroupLayout({
   if (rows.length === 0) {
     const emptyAvailableTypes = availableTypesForGroup('chat', '');
     return (
-      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${tabsBeside ? 'mt-chrome-bar' : ''}`}>
+      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${chromeless ? 'mt-chrome-bar' : ''}`}>
         <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${cardVar(true).className}`} style={cardVar(true).style}>
         {/* Match the populated branch's chrome row (h-10) so the empty
             project tab bar aligns with the sidebar header. */}
@@ -1518,8 +1527,9 @@ export function GroupLayout({
           {leadingSlot && gid === leadingGid && <LeadingSlot node={leadingSlot} />}
           {/* As a title the tab drops its own inset (PaneTabBar, `asTitle`):
               the row gives the 6 instead, as `cell-title-row` does. */}
-          <div className={`flex-1 flex items-center min-w-0 overflow-hidden ${tabsBeside ? 'pl-1.5' : ''}`}>
+          <div data-command-row={tabsBeside ? 'title' : 'strip'} className={`flex-1 flex items-center min-w-0 overflow-hidden ${tabsBeside ? 'pl-1.5' : ''}`}>
           {tabBar(tabsBeside)}
+          <CellCommandsSlot cell={gid} onSlot={onCommandsSlot} />
           </div>
         </div>}
         {bareLead && titleTaken && frontPane?.id === titleTabPaneId && titleTabSlot && createPortal(tabBar(true), titleTabSlot)}
@@ -1594,6 +1604,7 @@ export function GroupLayout({
               const isPaneActive = pane.id === group.activePaneId;
               return (
                 <StagedPane key={stableKeyOf(pane)} paneKey={stableKeyOf(pane)}>
+                  <TitleCommandsSlot.Provider value={bareLead ? windowCommands : cellCommands[gid] ?? null}>
                   <PaneAliveContext.Provider value={surfaceAlive && hasBox}>
                     <PaneKeepAlive
                       paneKey={stableKeyOf(pane)}
@@ -1608,6 +1619,7 @@ export function GroupLayout({
                       <PaneBody render={renderPane} pane={pane} focused={isFocusedGroup && isPaneActive} visible={isPaneActive} />
                     </PaneKeepAlive>
                   </PaneAliveContext.Provider>
+                  </TitleCommandsSlot.Provider>
                 </StagedPane>
               );
             });
@@ -1755,6 +1767,7 @@ export function GroupLayout({
 
     if (flatPanes.length === 0) {
       return (
+        <div className={`flex-1 flex flex-col min-h-0 min-w-0 ${chromeless ? 'mt-chrome-bar' : ''}`}>
         <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${cardVar(true).className}`} style={cardVar(true).style}>
           <div className={barraSub(true)}>
             {leadingSlot && <LeadingSlot node={leadingSlot} />}
@@ -1774,6 +1787,7 @@ export function GroupLayout({
           </div>
           {belowSlot && <LeadingSlot node={belowSlot} />}
         </div>
+        </div>
       );
     }
 
@@ -1786,7 +1800,8 @@ export function GroupLayout({
     }
 
     return (
-      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${cardVar(true).className}`} style={cardVar(true).style}>
+      // Without a bar of its own the panes are under the window's, and its height is the one they inherit.
+      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${chromeless ? '' : cardVar(true).className}`} style={chromeless ? undefined : cardVar(true).style}>
         {/* No bar of its own when `chromeless` (the phone since 08/12): the
             panes are rows of the column and the window's commands sit on the
             title row, so a strip of tabs with a "+" here was the desktop's
@@ -1840,7 +1855,7 @@ export function GroupLayout({
         )}
         {belowSlot && <LeadingSlot node={belowSlot} />}
         {/* Stessa cosa nella vista piatta: vedi CHROME_BAR_CONSUMED. */}
-        <div className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${belowSlot || chromeless ? CHROME_BAR_CONSUMED : ''}`}>
+        <div className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${belowSlot ? CHROME_BAR_CONSUMED : ''}`}>
           {/* Shell order again, for the same reason as the grouped branch. */}
           {paneShellOrder(
             flatPanes.filter((p) => isResidentPane(p) || p.id === activePaneId),

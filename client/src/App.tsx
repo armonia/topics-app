@@ -69,7 +69,7 @@ import { useTaskBrowserTabsSync } from './hooks/useTaskBrowserTabsSync';
 import { useBackgroundBrowserHosts } from './hooks/useBackgroundBrowserHosts';
 import { lazyWarm } from './lib/lazyWarm';
 import { loadPanelGrid } from './state/pane/panePreload';
-import { ROW_INSET, BAND_OWN_PROPERTY, MOBILE_FOOT_HEIGHT, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
+import { ROW_INSET, BAND_OWN_PROPERTY, MOBILE_CHAT_FOOT_HEIGHT, MOBILE_FOOT_HEIGHT, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
 import { setTrafficLightsRow } from './lib/shell/window';
 import { isMainWindow } from './lib/windowRole';
 import { normalizeTerminalAgent } from './lib/terminalAgents';
@@ -97,6 +97,8 @@ import { AppDialogs } from './app/AppDialogs';
 import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
 import { watchContentUnder } from './lib/contentUnderBar';
+import { useChatInFront } from './state/chatInFront';
+import { MOBILE_CHROME_H_VAR } from './components/Sidebar/MobileChromeBar';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
 import { loadCloseStates, setCloseState } from './state/closeStates';
@@ -373,8 +375,8 @@ function App() {
     return onWSMessage(chatStreamHandler);
   }, [onWSMessage, chatStreamHandler]);
 
-  // The runs of commands from the chat, under their code blocks (CHAT-RUN-03).
   useEffect(() => watchContentUnder(), []);
+  // The runs of commands from the chat, under their code blocks (CHAT-RUN-03).
   useEffect(() => onWSMessage((msg) => noteCommandRunFrame(msg as Parameters<typeof noteCommandRunFrame>[0])), [onWSMessage]);
   // The bell lists every chat's open questions and answers them through the same sender as the chat.
   // The sender goes through a ref: `sendMessage` changes identity with the socket state, and re-running the load on each change would re-render the whole app.
@@ -729,6 +731,10 @@ function App() {
   // its active pane can be a terminal, which has no spacer to give. The others
   // stay as they were, with the band reserved by the root.
   const bandOwned = isMobile && !!focusedPanelId && (BAND_OWNER_PANES.has(focusedPanelId) || !!topics[focusedPanelId]);
+  // A chat has no row of buttons (MOBILE-CHROME-17). With the drawer open the row is
+  // back, for the list: the chat behind keeps its room, and its field one position.
+  const chatInFront = useChatInFront(focusedPanelId ?? visiblePanels[0]) && isMobile;
+  const footHeight = chatInFront ? MOBILE_CHAT_FOOT_HEIGHT : MOBILE_FOOT_HEIGHT;
   const handleMobileBoardToggle = useCallback(() => {
     if (boardInFront) setSidebarCollapsed(false);
     else { handleOpenBoard(); setSidebarCollapsed(true); }
@@ -840,7 +846,7 @@ function App() {
         // THE BAND OF THE BOTTOM ROW, reserved ONCE for everyone.
         // The height is published by the bar itself (`--mobile-chrome-h`, see
         // MobileChromeBar): here it is only read. It is 0px when the bar is
-        // not there, desktop, or keyboard open, so there is no branch, and
+        // not there, desktop, keyboard open or a chat, so there is no branch, and
         // nothing changes off the phone. Without this line the row
         // would cover the chat's last message and the composer.
         //
@@ -852,8 +858,8 @@ function App() {
         // band (`--mobile-transport-h`, «Claude usage»): its ground is
         // translucent and blurred, not solid, so what scrolls passes behind
         // it as it does behind the buttons (01/10).
-        paddingBottom: bandOwned ? 0 : MOBILE_FOOT_HEIGHT,
-        [BAND_OWN_PROPERTY]: bandOwned ? MOBILE_FOOT_HEIGHT : '0px',
+        paddingBottom: bandOwned ? 0 : footHeight,
+        [BAND_OWN_PROPERTY]: bandOwned ? footHeight : '0px',
         position: 'fixed',
         // Between the two edges the on-screen keyboard leaves in view, on any
         // device that draws one (`lib/onScreenKeyboard`): 0 and 0 without it.
@@ -901,6 +907,7 @@ function App() {
         setShowChangelogFromMenu={setShowChangelogFromMenu}
         handleQuickCreateTopic={handleQuickCreateTopic}
         boardInFront={boardInFront}
+        chatInFront={chatInFront}
         handleMobileBoardToggle={handleMobileBoardToggle}
         waitingCount={waitingCount}
       >
@@ -1081,7 +1088,12 @@ function App() {
         data-column-toggle={!isMobile && !sidebarCollapsed ? 'header' : 'content'}
         style={{
           contain: 'layout style',
-          paddingTop: 'var(--sat)',
+          // On a phone the title row takes the status bar in, and the panes go
+          // up behind it (CHROME_BAR_PHONE, MOBILE-CHROME-15).
+          paddingTop: isMobile && visiblePanels.length > 0 && !activeSpaceWindow ? 0 : 'var(--sat)',
+          // The row of buttons is over the drawer, never over a chat: what is
+          // in here does not make room for it when the drawer opens.
+          ...(chatInFront ? { [MOBILE_CHROME_H_VAR]: '0px' } : null),
           // The room for the lights (`contentChromeInset`, above), consumed two
           // levels down by the chrome row that owns the sidebar toggle
           // (StandaloneChatGroup) as its own padding-left, on the slide's clock.

@@ -12,7 +12,7 @@ import { useT } from '../../hooks/useT';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import type { BoardTask } from '../../lib/board';
-import { PRIORITY_LABEL } from './constants';
+import { priorityLabel } from './constants';
 import { OwnerGlyph } from './OriginChipView';
 import type { ChannelChip } from './channelChip';
 import type { OwnerChip } from './ownerChip';
@@ -34,7 +34,7 @@ export function CardTitleRow({ task, project, projectPath, owner, channel, quest
   const tr = useT();
   const Mark = channel ? CHANNEL_MARKS[CHANNEL_NAME[channel.kind]] : undefined;
   const Priority = task.priority >= 4 ? ChevronsUp : ChevronUp;
-  const priority = tr('board.card.priorityTitle', { label: PRIORITY_LABEL[task.priority] ?? task.priority });
+  const priority = tr('board.card.priorityTitle', { label: priorityLabel(tr, task.priority) ?? task.priority });
   return (
     <span data-testid="card-title-row" className="flex min-w-0 gap-2 coarse:py-1.5">
       <ToneSquare tone={cardTone(task)} className="mt-1.25 h-2.5 w-2.5" />

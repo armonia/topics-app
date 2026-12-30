@@ -378,6 +378,8 @@ pub trait ThreadRules: Send + Sync {
     /// Is the agent's last word a question for a person.
     fn agent_asks(&self, thread: &[ThreadComment]) -> bool;
     fn held_by_bounce_cap(&self, description: Option<&str>) -> bool;
+    /// Does a waits line of the description name an owner of this install.
+    fn waits_on_owner(&self, description: Option<&str>) -> bool;
     /// `whoCloses(...) === "conductor"`.
     fn closes_alone(&self, labels: &[String], checks_state: Option<&str>) -> bool;
     fn is_ci_evidence(&self, cmd: &str) -> bool;

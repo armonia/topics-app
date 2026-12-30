@@ -4,7 +4,7 @@ import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
 import { INTERRUPT_CLAIM_MS, TaskServiceError, REOPEN_COMMENT_SLACK_MS } from "./shared";
 import { NUDGE_CLAIM_MS, gateNudge } from "../nudge-gate";
-import { type TaskComment, hasPlanApproveOption, HUMAN_AUTHOR } from "../../../shared/board";
+import { type TaskComment, hasPlanApproveOption, HUMAN_AUTHOR, questionBlock } from "../../../shared/board";
 import { restartAskRefusal } from "../../../shared/ask-class";
 import { agentAuthor, canonicalAgentAuthor, isAgentAuthor, UNIDENTIFIED_AGENT_ID } from "../../../shared/comment-author";
 
@@ -89,7 +89,7 @@ recheckRecentDeliveries(sinceIso: string): number {
       return rows.length;
     },
 
-addComment({ taskId, author: rawAuthor, content, mentions, media, projectId, questionOptions, kind, once, replaces, messageId, origin, quiet, agentNote }): TaskComment {
+addComment({ id: givenId, taskId, author: rawAuthor, content, mentions, media, projectId, questionOptions, kind, once, replaces, messageId, origin, quiet, agentNote }): TaskComment {
       // The kind is whitelisted, never passed through: an unknown value reads
       // as a plain comment, so a typo at a call site costs a visible row rather
       // than a hidden one. 'service' = the dispatcher's own bookkeeping, marked
@@ -129,7 +129,7 @@ addComment({ taskId, author: rawAuthor, content, mentions, media, projectId, que
         // vuole tenersi l'impaginazione la tiene FUORI dalla fence (il testo
         // attorno al blocco viaggia intatto e viene reso come markdown): il
         // posto dove separare corpo e opzioni è il RENDER, non il salvato.
-        body = ["```question", body.replace(/\r?\n/g, " ").trim(), ...options.map((o) => `- ${o}`), "```"].join("\n");
+        body = questionBlock(body, options);
         isPlanDelivery = hasPlanApproveOption(options);
       }
       const row = getTaskRow(taskId);
@@ -196,7 +196,7 @@ addComment({ taskId, author: rawAuthor, content, mentions, media, projectId, que
         ).run(taskId, author, commentKind, `${opening}%`);
       }
 
-      const id = uuid();
+      const id = givenId ?? uuid();
       const ts = now();
       const recordedOrigin = origin ?? ((author === "system" || author === "dispatcher" || author === "verifier") ? "system" : null);
       // Optional columns are ASSEMBLED, not branched on: `origin` alone already

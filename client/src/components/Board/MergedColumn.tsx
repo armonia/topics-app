@@ -10,7 +10,7 @@
  * order the split board never shows. A click still opens the card.
  */
 import type { WorkflowColumn } from '../../../../shared/workflow';
-import { columnOfTask } from '../../../../shared/workflow';
+import { columnOfCard } from '../../lib/reviewPlace';
 import { STATUS_LABEL, type BoardTask } from '../../lib/board';
 import { StatusIcon } from './atoms';
 import { Card, type ColumnProps } from './Card';
@@ -22,7 +22,7 @@ import { useCardRenderer } from './useCardRenderer';
 export type MergedColumnProps = ColumnProps & { columns: readonly WorkflowColumn[] };
 
 function StatusChip({ task, columns, bare }: { task: BoardTask; columns: readonly WorkflowColumn[]; /** The icon alone, beside a card that is one line. */ bare: boolean }) {
-  const column = columnOfTask(columns, task);
+  const column = columnOfCard(columns, task);
   const label = column && column.id !== column.base ? column.label : STATUS_LABEL[task.status];
   return (
     <span

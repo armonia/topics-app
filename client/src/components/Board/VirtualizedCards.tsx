@@ -4,6 +4,7 @@ import type { BoardTask } from '../../lib/board';
 import type { BoardDensity } from './boardGeometry';
 import { layoutVirtualRows, visibleVirtualIds, type VirtualRow } from '../../lib/boardVirtualWindow';
 import { scrollParentOf } from '../../lib/boardVirtualViewport';
+import { roomUnderBar } from '../../lib/contentUnderBar';
 
 /** What a card not measured yet is taken for, by how much of it is drawn. The title row's is its real height (44px under a finger). */
 const VIRTUAL_ROW_ESTIMATE: Record<BoardDensity, number> = { title: 30, compact: 96, full: 184 };
@@ -44,7 +45,7 @@ export function VirtualizedCards({ tasks, activeId, viewport, renderCard, densit
     // fully on the screen by as much, so the scroll moves with it and what is
     // being read stays put. WebKit has no `overflow-anchor` to do it for us.
     const scroller = list.current && scrollParentOf(list.current);
-    if (!dragging.current && scroller && top < scroller.getBoundingClientRect().top + scroller.clientTop) {
+    if (!dragging.current && scroller && top < scroller.getBoundingClientRect().top + scroller.clientTop + roomUnderBar(scroller)) {
       pendingShift.current += height - known;
     }
     setSizes((s) => ({ density, heights: new Map(s.density === density ? s.heights : undefined).set(id, height) }));

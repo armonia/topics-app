@@ -315,7 +315,6 @@ const BOARD_VIEW_EN = {
   'board.square.working': '{title}, in progress',
   'board.square.idle': '{title}, still',
   'board.square.done': '{title}, closed',
-  'board.filters.more': '{n} more',
   'board.zoom.label': 'How much of the board you see',
   'board.zoom.projects': 'Projects',
   'board.zoom.versions': 'Versions',

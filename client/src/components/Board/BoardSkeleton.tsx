@@ -43,24 +43,12 @@ export function BoardSkeleton({ boardId }: { boardId: string }) {
   const density = readDensity(boardId);
   const statuses = readBoardShowDone() ? TASK_STATUSES : TASK_STATUSES.filter((s) => s !== 'done');
   return (
-    <div data-testid="board-skeleton" aria-hidden="true" className={BOARD_FRAME}>
-      {/* The toolbar row: same padding as `board-toolbar`, and its controls are
-          as tall as `TOOLBAR_CONTROL_H` (24 px with a mouse, 44 under a finger),
-          so the strip is 36 or 52 px like the real one and the columns do not
-          jump down when the board replaces it on a phone. */}
-      <div className="flex shrink-0 items-center gap-1 px-2 py-1.5 coarse:py-1">
-        <div className={`h-6 w-60 max-md:w-auto max-md:grow coarse:h-11 ${BAR} animate-pulse`} />
-        <div className={`h-6 w-24 max-md:w-11 coarse:h-11 ${BAR} animate-pulse`} />
-      </div>
-      {/* The row of the origin filters and the zoom: same padding as the real one, as tall as its tallest control
-          (28 px with a mouse, 44 under a finger), so the columns do not jump. Below 1280 the filters are in a sheet
-          and the zoom has the row to itself. */}
-      {columns && <div className="flex shrink-0 items-center justify-between px-2 pt-0.5 pb-1.5 xl:py-1">
-        <div className={`h-7 w-64 coarse:h-11 max-xl:hidden ${BAR} animate-pulse`} />
-        <div className={`h-7 w-80 coarse:h-11 max-xl:w-full ${BAR} animate-pulse`} />
-      </div>}
+    <div data-testid="board-skeleton" aria-hidden="true" className={`h-full ${BOARD_FRAME}`}>
+      {/* No toolbar here: the board's commands are on the title's bar. */}
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
+          {/* The slider of the zoom, as tall as it is (28 px with a mouse, 44 under a finger). */}
+          {columns && <div className="flex shrink-0 justify-center px-2 pt-1.5 sm:px-3"><div className={`h-7 w-80 max-sm:w-full coarse:h-11 ${BAR} animate-pulse`} /></div>}
           {overview ? <TilesSkeleton level={overview} /> : <div className={view === 'list' ? COLUMNS_ROW_LIST : COLUMNS_ROW_GRID}>
             {statuses.map((status, i) => (
               <div
@@ -68,8 +56,8 @@ export function BoardSkeleton({ boardId }: { boardId: string }) {
                 data-testid={`board-skeleton-column-${status}`}
                 className={`${COLUMN_FRAME} ${columnWidthClass(view, status === 'review', status === 'review')} ${view === 'list' ? '' : 'shrink-0'}`}
               >
-                {/* Header: `px-3 py-2` around a 16 px line, as in `Column`. */}
-                <div className="flex items-center justify-between px-3 py-2">
+                {/* Header: 36 px, as in `Column`. */}
+                <div className="flex h-9 shrink-0 items-center justify-between px-3">
                   <div className={`h-4 w-24 ${BAR} animate-pulse`} />
                   <div className={`h-4 w-5 ${BAR} animate-pulse`} />
                 </div>

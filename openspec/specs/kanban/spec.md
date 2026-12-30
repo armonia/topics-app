@@ -1979,8 +1979,8 @@ SHALL aprirsi in «Dettagli»; evidenze, file, verifiche e
 comandi della decisione SHALL essere raccolti in «Consegna», accessibile accanto a
 «Dettagli» con un gesto a qualunque posizione dello scroll. Le due sezioni SHALL
 usare il flusso della conversazione, senza uno scroller concorrente. Chiudere
-una sezione NON SHALL muovere il composer. Lo spazio finale e la sfumatura dello
-scroll SHALL seguire l'altezza misurata del composer.
+una sezione NON SHALL muovere il composer. Lo spazio finale dello scroll SHALL
+seguire l'altezza misurata del composer, che ha un fondo suo e finisce netto: niente sfumatura.
 
 La sessione dell'agente SHALL stare nella conversazione (KANBAN-73), mai in una
 scheda o colonna separata. Il workspace SHALL aprirsi soltanto su richiesta:
@@ -5305,8 +5305,8 @@ Richiesta dell'utente, 05/10/2026: «la barra di ricerca è troppo piccola nella
 Kanban». Sotto un dito il campo di ricerca (e l'`<input>` che riceve il tocco)
 SHALL essere alto almeno 44 px, come ogni altro controllo della barra
 (KANBAN-12). Sotto la larghezza `sm` la board occupa lo schermo intero e il
-campo SHALL prendere almeno tre quarti della larghezza visibile; accanto sta il
-solo bottone che apre il resto (KANBAN-PHONE-SHEET-01).
+campo SHALL prendere almeno tre quarti della larghezza visibile, su una riga sua; il
+bottone che apre il resto sta sulla barra del titolo (KANBAN-PHONE-SHEET-01).
 
 Misurato prima: campo 231x24 su una finestra da 390, `<input>` 197x24, il
 segnaposto tagliato a «@agente, et».
@@ -5601,7 +5601,9 @@ until a valid confirmation. A request that is a single card SHALL keep creating 
 Where the board has columns (Kanban and List) it SHALL offer one slider with five stops in this order: Projects,
 Versions, Titles, Compact, Full. A board of one project SHALL have no «Projects». Every stop SHALL be a whole cell
 with its name, at least 28 px tall (44 under a finger), and the slider SHALL answer a press, a drag, the arrows,
-Home, End, `+`, `-` and a pinch on the trackpad. The stop SHALL be remembered per board, and the loading skeleton
+Home, End, `+`, `-` and a pinch on the trackpad. The slider SHALL always be in sight, never in the sheet of the
+commands: on the title's bar where it fits after every other command, else still under the bar, over the columns,
+with the cards passing behind it. The stop SHALL be remembered per board, and the loading skeleton
 SHALL be drawn at it. The slider SHALL NOT change the layout the person chose.
 
 At every stop every card of the board SHALL have a form on the page: a card, or, for what is folded (a project, a

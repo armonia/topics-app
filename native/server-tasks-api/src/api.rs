@@ -180,6 +180,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/preview"),
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/retitle"),
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/comments"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/answers"),
     ("GET", "/api/orchestrator-sessions/{sessionKey}/tasks"),
     ("POST", "/api/orchestrator-sessions/{sessionKey}/tasks"),
     ("POST", "/api/orchestrator-sessions/{sessionKey}/tasks/{taskId}/comments"),

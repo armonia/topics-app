@@ -49,7 +49,7 @@ export const COLUMN_WIDTH = {
  * columns measure to share the width: `--work-col` is a working column, 22.5% of the
  * board between 14.5rem and its usual 18rem, in whole pixels so the end room is exact.
  */
-export const BOARD_FRAME = 'relative flex h-full flex-col overflow-hidden @container/board [--work-col:clamp(14.5rem,round(down,22.5cqw,1px),18rem)]';
+export const BOARD_FRAME = 'relative flex flex-col overflow-hidden @container/board [--work-col:clamp(14.5rem,round(down,22.5cqw,1px),18rem)]';
 
 export function columnWidthClass(layout: BoardLayout, isReview: boolean, reviewHasWork: boolean): string {
   if (layout === 'list') return COLUMN_WIDTH.list;
@@ -91,7 +91,7 @@ export const SOFT_EDGE_CLASS = 'scroll-edge-fade';
 const COLUMNS_ROW_ROOM = `${SOFT_EDGE_CLASS} px-2 pb-6 sm:pb-4 scroll-px-2 [--edge-room:0.5rem] sm:px-3 sm:scroll-px-3 sm:[--edge-room:0.75rem]`;
 
 /** The columns row in the kanban grid (snap classes are added by the board). */
-export const COLUMNS_ROW_GRID = `flex h-full min-w-0 gap-2 overflow-x-auto pt-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;
+export const COLUMNS_ROW_GRID = `under-chrome-pad flex h-full min-w-0 gap-2 overflow-x-auto pt-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;
 
 /**
  * The columns row inside a project lane. It reaches the page edge (the negative
@@ -102,7 +102,7 @@ export const COLUMNS_ROW_GRID = `flex h-full min-w-0 gap-2 overflow-x-auto pt-3 
 export const COLUMNS_LANE_ROW = `flex min-w-0 gap-2 overflow-x-auto -mx-2 sm:-mx-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;
 
 /** The columns stack in the list view. */
-export const COLUMNS_ROW_LIST = 'scroll-under-chrome flex h-full min-w-0 flex-col gap-2 overflow-y-auto px-2 pt-3 pb-36 scrollbar-standard sm:px-3';
+export const COLUMNS_ROW_LIST = 'scroll-under-chrome under-chrome-scroll under-chrome-pad flex h-full min-w-0 flex-col gap-2 overflow-y-auto px-2 pt-3 pb-36 max-md:scrollbar-standard sm:px-3';
 
 /** The gap between the tiles of the board at a glance, and their floors: a project's name and its count on one line, a version's title and its date. */
 export const TILE_GAP = 8;
@@ -112,7 +112,7 @@ export const PROJECT_TILES_MAX = 10;
 export const VERSION_TILE_MIN = 300;
 
 /** The board at a glance: one page of tiles, ending above the composer that floats over it (`columnClearance.ts`). */
-export const COLUMNS_ROW_OVERVIEW = 'scroll-under-chrome flex h-full min-w-0 flex-col overflow-y-auto overflow-x-hidden px-2 pt-2 pb-[max(var(--board-bottom-clear,6rem),calc(var(--mobile-band-own-h,0px)+1rem))] scrollbar-standard sm:px-3';
+export const COLUMNS_ROW_OVERVIEW = 'scroll-under-chrome under-chrome-scroll under-chrome-pad flex h-full min-w-0 flex-col overflow-y-auto overflow-x-hidden px-2 pb-[max(var(--board-bottom-clear,6rem),calc(var(--mobile-band-own-h,0px)+1rem))] max-md:scrollbar-standard sm:px-3';
 
 /** Where the board's grouping preference is kept: one flat board, or one lane per project. */
 export const BOARD_GROUP_BY_STORAGE_KEY = 'topics.board.groupBy';

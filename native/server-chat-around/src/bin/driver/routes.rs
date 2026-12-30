@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use serde_json::{json, Map, Value};
-use topics_server_chat_around::autoname::{handle_auto_name, run_naming};
+use topics_server_chat_around::autoname::{handle_auto_name, run_naming, NamingClaims};
 use topics_server_chat_around::browser_bridge::{announce, task_id_prefix_of, Announce, BrowserBridge};
 use topics_server_chat_around::claude_pane_args::{claude_pane_args, PaneArgs};
 use topics_server_chat_around::clear_policy::clear_action_for;
@@ -26,11 +26,12 @@ use topics_server_chat_around::subagent_processes::subagent_processes;
 struct Fake {
     world: Value,
     log: Mutex<Vec<Value>>,
+    claims: NamingClaims,
 }
 
 impl Fake {
     fn new(world: &Value) -> Self {
-        Fake { world: world.clone(), log: Mutex::default() }
+        Fake { world: world.clone(), log: Mutex::default(), claims: NamingClaims::default() }
     }
     fn log(&self, entry: Value) {
         self.log.lock().unwrap_or_else(|p| p.into_inner()).push(entry);
@@ -177,6 +178,9 @@ impl AutoNameHost for Fake {
     fn detect_project_path(&self, _messages: &[Value]) -> Option<String> {
         self.text("detectProjectPath", json!([]))
     }
+    fn bind_topic_to_project(&self, topic: Value, dir: &str) -> Result<(), Thrown> {
+        self.thrown("bind", json!([topic["id"], dir])).map(drop)
+    }
     fn readable_answers(&self, content: &str) -> String {
         content.to_string()
     }
@@ -187,6 +191,9 @@ impl AutoNameHost for Fake {
         let mut shown = topic.clone();
         shown["updatedAt"] = "<now>".into();
         self.thrown("saveTopic", json!([shown])).map(drop)
+    }
+    fn naming_claims(&self) -> &NamingClaims {
+        &self.claims
     }
     fn broadcast(&self, frame: Value) {
         let mut shown = frame;

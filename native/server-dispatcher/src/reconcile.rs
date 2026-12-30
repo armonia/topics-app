@@ -427,7 +427,8 @@ impl Engine {
             .flatten()
             .filter(|r| !r.is_null());
         // Cut on an open question: the card waits for its person.
-        if rejection.is_none() && self.ports.has_open_question(&session_key) {
+        // An answer given on the card is news too: the turn that waited for a slot to bring it died with the process.
+        if rejection.is_none() && self.ports.owed_answers(&task_id).is_none() && self.ports.has_open_question(&session_key) {
             self.note_in_slot(&task_id, OPEN_QUESTION_NOTE, json!(OPEN_QUESTION_OPENINGS));
             return;
         }

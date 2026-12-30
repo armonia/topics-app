@@ -8,10 +8,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { AutoLandBoard, AutoLandCard, AutoLandComment } from "../../shared/land-stops";
 import type { PersonPath } from "../../shared/workflow";
 import {
   autoLandVerdict, classifyDelivery, createAutoLander, mayLandAloneByPlace, personPlace, sameCommit, touchesServer,
-  type AutoLandBoard, type AutoLandCard, type AutoLandComment,
 } from "./auto-land";
 
 const BOARD: AutoLandBoard = { autoMerge: true, declaredChecks: 2 };
@@ -52,6 +52,11 @@ describe("autoLandVerdict", () => {
 
   test("a bar with fewer rows than the board declares is not the whole bar", () => {
     expect(verdict(card({ checks: [{ ok: true }] })).ok).toBe(false);
+  });
+
+  test("a waits line for an owner holds it, like the «your turn» the card shows", () => {
+    expect(verdict(card({ waitsOnOwner: true }))).toEqual({ ok: false, reason: "a waits line of the description leaves the card to a person" });
+    expect(verdict(card({ waitsOnOwner: false })).ok).toBe(true);
   });
 
   test("a board with no bar has nothing that could be green", () => {

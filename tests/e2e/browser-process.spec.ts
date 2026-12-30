@@ -70,16 +70,15 @@ async function mountBrowserPaneViaEvent(
  * there but transparent, and the label on top of it takes the pointer.
  */
 async function openTabAddressEditor(page: import("@playwright/test").Page): Promise<void> {
-  // Since 2026-09-03 the address is edited FROM the tab (BROWSER-CHROME-INLINE-01),
-  // and since 2026-09-06 in a dropdown anchored under it rather than in place of
-  // the label: the click on the active browser tab opens the panel, and the tab
-  // goes on writing the page title. No row appears under the tab either way.
+  // The address is edited ON the tab (BROWSER-CHROME-INLINE-01, TABSHEET-01): the
+  // click on the active browser tab makes it writable where it is written. No
+  // row appears under the tab.
   const tab = page.locator('[data-testid^="pane-tab-browser:"]').first();
   await expect(tab).toBeVisible({ timeout: 10_000 });
   await tab.getByTestId("pane-tab-label").click();
-  await expect(page.getByTestId("tab-sheet")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("tab-address-field")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("browser-tab-address-input")).toBeVisible({ timeout: 10_000 });
-  await expectNoRowAboveThePage(page, "opening the sheet brings no row over the page");
+  await expectNoRowAboveThePage(page, "editing the address brings no row over the page");
 }
 
 // ── ScriptRunner Tests (PROCESS-01..05: PASS, unchanged from phase 27) ──
@@ -326,9 +325,9 @@ test.describe("RemoteBrowserPanel", () => {
       await expect(tab.getByTestId("browser-tab-reload")).toBeVisible(longWait);
       await page.getByTestId("browser-tab-menu").first().click();
       await expect(page.getByTestId("tab-sheet")).toBeVisible(longWait);
-      // The address is IN the sheet, focused: there is no "edit address" entry
-      // any more, because reaching it is what opening the sheet does.
-      await expect(page.getByTestId("browser-tab-address-input")).toBeFocused();
+      // The address is not among the commands: it is edited on the tab, with a
+      // click (TABSHEET-01), so no second field opens here.
+      await expect(page.getByTestId("browser-tab-address-input")).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
       await expectNoRowAboveThePage(page, "no row under the tab");
@@ -342,7 +341,7 @@ test.describe("RemoteBrowserPanel", () => {
   // when the connection succeeds. We add a no-op routeWebSocket mock so the
   // WS attempt fails immediately and the hook falls back to REST /interact
   // (the path this test asserts against).
-  test("BROWSER-05: the address typed in the tab's dropdown navigates", async ({
+  test("BROWSER-05: the address typed on the tab navigates", async ({
     page,
     browserProcessPage,
     request,

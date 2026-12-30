@@ -90,6 +90,8 @@ pub trait Host: Send + Sync {
     /// The board's own `DELETE` of a card (`createDelegatedBoardDelete`):
     /// stop the agent, then archive. `None`: no route answered.
     fn delete_card(&self, project_id: &str, task_id: &str) -> Result<Option<BoardReply>, NotWired>;
+    /// The person's answers to what a card asks while its agent works, through the board's own route.
+    fn answer_card(&self, project_id: &str, task_id: &str, answers: &Value) -> Result<Option<BoardReply>, NotWired>;
     /// `dispatcher.onEnterTodo`.
     fn on_enter_todo(&self, project_id: &str, task_id: &str) -> Result<(), NotWired>;
 

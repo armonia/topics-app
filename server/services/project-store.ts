@@ -33,6 +33,7 @@ interface ProjectRow {
   org_id: string | null;
   owner_person_id: string | null;
   incognito: number;
+  listed?: number;
   parent_id: string | null;
   merge_mode: string | null;
   publish_mode: string | null;
@@ -74,6 +75,8 @@ export interface ProjectStore {
     /** Migration 092 — chi lo vede. Li passa la rotta, che sa CHI sta creando. */
     orgId?: string | null;
     ownerPersonId?: string | null;
+    /** Created on purpose: it has a row in the sidebar before anyone opens it (PROJECT-LISTED-01). */
+    listed?: boolean;
   }): Project;
   get(id: string): Project | null;
   getBySlug(slug: string): Project | null;
@@ -115,9 +118,9 @@ export function createProjectStore(db: Database): ProjectStore {
   const stmts = {
     insert: db.prepare(`
       INSERT INTO projects (id, name, slug, path, color, icon, archived, created_at, updated_at,
-                            org_id, owner_person_id)
+                            org_id, owner_person_id, listed)
       VALUES ($id, $name, $slug, $path, $color, $icon, 0, $created_at, $updated_at,
-              $org_id, $owner_person_id)
+              $org_id, $owner_person_id, $listed)
     `),
     getById: db.prepare<ProjectRow, [string]>(`SELECT * FROM projects WHERE id = ?`),
     getBySlug: db.prepare<ProjectRow, [string]>(`SELECT * FROM projects WHERE slug = ?`),
@@ -163,6 +166,7 @@ export function createProjectStore(db: Database): ProjectStore {
       orgId: row.org_id ?? null,
       ownerPersonId: row.owner_person_id ?? null,
       incognito: row.incognito === 1,
+      listed: row.listed === 1,
       parentId: row.parent_id ?? null,
       mergeMode: row.merge_mode === "separa" ? "separa" : "accorpa",
       publishMode: row.publish_mode === "publish-script" || row.publish_mode === "none" ? row.publish_mode : "github",
@@ -196,7 +200,7 @@ export function createProjectStore(db: Database): ProjectStore {
 
   return {
     slugify,
-    create({ name, slug, path, color, icon, orgId, ownerPersonId }) {
+    create({ name, slug, path, color, icon, orgId, ownerPersonId, listed }) {
       const now = new Date().toISOString();
       const id = randomUUID();
       try {
@@ -211,6 +215,7 @@ export function createProjectStore(db: Database): ProjectStore {
           $updated_at: now,
           $org_id: orgId ?? null,
           $owner_person_id: ownerPersonId ?? null,
+          $listed: listed ? 1 : 0,
         });
       } catch (err: any) {
         if (

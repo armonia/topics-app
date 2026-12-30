@@ -51,6 +51,11 @@ function useFocusSeq(pick: (f: ChatFindFocus) => boolean): number {
   );
 }
 
+/** The older wordings of a report: non-zero while the current result is in the text of one of those rows. */
+export function useFindFocusOnText(messageIds: readonly string[]): number {
+  return useFocusSeq((f) => f.part === 'text' && messageIds.includes(f.messageId));
+}
+
 /** A tool row: non-zero while the current result is inside this call. */
 export function useFindFocusTool(toolCallId: string | undefined): number {
   return useFocusSeq((f) => !!toolCallId && f.part === 'tool' && f.toolCallId === toolCallId);

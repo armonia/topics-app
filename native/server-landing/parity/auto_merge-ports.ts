@@ -14,7 +14,8 @@ import { isOwnGitRoot } from "../../../server/lib/git-own-root";
 import { missingPackageManager, runScriptArgv } from "../../../server/lib/project-scripts";
 import { discardWorktree } from "../../../server/lib/worktree-discard";
 import { installWorktreeDeps } from "../../../server/lib/worktree-install-deps";
-import type { AutoLandComment, createAutoLander } from "../../../server/services/auto-land";
+import type { createAutoLander } from "../../../server/services/auto-land";
+import type { AutoLandComment } from "../../../shared/land-stops";
 import { carriedBranch, isPlainBranchName } from "../../../server/services/branch-on-origin";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "../../../server/services/branch-status";
 import { workOnMain } from "../../../server/services/work-on-main";
@@ -210,6 +211,7 @@ export const RULES: Ports = {
   "rules.ask_needs_person": port(([text, askClass]: [string, string | null]) => askNeedsPerson(text, askClass)),
   "rules.agent_asks": port(([thread]: [AutoLandComment[]]) => Boolean(agentAskInThread(thread))),
   "rules.held_by_bounce_cap": port(([description]: [string | null]) => isHeldByBounceCap(description)),
+  "rules.waits_on_owner": port(() => false), // the TypeScript verdict reads it off the card, and these cards name no owner
   "rules.closes_alone": port(([labels, checksState]: [string[], Parameters<typeof whoCloses>[1]]) => whoCloses(labels, checksState) === "conductor"),
   "rules.is_ci_evidence": port(([cmd]: [string]) => isCiEvidenceCheck({ cmd })),
   "rules.is_thread_speech": port(([comment]: [AutoLandComment]) => isThreadSpeech(comment)),

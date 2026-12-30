@@ -10,11 +10,11 @@ import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjec
 import { mkdirSync, writeFileSync } from "fs";
 import { basename } from "path";
 import { E2E_BASE } from "./helpers/test-server";
-import { boardFilter, closeBoardFilters } from "./helpers/board-filter";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { pressOnBoard } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -171,9 +171,7 @@ test.describe("Multi-project intake proposal", () => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-106" });
     await page.goto("/");
     await openProjectBoard(page);
-    const filter = await boardFilter(page, "board-needs-me");
-    await filter.click(); // Needs you: hides every card that does not wait on the person, a new one too
-    await closeBoardFilters(page);
+    await pressOnBoard(page, "board-needs-me"); // Needs you: hides every card that does not wait on the person, a new one too
     const composer = page.getByTestId("board-task-composer").locator("textarea");
     const card = (title: string) => page.locator("[data-task-card]", { hasText: title });
 
@@ -195,7 +193,7 @@ test.describe("Multi-project intake proposal", () => {
       await expect(card(title)).toBeVisible();
     }
 
-    await filter.click(); // Off: the pins are dropped, cards stay because the filter now lets them in
+    await pressOnBoard(page, "board-needs-me"); // Off: the pins are dropped, cards stay because the filter now lets them in
     await expect(card("Pin plan three")).toBeVisible();
   });
 

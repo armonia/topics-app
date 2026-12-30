@@ -10,7 +10,7 @@ import type { Goal } from './goals';
 
 /** What a square says: it waits for you, an agent is on it now, it is still, or it is closed. */
 export type CardTone = 'wait' | 'working' | 'idle' | 'done';
-type Toned = Pick<BoardTask, 'status' | 'dispatchState' | 'waitOnPerson'>;
+type Toned = Pick<BoardTask, 'status' | 'archived' | 'dispatchState' | 'waitOnPerson' | 'reviewPlace'>;
 
 export function cardTone(task: Toned): CardTone {
   if (task.status === 'done') return 'done';

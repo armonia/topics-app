@@ -136,6 +136,50 @@ export function contrastRatio(a: RGB, b: RGB): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/**
+ * A drawing in black or white ink alone, on nothing: the theme whose ground is
+ * the same colour swallows it whole. Any other ink, or a ground of its own
+ * (the corners filled), is seen on both and is left as it is.
+ */
+export type SoleInk = 'dark' | 'light' | null;
+
+export function pickSoleInk(pixels: Uint8ClampedArray): SoleInk {
+  let clear = 0;
+  let dark = 0;
+  let light = 0;
+  let drawn = 0;
+  for (let i = 0; i + 3 < pixels.length; i += 4) {
+    if (pixels[i + 3]! < 40) { clear++; continue; }
+    if (pixels[i + 3]! < 128) continue; // a soft edge says nothing of the ink
+    drawn++;
+    if (Math.max(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!) < 64) dark++;
+    else if (Math.min(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!) > 200) light++;
+  }
+  if (drawn === 0 || clear < pixels.length / 4 / 5) return null;
+  if (dark / drawn > 0.95) return 'dark';
+  return light / drawn > 0.95 ? 'light' : null;
+}
+
+const inks = new Map<string, SoleInk>();
+
+/** The ink of an icon already decoded, read once per address. */
+export function soleInkOf(img: HTMLImageElement, url: string): SoleInk {
+  const known = inks.get(url);
+  if (known !== undefined) return known;
+  let ink: SoleInk = null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = ICON_SAMPLE_SIZE;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (ctx) {
+      ctx.drawImage(img, 0, 0, ICON_SAMPLE_SIZE, ICON_SAMPLE_SIZE);
+      ink = pickSoleInk(ctx.getImageData(0, 0, ICON_SAMPLE_SIZE, ICON_SAMPLE_SIZE).data);
+    }
+  } catch { /* a canvas that cannot be read: the icon stays as it is */ }
+  inks.set(url, ink);
+  return ink;
+}
+
 // ── Campionamento dell'icona (DOM) ──────────────────────────────────────────
 
 /** Esiti già noti, per URL. Un'icona si campiona una volta per sessione. */

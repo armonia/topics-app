@@ -65,7 +65,7 @@ export function ZoomSlider({ levels, at, go, fill = false }: BoardZoomControl & 
       }}
       onPointerUp={() => { dragged.current = null; }}
       onPointerCancel={() => { dragged.current = null; }}
-      className={`relative flex h-7 cursor-pointer touch-none select-none items-stretch rounded-sm bg-app-inset outline-1 -outline-offset-1 outline-app-border coarse:h-11 ${fill ? 'w-full' : 'shrink-0 @max-[40rem]/board:w-full'}`}
+      className={`relative flex h-7 cursor-pointer touch-none select-none items-stretch rounded-sm bg-app-inset outline-1 -outline-offset-1 outline-app-border coarse:h-11 ${fill ? 'w-full' : 'shrink-0 @max-2xl/board:w-full'}`}
     >
       {mark && (
         <span
@@ -76,7 +76,7 @@ export function ZoomSlider({ levels, at, go, fill = false }: BoardZoomControl & 
       {levels.map((level, i) => (
         <span
           key={level} ref={(el) => { cells.current[i] = el; }} aria-hidden="true" data-testid={`board-density-${level}`}
-          className={`relative flex items-center justify-center whitespace-nowrap rounded-sm text-compact leading-4 ${fill ? 'min-w-0 flex-1' : 'min-w-0 flex-auto px-3 @max-[40rem]/board:px-1'} ${i === index ? 'font-medium text-on-primary' : 'text-app-text-secondary hover:bg-app-hover hover:text-app-text'}`}
+          className={`relative flex items-center justify-center whitespace-nowrap rounded-sm text-compact leading-4 transition-colors duration-base motion-reduce:transition-none ${fill ? 'min-w-0 flex-1' : 'min-w-0 flex-auto px-3 @max-2xl/board:px-1'} ${i === index ? 'bg-primary font-medium text-on-primary' : 'text-app-text-secondary hover:bg-app-hover hover:text-app-text'}`}
         >{tr(`board.zoom.${level}`)}</span>
       ))}
     </div>

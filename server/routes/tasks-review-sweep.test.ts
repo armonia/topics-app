@@ -364,7 +364,7 @@ describe("the three-try cap still holds across paced, real measures", () => {
     return svc.get(t.id)!.task;
   }
 
-  test("three measures 30 minutes apart with no outcome of their own reach human_ask on the fourth", async () => {
+  test("three measures 30 minutes apart with no outcome of their own reach human_ask on the fourth, when no agent can take the card", async () => {
     const card = reviewCard();
     const broadcasts: unknown[] = [];
     const originalNow = Date.now;
@@ -379,7 +379,7 @@ describe("the three-try cap still holds across paced, real measures", () => {
         nodeMeter: { measure: async () => undefined },
         bounceRed: async () => false,
         afterDelivery: async () => undefined,
-        bounceWithReason: () => true,
+        bounceWithReason: () => false,
         returnConflict: async () => true,
         remeasureStore: sqliteRemeasureStore(db),
       });
@@ -407,6 +407,7 @@ describe("sqliteRemeasureStore", () => {
   });
 });
 
+/** @covers KANBAN-REVIEW-PLACE-01 */
 describe("a green CI on GitHub is read again before a person is asked", () => {
   let db: Database; let svc: TaskService;
   beforeEach(() => { db = freshDb(); svc = createTaskService(db); });
@@ -417,14 +418,14 @@ describe("a green CI on GitHub is read again before a person is asked", () => {
     remeasureStore.set(t.id, { commit: "abc1234", at: 0, tries: 3 });
     return svc.get(t.id)!.task;
   }
-  const build = (remeasureStore: ReturnType<typeof sqliteRemeasureStore>, green: boolean, gateCalls: string[]) => createReviewSweep({
+  const build = (remeasureStore: ReturnType<typeof sqliteRemeasureStore>, green: boolean, gateCalls: string[], back: (why: string) => boolean = () => false) => createReviewSweep({
     svc, broadcastToAll: () => undefined,
     runChecksGate: async (id) => { gateCalls.push(id); return null; },
     capturaConsegna: async () => false,
     nodeMeter: { measure: async () => undefined },
     bounceRed: async () => false,
     afterDelivery: async () => undefined,
-    bounceWithReason: () => true,
+    bounceWithReason: (_project, _id, why) => back(why),
     returnConflict: async () => true,
     remeasureStore,
     githubCiGreen: async () => green,
@@ -439,7 +440,35 @@ describe("a green CI on GitHub is read again before a person is asked", () => {
     expect(store.get(card.id)!.tries).toBe(0);
   });
 
-  test("without a green run on GitHub the question is still asked", async () => {
+  test("the commit goes back to the agent once, and nobody is asked", async () => {
+    const store = sqliteRemeasureStore(db);
+    const card = exhaustedCard(store);
+    const said: string[] = [];
+    const { remeasureInReview } = build(store, false, [], (why) => { said.push(why); return true; });
+    await remeasureInReview(card);
+    await remeasureInReview(svc.get(card.id)!.task);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("abc1234");
+    expect(svc.get(card.id)!.task.humanAsk ?? null).toBeNull();
+  });
+
+  test("a question an earlier sweep left is taken back with the card, a person's is not", async () => {
+    const store = sqliteRemeasureStore(db);
+    const card = exhaustedCard(store);
+    const ask = (humanAsk: string) => svc.update({ taskId: card.id, actor: "human", by: "system", projectId: "p1", patch: { humanAsk } });
+    let backs = 0;
+    const { remeasureInReview, unmeasuredInReview } = build(store, false, [], () => { backs++; return true; });
+    const theirs = ask("Spendo 20 euro?");
+    expect(unmeasuredInReview(theirs)).toBe(false);
+    await remeasureInReview(theirs);
+    expect([backs, svc.get(card.id)!.task.humanAsk]).toEqual([0, "Spendo 20 euro?"]);
+    const own = ask("La barra non dà un esito su `abc1234` dopo 3 misure: leggi l'ultima riga dei check."); // allow-italian: the server's question
+    expect(unmeasuredInReview(own)).toBe(true);
+    await remeasureInReview(own);
+    expect([backs, svc.get(card.id)!.task.humanAsk ?? null]).toEqual([1, null]);
+  });
+
+  test("without a green run on GitHub the question is asked when no agent can take the card", async () => {
     const store = sqliteRemeasureStore(db);
     const card = exhaustedCard(store);
     const { remeasureInReview } = build(store, false, []);

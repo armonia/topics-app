@@ -20,11 +20,12 @@ import type { StopCause } from "../lib/abort-cause";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
 import type { WorkHoldReason } from "../../shared/work-measure";
+import type { CardReads } from "./answer-reads";
 
 interface SessionActivity { name: string; input?: unknown; since: number }
 
 /** What the dispatcher needs from the outside world — all injected. */
-export interface DispatcherDeps {
+export interface DispatcherDeps extends CardReads {
   /** False on a server that is not the primary: tick, resume, reconcile and the todo go-ahead act only on mirror cards (`node-run:`). */
   isActive?: () => boolean;
   svc: TaskService;
@@ -355,9 +356,8 @@ export interface DispatcherDeps {
    * The agent's LAST assistant prose in the session (trimmed), or null. Used to
    * GUARANTEE a delivery carries the agent's own words: when a turn ends and the
    * agent never called comment_task, the dispatcher mirrors this text into a task
-   * comment so the reviewer always reads "what I did" — instead of landing on a
-   * bare system note (or losing a worked task to `failed`). Synchronous (reads
-   * the local message store). Absent (tests/degraded) ⇒ no mirror, old behaviour.
+   * comment so the reviewer always reads "what I did" — instead of landing on a bare system note (or losing a worked
+   * task to `failed`). Synchronous (reads the local message store). Absent (tests/degraded) ⇒ no mirror, old behaviour.
    */
   getLastAgentText?: (sessionKey: string) => { text: string; id: string } | null;
   /**
@@ -686,10 +686,10 @@ export interface TaskDispatcher {
    * `in_progress` (via reviewDecision); this resumes the same agent tab so the
    * conversation continues instead of spawning a fresh one.
    *
-   * `origin: PERSON` marks a message a person wrote: a paused project never
-   * holds it. Every other caller is automated and waits for "Continua".
+   * `origin: PERSON`: a paused project never holds a person's message.
    */
   resume(taskId: string, humanMessage: string, opts?: { commentIds?: string[]; origin?: TurnOrigin }): Promise<void>;
+  deliverAnswers(taskId: string): Promise<void>; // the answers given on the card, to its agent; safe to call twice
   /**
    * Boot + periodic sweep. Three passes:
    *  0. LIVENESS: a turn we still believe is running but whose agent process is

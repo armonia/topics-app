@@ -27,7 +27,7 @@ import { useMobile } from '../../hooks/useMobile';
 import { useBellActions } from '../../hooks/useBellPanel';
 import { useProxyActivity } from '../../state/proxyActivity';
 import { type BellEntry } from '../../lib/bellGroups';
-import { bellTimeLabel } from '../../lib/bellTime';
+import { bellTimeLabel, bellTimeUnderDay } from '../../lib/bellTime';
 import { ageText } from '../../../../shared/duration';
 import { useProjectFamilyLabel } from '../../lib/boardProjectsStore';
 import { formatProjectFamilyLabel } from '../../../../shared/project-family';
@@ -39,6 +39,7 @@ import { healthSentence } from '../System/healthSentence';
 import { healthTarget } from '../System/systemNav';
 import { openHealthTarget } from '../System/openHealthTarget';
 import { openTaskInApp } from '../../lib/openTaskLink';
+import { boardApi } from '../../lib/board';
 import { openChatSubject } from '../../lib/openSubject';
 import { WARNING_TEXT, DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
@@ -50,6 +51,7 @@ import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
 import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
 import { AskClassChip } from '../Chat/AskClassChip';
 import { PicturesButton } from '../Chat/AskImages';
+import { RowActions } from './BellRowActions';
 
 /** A row's own verbs for its right-click menu, beside the ones `RowShell` derives (open, unfold, copy). */
 type RowVerbs = ObjectMenuOptions['items'];
@@ -75,7 +77,7 @@ const BUTTON = 'inline-flex items-center gap-1.25 font-medium whitespace-nowrap 
 // Outlined at rest, filled on the row under the pointer or the keyboard: five
 // rows that ask are five names to read, not five blue blocks. A mouse press is
 // not the keyboard's focus, so opening the bell fills nothing.
-const PRIMARY = `${BUTTON} border-app-border-strong bg-app-surface text-primary group-hover/bellrow:bg-primary group-hover/bellrow:border-primary group-hover/bellrow:text-on-primary group-has-[:focus-visible]/bellrow:bg-primary group-has-[:focus-visible]/bellrow:border-primary group-has-[:focus-visible]/bellrow:text-on-primary hover:bg-primary-hover`;
+const PRIMARY = `${BUTTON} border-app-border-strong bg-app-surface text-(--primary-ink-chrome) group-hover/bellrow:bg-primary group-hover/bellrow:border-primary group-hover/bellrow:text-on-primary group-has-[:focus-visible]/bellrow:bg-primary group-has-[:focus-visible]/bellrow:border-primary group-has-[:focus-visible]/bellrow:text-on-primary hover:bg-primary-hover`;
 const SECONDARY = `${BUTTON} border-app-border-strong bg-app-surface text-app-text hover:bg-app-hover`;
 
 /**
@@ -97,13 +99,13 @@ export function useBellButton(where: 'row' | 'bar' = 'bar'): { primary: string; 
 
 /**
  * «4 min», «21:26», «ieri»: the time of a row, kept fresh by the shared clock.
- * `clock`: always the hour and minute, for a row under its day's heading.
+ * `underDay`: for a row of History, under its day's heading (`bellTimeUnderDay`).
  */
-export function BellTime({ at, className = '', clock = false }: { at: number; className?: string; clock?: boolean }) {
+export function BellTime({ at, className = '', underDay = false }: { at: number; className?: string; underDay?: boolean }) {
   const tr = useT();
   const locale = useLocale();
   const now = useSharedNow();
-  const label = clock ? new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false }) : bellTimeLabel(at, now, tr, locale);
+  const label = (underDay ? bellTimeUnderDay : bellTimeLabel)(at, now, tr, locale);
   return <span className={`tabular-nums flex-shrink-0 ${className}`} title={new Date(at).toLocaleString(locale)} data-testid="bell-time">{label}</span>;
 }
 
@@ -134,15 +136,16 @@ function RunningGlyph({ size = 15, className = '' }: { size?: number; className?
   return <Spinner size={size - 4} box={size} tone="current" activity="tool" className={className} />;
 }
 
-export function RowShell({ icon: Icon, tint, first, title, second, at, clock, actions, aside, onOpen, attrs, full, iconLabel, verbs, below }: {
+export function RowShell({ icon: Icon, tint, first, title, second, at, underDay, actions, aside, onOpen, attrs, full, iconLabel, verbs, below }: {
   icon: RowIcon;
   tint: string;
   first: boolean;
   title: ReactNode;
   second: ReactNode;
   at: number | null;
-  /** The time as hour and minute, not «4 min» (`BellTime`). */
-  clock?: boolean;
+  /** A row of History, under its day's heading (`BellTime`). */
+  underDay?: boolean;
+  /** One button, or `RowActions` when there are more: the main one is always last, on the right. */
   actions?: ReactNode;
   /** A reading that stays beside the text everywhere (the quota bar). */
   aside?: ReactNode;
@@ -159,7 +162,7 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
   iconLabel?: string;
   /** The verbs of the row's buttons, repeated in its right-click menu. */
   verbs?: RowVerbs;
-  /** The actions are an answer to give (options, a free text): on a phone they take their own line. */
+  /** The actions are an answer to give (options, a free text): they take their own line, and the question is read whole. */
   below?: boolean;
 }) {
   const tr = useT();
@@ -187,11 +190,11 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
         ? <span className={`flex-shrink-0 self-start ${isMobile ? 'mt-0.5' : 'mt-0.75'} ${tint}`} title={iconLabel} data-testid="bell-row-status"><Icon size={isMobile ? 16 : 15} aria-hidden="true" /><span className="sr-only">{iconLabel}</span></span>
         : <Icon size={isMobile ? 16 : 15} className={`flex-shrink-0 self-start ${isMobile ? 'mt-0.5' : 'mt-0.75'} ${tint}`} aria-hidden="true" />}
       <span className="min-w-0 flex-1" title={full}>
-        <span className={`block font-medium text-app-text ${isMobile ? `text-body-lg leading-[19px] ${unfolded ? 'break-words' : 'line-clamp-2'}` : `text-compact leading-4 ${unfolded ? 'break-words' : 'truncate'}`}`}>{title}</span>
+        <span className={`block font-medium text-app-text ${isMobile ? `text-body-lg leading-[19px] ${unfolded ? 'break-words' : 'line-clamp-2'}` : `text-compact leading-4 ${unfolded ? 'break-words' : below ? 'line-clamp-2' : 'truncate'}`}`}>{title}</span>
         <span className={`flex items-center gap-1.25 text-app-text-secondary min-w-0 ${isMobile ? 'text-prose leading-[18px] flex-wrap gap-y-0.5' : unfolded ? 'text-compact leading-4 flex-wrap gap-y-0.5' : 'text-compact leading-4 whitespace-nowrap overflow-hidden'} ${wrapped ? '[&_.truncate]:whitespace-normal [&_.truncate]:overflow-visible [&_.truncate]:[overflow-wrap:anywhere]' : ''}`}>
           {second}
           {at !== null && <span className="flex-shrink-0 text-app-text-muted">·</span>}
-          {at !== null && <BellTime at={at} clock={clock} className="text-app-text-muted" />}
+          {at !== null && <BellTime at={at} underDay={underDay} className="text-app-text-muted" />}
         </span>
       </span>
     </>
@@ -200,7 +203,7 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
   const text = `flex-1 min-w-0 flex items-center gap-2.5 text-left outline-none${isMobile ? ' min-h-11' : ''}`;
   return (
     <li
-      className={`group/bellrow flex gap-x-2.5 hover:bg-app-hover focus-within:bg-app-hover transition-colors ${isMobile ? `pl-3.5 pr-3 py-2 ${below ? 'flex-wrap items-start' : 'items-center'}` : 'items-center pl-3 pr-2.5 py-1 min-h-10'}`}
+      className={`group/bellrow flex gap-x-2.5 hover:bg-app-hover focus-within:bg-app-hover transition-colors ${isMobile ? `pl-3.5 pr-3 py-2 ${below ? 'flex-wrap items-start' : 'items-center'}` : `${below ? 'flex-wrap items-start py-2' : 'items-center py-1'} pl-3 pr-2.5 min-h-10`}`}
       data-unfolded={unfolded ? 'true' : undefined}
       {...attrs}
       {...rowMenu.target}
@@ -216,7 +219,7 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
           )
           : <div data-inbox-row="" tabIndex={first ? 0 : -1} className={text}>{body}</div>}
       {aside && <div className="flex-shrink-0 self-center">{aside}</div>}
-      {actions && <div className={`flex items-center flex-shrink-0 ${isMobile && below ? 'basis-full pl-6.5 gap-1.5 mt-1' : isMobile ? '[&>*:not(:first-child)]:hidden' : 'gap-1'}`}>{actions}</div>}
+      {actions && <div className={`flex items-center flex-shrink-0 ${below ? 'basis-full pl-6.5 gap-1.5 mt-1' : isMobile ? '[&>*:not(:last-child)]:hidden' : 'gap-1'}`}>{actions}</div>}
     </li>
   );
 }
@@ -262,7 +265,6 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
   const tr = useT();
   const now = useSharedNow();
   const button = useBellButton('row');
-  const { isMobile } = useMobile();
   const locale = useLocale();
   const project = useProjectFamilyLabel(entry.source === 'card' ? entry.card.projectId ?? '' : '', entry.source === 'card');
   const { closeWaiting, fix, renew } = useBellActions();
@@ -322,20 +324,22 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
                 </span>
               )}
               <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`}>{tr(`bell.kind.${item.kind}`)}</span>
-              {item.from && <span className="flex-shrink-0 text-app-text-muted" data-testid="bell-from">{tr('bell.from', { who: item.from })}</span>}
+              {/* Who asks gives up its room before the reason does: a price cut to its first digit says nothing. */}
+              {item.from && <span className="min-w-0 shrink-[99] truncate text-app-text-muted" data-testid="bell-from">{tr('bell.from', { who: item.from })}</span>}
               {item.why && <span className="truncate" data-testid="bell-why">{item.why}</span>}
             </>
           )}
           actions={(
-            <>
-              {item.automationKey ? (
+            <RowActions
+              main={item.automationKey ? (
                 <OpenButton onOpen={() => { onNavigate?.(); openAutomation(item.automationKey!); }} target="automation" label={tr('bell.open')} className={button.primary} />
               ) : item.place ? (
                 <OpenButton onOpen={() => { onNavigate?.(); openHubPlace(item.place!); }} target={item.place.kind} label={tr('bell.open')} className={button.primary} />
               ) : item.link && (
                 <a href={item.link} target="_blank" rel="noopener noreferrer" className={button.primary} data-testid="bell-open">{tr('bell.open')}</a>
               )}
-              {!isMobile && jarvisLink && (
+            >
+              {jarvisLink && (
                 <a href={jarvisLink} target="_blank" rel="noopener noreferrer" className={button.secondary} data-testid="bell-jarvis" title={tr('bell.jarvis')} aria-label={tr('bell.jarvis')}>
                   <MessageCircle size={12} aria-hidden="true" />
                 </a>
@@ -344,14 +348,15 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
                 <Check size={12} aria-hidden="true" />
                 {tr('bell.done')}
               </button>
-            </>
+            </RowActions>
           )}
         />
       );
     }
     case 'open-question': {
       // A question an agent pinned in a chat: answered here as in the chat (options and «Other»).
-      const { question, chatName, sessionKey } = entry;
+      const { question, chatName, sessionKey, card } = entry;
+      const open = () => (card ? openTaskInApp({ taskId: card.id }) : openChatSubject(`${TOPIC_SUBJECT_PREFIX}${question.topicId}`, chatName));
       return (
         <RowShell
           attrs={{ ...attrs, 'data-open-question': question.id }}
@@ -361,13 +366,13 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           title={question.question}
           at={Date.parse(question.createdAt)}
           full={question.question}
-          verbs={[openVerb(() => openChatSubject(`${TOPIC_SUBJECT_PREFIX}${question.topicId}`, chatName))]}
+          verbs={[openVerb(open)]}
           second={(
             <>
               <AskClassChip askClass={question.class} />
               <button
                 type="button"
-                onClick={() => { onNavigate?.(); openChatSubject(`${TOPIC_SUBJECT_PREFIX}${question.topicId}`, chatName); }}
+                onClick={() => { onNavigate?.(); open(); }}
                 className="tap-expand min-w-0 truncate hover:text-app-text hover:underline"
                 data-testid="bell-open-question-chat"
               >
@@ -383,7 +388,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
               pictures={false}
               className="flex"
               onAnswer={async (answer) => {
-                const sent = await answerOpenQuestion(question, sessionKey, answer);
+                const sent = card ? await boardApi.answer(card.projectId, card.id, [{ id: question.id, answer }]).then(() => true) : await answerOpenQuestion(question, sessionKey, answer);
                 if (!sent) throw new Error('not sent');
               }}
             />
@@ -609,20 +614,21 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
             </>
           )}
           actions={(
-            <>
-              {profile && (done
+            <RowActions
+              main={profile && (done
                 ? <span className="text-compact text-app-text-secondary" data-testid="bell-renewed">{tr('bell.renewed')}</span>
                 : (
                   <button type="button" disabled={busy} onClick={() => void run(() => renew(profile))} className={button.secondary} data-testid="bell-renew">
                     {tr('bell.renew')}
                   </button>
                 ))}
+            >
               {onShowAccounts && (
                 <button type="button" onClick={onShowAccounts} className={button.secondary} aria-label={tr('bell.account.history')} title={tr('bell.account.history')} data-testid="bell-account-history">
                   <History size={12} aria-hidden="true" />
                 </button>
               )}
-            </>
+            </RowActions>
           )} />
       );
     }
@@ -689,6 +695,7 @@ export function DiaryRow({ entry, onNavigate }: { entry: DiaryEntry; onNavigate?
       first={false}
       title={entry.title}
       at={entry.at}
+      underDay
       full={joined([entry.title, entry.what, entry.who, word])}
       second={<span className="truncate">{second}</span>}
       verbs={[open && { id: 'open', label: open.label, icon: ExternalLink, run: () => { onNavigate?.(); open.go(); } }]}
@@ -739,7 +746,7 @@ export function ProxyRow({ event }: { event: ProxyEvent }) {
       first={false}
       title={title}
       at={event.at}
-      clock
+      underDay
       full={joined([title, detail, who, tone])}
       second={(
         <>

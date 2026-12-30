@@ -32,6 +32,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
@@ -121,7 +122,7 @@ test.describe("consumi in the dashboard", () => {
     await stubReadings(page);
     try {
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await openDashboard(page);
       const pane = page.getByTestId(PANE);
       await expect(pane.getByTestId("hub-usage-section")).toBeVisible({ timeout: 20_000 });
@@ -162,7 +163,7 @@ test.describe("consumi in the dashboard", () => {
     const section = pane.getByTestId("hub-usage-section");
     await expect(section).toBeVisible({ timeout: 20_000 });
     await expect(section.locator("h1")).toHaveText("Consumi");
-    await expect(pane.getByTestId("hub-usage-live")).toHaveAttribute("data-live", "true", { timeout: 20_000 });
+    await expect(page.getByTestId("hub-usage-live")).toHaveAttribute("data-live", "true", { timeout: 20_000 });
 
     // The decision first: the project past the cap you set, with the raise.
     const decide = pane.getByTestId("hub-usage-decide");

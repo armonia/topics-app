@@ -70,7 +70,6 @@ export function BoardOverview(props: BoardOverviewProps) {
   const tr = useT();
   const root = useRef<HTMLDivElement>(null);
   const width = useWidth(root);
-  useTopEdge(root);
   const openNode = open === null ? undefined : groups.find((g) => g.key === open);
   // An opened project whose last card left (a filter, a card archived) has nothing to show: back to the whole board.
   useLayoutEffect(() => { if (open !== null && !openNode) onClose(); }, [open, openNode, onClose]);
@@ -124,7 +123,7 @@ export function BoardOverview(props: BoardOverviewProps) {
     );
   }
   return (
-    <div ref={root} data-testid="board-overview" data-level={level} className="flex shrink-0 flex-col gap-2">
+    <div ref={root} data-testid="board-overview" data-level={level} className="flex shrink-0 flex-col gap-2 [--sq:--spacing(2.5)]">
       <Legend groups={groups} />
       {props.notice}
       {body}
@@ -202,7 +201,7 @@ function ProjectField({ node, draft }: { node: GroupNode; draft: boolean }) {
     ...(counts.working > 0 ? [tr('board.overview.working', { count: counts.working })] : [])];
   return <>
     <CardSquares tasks={node.tasks} fluid label={said.join(', ')} className="px-1">
-      {draft && <span data-testid="board-tile-draft" className="block size-[var(--sq,10px)] rounded-[min(var(--radius-xs),25%)] border border-dashed border-primary" />}
+      {draft && <span data-testid="board-tile-draft" className="block size-(--sq) rounded-[min(var(--radius-xs),25%)] border border-dashed border-primary" />}
     </CardSquares>
     <span aria-hidden="true" data-zoom-part={`${node.key}:counts`} className="mt-auto flex min-w-0 flex-wrap gap-x-3 px-1 text-compact leading-4 tabular-nums text-app-text-muted">
       <span>{said[0]}</span>
@@ -263,18 +262,6 @@ function VersionRow({ group: { goal, tasks }, forecast, open, onOpen, onOpenCard
   );
 }
 
-/** On a phone the page fades into its top edge (`scroll-under-chrome`): at rest there is nothing above, so no fade over the legend. */
-function useTopEdge(ref: React.RefObject<HTMLElement | null>): void {
-  useLayoutEffect(() => {
-    const scroller = ref.current && scrollParentOf(ref.current);
-    if (!scroller) return;
-    const read = () => scroller.toggleAttribute('data-at-top', scroller.scrollTop < 2);
-    read();
-    scroller.addEventListener('scroll', read, { passive: true });
-    return () => { scroller.removeEventListener('scroll', read); scroller.removeAttribute('data-at-top'); };
-  }, [ref]);
-}
-
 /** The width the tiles share. The first read is before the first paint. */
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(1024);
@@ -293,12 +280,12 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
 /** The sides already found, by what is drawn and the room it had: coming back to «Projects» measures nothing. */
 const FITTED = new Map<string, number>();
 
-/** The height the page really has for the tiles: its paddings, without what `useZoomFlight` may have added to them inline. */
+/** The height the page really has for the tiles: its paddings and the bar over it, without what `useZoomFlight` may have added to them inline. */
 function pageRoom(scroller: HTMLElement): number {
   const { paddingTop, paddingBottom } = scroller.style;
   Object.assign(scroller.style, { paddingTop: '', paddingBottom: '' });
   const own = getComputedStyle(scroller);
-  const room = scroller.clientHeight - parseFloat(own.paddingTop) - parseFloat(own.paddingBottom);
+  const room = scroller.clientHeight - parseFloat(own.paddingTop) - parseFloat(own.paddingBottom) - (parseFloat(getComputedStyle(scroller, '::before').height) || 0);
   Object.assign(scroller.style, { paddingTop, paddingBottom });
   return room;
 }

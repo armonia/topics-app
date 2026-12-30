@@ -252,6 +252,7 @@ fn last_row_of(r: &topics_server_core::rusqlite::Row) -> Result<LastRow> {
 
 struct Assessed {
     row_read: LastRow,
+    last_user_id: String,
     blocks: Option<Vec<Value>>,
     topic: TopicRef,
     last_user_content: SqlValue,
@@ -268,6 +269,8 @@ struct Candidate {
     row_id: String,
     blocks: Vec<Value>,
     chain: ResendChain,
+    /// The person's row, when the resend sends the same words: it is reused.
+    resume_row: Option<String>,
     /// The notice this pass just wrote: topic and text.
     fresh: Option<(String, String)>,
 }
@@ -317,21 +320,36 @@ impl<'a> Sweep<'a> {
         }))
     }
 
-    /// The row answers the person's message.
+    /// The row carries the machine's mark: its words are not a person's.
+    fn machine_row(&self, row_id: &str) -> Result<bool> {
+        let sql = format!("SELECT {} FROM messages WHERE id = ?", self.host.machine_row_sql());
+        let machine: Option<Option<i64>> = self.db.query_row(&sql, [row_id], |r| r.get(0)).optional()?;
+        Ok(machine.flatten().unwrap_or(0) != 0)
+    }
+
+    /// The row answers the person's message: it stands under it, or under the
+    /// cut answers the sweep already sent that message again for.
     pub fn answers_persons_message(&self, session_key: &str, row_id: &str) -> Result<bool> {
         let machine = self.host.machine_row_sql().replace("blocks", "p.blocks");
-        let parent: Option<(String, String, Option<i64>)> = self
-            .db
-            .query_row(
-                &format!("SELECT p.id AS id, p.role AS role, {machine} AS machine FROM messages m JOIN messages p ON p.id = m.parent_id WHERE m.id = ? AND m.session_key = ?"),
-                [row_id, session_key],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        match parent {
-            Some((id, role, machine)) if role == "user" && machine.unwrap_or(0) == 0 => Ok(!self.compaction_carried_out(session_key, &id)?),
-            _ => Ok(false),
+        let sql = format!("SELECT p.id AS id, p.role AS role, {machine} AS machine, p.blocks AS blocks FROM messages m JOIN messages p ON p.id = m.parent_id WHERE m.id = ? AND m.session_key = ?");
+        let mut below = row_id.to_string();
+        // A resend spends an attempt or a probe: no honest chain is longer.
+        for _ in 0..=MAX_RESUME_ATTEMPTS + MAX_FREE_PROBES + MAX_RESTART_CONTINUATIONS {
+            let parent: Option<(String, String, Option<i64>, SqlValue)> = self.db.query_row(&sql, [below.as_str(), session_key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
+            let Some((id, role, machine, blocks)) = parent else { break };
+            if role == "user" {
+                return Ok(machine.unwrap_or(0) == 0 && !self.compaction_carried_out(session_key, &id)?);
+            }
+            // A cut answer the sweep already sent the same message again for, or a notice under one.
+            let resent = blocks_of(self.decode(&blocks))
+                .unwrap_or(None)
+                .is_some_and(|b| b.iter().any(|b| b["kind"] == "ripreso") || (!b.is_empty() && b.iter().all(|b| b["kind"] == "background-notice")));
+            if !resent {
+                break;
+            }
+            below = id;
         }
+        Ok(false)
     }
 
     /// The person's message is a /compact the CLI carried out.
@@ -553,6 +571,7 @@ impl<'a> Sweep<'a> {
         let verdict = resume_verdict(self.notices, &row, now);
         Ok(Some(Assessed {
             row_read: r,
+            last_user_id,
             blocks,
             topic,
             last_user_content,
@@ -661,7 +680,7 @@ fn find_candidates(sweeper: &ResumeSweeper, sweep: &Sweep, only: Option<&str>) -
             host.abandon_cut(&found.session_key, None);
             continue;
         };
-        let Assessed { row_read: r, blocks, topic, last_user_content, chain, continuation, continuation_by_error, row, mut verdict } = assessed;
+        let Assessed { row_read: r, last_user_id, blocks, topic, last_user_content, chain, continuation, continuation_by_error, row, mut verdict } = assessed;
         let session = r.session_key.clone();
         let topic_id = topic.id.clone().filter(|t| !t.is_empty());
         if !row.provider_busy {
@@ -776,7 +795,9 @@ fn find_candidates(sweeper: &ResumeSweeper, sweep: &Sweep, only: Option<&str>) -
             eprintln!("[ripresa] {session}: {who} ha tagliato un turno che aveva già lavorato, lo continuo con la nota invece di rimandare la domanda");
         }
         let chain = sweep.next_resend(chain, blocks.as_deref(), row.timestamp_ms);
-        candidates.push(Candidate { session_key: session, message, row_id, blocks: row_blocks, chain, fresh });
+        // A machine's row (a wake, a nudge) is still copied: its readers look for the answer right under it.
+        let resume_row = (!continuation && !sweep.machine_row(&last_user_id)?).then_some(last_user_id);
+        candidates.push(Candidate { session_key: session, message, row_id, blocks: row_blocks, chain, resume_row, fresh });
     }
     Ok(candidates)
 }
@@ -827,12 +848,17 @@ fn resend_all(sweep: &Sweep, ceilings: Ceilings, candidates: &[Candidate]) {
         }
         sent[i].0 = now_iso();
         eprintln!("[ripresa] {}: rimando il messaggio alla route della chat (attempt {} di {MAX_RESUME_ATTEMPTS})", c.session_key, c.chain.attempts);
-        let body = js::stringify(&json!({
+        let mut body = json!({
             "sessionKey": c.session_key,
             "messages": [{ "role": "user", "content": c.message }],
             "ripresa": c.chain.attempts,
             "resendOf": c.chain.message_id,
-        }));
+        });
+        // The same words are the same message: no second row for them.
+        if let Some(row) = &c.resume_row {
+            body["resumeRow"] = row.as_str().into();
+        }
+        let body = js::stringify(&body);
         let head = host.send(&c.session_key, body);
         let events = events.clone();
         let deadline = Instant::now() + ceilings.response;

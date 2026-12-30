@@ -335,6 +335,8 @@ export function createDispatcherCore(deps: DispatcherDeps) {
   // "never delivered" forever, so every later re-adoption of the card started
   // by re-delivering text the agent had already read.
   const pendingResume = new Map<string, { text: string; at: number; commentIds: string[] }[]>();
+  /** The answers the card's latest turn started with, by their ids: still owed at its end, they are not sent again at once. */
+  const carriedAnswers = new Map<string, string>();
   const usageLedgers = new Map<string, TaskLedger>();
   const liveTurns = new Map<string, LiveTurn>();
 
@@ -510,5 +512,5 @@ export function createDispatcherCore(deps: DispatcherDeps) {
     reconciling: null as Promise<void> | null,
   };
 
-  return { RECONCILE_GRACE_MS, admissionCountingSince, attemptCap, backoffMs, beginDelegated, capHeldNoted, clock, commandWaits, delegatedPolicy, deps, evaluateNight, externallyHeldNoted, fanOutBlockedNoted, floorBlockSent, floorHeldNoted, graceMs, graceTimers, heavyHeldNoted, heavyHoldSince, heldOffNoted, heldWritten, inFlight, liveTurns, livenessGraceMs, log, memoryHeldCards, noCheckExemptions, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds, pendingResume, planHeldNoted, projectPauseHeldNoted, providerErrors, publishBlocks, recentlyEnded, recordDelegated, remoteClaimDeclinedNoted, retryWaits, shared, slotWaits, spendHeldNoted, usageLedgers, waitingForSlot };
+  return { RECONCILE_GRACE_MS, admissionCountingSince, attemptCap, backoffMs, beginDelegated, capHeldNoted, carriedAnswers, clock, commandWaits, delegatedPolicy, deps, evaluateNight, externallyHeldNoted, fanOutBlockedNoted, floorBlockSent, floorHeldNoted, graceMs, graceTimers, heavyHeldNoted, heavyHoldSince, heldOffNoted, heldWritten, inFlight, liveTurns, livenessGraceMs, log, memoryHeldCards, noCheckExemptions, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds, pendingResume, planHeldNoted, projectPauseHeldNoted, providerErrors, publishBlocks, recentlyEnded, recordDelegated, remoteClaimDeclinedNoted, retryWaits, shared, slotWaits, spendHeldNoted, usageLedgers, waitingForSlot };
 }

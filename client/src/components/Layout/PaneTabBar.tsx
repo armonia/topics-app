@@ -53,7 +53,8 @@ import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
 import { prefetchTabSheet } from '../Shared/tabSheetLazy';
 import type { TabSheetActions } from '../Shared/tabSheetTypes';
 import { openTabSheet } from '../../state/tabSheet';
-import { getBrowserPaneChrome } from '../../state/browserPaneChrome';
+import { useTabFieldGesture } from './useTabFieldGesture';
+import { FolderTabWords } from '../Shared/FolderTabWords';
 import { browserTabLabel, browserTabSubtitle, NEW_TAB_LABEL } from '../../lib/browserTabLabel';
 import { releaseNativeFocus } from '../../lib/shell/tauri';
 import { DRAG_REGION, NO_DRAG_REGION } from '../../lib/shell/dragRegion';
@@ -667,6 +668,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     if (paneId) openTabSheet(paneId, 'commands');
   }, { enabled: isTouch });
 
+  const tabField = useTabFieldGesture(tabLongPress);
+
   const handleContextMenu = useCallback((paneId: string) => (e: React.MouseEvent) => {
     // The field inside a portalled sheet keeps its own menu (see `fromThisTab`).
     if (!fromThisTab(e)) return;
@@ -1204,6 +1207,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         ref={scrollContainerRef}
         // La riserva sta sul wrapper, così il viewport scrollabile si ferma
         // prima dei comandi assoluti; qui resta solo lo spazio verticale.
+        data-tab-list=""
         className={`flex items-center ${TAB_GAP_CLASS} min-w-0 min-h-7 overflow-x-auto scrollbar-topbar`}
         style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x', paddingTop: 1, paddingBottom: 1 }}
         onDragOver={(e) => {
@@ -1493,17 +1497,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
           : null;
         const compactInnerLayout = densityMode !== 'full';
         const shortTitle = asTitle && !crumb && label.length <= SHORT_TITLE;
-        // CLICK THE WORDS AND THE TAB SHEET DROPS DOWN (`TabSheet`). Only on the
-        // tab you are already looking at: the first click on another tab still
-        // means "bring me there".
-        const editAddress = pane.type === 'browser' && !isNewTab && isFullyActive
-          ? (e: React.MouseEvent) => {
-            const edit = getBrowserPaneChrome(pane.id)?.commands.editAddress;
-            if (!edit) return;
-            e.stopPropagation();
-            edit();
-          }
-          : undefined;
+        // CLICK THE TAB AND ITS ADDRESS IS EDITED THERE (`useTabFieldGesture`).
+        const field = tabField.fieldOf(pane, { active: isFullyActive, isNewTab, crumb: !!crumb });
+        const editAddress = field.onClick;
         const denseBrowserExtras = densityMode !== 'full'
           && frozenTabWidth >= DENSE_TAB_MENU_MIN_WIDTH;
         const browserExtrasClass = densityMode === 'full'
@@ -1526,6 +1522,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // topic). Otherwise React unmounts/remounts on first message
             // submission and the tab visibly flashes.
             data-pane-id={pane.id}
+            // What the page's commands leave to this tab (`PaneCommands`): the rest of a long name comes after them.
+            data-rest-width={asTitle ? undefined : Math.min(naturalTabs[paneIdx]!.naturalPx, pane.type === 'browser' ? TAB_W_BROWSER : tabWidthOf(pane.type))}
             data-active={isSelected ? 'true' : 'false'}
             // The pane in front of the person: active in a focused group of a
             // focused surface (`isFullyActive`), the one a click inside moves.
@@ -1642,9 +1640,18 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // No private clear here: the tab click only FOCUSES the pane, like a
             // click inside it, and the seen event of the focused pane clears its
             // marks on every surface (`useSeenFocusedPane`).
-            onClick={() => {
-              if (tabLongPress.consumeClick()) return;
+            onClick={(e) => {
+              if (!crumb && fromThisTab(e)) editAddress?.(e);
+              if (e.isPropagationStopped() || tabLongPress.consumeClick()) return;
+              tabField.asked.current = null;
               if (crumb) setLevelOpen((was) => !was); else onActivate(pane.id);
+            }}
+            // Enter on the tab, where Esc and Shift+F10 leave the focus.
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.target !== e.currentTarget || crumb) return;
+              e.preventDefault();
+              const edit = field.opener();
+              if (edit) edit(); else onActivate(pane.id);
             }}
             aria-haspopup={crumb ? 'menu' : undefined}
             aria-expanded={crumb ? levelOpen : undefined}
@@ -1656,7 +1663,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // the zoom has its button, its menu and its key (LAYOUT-34). With
             // no `onPinPane` from the host a preview stays one.
             onDoubleClick={(e) => {
-              if (!fromThisTab(e) || crumb) return;
+              if (!fromThisTab(e) || crumb || tabField.asked.current === pane.id) return;
               if (pane.preview) onPinPane?.(pane.id);
               startPaneRename(pane, { onRenameChat, onRenameBrowser }, toast, tr);
             }}
@@ -1753,7 +1760,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               // (CHROME-14, TABSLOT-03).
               <ProjectTabLead path={pane.projectPath} onFill={onFill} />
             ) : Icon ? (
-              <span className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
+              <span data-tab-icon className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
                 <Icon size={14} />
               </span>
             ) : null}
@@ -1761,12 +1768,12 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             {/* ZONE 2, THE LABEL: the only zone that flexes, never under 56px.
                 Usage and elapsed time ride in its tooltip (see TabLabel): the
                 container uses `aria-label` and not `title` on purpose. */}
-            <TabWords address={tabAddress} grow={!asTitle} onClick={editAddress}>
+            <TabWords address={tabAddress} hint={browserHover ?? undefined} grow={!asTitle} onClick={editAddress}>
             <TabRename paneId={pane.id} name={label}><TabLabel
               className={`${isSquareInactive ? 'hidden' : `truncate ${shortTitle ? 'flex-none' : `${asTitle ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : crumb ? 'min-w-0' : 'min-w-14'}`}`} ${pane.preview ? 'italic' : ''} ${
-                pane.type === 'browser' && isFullyActive ? 'cursor-text' : ''
+                (pane.type === 'browser' || field.pathTab) && isFullyActive ? 'cursor-text' : ''
               }`}
-              sheetDoor={pane.type === 'browser' && !isNewTab}
+              sheetDoor={field.isField}
               subjectId={pane.type === 'chat' ? pane.topicId : termSid}
               projectPath={pane.type === 'project' && !isSelected ? pane.projectPath : undefined}
               onClick={editAddress}
@@ -1779,7 +1786,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 pane.type === 'chat' ? sessionKeyForPaneId(pane.id, topics) : null,
                 pane.type === 'project',
               )}${pane.type === 'project' ? formatProjectUsageLine(pane.projectPath) : ''}`}
-            >{label}</TabLabel></TabRename>
+            >{pane.type === 'home-files' ? <FolderTabWords name={label} /> : label}</TabLabel></TabRename>
             </TabWords>
             {!isMobile && !crumb && !isSquareInactive && pane.type === 'project' && pane.projectPath && (
               <ProjectTabNumbers

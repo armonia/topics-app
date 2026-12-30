@@ -137,7 +137,8 @@ test.describe("La board col dito", () => {
     await expect(todoColumn).toBeVisible();
 
     const from = await grabPoint(page, `[data-task-card="${task.id}"]`);
-    const box = await todoColumn.boundingBox();
+    // The column's frame, not its list: the list starts behind the bar and the zoom, where nothing can be dropped.
+    const box = await page.getByTestId("kanban-column-todo").boundingBox();
     expect(box, "the Todo column has no box").toBeTruthy();
     const to = { x: Math.round(box!.x + box!.width / 2), y: Math.round(box!.y + 80) };
 

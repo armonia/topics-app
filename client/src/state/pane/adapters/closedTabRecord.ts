@@ -19,7 +19,7 @@
 import { usePaneStore } from '../store';
 import type { Pane } from '../../../types';
 import type { ClosedTerminalMeta } from '../types';
-import { createPaneId, getTerminalSessionFromPaneId } from './paneConfig';
+import { createPaneId, getTerminalSessionFromPaneId, isProjectSingletonPaneType } from './paneConfig';
 import { apiFetch } from '../../../lib/shell/net';
 import { closeDraft } from '../../../lib/newTabDraft';
 import { rememberedTerminal } from './terminalMemory';
@@ -423,6 +423,9 @@ async function reopenClosedTabImpl(record: ClosedTabRecord): Promise<Pane> {
     return reopenedPane;
   }
 
+  if (record.projectPath && !['chat', 'terminal', 'browser'].includes(record.pane.type)) {
+    clearViewTombstone(record.projectPath, viewTombstoneSubject(record.pane));
+  }
   return record.pane;
 }
 
@@ -506,6 +509,15 @@ interface ViewTombstone { key: string; ts: number }
 /** `<projectPath>::<paneType>` — the identity of a per-project singleton view. */
 export function viewTombstoneKey(projectPath: string, type: string): string {
   return `${projectPath}::${type}`;
+}
+
+/**
+ * What a closed view is remembered by. A singleton by its type, there is one per
+ * project; a file, a diff or a process log by its id. Remembered by type, one
+ * file closed took every other file tab of the project away on the next reload.
+ */
+export function viewTombstoneSubject(pane: Pick<Pane, 'id' | 'type'>): string {
+  return isProjectSingletonPaneType(pane.type) ? pane.type : pane.id;
 }
 
 function readViewTombstones(): ViewTombstone[] {

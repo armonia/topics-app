@@ -1,4 +1,5 @@
 /** Parity of `task-dispatcher-turn-end.ts`. */
+import { cardAnswerLines } from "../../../shared/open-questions";
 import { describe, test } from "bun:test";
 import type { Driver } from "../driver";
 import { endsTable, same, type Scenario } from "./flow";
@@ -17,6 +18,8 @@ const running = (extra: Record<string, unknown> = {}) => ({ id: "c1", extra: { s
 const review = (extra: Record<string, unknown> = {}) => ({ id: "c1", extra: { status: "review", assignedTopicId: TOPIC, dispatchAttempts: 1, labels: [], ...extra } });
 const note = (content: string, extra: Record<string, unknown> = {}) => ({ author: "agent", kind: "comment", content, createdAt: "2026-01-02T00:00:00.000Z", ...extra });
 const turnEnd = (end?: object, extra: Record<string, unknown> = {}) => ({ op: "turnEnd", id: "c1", turnMs: 5, end, ...extra });
+
+const OWED = [{ id: "q1", question: "Warm or cool?", answer: 'Cool "grey"\nwith è', commentId: "aaaaaaaa-1" }, { id: "q2", question: "Which size?", answer: "Big", commentId: "bbbbbbbb-2" }];
 
 const s = (name: string, card: Scenario["cards"][number], steps: Scenario["steps"], extra: Partial<Scenario> = {}): Scenario =>
   ({ name, cards: [card], steps, ...extra, script: { ends, ...extra.script } });
@@ -69,6 +72,16 @@ const SCENARIOS: Scenario[] = [
   s("late message answers a question", review(), [{ op: "pending", id: "c1", messages: [{ text: "x".repeat(300), at: 0, commentIds: [] }, { text: "  blue  ", at: 3_600_000, commentIds: ["m2"] }] }, turnEnd(END)], {
     comments: { c1: [note("Blue?")] }, script: { turns: [] },
   }),
+  ...[
+    { name: "an answer read during the turn", reads: [cardAnswerLines(OWED).join("\n")] },
+    { name: "one of two answers read", reads: [cardAnswerLines(OWED.slice(1)).join("\n")] },
+    { name: "an answer read by half", reads: [cardAnswerLines(OWED).join("\n").slice(0, -1), "no answers"] },
+    { name: "an answer read where a long result is cut", reads: ["è".repeat(19_990) + cardAnswerLines(OWED).join("\n")] },
+    { name: "answers nobody read", reads: [] },
+  ].flatMap(({ name, reads }) => [review(), running()].flatMap((card, i) => [turnEnd(END), turnEnd(), turnEnd(MAX)].map((step, j) =>
+    s(`${name}, ${["in review", "at work"][i]}, end ${j}`, card, [step], {
+      comments: { c1: [note("Done.")] }, script: { turns: [], owed: { c1: { text: "Cool\nBig", commentIds: ["m1"], answers: OWED } }, taskReads: { "topic:abcdefgh": reads } },
+    })))),
   s("message buffered while in progress", running(), [{ op: "pending", id: "c1", messages: [{ text: "go on", at: 0, commentIds: [] }] }, turnEnd(END)]),
   s("message buffered on a requeued card", { id: "c1", extra: { status: "todo", assignedTopicId: TOPIC } }, [{ op: "pending", id: "c1", messages: [{ text: "go on", at: 0, commentIds: [] }] }, turnEnd(END)]),
   s("after a command wait no second wait", running(), [turnEnd(MAX, { after: true })]),

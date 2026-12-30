@@ -149,6 +149,10 @@ const SHELL_NAMES = new Set(["bash", "shell", "exec_command", "run_command", "te
 const READ_NAMES = new Set(["read", "read_file", "view_file", "view"]);
 const EDIT_NAMES = new Set(["edit", "edit_file", "multiedit", "apply_patch", "apply_diff", "str_replace_editor", "str_replace"]);
 const WRITE_NAMES = new Set(["write", "write_file", "create_file"]);
+/** A tool whose call carries the whole text of a file. */
+export const isFileWriteTool = (name: string): boolean => WRITE_NAMES.has(canon(name));
+/** A tool whose call carries a piece of a file, before and after. */
+export const isFileEditTool = (name: string): boolean => EDIT_NAMES.has(canon(name));
 const SEARCH_NAMES = new Set(["search", "websearch", "web_search"]);
 const FETCH_NAMES = new Set(["webfetch", "web_fetch", "fetch"]);
 /** The whole-list form: one call carries the ENTIRE todo list. */
@@ -359,6 +363,7 @@ export function deriveToolDetail(
       ...((s(a.old_string) ?? s(a.old)) ? { oldString: (s(a.old_string) ?? s(a.old))! } : {}),
       ...((s(a.new_string) ?? s(a.new)) ? { newString: (s(a.new_string) ?? s(a.new))! } : {}),
       ...(s(a.unified_diff) ? { unifiedDiff: s(a.unified_diff)! } : {}),
+      ...(n(a.lines_above) != null ? { linesAbove: n(a.lines_above)! } : {}),
     };
   }
 
@@ -371,11 +376,13 @@ export function deriveToolDetail(
     // `ExitPlanMode` (checked on the wire: 29 tools, that one absent), so the
     // model writes the plan to `~/.claude/plans/<slug>.md` instead. There the
     // plan showed up as a `Write` row into a folder nobody opens.
-    if (content && isPlanFile(filePath)) return { type: "plan", text: content };
+    // Only once it is whole: a piece of it is a file being written (CHAT-TOOL-19).
+    if (content && n(a.lines_above) == null && isPlanFile(filePath)) return { type: "plan", text: content };
     return {
       type: "write",
       filePath,
       ...(content ? { content } : {}),
+      ...(n(a.lines_above) != null ? { linesAbove: n(a.lines_above)! } : {}),
     };
   }
 

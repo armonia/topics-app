@@ -144,6 +144,7 @@ describe('versions', () => {
       { waitOnPerson: { reason: 'human_ask', detail: 'x' }, humanAskClass: 'system' },
       { waitOnPerson: { reason: 'review' }, waitsOn: { kind: 'proposal', why: 'landing' } },
       { waitsOn: { kind: 'time', why: 'ci' } },
+      { status: 'review', reviewPlace: { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true } },
     ] as Partial<BoardTask>[]) {
       const goals = goalsFromPlan(tree, held(extra));
       expect(gatheredIds(goals, held(extra)).has('asks')).toBe(true);
@@ -153,6 +154,9 @@ describe('versions', () => {
     const person = held({ waitOnPerson: { reason: 'review' }, waitsOn: { kind: 'person', why: 'review' } });
     expect(gatheredIds(goalsFromPlan(tree, person), person).has('asks')).toBe(false);
     expect(waitsOnMachine(person.get('asks')!)).toBe(false);
+    // What Review shows under what is up to the person is out of the version too, whatever note the machine left on it.
+    const yours = held({ status: 'review', reviewPlace: { section: 'you', reason: { key: 'board.review.ask.approve', vars: {} }, lands: true }, waitOnPerson: { reason: 'human_ask', detail: 'Land fermo: la coda non parte' } }); // allow-italian: the server's own text
+    expect(gatheredIds(goalsFromPlan(tree, yours), yours).has('asks')).toBe(false);
   });
 
   test('no version counts the open root cards of projects that use versions', () => {

@@ -14,13 +14,12 @@ import { mkdirSync, writeFileSync } from "fs";
 import { basename } from "path";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
-import { boardFilter, closeBoardFilters } from "./helpers/board-filter";
 import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
-import { openBoardSheet } from "./helpers/board-sheet";
+import { boardCommand, closeBoardSheet, openBoardSettings, openBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 import type { TriageDecision, TriageModes } from "../../shared/triage";
 
@@ -89,8 +88,8 @@ test.describe("Versions", () => {
     for (const [text, status] of [[STUCK, "in_progress"], [ASKS, "in_progress"], [LOOSE, "todo"], [NOTES, "todo"]]) {
       ids[text!] = (await post<{ id: string }>(`/api/boards/${PROJECT_ID}/tasks`, { text, status })).id;
     }
-    // Both delivered with a question: one the board wrote about its own landing, one for a person.
-    for (const [text, humanAsk] of [[STUCK, "Land fermo: la coda non parte"], [ASKS, "Quale pagina prezzi pubblico?"]]) {
+    // Both delivered: one with nothing to ask, one with a question for a person.
+    for (const [text, humanAsk] of [[STUCK, undefined], [ASKS, "Quale pagina prezzi pubblico?"]]) {
       await post(`/api/test/tasks/${ids[text!]}/bind-topic`, { topicId });
       const res = await request.patch(`${E2E_BASE}/api/sessions/${encodeURIComponent(`topic:${topicId!.slice(0, 8)}`)}/tasks/${ids[text!]}`, {
         data: { status: "review", summary: "**Cosa e perché**: done.", humanAsk },
@@ -121,6 +120,9 @@ test.describe("Versions", () => {
     for (const path of [PROJECT_PATH, BARE_PATH]) {
       await resetProjectPanes(page.request, path);
     }
+    // Its checks are running: Review says it goes on by itself. Seeded each time, the server takes back a run nobody holds.
+    const seeded = await page.request.post(`${E2E_BASE}/api/test/tasks/${ids[STUCK]}/checks`, { data: { state: "running" } });
+    expect(seeded.ok(), await seeded.text()).toBe(true);
   });
 
   test.afterAll(async ({ request }) => {
@@ -161,7 +163,7 @@ test.describe("Versions", () => {
 
   test("«no version» counts the loose card and filters on it", async ({ page }) => {
     await openBoard(page);
-    const chip = await boardFilter(page, "board-unversioned");
+    const chip = await boardCommand(page, "board-unversioned");
     await expect(chip).toContainText("1");
     await chip.click();
     await expect(columns(page).getByText(LOOSE)).toBeVisible();
@@ -196,9 +198,12 @@ test.describe("Versions", () => {
   test("on the board of every project a card says its version", async ({ page }) => {
     await page.goto(E2E_BASE);
     await openGlobalBoard(page);
-    // The loose card has no version and says nothing: only the other one does.
+    // The loose card has no version and says nothing. A search takes the cards out of their versions: the one it finds says its own.
     await expect(columns(page).getByText(LOOSE)).toBeVisible();
-    await expect(columns(page).getByTestId("card-version")).toHaveText([VERSION]);
+    await expect(columns(page).getByTestId("card-version")).toHaveCount(0);
+    await (await boardCommand(page, "filter-token-input")).fill(NOTES);
+    await expect(columns(page).getByText(NOTES)).toBeVisible();
+    await expect(columns(page).getByTestId("card-version")).toHaveText([NEXT]);
   });
 
   test("each choice of the triage is applied, proposed or off, from the board settings", async ({ page }) => {
@@ -210,7 +215,7 @@ test.describe("Versions", () => {
       await route.fulfill({ json: {} });
     });
     await openBoard(page);
-    await page.getByTestId("kanban-board").getByTitle("Impostazioni avvio automatico").click();
+    await openBoardSettings(page);
     await page.getByTestId("board-settings-menu").getByText("Questa board", { exact: true }).last().click();
     const off = page.getByTestId("triage-mode-duplicate-off");
     await off.click();
@@ -221,7 +226,7 @@ test.describe("Versions", () => {
   test("an accepted proposal moves the card and its row stays readable", async ({ page }) => {
     await stubTriage(page);
     await openBoard(page);
-    await page.getByTestId("board-proposals").click();
+    await (await boardCommand(page, "board-proposals")).click();
     const row = page.getByTestId("triage-row");
     await expect(row.getByTestId("triage-reason")).toHaveText("Its title is in the notes of 1.5");
     await row.getByTestId("triage-accept").click();
@@ -230,14 +235,14 @@ test.describe("Versions", () => {
     await expect(row).toContainText(NEXT);
     await expect(row.getByTestId("triage-undo")).toBeVisible();
     await expect(columns(page).getByText(LOOSE)).toHaveCount(0);
-    await expect(await boardFilter(page, "board-unversioned")).toContainText("0");
+    await expect(await boardCommand(page, "board-unversioned")).toContainText("0");
   });
 
   test("«no version» left on does not empty the board of a project without versions", async ({ page }) => {
     await openBoard(page, BARE_PATH);
     await page.getByRole("button", { name: "Tutti i progetti" }).click();
-    await (await boardFilter(page, "board-unversioned")).click();
-    await closeBoardFilters(page);
+    await (await boardCommand(page, "board-unversioned")).click();
+    await closeBoardSheet(page);
     await expect(columns(page).getByText(ASKS)).toHaveCount(0);
     await page.getByRole("button", { name: "Questo progetto" }).click();
     await expect(columns(page).getByText(BARE_CARD)).toBeVisible();

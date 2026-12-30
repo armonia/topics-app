@@ -16,8 +16,8 @@ import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, writeFileSync } from "fs";
-import { boardFilter, closeBoardFilters } from "./helpers/board-filter";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardCommand, closeBoardSheet } from "./helpers/board-sheet";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
@@ -62,7 +62,7 @@ const lane = (page: Page, id: string) => page.locator(`[data-testid="board-lane"
 
 test.describe("Selettore di vista e raggruppamento a due livelli", () => {
   test.describe.configure({ timeout: 120_000 });
-  test.use({ viewport: { width: 1360, height: 860 } });
+  test.use({ viewport: { width: 1480, height: 860 } });
 
   let amy = "";
   let bob = "";
@@ -139,10 +139,10 @@ test.describe("Selettore di vista e raggruppamento a due livelli", () => {
     await page.getByTestId("board-view-list").click();
     await pick(page, "board-group-by", "Progetto");
     await pick(page, "board-then-by", "Assegnatario");
-    const needsMe = await boardFilter(page, "board-needs-me");
+    const needsMe = await boardCommand(page, "board-needs-me");
     await needsMe.click();
     await expect(needsMe).toHaveAttribute("aria-pressed", "true");
-    await closeBoardFilters(page);
+    await closeBoardSheet(page);
 
     const zeta = lane(page, ID_B);
     await expect(zeta).toBeVisible();

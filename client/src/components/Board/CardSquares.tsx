@@ -54,7 +54,7 @@ export const CardSquares = memo(function CardSquares({ tasks, label, onOpen, ech
         onOpen(id);
       })}
       style={{ gap: SQUARE_GAP } as CSSProperties}
-      className={`flex flex-wrap ${fluid ? '' : '[--sq:10px] coarse:[--sq:14px]'} ${className}`}
+      className={`flex flex-wrap ${fluid ? '' : '[--sq:--spacing(2.5)] coarse:[--sq:--spacing(3.5)]'} ${className}`}
     >
       {children}
       {sorted.map((t, i) => {
@@ -63,7 +63,7 @@ export const CardSquares = memo(function CardSquares({ tasks, label, onOpen, ech
           <Square
             key={t.id} {...(onOpen && { type: 'button', tabIndex: i === 0 ? 0 : -1, 'aria-label': tr(`board.square.${tone}`, { title: t.text }) })}
             data-square={t.id} data-zoom-square={echo.has(t.id) ? undefined : t.id} data-tone={tone} title={t.text}
-            className={`${TONE_SQUARE[tone]} size-[var(--sq,10px)] hover:outline-2 hover:outline-offset-1 hover:outline-app-text-secondary`}
+            className={`${TONE_SQUARE[tone]} size-(--sq) hover:outline-2 hover:outline-offset-1 hover:outline-app-text-secondary`}
           />
         );
       })}

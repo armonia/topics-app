@@ -10,7 +10,8 @@ use topics_server_core::rusqlite::OptionalExtension;
 
 use super::{rows, str_of, RecordError, Records, Row};
 use crate::api::LandingState;
-use crate::ports::{BootPasses, CardLife, Command, MergedCard, NewComment, Runner, UnpushedVerdict};
+use crate::flow::words::{rest_reason, stays_open_note};
+use crate::ports::{BootPasses, CardLife, Command, MergedCard, NewComment, Runner, UnpushedCardAsked, UnpushedVerdict};
 
 /// Between two repositories: one git at a time, with room for the system.
 pub const REPO_PAUSE: Duration = Duration::from_millis(1_500);
@@ -135,7 +136,7 @@ impl Records<'_> {
     pub fn sweep_unpushed_lands(&self, passes: &dyn BootPasses, refusals: &mut Refusals) -> Result<(), RecordError> {
         let mut seen = HashSet::new();
         let repos: Vec<String> = passes.selectable_projects().into_iter().filter(|r| seen.insert(r.clone())).collect();
-        let waiting = rows(self.db, "SELECT id, project_id, delivery_commit FROM tasks WHERE landing_state = 'unpushed' AND archived = 0", [])?;
+        let waiting = rows(self.db, "SELECT id, project_id, delivery_commit, CASE WHEN status != 'done' THEN NULLIF(TRIM(delivery_branch), '') END AS open_branch FROM tasks WHERE landing_state = 'unpushed' AND archived = 0", [])?;
         let mut pushed: Vec<(String, usize)> = vec![];
         let outcome = passes.push_unpushed_mains(&repos, REPO_PAUSE, &mut |repo, commits| pushed.push((repo.to_string(), commits)));
         for (repo, commits) in &pushed {
@@ -143,10 +144,13 @@ impl Records<'_> {
             if *commits > 0 {
                 println!("[land-push] {commits} commit di main portati su origin {{ repo: {repo} }}"); // allow-italian: line of the server log
             }
-            let cards: Vec<(String, Option<String>)> =
-                waiting.iter().filter(|r| str_of(r, "project_id") == Some(&project)).filter_map(|r| Some((text(r, "id")?, text(r, "delivery_commit")))).collect();
+            let cards: Vec<UnpushedCardAsked> = waiting
+                .iter()
+                .filter(|r| str_of(r, "project_id") == Some(&project))
+                .filter_map(|r| Some((text(r, "id")?, text(r, "delivery_commit"), text(r, "open_branch"))))
+                .collect();
             let verdicts = passes.judge_unpushed(repo, &cards).map_err(RecordError::Failed)?;
-            for ((id, _), verdict) in cards.iter().zip(verdicts) {
+            for ((id, _, _), verdict) in cards.iter().zip(verdicts) {
                 let at = js::iso_time(js::now_ms());
                 let content = match verdict {
                     // Git could not answer: the card is left alone.
@@ -154,11 +158,15 @@ impl Records<'_> {
                     UnpushedVerdict::OnMain => {
                         self.record_landing_state(id, LandingState::Landed, &at, true)?;
                         self.settle_landed(id, Some("system"), "landed: the merge is on origin/main")?;
-                        "Main portato su origin: il land ora è anche su GitHub." // allow-italian: thread note a person reads
+                        "Main portato su origin: il land ora è anche su GitHub.".to_owned() // allow-italian: thread note a person reads
                     }
                     UnpushedVerdict::NotOnMain => {
                         self.record_landing_state(id, LandingState::Unlanded, &at, false)?;
-                        "Main è su origin, ma il merge di questa card non c'è: il lavoro non è su main. La card resta aperta." // allow-italian: thread note a person reads
+                        "Main è su origin, ma il merge di questa card non c'è: il lavoro non è su main. La card resta aperta.".to_owned() // allow-italian: thread note a person reads
+                    }
+                    UnpushedVerdict::MoreOnBranch(sha) => {
+                        self.record_landing_state(id, LandingState::Unlanded, &at, false)?;
+                        stays_open_note(&rest_reason(&sha))
                     }
                 };
                 self.say(NewComment { task_id: id, author: "system", kind: Some("service"), content: content.into(), ..Default::default() });

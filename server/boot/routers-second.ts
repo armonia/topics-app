@@ -61,6 +61,8 @@ import { createDelegatedRevocationRetry } from "../services/delegated-revocation
 import { createDelegatedBoardDelete } from "../lib/delegated-board-delete";
 import type { AfterTasksRouter } from "./scope";
 import { late } from "./late";
+import { answerCardQuestions, cardAnswerDeps } from "../services/card-answers";
+import { PERSON_SIGNER } from "../lib/request-signer";
 import { bootDigest } from "./digest-wiring";
 import { createDigestRouter } from "../routes/digest";
 
@@ -285,6 +287,10 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
     deleteBoardTask: deleteDelegatedBoardTask,
     revocations: delegatedRevocations,
     onEnterTodo: (projectId, taskId) => taskDispatcher.onEnterTodo(projectId, taskId),
+    answerCard: (task, answers) => answerCardQuestions(
+      cardAnswerDeps(ctx, { dispatcher: taskDispatcher, requeue: () => { /* a run is closed by the board that sent it */ } }),
+      { projectId: task.projectId, taskId: task.id, signer: PERSON_SIGNER }, answers,
+    ),
     bookLiveUsage: (taskId) => taskDispatcher.bookLiveUsage(taskId),
     worktreeOfTask: (taskId) => {
       const wt = worktreeOfTask(taskId);

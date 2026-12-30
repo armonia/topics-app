@@ -96,7 +96,9 @@ capire a colpo d'occhio cosa sta succedendo e perché, senza aprire un log.
 ## Colors
 
 Grigi neutri leggermente freddi (tinta 220) su tre piani: chrome della finestra, sfondo,
-superfici. Un accento solo, il blu; verde e ambra solo per stati (riuscito, attenzione). Il tema
+superfici. Un accento solo, il blu; verde e ambra solo per stati (riuscito, attenzione). Un'eccezione:
+la risposta consigliata è verde e viene per prima, ovunque si risponda a un agente (card, campanella,
+chat), da `lib/recommendedAnswer.ts` (29/12, chat «Design»). Il tema
 scuro ha gli stessi ruoli con valori suoi, mai il chiaro invertito.
 
 ## Typography
@@ -146,7 +148,9 @@ dal Mac.
 | Pulsante raggiunto con Tab | preme quel pulsante | risposta principale | |
 | Domanda | sceglie l'evidenziata | sceglie l'evidenziata e invia | frecce spostano, 1-9 scelgono |
 | Scelta multipla | niente | invia | Spazio o 1-9 segnano |
-| Soldi, pubblico, persone, irreversibile, piano, permesso | niente | risponde | frecce e 1-9 evidenziano |
+| Soldi, pubblico, persone, irreversibile, piano, permesso | niente, e dice «⌘Invio per confermare» | risponde | frecce e 1-9 evidenziano |
+| Risposta scritta a mano, campo di una riga | invia, anche per un consenso | invia | Invia compare nel campo, a destra |
+| Risposta scritta a mano, campo di più righe | va a capo | invia | |
 | Campo della chat con del testo | invia il messaggio | come prima | tutti i tasti sono suoi |
 | Campo della chat vuoto, con una domanda | sceglie l'evidenziata | risponde | Freccia giù entra nella domanda |
 
@@ -432,8 +436,8 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   passo verticale fra righe vicine, a ogni livello.
 - 23/12 «viene tagliato il bg della parte superiore [...] floating con bg blur squadrato allo scroll, che
   se non è scrollato non si deve neanche notare», «stesso discorso per la bottom bar» → testata e piede
-  della colonna galleggiano sul contenuto che ci passa sotto; il fondo sfocato, ad angoli vivi, c'è solo
-  quando sotto c'è davvero qualcosa.
+  della colonna galleggiano sul contenuto che ci passa sotto; il fondo c'è solo quando sotto c'è davvero qualcosa. Dal
+  30/12 è quasi pieno e finisce netto (CHROME-UNDER-02).
 - 24/12 «volevo che sopra e sotto le barre in sidebar siano arrotondate come le tab normali e non "a
   wrap", in modo che l'effetto che vanno sotto abbia ancora più senso, conservando il fatto che non si
   nota se non ci sono cose sotto» → il fondo di testata e piede ha il raggio, i margini laterali e la
@@ -555,6 +559,17 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 29/12 «c'è tipo una avanti indietro e l'ho premuto e non lo vedo più» → le due frecce restano in vista anche a colonna
   chiusa, accanto al tasto che la riapre, a 6 da lui e alte quanto i tasti della sua riga: una finestra staccata, che nasce
   senza colonna, le ha da subito (NAV-TRAIL-02).
+- 28/12 «Sì, solo la versione nuova» → di un resoconto che un controllo fa riscrivere si vede solo quello nuovo, al
+  posto del vecchio; il vecchio e l'avviso si riaprono dal menu del messaggio. Nel dubbio si vede tutto
+  (CHAT-REWRITE-01).
+- 30/12 «niente fila in basso dentro la chat» → dentro una chat il telefono non ha la fila in basso: il
+  campo prende il suo posto e il numero di chi aspetta sta sul pulsante che apre la colonna (MOBILE-CHROME-17).
+- 30/12 «via la sfumatura, ovunque» → niente sfuma sotto una
+  testata o sopra un piede: il contenuto passa dietro un vetro che finisce netto, arriva fino all'orologio e c'è solo
+  mentre qualcosa gli passa dietro. Sfuma solo ciò che dice «c'è altro», di lato o in fondo a un menu (MOBILE-CHROME-15).
+- 17/12 «aprire un file prima veniva gestito come tab, dovrebbe essere lo stesso nella sidebar (come i processi)» → un file
+  aperto in un progetto, o il registro di un processo, ha la sua riga sotto il progetto come le pagine e i terminali: nome
+  della tab, icona del file senza il suo colore, clic che lo porta davanti, cerchio che lo chiude (SIDEBAR-FILE-01).
 - 30/12 (board, dal quadro generale alla card) → un livello di dettaglio nuovo si costruisce nella board vera, coi suoi
   componenti; cambiando livello la stessa card cresce o si restringe da dov'è a dove va, e non sparisce mai per ricomparire
   altrove. Ciò che è chiuso resta in vista come quadratini. Un cursore a scatti ha per ogni scatto una cella intera che si

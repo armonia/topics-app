@@ -1,6 +1,7 @@
 //! `TaskService` on this process's database, and the fan-out attempts.
 
 use serde_json::{json, Value};
+use topics_server_core::card_questions;
 use topics_server_tasks::side::runs::attempts;
 use topics_server_tasks::{Actor, AddCommentArgs, CreateTaskInput, ListTasksInput, ReviewDecisionArgs, TaskError, TaskService, UpdateArgs};
 use topics_server_tasks_api::{Answer, PortError};
@@ -203,6 +204,17 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             let (task, state, at) = (field("taskId"), field("state"), field("checkedAt"));
             let witnessed = first["witnessed"] == json!(true);
             write(env, move |s| s.record_landing_state(&task, &state, &at, witnessed).map(|()| Value::Null))
+        }
+        "questions_answered" => {
+            let given = card_questions::read_given_answers(arg(args, 1)).unwrap_or_default();
+            read(env, |s| Ok(card_questions::questions_answered(s.db, &id, &given).map_or(Value::Null, Value::Array)))
+        }
+        "record_answers" => {
+            let given = card_questions::read_given_answers(arg(args, 1)).unwrap_or_default();
+            write(env, move |s| {
+                let comment = topics_server_metering::schedule::time::uuid();
+                Ok(if card_questions::record_answers(s.db, &given, &comment)? { json!(comment) } else { Value::Null })
+            })
         }
         "begin_deploy" => {
             let task = field("taskId");
