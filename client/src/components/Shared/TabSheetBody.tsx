@@ -2,12 +2,10 @@
  * WHAT THE TAB SHEET DRAWS. When it opens, and why it is one surface, is in
  * `TabSheet`; this module is loaded lazily behind it (`tabSheetLazy.ts`).
  *
- * Top to bottom, the order a person reaches for things in:
- *   1. the header: for a browser tab the navigation row (its copy icon is the
- *      ONE command that copies the page address; the address is on the tab, and
- *      `TabAddressField` edits it there), for any other tab its name;
- *   2. the first level, built by `buildTabSheetEntries`, with the levels that
- *      open beside their row (`SubmenuItem`, as in the user menu).
+ * The rows are built by `buildTabSheetEntries`, one shape for every kind of
+ * tab, with the levels that open beside their row (`SubmenuItem`, as in the
+ * user menu). No header: the name (or the address, which `TabAddressField`
+ * edits where it is written) is on the tab the sheet hangs from.
  *
  * The panel is PORTALLED to <body> and placed from the tab's rectangle: it
  * starts on the tab's bottom edge, lined up with its left edge (its right one
@@ -21,13 +19,11 @@
  */
 import type { Topic } from '../../types';
 import { useDeleteChatAsk } from '../../state/deleteChat';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, Copy, Check } from 'lucide-react';
-import { BrowserFavicon } from '../Browser/BrowserFavicon';
 import { setFramesInteractive } from '../Browser/hostedIframe';
 import type { BrowserPaneChrome } from '../../state/browserPaneChrome';
-import { displayUrl, prettyUrl } from '../../lib/browserNavUrl';
+import { displayUrl } from '../../lib/browserNavUrl';
 import { fixedFrame } from '../../lib/fixedFrame';
 import { visibleBottom } from '../../lib/onScreenKeyboard';
 import {
@@ -37,6 +33,9 @@ import {
 import { copyText } from '../../lib/clipboard';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
+import { addCatalogue } from '../../lib/i18n';
+import TAB_SHEET_EN from '../../lib/i18n-tab-sheet-en';
+import TAB_SHEET_IT from '../../lib/i18n-tab-sheet-it';
 import { keepSystemMenuOffPanel } from '../../lib/contextMenuOrigin';
 import { useMobile } from '../../hooks/useMobile';
 import { useMenuKeyboard, firstMenuItem } from '../../hooks/useMenuKeyboard';
@@ -59,22 +58,26 @@ import { getBrowserPaneUrl, isRealUrl } from '../../state/pane/browserPaneUrl';
 import { restartTerminalSession } from '../../lib/terminalReload';
 import { canRenamePane } from '../../lib/renamePane';
 import { menuRowClass } from '../Sidebar/menuRow';
-import { TopicColorDot } from './TopicColorDot';
 import { SubmenuItem, SubmenuOwnerProvider } from './SubmenuItem';
 import { LevelFrame } from './LevelFrame';
 import { LevelInsideContext } from './levelFrameContext';
 import { SuggestionSectionLabel as SectionLabel } from './Suggestion';
-import { buildTabSheetEntries, DEVICE_LABEL_KEY, type SheetEntry, type TabSheetModel } from './tabSheetEntries';
+import { buildTabSheetEntries, type SheetEntry, type TabSheetModel } from './tabSheetEntries';
 import { ControlRow, type ControlRenderers } from './tabSheetControls';
 import type { TabSheetDoor } from '../../state/tabSheet';
 import type { TabSheetTarget } from './tabSheetTypes';
 import { requestEqualize, requestSplit } from '../../lib/splitCommands';
-import { Spinner } from './Spinner';
+import { GestureStrip } from './tabSheetStrip';
+import { startPaneRename } from '../../lib/renamePane';
+import { keepTabSeparate } from '../../lib/keepTabSeparate';
 import { currentWindowLabel } from '../../lib/shell/tauri';
 import { reattachTopicToMain } from '../../lib/popOutTopic';
 import { isTauriMac } from '../../lib/shell/index';
 import { isWindowSpace, reattachPane } from '../../lib/windowTabs';
 import { spaceWindowId } from '../../lib/windowRole';
+
+addCatalogue('it', TAB_SHEET_IT);
+addCatalogue('en', TAB_SHEET_EN);
 
 /** Past this an address stops being read and starts being scanned. */
 const MAX_WIDTH = 460;
@@ -93,25 +96,6 @@ interface TabSheetBodyProps {
   onClose: () => void;
 }
 
-/** One icon of the navigation row: its label lives in the tooltip. */
-function NavButton({ icon, label, onClick, disabled, testId }: {
-  icon: React.ReactNode; label: string; onClick?: () => void; disabled?: boolean; testId?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled || !onClick}
-      title={label}
-      aria-label={label}
-      data-testid={testId}
-      className="w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center rounded-md text-app-text-secondary hover:bg-app-hover hover:text-app-text disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
-    >
-      {icon}
-    </button>
-  );
-}
-
 export function TabSheetBody({
   door, seq, anchor, panelRef, owner, target, chrome, onClose,
 }: TabSheetBodyProps) {
@@ -126,7 +110,6 @@ export function TabSheetBody({
   const isBrowser = pane.type === 'browser';
   const listRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number; tabLeft: number; tabWidth: number; side: 'left' | 'right' } | null>(null);
-  const [copied, setCopied] = useState(false);
   useExitGhost(panelRef, true, isMobile ? 'sheet' : 'popover');
 
   // PLACED ON THE TAB, AND KEPT THERE. Measured every frame while open: the tab
@@ -181,83 +164,31 @@ export function TabSheetBody({
     return () => setFramesInteractive(true);
   }, [isBrowser]);
 
-  const run = useCallback((fn?: () => void) => () => { onClose(); fn?.(); }, [onClose]);
   const onKeyDown = useMenuKeyboard({ panelRef: listRef });
 
   // A BROWSER TAB NEVER BROUGHT TO THE FRONT has no chrome (its pane is not
   // mounted, so it published nothing), and its address is still known: the
-  // pane carries it, or the store does. The old tab menu copied it from there,
-  // and the sheet must not lose that (TABSHEET-03).
+  // pane carries it, or the store does. It stays copyable (TABSHEET-03).
   const storedUrl = isBrowser && !chrome
     ? (isRealUrl(pane.url) ? pane.url : getBrowserPaneUrl(pane.id))
     : undefined;
-  // Shown short, copied whole: a pasted address without its scheme is a
-  // different address (http and https), and the old tab menu copied it whole.
   // WHOLE IS THE DOCUMENT'S ADDRESS, NOT THE TRANSPORT: a local file travels as
-  // `/api/media?path=…`, and the copy is the `file://` the address field shows
-  // (`displayUrl`), never a link to this server.
+  // `/api/media?path=…`, and what is copied is the `file://` the field shows
+  // (`displayUrl`), with its scheme, never a link to this server.
   const fullAddress = displayUrl(chrome ? chrome.url : (storedUrl ?? ''));
-  const address = prettyUrl(fullAddress);
-  const copyAddress = useCallback(() => {
-    if (!fullAddress) return;
-    // `copyText` answers with a boolean: outside a secure context nothing is
-    // copied, and saying "Copied" there would be a lie.
-    void copyText(fullAddress).then((ok) => {
-      if (!ok) return;
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    });
-  }, [fullAddress]);
 
   const working = useTopicLoading(pane.type === 'chat' ? pane.topicId : undefined);
-  const model = useTabSheetModel({ target, chrome, working, chat: pane.type === 'chat' && pane.topicId ? topics[pane.topicId] : undefined, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t });
+  const model = useTabSheetModel({ target, chrome, working, address: fullAddress, chat: pane.type === 'chat' && pane.topicId ? topics[pane.topicId] : undefined, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t });
   const entries = useMemo(() => buildTabSheetEntries(model), [model]);
 
-  const c = chrome?.commands;
-  const copyButton = (
-    <NavButton
-      icon={copied ? <Check size={14} className="text-green-600 dark:text-green-400" /> : <Copy size={14} />}
-      label={copied ? t('browser.tab.copied') : t('browser.tab.copyAddress')}
-      onClick={address ? copyAddress : undefined}
-      testId="browser-tab-copy-url"
-    />
-  );
-  const header = isBrowser && chrome && c ? (
-    <>
-      {/* HOW TO MOVE: icons in a row, the frequent ones. The copy icon is
-          the ONE command that copies the page address: the old tab menu had
-          a second row for the same thing under another name. */}
-      <div className="px-2 py-1 flex items-center gap-1">
-        <NavButton icon={<ArrowLeft size={14} />} label={t('browser.tab.back')} onClick={c.back && chrome.canGoBack ? run(c.back) : undefined} disabled={!chrome.canGoBack} testId="browser-tab-back" />
-        <NavButton icon={<ArrowRight size={14} />} label={t('browser.tab.forward')} onClick={c.forward && chrome.canGoForward ? run(c.forward) : undefined} disabled={!chrome.canGoForward} testId="browser-tab-forward" />
-        <NavButton icon={chrome.loading ? <Spinner size="sm" box={14} tone="current" /> : <RotateCw size={14} />} label={t('browser.tab.reload')} onClick={run(c.reload)} testId="tab-sheet-reload" />
-        <div className="flex-1" />
-        {copyButton}
-        <NavButton icon={<ExternalLink size={14} />} label={t('browser.openSystem')} onClick={c.openExternal ? run(c.openExternal) : undefined} testId="tab-sheet-open-external" />
-      </div>
-    </>
-  ) : isBrowser && storedUrl ? (
-    // No page to drive yet: the address is read, not edited, and its copy
-    // icon is the same one the live header has.
-    <div className="px-2 pt-1 pb-1.5 flex items-center gap-2 min-w-0">
-      <BrowserFavicon url={storedUrl} size={14} className="shrink-0 ml-1" />
-      <span
-        data-testid="tab-sheet-address"
-        title={displayUrl(storedUrl)}
-        className="flex-1 min-w-0 truncate text-compact coarse:text-body-lg text-app-text-secondary select-text"
-      >
-        {address}
-      </span>
-      {copyButton}
-    </div>
-  ) : (
-    <div className="px-3 pt-1.5 pb-1.5 flex items-center gap-2 min-w-0" data-testid="tab-sheet-title">
-      {pane.type === 'chat' && pane.topicId && <TopicColorDot color={topics[pane.topicId]?.color} />}
-      {/* A finger has no hint to read a cut name in: held, the title says it whole. */}
-      <span className="min-w-0 truncate font-medium text-compact text-app-text max-md:whitespace-normal max-md:break-words">{target.label}</span>
-      {working && <span className="shrink-0 text-mini text-app-text-faint">{t('tabSheet.working')}</span>}
-    </div>
-  );
+  // THE NAME IS ON THE TAB, not repeated here. A finger has no hint to read a
+  // cut one in, though: on the phone, a title cut at the top is said whole.
+  const [cutName, setCutName] = useState(false);
+  useLayoutEffect(() => {
+    if (!isMobile) return;
+    const written = anchor()?.querySelector<HTMLElement>('[data-testid="mobile-pane-title-text"], [data-testid="pane-tab-label"]');
+    setCutName(!!written && written.scrollWidth > written.clientWidth + 1);
+  }, [anchor, isMobile, target.label]);
 
   const controls: ControlRenderers = {
     target, chrome, owner, door, isMobile, onClose, toast, t,
@@ -316,8 +247,12 @@ export function TabSheetBody({
               must not be eaten by the level. */}
           <SubmenuOwnerProvider owner={owner}>
           <LevelFrame width="menu">
-            {header}
-            <div className={POPOVER_DIVIDER} />
+            {cutName && (
+              <>
+                <div className="px-3 py-1.5 font-medium text-compact text-app-text break-words" data-testid="tab-sheet-title">{target.label}</div>
+                <div className={POPOVER_DIVIDER} />
+              </>
+            )}
             <div ref={listRef} role="menu" aria-label={t('tabSheet.commands')} onKeyDown={onKeyDown} data-testid="tab-sheet-commands">
               <EntryList entries={entries} controls={controls} depth={0} />
             </div>
@@ -358,6 +293,7 @@ function EntryList({ entries, controls, depth }: { entries: SheetEntry[]; contro
       {entries.map((entry) => {
         if (entry.kind === 'divider') return <div key={entry.id} className={POPOVER_DIVIDER} role="separator" />;
         if (entry.kind === 'control') return <ControlRow key={entry.id} id={entry.id} controls={controls} />;
+        if (entry.kind === 'strip') return <GestureStrip key={entry.id} strip={entry} onClose={controls.onClose} />;
         if (entry.kind === 'level') {
           return (
             <SubmenuItem
@@ -365,8 +301,6 @@ function EntryList({ entries, controls, depth }: { entries: SheetEntry[]; contro
               label={entry.label}
               icon={entry.icon}
               testId={`tab-sheet-level-${entry.id}`}
-              // The downloads cue lands on its list: the Tools level is open.
-              defaultOpen={entry.id === 'tools' && controls.door === 'downloads'}
               tail={entry.tail ? (
                 <span className={`shrink-0 text-mini tabular-nums ${entry.tailDanger ? DANGER_TEXT : 'text-app-text-faint'}`}>{entry.tail}</span>
               ) : undefined}
@@ -405,6 +339,8 @@ interface ModelInput {
   target: TabSheetTarget;
   chrome: BrowserPaneChrome | undefined;
   working: boolean;
+  /** The whole address of a browser tab, '' when it has none. */
+  address: string;
   splitLayoutAvailable: boolean;
   spacesRegistry: ReturnType<typeof usePaneStore.getState>['spaces'];
   copyTabLink: ReturnType<typeof useCopyTabLink>['copyTabLink'];
@@ -417,7 +353,7 @@ interface ModelInput {
  * surface already had (`TabSheetActions`) and from the browser pane's chrome;
  * the gates are the ones the old tab menu applied, moved here unchanged.
  */
-function useTabSheetModel({ target, chrome, working, chat, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t }: ModelInput): TabSheetModel {
+function useTabSheetModel({ target, chrome, working, address, chat, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t }: ModelInput): TabSheetModel {
   return useMemo<TabSheetModel>(() => {
     const { pane, actions: a, surface } = target;
     const id = pane.id;
@@ -476,10 +412,23 @@ function useTabSheetModel({ target, chrome, working, chat, splitLayoutAvailable,
     })() : undefined;
 
     const closable = inWindow ? !!target.window : !a.nonClosablePaneIds?.has(id);
-    const zoomLabel = chrome ? `${Math.round(chrome.zoom)}% · ${t(DEVICE_LABEL_KEY[chrome.deviceMode] ?? 'tabSheet.device.desktop')}` : undefined;
     const shareTail = chrome && c?.toggleShare
       ? (chrome.shareMode === 'auto' ? t('tabSheet.tail.shareAuto') : chrome.shared ? t('tabSheet.tail.shared') : t('tabSheet.tail.native'))
       : undefined;
+    // What a browser tab does with its page and its address. A page this shell
+    // cannot hand to the system, or an address that is no link, has no icon.
+    const browser: TabSheetModel['browser'] = isBrowser ? {
+      back: c?.back && chrome?.canGoBack ? c.back : undefined,
+      forward: c?.forward && chrome?.canGoForward ? c.forward : undefined,
+      reload: c?.reload,
+      loading: chrome?.loading,
+      copyAddress: address ? () => { void copyText(address).then((ok) => { if (!ok) toast.error(t('objectMenu.copyFailed')); }); } : undefined,
+      share: /^https?:/.test(address) && typeof navigator.share === 'function'
+        ? () => { navigator.share({ url: address }).catch(() => { /* dismissed */ }); }
+        : undefined,
+      openExternal: c?.openExternal,
+      page: !!(c?.setZoom || c?.setDevice),
+    } : undefined;
 
     return {
       kind,
@@ -501,23 +450,30 @@ function useTabSheetModel({ target, chrome, working, chat, splitLayoutAvailable,
         const sid = getTerminalSessionFromPaneId(id);
         if (sid) restartTerminalSession(sid, toast, t);
       } : undefined,
-      page: isBrowser && c ? { zoom: !!c.setZoom, device: !!c.setDevice, forgetSite: c.forgetSite, tail: zoomLabel } : undefined,
+      browser,
       tools: isBrowser && chrome && c ? {
         console: !!(chrome.consoleEntries && c.clearConsole),
-        // The list draws nothing while it is empty (`DownloadsMenu`): a row
-        // the shape counted and nobody sees would keep a level of one alive.
+        // The list draws nothing while it is empty (`DownloadsMenu`).
         downloads: (chrome.downloadsMenu?.items.length ?? 0) > 0,
         devTools: c.toggleDevTools,
         devToolsHint: shortcut('I', { alt: true }),
-        errors: chrome.consoleErrors,
-        downloadCount: chrome.downloads,
+        engine: !!c.setEngine,
+        render: !!c.setRenderMode,
+        forgetSite: c.forgetSite,
       } : undefined,
-      session: isBrowser && c ? { share: !!c.toggleShare, engine: !!c.setEngine, render: !!c.setRenderMode, layout: !!c.setLayout, tail: shareTail } : undefined,
+      devices: isBrowser && c ? { share: !!c.toggleShare, layout: !!c.setLayout, tail: shareTail } : undefined,
       tab: inWindow ? undefined : {
-        rename: canRename,
+        rename: canRename ? () => startPaneRename(target.pane, target.actions, toast, t) : undefined,
         pins,
         copyLink: link ? () => { void copyTabLink(link); } : undefined,
         copyLinkIsTabOfPage: isBrowser,
+        // Only the desktop shell has stores of its own, and only for a page it
+        // draws itself: a shared one lives in the server's browser.
+        keepSeparate: isBrowser && isDesktop && chrome && !chrome.shared ? () => {
+          void keepTabSeparate(id.replace(/^browser:/, '')).then((moved) => {
+            toast[moved ? 'success' : 'info'](t(moved ? 'tabSheet.keepSeparate.done' : 'tabSheet.keepSeparate.already'));
+          });
+        } : undefined,
       },
       layout: withLayout ? {
         zoom: zoomAvailable ? { zoomed: !!a.isZoomed, toggle: (scope) => a.onToggleZoom?.(id, scope) } : undefined,
@@ -551,5 +507,5 @@ function useTabSheetModel({ target, chrome, working, chat, splitLayoutAvailable,
         else a.panes.forEach((p) => { if (p.id !== id) a.onClose?.(p.id); });
       } : undefined,
     };
-  }, [chat, target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t]);
+  }, [address, chat, target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t]);
 }
