@@ -163,7 +163,7 @@ impl Board {
     /// `unpublishedDelivery`, up to the point where git is asked.
     pub(in crate::wire) fn unpublished_question(&self, db: &Connection, task_id: &str, project_id: Option<&str>, summary: Option<&str>) -> Option<UnpublishedQuestion> {
         let slot = Slot::default();
-        let rules = Rules(comment_author::agent_author_sql("author"));
+        let rules = Rules(comment_author::agent_author_sql(Some("author")));
         let now = || self.now();
         let roots = Roots(self.detached());
         Records { db, board: &slot, rules: &rules, now: &now }.unpublished_question(task_id, project_id, summary, &roots)
