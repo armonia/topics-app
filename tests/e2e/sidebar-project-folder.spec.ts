@@ -398,6 +398,32 @@ test.describe("Sidebar folders", () => {
     });
   }
 
+  for (const [where, size] of [["a desktop", { width: 1440, height: 900 }], ["a phone", { width: 375, height: 812 }]] as const) {
+    test(`TOPIC-FOLDER-03n: a chat between two projects is drawn as their sibling, at both levels, on ${where}`, async ({ page, request }) => {
+      const [one, two, three] = KEPT;
+      const chats = [await createTopic(request, `own-sibling-${STAMP}`), await createTopic(request, `own-sibling-in-${STAMP}`)];
+      try {
+        const top = await makeFolder(request, "e2e-mixed", { items: [key(one!), chats[0]!.id, key(two!)] });
+        await makeFolder(request, "e2e-mixed-in", { parentId: top, items: [key(three!), chats[1]!.id] });
+        await page.setViewportSize(size);
+        await open(page);
+        /** Where a row's box starts and ends, and where its name starts. */
+        const measure = (entry: string) => page.locator(`[data-folder-entry="${entry}"]`).evaluate((el) => {
+          const row = el.querySelector(".row-card")!;
+          const box = row.getBoundingClientRect();
+          const name = row.querySelector("[data-row-name]")!.getBoundingClientRect();
+          return [box.left, box.right, name.left].map(Math.round);
+        });
+        for (const [project, chat] of [[one, chats[0]], [three, chats[1]]] as const) {
+          await expect(page.locator(`[data-folder-entry="${chat!.id}"]`)).toBeVisible();
+          await expect.poll(async () => [await measure(chat!.id), await measure(key(project!))].map(String)).toEqual(Array(2).fill(String(await measure(key(project!)))));
+        }
+      } finally {
+        for (const chat of chats) await deleteTopic(request, chat.id).catch(() => {});
+      }
+    });
+  }
+
   test("TOPIC-FOLDER-03c: a project with an archived worktree goes into a folder", async ({ page }) => {
     const repo = await register(page.request, "e2e-own-repo", { "README.md": "# repo\n" });
     const linked = await register(page.request, "e2e-own-tree", { ".git": `gitdir: ${repo.path}/.git/worktrees/e2e-own-tree\n` });

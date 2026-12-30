@@ -29,7 +29,7 @@ import type { SidebarItem } from '../../lib/buildSidebarItems';
 import { rememberDraggedFolder, FOLDER_DRAG_TYPE } from './useSidebarFolderDrag';
 import { MoveToFolderEntries } from './MoveToFolderEntries';
 import { RowMenuItem } from './RowMenuItem';
-import { NestedFolderShell, ProjectShell } from './ProjectShell';
+import { FolderRowShell, NestedFolderShell, ProjectShell } from './ProjectShell';
 import { RowCounts, type RowSegment } from './RowCounts';
 import { RowEnd } from './RowEnd';
 import { useAsked, useQuestionSegment } from './useChatCounts';
@@ -157,7 +157,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
                 <FolderBlock key={entry.folder.folder.id} node={entry.folder} renderRow={renderRow} countsOf={countsOf} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
               ) : (
                 <div key={entry.item.id} data-folder-entry={entry.item.id} data-folder-id={folder.id} className="flex flex-col">
-                  {renderRow(entry.item)}
+                  {entry.item.type === 'project' ? renderRow(entry.item) : <FolderRowShell>{renderRow(entry.item)}</FolderRowShell>}
                 </div>
               )))}
               {node.entries.length === 0 && (
