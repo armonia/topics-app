@@ -12,8 +12,9 @@
  * A simulator older than the watch, or of a device the command does not name,
  * is never touched: the person's own simulators stay as they are.
  */
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { simulatorBootTarget } from "../lib/heavy-command";
+import { setBackground } from "../lib/low-priority";
 import type { SimulatorHold } from "./heavy-slot";
 
 export interface SimulatorRow {
@@ -153,7 +154,7 @@ export function createSimulatorBootWatch(deps: SimulatorBootDeps): SimulatorHold
 }
 
 /** `ps` prints an age as `[[dd-]hh:]mm:ss`. */
-export function parseEtime(text: string): number {
+export function parseElapsed(text: string): number {
   const [clock, days] = text.split("-").reverse();
   const seconds = clock!.split(":").reduce((n, part) => n * 60 + Number(part), 0);
   return seconds + Number(days ?? 0) * 86_400;
@@ -163,7 +164,7 @@ export function parseSimulatorRows(out: string): SimulatorRow[] {
   const rows: SimulatorRow[] = [];
   for (const line of out.split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+([\d.,]+)\s+([\d:-]+)\s+(.*)$/.exec(line);
-    if (m) rows.push({ pid: +m[1]!, ppid: +m[2]!, cpuPct: Number(m[3]!.replace(",", ".")), ageSec: parseEtime(m[4]!), command: m[5]! });
+    if (m) rows.push({ pid: +m[1]!, ppid: +m[2]!, cpuPct: Number(m[3]!.replace(",", ".")), ageSec: parseElapsed(m[4]!), command: m[5]! });
   }
   return rows;
 }
@@ -189,9 +190,7 @@ export function machineSimulatorWatch(): SimulatorHold | undefined {
       const listed = JSON.parse(out) as { devices?: Record<string, { name?: string; udid?: string }[]> };
       return Object.values(listed.devices ?? {}).flat().flatMap((d) => (d.name === name && d.udid ? [d.udid] : []));
     },
-    background: (pid) => {
-      spawn("/usr/sbin/taskpolicy", ["-b", "-p", String(pid)], { stdio: "ignore" }).on("error", () => {});
-    },
+    background: (pid) => setBackground(pid, true),
     every: (fn, ms) => {
       const timer = setInterval(fn, ms);
       timer.unref?.();
