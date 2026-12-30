@@ -1,6 +1,5 @@
 //! The few JavaScript semantics the answers depend on.
 
-use serde_json::Value;
 
 pub use topics_server_js::is_space;
 
@@ -19,13 +18,7 @@ pub fn slice_units(s: &str, max: usize) -> String {
 }
 
 /// A number as `JSON.stringify` writes it: no `.0` on an integral one.
-pub fn number(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
-        Value::from(n as i64)
-    } else {
-        serde_json::Number::from_f64(n).map(Value::Number).unwrap_or(Value::Null)
-    }
-}
+pub use topics_server_js::json_number as number;
 
 /// `Math.round`.
 pub use topics_server_js::round;

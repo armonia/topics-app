@@ -29,9 +29,7 @@ pub fn join_item(v: Option<&Value>) -> String {
     }
 }
 
-pub fn number(n: f64) -> String {
-    ryu_js::Buffer::new().format(n).to_string()
-}
+pub use topics_server_js::number_text as number;
 
 pub fn fixed1(n: f64) -> String {
     ryu_js::Buffer::new().format_to_fixed(n, 1).to_string()

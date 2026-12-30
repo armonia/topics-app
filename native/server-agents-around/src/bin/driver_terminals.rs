@@ -367,13 +367,7 @@ async fn answer(req: Value) -> Value {
 }
 
 /// A float as `JSON.stringify` writes it.
-fn number(x: f64) -> Value {
-    if x.is_finite() && x.fract() == 0.0 {
-        json!(x as i64)
-    } else {
-        json!(x)
-    }
-}
+use topics_server_js::json_number as number;
 
 fn main() {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };

@@ -54,3 +54,10 @@ fn a_time_without_a_zone_is_local() {
     assert_eq!(local_offset_ms(at), Some(wall - at));
     assert_eq!(parse_iso_day("2026-06"), None);
 }
+
+#[test]
+fn a_whole_number_is_written_without_a_fraction() {
+    let written = [10.0, -0.0, 2.5, f64::NAN, f64::INFINITY, 1e300].map(|n| json_number(n).to_string());
+    assert_eq!(written, ["10", "0", "2.5", "null", "null", "1e+300"].map(String::from));
+    assert_eq!((whole(3.0), whole(3.5), whole(1e300)), (Some(3), None, None));
+}

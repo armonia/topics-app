@@ -54,29 +54,10 @@ pub fn to_fixed2(x: f64) -> String {
 }
 
 /// A number as `String(x)` prints it, for the values that reach a message.
-pub fn number(x: f64) -> String {
-    if x.is_nan() {
-        "NaN".into()
-    } else if x.is_infinite() {
-        if x > 0.0 { "Infinity".into() } else { "-Infinity".into() }
-    } else if x == 0.0 {
-        "0".into()
-    } else if x.abs() >= 1e21 || x.abs() < 1e-6 {
-        let s = format!("{x:e}");
-        if s.contains("e-") { s } else { s.replace('e', "e+") }
-    } else {
-        format!("{x}")
-    }
-}
+pub use topics_server_js::number_text as number;
 
 /// A JSON number written the way `JSON.stringify` would: integers without `.0`, non-finite as null.
-pub fn num(x: f64) -> Value {
-    if x.fract() == 0.0 && x.abs() < 9.0e15 {
-        Value::from(x as i64)
-    } else {
-        serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-    }
-}
+pub use topics_server_js::json_number as num;
 
 /// `JSON.stringify` (compact).
 pub fn stringify(v: &Value) -> String {

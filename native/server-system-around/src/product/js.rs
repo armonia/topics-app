@@ -12,13 +12,7 @@ pub use topics_server_js::truthy;
 pub use topics_server_js::string;
 
 /// A JSON number from an f64: integers stay integers.
-pub fn num(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9e15 {
-        Value::from(n as i64)
-    } else {
-        Value::from(n)
-    }
-}
+pub use topics_server_js::json_number as num;
 
 /// `Math.round`.
 pub use topics_server_js::round;

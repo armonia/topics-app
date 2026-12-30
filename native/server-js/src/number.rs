@@ -1,10 +1,23 @@
 //! `Number`, `parseInt`, `parseFloat`, `Math.round`, `toFixed` and `String(n)`.
 
+use serde_json::{Number, Value};
+
 use crate::text::{js_trim, trim_start};
 
 /// `String(n)`, with `NaN` and the infinities as JavaScript names them.
 pub fn number_text(n: f64) -> String {
     ryu_js::Buffer::new().format(n).to_owned()
+}
+
+/// A number that bindings and JSON hold as an integer: whole and exact.
+pub fn whole(n: f64) -> Option<i64> {
+    (n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_992.0).then_some(n as i64)
+}
+
+/// The JSON value `JSON.stringify` writes for `n`: no `.0` on a whole number,
+/// `null` for NaN and the infinities.
+pub fn json_number(n: f64) -> Value {
+    whole(n).map_or_else(|| Number::from_f64(n).map_or(Value::Null, Value::Number), Value::from)
 }
 
 /// `Number(text)`: trimmed, empty is 0, `0x`/`0o`/`0b`, `Infinity`, NaN otherwise.

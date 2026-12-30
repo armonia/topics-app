@@ -98,13 +98,7 @@ pub(crate) use topics_server_js::truthy_opt as truthy;
 pub(crate) use topics_server_js::to_number as number;
 
 /// A number as a JSON value that prints like JavaScript's: no `.0` on integers.
-pub(crate) fn num(f: f64) -> Value {
-    if f.fract() == 0.0 && f.abs() < 9.0e15 {
-        Value::from(f as i64)
-    } else {
-        Value::from(f) // non-finite becomes null, as in `JSON.stringify`
-    }
-}
+pub(crate) use topics_server_js::json_number as num;
 
 /// `JSON.parse` for what an upstream sends: a lone surrogate escape, which
 /// JavaScript accepts and serde refuses, reads as U+FFFD.

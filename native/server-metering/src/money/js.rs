@@ -59,13 +59,7 @@ pub fn to_number(v: &Value) -> f64 {
 }
 
 /// A float as JSON holds it: `null` when not finite, an integer when it is one.
-pub fn num(x: f64) -> Value {
-    if x.is_finite() && x.fract() == 0.0 && x.abs() < 9e15 {
-        Value::from(x as i64)
-    } else {
-        serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-    }
-}
+pub use topics_server_js::json_number as num;
 
 pub fn opt_num(x: Option<f64>) -> Value {
     x.map_or(Value::Null, num)

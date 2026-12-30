@@ -1,17 +1,9 @@
 //! The few JavaScript conversions whose result shows in an answer.
 
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 
 /// A number as `JSON.stringify` writes it: no `.0` on an integer, `null` when not finite.
-pub fn num(value: f64) -> Value {
-    if !value.is_finite() {
-        return Value::Null;
-    }
-    if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
-        return Value::Number(Number::from(value as i64));
-    }
-    Number::from_f64(value).map_or(Value::Null, Value::Number)
-}
+pub use topics_server_js::json_number as num;
 
 /// `Math.round`: halves go up, also below zero.
 pub use topics_server_js::round;
