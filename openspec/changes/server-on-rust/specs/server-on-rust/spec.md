@@ -171,7 +171,7 @@ every version SHALL carry the same signing requirement and run from the same pat
 - **WHEN** the release is switched on
 - **THEN** the release in service SHALL stay and the log SHALL name that job
 
-### Requirement: RUSTSRV-14 - The shipped server keeps its debug symbols apart
+### Requirement: RUSTSRV-15 - The shipped server keeps its debug symbols apart
 
 A push build of the Rust server for Apple Silicon and for Linux SHALL keep the
 function names and line tables of the program in an artifact of its own, apart
