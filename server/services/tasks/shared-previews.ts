@@ -123,6 +123,7 @@ const VIDEO_MEDIA = /\.(webm|mp4|mov)$/i;
         text?: string | null;
         preview_image?: string | null;
         delivery_branch?: string | null;
+        delivery_commit?: string | null;
         delivery_files_changed?: number | null;
         delivery_insertions?: number | null;
         delivery_deletions?: number | null;
@@ -141,6 +142,7 @@ const VIDEO_MEDIA = /\.(webm|mp4|mov)$/i;
         taskId,
         title: row.text ?? "",
         branch: row.delivery_branch ?? null,
+        commit: row.delivery_commit ?? null,
         filesChanged: row.delivery_files_changed ?? null,
         insertions: row.delivery_insertions ?? null,
         deletions: row.delivery_deletions ?? null,

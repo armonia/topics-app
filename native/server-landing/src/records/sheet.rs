@@ -18,6 +18,8 @@ pub struct DeliverySheetData {
     pub task_id: String,
     pub title: String,
     pub branch: Option<String>,
+    /// Proof of a delivery even when its diffstat was not measured.
+    pub commit: Option<String>,
     pub files_changed: Option<i64>,
     pub subtasks_done: i64,
     pub subtasks_total: i64,
@@ -105,7 +107,8 @@ pub fn render_delivery_sheet(data: &DeliverySheetData) -> String {
 
     // Work never committed and no work at all are opposite decisions: two sentences.
     let has_branch = data.branch.as_deref().is_some_and(|b| !b.is_empty());
-    let handed_over = has_branch && data.files_changed.unwrap_or(0) > 0;
+    let has_commit = data.commit.as_deref().is_some_and(|c| !c.is_empty());
+    let handed_over = has_branch && (data.files_changed.unwrap_or(0) > 0 || has_commit);
     // A third case shares the zero: a job with no code to write. It needs all three
     // facts measured, because an unknown count is not a clean one.
     let nothing_to_merge = data.has_delivery_summary && data.files_changed == Some(0) && data.uncommitted_files == Some(0);
@@ -164,6 +167,12 @@ mod tests {
 
     /// A job with no code to write is not a delivery that is missing; a count nobody
     /// could take, or a turn that wrote no summary, still is.
+    #[test]
+    fn a_recorded_commit_is_never_drawn_as_no_commit() {
+        let svg = render_delivery_sheet(&DeliverySheetData { branch: Some("topics/work".into()), commit: Some("d8b7450c".into()), ..Default::default() });
+        assert!(!svg.contains("nessun commit")); // allow-italian: text of the sheet
+    }
+
     #[test]
     fn a_delivered_turn_with_nothing_to_merge_says_so() {
         let on = |files_changed, uncommitted_files, has_delivery_summary| {
