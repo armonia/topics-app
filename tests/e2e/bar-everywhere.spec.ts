@@ -350,7 +350,7 @@ for (const dark of [false, true]) {
   });
 }
 
-test("CHROME-UNDER-04h: between the bar and the head of a column no slice of a card is read", async ({ page, request }) => {
+test("CHROME-UNDER-04i: between the bar and the head of a column no slice of a card is read", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
   await open(page, request, SCENES["board, columns"]!);
   const body = page.getByTestId("kanban-column-body-todo");
