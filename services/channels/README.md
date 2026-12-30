@@ -164,6 +164,8 @@ lo stesso degli avvisi a 15/45/90 minuti, mantiene ⏳ anche dopo NO_REPLY: finc
 risveglio ancora in corso impediscono il passaggio a 🟢 o ✅. Prima di togliere ⏳ si controlla
 anche Topics (`/api/scripts` e `live-work`) per i lavori della chat già registrati.
 
+Con una risposta ancora in viaggio nel thread (un turno al lavoro, un messaggio in coda) `chiudi` segna solo la richiesta: il servizio chiude dopo la consegna, perché Discord riapre un thread archiviato quando ci si scrive. Un messaggio automatico in un thread già chiuso viene consegnato e il thread riarchiviato; `pausa` e `riprendi` ritirano una chiusura in attesa.
+
 `jc thread chiudi <id thread>` mette il prefisso ✅ (chiuso da noi) e archivia con una sola PATCH Discord
 (`name` con ✅ e `archived: true`): la chiusura resta registrata anche quando un nuovo turno porta ⏳. Quando il lavoro e il
 risveglio finiscono, un thread già chiuso torna ✅ e archiviato con una sola PATCH se l’ultimo
