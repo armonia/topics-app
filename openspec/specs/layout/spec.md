@@ -4422,7 +4422,7 @@ foglio. Un clic su una voce d'azione SHALL chiudere il foglio ed eseguirla.
 | file | Salva, Confronta (se il file è modificato in git), A capo · Copia percorso, Mostra nel Finder | Cerca nel file, Chiedi di questo file, Duplica, Sposta nel Cestino (non con testo da salvare) |
 | File del Mac | Nuovo file, Nuova cartella, Terminale qui · Copia percorso, Mostra nel Finder | Cerca qui, Apri come progetto, Mostra o nascondi i file di sistema |
 | progetto | Nuova chat, Nuovo terminale, Nuova pagina web, File del progetto · Copia percorso, Apri la cartella | Cerca qui, Board, Git (ramo e file cambiati), Processi (quanti accesi), «Avvia» |
-| Board e utilità | Fissa · Copia link | Cerca (se la pane ha un cercatore) |
+| Board e utilità | Copia link; Fissa solo dove la pane si può fissare (oggi nessuna) | Cerca (se la pane ha un cercatore) |
 
 «Questa tab» SHALL contenere, dove hanno effetto e non sono già un'icona:
 Rinomina, Fissa (dentro un progetto, «Fissa il progetto» e «Fissa questa tab»),
