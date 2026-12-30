@@ -42,6 +42,7 @@ import { isCommand, type QueuedTurn } from '../../state/chatQueue';
 import { carriesAnswer, joinOpenQuestionParts, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MessageWithAnswers } from './QuestionAnswer';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { PressArea } from '../../ui/primitives/Bare';
 import { encodeMentions, mentionsIn, plainMentions } from '../../../../shared/mention';
 import { DraftConflict } from '../Shared/DraftConflict';
 
@@ -101,8 +102,7 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
           {/* Prima dello «svuota» e non dopo: l'azione che costruisce viene
               prima di quella che butta. */}
           {canSteer && (
-            <button
-              type="button"
+            <PressArea
               onClick={onSteer}
               data-testid="queue-steer"
               className="inline-flex items-center gap-1 coarse:min-h-11 text-mini font-medium text-primary hover:text-primary-hover transition-colors"
@@ -110,7 +110,7 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
             >
               <Send size={11} className="flex-shrink-0" />
               {t('chat.queue.sendNow')}
-            </button>
+            </PressArea>
           )}
           {onSendNow && (
             <button
@@ -241,9 +241,9 @@ function QueuedBubble({
           <p data-testid="queued-steered" className="mt-0.5 flex flex-wrap items-center justify-end gap-x-3 text-mini text-app-text-muted">
             <span>{t(turn.steer.notStarted ? 'chat.queue.steeredNotStarted' : 'chat.queue.steered')}</span>
             {onInterrupt && (
-              <button type="button" data-testid="queue-interrupt-steered" onClick={onInterrupt} className="coarse:min-h-11 font-medium text-primary hover:text-primary-hover">
+              <PressArea data-testid="queue-interrupt-steered" onClick={onInterrupt} className="coarse:min-h-11 font-medium text-primary hover:text-primary-hover">
                 {t('chat.queue.interruptSend')}
-              </button>
+              </PressArea>
             )}
           </p>
         ) : (
