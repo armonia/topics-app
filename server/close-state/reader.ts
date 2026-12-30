@@ -81,11 +81,28 @@ const CHANNEL_AUTHOR = "<messaggio da="; // allow-italian: the tag the channels 
  */
 type Opener = "person" | "end-of-work" | "continued" | "news";
 
-export function openerOf(content: string | null, blocks: string | null): Opener {
-  let marks: Array<{ kind?: unknown; byPerson?: unknown; endOfWork?: unknown }> = [];
-  try { const v: unknown = JSON.parse(blocks ?? "[]"); if (Array.isArray(v)) marks = v; } catch { /* unreadable marks claim nothing: the person's */ }
+type Marks = Array<{ kind?: unknown; byPerson?: unknown; endOfWork?: unknown }>;
+
+function marksOf(blocks: string | null): Marks {
+  try { const v: unknown = JSON.parse(blocks ?? "[]"); if (Array.isArray(v)) return v; } catch { /* unreadable marks claim nothing: the person's */ }
+  return [];
+}
+
+function openerOf(content: string | null, blocks: string | null): Opener {
+  const marks = marksOf(blocks);
   // Read by the turn it joined (CHAT-QUEUE-08), though written after that turn's row.
-  if (marks.some((b) => b?.kind === "steered")) return "continued";
+  return marks.some((b) => b?.kind === "steered") ? "continued" : writerOf(content, marks);
+}
+
+/**
+ * Did a person write this `user` row? A steered message opens no turn, yet its words
+ * are still the person's: whoever collects their requests asks this, not `openerOf`.
+ */
+export function isPersonRow(content: string | null, blocks: string | null): boolean {
+  return writerOf(content, marksOf(blocks)) === "person";
+}
+
+function writerOf(content: string | null, marks: Marks): Opener {
   const nudge = marks.find((b) => b?.kind === "hook-nudge");
   if (nudge) return nudge.byPerson ? "person" : nudge.endOfWork === true ? "end-of-work" : "news";
   if (marks.some((b) => b?.kind === "dispatched-envelope") && content?.includes(CHANNEL_AUTHOR)) return "person";

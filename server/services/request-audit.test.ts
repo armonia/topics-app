@@ -337,6 +337,12 @@ describe("only the person's words are requests", () => {
     for (const absent of ["whole board", "rewrite everything", "channel agent", "old ask"]) expect(asked).not.toContain(absent);
     expect(asked).toContain("move the panel");
   });
+
+  test("what the person steered into a running turn is one of their requests", async () => {
+    const { db, say } = world();
+    say("m2", "user", "use port 2222", [{ kind: "steered", into: "a1" }]);
+    expect(await seen(db)).toContain("use port 2222");
+  });
 });
 
 describe("a person who writes while the model judges", () => {

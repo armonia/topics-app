@@ -49,15 +49,23 @@ enum Opener {
     News,
 }
 
+/// Unreadable marks claim nothing: the row is the person's.
+fn marks_of(marks: Option<&str>) -> Value {
+    marks.and_then(|m| serde_json::from_str(m).ok()).filter(Value::is_array).unwrap_or(Value::Null)
+}
+
 fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
-    // Unreadable marks claim nothing: the row is the person's.
-    let marks: Value = marks.and_then(|m| serde_json::from_str(m).ok()).filter(Value::is_array).unwrap_or(Value::Null);
-    let list = marks.as_array().map(Vec::as_slice).unwrap_or_default();
-    let has = |kind: &str| list.iter().any(|b| b["kind"] == kind);
+    let marks = marks_of(marks);
     // Read by the turn it joined (CHAT-QUEUE-08), though written after that turn's row.
-    if has("steered") {
+    if marks.as_array().is_some_and(|list| list.iter().any(|b| b["kind"] == "steered")) {
         return Opener::Continued;
     }
+    writer_of(content, &marks)
+}
+
+fn writer_of(content: Option<&str>, marks: &Value) -> Opener {
+    let list = marks.as_array().map(Vec::as_slice).unwrap_or_default();
+    let has = |kind: &str| list.iter().any(|b| b["kind"] == kind);
     if let Some(nudge) = list.iter().find(|b| b["kind"] == "hook-nudge") {
         return match (crate::external::util::truthy(nudge.get("byPerson")), nudge["endOfWork"] == true) {
             (true, _) => Opener::Person,
@@ -68,7 +76,7 @@ fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
     if has("dispatched-envelope") && content.is_some_and(|c| c.contains(CHANNEL_AUTHOR)) {
         return Opener::Person;
     }
-    if has_machine_mark(Some(&marks)) || list.iter().any(is_agent_block) {
+    if has_machine_mark(Some(marks)) || list.iter().any(is_agent_block) {
         return Opener::News;
     }
     if has("tool-budget-resume") {
@@ -78,9 +86,10 @@ fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
     }
 }
 
-/// Did a person open this `user` row? Wakes, nudges and agents' messages did not.
+/// Did a person write this `user` row? Wakes, nudges and agents' messages are not theirs. A steered
+/// message opens no turn, yet its words are still the person's: whoever collects requests asks this.
 pub(crate) fn is_person_row(content: &str, marks: Option<&str>) -> bool {
-    opener_of(Some(content), marks) == Opener::Person
+    writer_of(Some(content), &marks_of(marks)) == Opener::Person
 }
 
 struct TailRow {
@@ -349,6 +358,8 @@ mod tests {
         for marks in [r#"[{"kind":"steered","byAgent":true}]"#, r#"[{"kind":"steered","route":{"kind":"channel"}}]"#] {
             assert!(!is_person_row("do it all", Some(marks)), "{marks}");
         }
-        assert!(is_person_row("do it all", Some(r#"[{"kind":"steered"}]"#)));
+        let own = Some(r#"[{"kind":"steered"}]"#);
+        assert!(is_person_row("do it all", own));
+        assert!(opener_of(Some("do it all"), own) == Opener::Continued);
     }
 }

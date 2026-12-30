@@ -7,7 +7,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { decodeCol } from "../../shared/message-blob";
-import { openerOf } from "../close-state/reader";
+import { isPersonRow } from "../close-state/reader";
 import { cardOriginWords } from "../services/request-audit";
 import { personText } from "./person-text";
 
@@ -37,7 +37,7 @@ export function withPersonAsks(db: Database, parentKey: string, prompt: string, 
     // A long message is stored compressed.
     const content = decodeCol(row.content) ?? "";
     // The marks of the row say what a key cannot: another agent's message is not the person's.
-    if (openerOf(content, row.marks) !== "person") continue;
+    if (!isPersonRow(content, row.marks)) continue;
     const text = personText(content, row.key);
     if (!text || origin.includes(text)) continue;
     const cut = text.length > MAX_EACH ? `${text.slice(0, MAX_EACH)} [cut]` : text;

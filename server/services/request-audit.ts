@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeCol } from "../../shared/message-blob";
-import { openerOf } from "../close-state/reader";
+import { isPersonRow } from "../close-state/reader";
 import { personText } from "../lib/person-text";
 import type { SenseVerdict } from "./scheduled-review";
 
@@ -121,7 +121,7 @@ interface Row { role: string; content: unknown; marks: string | null; key: strin
  */
 function wordsOfRow(r: Row): string {
   const text = decodeCol(r.content)?.trim() ?? "";
-  if (r.role !== "user" || !text || openerOf(text, r.marks) !== "person") return "";
+  if (r.role !== "user" || !text || !isPersonRow(text, r.marks)) return "";
   return r.key === null ? text : personText(text, r.key);
 }
 
