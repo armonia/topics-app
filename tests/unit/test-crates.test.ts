@@ -18,7 +18,7 @@ afterEach(() => {
 function checkout() {
   const root = mkdtempSync(join(tmpdir(), "test-crates-"));
   made.push(root);
-  for (const crate of ["server-app", "server-db", "turn-host"]) {
+  for (const crate of ["server-app", "server-db", "server-worktrees", "turn-host"]) {
     mkdirSync(join(root, "native", crate), { recursive: true });
     writeFileSync(join(root, "native", crate, "Cargo.toml"), "");
   }
@@ -78,6 +78,11 @@ describe("test:crates", () => {
 
     expect(run(at, "server-app", "--drop-target-below", "1000000000").code).toBe(0);
     expect(existsSync(at.target)).toBe(false);
+  });
+
+  test("the worktree tests get the turn host too", () => {
+    const { calls } = run(checkout(), "server-worktrees");
+    expect(calls.map((c) => c.args[0])).toEqual(["build", "test"]);
   });
 
   test("a crate that does not exist stops before cargo", () => {

@@ -13,7 +13,7 @@ import { existsSync, rmSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 
 /** Crates whose tests launch the turn host, which is a crate of its own. */
-const NEEDS_TURN_HOST = ["server-app"];
+const NEEDS_TURN_HOST = ["server-app", "server-native-agent", "server-worktrees"];
 const USAGE = "usage: bun run test:crates <crate...> [--drop-target-below <GB>]";
 
 function refuse(why: string): never {
@@ -61,7 +61,8 @@ async function run(command: string, crate: string, extra: string[] = []): Promis
 
 const failed: string[] = [];
 if (!env.TOPICS_TURN_HOST_BIN && crates.some((crate) => NEEDS_TURN_HOST.includes(crate))) {
-  // Its tests look for it under native/turn-host/target, where a shared target never puts it.
+  // Their tests look under native/turn-host/target, where a shared target never puts it, and on
+  // Linux they skip their measure without failing when it is missing.
   if (await run("build", "turn-host", ["--release"])) {
     env.TOPICS_TURN_HOST_BIN = join(target, "release", process.platform === "win32" ? "turn-host.exe" : "turn-host");
   } else failed.push("turn-host (build)");
