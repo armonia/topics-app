@@ -1656,6 +1656,11 @@ html, body {
   z-index: 0;
   pointer-events: none;
 }
+/* NO FROST, NO LAYER. Both elements stay mounted for the melt (see SwapIce), and positioned with a `z-index` each is a
+   layer as wide as its row or tab: two per chat, walked by the engine at every composite and lifted onto the GPU where
+   they overlap a glass tab. The attribute is on the host for as long as there is something to paint, and unlike the
+   class it outlives a new `className` from React. */
+:not([data-swap-ice]) > :is(.swap-ice, .swap-ice-glints) { display: none; }
 .swap-ice-glint {
   position: absolute;
   width: 2px;
