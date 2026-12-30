@@ -148,6 +148,23 @@ mod tests {
         assert_eq!(weighed(&system, GoneCpu::default()).0, Weight::System);
     }
 
+    /// The notice said «Application»: the name was cut at the first space of the path.
+    ///
+    /// @covers TURN-CEILING-08
+    #[test]
+    fn a_program_whose_path_holds_spaces_is_called_by_its_executable() {
+        let top = std::env::temp_dir().join(format!("weight-{}", std::process::id()));
+        let folder = top.join("Application Support/Some Tool");
+        std::fs::create_dir_all(&folder).unwrap();
+        let (agent, script) = (folder.join("sync agent"), folder.join("cli tool.js"));
+        std::fs::write(&agent, "").unwrap();
+        std::fs::write(&script, "").unwrap();
+        let named = |command: String| weighed(&[row(1, 0, &command, 90.0)], GoneCpu::default()).1;
+        assert_eq!(named(format!("{} --watch /tmp/x", agent.display())), "sync agent");
+        assert_eq!(named(format!("node {} run", script.display())), "cli tool");
+        std::fs::remove_dir_all(top).unwrap();
+    }
+
     fn row(pid: i64, ppid: i64, command: &str, cpu_pct: f64) -> HeatRow {
         HeatRow { pid, ppid, pgid: 0, command: command.into(), cpu_pct }
     }
