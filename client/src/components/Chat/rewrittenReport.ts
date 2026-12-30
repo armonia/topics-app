@@ -38,7 +38,7 @@ const CONDENSED = { fromOld: 0.75, takenUp: 0.25 };
 const REWORDED = { fromOld: 0.6, takenUp: 0.4 };
 
 const FENCE = /```[^\n]*\n([\s\S]*?)```/g;
-const UNRETELLABLE = /\]\(([^)\s]+)\)|MEDIA:(\S+)|(https?:\/\/[^\s)\]>`"*]+)/g;
+const AS_IS_LINKS = /\]\(([^)\s]+)\)|MEDIA:(\S+)|(https?:\/\/[^\s)\]>`"*]+)/g;
 
 function wordsOf(text: string): Set<string> {
   return new Set(text.replace(FENCE, ' ').toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
@@ -46,7 +46,7 @@ function wordsOf(text: string): Set<string> {
 
 /** Links, attachments and code blocks: what has to be there as it was. */
 function literalsOf(text: string): string[] {
-  const links = [...text.matchAll(UNRETELLABLE)].map((m) => (m[1] ?? m[2] ?? m[3]!).replace(/[.,;:]+$/, ''));
+  const links = [...text.matchAll(AS_IS_LINKS)].map((m) => (m[1] ?? m[2] ?? m[3]!).replace(/[.,;:]+$/, ''));
   return [...links, ...[...text.matchAll(FENCE)].map((m) => m[1]!.trim())];
 }
 
