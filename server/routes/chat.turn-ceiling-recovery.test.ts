@@ -59,7 +59,7 @@ function freshCeiling(): TurnCeiling {
   busyElsewhere = ["elsewhere"];
   ceiling = createTurnCeiling(
     { activeSessions: () => [...busyElsewhere, ...ctx.activeStreams.keys()], loadPerCore: () => null },
-    { ...turnCeilingDefaults(12, {}), maxActive: 1, waveSize: 50, pollMs: 20 },
+    { ...turnCeilingDefaults(12, {}), maxActive: 1, mostActive: 1, waveSize: 50, pollMs: 20 },
   );
   setSharedTurnCeiling(ceiling);
   return ceiling;

@@ -14,9 +14,9 @@ import { readFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
 import { writeFileAtomic } from "../lib/atomic-write";
-import { detachedSessionPids, lastFleetTable } from "../lib/fleet-usage";
+import { detachedSessionPids, lastFleetTable, responsiblePid } from "../lib/fleet-usage";
 import { groupOf } from "../lib/process-group";
-import { agentProcesses, createPersonalShells, heaviestApp, type HeatProcess, type HeatRow, type PersonalShells } from "../lib/heat-jobs";
+import { agentProcesses, createPersonalShells, heaviest, type GoneCpu, type HeatProcess, type HeatRow, type PersonalShells } from "../lib/heat-jobs";
 import { createHeatSensors } from "../lib/heat-sensors";
 import { heatTargets } from "../lib/heat-targets";
 import { parseOffloadGuardConfig } from "../lib/offload-guard";
@@ -68,6 +68,16 @@ export function offloadCommand(): string {
 /** The fleet's table as the brakes weigh it: each process with its CPU since the previous reading. */
 export function heatRows(table: NonNullable<ReturnType<typeof lastFleetTable>>): HeatRow[] {
   return table.rows.map((r) => ({ pid: r.pid, ppid: r.ppid, pgid: groupOf(r.pid), command: r.command, cpuPct: table.instantCpu?.(r) ?? 0 }));
+}
+
+/**
+ * The pages an app shows run in processes of the system's own web engine: their weight is the app's, and macOS knows
+ * which app answers for them.
+ */
+function nameWebPages(rows: HeatRow[]): HeatRow[] {
+  const commands = new Map(rows.map((r) => [r.pid, r.command]));
+  const owner = (r: HeatRow) => (r.command.includes("/com.apple.WebKit.") ? commands.get(responsiblePid(r.pid) ?? 0) : undefined);
+  return rows.map((r) => ({ ...r, command: owner(r) ?? r.command }));
 }
 
 /** Session key → every pid Topics knows it owns. */
@@ -127,10 +137,12 @@ export function wireMachineHeat(deps: {
   const { personalShells } = deps;
   let rows: HeatRow[] = [];
   let processes: HeatProcess[] = [];
+  let gone: GoneCpu = { server: 0, agents: 0 };
   function readProcesses(): HeatProcess[] {
     const table = lastFleetTable();
     if (!table) return [];
     rows = heatRows(table);
+    gone = table.gone;
     processes = agentProcesses(rows, { serverPid: process.pid, sessions: sessionPids(), personal: personalShells(), personalJobs: personalShells.jobs(), roots: [...roots(), ...hobbyRoots()] });
     return processes;
   }
@@ -173,7 +185,7 @@ export function wireMachineHeat(deps: {
       personalShells();
       return resolveHeatControlEnabled();
     },
-    heaviestApp: () => heaviestApp(rows),
+    heaviest: () => heaviest(nameWebPages(rows), processes, process.pid, gone),
     turnsWaiting: () => sharedTurnCeiling()?.queued().length ?? 0,
     pausable,
     durations: heatHistoryFile(join(deps.stateDir, "heat-history.json")),

@@ -33,6 +33,7 @@
  * which metric landed in the total so the client can label it instead of guessing.
  */
 
+import type { GoneCpu } from "./heat-jobs";
 import { createDetachedLineage } from "./detached-lineage";
 import { createReapedCpu } from "./reaped-children-cpu";
 import { machineCores } from "./machine-cores";
@@ -389,6 +390,8 @@ export interface FleetTable {
   ticks: CpuTicks | null;
   /** What the registered table probe read at the same instant. */
   probed: unknown;
+  /** The CPU of what was born and gone since the previous reading. */
+  gone: GoneCpu;
 }
 
 /** A reader that must see the machine at the same instant as `ps` (the consumption tree). */
@@ -493,6 +496,7 @@ function finish(
   lastTable = {
     at: nowMs, rows, instantCpu: makeInstantCpu(base, nowMs) ?? null,
     ticks: (() => { try { return sumTicks(os.cpus()); } catch { return null; } })(),
+    gone: { server: shortLived * Math.max(1, summary.cpuCores), agents: reaped * Math.max(1, summary.cpuCores) },
     probed: (() => { try { return tableProbe?.(rows) ?? null; } catch { return null; } })(),
   };
   cached = usage;
