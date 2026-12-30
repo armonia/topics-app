@@ -143,8 +143,7 @@ for (const width of [1440, 390] as const) {
       await openFile(page, PRICES);
       await inFront(page, "prezzo = 49");
       await showColumn(page, phone);
-      const project = column(page).locator("[data-project-folder]").filter({ has: page.getByTestId(`project-toggle-${NAME}`) });
-      const head = project.locator("[data-row-exit]").first();
+      const head = column(page).locator(".row-card").filter({ has: page.getByTestId(`project-toggle-${NAME}`) });
       await head.dispatchEvent("contextmenu", { clientX: 120, clientY: 300, bubbles: true });
       await page.getByRole("menuitem", { name: /^Chiudi( tab| scheda)?$/ }).click();
       await expect(page.getByTestId("project-window")).toHaveCount(0, { timeout: 10_000 });
@@ -178,7 +177,7 @@ test("text typed and not saved is there when a file closed from the column is op
   await expect(page.getByTestId("unsaved-notice")).toBeVisible();
 });
 
-test("a project in another window: the click asks that window for the file", async ({ context }) => {
+test("a project in another window: the click asks that window for the file, the circle closes it there", async ({ context }) => {
   const main = await openWindow(context, "main");
   await main.setViewportSize({ width: 1440, height: 900 });
   await goToApp(main);
@@ -191,12 +190,18 @@ test("a project in another window: the click asks that window for the file", asy
   await torn.setViewportSize({ width: 1440, height: 900 });
   await torn.goto(`/?space=${encodeURIComponent(spaceId)}`);
   await expect(torn.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
+  // The other window has said it has the project.
+  await expect(column(main).locator("[data-elsewhere]")).toHaveCount(1, { timeout: 15_000 });
   await fileRow(main, "home.md.txt").click();
   await expect.poll(async () => (await calls(main, "window_show_pane")).at(-1)).toMatchObject({ label: "space-1", data: { inProject: PROJECT, showPane: HOME_TAB } });
   // The other window, handed what the shell carries.
   const asked = (await calls(main, "window_show_pane")).at(-1)!;
   await torn.evaluate((a) => window.dispatchEvent(new CustomEvent("topics:show-pane", { detail: { paneId: a.pane, adopt: a.adopt, pane: a.data } })), asked);
   await inFront(torn, "Testo della home");
+  await closeRow(main, fileRow(main, "home.md.txt"), false);
+  await expect(torn.locator(`[data-testid="project-window"] [data-pane-id="${HOME_TAB}"]`)).toHaveCount(0, { timeout: 10_000 });
+  await expect(fileRow(main, "home.md.txt")).toHaveCount(0);
+  await expect(fileRow(main, "dev:client")).toHaveCount(1);
 });
 
 // The pictures of the delivery, only when somebody asks for them.
