@@ -123,6 +123,27 @@ test("TABSHEET-02d: in the app a page has its zoom and its device under the icon
   await photos(page, "menu-page");
 });
 
+test("TABSHEET-03l: in the app «Keep this tab separate» asks the shell for a store of its own", async ({ page, request }) => {
+  spec("TABSHEET-03");
+  await fakeTauriShell(page, () => (cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "browser_keep_separate") {
+      (window as unknown as { __kept: unknown[] }).__kept = [args.id];
+      return Promise.resolve(true);
+    }
+    return Promise.resolve(cmd.startsWith("browser_take_") || cmd === "browser_download_progress" ? [] : null);
+  });
+  const front = browserPane("secondo", "Fornitore", "https://cantina-rossi.test/fornitore");
+  await seedRow(request, [front]);
+  await goToApp(page);
+  const tab = page.locator(`[role="tab"][data-pane-id="${front.id}"]`).first();
+  await expect(tab).toBeVisible({ timeout: 30_000 });
+  await openTabSheet(page, tab);
+  const thisTab = await openSheetLevel(page, "this-tab");
+  await thisTab.getByTestId("tab-sheet-keep-separate").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __kept?: unknown[] }).__kept)).toEqual([front.id.slice("browser:".length)]);
+  await expect(tabSheet(page)).toHaveCount(0);
+});
+
 test.describe("a file", () => {
   test("TABSHEET-03f: Save is lit only by unsaved text, and writes it on the disk", async ({ page, request }) => {
     spec("TABSHEET-03");
