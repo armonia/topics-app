@@ -21,13 +21,16 @@ hermetic(test);
 
 const SITE = "https://example.com/tree";
 interface Engine { [id: string]: { muted: boolean; playing: boolean; tried: boolean } }
-type Shell = Window & { __engine: Engine; __born: Record<string, boolean> };
+type Shell = Window & { __engine: Engine; __born: Record<string, boolean>; __tell: () => void };
 
 async function fakeEngine(page: Page): Promise<void> {
   await fakeTauriShell(page, () => {
     const w = window as unknown as Shell;
     w.__engine = {};
     w.__born = {};
+    const states = () => Object.entries(w.__engine).map(([id, s]) => ({ id, ...s }));
+    // As `tell_windows` in browser_audio.rs: at each change, the whole list.
+    w.__tell = () => window.dispatchEvent(new CustomEvent("topics:page-audio", { detail: states() }));
     return (cmd: string, raw?: unknown) => {
       const args = (raw ?? {}) as { id: string; url: string; muted: boolean };
       if (cmd === "browser_open") {
@@ -35,16 +38,18 @@ async function fakeEngine(page: Page): Promise<void> {
         if (!reused) {
           w.__engine[args.id] = { muted: args.muted, playing: false, tried: false };
           w.__born[args.id] = args.muted;
+          w.__tell();
         }
         return { reused, url: args.url };
       }
       if (cmd === "browser_set_muted") {
         const page = w.__engine[args.id];
         if (page) Object.assign(page, { muted: args.muted, tried: args.muted && page.playing });
+        w.__tell();
         return null;
       }
-      if (cmd === "browser_audio_states") return Object.entries(w.__engine).map(([id, s]) => ({ id, ...s }));
-      if (cmd === "browser_close") { delete w.__engine[args.id]; return null; }
+      if (cmd === "browser_audio_states") return states();
+      if (cmd === "browser_close") { delete w.__engine[args.id]; w.__tell(); return null; }
       if (cmd === "browser_eval_js") return "";
       if (cmd.startsWith("browser_take_") || cmd === "browser_download_progress") return [];
       return null;
@@ -53,8 +58,10 @@ async function fakeEngine(page: Page): Promise<void> {
 }
 
 const play = (page: Page, id: string, playing: boolean) => page.evaluate(([key, on]) => {
-  const sound = (window as unknown as Shell).__engine[key as string]!;
+  const w = window as unknown as Shell;
+  const sound = w.__engine[key as string]!;
   Object.assign(sound, { playing: on, tried: sound.muted && (sound.tried || on) });
+  w.__tell();
 }, [id, playing] as const);
 const muted = (page: Page, id: string) => page.evaluate((key) => (window as unknown as Shell).__engine[key]?.muted, id);
 const bornMuted = (page: Page, id: string) => page.evaluate((key) => (window as unknown as Shell).__born[key], id);
