@@ -9,8 +9,7 @@ import { provideFieldDoors } from './lib/newTabLaunch';
 import { useGlobalBoard } from './hooks/useGlobalBoard';
 import { useWorktrees } from './hooks/useWorktrees';
 import { useProjectRootsSync } from './hooks/useProjectRootsSync';
-import { projectRootOf, useProjectRoots } from './state/projectRoots';
-import { topicList } from './lib/topicList';
+import { projectRootOf, topicRoots, useProjectRoots } from './state/projectRoots';
 import { useTaskTopicIndex } from './hooks/useTaskTopicIndex';
 import { useMenuPreferences } from './hooks/useUserMenuHost';
 import { useSettingsPageHost } from './hooks/useSettingsPageHost';
@@ -608,11 +607,7 @@ function App() {
       .map((path) => projectRootOf(path!));
     const ordered = [...new Set([...(focusedProjectPath ? [focusedProjectPath] : []), ...open])];
     if (ordered.length > 0) return ordered;
-    // The folders first, resolved once each: this runs at every topic change, and a root per topic was
-    // thousands of regex matches and arrays on a long archive.
-    const folders = new Set<string>();
-    for (const t of topicList(topics)) if (t.projectPath) folders.add(t.projectPath);
-    return [...new Set(Array.from(folders, projectRootOf))];
+    return topicRoots(topics);
   }, [focusedProjectPath, openPanels, topics]);
 
   const handleStandaloneAddPane = useCallback((type: PaneType, subType?: string) => {
