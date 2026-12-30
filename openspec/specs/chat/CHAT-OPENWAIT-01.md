@@ -7,7 +7,8 @@ own window, with its code already here or not, with less motion asked or not.
 
 - the 600 ms SHALL be counted once per opening, from the first moment the pane waits,
   whether for the chat's code or for its messages;
-- a chat that is late SHALL show the rows until its messages are there;
+- a chat that is late SHALL show the rows until its messages are painted, with no empty
+  pane in between, however late they are;
 - the messages SHALL land where they stay, whether the rows were shown or not.
 
 #### Scenario: a chat ready in time
