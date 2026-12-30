@@ -3,10 +3,10 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
-use topics_server_providers::registry::ports::{ProviderFactory, ProviderHolds, RegistrySettings};
 use topics_server_chat_api::ports::{AbortPorts, StreamPorts};
 use topics_server_providers::{AbortReason, Capability, ChatMessage, CompletionOptions, CompletionResult, ProviderError, SendOutcome};
 
+use crate::wire::chat_api::test_provider::only_provider;
 use super::*;
 
 /// `alive`: what it answers about its process, `None` for one that cannot tell.
@@ -53,32 +53,6 @@ impl Provider for Fake {
     }
 }
 
-struct Makes(Arc<Fake>);
-
-impl ProviderFactory for Makes {
-    fn create(&self, _: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
-        Ok(self.0.clone())
-    }
-    fn update(&self, _: &Arc<dyn Provider>, _: &ProviderConfig) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl RegistrySettings for Makes {
-    fn ai_provider(&self) -> Option<String> {
-        None
-    }
-    fn agent_runtime(&self) -> String {
-        "cli".into()
-    }
-}
-
-impl ProviderHolds for Makes {
-    fn is_held(&self, _: &str) -> bool {
-        false
-    }
-}
-
 /// The server of `sender_tests`, with the fake as its only provider.
 pub(super) async fn with_fake(name: &str) -> (Arc<App>, Arc<Fake>) {
     let app = server(name).await;
@@ -88,11 +62,7 @@ pub(super) async fn with_fake(name: &str) -> (Arc<App>, Arc<Fake>) {
 
 pub(super) fn fake_on(app: &App) -> Arc<Fake> {
     let fake = Arc::new(Fake::default());
-    let makes = Arc::new(Makes(fake.clone()));
-    let registry = Registry::new(makes.clone(), makes.clone(), makes);
-    registry.register(&ProviderConfig::new("openai")).expect("fake");
-    registry.set_default("fake").expect("default");
-    app.services.swap(Arc::new(registry));
+    only_provider(app, fake.clone());
     fake
 }
 

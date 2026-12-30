@@ -189,8 +189,8 @@ fn mark_provisional_names(db: &Connection) -> Result<usize> {
 }
 
 /// `ownWords` of `shared/chat-name.ts`: what the person wrote, without what the
-/// composer wraps around it.
-fn own_words(content: &str) -> String {
+/// composer wraps around it. Mentions are read by the caller.
+pub fn own_words(content: &str) -> String {
     const OPEN: &str = "[Context files]";
     const CLOSE: &str = "[/Context files]";
     let mut text = String::new();
