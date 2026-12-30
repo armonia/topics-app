@@ -660,7 +660,8 @@ avere regole piu' vecchie.
      Restano fuori dall'attesa: un approve con `superseded` (non fonde niente), la card che
      ripara una CI rossa di main (`main-ci-red:…`, aspetterebbe se stessa), la modalità
      `before` (misura il commit di integrazione e atterra sul suo verde) e una board senza
-     righe CI. Le run chiuse con zero job sul commit della card vengono rilanciate da sole
+     righe CI. Un approve con `superseded` chiude anche le PR della card e cancella i suoi rami
+     su origin; con `keepBranch: true` chiude le PR e lascia i rami, anche all'archiviazione. Le run chiuse con zero job sul commit della card vengono rilanciate da sole
      (`services/ci-zero-job-rerun.ts`: una ogni 10 minuti, al massimo 6 per commit, contate
      sulla card così un riavvio non azzera il tetto); una run CON job, anche rossa, non si
      rilancia mai. Esaurito il tetto la card chiede a una persona. Quando main ha CONFERMATO il merge la card porta un segno
