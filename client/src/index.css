@@ -5968,9 +5968,13 @@ details[open] > :not(summary) {
  * answer, a warning, the bare words of a card's composer) while the rows pass
  * behind it: this is its ground. The page's own colour, so at rest it is not
  * there; it ends on a clean edge. */
-.foot-ground { background-color: color-mix(in srgb, var(--bg-surface) 94%, transparent); }
+/* In a chat it is there only with something in it besides the work row, which has its own
+ * (`:has`), and it runs on under the field: no slice of text between the two. */
+.over-field { margin-bottom: calc(-1 * var(--composer-gap)); padding-bottom: var(--composer-gap); }
+.foot-ground,
+.over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"])) { background-color: color-mix(in srgb, var(--bg-surface) 94%, transparent); }
 /* Over the translucent window a fill would show at rest: there the blur does it alone. */
-html.native-frost .foot-ground {
+html.native-frost :is(.foot-ground, .over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"]))) {
   background-color: transparent;
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
