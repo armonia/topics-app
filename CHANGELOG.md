@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.189 — 2026-12-30
+
+### Correzioni
+- **relay** · one silent address of the relay no longer keeps the phone out (#6579)
+
 ## 2.5.188 — 2026-12-30
 
 ### Correzioni
