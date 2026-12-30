@@ -122,6 +122,10 @@ impl ReviewDoors for Script {
         let said: Option<Value> = self.door("onMain")?;
         Ok(said.as_ref().and_then(OnMain::from_word))
     }
+    fn outside_main(&mut self, _: &ScheduledReviewCard) -> Result<BranchRest, String> {
+        let said: Value = self.door("outsideMain")?;
+        Ok(BranchRest::from_word(&said))
+    }
     fn bounced_before(&mut self, _: &ScheduledReviewCard) -> Option<String> {
         self.trace.push(json!(["bouncedBefore"]));
         self.script["bouncedBefore"].as_str().map(String::from)

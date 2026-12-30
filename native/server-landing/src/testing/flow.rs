@@ -696,6 +696,7 @@ impl FlowScheduled for World {
                 "closeWithProof" => json!(doors.close_with_proof("proof")),
                 "sense" => doors.sense(&[], None)?,
                 "onMain" => json!(format!("{:?}", doors.on_main()?)),
+                "outsideMain" => json!(format!("{:?}", doors.outside_main())),
                 "land" => json!(doors.land()?),
                 "clear" => {
                     doors.clear("ok");
