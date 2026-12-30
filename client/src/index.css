@@ -3177,13 +3177,17 @@ html.native-frost.dark .edge-lit::before {
  * icon. A wash and not a fill: selection, news and "needs you" are colours of the
  * ROWS and have to stay the loudest thing on it. A card with no colour keeps the grey.
  * Inside another card it takes more, or the mother's colour under it turns it to mud. */
-[data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) 13%, transparent); }
-.dark [data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) 18%, transparent); }
-[data-island-tint] [data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) 22%, transparent); }
-.dark [data-island-tint] [data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) 28%, transparent); }
-/* On the stronger wash the quiet inks (names of closed rows, times) fall under 4.5:1: one step darker, or lighter. */
-html:not(.dark) [data-island-tint] [data-island-tint][data-project-island] { --text-secondary: hsl(220 2.8% 28%); }
-[data-island-tint] [data-island-tint][data-project-island] { --text-muted: var(--text-secondary); --text-tertiary: var(--text-secondary); }
+[data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) var(--island-share), transparent); }
+[data-island-tint] { --island-share: 13%; }
+.dark [data-island-tint] { --island-share: 18%; }
+[data-island-tint] [data-island-tint]:not([data-island-tint="warm"]) { --island-share: 22%; }
+.dark [data-island-tint] [data-island-tint]:not([data-island-tint="warm"]) { --island-share: 28%; }
+/* A warm folder is kin to the amber row that asks and the red one in error: it stays light at every level, or the row sinks in it. */
+[data-island-tint="warm"] { --island-share: 11%; }
+.dark [data-island-tint="warm"] { --island-share: 13%; }
+/* On a card inside a card, grey ones included, the quiet inks (names of closed rows, times) fall under 4.5:1: one step darker, or lighter. */
+html:not(.dark) [data-project-island] [data-project-island] { --text-secondary: hsl(220 2.8% 28%); }
+[data-project-island] [data-project-island] { --text-muted: var(--text-secondary); --text-tertiary: var(--text-secondary); }
 
 /* Il margine del composer, come variabile: serve a `max(…)` nel confronto con
  * la safe-area (vedi ChatInput), e una variabile è l'unico modo di scriverlo
