@@ -293,8 +293,12 @@ test.describe("on a phone", () => {
     expect(await addressInput(page).evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
     expect(field.x + field.width, "to the end of the row").toBeGreaterThanOrEqual(390 - 16);
     expect(field.x + field.width).toBeLessThanOrEqual(390);
+    // The suggestions take the whole screen's width; the row's own buttons stay in view and in use.
+    const list = (await page.getByTestId("tab-address-suggestions").boundingBox())!;
+    expect(list.x).toBeLessThanOrEqual(1);
+    expect(list.width).toBeGreaterThanOrEqual(388);
     await photos(page, "phone-390-edit");
-    await page.keyboard.press("Escape");
+    await addressField(page).getByRole("button", { name: "Chiudi" }).tap();
     await expect(addressField(page)).toHaveCount(0);
   });
 });

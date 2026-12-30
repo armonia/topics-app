@@ -13,7 +13,7 @@
  */
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreVertical } from 'lucide-react';
+import { MoreVertical, X } from 'lucide-react';
 import { BrowserFavicon } from '../Browser/BrowserFavicon';
 import { NewTabKeys } from '../Browser/NewTabKeys';
 import { NewTabOption, type NewTabRow } from '../Browser/NewTabRows';
@@ -152,19 +152,22 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
   };
 
   if (typeof document === 'undefined') return null;
-  const box = place && (motion === 'rest' ? place.rest : place.span);
+  const box = place && (motion === 'rest' && !place.onPhone ? place.rest : place.span);
+  // On a phone the surface is as wide as the screen and only its two parts are drawn: the row's own buttons stay in use.
+  const phone = place?.onPhone ?? false;
+  const part = phone ? 'pointer-events-auto glass-surface' : '';
   const font = place?.font;
   const scale = font && isTouch && font.size < TOUCH_FONT ? font.size / TOUCH_FONT : 1;
   return createPortal(
     <div
       ref={panelRef}
       data-testid="tab-address-field"
-      className="glass-surface fixed overflow-hidden rounded-lg shadow-lg ring-1 ring-app-border"
+      className={`fixed ${phone ? 'pointer-events-none' : 'glass-surface overflow-hidden rounded-lg shadow-lg ring-1 ring-app-border'}`}
       style={{
         zIndex: Z_POPOVER,
         top: place?.top ?? -9999,
-        left: box?.left ?? -9999,
-        width: box?.width,
+        left: phone ? 0 : box?.left ?? -9999,
+        width: phone ? '100%' : box?.width,
         transition: motion === 'growing' ? `left ${MOTION.fast}ms ease-out, width ${MOTION.fast}ms ease-out` : undefined,
       }}
       onContextMenu={keepSystemMenuOffPanel}
@@ -177,7 +180,7 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
       onDragStart={stop}
     >
       {place && font && (
-        <div className="relative" style={{ height: place.height }}>
+        <div className={`relative ${part}`} style={{ height: place.height, marginLeft: phone ? box?.left : undefined }}>
           {place.icon && (
             <span aria-hidden className="absolute flex items-center justify-center" style={place.icon}>
               {source.icon}
@@ -231,13 +234,13 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
           <button
             type="button"
             data-testid="tab-address-menu"
-            title={t('browser.tab.menu')}
-            aria-label={t('browser.tab.menu')}
-            aria-haspopup="dialog"
-            onClick={onCommands}
+            title={t(phone ? 'common.close' : 'browser.tab.menu')}
+            aria-label={t(phone ? 'common.close' : 'browser.tab.menu')}
+            aria-haspopup={phone ? undefined : 'dialog'}
+            onClick={phone ? onClose : onCommands}
             className="tap-expand absolute right-2 inset-y-0 my-auto flex h-4 w-4 items-center justify-center rounded text-app-text-secondary hover:bg-app-hover hover:text-app-text"
           >
-            <MoreVertical size={13} />
+            {phone ? <X size={16} /> : <MoreVertical size={13} />}
           </button>
         </div>
       )}
@@ -245,7 +248,7 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
         {typed !== null && rows.length > 0 ? t(rows.length === 1 ? 'newTab.count.one' : 'newTab.count', { n: String(rows.length) }) : ''}
       </span>
       {place && rows.length > 0 && (
-        <div className="@container/newtab overflow-y-auto overscroll-contain border-t border-app-border" style={{ maxHeight: place.listMax }}>
+        <div className={`@container/newtab overflow-y-auto overscroll-contain border-t border-app-border ${phone ? `${part} rounded-b-lg shadow-lg` : ''}`} style={{ maxHeight: place.listMax }}>
           <div id={listId} role="listbox" aria-label={t('newTab.results')} data-testid="tab-address-suggestions" className="p-1.5">
             {rows.map((row, i) => (
               <Fragment key={row.key}>

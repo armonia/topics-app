@@ -15,7 +15,7 @@ import { addCatalogue } from '../../lib/i18n';
 import NEW_TAB_EN from '../../lib/i18n-new-tab-en';
 import NEW_TAB_IT from '../../lib/i18n-new-tab-it';
 import { webOnlyRows } from '../../lib/newtabClassify';
-import { fieldTarget } from '../../lib/tabAddressField';
+import { fieldTarget, seenPagesFirst } from '../../lib/tabAddressField';
 import { timeAgo } from '../../lib/timeAgo';
 import { useNewTabIndex } from '../../hooks/useNewTabIndex';
 import { useT } from '../../hooks/useT';
@@ -66,7 +66,8 @@ export function useAddressRows({ paneId, chrome, typed, go, forget, onClose }: {
       // alone would read as a search.
       const target = fieldTarget(typed, current);
       const ownPage = target !== toNavigableUrl(typed);
-      return webOnlyRows(typed, index).flatMap((c): NewTabRow[] => {
+      const found = webOnlyRows(typed, index);
+      return (ownPage ? found : seenPagesFirst(found, typed)).flatMap((c): NewTabRow[] => {
         if (c.key === 'url' || (c.key === 'web' && ownPage)) return [page('url', target, typed.trim(), { mark: typed })];
         if (c.kind === 'url') return [page(c.key, c.url, c.name, { favicon: c.favicon, at: c.at, mark: typed, forgets: !!c.at })];
         if (c.kind === 'web') {
