@@ -12,6 +12,7 @@
 import { test } from "./fixtures/layout.fixture";
 import { expect } from "@playwright/test";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { boardCommand, closeBoardSheet } from "./helpers/board-sheet";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { projectIdForPath } from "../../shared/board";
@@ -57,7 +58,7 @@ test.describe("il coordinatore della Kanban è una finestra della Kanban", () =>
 
   test("ORCH-DRAWER-01: l'ingresso apre un cassetto dentro la board, senza aprire una tab", async ({ page }) => {
     const board = page.getByTestId("kanban-board");
-    const entry = page.getByTestId("board-open-orchestrator");
+    const entry = await boardCommand(page, "board-open-orchestrator");
     await expect(entry).toBeVisible();
     await expect(entry).toHaveAttribute("aria-pressed", "false");
 
@@ -76,7 +77,10 @@ test.describe("il coordinatore della Kanban è una finestra della Kanban", () =>
 
     const drawer = page.getByTestId("board-orchestrator-drawer");
     await expect(drawer).toBeVisible({ timeout: 15000 });
-    await expect(entry).toHaveAttribute("aria-pressed", "true");
+    // From the sheet it takes the sheet away: the drawer is what was asked for.
+    await expect(page.getByTestId("board-filters-sheet")).toHaveCount(0);
+    await expect(await boardCommand(page, "board-open-orchestrator")).toHaveAttribute("aria-pressed", "true");
+    await closeBoardSheet(page);
     // The real chat, not an empty shell.
     await expect(drawer.getByTestId("chat-panel")).toBeVisible({ timeout: 15000 });
 
@@ -98,15 +102,16 @@ test.describe("il coordinatore della Kanban è una finestra della Kanban", () =>
     await beat(page, 2000);
 
     // The entry is a toggle: pressed again, it closes.
-    await entry.click();
+    await (await boardCommand(page, "board-open-orchestrator")).click();
     await expect(drawer).toBeHidden();
-    await expect(entry).toHaveAttribute("aria-pressed", "false");
+    await expect(await boardCommand(page, "board-open-orchestrator")).toHaveAttribute("aria-pressed", "false");
+    await closeBoardSheet(page);
     await didascalia(page, "Lo stesso bottone lo richiude");
     await beat(page, 1800);
   });
 
   test("ORCH-DRAWER-02: un solo cassetto per volta — aprire una card chiude il coordinatore", async ({ page }) => {
-    const entry = page.getByTestId("board-open-orchestrator");
+    const entry = await boardCommand(page, "board-open-orchestrator");
     await entry.click();
     const drawer = page.getByTestId("board-orchestrator-drawer");
     await expect(drawer).toBeVisible({ timeout: 15000 });
@@ -118,11 +123,11 @@ test.describe("il coordinatore della Kanban è una finestra della Kanban", () =>
     await card.click();
     await expect(page.getByTestId("task-detail-drawer")).toBeVisible({ timeout: 15000 });
     await expect(drawer, "i due cassetti condividono lo slot: non stanno aperti insieme").toBeHidden();
-    await expect(entry).toHaveAttribute("aria-pressed", "false");
+    await expect(await boardCommand(page, "board-open-orchestrator")).toHaveAttribute("aria-pressed", "false");
   });
 
   test("ORCH-DRAWER-03: la X chiude, e l'uscita di sicurezza promuove la stessa conversazione a tab", async ({ page }) => {
-    const entry = page.getByTestId("board-open-orchestrator");
+    const entry = await boardCommand(page, "board-open-orchestrator");
     await entry.click();
     const drawer = page.getByTestId("board-orchestrator-drawer");
     await expect(drawer).toBeVisible({ timeout: 15000 });
@@ -130,7 +135,7 @@ test.describe("il coordinatore della Kanban è una finestra della Kanban", () =>
     await page.getByTestId("board-orchestrator-close").click();
     await expect(drawer).toBeHidden();
 
-    await entry.click();
+    await (await boardCommand(page, "board-open-orchestrator")).click();
     await expect(drawer).toBeVisible({ timeout: 15000 });
     const tabsBefore = await page.getByRole("tab").count();
     await page.getByTestId("board-orchestrator-popout").click();

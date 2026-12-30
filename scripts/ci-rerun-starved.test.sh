@@ -26,13 +26,20 @@ checkout_step='Run actions/checkout@v5'
 checkout_expired=$(job_ 20 "$(step_ 'Set up job' success),$(step_ "$checkout_step" cancelled),$(step_ 'Setup Bun' skipped)")
 tests_expired=$(job_ 21 "$(step_ "$checkout_step" success),$(step_ 'Unit tests' cancelled)")
 checkout_human=$(job_ 22 "$(step_ 'Set up job' success),$(step_ "$checkout_step" cancelled)")
+# Run 52645017623, the app release of 30/12: no Mac, so `publish` found an installer missing.
+release_created='{"id":23,"name":"release / create-release","conclusion":"success","runner_name":"r4","steps":[{"name":"x"}]}'
+release_mac='{"id":11,"name":"release / build (macos-15, --target universal-apple-darwin)","conclusion":"cancelled","runner_name":"","steps":[]}'
+release_mac_broken='{"id":14,"name":"release / build (macos-15, --target universal-apple-darwin)","conclusion":"failure","runner_name":"r5","steps":[{"name":"x"}]}'
+publish_red='{"id":19,"name":"release / publish","conclusion":"failure","runner_name":"r6","steps":[{"name":"x"}]}'
+bump_only='{"id":24,"name":"bump","conclusion":"success","runner_name":"r7","steps":[{"name":"x"}]}'
 ran_then_cancelled='{"id":15,"name":"e2e (0)","conclusion":"cancelled","runner_name":"r2","steps":[{"name":"x"}]}'
 
-# case <name> <want: rerun|none> <conclusion> <attempt> <latest id> <jobs json array> [event]
+# case <name> <want: rerun|none> <conclusion> <attempt> <latest id> <jobs json array> [event] [workflow name] [jobs of the latest run]
 case_() {
   local name=$1 want=$2 d="$tmp/$1"
   mkdir -p "$d"
-  echo "{\"conclusion\":\"$3\",\"run_attempt\":$4,\"head_branch\":\"b\",\"event\":\"${7:-pull_request}\",\"workflow_id\":7}" > "$d/run.json"
+  echo "{\"conclusion\":\"$3\",\"run_attempt\":$4,\"head_branch\":\"b\",\"event\":\"${7:-pull_request}\",\"workflow_id\":7,\"name\":\"${8:-CI}\"}" > "$d/run.json"
+  echo "{\"jobs\":${9:-[]}}" > "$d/latest-jobs.json"
   echo "{\"workflow_runs\":[{\"id\":$5}]}" > "$d/latest.json"
   echo "{\"jobs\":$6}" > "$d/jobs.json"
   echo '[{"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]' > "$d/ann-11.json"
@@ -47,6 +54,7 @@ case_() {
     gh_api() {
       case "$1" in
         actions/runs/*/attempts/*) cat "$D/jobs.json" ;;
+        actions/runs/*/jobs*) cat "$D/latest-jobs.json" ;;
         actions/runs/*) cat "$D/run.json" ;;
         actions/workflows/7/runs*) cat "$D/latest.json" ;;
         # The latest run must be read from the run'"'"'s own workflow (CI or Sidecar smoke).
@@ -82,5 +90,13 @@ case_ starved-verdict-human none  cancelled 1 100 "[$starved_changes,$verdict_hu
 case_ checkout-expired      rerun cancelled 1 100 "[$checkout_expired,$verdict_red]"
 case_ tests-expired         none  cancelled 1 100 "[$tests_expired,$verdict_red]"
 case_ checkout-human-cancel none  cancelled 1 100 "[$checkout_human,$verdict_red]"
+
+# The app release. The next tick is always newer and ships nothing: it does not supersede.
+starved_release="[$release_created,$release_mac,$publish_red]"
+case_ release-no-mac          rerun failure 1 100 "$starved_release" workflow_run Auto-bump
+case_ release-newer-tick      rerun failure 1 200 "$starved_release" workflow_run Auto-bump "[$bump_only]"
+case_ release-newer-release   none  failure 1 200 "$starved_release" workflow_run Auto-bump "[$bump_only,$release_created]"
+case_ release-mac-broken      none  failure 1 100 "[$release_created,$release_mac_broken,$publish_red]" workflow_run Auto-bump
+case_ release-publish-alone   none  failure 1 100 "[$release_created,$publish_red]" workflow_run Auto-bump
 
 exit $fail

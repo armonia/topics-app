@@ -317,6 +317,18 @@ test("DENS-08: a bar that went square grows back when the room comes back", asyn
   }
 });
 
+test("DENS-09: with room to spare a long name is whole, from the first frame", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
+  const ids = await seedDensityGrid(page, request, true);
+  await setGroupWidth(page, ids[0]!, 900);
+  await expectMode(page, ids[0]!, "full");
+  const label = densityBar(page, ids[0]!).getByTestId("pane-tab-label").first();
+  await expect.poll(() => label.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "the name is not cut" }).toBeLessThanOrEqual(0);
+  const width = (await measureStrip(page, ids[0]!)).tabs[0]!.width;
+  expect(width, "wider than a tab at rest").toBeGreaterThan(150);
+  expect(width).toBeLessThanOrEqual(320);
+});
+
 test("DENS-04: one tab fits at 160px without horizontal scrolling", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
   const ids = await seedDensityGrid(page, request, true);

@@ -131,6 +131,8 @@ function world(s: Scenario) {
     },
     node_run_briefed_at: (id) => runs.get(id)?.briefedAt ?? null,
     node_run_is_open: (id) => !!runs.get(id)?.open,
+    // Nothing is asked here: the questions of a node run have their own tests on each side.
+    owed_answers: () => null, answers_handed_over: () => null, mirror_questions: () => null,
     close_node_run: (id) => { note("close_node_run", id); const r = runs.get(id); if (r) r.open = false; },
     set_dispatch_state: traced("set_dispatch_state", (a) => patchCard(a.taskId, { dispatchState: a.state, dispatchError: a.error ?? null })),
     add_comment: (a) => {
@@ -262,6 +264,7 @@ function bunLane(w: ReturnType<typeof world>) {
     settleLanded: p.settle_landed, release: p.release_and_emit,
     // No card here is held by a person.
     isHeld: () => false,
+    owedAnswers: p.owed_answers, answersHandedOver: p.answers_handed_over, mirrorQuestions: p.mirror_questions,
   };
   const host = {
     client: w.has("client") ? client : undefined,

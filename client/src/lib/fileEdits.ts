@@ -9,8 +9,8 @@
 import { mayHoldKeys } from '../../../shared/secret-names';
 import { filesApi } from './api';
 import { ApiError } from './apiBase';
-import { writeFileContentCache } from './fileContentCache';
-import type { UnsavedText } from './unsavedText';
+import { readFileContentCache, writeFileContentCache } from './fileContentCache';
+import { hasUnsavedText, type UnsavedText } from './unsavedText';
 
 export interface FileSource {
   /** The real path. */
@@ -38,15 +38,30 @@ export interface OpenedFile { source: FileSource; text: string; notice: FileNoti
 
 export const fileChanged = (current: string | null) => new ApiError(409, 'File changed on disk', { code: 'file_changed', current });
 
+/** By the real path too: a link with a plain name may lead to a file of keys. */
+const keepCopy = (path: string, file: string, text: string) => { if (!mayHoldKeys(file)) writeFileContentCache(path, text); };
+
+function sourceOf(path: string, file: string, base: string, html = false): FileSource {
+  const write = async (next: string, expected?: string) => {
+    await filesApi.save(path, next, expected);
+    if (!html) keepCopy(path, file, next);
+  };
+  return { file, openAs: path, base, write, saving: Promise.resolve() };
+}
+
+/** The copy of the file kept on this device, if it can be shown. With text not saved
+ *  somewhere the file has another text to show, and nobody must write in this one. */
+export const copyOf = (path: string): string | null => (hasUnsavedText(path) ? null : readFileContentCache(path));
+
+/** The file as its copy has it, to write in while it is being read: what is typed is
+ *  kept from the first letter, as begun from the copy, and `openFile` finds it. */
+export const openCopy = (path: string, text: string): OpenedFile => ({ source: sourceOf(path, path, text), text, notice: null });
+
 /** The text of the file, or the one left unsaved of it. */
 export async function openFile(unsaved: UnsavedText, path: string, html = false): Promise<OpenedFile> {
   const { text, file } = await (html ? filesApi.readPreview(path) : filesApi.read(path));
-  const write = async (next: string, expected?: string) => {
-    await filesApi.save(path, next, expected);
-    if (!html) writeFileContentCache(path, next);
-  };
-  if (!html) writeFileContentCache(path, text);
-  const source: FileSource = { file, openAs: path, base: text, write, saving: Promise.resolve() };
+  if (!html) keepCopy(path, file, text);
+  const source = sourceOf(path, file, text, html);
   return (await openLeft(unsaved, source)) ?? { source, text, notice: null };
 }
 

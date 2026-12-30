@@ -304,13 +304,18 @@ test.describe("Board · «Ricattura evidenza» su una card in review", () => {
         // succeed, and it held red a round the server was closing in 4.5 s
         // (measured: `POST …/preview 200 4503ms`, with the `preview-shot`
         // context opened and closed).
-        await expect(card.getByTestId("preview-card").locator("img")).toBeVisible({ timeout: 90_000 });
-        await didascalia(page, "L'anteprima è sulla card");
+        // Since 28/12 a card that asks draws no image (KANBAN-REVIEW-CARD-01): the evidence is read in its page.
+        // The first image written is the delivery's drawn sheet (an SVG): the photograph is the one after it.
+        const shot = async () => taskOf(await readTask(page.request, PROJECT_ID, taskId)).previewImage ?? "";
+        await expect.poll(shot, { timeout: 90_000 }).toMatch(/\.(png|jpe?g|webp)$/);
+        const evidence = drawer.locator(`img[src*="${(await shot()).split("/").pop()}"]`).first();
+        await expect(evidence).toBeVisible({ timeout: 20_000 });
+        await didascalia(page, "L'anteprima è nella scheda");
         await beat(page, 1800);
 
         // L'immagine si VEDE: il server la serve (l'allowlist dei media la copre) e
         // ha pixel dentro. Un `<img>` rotto sarebbe visibile lo stesso.
-        const misura = await card.getByTestId("preview-card").locator("img").evaluate((el) => {
+        const misura = await evidence.evaluate((el) => {
           const img = el as HTMLImageElement;
           return { w: img.naturalWidth, h: img.naturalHeight };
         });

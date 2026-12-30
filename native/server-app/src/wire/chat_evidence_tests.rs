@@ -19,7 +19,8 @@ async fn folder_told(app: &Arc<App>, id: &str) -> PathBuf {
     assert_eq!(status, 200, "{body}");
     let text = body.to_string();
     let after = text.split("go in ").nth(1).unwrap_or_else(|| panic!("no evidence folder in the context: {body}"));
-    PathBuf::from(after.split(" (create it").next().unwrap())
+    // The body is JSON text, where every backslash of a Windows path is doubled.
+    PathBuf::from(after.split(" (create it").next().unwrap().replace(r"\\", r"\"))
 }
 
 fn write(dir: &Path, name: &str) -> String {
@@ -111,7 +112,8 @@ async fn archiving_a_chat_removes_its_evidence_and_keeps_what_it_showed() {
         assert!(now.with_file_name("").join(rel).exists(), "{rel}");
     }
     assert!(!now.with_file_name("img").join("stray.png").exists());
-    let rewritten = std::fs::read_to_string(&now).unwrap();
+    // A rewritten path keeps the separators of the system it was written on.
+    let rewritten = std::fs::read_to_string(&now).unwrap().replace('\\', "/");
     assert!(rewritten.contains("chat-attachments/t/full.png") && !rewritten.contains("media/chat-evidence"), "{rewritten}");
     let kept = PathBuf::from(content.split("MEDIA:").nth(2).unwrap());
     assert!(kept.ends_with("media/chat-attachments/t/shown.png"), "{kept:?}");

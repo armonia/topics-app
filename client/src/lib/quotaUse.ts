@@ -92,7 +92,7 @@ export function tanksOf(accounts: readonly ClaudeAccount[]): QuotaTank[] {
 export type QuotaAnswer =
   /** The pace or the week of the account in use was not read: nothing is promised. */
   | { kind: 'unknown'; why: 'pace' | 'week' }
-  | { kind: 'lasts'; forecast: QuotaForecast; first: { label: string; endsAtMs: number | null; resetsAtMs: number | null; next: string | null } }
+  | { kind: 'lasts'; forecast: QuotaForecast; first: { label: string; endsAtMs: number | null; resetsAtMs: number | null; next: string | null; holds: string | null } }
   | { kind: 'ends'; forecast: QuotaForecast; dryAtMs: number; backAtMs: number | null };
 
 /** Does it last until it renews? */
@@ -107,7 +107,19 @@ export function quotaAnswer(accounts: readonly ClaudeAccount[], pace: QuotaUsePa
   if (forecast.dryAtMs !== null) return { kind: 'ends', forecast, dryAtMs: forecast.dryAtMs, backAtMs: forecast.backAtMs };
   const endsAtMs = forecast.endsAt.get(first.label) ?? null;
   const next = tanks.find((t, i) => i > 0 && t.left > 0)?.label ?? null;
-  return { kind: 'lasts', forecast, first: { label: first.label, endsAtMs, resetsAtMs: first.resetsAtMs, next } };
+  // Several may end one after the other before the one that reaches its renewal: that one is why it lasts.
+  const holds = tanks.find((t, i) => i > 0 && t.left > 0 && !forecast.endsAt.has(t.label))?.label ?? null;
+  return { kind: 'lasts', forecast, first: { label: first.label, endsAtMs, resetsAtMs: first.resetsAtMs, next, holds } };
+}
+
+/** What the folded accounts have between them: the least left, or how many still have some when one has nothing; null says nothing. */
+export function foldedLeft(weeks: ReadonlyArray<number | null>): { least: number } | { some: number } | null {
+  const left = weeks.filter((w) => w !== null).map((w) => Math.max(0, 100 - w));
+  if (left.length === 0) return null;
+  const least = Math.min(...left);
+  if (least > 0) return { least };
+  const some = left.filter((l) => l > 0).length;
+  return some > 0 ? { some } : null;
 }
 
 /** The percents of a list, whole, adding up to the rounded total. */

@@ -1,6 +1,6 @@
 //! `server/routes/goals.ts`: the goal of a chat and the questions pinned above it.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::body::Bytes;
 use axum::extract::Path;
@@ -14,9 +14,10 @@ use topics_server_chat::checks::global_orchestrator_session::{is_global_orchestr
 use topics_server_chat::ports::AskImages;
 use topics_server_chat_around::goals::{self, js_trim, LoopUpdate};
 use topics_server_core::rusqlite::Connection;
-use topics_server_core::{Ctx, Reply};
+use topics_server_core::{card_questions, Ctx, Reply};
 
 use super::http::{body_of, topic_by_session_key, with_db};
+use crate::wire::tasks::Board;
 use crate::App;
 
 /// `MAX_QUESTION_IMAGES` of `shared/ask-images.ts`.
@@ -62,10 +63,21 @@ fn announce_goal(ctx: &Ctx, db: &Connection, topic: &str) -> Result<(), String> 
     Ok(())
 }
 
+/// The chat's list. The card that asks is drawn from the same row: `announce_card` sends it.
 fn announce_questions(ctx: &Ctx, db: &Connection, topic: &str) -> Result<(), String> {
     let list = questions::list_open_questions(db, &Images, topic).map_err(text)?;
     ctx.events.publish(json!({ "type": "open-questions:updated", "topicId": topic, "questions": list }));
     Ok(())
+}
+
+/// The card that asks, as it is now. Read behind the write that changed its questions.
+pub(crate) fn announce_card(app: &App, task_id: &str) {
+    let Some(board) = app.services.find::<Board>() else { return };
+    match board.read(|svc| svc.questions_changed(task_id)) {
+        Ok(Some(card)) => app.ctx.events.publish(json!({ "type": "task:updated", "projectId": card.project_id, "task": card })),
+        Ok(None) => {}
+        Err(error) => eprintln!("[open-questions] card {task_id}: {}", error.message),
+    }
 }
 
 /// The topic of the session, or the answer that refuses it.
@@ -135,10 +147,12 @@ async fn session_questions(ctx: Ctx, Path(key): Path<String>) -> Response {
     .await
 }
 
-async fn pin_question(ctx: Ctx, Path(key): Path<String>, bytes: Bytes) -> Response {
+async fn pin_question(app: Arc<App>, ctx: Ctx, Path(key): Path<String>, bytes: Bytes) -> Response {
     let body = body_of(&bytes);
     let announced = ctx.clone();
-    with_db(&ctx, "pin a question", move |db| {
+    let asking = Arc::new(OnceLock::new());
+    let asks = asking.clone();
+    let answer = with_db(&ctx, "pin a question", move |db| {
         let topic = match session_topic(db, &twice(key), false)? {
             Ok(topic) => topic,
             Err(refused) => return Ok(refused),
@@ -154,27 +168,47 @@ async fn pin_question(ctx: Ctx, Path(key): Path<String>, bytes: Bytes) -> Respon
             options: Value::Array(questions::normalize_options(&Images, &body["options"])),
             declared: false,
         };
-        let created = questions::ask_open_question(db, &Images, &topic, question, &extras).map_err(text)?;
+        let card = card_questions::open_card_of_topic(db, &topic).map_err(text)?;
+        let options = extras.options.as_array().map(Vec::as_slice).unwrap_or_default();
+        if let Some(refusal) = card.as_ref().and_then(|_| card_questions::card_question_refusal(options)) {
+            return Ok(Reply::error(400, refusal));
+        }
+        let created = questions::ask_card_question(db, &Images, &topic, card.as_deref(), question, &extras).map_err(text)?;
         announce_questions(&announced, db, &topic)?;
+        card.map(|card| asks.set(card));
         Ok(Reply::json_status(201, json!({ "question": created })))
     })
-    .await
+    .await;
+    tell_board(app, &asking);
+    answer
 }
 
-async fn withdraw_question(ctx: Ctx, Path((key, qid)): Path<(String, String)>) -> Response {
+/// The board redraws the card whose questions changed.
+fn tell_board(app: Arc<App>, card: &OnceLock<String>) {
+    if let Some(card) = card.get().cloned() {
+        tokio::task::spawn_blocking(move || announce_card(&app, &card));
+    }
+}
+
+async fn withdraw_question(app: Arc<App>, ctx: Ctx, Path((key, qid)): Path<(String, String)>) -> Response {
     let announced = ctx.clone();
-    with_db(&ctx, "withdraw a question", move |db| {
+    let asking = Arc::new(OnceLock::new());
+    let asked = asking.clone();
+    let answer = with_db(&ctx, "withdraw a question", move |db| {
         let topic = match session_topic(db, &twice(key), false)? {
             Ok(topic) => topic,
             Err(refused) => return Ok(refused),
         };
-        if questions::close_open_question(db, &Images, &topic, &qid, "withdrawn").map_err(text)?.is_none() {
+        let Some(closed) = questions::close_open_question(db, &Images, &topic, &qid, "withdrawn").map_err(text)? else {
             return Ok(Reply::error(404, "no open question with this id: it was already answered or withdrawn, or the id is wrong"));
-        }
+        };
         announce_questions(&announced, db, &topic)?;
+        closed["taskId"].as_str().map(|card| asked.set(card.to_string()));
         Ok(Reply::json(json!({ "ok": true })))
     })
-    .await
+    .await;
+    tell_board(app, &asking);
+    answer
 }
 
 /// A route on `/api/topics/{id}/goal…`, refused on the coordinator's topic.
@@ -321,12 +355,13 @@ async fn steps_by_goal(ctx: Ctx, Path(id): Path<String>, bytes: Bytes) -> Respon
     .await
 }
 
-pub(super) fn router(_app: &Arc<App>) -> Router<Ctx> {
+pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
+    let (pins, withdraws) = (app.clone(), app.clone());
     Router::new()
         .route("/api/open-questions", get(all_questions))
         .route("/api/topics/{id}/open-questions", get(topic_questions))
-        .route("/api/sessions/{sessionKey}/open-questions", get(session_questions).post(pin_question))
-        .route("/api/sessions/{sessionKey}/open-questions/{qid}", delete(withdraw_question))
+        .route("/api/sessions/{sessionKey}/open-questions", get(session_questions).post(move |ctx, key, bytes| pin_question(pins.clone(), ctx, key, bytes)))
+        .route("/api/sessions/{sessionKey}/open-questions/{qid}", delete(move |ctx, path| withdraw_question(withdraws.clone(), ctx, path)))
         .route("/api/topics/{id}/goal", get(topic_goal).put(declare_on_topic).delete(close_on_topic))
         .route("/api/topics/{id}/goal/loop", post(goal_loop))
         .route("/api/sessions/{sessionKey}/goal", get(session_goal).put(declare_on_session).delete(close_on_session))

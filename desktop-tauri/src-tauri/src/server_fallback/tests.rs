@@ -71,6 +71,9 @@ const SHORT: Limits = Limits {
     misses: 3,
     busy_tries: 2,
     busy_pause: Duration::from_millis(20),
+    explain: Duration::from_secs(60),
+    restarts: 3,
+    window: Duration::from_secs(600),
 };
 
 /// What the Rust server of a run does.
@@ -90,6 +93,8 @@ struct Hooks<'a> {
     /// Does the Rust server still answer the probe?
     rust_answers: Arc<AtomicBool>,
     bun_answers: bool,
+    /// A Rust server started again answers the probe.
+    recovers: bool,
 }
 
 struct Run {
@@ -100,7 +105,7 @@ struct Run {
 }
 
 fn run_with(built: Program, rust: Scene, marker: &Path, version: &str, limits: Limits, after: impl Fn(Event, &mut Fake)) -> Run {
-    let hooks = Hooks { after: &after, rust_answers: Arc::new(AtomicBool::new(rust.answers)), bun_answers: true };
+    let hooks = Hooks { after: &after, rust_answers: Arc::new(AtomicBool::new(rust.answers)), bun_answers: true, recovers: false };
     run_hooked(built, rust, marker, version, limits, hooks)
 }
 
@@ -112,9 +117,13 @@ fn run_hooked(built: Program, rust: Scene, marker: &Path, version: &str, limits:
     let bun_up = Arc::new(AtomicBool::new(false));
     let mut launch = {
         let (launched, gone, first, bun, bun_up) = (launched.clone(), gone.clone(), first.clone(), bun.clone(), bun_up.clone());
+        let (answers, recovers) = (hooks.rust_answers.clone(), hooks.recovers);
         move |program| {
             launched.lock().unwrap().push(program);
             let server = if program == Program::Rust {
+                if recovers && first.lock().unwrap().is_some() {
+                    answers.store(true, SeqCst);
+                }
                 let server = (rust.spawn)();
                 *first.lock().unwrap() = Some(server.clone());
                 server
@@ -223,7 +232,7 @@ fn a_server_the_app_closes_itself_is_not_a_failure() {
 
 /// @covers RUSTSRV-13
 #[test]
-fn a_rust_server_that_answers_and_then_goes_silent_gives_way_to_bun() {
+fn a_rust_server_that_goes_silent_twice_gives_way_to_bun() {
     let marker = marker("hangs");
     let answers = Scene { spawn: never_answers, answers: true };
     let rust_answers = Arc::new(AtomicBool::new(true));
@@ -234,12 +243,119 @@ fn a_rust_server_that_answers_and_then_goes_silent_gives_way_to_bun() {
             still.store(false, SeqCst);
         }
     };
-    let hooks = Hooks { after: &after, rust_answers, bun_answers: true };
+    let hooks = Hooks { after: &after, rust_answers, bun_answers: true, recovers: true };
     let run = run_hooked(Program::Rust, answers, &marker, "1.0.0", SHORT, hooks);
-    assert_eq!(run.told, [Event::Answered(Program::Rust), Event::Answered(Program::Bun), Event::FellBack]);
-    assert_eq!(run.launched, [Program::Rust, Program::Bun]);
+    let rust = Event::Answered(Program::Rust);
+    assert_eq!(run.told, [rust, rust, Event::Answered(Program::Bun), Event::FellBack]);
+    assert_eq!(run.launched, [Program::Rust, Program::Rust, Program::Bun]);
     assert_eq!(run.rust_gone_before_bun, Some(true));
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "1.0.0");
+    let _ = std::fs::remove_file(marker);
+}
+
+/// @covers RUSTSRV-13
+#[test]
+fn a_rust_server_that_goes_silent_once_is_started_again() {
+    let marker = marker("hangs-once");
+    let answers = Scene { spawn: never_answers, answers: true };
+    let rust_answers = Arc::new(AtomicBool::new(true));
+    let still = rust_answers.clone();
+    let seen = AtomicBool::new(false);
+    let after = move |event, rust: &mut Fake| {
+        if event == Event::Answered(Program::Rust) {
+            if seen.swap(true, SeqCst) {
+                rust.closing.store(true, SeqCst);
+                rust.kill();
+            } else {
+                still.store(false, SeqCst);
+            }
+        }
+    };
+    let hooks = Hooks { after: &after, rust_answers, bun_answers: true, recovers: true };
+    let run = run_hooked(Program::Rust, answers, &marker, "1.0.0", SHORT, hooks);
+    assert_eq!(run.launched, [Program::Rust, Program::Rust]);
+    assert!(!marker.exists());
+}
+
+/// A server that answers a stop it was asked for with code 0.
+fn traps_the_stop() -> Fake {
+    if cfg!(windows) {
+        // Windows has no signal to trap: it ends with code 0 on its own.
+        ends_later(0)
+    } else {
+        spawn("sh", &["-c", "sleep 60 & trap 'kill $!; exit 0' TERM; wait"])
+    }
+}
+
+/// @covers RUSTSRV-13
+#[test]
+fn a_stop_that_was_asked_for_is_not_undone() {
+    let marker = marker("stopped");
+    let seen = AtomicBool::new(false);
+    let answers = Scene { spawn: traps_the_stop, answers: true };
+    let run = run_with(Program::Rust, answers, &marker, "1.0.0", SHORT, move |_, rust| {
+        // Started again, against the stop: close it so the run ends.
+        if seen.swap(true, SeqCst) {
+            rust.closing.store(true, SeqCst);
+            rust.kill();
+            return;
+        }
+        #[cfg(unix)]
+        {
+            // Time for the trap to be in place.
+            std::thread::sleep(Duration::from_millis(300));
+            let pid = rust.child.lock().unwrap().id().to_string();
+            assert!(Command::new("kill").args(["-TERM", &pid]).status().unwrap().success());
+        }
+        #[cfg(not(unix))]
+        let _ = rust;
+    });
+    assert_eq!(run.launched, [Program::Rust]);
+    assert!(!marker.exists());
+}
+
+/// @covers RUSTSRV-13
+#[test]
+fn a_stop_during_the_start_is_not_a_failure() {
+    let marker = marker("stopped-early");
+    let stops = Scene { spawn: || exits_with(0), answers: false };
+    let run = run(Program::Rust, stops, &marker, "1.0.0", SHORT);
+    assert_eq!(run.launched, [Program::Rust]);
+    assert_eq!(run.told, []);
+    assert!(!marker.exists());
+}
+
+/// @covers RUSTSRV-13
+#[test]
+fn restarts_without_end_give_way_to_bun() {
+    let marker = marker("restarts");
+    let again = Scene { spawn: || exits_with(RESTART_ASKED), answers: false };
+    let run = run(Program::Rust, again, &marker, "1.0.0", SHORT);
+    assert_eq!(run.launched, [Program::Rust, Program::Rust, Program::Rust, Program::Rust, Program::Bun]);
+    assert_eq!(run.told, BACK_TO_BUN);
+    let _ = std::fs::remove_file(marker);
+}
+
+/// @covers RUSTSRV-13
+#[test]
+fn a_long_start_is_explained() {
+    let marker = marker("preparing");
+    let limits = Limits { explain: Duration::from_millis(100), ..SHORT };
+    let run = run(Program::Rust, SILENT, &marker, "1.0.0", limits);
+    assert_eq!(run.told, [Event::Preparing, Event::Answered(Program::Bun), Event::FellBack]);
+    let _ = std::fs::remove_file(marker);
+}
+
+/// @covers RUSTSRV-13
+#[test]
+fn with_no_bun_to_go_back_to_the_person_is_told() {
+    let marker = marker("stranded");
+    let mut launch = |program| (program == Program::Rust).then(|| Box::new(exits_at_once()) as Server);
+    let started = begin(Program::Rust, &marker, "1.0.0", &mut launch).expect("a server");
+    let mut told = Vec::new();
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(supervise(started, &marker, "1.0.0", SHORT, launch, || async { false }, |event| told.push(event)));
+    assert_eq!(told, [Event::Stranded]);
     let _ = std::fs::remove_file(marker);
 }
 
@@ -257,7 +373,7 @@ fn ends_later(code: i32) -> Fake {
 fn a_restart_that_was_asked_for_starts_the_rust_server_again() {
     let marker = marker("restart");
     let starts = Arc::new(AtomicBool::new(false));
-    let answers = Scene { spawn: || ends_later(0), answers: true };
+    let answers = Scene { spawn: || ends_later(RESTART_ASKED), answers: true };
     // The second start stays up until the app closes it.
     let after = move |event, rust: &mut Fake| {
         if event == Event::Answered(Program::Rust) && starts.swap(true, SeqCst) {
@@ -298,10 +414,11 @@ fn a_server_stopped_by_the_system_is_neither_a_failure_nor_a_restart() {
 fn the_way_back_is_not_announced_before_bun_answers() {
     let marker = marker("mute-bun");
     let limits = Limits { prepare: Duration::from_millis(600), ..SHORT };
-    let hooks = Hooks { after: &|_, _| {}, rust_answers: Arc::default(), bun_answers: false };
+    let hooks = Hooks { after: &|_, _| {}, rust_answers: Arc::default(), bun_answers: false, recovers: false };
     let run = run_hooked(Program::Rust, EXITS, &marker, "1.0.0", limits, hooks);
     assert_eq!(run.launched, [Program::Rust, Program::Bun]);
-    assert_eq!(run.told, []);
+    // Said instead: nobody answers.
+    assert_eq!(run.told, [Event::Stranded]);
     let _ = std::fs::remove_file(marker);
 }
 
@@ -338,6 +455,8 @@ fn the_wait_for_the_answer_starts_when_the_database_is_ready() {
     assert!(started.elapsed() >= Duration::from_millis(600), "the limit counted from the start");
     assert!(started.elapsed() < Duration::from_secs(15), "it waited for the longer limit");
     assert_eq!(run.told, BACK_TO_BUN);
+    // A loaded machine gets a second start before Bun.
+    assert_eq!(run.launched, [Program::Rust, Program::Rust, Program::Bun]);
     let _ = std::fs::remove_file(marker);
 }
 

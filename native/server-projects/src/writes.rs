@@ -340,8 +340,8 @@ fn create(env: &Env, db: &Connection, request: &Request, gate: PersonGate) -> ru
     )?;
     let now = js::now_iso();
     let inserted = db.execute(
-        "INSERT INTO projects (id, name, slug, path, color, icon, archived, created_at, updated_at, org_id, owner_person_id) \
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
+        "INSERT INTO projects (id, name, slug, path, color, icon, archived, created_at, updated_at, org_id, owner_person_id, listed) \
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 1)",
         params![id, name, slug, path, color, icon, now, now, installation_org(db), acting_person(db, request.device_id)],
     );
     if let Err(error) = inserted {

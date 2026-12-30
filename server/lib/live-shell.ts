@@ -22,10 +22,9 @@ export type ShellToken =
   | { kind: "here"; parts: ShellPart[] }
   | { kind: "doc"; body: string; subs: ShellToken[][] };
 
-/** What opens a variable. */
-const SIGIL = "$";
-
 export function lexShell(source: string): ShellToken[] {
+  // What opens a variable. Inside, because a compiled server copies this function's text alone into the hook script.
+  const SIGIL = "$";
   const read = (src: string, from: number, closer: string, depth: number): { tokens: ShellToken[]; end: number } => {
     let i = from;
     const tokens: ShellToken[] = [];

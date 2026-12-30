@@ -117,8 +117,8 @@ describe("path 6: an unclaimed answer meets a busy database", () => {
       bufferTtlMs: 5,
       onUnclaimed: (a) => { calls++; if (calls === 1) throw busy(); delivered.push(a); },
     });
-    // TTL 5 ms, then the first retry of BUSY_RETRY_DELAYS_MS, one second.
-    await sleep(1_200);
+    // TTL 5 ms, then the first retry of BUSY_RETRY_DELAYS_MS, one second: on a machine that is slow it comes later, not never.
+    for (const end = Date.now() + 4_000; calls < 2 && Date.now() < end;) await sleep(20);
     expect(calls).toBe(2);
     expect(delivered).toEqual([{ q: "yes" }]);
   });

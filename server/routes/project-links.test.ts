@@ -48,7 +48,7 @@ beforeEach(() => {
   bridge(join(dir, "channels.sqlite"));
   db = migratedDb();
   db.run("DROP TABLE IF EXISTS projects");
-  db.run(`CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, slug TEXT UNIQUE, path TEXT, color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0,
+  db.run(`CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, slug TEXT UNIQUE, path TEXT, color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, listed INTEGER NOT NULL DEFAULT 0,
     created_at TEXT, updated_at TEXT, org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT, publish_mode TEXT, permission_policy TEXT, permission_rules TEXT)`);
   db.run("CREATE TABLE IF NOT EXISTS worktrees (id TEXT, project_id TEXT)");
   db.run("CREATE TABLE IF NOT EXISTS people (id TEXT, display_name TEXT, revoked_at TEXT)");

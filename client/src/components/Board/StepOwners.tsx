@@ -9,11 +9,13 @@ import { useT } from '../../hooks/useT';
 import { Menu } from '../Shared/Menu';
 import { Button } from '../../ui/primitives/Button';
 import { boardApi, type BoardTask } from '../../lib/board';
+import type { CardReviewPlace } from '../../../../shared/review-place-field';
 import { formatRelative } from '../../state/workLongevity';
 import {
   STEPS, STEP_OWNERS, approvalOfIntent, effectiveOwners, turnOf, NO_OWNERSHIP,
   type Step, type StepChoices, type StepOwner, type Turn,
 } from '../../../../shared/step-owners';
+import { reviewPlaceOf, reviewPlaceText } from '../../lib/reviewPlace';
 import type { Locale } from '../../lib/i18n';
 
 const turnCard = (task: BoardTask) => ({
@@ -46,18 +48,48 @@ function useMinuteClock(): number {
   return now;
 }
 
-/** "Your turn: review. You do it. 3 h ago." */
-function useTurnText(turn: Turn, locale: Locale): { who: string; detail: string } {
+/**
+ * IN REVIEW THE TURN IS THE SERVER'S PLACE, not a second reading of the same facts: the drawer said «a person's turn»
+ * of a card the column had under «Going on by themselves». Any other column keeps the steps' own rule.
+ */
+function turnOfCard(task: BoardTask): CardTurn | null {
+  const place = reviewPlaceOf(task);
+  if (!place) return turnOf(turnCard(task));
+  const own = task.ownership;
+  const mine = place.section === 'you';
+  const key = mine ? place.reason.key : place.at.key;
+  const step: Step = key === REVIEW_YOURS ? 'review' : 'approval';
+  const why = key === TAKEN ? own?.hold : own?.changed[step];
+  return {
+    who: mine ? 'person' : 'ai', step, place, quote: why?.quote ?? null, since: task.reviewAt ?? null,
+    reason: key === TAKEN ? 'taken' : key === REVIEW_YOURS ? 'review_by_person' : null,
+  };
+}
+
+const REVIEW_YOURS = 'board.review.ask.review_yours';
+const TAKEN = 'board.review.ask.taken';
+
+/** A turn to draw: the steps' own, or a review card's place. */
+type CardTurn = Omit<Turn, 'reason'> & { reason: Turn['reason'] | null; place?: CardReviewPlace };
+
+/** "Your turn: review. You do it. 3 h ago." In review: "Up to you. The work is finished: do you approve it?" */
+function useTurnText(turn: CardTurn, locale: Locale): { who: string; detail: string } {
   const tr = useT();
   const now = useMinuteClock();
   const since = turn.since ? formatRelative(Date.parse(turn.since), now, locale) : '';
+  if (turn.place) {
+    const says = reviewPlaceText(turn.place, tr);
+    return turn.who === 'person'
+      ? { who: tr('board.review.yours'), detail: [says, since].filter(Boolean).join(' · ') }
+      : { who: says, detail: since };
+  }
   return {
     who: tr(turn.who === 'person' ? 'board.owners.turnPerson' : 'board.owners.turnAi', { step: tr(`board.owners.step.${turn.step}`) }),
     detail: [tr(`board.owners.reason.${turn.reason}`), since].filter(Boolean).join(' · '),
   };
 }
 
-function TurnText({ turn, locale }: { turn: Turn; locale: Locale }) {
+function TurnText({ turn, locale }: { turn: CardTurn; locale: Locale }) {
   const { who, detail } = useTurnText(turn, locale);
   const Icon = turn.reason === 'taken' ? Hand : turn.who === 'person' ? UserRound : Bot;
   return (
@@ -65,14 +97,14 @@ function TurnText({ turn, locale }: { turn: Turn; locale: Locale }) {
       <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0">
         <span className="font-medium">{who}</span>
-        <span className="text-app-text-muted"> · {detail}</span>
+        {detail && <span className="text-app-text-muted"> · {detail}</span>}
         {turn.quote && <span className="block text-app-text-muted">«{turn.quote}»</span>}
       </span>
     </span>
   );
 }
 
-/** The card face's line: only where somebody chose, and it is a person's turn. */
+/** The card face's line, outside Review (there the card says what it asks): only where somebody chose, and it is a person's turn. */
 export function CardTurnLine({ task, locale }: { task: BoardTask; locale: Locale }) {
   const turn = chosen(task) ? turnOf(turnCard(task)) : null;
   if (!turn || turn.who !== 'person') return null;
@@ -126,13 +158,13 @@ function OwnerRows({ value, inForce, busy, onPick, idPrefix }: {
 export function StepOwnersChip({ task, projectId, locale, onChanged, onError }: {
   task: BoardTask; projectId: string; locale: Locale; onChanged: () => void; onError: (e: unknown) => void;
 }) {
-  const turn = turnOf(turnCard(task));
+  const turn = turnOfCard(task);
   if (!turn) return null;
   return <OwnersMenu turn={turn} task={task} projectId={projectId} locale={locale} onChanged={onChanged} onError={onError} />;
 }
 
 function OwnersMenu({ turn, task, projectId, locale, onChanged, onError }: {
-  turn: Turn; task: BoardTask; projectId: string; locale: Locale; onChanged: () => void; onError: (e: unknown) => void;
+  turn: CardTurn; task: BoardTask; projectId: string; locale: Locale; onChanged: () => void; onError: (e: unknown) => void;
 }) {
   const tr = useT();
   const { who, detail } = useTurnText(turn, locale);
@@ -153,13 +185,13 @@ function OwnersMenu({ turn, task, projectId, locale, onChanged, onError }: {
     <>
       <Button
         buttonRef={anchor} testId="task-turn" variant="ghost" size="sm" hasPopup="dialog" expanded={open}
-        title={`${who} · ${detail}`}
+        title={[who, detail].filter(Boolean).join(' · ')}
         onClick={() => setOpen((v) => !v)}
         className={`tap-expand-y min-w-0 flex-1 basis-0 coarse:min-h-11 ${turn.who === 'person' ? '!text-amber-800 dark:!text-amber-300' : '!text-app-text-muted'}`}
       >
         <span data-who={turn.who} data-step={turn.step} className="flex min-w-0 flex-1 items-center gap-1 text-left">
           <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 truncate"><span className="font-medium">{who}</span> · {detail}</span>
+          <span className="min-w-0 truncate"><span className="font-medium">{who}</span>{detail && ` · ${detail}`}</span>
           <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
         </span>
       </Button>

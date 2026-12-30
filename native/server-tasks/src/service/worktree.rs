@@ -16,6 +16,8 @@ pub(crate) fn bind_topic(svc: &TaskService, task_id: &str, topic_id: &str, fresh
         inherit_steps(svc, task_id, topic_id, &old)?;
     }
     let attempts = if fresh_session { ", dispatch_attempts = 1" } else { "" };
+    // What it asked under the old chat is still asked, and its new agent reads it.
+    topics_server_core::card_questions::move_questions_to_topic(svc.db, task_id, topic_id);
     let ts = svc.ports.now();
     run(svc.db, &format!("UPDATE tasks SET assigned_topic_id = ?, chat_id = ?{attempts}, updated_at = ? WHERE id = ?"), &[&topic_id, &topic_id, &ts, &task_id])?;
     if own_chat {

@@ -283,10 +283,19 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       if (entry) { free(entry); told(); }
     },
     async takeOver(file, openAs, ownPlace = false) {
-      const own = mine.get(openAs);
+      // What is typed here comes first, also when it was typed while we asked.
+      const typedHere = () => {
+        const own = mine.get(openAs);
+        // Typed before the reading said the real path.
+        if (own && own.file !== file) { own.file = file; put(own); }
+        return own;
+      };
+      const own = typedHere();
       if (own) return own;
       for (const found of allEntries()) {
         if (found.file !== file || (ownPlace && found.place !== place) || !(await canBeTaken(found))) continue;
+        const meanwhile = typedHere();
+        if (meanwhile) return meanwhile;
         // Read again: its owner may have written, or saved, while we asked.
         const entry = entryAt(keyOf(found.owner, found.openAs));
         // Gone while we asked: saved, or taken by another reading of this same
@@ -298,7 +307,7 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
         if (put(ours) && keyOf(entry.owner, entry.openAs) !== keyOf(owner, openAs)) drop(entry.owner, entry.openAs);
         return ours;
       }
-      return null;
+      return typedHere() ?? null;
     },
     async leftHere() {
       const out: UnsavedEntry[] = [];

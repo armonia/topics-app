@@ -27,20 +27,31 @@ use crate::ports::{NoteKind, RunnerPorts, StoredRow, WorktreePorts};
 
 /// What tells a chat from a card in the line: a card's id never carries it.
 const CHAT: &str = "chat:";
+/// Why a folder stays when the question about the card's turn got no answer.
+const UNANSWERED: &str = "il dispatcher non ha risposto, non si sa se un turno dell'agente è in corso";
 
 /// The waits before each attempt; their sum stays under a minute. A land still
 /// queued or running uses the checkout: the closer looks again after `land_wait`.
+/// A dispatcher that does not answer is asked again after `unanswered_wait`.
 #[derive(Debug, Clone)]
 pub struct CloseWaits {
     pub attempts: Vec<Duration>,
     pub land_wait: Duration,
     pub max_land_waits: u32,
+    pub unanswered_wait: Duration,
+    pub max_unanswered_waits: u32,
 }
 
 impl Default for CloseWaits {
     fn default() -> Self {
         let attempts = [1_000, 10_000, 35_000].map(Duration::from_millis).to_vec();
-        CloseWaits { attempts, land_wait: Duration::from_secs(10), max_land_waits: 180 }
+        CloseWaits {
+            attempts,
+            land_wait: Duration::from_secs(10),
+            max_land_waits: 180,
+            unanswered_wait: Duration::from_secs(60),
+            max_unanswered_waits: 60,
+        }
     }
 }
 
@@ -48,6 +59,7 @@ struct Due {
     at: Instant,
     attempt: usize,
     land_waits: u32,
+    unanswered_waits: u32,
 }
 
 #[derive(Default)]
@@ -131,7 +143,7 @@ impl CardCloser {
     fn queue(self: &Arc<Self>, task_id: &str) {
         let Some(first) = self.waits.attempts.first() else { return };
         let mut line = self.line();
-        line.due.entry(task_id.to_owned()).or_insert(Due { at: Instant::now() + *first, attempt: 0, land_waits: 0 });
+        line.due.entry(task_id.to_owned()).or_insert(Due { at: Instant::now() + *first, attempt: 0, land_waits: 0, unanswered_waits: 0 });
         if line.working {
             return self.more.notify_all();
         }
@@ -171,13 +183,13 @@ impl CardCloser {
                     let left = at.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         // It keeps its place while it is judged: a second notice adds nothing.
-                        let due = line.due.get(&task).map(|due| (due.attempt, due.land_waits)).unwrap_or_default();
+                        let due = line.due.get(&task).map(|due| (due.attempt, due.land_waits, due.unanswered_waits)).unwrap_or_default();
                         break (task, due);
                     }
                     line = self.more.wait_timeout(line, left).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
                 }
             };
-            let next = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.turn(&task, due.0, due.1))).unwrap_or_else(|_| {
+            let next = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.turn(&task, due.0, due.1, due.2))).unwrap_or_else(|_| {
                 eprintln!("[card-close] {task}: the cleanup failed, its folders stay");
                 None
             });
@@ -190,7 +202,7 @@ impl CardCloser {
     }
 
     /// One attempt on a card; when to try again, or `None` when it is over.
-    fn turn(&self, task_id: &str, attempt: usize, land_waits: u32) -> Option<Due> {
+    fn turn(&self, task_id: &str, attempt: usize, land_waits: u32, unanswered_waits: u32) -> Option<Due> {
         if let Some(topic_id) = task_id.strip_prefix(CHAT) {
             return self.chat_turn(topic_id, attempt);
         }
@@ -199,15 +211,19 @@ impl CardCloser {
             return None;
         }
         if land_waits < self.waits.max_land_waits && self.host.land_pending(task_id) {
-            return Some(Due { at: Instant::now() + self.waits.land_wait, attempt, land_waits: land_waits + 1 });
+            return Some(Due { at: Instant::now() + self.waits.land_wait, attempt, land_waits: land_waits + 1, unanswered_waits });
         }
         let kept = self.clean(task_id);
         // Reopened while the folders were judged: nothing to say on a card that is at work again.
         if kept.is_empty() || !self.is_closed(task_id) {
             return None;
         }
+        // No answer says nothing about the card: it does not spend an attempt.
+        if unanswered_waits < self.waits.max_unanswered_waits && kept.iter().any(|k| k.contains(UNANSWERED)) {
+            return Some(Due { at: Instant::now() + self.waits.unanswered_wait, attempt, land_waits: 0, unanswered_waits: unanswered_waits + 1 });
+        }
         if let Some(wait) = self.waits.attempts.get(attempt + 1) {
-            return Some(Due { at: Instant::now() + *wait, attempt: attempt + 1, land_waits: 0 });
+            return Some(Due { at: Instant::now() + *wait, attempt: attempt + 1, land_waits: 0, unanswered_waits });
         }
         let lines: Vec<String> = kept.iter().map(|k| format!("- {k}")).collect();
         if let Err(error) = self.host.comment(task_id, &format!("Pulizia alla chiusura:\n{}", lines.join("\n")), NoteKind::Once) {
@@ -231,8 +247,10 @@ impl CardCloser {
         if !self.is_closed(task_id) {
             return Some("la card è stata riaperta".into());
         }
-        if self.host.is_in_flight(task_id) {
-            return Some("un turno dell'agente è ancora in corso".into());
+        match self.host.in_flight_answer(task_id) {
+            None => return Some(UNANSWERED.into()),
+            Some(true) => return Some("un turno dell'agente è ancora in corso".into()),
+            Some(false) => {}
         }
         // The dispatcher knows only its own turns: a person may be talking to the
         // card's agent after the close, and between two commands no process shows it.
@@ -365,7 +383,7 @@ impl CardCloser {
             return None;
         }
         if let Some(wait) = self.waits.attempts.get(attempt + 1) {
-            return Some(Due { at: Instant::now() + *wait, attempt: attempt + 1, land_waits: 0 });
+            return Some(Due { at: Instant::now() + *wait, attempt: attempt + 1, land_waits: 0, unanswered_waits: 0 });
         }
         self.host.warn(&format!("[chat-archive] evidence of {topic_id} stays: {why}"));
         None

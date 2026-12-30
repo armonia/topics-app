@@ -336,9 +336,9 @@ export interface PersistentProcess {
   /** In-flight tool inputs from `--include-partial-messages` stream_events,
    *  keyed by content-block index: id/name captured at content_block_start,
    *  `buf` accumulates input_json_delta.partial_json until block stop.
-   *  `lastEmitAt`/`emittedPrimary` throttle the provisional filename/command
+   *  `lastEmitAt`/`emitted` throttle the provisional filename/command
    *  emit + timer keep-alive during a long input stream. */
-  streamingToolInputs?: Map<number, { id: string; name: string; buf: string; lastEmitAt?: number; emittedPrimary?: string }>;
+  streamingToolInputs?: Map<number, { id: string; name: string; buf: string; lastEmitAt?: number; emitted?: Record<string, string | number> }>;
   /** Tool ids whose COMPLETE input has been delivered (onToolArgsUpdate fired
    *  or announced directly with full args). Keeps the late-args path
    *  idempotent across block stop + every cumulative snapshot re-emission. */

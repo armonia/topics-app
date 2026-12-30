@@ -1,11 +1,12 @@
 /**
  * The reads of the board service, Bun against Rust on the same database.
  *
- * @covers RUSTSRV-01
+ * @covers RUSTSRV-01, KANBAN-REVIEW-PLACE-01
  */
-import { afterAll, beforeAll, describe, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { projectIdForPath } from "../../../shared/board";
 import { bench, card, comment, insert, PID } from "./query-bench";
+import { REVIEW_ANSWERS, REVIEW_CARDS, reviewDb } from "./review-cards";
 
 const QUESTION = "```question\nWhich one?\n- A\n- B\n```";
 
@@ -39,6 +40,7 @@ function seed(db: import("bun:sqlite").Database) {
   card(db, "blocked", { blocked_by_task_id: "review", text: "waits for review" });
   card(db, "child-board", { project_id: projectIdForPath("/work/child"), text: "on the child board" });
   card(db, "fenced", { status: "review", parent_task_id: "parent" });
+  card(db, "asks_twice", { status: "review", parent_task_id: "parent" });
   card(db, "gone", { archived: 1, dispatch_state: "queued" });
   card(db, "nogap", { created_missing: "bar", project_id: "_none", status: "backlog" });
   comment(db, "fenced", `${"y".repeat(1180)} ${QUESTION} ${"z".repeat(100)}`, { author: "agent:q" });
@@ -51,6 +53,8 @@ function seed(db: import("bun:sqlite").Database) {
   comment(db, "work", "bookkeeping", { author: "system", kind: "service" });
   comment(db, "work", "status line", { kind: "status" });
   comment(db, "review", "my last words", { author: "user" });
+  // Two questions with a picture: the card needs both blocks whole, and what one chooses by.
+  comment(db, "asks_twice", `\`\`\`question\n${"Q".repeat(1300)}\n- a\n\`\`\`\n\n\`\`\`question\nAnd then?\n- b\n\`\`\`\n${"tail ".repeat(200)}`, { author: "agent:t-work", media: '["/m/a.png","/m/b.png"]' });
   comment(db, "review", "D".repeat(1500), { author: "agent:t-work", kind: "delivery", message_id: "msg1", origin: "mcp", media: '["/m/a.png"]' });
   for (let i = 0; i < 5; i++) comment(db, "review", `machine note ${i} ${"n".repeat(700)}`, { author: "verifier", kind: "review-note" });
   comment(db, "review", "from a guest", { author: "guest:dv", mentions: '["x"]', quiet: 1 });
@@ -113,6 +117,30 @@ for (const [name, answers] of Object.entries({
     });
   });
 }
+
+describe("whose a card in review is", () => {
+  const ids = Object.keys(REVIEW_CARDS);
+  type Placed = { id: string; reviewPlace?: { section: string; at?: { key: string }; reason?: { key: string } } };
+  const codeOf = (t: Placed) => (t.reviewPlace?.at?.key ?? t.reviewPlace?.reason?.key ?? "none").replace("board.review.", "");
+
+  test("every way a card can wait, one by one and in the lists", async () => {
+    const s = b.open(REVIEW_ANSWERS, undefined, reviewDb());
+    const listed = await s.same("query.list", { scope: "all" }, (v) => v.list({ scope: "all" }));
+    const got = Object.fromEntries((listed.ok as Placed[]).filter((t) => REVIEW_CARDS[t.id]).map((t) => [t.id, codeOf(t)]));
+    expect(got).toEqual(Object.fromEntries(ids.map((id) => [id, REVIEW_CARDS[id]!.is])));
+    for (const projectId of ["merges", "delegates"]) await s.same("query.list", { scope: "project", projectId }, (v) => v.list({ scope: "project", projectId }));
+    for (const taskId of ids) await s.same("query.get", { taskId }, (v) => v.get(taskId));
+    await s.same("query.cardsByIds", { ids }, (v) => v.cardsByIds(ids));
+    s.close();
+  });
+
+  test("with no scheduled review and a process that knows nothing", async () => {
+    const s = b.open({ realReview: true }, undefined, reviewDb());
+    await s.same("query.list", { scope: "all" }, (v) => v.list({ scope: "all" }));
+    for (const taskId of ids) await s.same("query.get", { taskId }, (v) => v.get(taskId));
+    s.close();
+  });
+});
 
 describe("lookups", () => {
   test("twins and duplicates", async () => {

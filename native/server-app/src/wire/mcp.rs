@@ -208,7 +208,15 @@ async fn mcp_call(app: Arc<App>, env: Arc<AgentsEnv>, headers: HeaderMap, body: 
     };
     fleet.ensure().await;
     let input = body.get("input").and_then(Value::as_object).cloned().unwrap_or_default();
-    let result = fleet.execute(name, &input).await;
+    // The turn host reads the progress lines before an answer: one that predates them would not.
+    if headers.get("x-topics-progress").is_some_and(|v| v == "1") {
+        let name = name.to_string();
+        return held::call_with_progress(|say| async move {
+            let result = fleet.execute(&name, &input, Some(&say)).await;
+            json!({ "result": result, "specs": fleet.tool_specs() })
+        });
+    }
+    let result = fleet.execute(name, &input, None).await;
     Reply::json(json!({ "result": result, "specs": fleet.tool_specs() }))
 }
 

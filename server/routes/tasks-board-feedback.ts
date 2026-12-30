@@ -1,5 +1,5 @@
 /**
- * A person's word on a board card: the review decision and the comment thread.
+ * A person's word on a board card: the review decision, the answers to its questions and the comment thread.
  * Moved out of `createBoardRoutes` (server/routes/tasks-board.ts), behaviour
  * unchanged; the two routes stay two handlers so the router keeps asking them
  * at the places they were matched.
@@ -23,6 +23,7 @@ import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { approveDeliveryGuard, DELIVERY_MISSING_CODE, unrecordedWorkReason, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
 import { hasCodeToLand } from "../../shared/board";
 import { PERSON_SIGNER } from "../lib/request-signer";
+import { answerCardQuestions, cardAnswerDeps } from "../services/card-answers";
 import { isPersonByInterface, personOnlyBody } from "../lib/person-signature";
 import { createPersonOkLand } from "../services/person-ok-land";
 import { recordPathEvent } from "../services/landing-path";
@@ -271,6 +272,19 @@ export function createBoardFeedbackRoutes(deps: BoardFeedbackRouteDeps) {
           const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
           return reply({ ...queued, landing: ticket }, 202);
         }
+        // AN AGENT STOPPED ON ITS QUESTION is waiting for this very answer: a resume would sit behind its turn, which
+        // ends only when the answer comes. Same door as the comments route. A reviewer's send-back is not a person's answer.
+        if (decision === "reject" && comment?.trim() && signer === PERSON_SIGNER) {
+          const target = (dispatcher ? svc.boundRootOf(bReview.taskId) : null)?.id ?? bReview.taskId;
+          if (pendingRoutedAsk(target)
+            && (!routedAskIsConfirmation(target) || !isConfirmReply(comment) || isPersonByInterface(req, ctx.db))
+            && answerRoutedAsk(askRouting, target, comment).delivered) {
+            svc.addComment({ taskId: bReview.taskId, author: signer, content: comment, projectId: bReview.projectId, origin: actionOrigin });
+            const told = svc.get(bReview.taskId, { projectId: bReview.projectId })!.task;
+            broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task: told });
+            return reply(told);
+          }
+        }
         // The agent offers "Landa su main" as a quick-reply at delivery; picking
         // it arrives here as a reject-with-that-text. It is not a rejection and
         // not an approval: it is the answer to a question the SYSTEM asked, and
@@ -404,6 +418,21 @@ export function createBoardFeedbackRoutes(deps: BoardFeedbackRouteDeps) {
         ).get(taskId);
       } catch { return false; }
     };
+
+    // The answers to what the card asks while its agent works (KANBAN-ASK-WORKING-01), all of them in one call.
+    const bAnswers = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId/answers");
+    if (bAnswers && method === "POST") {
+      // Only the interface signs as a person: an agent cannot answer in their place.
+      if (signer !== PERSON_SIGNER) return json({ error: "only a person answers a question asked to them", code: "agent_answer_refused" }, 403);
+      try {
+        const body = (await readJSON(req)) as { answers?: unknown } | null;
+        const outcome = answerCardQuestions(
+          cardAnswerDeps(ctx, { svc, dispatcher, requeue: (taskId, projectId) => { requeueUnboundReject(taskId, projectId, who); } }),
+          { projectId: bAnswers.projectId, taskId: bAnswers.taskId, signer, origin: actionOrigin }, body?.answers,
+        );
+        return outcome.ok ? json(outcome.task) : json({ error: outcome.error, code: outcome.code }, outcome.status);
+      } catch (e) { return fail(e); }
+    }
 
     const bComments = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId/comments");
     if (bComments && method === "POST") {

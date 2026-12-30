@@ -28,7 +28,7 @@ fn db() -> Connection {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch(
         "CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, slug TEXT, path TEXT, color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0,
-            org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT, publish_mode TEXT,
+            org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, listed INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT, publish_mode TEXT,
             permission_policy TEXT, permission_rules TEXT, created_at TEXT, updated_at TEXT);
          CREATE TABLE project_channels (project_id TEXT, chat TEXT, created_at TEXT, PRIMARY KEY (project_id, chat));
          CREATE TABLE project_link_refusals (kind TEXT, subject_id TEXT, project_id TEXT, created_at TEXT, PRIMARY KEY (kind, subject_id, project_id));

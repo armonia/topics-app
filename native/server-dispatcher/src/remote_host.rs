@@ -167,6 +167,15 @@ impl RemoteNodeHost for EngineHost {
     fn node_run_briefed_at(&self, task_id: &str) -> Option<String> {
         self.ports.node_run_briefed_at(task_id)
     }
+    fn owed_answers(&self, task_id: &str) -> Option<Value> {
+        self.ports.owed_answers(task_id)
+    }
+    fn answers_handed_over(&self, task_id: &str, answers: &[Value]) -> PortResult<Option<Value>> {
+        self.ports.answers_handed_over(task_id, answers)
+    }
+    fn mirror_questions(&self, task_id: &str, listed: &[Value]) -> PortResult<Option<Value>> {
+        self.ports.mirror_questions(task_id, listed)
+    }
     fn node_run_is_open(&self, task_id: &str) -> bool {
         self.ports.node_run_is_open(task_id)
     }

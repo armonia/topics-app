@@ -23,6 +23,7 @@ import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
 import { GoalConversation, type MessageSubscribe } from './GoalConversation';
 import { moveDraft } from './goalDrafts';
 import { cardWaitLine } from '../../lib/card-chain';
+import { reviewPlaceText } from '../../lib/reviewPlace';
 import { goalCounts, goalKey, goalState, groupCounts, personQuestion, waitsOnMachine, type Goal, type GoalForecast, type GoalGroup } from './goals';
 import type { GoalActions } from './useGoals';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
@@ -44,7 +45,7 @@ const ROW_ACTIONS = 'hidden shrink-0 items-center group-focus-within:flex group-
 const INPUT = 'min-w-0 flex-1 coarse:min-h-11';
 const PRIMARY = 'coarse:min-h-11';
 const QUIET = 'coarse:min-h-11';
-const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-(--mobile-band-own-h) lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l';
+const SHEET = 'under-chrome-aside pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-(--mobile-band-own-h) lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l';
 // The two widths of the task drawer, and its own switch: a version opens as wide as the last card did.
 const NARROW = 'lg:w-96 lg:max-w-3/4';
 const WIDE = 'lg:w-18/25 lg:max-w-5xl lg:shadow-2xl';
@@ -210,7 +211,8 @@ export function GoalPanel({ goal, versions, tasksById, forecast, tree, actions, 
   const groupName = (g: GoalGroup) => (g.milestoneId === null ? tr('board.goal.noArea') : g.areaName);
   const trends = forecast?.trends;
   const elsewhere = versions.filter((v) => !v.closed && v.projectId === goal.projectId && v.key !== goal.key);
-  const whyStill = (t: Goal['technical'][number]) => (t.waitsOn ? cardWaitLine(t.waitsOn, tr, locale) : t.waitOnPerson?.detail ?? '');
+  const whyStill = (t: Goal['technical'][number]) => (t.reviewPlace?.section === 'moving' ? reviewPlaceText(t.reviewPlace, tr)
+    : t.waitsOn ? cardWaitLine(t.waitsOn, tr, locale) : t.waitOnPerson?.detail ?? '');
 
   const run = async (write: Promise<unknown>) => {
     setFailed(false);

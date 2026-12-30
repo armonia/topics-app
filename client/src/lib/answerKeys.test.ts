@@ -102,15 +102,34 @@ describe('questionKey', () => {
     expect(q(enter, { ...typed, fieldEmpty: true })).toEqual({ do: 'swallow' });
   });
 
-  test('consent: never a plain Enter, on no focus, and a number only highlights', () => {
-    for (const focus of ['option', 'send', 'line', 'none', 'composer'] as const) {
-      expect(q(enter, { at: 0, consent: true, focus, canSend: true })).toEqual({ do: 'swallow' });
+  test('consent: a plain Enter gives no option, on any focus, and says which key does; a number only highlights', () => {
+    for (const focus of ['option', 'send', 'none', 'composer'] as const) {
+      expect(q(enter, { at: 0, consent: true, focus })).toEqual({ do: 'refuse', at: 0 });
     }
+    // Nothing to say where Cmd+Enter would do nothing either, or where the key came by reflex.
+    expect(q(enter, { consent: true })).toEqual({ do: 'swallow' });
+    expect(q(enter, { at: 0, consent: true, multi: true, leaves: false })).toEqual({ do: 'swallow' });
+    expect(q({ ...enter, repeat: true }, { at: 0, consent: true })).toEqual({ do: 'swallow' });
+    expect(q(enter, { at: 0, consent: true, openForMs: 10 })).toEqual({ do: 'swallow' });
     expect(q(press('1'), { consent: true })).toEqual({ do: 'move', at: 0 });
     expect(q(modEnter, { at: 0, consent: true })).toEqual({ do: 'answer', at: 0 });
     expect(q({ ...enter, shift: true }, { at: 0, consent: true })).toEqual({ do: 'swallow' });
     // The other buttons of the question keep their Enter.
     expect(q(enter, { at: 0, consent: true, focus: 'button' })).toEqual({ do: 'pass' });
+  });
+
+  test('consent: a sentence written by hand leaves on a plain Enter, with the guards still up', () => {
+    const typed = { consent: true, focus: 'line', at: 3, fieldEmpty: false, canSend: true } as const;
+    expect(q(enter, typed)).toEqual({ do: 'pass' });
+    expect(q(enter, { ...typed, fieldEmpty: true, canSend: false })).toEqual({ do: 'swallow' });
+    expect(q({ ...enter, repeat: true }, typed)).toEqual({ do: 'swallow' });
+    expect(q(enter, { ...typed, busy: true })).toEqual({ do: 'swallow' });
+    // A draft may be in the field as the question appears.
+    expect(q(enter, { ...typed, openForMs: REFLEX_MS - 1 })).toEqual({ do: 'swallow' });
+    expect(q({ ...enter, composing: true }, typed)).toEqual({ do: 'pass' });
+    expect(q({ ...enter, shift: true }, typed)).toEqual({ do: 'pass' });
+    // Many lines: the same new line as in every other question.
+    expect(q(enter, { ...typed, focus: 'text' })).toEqual(q(enter, { ...typed, focus: 'text', consent: false }));
   });
 
   test('consent: the space bar does not press the option the arrows brought the focus to', () => {

@@ -18,8 +18,16 @@ const LEGS: usize = 240;
 /// Commit, tries and time of the latest measure, in table `tasks`.
 pub const REMEASURE_COLUMNS: [&str; 3] = ["remeasure_commit", "remeasure_tries", "remeasure_at"];
 
+/// Opening of the question a commit with no verdict leaves when nobody can take it back.
+const NO_OUTCOME_ASK: &str = "La barra non dà un esito"; // allow-italian: user-facing board text
+
 fn has_ask(t: &SweepTask) -> bool {
     !is_blank(t.human_ask.as_deref().unwrap_or(""))
+}
+
+/// A question that is somebody's: the sweep's own one is taken back as soon as an agent can have the card.
+fn asks_something(t: &SweepTask) -> bool {
+    has_ask(t) && !t.human_ask.as_deref().unwrap_or("").trim_start().starts_with(NO_OUTCOME_ASK)
 }
 
 fn filled(text: &Option<String>) -> Option<&str> {
@@ -35,7 +43,7 @@ fn same_sha(a: Option<&str>, b: Option<&str>) -> bool {
 
 /// A delivery without a verdict on the commit it delivers, that asks nobody anything.
 pub fn unmeasured_in_review(t: &SweepTask) -> bool {
-    if filled(&t.delivery_commit).is_none() || filled(&t.delivery_branch).is_none() || has_ask(t) {
+    if filled(&t.delivery_commit).is_none() || filled(&t.delivery_branch).is_none() || asks_something(t) {
         return false;
     }
     match t.checks_state.as_deref() {
@@ -111,6 +119,11 @@ impl ReviewSweep {
 
     pub fn is_measuring(&self, task_id: &str) -> bool {
         lock(&self.0.state).measuring.contains(task_id)
+    }
+
+    /// Will the sweep still measure this commit by itself, or are its tries spent?
+    pub fn will_measure(past: Option<&RemeasureRecord>, commit: &str) -> bool {
+        past.is_none_or(|p| p.commit != commit || p.tries < TRIES)
     }
 
     /// The slot is taken before this returns, not when the future is first polled:
@@ -191,22 +204,27 @@ impl Inner {
             lock(&self.state).last_attempt.remove(&t.id);
             return Ok(());
         }
-        if has_ask(t) {
+        // The commit goes back to the agent, once: two past the cap marks it as done. A person is asked only when nobody can take it.
+        if asks_something(t) || commit.is_empty() || !prev.is_some_and(|p| p.tries <= TRIES + 1) {
             return Ok(());
         }
-        if desk.reviewer_covers(&t.project_id) {
-            // Two past the cap marks the send back as done: never twice on one commit.
-            if !commit.is_empty() && prev.is_some_and(|p| p.tries <= TRIES + 1) && desk.bounce_with_reason(&t.project_id, &t.id, &desk.no_outcome_message(&commit, TRIES), true)? {
-                desk.set_remeasure(&t.id, &RemeasureRecord { commit, at: now, tries: TRIES + 2 })?;
-            }
-            return Ok(());
-        }
-        let question = format!(
-            "La barra non dà un esito su `{}` dopo {TRIES} misure: leggi l'ultima riga dei check e decidi se serve un commit nuovo.",
-            head16(&commit, 8)
-        );
+        let covers = desk.reviewer_covers(&t.project_id);
         // It stays in review either way.
-        let _ = desk.ask_person(&t.id, &t.project_id, &question);
+        let ask = |question: &str| drop(desk.ask_person(&t.id, &t.project_id, question));
+        // The question an earlier sweep wrote would keep the card from going back.
+        if has_ask(t) {
+            ask("");
+        }
+        let back = desk.bounce_with_reason(&t.project_id, &t.id, &desk.no_outcome_message(&commit, TRIES), true)?;
+        if back || !covers {
+            desk.set_remeasure(&t.id, &RemeasureRecord { commit: commit.clone(), at: now, tries: TRIES + 2 })?;
+        }
+        if !back && !covers {
+            ask(&format!(
+                "{NO_OUTCOME_ASK} su `{}` dopo {TRIES} misure: leggi l'ultima riga dei check e decidi se serve un commit nuovo.", // allow-italian: user-facing board text
+                head16(&commit, 8)
+            ));
+        }
         Ok(())
     }
 

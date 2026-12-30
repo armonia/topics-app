@@ -199,7 +199,16 @@ pub(super) fn work_ref(env: &Env, task_id: &str, timeout: &Value) -> Value {
     bounded(timeout, move || json!(work_ref_gate::work_ref_refusal(&runner, Path::new(&wt.path))))
 }
 
-/// `worktreeDirtProbe`: "clean" and "could not look" are told apart.
+/// `unpublishedDelivery`: why the delivery cites work nobody else can read, or `null`.
+pub(super) fn unpublished_delivery(env: &Env, task_id: &str, project: &Value, summary: &Value, timeout: &Value) -> Value {
+    let Some(desk) = env.app.services.find::<LandingDesk>() else { return Value::Null };
+    let board = env.board();
+    let question = read(env, |c| Ok(board.unpublished_question(c, task_id, project.as_str(), summary.as_str())));
+    let Some(question) = question.flatten() else { return Value::Null };
+    bounded(timeout, move || json!(question.refusal(desk.runner().as_ref())))
+}
+
+/// `worktreeDirtProbe`:"clean" and "could not look" are told apart.
 fn probe(path: &str) -> Value {
     use topics_server_worktrees::git::{worktree_has_no_git, worktree_registration_lost};
     if worktree_registration_lost(Path::new(path)) {

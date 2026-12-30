@@ -16,7 +16,7 @@ import * as index from "../../../server/providers/index";
 import * as compaction from "../../../server/providers/native/compaction";
 import { configureNativeHistorySource, type PersistedTurn } from "../../../server/providers/native/history-rehydrate";
 import * as rehydrate from "../../../server/providers/native/history-rehydrate";
-import { extractPrimaryToolArg } from "../../../server/providers/partial-tool-input";
+import { extractPartialToolArgs, extractPrimaryToolArg } from "../../../server/providers/partial-tool-input";
 import { applyPromptCache } from "../../../server/providers/prompt-cache";
 import { saveDirectEndpoint, writeEndpointSecret, listDirectEndpoints, readEndpointSecret } from "../../../server/services/direct-endpoint-store";
 import { bunAnswer, startDriver } from "./harness";
@@ -43,6 +43,29 @@ test("extractPrimaryToolArg on every cut of real inputs", async () => {
     }
   }
 }, 30_000);
+
+// @covers CHAT-TOOL-19
+test("extractPartialToolArgs: the end of a file being written, on every cut", async () => {
+  const long = Array.from({ length: 300 }, (_, i) => `riga ${i} \u{1F389} "q"`).join("\n");
+  const inputs: Array<[string, string]> = [
+    ["Write", JSON.stringify({ file_path: "/a/b.ts", content: "one\n\\two \"content\": \"x\" \u00e8 \u{1F389}\n" })],
+    ["write_file", '{"content" : "a\\u00e8\\ud83c\\udf89b","path":"x"}'],
+    ["Edit", JSON.stringify({ file_path: "a", old_string: "before\n", new_string: "after\nit" })],
+    ["edit_file", JSON.stringify({ path: "a", old: "x", new: "" })],
+    ["MultiEdit", JSON.stringify({ file_path: "a", edits: [{ old_string: "1", new_string: "2" }, { old_string: "3", new_string: "4" }] })],
+    ["comment_task", JSON.stringify({ content: "not a file", path: "p" })],
+  ];
+  const cuts = inputs.flatMap(([name, whole]) => Array.from({ length: whole.length + 1 }, (_, end) => [name, whole.slice(0, end)] as const));
+  const whole = JSON.stringify({ path: "long.txt", content: long });
+  for (let end = 1_900; end <= whole.length; end += 397) cuts.push(["write_file", whole.slice(0, end)]);
+  // One line longer than what travels has no line to start from.
+  cuts.push(["write_file", JSON.stringify({ path: "l", content: `${"\u{1F389}".repeat(1_500)}x\n` })]);
+  for (const [name, buf] of cuts) {
+    // Half a surrogate pair cannot cross to Rust.
+    if (/[\ud800-\udbff]$/.test(buf)) continue;
+    await same("openai.partialArgs", { name, buf }, () => extractPartialToolArgs(name, buf));
+  }
+}, 60_000);
 
 test("applyPromptCache", async () => {
   const mark = { type: "ephemeral", ttl: "5m" };

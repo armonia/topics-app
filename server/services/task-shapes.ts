@@ -17,8 +17,11 @@
 import type { CardWorkFields } from "../../shared/work-measure";
 import type { AutoMergeIntent, CardOwnership } from "../../shared/step-owners";
 import type { WaitOnPerson } from "../../shared/waits-on-person";
+import type { CardReviewPlace } from "../../shared/review-place-field";
+import type { CardAsks } from "../../shared/open-questions";
 import type { ChannelKind, ChannelPlace } from "../../shared/channel-origin";
 import type { CheckRun } from "./review-checks";
+import type { CheckStep } from "../../shared/check-steps";
 import type { TaskLabelRow } from "../../shared/task-labels";
 import type {
   TaskStatus,
@@ -30,7 +33,7 @@ import type {
   DispatchMemoryQueueCard,
 } from "../../shared/board";
 
-export interface Task extends CardWorkFields {
+export interface Task extends CardWorkFields, CardAsks {
   id: string;
   projectId: string;
   text: string;
@@ -359,12 +362,10 @@ export interface Task extends CardWorkFields {
    * after a server restart, or for a client that connected later. KANBAN-71.
    */
   awaitingAnswer: boolean;
-  /**
-   * Does this card wait for a person, and why? ONE rule (`waitOnPerson`,
-   * shared/waits-on-person.ts), computed here over the whole text. Absent when
-   * the card waits for no one. No client recomputes it from the preview.
-   */
+  /** Why this card waits for a person, over the whole text; absent when it waits for no one. In review it follows `reviewPlace`. */
   waitOnPerson?: WaitOnPerson;
+  /** IN REVIEW only: it asks a person, or it goes on by itself (`shared/review-place.ts`). Every count reads it, through `cardWaitsOnPerson`. */
+  reviewPlace?: CardReviewPlace;
   /** The class the question for the person was asked under (`shared/ask-class.ts`); absent = none declared. */
   humanAskClass?: string;
   /**
@@ -430,7 +431,7 @@ export interface Task extends CardWorkFields {
    *  ABSENT when no run is in flight or when progress is unknown: a zero here
    *  would say "no command done", which is a different claim, and an explicit
    *  `null` would cost bytes on every task for a rare case. */
-  checksProgress?: { done: number; total: number } | null;
+  checksProgress?: { done: number; total: number; steps?: CheckStep[] } | null;
   /** The pull request and the CI run a `github-ci:` row is waiting on, while it
    *  waits. They exist within seconds of the push and used to reach the card
    *  only inside the verdict's tail, a quarter of an hour later. ABSENT for the

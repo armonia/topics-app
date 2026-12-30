@@ -205,7 +205,8 @@ deliveryOpen && task ? (
                     have been seen up front. */}
                 <OutputUrlProbeNotice task={task} />
                 <SystemDeliveryNotice task={task} />
-                <ChecksSection task={task} />
+                {/* Under way they are under the title, wherever the card is (`TaskHeadStrip`). */}
+                {task.checksState !== 'running' && <ChecksSection task={task} />}
                 {/* The decision buttons live in the head strip (`TaskHeadStrip`), always visible above the conversation. */}
                 {hasDeliveryToMerge(task) && (
                   <p data-testid="task-approve-leaves-branch-note" className="mt-1 text-mini text-app-text-secondary">

@@ -30,7 +30,7 @@ import { saturationHold, releaseHoldIfFreed } from "./usage-window";
 import { liftApiDownHold, providerHold } from "../../lib/provider-hold";
 import { CODING_TOOLS, executeTool, type ToolContext, type ToolResult, type ToolSpec } from "./tools";
 import { detectUserInputRequest } from "../ask-user-detector";
-import { extractPrimaryToolArg, partialArgsEvery } from "../partial-tool-input";
+import { extractPartialToolArgs, partialArgsEvery, partialArgsLength, samePartialArgs } from "../partial-tool-input";
 import type { ProviderUsage } from "../types";
 import { decide, DEFAULT_AUTONOMY, turnTempDir, watchTurnCreations, type TurnScope } from "./permissions";
 import { worktreeRootDir } from "../../services/worktree-root";
@@ -596,7 +596,7 @@ async function streamOnce(
   const blocks: Block[] = [];
   const partialJson = new Map<number, string>();
   /** Per streaming tool block: when its primary argument was last looked at, and what went out. */
-  const partialArgs = new Map<number, { at: number; value?: string }>();
+  const partialArgs = new Map<number, { at: number; value?: Record<string, string | number> }>();
   /** Indexes of the reasoning blocks announced and not closed yet, to close the right one. */
   const openThinking = new Set<number>();
   /**
@@ -721,11 +721,11 @@ async function streamOnce(
               if (block?.id) {
                 const now = Date.now();
                 const seen = partialArgs.get(ev.index);
-                if (!seen || now - seen.at >= partialArgsEvery(seen.value?.length ?? 0)) {
-                  const primary = extractPrimaryToolArg(partialJson.get(ev.index)!, { open: true });
-                  partialArgs.set(ev.index, { at: now, value: primary?.value ?? seen?.value });
-                  if (primary && primary.value !== seen?.value) {
-                    handler.onToolArgsUpdate?.(block.id, { [primary.key]: primary.value }, { partial: true });
+                if (!seen || now - seen.at >= partialArgsEvery(partialArgsLength(seen.value))) {
+                  const args = extractPartialToolArgs(String(block.name ?? ""), partialJson.get(ev.index)!);
+                  partialArgs.set(ev.index, { at: now, value: args ?? seen?.value });
+                  if (args && !samePartialArgs(seen?.value, args)) {
+                    handler.onToolArgsUpdate?.(block.id, args, { partial: true });
                   }
                 }
               }
@@ -1429,7 +1429,7 @@ export async function runAgentTurn(
         : t.name === TOOL_SEARCH_NAME
           ? runToolSearch((t.input ?? {}) as Record<string, unknown>, (offeredTools?.() ?? []).filter((x) => isDeferrableTool(x.name)))
         : isMcpTool(t.name!)
-          ? await executeMcpTool(t.name!, (t.input ?? {}) as Record<string, unknown>)
+          ? await executeMcpTool(t.name!, (t.input ?? {}) as Record<string, unknown>, (tail) => handler.onToolUpdate?.(t.id!, tail))
           : opts.topics && isTopicsTool(t.name!)
             ? await executeTopicsTool(t.name!, (t.input ?? {}) as Record<string, unknown>, opts.topics, opts.signal)
             // The context is per CALL: the running output goes out under this

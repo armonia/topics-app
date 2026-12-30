@@ -24,6 +24,7 @@
 // prova senza alzare un server.
 
 import { askClassLine, parsePersonAskClass, type PersonAskClass } from "../../shared/ask-class";
+import { questionBlock, readAnswersText } from "../../shared/board";
 import { askImagePath } from "../../shared/ask-images";
 import type { Database } from "bun:sqlite";
 import { cancelAsk, hasPendingAsk } from "../lib/ask-user-bridge";
@@ -51,6 +52,8 @@ interface RoutedAsk {
   text: string;
   /** Le etichette offerte, per riconoscere una risposta che è una scelta. */
   options: string[];
+  /** Every question of the ask, the first included: its key, and what its buttons say next to the label they stand for. */
+  asked: Array<{ key: string; words: string[]; labels: string[] }>;
   /** Chi ha chiesto: il coordinatore stesso o una sua figlia. */
   isChild: boolean;
   askedAt: number;
@@ -168,6 +171,8 @@ export function normalizeAsk(questions: readonly AskQuestion[]): {
   text: string;
   askClass?: PersonAskClass;
   options: string[];
+  /** The same options as the thread prints them: with their explanation, and the recommended one marked. */
+  words: string[];
   /** Pictures of the question and of its options, as the agent wrote them. */
   images: string[];
   /** Which option carries which picture (1-based, in `images` order). */
@@ -184,6 +189,9 @@ export function normalizeAsk(questions: readonly AskQuestion[]): {
         .filter((l): l is string => typeof l === "string" && !!l.trim())
         .map((l) => l.trim())
     : [];
+  const words = Array.isArray(q.options)
+    ? q.options.map(optionWords).filter((w) => w !== "")
+    : [];
   const optionImages = Array.isArray(q.options)
     ? q.options.flatMap((o) => {
         const option = o as { label?: unknown; image?: unknown } | null;
@@ -197,7 +205,19 @@ export function normalizeAsk(questions: readonly AskQuestion[]): {
     : [];
   const images = [...new Set([...questionImages, ...optionImages.map((o) => o.image)])];
   const askClass = parsePersonAskClass(q.class);
-  return { key, text, ...(askClass ? { askClass } : {}), options, images, optionImages };
+  return { key, text, ...(askClass ? { askClass } : {}), options, words, images, optionImages };
+}
+
+const RECOMMENDED_MARK = /\s*\((?:consigliat[oa]|recommended)\)\s*$/i; // allow-italian: the word agents write, matched by value
+
+/** `Label (explanation) (consigliata)`: one line, so the block's layout holds. */ // allow-italian: the word the thread prints
+function optionWords(raw: unknown): string {
+  const o = (typeof raw === "string" ? { label: raw } : raw ?? {}) as { label?: unknown; description?: unknown; recommended?: unknown };
+  const label = typeof o.label === "string" ? o.label.trim() : "";
+  const why = typeof o.description === "string" ? o.description.replace(/`{3,}/g, "").replace(/\s+/g, " ").trim() : "";
+  if (!label || (!why && o.recommended !== true)) return label;
+  const marked = o.recommended === true || RECOMMENDED_MARK.test(label);
+  return `${label.replace(RECOMMENDED_MARK, "")}${why ? ` (${why})` : ""}${marked ? " (consigliata)" : ""}`; // allow-italian: the word the thread prints
 }
 
 /** Where the question went, and whether it is REALLY there. */
@@ -276,8 +296,16 @@ export function routeAskToTaskThread(
 ): RoutedAskOutcome | null {
   const owner = boardTaskForSession(deps.db, args.sessionKey);
   if (!owner) return null;
-  const q = normalizeAsk(args.questions);
-  if (!q) return null;
+  const all = args.questions.map((one) => normalizeAsk([one])).filter((one) => one !== null);
+  const first = all[0];
+  if (!first) return null;
+  // One rendez-vous, so one row and one identity, however many questions it holds.
+  const q = { ...first, text: all.map((one) => one.text).join("\n") };
+  const asked = all.map((one, i) => ({
+    // Two questions with no key of their own share the default one: the text tells them apart.
+    key: all.findIndex((other) => other.key === one.key) === i ? one.key : one.text,
+    words: one.words, labels: one.options,
+  }));
   const open = routed.get(owner.taskId);
   const now = Date.now();
   // Già instradata. Il rendez-vous è a gambe corte: la stessa domanda ripassa
@@ -330,15 +358,20 @@ export function routeAskToTaskThread(
   const intro = owner.isChild ? "Una sessione di lavoro di questo task chiede:" : "Domanda a meta' turno:";
   // The pictures ride as attachments of the comment, and a line says which
   // option each one belongs to: the quick-reply buttons are text.
-  const pictureLine = q.optionImages.length
-    ? `\n\nImmagini: ${q.optionImages.map((o) => `${o.label} = n. ${q.images.indexOf(o.image) + 1}`).join(", ")}`
-    : "";
+  const images = [...new Set(all.flatMap((one) => one.images))];
+  const bodyOf = (one: (typeof all)[number], opening: string): string => {
+    const pictures = one.optionImages.length
+      ? `\n\nImmagini: ${one.optionImages.map((o) => `${o.label} = n. ${images.indexOf(o.image) + 1}`).join(", ")}`
+      : "";
+    return `${opening}${one.text}${pictures}${one.askClass ? `\n\n${askClassLine(one.askClass)}` : ""}`;
+  };
   const ok = deps.comment({
     taskId: owner.taskId,
     projectId: owner.projectId,
-    content: `${intro}\n\n${q.text}${pictureLine}${q.askClass ? `\n\n${askClassLine(q.askClass)}` : ""}`,
-    options: q.options,
-    ...(q.images.length ? { media: q.images.map(askImagePath) } : {}),
+    // More than one question: a block each, written whole here. One alone keeps the thread's own writer.
+    content: all.length > 1 ? all.map((one, i) => questionBlock(bodyOf(one, i ? "" : `${intro} `), one.words)).join("\n\n") : bodyOf(first, `${intro}\n\n`),
+    options: all.length > 1 ? [] : first.words,
+    ...(images.length ? { media: images.map(askImagePath) } : {}),
     // The session the question came from: the writer turns it into the anchor
     // of the assistant row that asked.
     sessionKey: args.sessionKey,
@@ -351,6 +384,7 @@ export function routeAskToTaskThread(
     questionKey: q.key,
     text: q.text,
     options: q.options,
+    asked,
     isChild: owner.isChild,
     askedAt: now,
     touchedAt: now,
@@ -423,10 +457,18 @@ export function answerRoutedAsk(
   const body = String(text ?? "").trim();
   if (!body) return { delivered: false };
   try {
-    return { delivered: deps.deliver(r.sessionKey, { [r.questionKey]: body }) };
+    return { delivered: deps.deliver(r.sessionKey, answersOf(r, body)) };
   } catch {
     return { delivered: false };
   }
+}
+
+/** The reply, question by question. Whoever asked reads the labels it wrote, not the explanation beside them. */
+function answersOf(r: RoutedAsk, body: string): Record<string, string> {
+  const each = r.asked.length > 1 ? readAnswersText(body, r.asked.length) : null;
+  const labelOf = (q: RoutedAsk["asked"][number], said: string) => q.labels[q.words.indexOf(said)] ?? said;
+  if (!each) return { [r.questionKey]: r.asked[0] ? labelOf(r.asked[0], body) : body };
+  return Object.fromEntries(r.asked.map((q, i) => [q.key, labelOf(q, each[i]!)]));
 }
 
 /**

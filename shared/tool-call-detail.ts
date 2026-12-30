@@ -45,12 +45,14 @@ const editSchema = z.object({
   oldString: z.optional(z.string()),
   newString: z.optional(z.string()),
   unifiedDiff: z.optional(z.string()),
+  linesAbove: z.optional(z.number()),
 });
 
 const writeSchema = z.object({
   type: z.literal('write'),
   filePath: z.string(),
   content: z.optional(z.string()),
+  linesAbove: z.optional(z.number()),
 });
 
 const searchToolNameSchema = z.enum(['search', 'grep', 'glob', 'web_search', 'tool_search']);

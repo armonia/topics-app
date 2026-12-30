@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { BoardTask, TaskStatus } from '../../lib/board';
 import { COLUMN_FLASH_MS, landedInColumn, statusSnapshot } from '../../lib/columnFlash';
+import { roomUnderBar } from '../../lib/contentUnderBar';
 import { scrollDelta } from '../../lib/scrollDelta';
 import { CREATED_FLASH_MS } from './constants';
 
@@ -192,7 +193,7 @@ export function useBoardLanding({
         };
         // A thread of margin: resting on the edge the card is technically in view
         // and looks cut.
-        const dy = scrollDelta({ start: bodyRect.top, end: usableBottom() }, { start: cardRect.top, end: cardRect.bottom }, 8);
+        const dy = scrollDelta({ start: bodyRect.top + roomUnderBar(body), end: usableBottom() }, { start: cardRect.top, end: cardRect.bottom }, 8);
         if (dy !== 0) body.scrollBy({ top: dy, behavior: 'smooth' });
         // …and then we STAY available, because the composer just measured does not
         // have its final height yet. The gesture that creates the card is a send
@@ -211,7 +212,7 @@ export function useBoardLanding({
         // in the meantime.
         const ro = new ResizeObserver(() => {
           const c = card.getBoundingClientRect();
-          const d = scrollDelta({ start: body.getBoundingClientRect().top, end: usableBottom() }, { start: c.top, end: c.bottom }, 8);
+          const d = scrollDelta({ start: body.getBoundingClientRect().top + roomUnderBar(body), end: usableBottom() }, { start: c.top, end: c.bottom }, 8);
           if (d > 0) body.scrollBy({ top: d, behavior: 'smooth' });
         });
         const composerEl = document.querySelector('[data-testid="board-task-composer"]');

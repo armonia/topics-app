@@ -14,3 +14,6 @@ export const COMPOSER_CARD =
  *  ends in an ellipsis: wrapped, it made the empty field two lines tall. */
 export const COMPOSER_TEXTAREA =
   'flex-1 min-w-[4rem] px-1.5 py-1.5 coarse:py-3 leading-5 bg-transparent text-app-text placeholder-app-placeholder resize-none overflow-y-auto @max-[16rem]:placeholder:whitespace-nowrap @max-[16rem]:placeholder:overflow-hidden @max-[16rem]:placeholder:text-ellipsis';
+
+/** The chat's empty field is one line at every width: what stands beside it changes (the model, a warning), the words never wrap. */
+export const ONE_LINE_PLACEHOLDER = 'placeholder:whitespace-nowrap placeholder:overflow-hidden placeholder:text-ellipsis';

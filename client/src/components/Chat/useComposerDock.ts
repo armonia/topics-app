@@ -318,16 +318,16 @@ export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRe
     descentRef.current = null;
   }, []);
 
-  // A NEW chat is born to be written in: focusing its field steals nothing, an
-  // empty chat has nothing else the user could have focused on purpose, except
-  // its own name.
+  // A NEW chat is born to be written in, but an empty one can already hold a
+  // question: whoever is writing the answer keeps the caret, or the words end
+  // in the message below.
   useEffect(() => {
     if (!isFocused || !composerCentered) return;
     const frame = requestAnimationFrame(() => {
-      if (composerMayTakeFocus(document.activeElement, null)) textareaRef.current?.focus({ preventScroll: true });
+      if (composerMayTakeFocus(document.activeElement, paneRootRef.current)) textareaRef.current?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [isFocused, composerCentered, textareaRef]);
+  }, [isFocused, composerCentered, textareaRef, paneRootRef]);
 
   return { inputAreaHeight, paneHeight, greetingHeight, composerCentered, composerOffset, showGreeting, composerResizeRef, startDescent, settleDescent, bornFromDraft: claimed !== null };
 }
