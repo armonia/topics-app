@@ -150,7 +150,8 @@ describe("what a reduced run keeps", () => {
   });
 
   test("a testid the change removes still selects its specs", () => {
-    const head = { ...BASE_FILES, [`${C}/Board/Chip.tsx`]: '<b data-testid="board-new-name" />' };
+    // Moved, not gone: the spec still names a testid of the client, so only the base of the changed file links it.
+    const head = { ...BASE_FILES, [`${C}/Board/Chip.tsx`]: '<b data-testid="board-new-name" />', [`${C}/Board/Moved.tsx`]: '<b data-testid="board-queue-chip" />' };
     expect(specsOf(pick([m(`${C}/Board/Chip.tsx`)], head))).toContain("chip.spec.ts");
   });
 
