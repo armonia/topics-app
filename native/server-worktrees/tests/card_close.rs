@@ -84,7 +84,8 @@ impl Bench {
         );
         bench.sql(&format!("INSERT INTO worktrees VALUES ('w', '{}', 'work', 'branch', NULL)", text(&bench.wt)));
         let shot = bench.evidence.join("after.png");
-        bench.sql(&format!("INSERT INTO task_comments VALUES ('m', 't', 'see {}', '[\"{0}\"]')", text(&shot)));
+        // Encoded as JSON: the backslashes of a Windows path are escapes there.
+        bench.sql(&format!("INSERT INTO task_comments VALUES ('m', 't', 'see {}', '{}')", text(&shot), json!([text(&shot)])));
         bench
     }
 
@@ -252,12 +253,30 @@ fn a_doubt_keeps_both_folders_and_the_card_says_why() {
         ("nessun Cestino su questo sistema", |_| json!({ "trash": null })),
     ];
     for (reason, prepare) in cases {
+        // Windows cannot say where a process works: these two answers are Unix ones.
+        // What holds a folder there is `a_process_working_in_the_checkout_keeps_it`.
+        if cfg!(windows) && (reason.starts_with("processo nella") || reason.starts_with("processi")) { // allow-italian: text of the card
+            continue;
+        }
         let b = Bench::new();
         let more = prepare(&b);
         let note = b.close(b.host(more));
         assert!(note.contains("Pulizia alla chiusura") && note.contains(reason), "{reason}: {note}");
         b.intact();
     }
+}
+
+/// The Windows guard: a folder somebody works in cannot be renamed, so it stays.
+#[cfg(windows)]
+#[test]
+fn a_process_working_in_the_checkout_keeps_it() {
+    let b = Bench::new();
+    let mut busy = Command::new("ping").args(["-n", "120", "127.0.0.1"]).current_dir(&b.wt).stdout(std::process::Stdio::null()).spawn().expect("ping runs");
+    let note = b.close(b.host(json!({})));
+    let _ = busy.kill();
+    let _ = busy.wait();
+    assert!(note.contains("un processo o un file aperto"), "{note}"); // allow-italian: text of the card
+    b.intact();
 }
 
 #[test]
