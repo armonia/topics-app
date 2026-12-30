@@ -2,6 +2,7 @@
 
 use super::*;
 use std::sync::atomic::AtomicI64;
+use std::sync::{OnceLock, Weak};
 
 const GB: u64 = 1_000_000_000;
 
@@ -12,6 +13,9 @@ struct Machine {
     hot: AtomicBool,
     now: AtomicI64,
     used: AtomicI64,
+    service: OnceLock<Weak<DiskMapService>>,
+    /// The names of the writers were asked with the map locked.
+    held: AtomicBool,
 }
 
 struct Host(Arc<Machine>);
@@ -30,6 +34,8 @@ impl MapHost for Host {
         self.0.hot.load(Ordering::SeqCst)
     }
     fn writer_of(&self, path: &str) -> Value {
+        let service = self.0.service.get().and_then(Weak::upgrade).expect("service");
+        self.0.held.fetch_or(service.saved.try_lock().is_err(), Ordering::SeqCst);
         json!({ "project": path })
     }
     fn now_ms(&self) -> i64 {
@@ -95,6 +101,7 @@ fn fixture(name: &str, roots: &[(&str, &str, Option<u64>)], closed: &[&str]) -> 
     let plans = Arc::new(Mutex::new(Vec::new()));
     let scanner: Arc<dyn RoundRunner> = Arc::new(Scripted(sizes.clone(), plans.clone()));
     let service = DiskMapService::new(dir.clone(), Box::new(Host(machine.clone())), Some(scanner), Arc::new(Disks(machine.clone())), None);
+    machine.service.set(Arc::downgrade(&service)).expect("one service");
     Fixture { service, machine, sizes, plans, dir }
 }
 
@@ -128,6 +135,7 @@ async fn what_grew_in_a_day_is_named_and_the_next_round_is_a_day_later() {
     assert_eq!(map["growth"], json!([{ "path": "/lib", "use": "apps", "bytes": 3 * GB, "sinceHours": 24, "writer": { "project": "/lib" } }]));
     let volume = &map["volumes"][0];
     assert_eq!((volume["grownBytes"].as_u64(), volume["unmeasuredGrownBytes"].as_u64(), volume["sinceHours"].as_u64()), (Some(5 * GB), Some(2 * GB), Some(24)));
+    assert!(!f.machine.held.load(Ordering::SeqCst), "the database was asked with the map locked");
 }
 
 #[tokio::test(start_paused = true)]
@@ -178,7 +186,10 @@ async fn a_round_cut_by_a_restart_goes_on_from_where_it_was() {
     assert_eq!((since(0), since(1)), (None, Some(began as u64)));
     let folders = resumed.lock().roots.values().map(|r| r.folder.measured_at.clone()).collect::<Vec<_>>();
     assert_eq!(folders, [iso_time(began), iso_time(began + 3 * HOUR_MS)]);
+    let whole = || resumed.lock().measured_at.clone();
+    assert_eq!(whole(), Some(iso_time(began)), "as old as its oldest reading");
     resumed.measure().await;
+    assert_eq!(whole(), Some(iso_time(began + 3 * HOUR_MS)));
     assert_eq!(since(2), None);
 
     std::fs::write(f.dir.join("disk-map.json"), cut).expect("written");
