@@ -73,12 +73,8 @@ const mic = (page: Page) => page.evaluate(() => (window as unknown as { __mic: M
 async function openChat(page: Page) {
   await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
   await page.goto(`/?topic=${topicId}`);
-  const field = page.getByTestId("chat-message-input");
-  if (!(await field.isVisible().catch(() => false))) {
-    await page.getByRole("treeitem", { name: new RegExp(NAME) }).first().click({ timeout: 20_000 }).catch(() => {});
-  }
   await expect(page.getByTestId("composer-voice")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("Risposta 12", { exact: false })).toBeInViewport({ timeout: 20_000 });
+  await expect(page.getByTestId("chat-scroll-container").getByText("Risposta 12:", { exact: false }).first()).toBeInViewport({ timeout: 20_000 });
 }
 
 /** A finger on the glass: CDP touch on Chromium, the mouse's pointer elsewhere. */
@@ -287,6 +283,19 @@ for (const [width, height] of [[390, 844], [375, 812]] as const) {
       await expect(voice).toBeVisible();
       await expect.poll(async () => (await box(row)).height).toBeLessThan(64);
       await expect.poll(fromEnd).toBeLessThanOrEqual(2);
+    });
+
+    test(`with the caret in the field, a tap above the card still lands (${width})`, async ({ page }) => {
+      await page.route(`**/api/topics/${topicId}/live-work`, (r) => r.fulfill({ json: { rows: [
+        { kind: "agent", id: "w1", name: "Foto per le schede", runtime: "cli", state: "working", preview: "Edit: Photo.tsx", startedAt: new Date().toISOString() },
+      ] } }));
+      await fakeMicrophone(page);
+      await openChat(page);
+      await page.getByTestId("chat-message-input").tap();
+      await expect(page.getByTestId("composer-row")).toHaveAttribute("data-writing", "");
+      // The tap takes the caret: folding before the click would move the target.
+      await page.getByTestId("chat-work-toggle").tap();
+      await expect(page.getByTestId("chat-work-sheet")).toBeVisible();
     });
 
     test(`a reload with a draft is on two rows from the first frame (${width})`, async ({ page }) => {
