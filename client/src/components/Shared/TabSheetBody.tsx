@@ -189,7 +189,8 @@ export function TabSheetBody({
   useLayoutEffect(() => {
     if (!isMobile) return;
     const written = anchor()?.querySelector<HTMLElement>('[data-testid="mobile-pane-title-text"], [data-testid="pane-tab-label"]');
-    setCutName(!!written && written.scrollWidth > written.clientWidth + 1);
+    // A long name folds on two lines there: what does not fit is cut in height.
+    setCutName(!!written && (written.scrollWidth > written.clientWidth + 1 || written.scrollHeight > written.clientHeight + 1));
   }, [anchor, isMobile, target.label]);
 
   const controls: ControlRenderers = {

@@ -1501,7 +1501,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // on the tab you are already looking at: the first click on another tab
         // still means "bring me there", and the second of a double click on it
         // is a rename. On this one the second click is the field's: a word.
-        const pathTab = hasPathField(pane);
+        // The project's piece of a title is no tab: its click shows the other projects (LAYOUT-TITLE-02).
+        const pathTab = hasPathField(pane) && !crumb;
         const editAddress = (pathTab || (pane.type === 'browser' && !isNewTab)) && isFullyActive
           ? (e: React.MouseEvent) => {
             const edit = pathTab ? () => openTabSheet(pane.id, 'address') : getBrowserPaneChrome(pane.id)?.commands.editAddress;
