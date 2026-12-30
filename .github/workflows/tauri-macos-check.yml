@@ -47,7 +47,7 @@ jobs:
         run: |
           set +e
           cargo test --lib window_ 2>&1 | grep -E "^test |test result|error" ; [ ${PIPESTATUS[0]} = 0 ] || bad=1
-          sed -i '' 's/flight.filter(|_| pictured)/{ let _ = pictured; flight }/' src/window_spaces.rs; git diff --stat
+          sed -i '' 's/|_| pictured/|_| pictured || true/' src/window_spaces.rs; git diff --stat
           echo "=== WITHOUT the cure"; cargo test --lib window_spaces 2>&1 | grep -E "FAILED|panicked|test result|error"
           git checkout -q HEAD -- src
           exit ${bad:-0}
