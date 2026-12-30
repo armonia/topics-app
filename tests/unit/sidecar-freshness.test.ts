@@ -39,7 +39,7 @@ const LIB_RS = readTauriShellSource();
 const CLIENT = read("client/src/lib/sidecarIntegrity.ts");
 const POPOVER = read("client/src/components/Sidebar/VersionPanel.tsx");
 const IT = read("client/src/lib/i18n-settings-it.ts");
-const EN = read("client/src/lib/i18n-en.ts");
+const EN = read("client/src/lib/i18n-settings-en.ts");
 
 /** The base names declared in `bundle.externalBin` (without `binaries/`). */
 const SIDECARS: string[] = (CONF.bundle.externalBin as string[]).map((p) => p.split("/").pop()!);

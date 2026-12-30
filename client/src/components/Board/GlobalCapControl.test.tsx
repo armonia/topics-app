@@ -478,6 +478,7 @@ describe('both surfaces mount it, and neither writes on its own', () => {
     // il difetto per cui il ▾ mostrava «spento» mentre il pannello diceva
     // «acceso».
     expect(s.split('getGlobalDispatch').length - 1).toBe(1);
+    expect(src('useBoardLiveEvents.ts')).not.toContain('getGlobalDispatch');
   });
 
   test('the ⚙ is not gated on having a project, or the general board loses it', () => {
@@ -492,7 +493,7 @@ describe('both surfaces mount it, and neither writes on its own', () => {
     // È la parte che tiene ferma la promessa «un cambio in uno si vede
     // nell'altro»: appena una superficie si riprende la scrittura, si riprende
     // anche il proprio stato, e i due numeri ricominciano a divergere.
-    for (const file of ['TaskDetail.tsx', 'KanbanBoardPane.tsx', 'GlobalCapControl.tsx']) {
+    for (const file of ['TaskDetail.tsx', 'KanbanBoardPane.tsx', 'useBoardLiveEvents.ts', 'GlobalCapControl.tsx']) {
       expect(src(file).includes('setGlobalCap')).toBe(false);
     }
   });
