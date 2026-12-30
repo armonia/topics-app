@@ -7,10 +7,10 @@
  * @covers SYSTEM-DISK-11
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startTarget, type Target } from "./target";
-import type { DiskMachines, DiskMap } from "../../shared/disk-map";
+import type { DiskFolder, DiskMachines, DiskMap } from "../../shared/disk-map";
 
 let target: Target;
 
@@ -23,6 +23,17 @@ afterAll(async () => {
 }, 60_000);
 
 const read = async <T>(path: string, method = "GET"): Promise<T> => (await fetch(target.base + path, { method })).json() as Promise<T>;
+
+/** Asks for a round and waits for its end. */
+async function round(): Promise<DiskMap> {
+  await read("/api/disk-space/map/measure", "POST");
+  for (const until = Date.now() + 90_000; ;) {
+    const map = await read<DiskMap>("/api/disk-space/map");
+    if (!map.measuring) return map;
+    if (Date.now() > until) throw new Error(`the round did not end:\n${target.log().slice(-4000)}`);
+    await Bun.sleep(200);
+  }
+}
 
 describe("disk map", () => {
   test("a round weighs the folders and every used byte is in a use or not measured", async () => {
@@ -57,4 +68,45 @@ describe("disk map", () => {
     expect(volume.uses.reduce((sum, u) => sum + (u.bytes ?? 0), 0) + volume.unmeasuredBytes).toBe(volume.usedBytes);
     expect(volume.overcountBytes).toBe(0);
   }, 60_000);
+
+  test("a round cut by a real restart goes on: what it had read is not read again until the next one", async () => {
+    if (!(await read<DiskMap>("/api/disk-space/map")).scanner) return;
+    const [small, wide] = [join(target.home, "small"), join(target.home, "wide")];
+    mkdirSync(small);
+    writeFileSync(join(small, "before.bin"), Buffer.alloc(64 * 1024, 7));
+    // Wide enough that the kill always lands before its end.
+    for (let a = 0; a < 200; a++) for (let b = 0; b < 200; b++) mkdirSync(join(wide, String(a), String(b)), { recursive: true });
+    writeFileSync(join(target.appDataDir, "disk-map.config.json"), JSON.stringify({ defaults: false, add: [small, wide].map((path) => ({ use: "files", path })) }));
+    const begun = () => (JSON.parse(readFileSync(join(target.appDataDir, "disk-map.json"), "utf8")) as { startedAt: string; underWay?: boolean });
+    // One file for each folder read whole. Those of the case above are not of this round.
+    const state = join(target.appDataDir, "disk-round");
+    const whole = () => readdirSync(state).filter((f) => f.endsWith(".folders"));
+    const earlier = whole();
+    const bytes = (map: DiskMap, path: string) => map.volumes.flatMap((v) => v.uses).flatMap((u): DiskFolder[] => u.folders).find((f) => f.path === path)?.bytes;
+
+    await read("/api/disk-space/map/measure", "POST");
+    for (const until = Date.now() + 60_000; !whole().some((f) => !earlier.includes(f));) {
+      if (Date.now() > until) throw new Error(`no folder was read:\n${target.log().slice(-4000)}`);
+      await Bun.sleep(2);
+    }
+    let cut = begun();
+    await target.restart(() => {
+      cut = begun();
+      expect(whole().filter((f) => !earlier.includes(f)), "the kill came after the second folder").toHaveLength(1);
+      writeFileSync(join(small, "after.bin"), Buffer.alloc(4 * 1024 * 1024, 7));
+    });
+    expect(cut.underWay).toBe(true);
+
+    const resumed = await round();
+    expect(begun().startedAt).toBe(cut.startedAt);
+    expect(resumed.measuredAt).toBeString();
+    expect(resumed.measuredAt! >= cut.startedAt).toBe(true);
+    expect(bytes(resumed, small)).toBeGreaterThanOrEqual(64 * 1024);
+    expect(bytes(resumed, small)).toBeLessThan(4 * 1024 * 1024);
+    expect(bytes(resumed, wide)).toBeNumber();
+
+    const next = await round();
+    expect(begun().startedAt > cut.startedAt).toBe(true);
+    expect(bytes(next, small)).toBeGreaterThanOrEqual(4 * 1024 * 1024);
+  }, 240_000);
 });

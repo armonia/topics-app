@@ -9,6 +9,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 const MAGIC: &[u8; 4] = b"tdr1";
 const ENTER: u8 = 1;
@@ -32,6 +33,17 @@ pub(crate) fn lost(dir: &Path, root: &Path, error: &io::Error) {
 
 fn file_of(dir: &Path, root: &Path) -> PathBuf {
     dir.join(format!("{:016x}.folders", hash(root)))
+}
+
+/// Puts what a round that began at `since` and was cut had read of a root in place
+/// of its state. False when that round never reached it.
+pub(crate) fn resume(dir: &Path, root: &Path, since: SystemTime) -> bool {
+    let done = file_of(dir, root);
+    let writing = done.with_extension("writing");
+    let length = |file: &Path| std::fs::metadata(file).ok().filter(|m| m.modified().is_ok_and(|at| at >= since)).map(|m| m.len());
+    let (kept, cut) = (length(&done), length(&writing));
+    // Cut again while it went over what was already read, a round leaves less than it was given.
+    (cut > kept && std::fs::rename(&writing, &done).is_ok()) || kept.is_some()
 }
 
 /// Drops the files of roots that are no longer weighed, and what a stopped round left.
