@@ -188,8 +188,11 @@ migration di dati sbagliata non ha ritorno.
   secondo, mai meno di dieci minuti); una connessione caduta si ritenta una volta
   e la causa di un fallimento finisce in `<dati>/backups/offsite-failure.json`,
   che la verifica riporta. L'invio va su `<nome>.part` e prende il nome del giorno
-  solo dopo la rilettura. Se il nome del giorno manca (rinomina interrotta), la
-  copia intera sta in `<nome>.old` o `<nome>.part`.
+  solo dopo la rilettura. Se il nome del giorno manca (rinomina interrotta), si
+  prende prima `<nome>.old`; `<nome>.part` solo dopo che `zstd -t` lo ha
+  trovato integro. Un `.part` non verificato viene tolto, ma solo se esiste il
+  nome del giorno o `.old`; `<dati>/backups/offsite.lock` impedisce che due giri
+  lo scrivano insieme.
 
 Nota sulla finestra: un backup pre-migration resta il modo giusto per
 proteggere UNA migration distruttiva nota in anticipo (restore immediato, nome
