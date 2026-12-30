@@ -1,0 +1,3 @@
+# RUSTSRV-13: the native self-test builds the Bun program alone, whatever the server switch says.
+merge_group: tauri step Build server sidecar changed
+push: tauri step Build server sidecar changed

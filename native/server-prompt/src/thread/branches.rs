@@ -37,65 +37,69 @@ impl Thread<'_> {
         content: &str,
         author: &Author,
     ) -> Result<Message, ThreadError> {
-        let max_order = self.max_sort_order(session_key)?;
-        let index = self.next_branch_index(parent_id)?;
-        let id = self.ports.new_id();
-        let optional = |v: &Option<String>| v.clone().map(Value::from).unwrap_or(Value::Null);
-        let stored = object(json!({
-            "id": id,
-            "role": role,
-            "content": content,
-            "timestamp": self.now_iso(),
-            "parentId": parent_id,
-            "branchIndex": index,
-            "authorPersonId": optional(&author.person_id),
-            "authorDeviceId": optional(&author.device_id),
-        }));
-        let params: Params = vec![
-            ("id", text(&id)),
-            ("session_key", text(session_key)),
-            ("role", text(role)),
-            ("content", text(content)),
-            ("partial", SqlValue::Integer(0)),
-            ("timestamp", nullish(stored.get("timestamp"))),
-            ("sort_order", SqlValue::Integer(max_order + 1)),
-            ("parent_id", text(parent_id)),
-            ("branch_index", SqlValue::Integer(index)),
-        ];
-        self.insert(&params, &stored, None)?;
-        self.set_active_branch(parent_id, session_key, index)?;
-        Ok(stored)
+        self.transaction(|| {
+            let max_order = self.max_sort_order(session_key)?;
+            let index = self.next_branch_index(parent_id)?;
+            let id = self.ports.new_id();
+            let optional = |v: &Option<String>| v.clone().map(Value::from).unwrap_or(Value::Null);
+            let stored = object(json!({
+                "id": id,
+                "role": role,
+                "content": content,
+                "timestamp": self.now_iso(),
+                "parentId": parent_id,
+                "branchIndex": index,
+                "authorPersonId": optional(&author.person_id),
+                "authorDeviceId": optional(&author.device_id),
+            }));
+            let params: Params = vec![
+                ("id", text(&id)),
+                ("session_key", text(session_key)),
+                ("role", text(role)),
+                ("content", text(content)),
+                ("partial", SqlValue::Integer(0)),
+                ("timestamp", nullish(stored.get("timestamp"))),
+                ("sort_order", SqlValue::Integer(max_order + 1)),
+                ("parent_id", text(parent_id)),
+                ("branch_index", SqlValue::Integer(index)),
+            ];
+            self.insert(&params, &stored, None)?;
+            self.set_active_branch(parent_id, session_key, index)?;
+            Ok(stored)
+        })
     }
 
     pub fn create_branch_partial_message(&self, session_key: &str, parent_id: &str) -> Result<Message, ThreadError> {
-        let max_order = self.max_sort_order(session_key)?;
-        let index = self.next_branch_index(parent_id)?;
-        let id = self.ports.new_id();
-        let stored = object(json!({
-            "id": id,
-            "role": "assistant",
-            "content": "",
-            "timestamp": self.now_iso(),
-            "partial": true,
-            "streamedAt": self.now_iso(),
-            "parentId": parent_id,
-            "branchIndex": index,
-        }));
-        let params: Params = vec![
-            ("id", text(&id)),
-            ("session_key", text(session_key)),
-            ("role", text("assistant")),
-            ("content", text("")),
-            ("partial", SqlValue::Integer(1)),
-            ("streamed_at", nullish(stored.get("streamedAt"))),
-            ("timestamp", nullish(stored.get("timestamp"))),
-            ("sort_order", SqlValue::Integer(max_order + 1)),
-            ("parent_id", text(parent_id)),
-            ("branch_index", SqlValue::Integer(index)),
-        ];
-        self.insert(&params, &Message::new(), None)?;
-        self.set_active_branch(parent_id, session_key, index)?;
-        Ok(stored)
+        self.transaction(|| {
+            let max_order = self.max_sort_order(session_key)?;
+            let index = self.next_branch_index(parent_id)?;
+            let id = self.ports.new_id();
+            let stored = object(json!({
+                "id": id,
+                "role": "assistant",
+                "content": "",
+                "timestamp": self.now_iso(),
+                "partial": true,
+                "streamedAt": self.now_iso(),
+                "parentId": parent_id,
+                "branchIndex": index,
+            }));
+            let params: Params = vec![
+                ("id", text(&id)),
+                ("session_key", text(session_key)),
+                ("role", text("assistant")),
+                ("content", text("")),
+                ("partial", SqlValue::Integer(1)),
+                ("streamed_at", nullish(stored.get("streamedAt"))),
+                ("timestamp", nullish(stored.get("timestamp"))),
+                ("sort_order", SqlValue::Integer(max_order + 1)),
+                ("parent_id", text(parent_id)),
+                ("branch_index", SqlValue::Integer(index)),
+            ];
+            self.insert(&params, &Message::new(), None)?;
+            self.set_active_branch(parent_id, session_key, index)?;
+            Ok(stored)
+        })
     }
 
     /// Deletes a message and everything under it, and repairs the branches.
