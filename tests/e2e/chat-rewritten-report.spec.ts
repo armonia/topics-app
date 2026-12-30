@@ -316,7 +316,7 @@ test.describe("un resoconto riscritto, le foto", () => {
         await toggle.click();
         await expect(page.getByTestId("previous-versions")).toContainText(ONLY_OLD);
         await page.mouse.move(0, 0);
-        await expect(page.getByText("Versione precedente")).toBeInViewport();
+        await expect(page.getByTestId("previous-versions").getByText("Versione precedente", { exact: true })).toBeInViewport();
         await page.screenshot({ path: join(dir, `${width}-${theme}-open.png`) });
         // The same button, still where it was, closes it.
         await expect(toggle).toBeInViewport();
