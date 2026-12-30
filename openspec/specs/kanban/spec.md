@@ -4139,6 +4139,13 @@ check; `tests/unit/gate-slot-one-per-name.test.ts` per il cancello per nome;
 - **GIVEN** un valore scritto fuori dai limiti (10%-95%), o illeggibile
 - **THEN** vale il limite (o il default 60%), e la percentuale mostrata è quella applicata
 
+#### Scenario: Il server Rust nomina chi tiene la memoria, lettura dopo lettura
+- **GIVEN** il server Rust acceso
+- **WHEN** il dispatcher chiede chi tiene la memoria fuori da Topics
+- **THEN** la lettura parte senza attese e il suo risultato viene tenuto
+- **AND** una lettura che si rompe non impedisce le successive
+
+
 ### Requirement: KANBAN-76 — Una card scelta per un nodo gira LÀ, e torna qui come una card locale
 
 Una card il cui `machine_id` nomina un nodo accoppiato SHALL essere ESEGUITA su
