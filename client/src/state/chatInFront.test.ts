@@ -7,9 +7,9 @@ const real = globalThis.localStorage;
 const kept = new Map<string, string>();
 beforeEach(() => {
   kept.clear();
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } } });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } } });
 });
-afterEach(() => { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: real }); });
+afterEach(() => { Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: real }); });
 
 const PROJECT = '/tmp/shop';
 const save = (layout: unknown) => kept.set(projectLayoutLocalKey(PROJECT), typeof layout === 'string' ? layout : JSON.stringify(layout));
