@@ -29,14 +29,13 @@ const workerClock: StallClock = (onTick) => {
   };
 };
 
-let stop: (() => void) | null = null;
-
-export function startStallReport(clock: StallClock = workerClock, now: () => number = Date.now): void {
-  if (stop || detectShell() !== 'tauri') return;
+/** Called once, at app boot. Returns the stop of the clock. */
+export function startStallReport(clock: StallClock = workerClock, now: () => number = Date.now): () => void {
+  if (detectShell() !== 'tauri') return () => {};
   let lastSentAt: number | null = null;
   // Ticks queued during a stall that is already reported stay silent.
   let reportedUntil = 0;
-  stop = clock((sentAt) => {
+  return clock((sentAt) => {
     const handledAt = now();
     const holeMs = lastSentAt === null ? 0 : sentAt - lastSentAt;
     const lateMs = handledAt - sentAt;
@@ -51,9 +50,4 @@ export function startStallReport(clock: StallClock = workerClock, now: () => num
       hidden: typeof document !== 'undefined' && document.visibilityState === 'hidden',
     });
   });
-}
-
-export function resetStallReportForTests(): void {
-  stop?.();
-  stop = null;
 }
