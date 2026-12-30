@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01, CHANNELS-LATE-01, CHANNELS-JOINED-01, CHANNELS-LAUNCH-READ-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STEER-02, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01, CHANNELS-LATE-01, CHANNELS-JOINED-01, CHANNELS-LAUNCH-READ-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -44,6 +44,11 @@ test("the progress lines that say where the work stands keep their Rust tests", 
 test("the answer to a joined message keeps its Rust test", () => {
   const file = readFileSync(join(SRC, "../tests/steer_reply_after_progress.rs"), "utf8");
   expect(file).toContain("fn the_answer_after_a_joined_message_leaves_as_a_new_message_not_as_an_edit");
+});
+
+test("the late final answer that must ring keeps its Rust test", () => {
+  const file = readFileSync(join(SRC, "../tests/progress_answer_rings.rs"), "utf8");
+  expect(file).toContain("fn an_answer_more_than_a_minute_after_the_first_progress_rings_on_every_channel");
 });
 
 test("the six-hour stall threshold and the resume-round grace keep their Rust tests and constants", () => {

@@ -141,6 +141,21 @@ impl port::DraftPullRequests for Bridge {
     fn repo(&self, cwd: &str) -> Result<String, String> {
         self.ask("githubRepo", json!([cwd])).map(|v| text(&v).unwrap_or_default())
     }
+    fn merged_pull_requests(&self, cwd: &str, repo: &str, branch: &str) -> Result<Vec<merged_pr_proof::BranchPullRequest>, String> {
+        let got = self.ask("mergedPullRequests", json!([cwd, repo, branch]))?;
+        let read = |p: &Value| merged_pr_proof::BranchPullRequest {
+            number: p["number"].as_i64(),
+            state: merged_pr_proof::PullRequestState::Merged,
+            merge_commit: text(&p["mergeCommit"]),
+            head_ref_oid: text(&p["headRefOid"]),
+            merged_at: text(&p["mergedAt"]),
+            into_default: p["intoDefault"].as_bool(),
+        };
+        Ok(got.as_array().into_iter().flatten().map(read).collect())
+    }
+    fn remote_head(&self, cwd: &str, branch: &str) -> Result<Option<String>, String> {
+        self.ask("remoteHead", json!([cwd, branch])).map(|v| text(&v))
+    }
     fn draft_pull_request(&self, cwd: &str, repo: &str, branch: &str, title: &str, body: &str) -> Result<port::DraftRef, String> {
         let got = self.ask("draftPullRequest", json!([cwd, repo, branch, title, body]))?;
         Ok(port::DraftRef { number: got["number"].as_i64().unwrap_or(0), url: text(&got["url"]).unwrap_or_default() })
@@ -340,7 +355,7 @@ fn answer(bridge: &Bridge, memory: &PublishMemory, request: &Value) -> Value {
             let got = merged_pr_proof::fetch_merged_pull_requests(&LocalRunner, repo, get("slug"), get("branch"), std::time::Duration::from_secs(60));
             let carries = merged_pr_proof::merged_pull_request_carries(&got, get("sha"), &|_, head| head == "descendant");
             let list = got.as_ref().ok().map(|pulls| {
-                pulls.iter().map(|p| json!({ "number": p.number, "mergeCommit": p.merge_commit, "headRefOid": p.head_ref_oid, "intoDefault": p.into_default })).collect::<Vec<_>>()
+                pulls.iter().map(|p| json!({ "number": p.number, "mergeCommit": p.merge_commit, "headRefOid": p.head_ref_oid, "mergedAt": p.merged_at, "intoDefault": p.into_default })).collect::<Vec<_>>()
             });
             json!({ "list": list, "error": got.err(), "carries": carries })
         }
@@ -374,7 +389,8 @@ fn answer(bridge: &Bridge, memory: &PublishMemory, request: &Value) -> Value {
             let delivery = Delivery { repo_path: a["repo"].as_str(), branch: get("branch"), mode, commit: a["commit"].as_str(), task_id: a["task"].as_str() };
             let got = publisher.publish(&delivery, now);
             memory.wait_for_cleanups();
-            json!({ "refusal": got.refusal, "prUrl": got.pull_request_url })
+            let merged = got.merged.map(|m| json!({ "number": m.number, "url": m.url, "headRefOid": m.head_ref_oid, "mergeCommit": m.merge_commit, "mergedAt": m.merged_at }));
+            json!({ "refusal": got.refusal, "prUrl": got.pull_request_url, "merged": merged })
         }
         "inMain" => json!([
             released_delivery::commit_in_main(bridge, repo, get("commit")),

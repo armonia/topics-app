@@ -751,7 +751,7 @@ pub(crate) fn call(agent: &ureq::Agent, method: &str, url: &str, body: Option<&V
     crate::prod_guard::check_url(url)?;
     if method == "GET" {
         let (code, v) = crate::revalidate::get(agent.get(url), url).map_err(|e| format!("Topics non risponde: {e}"))?;
-        return Ok((code, v.unwrap_or(Value::Null)));
+        return reply(url, code, v);
     }
     let r = match (method, body) {
         ("POST", Some(b)) => agent.post(url).send_json(b),
@@ -761,8 +761,22 @@ pub(crate) fn call(agent: &ureq::Agent, method: &str, url: &str, body: Option<&V
     };
     let mut r = r.map_err(|e| format!("Topics non risponde: {e}"))?;
     let code = r.status().as_u16();
-    let v = r.body_mut().read_json::<Value>().unwrap_or(Value::Null);
-    Ok((code, v))
+    let v = crate::revalidate::read_body(&mut r);
+    reply(url, code, v)
+}
+
+/// A success whose body cannot be read is an error, logged here because some callers only retry: read as empty, a
+/// chat that grew too heavy looked like a chat with no answer. A failed status keeps its code, whatever its body.
+fn reply(url: &str, code: u16, body: Result<Value, ureq::Error>) -> Result<(u16, Value), String> {
+    match body {
+        Ok(v) => Ok((code, v)),
+        Err(e) if (200..300).contains(&code) && code != 204 => {
+            let why = format!("Topics: unreadable reply on {url}: {e}");
+            eprintln!("{why}");
+            Err(why)
+        }
+        Err(_) => Ok((code, Value::Null)),
+    }
 }
 
 /// Pezzi del contesto di Topics che nelle chat dei canali non servono: le regole del proprietario per il terminale
@@ -3927,6 +3941,49 @@ pub(crate) mod tests {
         assert_eq!(steer_state_of(&cfg, &c, "steer-x"), None);
         // a turn in flight that takes no messages (409 stream_in_flight): the message stays queued
         assert_eq!(steer_into(&cfg, &c, &t), Steered::Refused);
+    }
+
+    /// A Topics that answers every connection with `status` and `body`.
+    fn answering(status: &'static str, body: String) -> String {
+        use std::io::Write;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        std::thread::spawn(move || {
+            for conn in l.incoming() {
+                let Ok(mut c) = conn else { continue };
+                read_request(&mut c);
+                let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        base
+    }
+
+    /// 100 messages of a long chat weighed 13 MB, over the 10 MB ureq reads by default: it came back as an empty 200.
+    ///
+    /// @covers CHANNELS-TURN-READ-01
+    #[test]
+    fn a_reply_heavier_than_ten_megabytes_is_not_read_as_empty() {
+        let body = json!({"messages": [{"role": "assistant", "content": "x".repeat(13 * 1024 * 1024)}]}).to_string();
+        let base = answering("200 OK", body);
+        for (method, sent) in [("GET", None), ("POST", Some(json!({})))] {
+            let (code, v) = call(&http(10), method, &format!("{base}/api/topics/T/messages?limit=60"), sent.as_ref()).unwrap();
+            assert_eq!(code, 200);
+            assert_eq!(v["messages"].as_array().map(Vec::len), Some(1), "{method}");
+        }
+    }
+
+    /// @covers CHANNELS-TURN-READ-01
+    #[test]
+    fn an_unreadable_reply_is_an_error_and_a_failed_status_keeps_its_code() {
+        let torn = answering("200 OK", "{\"messages\": [".into());
+        let refused = answering("404 Not Found", "not here".into());
+        let silent = answering("204 No Content", String::new());
+        for (method, sent) in [("GET", None), ("POST", Some(json!({})))] {
+            let got = call(&http(5), method, &format!("{torn}/x"), sent.as_ref());
+            assert!(got.as_ref().is_err_and(|e| e.contains("/x")), "{method}: {got:?}");
+            assert_eq!(call(&http(5), method, &format!("{refused}/x"), sent.as_ref()), Ok((404, Value::Null)), "{method}");
+        }
+        assert_eq!(call(&http(5), "DELETE", &format!("{silent}/x"), None), Ok((204, Value::Null)));
     }
 }
 

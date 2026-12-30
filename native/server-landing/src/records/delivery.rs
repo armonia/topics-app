@@ -334,6 +334,8 @@ impl Records<'_> {
                 ("delivery_deletions", json!(stat.map(|s| s.deletions))),
             ],
         )?;
+        // The card enters review before git is read: the writer of the commit redraws the sheet.
+        self.board.ensure_delivery_sheet(id);
         Ok(())
     }
 

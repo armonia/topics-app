@@ -477,7 +477,7 @@ async fn a_card_that_changes_chat_while_git_answers_keeps_the_branch_of_the_new_
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_a_person_moves_while_git_answers_stays_where_it_was_put() {
-    let moves: [(&str, Change, Left); 3] = [
+    let moves: [(&str, Change, Left); 4] = [
         (
             "wait-review",
             |c, id| c.execute("UPDATE tasks SET status = 'review', dispatch_state = NULL WHERE id = ?", [id]).map(drop),
@@ -489,6 +489,11 @@ async fn a_card_a_person_moves_while_git_answers_stays_where_it_was_put() {
             ("backlog".into(), None, None, None),
         ),
         ("wait-taken", take, ("in_progress".into(), Some("working".into()), Some("one".into()), None)),
+        (
+            "wait-archived",
+            |c, id| c.execute("UPDATE tasks SET archived = 1 WHERE id = ?", [id]).map(drop),
+            ("in_progress".into(), Some("working".into()), Some("one".into()), None),
+        ),
     ];
     let mut undone = Vec::new();
     for (name, change, put) in moves {
@@ -531,4 +536,13 @@ async fn a_card_is_not_parked_on_a_mail_wait_that_is_over() {
     assert_eq!((left("SELECT status FROM tasks"), left("SELECT COUNT(*) || '' FROM task_comments")), ("backlog".into(), "0".into()));
     db.execute("UPDATE mail_waits SET status = 'open', wake_state = 'none'", []).unwrap();
     assert_eq!(tokio::task::block_in_place(ask).unwrap().wait_reason.as_deref(), Some("mail-wait:w"));
+    // Parked on a live wait: another one does not take the card over.
+    db.execute(
+        "INSERT INTO mail_waits (id, owner_kind, owner_id, mailbox, from_match, since, expires_at, created_at) VALUES ('w2', 'card', ?, 'work', 'other@example.org', 'x', '2999-01-01T00:00:00.000Z', 'x')",
+        [&id],
+    )
+    .unwrap();
+    let second = || board.defer_for_wait(&json!({ "taskId": id, "reason": "mail", "until": "2999-01-01T00:00:00.000Z", "mailWaitId": "w2" }));
+    assert_eq!(tokio::task::block_in_place(second).unwrap_err().code, "already_waiting");
+    assert_eq!(left("SELECT wait_reason FROM tasks"), "mail-wait:w");
 }
