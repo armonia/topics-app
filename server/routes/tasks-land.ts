@@ -55,6 +55,7 @@ import { isHeldByBounceCap } from "../services/tasks/review-bounce";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
 import { cardWorkDirs } from "../services/card-work-dirs";
+import { waitsLine } from "../../shared/waits-on-person"; import { resolveOwnerNames } from "../services/app-settings";
 import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
 import { isReconcilerOn } from "../services/bounce-rounds"; import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
@@ -215,8 +216,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   };
   const reviewerRuns = (projectId: string): boolean => scheduledMinutes(projectId) > 0 || isReconcilerOn(db, projectId);
   /** A card as the automatic land judges it: with who does each of its steps. */
-  const withOwners = <T extends { id: string; projectId: string }>(task: T) =>
-    ({ ...task, ...landOwners(db, task.id, svc.getBoardSettings(task.projectId).dispatchAutoMerge) });
+  const withOwners = <T extends { id: string; projectId: string; description?: string | null }>(task: T) =>
+    ({ ...task, waitsOnOwner: waitsLine(task.description, resolveOwnerNames()) !== null, ...landOwners(db, task.id, svc.getBoardSettings(task.projectId).dispatchAutoMerge) });
   /** The independent review's pace for this card, 0 = it does not run. */
   const reviewMinutesFor = (t: Task): number => {
     if (isHeld(db, t.id) || isReconcilerOn(db, t.projectId)) return 0; // "on": the one reviewer is the reconciler's
