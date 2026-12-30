@@ -68,7 +68,8 @@ async function openChat(page: Page, request: APIRequestContext, id = topicId): P
   // As after a tap on its row: the phone remembers where it was, and a new device starts on the list.
   await page.addInitScript(() => { if (localStorage.getItem("topics-mobile-drawer-collapsed") === null) localStorage.setItem("topics-mobile-drawer-collapsed", "1"); });
   await bands(page);
-  await page.goto(`${E2E_BASE}/topic/${id}`);
+  // The app itself, not `/topic/<id>`: that address is a window of its own, which opens no other page.
+  await page.goto(E2E_BASE);
   await expect(card(page)).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('[data-sidebar][data-drawer="open"]')).toHaveCount(0);
 }
