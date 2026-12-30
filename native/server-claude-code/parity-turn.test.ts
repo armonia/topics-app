@@ -21,7 +21,7 @@ import * as woken from "../../server/providers/claude/woken-turn";
 import { isSubAgentToolName, SidechainTracker } from "../../server/providers/claude/sidechain-tracker";
 import { readMonitorEnd, resolveWakeSource } from "../../server/providers/claude/wake-source";
 import * as session from "../../server/providers/claude-code-session";
-import { extractPrimaryToolArg } from "../../server/providers/partial-tool-input";
+import { extractPartialToolArgs } from "../../server/providers/partial-tool-input";
 import { detectUserInputRequest } from "../../server/providers/ask-user-detector";
 import { hasPriorMessagesInDB } from "../../server/providers/claude/history-replay";
 import { resolveInheritedMcp } from "../../server/providers/mcp-inheritance";
@@ -56,7 +56,7 @@ const PORTS: Record<string, (...args: any[]) => unknown> = {
   readParentToolUseId: (e) => events.readParentToolUseId(e),
   decodePartialStreamEvent: (e) => events.decodePartialStreamEvent(e),
   parseToolInputBuffer: (b) => events.parseToolInputBuffer(b),
-  extractPrimaryToolArg: (b) => extractPrimaryToolArg(b, { open: true }),
+  extractPartialToolArgs: (name, b) => extractPartialToolArgs(name, b),
   detectUserInputRequest: (name, input) => detectUserInputRequest({ name, input }),
   isSpawnedChildSession: (k) => isSpawnedChildSession(k),
   claudeTranscriptPath: (cwd, id) => claudeTranscriptPath(cwd, id),

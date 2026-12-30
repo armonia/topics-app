@@ -5,12 +5,10 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::{js_prefix, js_trim};
+use super::js_trim;
 
 /// How the message that answers a question begins.
-pub fn open_question_answer_lead(id: &str, question: &str) -> String {
-    format!("Answer to open question {} «{question}»:", js_prefix(id, 8))
-}
+pub use topics_server_core::card_questions::answer_lead as open_question_answer_lead;
 
 pub fn answers_open_question(content: &str, id: &str, question: &str) -> bool {
     content.contains(&open_question_answer_lead(id, question))

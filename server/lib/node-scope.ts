@@ -58,13 +58,16 @@ const EXACT = new Set([
   "POST /api/nodes/primary/have",
 ]);
 const RUN = /^\/api\/nodes\/runs\/[^/]+$/;
-const RUN_BUNDLE = /^\/api\/nodes\/runs\/[^/]+\/bundle$/;
+/** What a run brings back beside its report: its branch and the files its own words name. */
+const RUN_FILES = /^\/api\/nodes\/runs\/[^/]+\/(?:bundle|media)$/;
+const RUN_ANSWERS = /^\/api\/nodes\/runs\/[^/]+\/answers$/;
 
 export function isNodeAllowedRequest(pathname: string, method: string): boolean {
   const m = method.toUpperCase();
   if (EXACT.has(`${m} ${pathname}`)) return true;
   if (RUN.test(pathname)) return m === "GET" || m === "DELETE";
-  return m === "GET" && RUN_BUNDLE.test(pathname);
+  if (m === "POST") return RUN_ANSWERS.test(pathname);
+  return m === "GET" && RUN_FILES.test(pathname);
 }
 
 /**

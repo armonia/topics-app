@@ -23,7 +23,7 @@ export interface ReviewSweepDeps {
   afterDelivery: CiPhase["afterDelivery"];
   bounceWithReason: CiPhase["bounceWithReason"];
   reviewPrMergeable?: NonNullable<TasksCore["opts"]>["reviewPrMergeable"];
-  /** The board's reviewer covers classes: a bar with no outcome goes back to the agent, not to a person as a question. */
+  /** The board's reviewer covers classes: a bar with no outcome is never a person's, not even when nobody can take it back. */
   reviewerCovers?: (projectId: string) => boolean;
   /** How many remeasures may run at once: the same cap the checks gate itself holds (default 1). */
   maxConcurrent?: number;
@@ -40,6 +40,15 @@ export interface ReviewSweepDeps {
   githubCiGreen?: (t: Task) => Promise<boolean>;
 }
 
+/** Opening of the question a commit with no verdict leaves when nobody can take it back. */
+export const NO_OUTCOME_ASK = "La barra non dà un esito"; // allow-italian: user-facing board text
+
+/** A question that is somebody's: the sweep's own one does not count, it is taken back as soon as an agent can have the card. */
+const asksSomething = (t: { humanAsk?: string | null }): boolean => {
+  const ask = (t.humanAsk ?? "").trim();
+  return !!ask && !ask.startsWith(NO_OUTCOME_ASK);
+};
+
 export interface RemeasureRecord { commit: string; at: number; tries: number }
 export interface RemeasureStore {
   get(taskId: string): RemeasureRecord | undefined;
@@ -52,8 +61,8 @@ export function sqliteRemeasureStore(db: Database): RemeasureStore {
 }
 
 /** No verdict about the commit this card delivers: never measured on it, or measured with no outcome. */
-export function unmeasuredInReview(t: Task): boolean {
-  if (!t.deliveryCommit || !t.deliveryBranch || (t.humanAsk ?? "").trim()) return false;
+export function unmeasuredInReview(t: Pick<Task, "deliveryBranch" | "deliveryCommit" | "checksState" | "checksCommit"> & { humanAsk?: string | null }): boolean {
+  if (!t.deliveryCommit || !t.deliveryBranch || asksSomething(t)) return false;
   // `null` is the state a node delivery enters review with (never measured once): a card stuck there
   // read as "no verdict yet, nothing to do" forever (11 cards, 26/11) because this only matched the
   // string `"unknown"` the LOCAL gate writes, never the column's own default.
@@ -152,23 +161,22 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
         lastAttemptAt.delete(t.id);
         return;
       }
-      if (!(t.humanAsk ?? "").trim() && deps.reviewerCovers?.(t.projectId)) {
-        // Send back once per commit: the count stays above the cap, so the next sweep lands here again and must not repeat it.
-        if (t.deliveryCommit && prev && prev.tries <= REVIEW_REMEASURE_TRIES + 1) {
-          if (deps.bounceWithReason(t.projectId, t.id, noOutcomeMessage(t.deliveryCommit, REVIEW_REMEASURE_TRIES), { as: "no-outcome" })) {
-            reviewRemeasures.set(t.id, { commit: t.deliveryCommit, at: now, tries: REVIEW_REMEASURE_TRIES + 2 });
-          }
-        }
-        return;
-      }
-      if (!(t.humanAsk ?? "").trim()) {
+      // The commit goes back to the agent, once: two past the cap marks it as done. A person is asked only when nobody
+      // can take it (somebody holds the card, or its work is a person's).
+      if (asksSomething(t) || !t.deliveryCommit || !prev || prev.tries > REVIEW_REMEASURE_TRIES + 1) return;
+      const covers = !!deps.reviewerCovers?.(t.projectId);
+      const ask = (humanAsk: string): void => {
         try {
-          const asked = svc.update({ taskId: t.id, actor: "human", by: "system", projectId: t.projectId, patch: {
-            humanAsk: `La barra non dà un esito su \`${t.deliveryCommit!.slice(0, 8)}\` dopo ${REVIEW_REMEASURE_TRIES} misure: leggi l'ultima riga dei check e decidi se serve un commit nuovo.`,
-          } });
+          const asked = svc.update({ taskId: t.id, actor: "human", by: "system", projectId: t.projectId, patch: { humanAsk } });
           broadcastToAll({ type: "task:updated", projectId: t.projectId, task: asked });
         } catch { /* stays in review either way */ }
-      }
+      };
+      // The question an earlier sweep wrote would keep the card from going back.
+      const asked = !!(t.humanAsk ?? "").trim();
+      if (asked) ask("");
+      const back = deps.bounceWithReason(t.projectId, t.id, noOutcomeMessage(t.deliveryCommit, REVIEW_REMEASURE_TRIES), { as: "no-outcome" });
+      if (back || !covers) reviewRemeasures.set(t.id, { commit: t.deliveryCommit, at: now, tries: REVIEW_REMEASURE_TRIES + 2 });
+      if (!back && !covers) ask(`${NO_OUTCOME_ASK} su \`${t.deliveryCommit.slice(0, 8)}\` dopo ${REVIEW_REMEASURE_TRIES} misure: leggi l'ultima riga dei check e decidi se serve un commit nuovo.`); // allow-italian: user-facing board text
       return;
     }
     lastAttemptAt.set(t.id, { commit: t.deliveryCommit!, at: now });
@@ -244,5 +252,11 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
     return reviewMeasuring.has(taskId);
   }
 
-  return { unmeasuredInReview, remeasureInReview, probeConflict, hasFreeSlot, isMeasuring };
+  /** Will the sweep still measure this commit by itself, or are its tries spent? */
+  function willMeasure(taskId: string, commit: string): boolean {
+    const past = reviewRemeasures.get(taskId);
+    return past?.commit !== commit || past.tries < REVIEW_REMEASURE_TRIES;
+  }
+
+  return { unmeasuredInReview, remeasureInReview, probeConflict, hasFreeSlot, isMeasuring, willMeasure };
 }

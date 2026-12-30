@@ -462,6 +462,11 @@ impl Nodes {
         let (path, method) = (call.pathname.as_str(), call.method.as_str());
         let confined = path.starts_with("/api/nodes/delegated-runs");
         let base = if confined { "/api/nodes/delegated-runs/:id" } else { "/api/nodes/runs/:id" };
+        if method == "POST" && !confined {
+            if let Some(id) = match_one(path, "/api/nodes/runs/:id/answers") {
+                return self.answer_run(call, &id);
+            }
+        }
         let tail = ["/bundle", "/media", ""].into_iter().find(|tail| match_one(path, &format!("{base}{tail}")).is_some());
         let Some(tail) = tail else { return Ok(unclaimed()) };
         let id = match_one(path, &format!("{base}{tail}")).unwrap_or_default();
@@ -504,6 +509,19 @@ impl Nodes {
             if let Err(NotWired(missing)) = self.host.sweep_run_leftovers(&worktree) {
                 eprintln!("[nodes] leftovers of run {id} not swept: not wired: {missing}");
             }
+        }
+        Ok(json_answer(200, json!({ "ok": true, "runId": id })))
+    }
+
+    /// The person's answers to what this run's agent asked while it works: the run is not stopped to take them.
+    fn answer_run(&self, call: &Call, id: &str) -> Routed {
+        let run = id.to_string();
+        let project = self.read(move |db| db.query_row("SELECT project_id FROM tasks WHERE id = ?", [&run], |r| r.get::<_, Option<String>>(0)).optional())?;
+        let Some(project) = project else { return Ok(coded(404, "run not found", "not_found")) };
+        let answers = call.json().unwrap_or(Value::Null)["answers"].clone();
+        let Some(reply) = self.host.answer_card(&project.unwrap_or_default(), id, &answers)? else { return Ok(coded(404, "run not found", "not_found")) };
+        if !reply.ok() {
+            return Ok(passthrough(&reply.body, reply.status));
         }
         Ok(json_answer(200, json!({ "ok": true, "runId": id })))
     }

@@ -63,15 +63,13 @@ const SQL_MIA = estrai("SQL_MIA");
 const SQL_IS_DELIVERY = estrai("SQL_IS_DELIVERY");
 
 /**
- * La `WHERE` della finestra, letta dal sorgente. Since the window became ONE
- * sort with running counts per kind (`parole_so_far`, ...) the WHERE names the
- * subquery's columns through `w.`, so the fixture below keeps that alias and
- * those column names: a WHERE that names a column the fixture never selects
- * throws "no such column" instead of testing the rule.
+ * Which rows the card DRAWS, read from the source. The query brings more of them (the ones that say whether a
+ * delivery is still answered to) and marks these. The rule names the subquery's columns through `w.`, so the
+ * fixture below keeps that alias and those names.
  */
-const WHERE = (() => {
-  const m = TASKS_TS.match(/WHERE w\.rn <= \$\{CARD_COMMENTS_DEPTH\}([\s\S]*?)\n\s*ORDER BY w\.task_id/);
-  if (!m) throw new Error("la WHERE della finestra non e' piu' riconoscibile nei moduli di server/services/tasks/shared");
+const DRAWN = (() => {
+  const m = TASKS_TS.match(/w\.rn <= \$\{CARD_COMMENTS_DEPTH\}([\s\S]*?) AS drawn/);
+  if (!m) throw new Error("the rule of the rows a card draws is no longer recognisable in server/services/tasks/shared");
   return `w.rn <= 3 ${m[1]!.replace(/\s+/g, " ").trim()}`;
 })();
 
@@ -91,7 +89,7 @@ const QUERY = `
       PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid DESC
       ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
   ) w JOIN task_comments c ON c.rowid = w.rid
-  WHERE ${WHERE}
+  WHERE ${DRAWN}
   ORDER BY w.rn DESC`;
 
 function dbWithComments(righe: Array<[string, string, string]>): Database {

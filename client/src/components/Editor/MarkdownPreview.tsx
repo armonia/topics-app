@@ -86,7 +86,7 @@ export default function MarkdownPreview({ content, baseDir, resolveImage, findPa
   return (
     <MarkdownBaseDirContext.Provider value={baseDir}>
       <MarkdownImageResolverContext.Provider value={resolveImage ?? null}>
-        <div ref={rootRef} className="h-full overflow-auto px-6 py-4 prose dark:prose-invert prose-sm max-w-none prose-img:inline-block prose-img:my-1 prose-p:my-2 contain-paint">
+        <div ref={rootRef} className="under-chrome-scroll h-full overflow-auto px-6 py-4 prose dark:prose-invert prose-sm max-w-none prose-img:inline-block prose-img:my-1 prose-p:my-2 contain-paint">
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeRaw]}

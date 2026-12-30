@@ -7,10 +7,9 @@
  * @covers OPENQ-10
  * @covers OPENQ-12
  */
+import { NO_CARDS_DDL, OPEN_QUESTIONS_DDL } from "../db/test-schema";
 import { describe, expect, test, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
-import { readdirSync, readFileSync } from "fs";
-import { join } from "path";
 import { createGoalsRouter } from "./goals";
 import { validateOutbound } from "../../shared/ws-outbound";
 import { USER_ASK_REFUSAL } from "../../shared/ask-class";
@@ -43,8 +42,8 @@ beforeEach(() => {
   db = new Database(":memory:");
   db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT)");
   db.run("CREATE TABLE global_orchestrator_sessions (scope TEXT PRIMARY KEY, topic_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)");
-  const dir = join(import.meta.dir, "..", "db", "migrations");
-  db.run(readFileSync(join(dir, readdirSync(dir).find((f) => f.endsWith("-open-questions.sql"))!), "utf-8"));
+  db.run(OPEN_QUESTIONS_DDL);
+  db.run(NO_CARDS_DDL);
   db.run("INSERT INTO topics (id, session_key) VALUES ('t1', 'topic:aaaaaaaa')");
   broadcasts = [];
   const ctx = {

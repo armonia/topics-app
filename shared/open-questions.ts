@@ -4,6 +4,8 @@ import type { PersonAskClass } from './ask-class';
 export interface OpenQuestion {
   id: string;
   topicId: string;
+  /** The board card whose agent asks: the question is answered on it, and stays with it when its chat changes. */
+  taskId?: string;
   question: string;
   /** Why it is the person's call. Absent on rows asked before the class was required. */
   class?: PersonAskClass;
@@ -11,6 +13,30 @@ export interface OpenQuestion {
   images?: string[];
   options: { label: string; description?: string; recommended?: boolean; image?: string }[];
   createdAt: string;
+}
+
+/** An answer given on the card that the agent has not received yet. `commentId` names this answering: a changed answer has another. */
+export interface OwedAnswer { id: string; question: string; answer: string; commentId: string }
+
+/** The answers owed to an agent, as the one message that hands them over, and the comments it delivers. */
+export interface OwedMessage { text: string; commentIds: string[]; answers: OwedAnswer[] }
+
+/** What a card carries of the questions its agent asks while it goes on (`ask_open_question`). Absent when there are none. */
+export interface CardAsks {
+  /** Asked, and answered on the card. */
+  openQuestions?: OpenQuestion[];
+  /** Answered on the card, and not received by its agent yet. */
+  owedAnswers?: OwedAnswer[];
+}
+
+/** Fewest answers a question on a card offers: with one there is nothing to choose. */
+export const CARD_QUESTION_MIN_OPTIONS = 2;
+
+/** Why a card cannot ask this, in words its agent acts on; null when it can. */
+export function cardQuestionRefusal(options: OpenQuestion['options']): string | null {
+  if (options.length < CARD_QUESTION_MIN_OPTIONS) return 'a question on a card needs 2 to 6 options the person can pick with one click: a free answer is always there. Nothing was asked: ask again with options.';
+  if (!options.some((o) => o.recommended)) return 'a question on a card needs one option with recommended: true, the one you go on with meanwhile. Nothing was asked: ask again with your pick.';
+  return null;
 }
 
 /** WS `open-questions:updated`: the whole open list of the topic. */
@@ -32,6 +58,39 @@ export function openQuestionAnswerLead(q: Pick<OpenQuestion, 'id' | 'question'>)
 /** True when this message answers `q`, also merged with others in one send. */
 export function answersOpenQuestion(content: string, q: Pick<OpenQuestion, 'id' | 'question'>): boolean {
   return content.includes(openQuestionAnswerLead(q));
+}
+
+const CARD_ANSWERS_HEADING = "answers the person gave to this card's questions (act on them now: once its agent has read them here they are not sent again):";
+
+/** One answer as its agent reads it. The whole line is the receipt: the answering it names, and the words closed by their quote. */
+function cardAnswerLine(a: OwedAnswer): string {
+  return `  (${a.commentId.slice(0, 8)}) «${a.question}»: ${JSON.stringify(a.answer)}`;
+}
+
+/**
+ * The answers its agent has not received, as lines for it to read on the card: in `get_task`, before a thread whose length
+ * can cut what follows, and in the refusal of a delivery that does not reply to them.
+ */
+export const cardAnswerLines = (owed: readonly OwedAnswer[] = []): string[] => (owed.length ? [CARD_ANSWERS_HEADING, ...owed.map(cardAnswerLine)] : []);
+
+/** The start of a tool's result that reaches the model whatever its length: the runtimes cut a long one, and the chat keeps it whole. */
+const ALWAYS_READ_CHARS = 20_000;
+
+/** The owed answers these results handed to the agent whole. In doubt an answer is not among them, and is sent. */
+export function answersReadIn(owed: readonly OwedAnswer[], reads: readonly string[]): OwedAnswer[] {
+  return owed.filter((a) => {
+    const line = cardAnswerLine(a);
+    return a.commentId !== '' && reads.some((text) => text.slice(0, ALWAYS_READ_CHARS).includes(line));
+  });
+}
+
+/** These answers as one key: a changed answer is another. */
+export const answersKey = (answers: readonly OwedAnswer[]): string => answers.map((a) => `${a.id}:${a.commentId}`).join();
+
+/** True when this message carries this very answer, and not an earlier one to the same question. */
+export function carriesThisAnswer(content: string, a: Pick<OwedAnswer, 'id' | 'question' | 'answer'>): boolean {
+  const said = `${openQuestionAnswerLead(a)} ${a.answer}`;
+  return `${content}\n\n`.includes(`${said}\n\n`);
 }
 
 /** A message taken apart: what was typed, and the answers to open questions it carries. */

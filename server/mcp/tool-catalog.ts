@@ -486,7 +486,7 @@ export const TOOLS = [
   {
     name: "comment_task",
     description:
-      "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+      "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
     inputSchema: {
       type: "object",
       properties: {

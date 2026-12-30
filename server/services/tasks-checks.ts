@@ -1,4 +1,5 @@
 /** Parsers for the `checks_json` column of a task, split out of tasks.ts (move only). */
+import { readCheckSteps, type CheckStep } from "../../shared/check-steps";
 import type { CheckRun } from "./review-checks";
 
 /**
@@ -29,20 +30,21 @@ export function parseChecksJson(raw: unknown): CheckRun[] | null {
  * perche' la card diceva «check in corso» e basta — segnalato: «se c'e'
  * qualcosa in corso, dovrebbe esserci un progress».
  */
-export function parseChecksProgress(raw: unknown): { done: number; total: number } | null {
+export function parseChecksProgress(raw: unknown): { done: number; total: number; steps?: CheckStep[] } | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
   try {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) || !parsed || typeof parsed !== "object") return null;
     const p = (parsed as { progress?: unknown }).progress;
     if (!p || typeof p !== "object") return null;
-    const { done, total } = p as { done?: unknown; total?: unknown };
+    const { done, total, steps: rawSteps } = p as { done?: unknown; total?: unknown; steps?: unknown };
     // Numeri veri e coerenti, o niente: un «3 su 0» a schermo e' peggio del
     // silenzio, e un NaN attraversa tutto fino alla card.
     if (typeof done !== "number" || typeof total !== "number") return null;
     if (!Number.isFinite(done) || !Number.isFinite(total)) return null;
     if (total <= 0 || done < 0 || done > total) return null;
-    return { done, total };
+    const steps = readCheckSteps(rawSteps);
+    return { done, total, ...(steps.length ? { steps } : {}) };
   } catch { return null; }
 }
 

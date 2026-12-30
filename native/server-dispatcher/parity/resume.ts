@@ -14,11 +14,11 @@ function stubContext(card: Record<string, unknown>, cap: number, sent: string[])
     deps: {
       svc: {
         get: () => ({ task: card }), projectPaused: () => false, setDispatchState: () => card,
-        getBoardSettings: () => ({ dispatchTimeoutMin: 20, dispatchIdleMin: 5 }), claimNudge: () => "",
+        getBoardSettings: () => ({ dispatchTimeoutMin: 20, dispatchIdleMin: 5 }), claimNudge: () => "", owedAnswers: () => null,
       },
       runTurn: async (_key: string, content: string) => { sent.push(content); },
     },
-    heldWritten: new Map(), inFlight: new Map(), log: nothing, noCheckExemptions: new Map(), recordDelegated: nothing,
+    heldWritten: new Map(), inFlight: new Map(), log: nothing, noCheckExemptions: new Map(), carriedAnswers: new Map(), recordDelegated: nothing,
     slotWaits: new Map(), waitingForSlot: new Map(), shared: { resumeStagger: 0, lastAdmissionAt: 0 },
   };
   return {

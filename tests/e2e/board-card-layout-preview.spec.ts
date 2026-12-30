@@ -283,7 +283,7 @@ test.describe("Preview della card della board", () => {
       {
         text: "Le modifiche git diventano un chip che si apre",
         description: "Il pannello a tutta card e' diventato una tendina larga quanto basta, accanto al modello che quelle righe le ha scritte.",
-        status: "review",
+        status: "backlog",
         model: "auto",
       },
       [

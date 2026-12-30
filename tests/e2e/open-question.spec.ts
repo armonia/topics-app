@@ -114,6 +114,7 @@ test.describe("Open question pinned in chat", () => {
     const question = page.getByTestId("open-question").first();
     await expect(question).toBeInViewport({ timeout: 10_000 });
     const options = question.getByTestId("open-question-option");
+    await expect(options, "the recommended one first, asked second").toHaveText([/^Postgres/, "SQLite"]);
     expect((await question.boundingBox())!.height).toBeLessThan(844 / 2);
     await expect(options.first()).toBeVisible();
     await expect(options.first()).toBeInViewport();

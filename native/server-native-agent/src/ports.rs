@@ -186,8 +186,8 @@ pub trait EngineHost: Send + Sync {
     fn is_credit_exhausted(&self, status: u16, body: &str) -> bool;
     /// `detectUserInputRequest` of `providers/ask-user-detector.ts`.
     fn detect_user_input_request(&self, name: &str, input: &serde_json::Value) -> Option<serde_json::Value>;
-    /// `extractPrimaryToolArg(buf, { open: true })` of `providers/partial-tool-input.ts`: key and value.
-    fn extract_primary_tool_arg(&self, buffer: &str) -> Option<(String, String)>;
+    /// `extractPartialToolArgs` of `providers/partial-tool-input.ts`: what a call still being written can show.
+    fn extract_partial_tool_args(&self, name: &str, buffer: &str) -> Option<serde_json::Map<String, serde_json::Value>>;
     /// `PARTIAL_ARGS_EMIT_MS` of `providers/partial-tool-input.ts`.
     fn partial_args_emit_ms(&self) -> u64 {
         50

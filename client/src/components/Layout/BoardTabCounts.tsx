@@ -15,7 +15,7 @@ import { summarizeRunning, type RunningSummary } from '../../../../shared/work-m
 import { useSharedNow } from '../../state/useSharedNow';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
 import { rollupAttention, useLitAttentionRows } from '../../state/attention';
-import { boardLitCards } from '../../state/attentionRollups';
+import { askedOf, boardLitCards } from '../../state/attentionRollups';
 import { trayLitGroups, type TrayGroup } from '../../../../shared/tray-board';
 import type { AttentionTier } from '../../types';
 
@@ -99,8 +99,8 @@ export function useBoardAttention(projectPath?: string): BoardAttention {
   return useMemo(() => {
     if (projectPath && !ownId) return NOTHING_LIT;
     const lit = boardLitCards(rows, tasks, projectId);
-    const { tier, count } = rollupAttention(lit.map((c) => c.attention));
-    return { tier, count, groups: trayLitGroups(lit.map((c) => ({ ...c, projectId: c.projectId ?? '' }))) };
+    const views = lit.map((c) => c.attention);
+    return { tier: rollupAttention(views).tier, count: askedOf(views), groups: trayLitGroups(lit.map((c) => ({ ...c, projectId: c.projectId ?? '' }))) };
   }, [rows, tasks, projectId, ownId, projectPath]);
 }
 

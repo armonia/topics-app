@@ -1,16 +1,18 @@
 /**
  * How a person answers an open question, in the chat strip and in the bell
- * alike: its options (the recommended one first in colour) and, always, an
+ * alike: its options (the recommended one first and green, as on the board's
+ * card: `lib/recommendedAnswer.ts`) and, always, an
  * «Other» field for a free answer (Enter sends). Its pictures scroll above
  * the answers, which stay in reach. Touching a picture only opens it: an
  * answer here leaves at once, so it takes the button, never a picture.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useAnswerKeys } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { isConsentClass } from '../../lib/answerKeys';
 import { ARIA_MOD_ENTER } from '../../lib/shortcutLabel';
+import { RECOMMENDED_VARIANT, recommendedFirst } from '../../lib/recommendedAnswer';
 import { holdsSecretAnswer } from '../../lib/secretAnswer';
 import { questionDraftKey } from '../../state/textDrafts';
 import type { OpenQuestion } from '../../types';
@@ -40,8 +42,9 @@ interface Props {
   consent?: boolean;
 }
 
-export function OpenQuestionAnswer({ question, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true, consent: committing = false }: Props) {
+export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true, consent: committing = false }: Props) {
   const tr = useT();
+  const question = useMemo(() => ({ ...asked, options: recommendedFirst(asked.options, (o) => !!o.recommended) }), [asked]);
   const [busy, setBusy] = useState(false);
   // A card question has no free field and no chat: nothing to keep.
   const secret = useCallback((text: string) => holdsSecretAnswer(question.question, text), [question.question]);
@@ -75,7 +78,7 @@ export function OpenQuestionAnswer({ question, onAnswer, className = '', options
         const button = (
           <Button
             key={opt.label}
-            variant={opt.recommended ? 'primary' : 'secondary'}
+            variant={opt.recommended ? RECOMMENDED_VARIANT : 'secondary'}
             size="lg"
             className={`min-h-11 md:min-h-9 ${pictured && opt.image ? 'w-full' : 'max-md:w-full'}`}
             title={opt.description}

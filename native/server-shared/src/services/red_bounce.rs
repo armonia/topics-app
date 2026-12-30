@@ -164,7 +164,8 @@ pub fn bounces_since_human(board: &dyn BoardText, comments: &[RedBounceComment])
     count_back_to(comments, |c| is_person_word(board, c), |c| from_system(c, &[RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE, DELIVERY_REFUSED_NOTE]))
 }
 
-pub fn red_bounce_verdict(board: &dyn BoardText, card: &RedBounceCard, comments: &[RedBounceComment], turn_live: bool) -> RedBounceVerdict {
+/// `uncapped`: the single count of the reconciler caps the send-back, not this one.
+pub fn red_bounce_verdict(board: &dyn BoardText, card: &RedBounceCard, comments: &[RedBounceComment], turn_live: bool, uncapped: bool) -> RedBounceVerdict {
     let no = |reason: &str| RedBounceVerdict::Stay { bounce: false, reason: reason.into(), exhausted: false };
     if card.archived {
         return no("archived");
@@ -187,7 +188,7 @@ pub fn red_bounce_verdict(board: &dyn BoardText, card: &RedBounceCard, comments:
         return no("the card asks a person something");
     }
     let done = bounces_since_human(board, comments);
-    if done >= MAX_AUTO_BOUNCES {
+    if !uncapped && done >= MAX_AUTO_BOUNCES {
         return RedBounceVerdict::Stay { bounce: false, reason: format!("{done} bounces already, a person decides"), exhausted: true };
     }
     RedBounceVerdict::Bounce { bounce: true, round: done + 1 }

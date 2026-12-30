@@ -9,6 +9,7 @@ import { OptionEnter, OptionNumber } from './AnswerHints';
 import { SendAnswer } from '../Shared/SendAnswer';
 import { clearAskDraft, readAskDraft, writeAskDraft } from './askDraft';
 import { readRecommendation } from './questionAnswers';
+import { RECOMMENDED_CHIP, recommendedFirst } from '../../lib/recommendedAnswer';
 import { HelpCircle, Send, ChevronRight, ArrowRight } from 'lucide-react';
 import type { ToolUserResponse, UserInputSchema, AskUserQuestionItem } from '../../types';
 import { isActionsPanel, isPlanApprovalSchema, PLAN_EDIT_KEY } from '../../../../shared/plan-decision';
@@ -166,11 +167,8 @@ const OTHER = 'Other';
 /** What it is called for whoever reads it: a key, so it follows the choice. */
 const OTHER_LABEL_KEY = 'ask.other';
 
-// Recognising the recommended option lives in `questionAnswers.ts`: the answer
-// already given needs the same clean label.
-
 function QuestionsForm({
-  questions, toolCallId, submitting, error, onSubmit, planText, sessionKey, inDeck,
+  questions: asked, toolCallId, submitting, error, onSubmit, planText, sessionKey, inDeck,
 }: {
   inDeck?: boolean;
   questions: AskUserQuestionItem[];
@@ -182,6 +180,7 @@ function QuestionsForm({
   planText?: string;
 }) {
   const tr = useT();
+  const questions = useMemo(() => asked.map((q) => ({ ...q, options: recommendedFirst(q.options, (o) => readRecommendation(o).isRecommended) })), [asked]);
   // Selected option labels per question (keyed by question text). "Other" is a
   // sentinel entry resolved to `otherText`. A single-select question holds at
   // most one label; a `multiSelect` one holds any number — the wire format
@@ -509,7 +508,7 @@ function QuestionsForm({
                       <span
                         data-testid="ask-recommended"
                         title={tr('ask.recommended.hint')}
-                        className="text-mini leading-none uppercase tracking-wide px-1.5 py-0.5 rounded bg-primary/12 text-primary"
+                        className={`text-mini leading-none uppercase tracking-wide px-1.5 py-0.5 rounded ${RECOMMENDED_CHIP}`}
                       >
                         {tr('ask.recommended')}
                       </span>
