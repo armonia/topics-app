@@ -467,6 +467,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "ANY /": "owner",
   "ANY /index.html": "owner",
   // server/routes/tasks-board-feedback.ts
+  "POST /api/boards/:projectId/tasks/:taskId/answers": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/comments": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/review": "owner",
   // server/routes/tasks-board-settings.ts
@@ -481,7 +482,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/boards/:projectId/intake/suggest": "owner",
   "POST /api/boards/:projectId/scheduled-cards": "owner",
   "POST /api/boards/:projectId/tasks": "owner",
-  "POST /api/boards/:projectId/tasks/:taskId/answers": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/deploy": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/land": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/merge": "owner",
