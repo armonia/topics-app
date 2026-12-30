@@ -1,0 +1,39 @@
+# Throwaway: does the program of the shell's tests start on Windows, with the cure and without it.
+name: throwaway windows shell tests
+on:
+  push:
+    branches: ['throwaway/windows-shell-tests']
+jobs:
+  tests:
+    name: ${{ matrix.cure }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        cure: [with, without]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-tauri/src-tauri
+          key: windows-latest
+          save-if: false
+      - name: Placeholders for the embedded client and the sidecars
+        shell: bash
+        run: |
+          mkdir -p public && echo '<html></html>' > public/index.html
+          cd desktop-tauri/src-tauri
+          triple="$(rustc -vV | sed -n 's/host: //p')"
+          mkdir -p binaries
+          for s in topics-server pty-bridge webrtc-bridge turn-host; do touch "binaries/$s-$triple.exe"; done
+      - name: Without the cure
+        if: matrix.cure == 'without'
+        shell: bash
+        run: |
+          sed -i '/^#\[cfg(test)\]$/{N;/fn tell_windows() {}/d}' desktop-tauri/src-tauri/src/browser_audio.rs
+          sed -i '/^#\[cfg(not(test))\]$/d' desktop-tauri/src-tauri/src/browser_audio.rs
+          grep -n "tell_windows\|cfg(" desktop-tauri/src-tauri/src/browser_audio.rs | head -20
+      - run: cargo test --lib
+        working-directory: desktop-tauri/src-tauri
