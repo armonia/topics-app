@@ -219,6 +219,24 @@ async fn a_turn_opened_while_the_task_is_in_line_reports_nothing() {
     assert_eq!(notices(&r).len(), 1);
 }
 
+/// A retired child resumed while every seat is taken: the caller is answered at once, so
+/// it has no reason to send the same task again.
+///
+/// @covers SUBAGENT-18
+#[tokio::test(start_paused = true)]
+async fn a_send_that_waits_its_place_is_answered_at_once() {
+    let (_d, r) = setup(Timings::default());
+    let key = spawn(&r, "queued-kid", "/w");
+    settle(10).await;
+    r.fake.finish(&key, TurnEnd::EndTurn, None, None);
+    settle(500).await;
+    lock(&r.fake.world).route = Route { mode: "line".into(), ..Route::default() };
+    let row = r.fake.store.get("queued-kid").unwrap();
+    let sent = tokio::time::timeout(Duration::from_secs(1), r.subagents.send_to_native_child(&row, "more", None)).await;
+    assert!(sent.expect("the send is answered while the task is in line").is_ok());
+    assert_eq!(lock(&r.fake.world).chat_calls, 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_spent_chat_starts_no_other_child() {
     let (_d, r) = setup(Timings::default());

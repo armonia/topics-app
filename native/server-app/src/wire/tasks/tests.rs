@@ -5,7 +5,6 @@ use topics_server_core::rusqlite::Connection;
 use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
 use topics_server_tasks::ports::{CardPorts, Clock, CommentPorts, WritePorts};
-#[cfg(unix)]
 use topics_server_tasks::side::cards::step_owners::{take_card, Signature};
 use topics_server_tasks::{CreateTaskInput, TaskService, UpdateArgs};
 
@@ -381,12 +380,6 @@ fn take(db: &Connection, id: &str) -> topics_server_core::rusqlite::Result<()> {
 /// left with.
 #[cfg(unix)]
 async fn wait_while_git_is_slow(name: &str, change: Change) -> Left {
-    wait_from(name, None, change).await
-}
-
-/// [`wait_while_git_is_slow`], on a card that `before` changed ahead of the wait.
-#[cfg(unix)]
-async fn wait_from(name: &str, before: Option<Change>, change: Change) -> Left {
     let board = board(name);
     let repo = working_chat(&board, "one", "card/one");
     working_chat(&board, "two", "card/two");
@@ -394,13 +387,9 @@ async fn wait_from(name: &str, before: Option<Change>, change: Change) -> Left {
     let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
     db.execute("UPDATE tasks SET status = 'in_progress', dispatch_state = 'working', assigned_topic_id = 'one' WHERE id = ?", [&id]).unwrap();
 
-    if let Some(before) = before {
-        before(&db, &id).unwrap();
-    }
-
     let slow = SlowGit::on(&repo);
     let (waiter, args) = (board.clone(), json!({ "taskId": id, "reason": "CI", "minutes": 15 }));
-    let waiting = tokio::task::spawn_blocking(move || waiter.defer_for_wait(&args).unwrap());
+    let waiting = tokio::task::spawn_blocking(move || waiter.defer_for_wait(&args));
     let stopped = tokio::task::spawn_blocking(move || slow.stopped()).await.unwrap();
     let (asked, card) = (std::time::Instant::now(), id.clone());
     let other = board.app.ctx.db.write(move |c| change(c, &card));
@@ -412,7 +401,10 @@ async fn wait_from(name: &str, before: Option<Change>, change: Change) -> Left {
     println!("the other write took {took:?}");
     let sql = "SELECT status, dispatch_state, assigned_topic_id, prior_branch FROM tasks WHERE id = ?";
     let left: Left = db.query_row(sql, [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
-    assert_eq!((&answered.status, &answered.dispatch_state), (&left.0, &left.1), "the agent is told the card as it is");
+    match answered {
+        Ok(card) => assert_eq!((&card.status, &card.dispatch_state), (&left.0, &left.1), "the agent is told the card as it is"),
+        Err(refusal) => assert_eq!(refusal.code, "card_changed", "a card in a person's hands"),
+    }
     left
 }
 
@@ -473,15 +465,20 @@ async fn a_card_a_person_moves_while_git_answers_stays_where_it_was_put() {
     assert!(undone.is_empty(), "the wait undid the move: {undone:?}");
 }
 
-/// Only a hold taken while git answers stops the wait: a card that was a person's before
-/// is put to wait as its agent asks.
+/// A card in a person's hands is not parked under them, as the Bun routes answer.
 ///
-/// @covers RUSTSRV-10
-#[cfg(unix)]
+/// @covers RUSTSRV-16
 #[tokio::test(flavor = "multi_thread")]
-async fn a_card_already_taken_before_git_is_asked_is_put_to_wait() {
-    let kept = wait_from("wait-held", Some(take), |c, id| c.execute("UPDATE tasks SET priority = 2 WHERE id = ?", [id]).map(drop)).await;
-    assert_eq!(kept, waiting_on("card/one"));
+async fn a_card_a_person_holds_is_not_put_to_wait() {
+    let board = board("wait-held");
+    let db = connection(&board);
+    let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+    db.execute("UPDATE tasks SET status = 'in_progress', dispatch_state = 'working' WHERE id = ?", [&id]).unwrap();
+    assert!(take_card(&db, &id, Signature { actor: "user", quote: None }).unwrap());
+    let ask = || board.defer_for_wait(&json!({ "taskId": id, "reason": "CI", "minutes": 15 }));
+    assert_eq!(tokio::task::block_in_place(ask).unwrap_err().code, "card_changed");
+    let status: String = db.query_row("SELECT status FROM tasks", [], |r| r.get(0)).unwrap();
+    assert_eq!(status, "in_progress");
 }
 
 /// The door the routes use without a dispatcher: nothing is written of a wait that is over.

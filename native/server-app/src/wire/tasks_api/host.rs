@@ -25,6 +25,7 @@ use super::{arg, not_wired, Env};
 
 pub(in crate::wire) mod card;
 mod cut;
+pub(in crate::wire) use cut::kill_tree;
 pub(in crate::wire::tasks_api) use card::spawner;
 mod git;
 pub(super) mod local_waits;
