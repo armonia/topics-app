@@ -113,11 +113,12 @@ describe('openNotifyToken: il click che torna dal guscio', () => {
 
   test('token di TOPIC: apre la tab della conversazione', async () => {
     expect(openNotifyToken(`topic_${TOPIC_ID}`)).toBe(true);
-    for (let i = 0; i < 200 && !events.some((e) => e.type === 'topics:open-topic'); i++) {
+    for (let i = 0; i < 200 && !events.some((e) => e.type === 'topics:reveal-linked'); i++) {
       await new Promise((r) => setTimeout(r, 2));
     }
     // `topics:open-tab` is the focus intent the gate arms before routing.
-    expect(events.map((e) => e.type)).toEqual(['topics:open-tab', 'topics:open-topic']);
+    // `topics:reveal-linked` closes the column on a phone, or the chat would open behind it.
+    expect(events.map((e) => e.type)).toEqual(['topics:open-tab', 'topics:open-topic', 'topics:reveal-linked']);
     expect(events[1]?.detail).toEqual({ topicId: TOPIC_ID, mode: 'permanent' });
   });
 
