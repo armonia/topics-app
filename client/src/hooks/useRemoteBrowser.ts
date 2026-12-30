@@ -5,6 +5,7 @@ import type { RemoteField } from '../../../shared/browser-keyboard-field';
 import { serverWsBase, serverHttpBase } from '@/lib/shell/net';
 import { createDomEventJoiner } from '../lib/domEventJoiner';
 import { browserClientId } from '../lib/browserClientId';
+import { toLoaderUrl } from '../lib/browserNavUrl';
 import { BOOT_READ_TTL_MS, coalescedFetch } from '../lib/coalesceFetch';
 import { attachViewerChannel, pushViewerCount } from '../lib/viewerCountBus';
 import { mapCoordinates } from './browserCoords';
@@ -1354,7 +1355,7 @@ function rememberFramable(url: string, framable: boolean): void {
     armLoadingWatchdog();
     markActive();
     if (connectionStateRef.current === 'connected' && wsRef.current?.readyState === WebSocket.OPEN) {
-      const msg: BrowserWsMessage = { type: 'nav', url, phase: 'request' };
+      const msg: BrowserWsMessage = { type: 'nav', url: toLoaderUrl(url), phase: 'request' };
       try {
         wsRef.current.send(JSON.stringify(msg));
         return;
@@ -1363,7 +1364,7 @@ function rememberFramable(url: string, framable: boolean): void {
       }
     }
     // REST fallback. interact does getOrCreate — intentional for navigate.
-    interact({ action: 'navigate', url }).then(() => {
+    interact({ action: 'navigate', url: toLoaderUrl(url) }).then(() => {
       if (connectionStateRef.current === 'fallback-http') {
         fetchScreenshot();
         fetchInfo();
