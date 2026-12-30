@@ -9,7 +9,8 @@ Un tocco fuori dal riquadro lo richiude solo a tocco finito: ciò che si è tocc
 
 Con l'ultimo messaggio in fondo, la chat resta in fondo quando il riquadro cresce. Al ricarico con una
 bozza il primo fotogramma è già su due righe. Sul telefono col dito, aprire una chat NON SHALL mettere il
-cursore nel campo da sé. Il tetto di altezza è quello di CHAT-FIELD-01. Da 768 px in su non cambia niente.
+cursore nel campo da sé. In una finestra stretta col mouse il cursore arriva da sé, e il primo fotogramma
+SHALL avere già le due righe che terrà. Il tetto di altezza è quello di CHAT-FIELD-01. Da 768 px in su non cambia niente.
 
 #### Scenario: tocco il campo vuoto
 - **GIVEN** una chat a 390 px col campo vuoto, su una riga

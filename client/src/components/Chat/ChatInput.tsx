@@ -352,6 +352,8 @@ interface ChatInputProps {
    * notes). Same gate as ChatPane's ⌘U handler.
    */
   isFocused: boolean;
+  /** The pane is about to hand the caret over: the card already has the shape it takes with it. */
+  caretDue: boolean;
   /** Whether the text outgrows the field, and the switch between its two sizes (`useComposerFieldHeight`). */
   fieldHeight: ComposerFieldHeight;
   topic: Topic;
@@ -459,6 +461,7 @@ export interface ComposerControls {
 export function ChatInput({
   isMobile,
   isFocused,
+  caretDue,
   fieldHeight,
   topic,
   currentMessages,
@@ -1666,7 +1669,7 @@ export function ChatInput({
               data-testid="composer-row"
               data-filled={hasContent ? '' : undefined}
               // A disabled field (uploading) does not always say it lost the caret.
-              data-writing={caret.inside && !uploading ? '' : undefined}
+              data-writing={(caret.inside || caretDue) && !uploading ? '' : undefined}
               onFocus={caret.onFocus}
               onBlur={caret.onBlur}
               // A tap on «+», the model or the ring must not take the caret: the
