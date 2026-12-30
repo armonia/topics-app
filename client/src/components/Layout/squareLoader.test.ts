@@ -3,7 +3,7 @@
  * 50 bodies on one clock stay under 2 ms of work per frame, and a hidden
  * window draws nothing at all.
  *
- * @covers LAYOUT-33
+ * @covers LAYOUT-33 IDLE-07
  */
 import { describe, expect, test } from "bun:test";
 import { loaderOutcomeInkClass } from "./loaderState";
@@ -85,6 +85,111 @@ describe("square loader clock", () => {
     const draws = clock.stats.draws - settled;
     expect(draws).toBeGreaterThan(80);
     expect(draws).toBeLessThanOrEqual(60 + 31);
+  });
+
+  /** A display of `hz` frames a second with a timer beside it, two seconds of settled bodies: frames asked for, and when something was painted. */
+  function display(activities: LoaderActivity[], hz: number, { size = 12, sleeps = true } = {}) {
+    let pending: ((ms: number) => void) | null = null;
+    let timer: { at: number; cb: (now: number) => void } | null = null;
+    let now = 1000;
+    let painted: number[] = [];
+    const ctx: LoaderContext = { ...fakeContext({ fills: 0, clears: 0 }), clearRect: () => { if (painted.at(-1) !== now) painted.push(now); } };
+    const clock = createLoaderClock({
+      raf: (cb) => { pending = cb; return 1; },
+      cancel: () => { pending = null; },
+      hidden: () => false,
+      ...(sleeps && { later: (cb: (now: number) => void, wait: number) => { timer = { at: now + wait, cb }; return () => { timer = null; }; } }),
+    });
+    for (const activity of activities) clock.add({ body: new LoaderBody(size, ctx, { scale: 2 }), activity: () => activity, color: () => "red" });
+    let frames = 0;
+    const seconds = (from: number, to: number): void => {
+      for (let i = Math.round(from * hz); i < Math.round(to * hz); i++) {
+        const frameAt = 1000 + (i * 1000) / hz;
+        // Every timer that ends before this frame, in order.
+        for (let due = timer; due && due.at <= frameAt; due = timer) { timer = null; now = due.at; due.cb(now); }
+        now = frameAt;
+        const cb = pending;
+        pending = null;
+        if (cb) { frames++; cb(now); }
+      }
+    };
+    seconds(0, 3);
+    frames = 0;
+    painted = [];
+    seconds(3, 5);
+    return { frames, painted };
+  }
+
+  test("settled small bodies ask only for the frames they paint on, and paint at the same moments", () => {
+    const eight: LoaderActivity[] = ["think", "think", "tool", "write", "sync", "wait", "search", "think"];
+    const always = display(eight, 60, { sleeps: false });
+    const asleep = display(eight, 60);
+    expect(always.frames).toBe(120);
+    expect(asleep.frames).toBe(asleep.painted.length);
+    expect(asleep.frames).toBeLessThanOrEqual(61);
+    expect(asleep.painted).toEqual(always.painted);
+    // A faster display costs no more.
+    expect(display(eight, 120).frames).toBeLessThanOrEqual(61);
+  });
+
+  test("bodies that wait for the person ask for a few frames a second, not for sixty", () => {
+    expect(display(["wait", "wait", "wait"], 60, { sleeps: false }).frames).toBe(120);
+    const { frames } = display(["wait", "wait", "wait"], 60);
+    expect(frames).toBeGreaterThan(0);
+    expect(frames).toBeLessThan(24);
+  });
+
+  test("after the computer slept the clock takes one step, not a night of them", () => {
+    let pending: ((ms: number) => void) | null = null;
+    let timer: { at: number; cb: (now: number) => void } | null = null;
+    let ms = 1000;
+    const clock = createLoaderClock({
+      raf: (cb) => { pending = cb; return 1; }, cancel: () => { pending = null; }, hidden: () => false,
+      later: (cb, wait) => { timer = { at: ms + wait, cb }; return () => { timer = null; }; },
+    });
+    clock.add({ body: new LoaderBody(12, fakeContext({ fills: 0, clears: 0 }), { scale: 2 }), activity: () => "wait", color: () => "red" });
+    const turn = (): void => {
+      ms += 1000 / 60;
+      for (let up = timer; up && up.at <= ms; up = timer) { timer = null; up.cb(ms); }
+      const cb = pending; pending = null; cb?.(ms);
+    };
+    for (let i = 0; i < 200; i++) turn();
+    ms += 8 * 3600_000;
+    const before = clock.stats.draws;
+    for (let i = 0; i < 60; i++) turn();
+    expect(clock.stats.draws - before).toBeLessThanOrEqual(32);
+    expect(clock.stats.draws).toBeGreaterThan(before + 20);
+  });
+
+  test("a body that needs every frame still gets every frame", () => {
+    expect(display(["think"], 60, { size: 32 }).painted.length).toBe(120);
+  });
+
+  test("a step that leaves the image as it is paints nothing, and one that changes it paints", () => {
+    const image = { now: "", light: 1 };
+    const ctx: LoaderContext = {
+      clearRect: () => { image.now = ""; }, beginPath: () => {}, fill: () => {}, fillStyle: "",
+      set globalAlpha(v: number) { image.light = v; }, get globalAlpha() { return image.light; },
+      roundRect: (x, y, w) => { image.now += `${x},${y},${w},${Math.round(image.light * 255)};`; },
+    };
+    for (const activity of ["think", "search", "write", "sync", "wait", "rest"] as const) {
+      const body = new LoaderBody(12, ctx, { scale: 2 });
+      let kept = 0;
+      for (let i = 0; i < 300; i++) {
+        body.step(activity, 5 + i / 30, 1 / 30);
+        const shown = image.now;
+        const isNew = body.changed("red");
+        expect(body.paint()).toBe(isNew);
+        const left = image.now;
+        // What stays on the canvas is what painting would have drawn.
+        body.draw("red");
+        expect(left).toBe(image.now);
+        if (!isNew) { kept++; expect(shown).toBe(left); }
+      }
+      expect(kept).toBeGreaterThan(20);
+      // Another ink is another image.
+      expect(body.changed("blue")).toBe(true);
+    }
   });
 
   test("with no loader registered the clock does not schedule a frame", () => {
