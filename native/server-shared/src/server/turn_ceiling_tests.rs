@@ -381,3 +381,14 @@ async fn a_turn_long_in_line_keeps_its_age_across_a_restart() {
     drop(restarted(&host));
     assert!(host.marks.lock().unwrap().is_empty());
 }
+
+/// @covers TURN-CEILING-09
+#[test]
+fn a_chat_is_read_once_however_many_turns_ask() {
+    let (once, reads) = (OncePerLook::default(), AtomicUsize::new(0));
+    let ask = |chat: &str, at: i64| once.read(chat, at, || reads.fetch_add(1, Ordering::SeqCst) == 0);
+    assert!((0..20).all(|i| ask("a", i)));
+    assert!(!ask("b", 20));
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
+    assert!(!ask("a", 1_000), "a later look reads again");
+}

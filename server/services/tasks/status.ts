@@ -23,7 +23,7 @@ import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_S
 import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { isNodeChildRun } from "../node-child-run";
 import { announceTaskClosed } from "../card-close";
-import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
+import { mailWaitHoldSql, refuseSecondMailWait } from "../../mail/waits/claim-hold";
 import { agentBarSql, agentBarred, isHeld } from "../step-owners";
 import { AUTO_MERGE_INTENT_VALUES } from "../../../shared/step-owners";
 import { reportClosesItself } from "../../schedule/recurring-report";
@@ -1295,6 +1295,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
         const ts = now();
         const untilMs = Date.parse(until);
         if (!Number.isFinite(untilMs)) throw new TaskServiceError("invalid_input", "until is not a date");
+        refuseSecondMailWait(db, taskId, mailWaitId);
         const note = (reason?.trim() || "In attesa di una mail") + `. La card resta ferma fino all'arrivo della mail o alla scadenza (${until}), senza turni a vuoto.`;
         try { this.addComment({ taskId, author: by ?? "agent", content: note, agentNote: true }); } catch { /* dedupe/best-effort */ }
         db.prepare(

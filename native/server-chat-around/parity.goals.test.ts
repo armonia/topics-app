@@ -315,6 +315,12 @@ test("the turn-end hook under its brakes", async () => {
   const inputs = [
     base, { ...base, endedCleanly: false }, { ...base, pendingAsk: true }, { ...base, subagentChat: true }, { ...base, goalOwnsTurn: true },
     { ...base, chainLength: 3 }, { ...base, chainLength: 10 }, { ...base, turnLastRowId: "old" }, { ...base, turnLastRowId: null },
+    // What is owed: merged, replaced by the same hook, sent late with no new request.
+    { ...base, turnLastRowId: "old", askedBy: { hook: "retro" } }, { ...base, turnLastRowId: "old", text: "file the card", askedBy: { hook: "defer" } },
+    { ...base, turnLastRowId: "old", text: "file it now", askedBy: { hook: "defer" } }, { ...base, text: "" }, { ...base, text: "" },
+    // Two hooks in one turn end, one entry each; then one of them alone.
+    { ...base, turnLastRowId: "old", text: "when\n\ncard", requests: [{ text: "when", askedBy: { hook: "eta", endOfWork: true } }, { text: "card", askedBy: { hook: "defer" } }] },
+    { ...base, text: "card now", askedBy: { hook: "defer" } },
   ];
   const { path, db } = thread([["u1", "user", "go", null], ["a1", "assistant", "done", null]]);
   for (const input of inputs) {

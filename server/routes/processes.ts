@@ -23,8 +23,8 @@ import { commandGroupHooks, commandServiceWatch, settleJobRun, settlePersonRun, 
 import { bumpProcessDetection } from "./processes-detection";
 import { addToRecent, appendOutput, endOfRow, trimRecent } from "./processes-output";
 import { SCRIPTS_CACHE_TTL, exitPathOf, invalidateScriptsCache, loadProcessRegistry, logPathOf, pidStartTime, saveState } from "./processes-persist";
-// Evaluated for its hook: it installs the registry restore that loadProcessRegistry runs.
-import "./processes-restore";
+// Also installs, when evaluated, the registry restore that loadProcessRegistry runs.
+import { recallScript } from "./processes-restore";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { finishBackgroundShell, sweepOrphanedShellTree } from "./processes-shells";
 import { broadcastScriptsUpdate, getPortsForProcesses, notifyScriptOutput, publicRow } from "./processes-snapshot";
@@ -524,8 +524,9 @@ export function createProcessesRouter(ctx: AppContext, options: { productionRoot
     const endMatch = method === "GET" && pathname.match(/^\/api\/scripts\/([^/]+)\/end$/);
     if (endMatch) {
       const sp = getScript(endMatch[1]);
-      const end = sp ? endOfRow(sp) : forgottenEnds.get(endMatch[1]);
-      if (!end) return json({ error: "Process not found" }, 404);
+      const found = sp ? endOfRow(sp) : forgottenEnds.get(endMatch[1]);
+      if (!found) return json({ error: "Process not found" }, 404);
+      const { owner: _owner, ...end } = found;
       return json(end);
     }
 
@@ -564,7 +565,7 @@ export function createProcessesRouter(ctx: AppContext, options: { productionRoot
         const sessionKey = decodeURIComponent(m[1]);
         const r = resolveSessionCwd(sessionKey);
         if ("error" in r) return r.error;
-        const sp = getScript(m[2]);
+        const sp = getScript(m[2]) ?? recallScript(m[2]);
         if (!sp || sp.projectPath !== r.path || isPersonRun(sp) || isJobRun(sp)) {
           return json({ error: "Process not found in this project" }, 404);
         }
@@ -593,7 +594,8 @@ export function createProcessesRouter(ctx: AppContext, options: { productionRoot
         const r = resolveSessionCwd(sessionKey);
         if ("error" in r) return r.error;
         const id = decodeURIComponent(m[2]);
-        const sp = getScript(id) ?? getScript(shellProcessKey(sessionKey, id));
+        const shellKey = shellProcessKey(sessionKey, id);
+        const sp = getScript(id) ?? getScript(shellKey) ?? recallScript(id) ?? recallScript(shellKey);
         if (!sp || sp.projectPath !== r.path || isPersonRun(sp) || isJobRun(sp)) {
           return json({ error: "Process not found in this project" }, 404);
         }

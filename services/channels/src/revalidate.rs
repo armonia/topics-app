@@ -42,6 +42,11 @@ pub(crate) fn get(mut request: ureq::RequestBuilder<ureq::typestate::WithoutBody
     Ok((status, body))
 }
 
+/// The JSON body of a reply that did not go through `get`, under the same ceiling.
+pub(crate) fn read_body(response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, ureq::Error> {
+    response.body_mut().with_config().limit(MAX_REPLY_BYTES).read_json::<Value>()
+}
+
 fn lock() -> std::sync::MutexGuard<'static, VecDeque<(String, String, Value)>> {
     HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
