@@ -61,7 +61,7 @@ import {
 } from '../../lib/newTabDraft';
 import { NewTabAgentMenu } from './NewTabAgentMenu';
 import { timeAgo } from '../../lib/timeAgo';
-import { closeTabSheet } from '../../state/tabSheet';
+import { closeTabSheet, isWritingAddress } from '../../state/tabSheet';
 import { isUtilityPanelType } from '../../state/pane/adapters/utilityPanelId';
 import { usePaneStore } from '../../state/pane/store';
 import { historyCandidates, NEW_TAB_PLACES, noteProjectFile, useFileRoots, useNewTabIndex, type NewTabPlaceId } from '../../hooks/useNewTabIndex';
@@ -188,11 +188,14 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     // Opening the tab asks for the caret. Coming back to it, or a native view
     // letting go of the keyboard, does not take it from a field in use.
     if ((mounted.current || waited?.elsewhere) && isEditable(document.activeElement)) return;
+    // A page slow to answer shows this field in its place for a moment, and the
+    // address already being written on its tab keeps the caret (TABSHEET-01).
+    if (seatId && isWritingAddress(seatId)) return;
     const first = !mounted.current;
     mounted.current = true;
     focusField();
     if (first && waited) inputRef.current?.setSelectionRange(waited.start, waited.end, waited.direction);
-  }, [active, focusRequest, focusField, waited]);
+  }, [active, focusRequest, focusField, waited, seatId]);
 
   // A long text has room, and so has a width that changed: measured in a pane
   // still being laid out, an empty field would stay tall.

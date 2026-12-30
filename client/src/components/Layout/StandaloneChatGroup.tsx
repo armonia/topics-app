@@ -1161,7 +1161,7 @@ export function StandaloneChatGroup({
             // the left the strip kept clear of the command: the row empties, it
             // does not move. Inside a project the name is the pane's, and the
             // project stands before it (LAYOUT-TITLE-02).
-            <div className={`flex-1 flex items-center min-w-0 overflow-hidden ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} max-md:pl-14 column-toggle-room` : 'pl-1.5'}`}>
+            <div data-testid="phone-title-row" className={`flex-1 flex items-center min-w-0 self-stretch overflow-hidden ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} max-md:pl-14 column-toggle-room` : 'pl-1.5'}`}>
               <span className="-ml-1.5 mr-0.5 flex flex-shrink-0">
                 <NavArrow way="back" />
               </span>

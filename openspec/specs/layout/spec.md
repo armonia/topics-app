@@ -4252,12 +4252,49 @@ al suo bordo sinistro (al destro quando a destra non c'è posto), e fra i due NO
 SHALL esserci un bordo. Se la tab si sposta o cambia larghezza col foglio aperto,
 il foglio SHALL riposarsi su di lei.
 
-**Da dove si parte.** Le porte dell'indirizzo di una tab browser (clic sulla tab
-attiva, tre puntini, ⌘L) SHALL aprire il foglio con il campo indirizzo a fuoco, il
-testo selezionato e i suggerimenti sotto. La porta dei comandi (tasto destro,
-pressione lunga, Shift+F10, tasto menu) SHALL aprire lo stesso foglio con il fuoco
-sulla prima voce del primo livello, l'indirizzo visibile ma senza fuoco e nessun
-suggerimento.
+**Due porte, una per cosa.** La tab che scende SHALL avere due contenuti, mai
+insieme: il **campo** e i **comandi**. Il clic sulla tab browser attiva, Invio su
+di lei e ⌘L SHALL aprire il campo, con i suggerimenti sotto. I tre puntini, il
+tasto destro, la pressione lunga, Shift+F10 e il tasto menu SHALL aprire il foglio
+dei comandi, con il fuoco sulla prima voce, senza nessun campo dell'indirizzo e
+senza suggerimenti. Dal campo i tre puntini SHALL restare visibili e portare ai
+comandi.
+
+**Il campo È la tab.** L'indirizzo si modifica dov'è scritto. Sullo schermo SHALL
+esserci un campo solo. Il testo nel campo SHALL avere la stessa x, la stessa y e lo
+stesso corpo dell'indirizzo che la tab mostrava; dove la tab non lo mostra, SHALL
+partire da dove partiva il nome. Il nome, quando c'è posto, SHALL restare accanto
+nel colore secondario. Il campo NON SHALL stare dentro `role="tab"`: è un
+`combobox` di nome «Indirizzo», disegnato sopra la tab, col suo `listbox`.
+
+**La larghezza.** Mentre si modifica, la tab SHALL allargarsi verso destra SOPRA le
+vicine, che NON SHALL muoversi né cambiare larghezza, fino a 640 px o al posto che
+c'è. Quando a destra ce n'è meno di 420, SHALL crescere verso sinistra: è l'unico
+caso in cui il testo si sposta, insieme alla sua tab. NON SHALL mai coprire la
+colonna né uscire dalla finestra.
+
+**Il percorso si modifica allo stesso modo.** Il clic sulla tab attiva di un file
+di un progetto, dei File del Mac o di un progetto SHALL aprire lo stesso campo con
+il percorso: relativo al progetto per un file, relativo alla cartella home per i
+File del Mac, il nome per un progetto. Sotto SHALL esserci i file accanto (o
+quelli il cui percorso contiene ciò che si scrive); per una cartella quelle accanto,
+con quella aperta per prima (scritto un percorso, quelle dentro); per un progetto
+tutti, con quello aperto per primo. Invio SHALL aprire la riga scelta, o la cartella
+scritta. Sotto l'indirizzo, le pagine da cui viene la scheda e i siti visitati
+SHALL stare ciascuno sotto il suo titoletto. La tab dei
+File del Mac SHALL dire la cartella in cui si è, e il percorso NON SHALL essere
+ripetuto in una riga sotto la tab né nel menu dei comandi del file. Sul telefono
+il tocco sul titolo apre il campo.
+
+**Scrivere.** Il testo SHALL aprirsi tutto selezionato. I suggerimenti SHALL essere
+le righe di ⌘K, filtrate da ciò che si scrive, e la prima SHALL essere ciò che si è
+scritto. Frecce scelgono, Invio va, Esc SHALL restituire indirizzo e larghezza e
+riportare il fuoco sulla tab. Sotto le righe, dove ci sono tasti, SHALL essere
+scritto cosa fanno Invio ed Esc. L'indirizzo è scritto corto: copiarlo tutto SHALL
+copiare quello intero, copiarne una parte SHALL copiare quella parte. Il campo
+SHALL nascere al rilascio del clic: oltre 4 px è un trascinamento e NON SHALL
+aprirlo. Sulla tab browser attiva il doppio clic SHALL restare nel campo e NON
+SHALL rinominare.
 
 Un tasto destro sulla tab il cui foglio è aperto SHALL chiuderlo; un tasto destro
 su un'altra tab SHALL chiudere questo foglio e aprire quello. Esc e un clic fuori
@@ -4268,17 +4305,41 @@ Alla chiusura il fuoco SHALL tornare sulla tab.
 - **GIVEN** una pane browser su `https://example.com/a`, la sua tab nella barra
 - **WHEN** l'utente fa clic col tasto destro sulla tab
 - **THEN** il foglio `tab-sheet` della tab è aperto e nessun menu `role="menu"` al cursore è nel DOM
-- **AND** il fuoco è sulla prima voce del primo livello e il campo indirizzo non ha il fuoco
-- **AND** non c'è nessun suggerimento
+- **AND** il fuoco è sulla prima voce del primo livello
+- **AND** non c'è nessun campo dell'indirizzo e nessun suggerimento
 
 #### Scenario: clic sulla tab browser attiva
 - **GIVEN** la stessa pane, la sua tab attiva
 - **WHEN** l'utente fa clic sull'etichetta della tab
-- **THEN** il foglio è aperto, il campo indirizzo ha il fuoco e tutto il testo è selezionato
-- **AND** sotto l'indirizzo ci sono i suggerimenti, e sotto i suggerimenti le stesse voci che apre il tasto destro
+- **THEN** l'indirizzo è un campo a fuoco con tutto il testo selezionato, è l'unico sullo schermo e nessun foglio dei comandi è aperto
+- **AND** il testo ha la stessa x, la stessa y e lo stesso corpo di prima
+- **AND** sotto la tab ci sono i suggerimenti
+
+#### Scenario: la tab si allarga e le vicine stanno ferme
+- **GIVEN** dodici tab in una barra larga, la prima attiva
+- **WHEN** l'utente fa clic su di lei
+- **THEN** la tab è larga 640 px dallo stesso bordo sinistro
+- **AND** ogni altra tab ha la stessa x e la stessa larghezza di prima
+- **WHEN** l'utente preme Esc
+- **THEN** la tab è larga come prima, il suo testo è quello di prima e il fuoco è sulla tab
+
+#### Scenario: l'ultima tab
+- **GIVEN** l'ultima di dodici tab, attiva, con meno di 420 px alla sua destra
+- **WHEN** l'utente fa clic su di lei
+- **THEN** il campo è largo almeno 420 px, sta dentro la finestra e non copre la colonna
+
+#### Scenario: copiare l'indirizzo
+- **GIVEN** il campo aperto su `https://www.example.com/a`, scritto `example.com/a`
+- **WHEN** l'utente copia tutto il testo
+- **THEN** negli appunti c'è `https://www.example.com/a`
+
+#### Scenario: un trascinamento non è un clic
+- **GIVEN** la tab browser attiva
+- **WHEN** l'utente la preme e la sposta di più di 4 px prima di lasciarla
+- **THEN** nessun campo si apre
 
 #### Scenario: la tab e il foglio sono una superficie
-- **GIVEN** il foglio aperto su una tab, da una qualunque porta
+- **GIVEN** il foglio dei comandi aperto su una tab
 - **THEN** la tab porta `data-sheet-open`
 - **AND** il bordo superiore del foglio sta a 1 px dal bordo inferiore della tab, e il suo bordo sinistro coincide con quello della tab
 - **AND** il colore di fondo della tab e quello del foglio sono lo stesso
@@ -4295,145 +4356,157 @@ Alla chiusura il fuoco SHALL tornare sulla tab.
 - **WHEN** l'utente tiene premuta la tab
 - **THEN** si apre lo stesso foglio del tasto destro
 
-### Requirement: TABSHEET-02 — I comandi stanno su due livelli, e il primo si legge in un colpo
+### Requirement: TABSHEET-02 — Ogni tipo di tab ha un menu della stessa forma
 
-Il foglio della tab SHALL avere un primo livello e dei livelli che si aprono di
-lato dalla loro riga. Il primo livello SHALL contenere, in quest'ordine: le voci
-contestuali che esistono per quella tab in quel momento, Cerca, le righe dei
-livelli nell'ordine Pagina, Strumenti, Sessione, Tab, Disposizione, e le
-chiusure. Sotto la testata il primo livello NON SHALL superare 11 righe.
+Il foglio dei comandi di ogni tab SHALL avere, in quest'ordine:
+
+1. una **riga di icone** coi gesti frequenti del suo tipo, a sinistra ciò che si
+   fa, a destra ciò che si porta via (copia, condividi, mostra); una tab browser
+   ha sotto una seconda riga con lo zoom e il dispositivo della pagina;
+2. le voci contestuali che esistono in quel momento, Cerca, le righe del tipo;
+3. il livello **«Questa tab»**;
+4. **Chiudi**.
+
+Il foglio NON SHALL ripetere in testa il nome o l'indirizzo, che sono sulla tab.
+Sul telefono, dove il titolo è tagliato, SHALL dirlo intero.
+
+Un comando SHALL avere UN posto: ciò che è un'icona non è anche una riga. Un
+comando che per quella tab non esiste NON SHALL essere disegnato, né in grigio; fanno
+eccezione le frecce della cronologia e Salva, che hanno uno stato. Il primo
+livello NON SHALL superare 11 righe.
+
+Una riga di icone SHALL essere una sola sosta per le frecce su e giù; sinistra e
+destra SHALL muoversi fra le sue icone. Ogni icona SHALL avere nome e
+suggerimento. Col dito icone e righe SHALL misurare almeno 44 px.
 
 Una riga di livello SHALL portare la freccia e, quando il livello ha uno stato,
-SHALL dirlo in coda senza aprirlo (lo zoom e il dispositivo della pagina, il
-numero di errori e di download, lo stato della condivisione). Un livello con una
-sola voce NON SHALL esistere: la voce SHALL stare al primo livello. Un livello
-senza voci NON SHALL essere disegnato.
+SHALL dirlo in coda senza aprirlo. Un livello con una sola voce NON SHALL
+esistere (la voce sta al primo livello), tranne quando la voce distrugge qualcosa
+o il livello è un pannello intero («Sposta»). I livelli SHALL essere il
+sottomenu condiviso (`SubmenuItem`): frecce, Home ed End muovono il fuoco;
+freccia destra, Invio e Spazio aprono un livello; freccia sinistra lo chiude; Esc
+chiude un livello per pressione, e il foglio quando non ne resta nessuno. Dove di
+lato non c'è posto, e sotto i 768 px, un livello SHALL aprirsi dentro il foglio
+(`MENU-02`).
 
-I livelli SHALL essere il sottomenu condiviso (`SubmenuItem`): si aprono di lato
-con ribaltamento al bordo, al passaggio del puntatore e al clic, uno per
-profondità; un livello aperto con un clic resta finché qualcosa di esplicito non
-lo chiude. Le frecce su e giù, Home ed End SHALL muovere il fuoco nel livello;
-freccia destra, Invio e Spazio su una riga di livello SHALL aprirlo e portarci il
-fuoco; freccia sinistra SHALL chiuderlo e rendere il fuoco alla sua riga; Esc
-SHALL chiudere un livello per pressione, e il foglio quando non ne resta nessuno.
-Dove di lato non c'è posto, e sotto i 768 px, un livello SHALL aprirsi dentro il
-foglio con «‹ Titolo» in cima (`MENU-02`).
-
-Un clic su zoom o dispositivo della pagina NON SHALL chiudere il livello: sono
-comandi che si premono due volte di seguito. Un clic su una voce d'azione SHALL
-chiudere il foglio ed eseguirla.
+Un clic su zoom, dispositivo o su un'icona che copia NON SHALL chiudere il
+foglio. Un clic su una voce d'azione SHALL chiudere il foglio ed eseguirla.
 
 #### Scenario: il primo livello di una tab browser
-- **GIVEN** una tab browser di primo livello, in un gruppo con tre tab, con split disponibili e un agente che non guida
+- **GIVEN** una tab browser di primo livello, in un gruppo con tre tab, con split disponibili
 - **WHEN** l'utente apre il foglio col tasto destro
-- **THEN** sotto la testata ci sono al più 11 righe
-- **AND** ci sono le righe di livello Pagina, Strumenti, Sessione, Tab e Disposizione, in quest'ordine
-- **AND** la riga Pagina dice in coda lo zoom e il dispositivo
+- **THEN** in cima ci sono le icone Indietro, Avanti, Ricarica e Copia indirizzo, sotto lo zoom e il dispositivo
+- **AND** in fondo ci sono «Questa tab» e «Chiudi», e il primo livello ha al più 11 righe
 
 #### Scenario: tutto da tastiera
 - **GIVEN** una tab col fuoco
-- **WHEN** l'utente preme Shift+F10, scende con le frecce fino a Disposizione e preme freccia destra
-- **THEN** il livello Disposizione è aperto di lato e il fuoco è sulla sua prima voce
+- **WHEN** l'utente preme Shift+F10, scende con le frecce fino a «Questa tab» e preme freccia destra
+- **THEN** il livello è aperto di lato e il fuoco è sulla sua prima voce
 - **WHEN** preme Esc
-- **THEN** il livello è chiuso, il foglio è aperto e il fuoco è sulla riga Disposizione
+- **THEN** il livello è chiuso, il foglio è aperto e il fuoco è sulla riga «Questa tab»
 - **WHEN** preme di nuovo Esc
 - **THEN** il foglio è chiuso e il fuoco è sulla tab
 
-#### Scenario: un livello con una voce sola
-- **GIVEN** una tab il cui livello Tab avrebbe una sola voce
-- **WHEN** l'utente apre il foglio
-- **THEN** quella voce sta al primo livello e non c'è nessuna riga di livello Tab
-
 #### Scenario: zoom due volte di seguito
-- **GIVEN** il livello Pagina aperto, zoom al 100%
+- **GIVEN** il foglio aperto, zoom al 100%
 - **WHEN** l'utente preme due volte «+»
-- **THEN** lo zoom è al gradino dopo il successivo e il livello è ancora aperto
+- **THEN** lo zoom è al gradino dopo il successivo e il foglio è ancora aperto
 
-### Requirement: TABSHEET-03 — Ogni voce di oggi ha UN posto, e nessuna è scritta due volte
+### Requirement: TABSHEET-03 — Ogni tipo di tab offre i suoi gesti, ciascuno in un posto solo
 
-Il foglio della tab SHALL offrire, per ogni tipo di tab, tutti i comandi che
-offrivano il menu a tendina della tab e il foglio della tab browser prima di
-questa modifica, ciascuno in un posto solo:
+| Tipo | Icone | Righe |
+|------|-------|-------|
+| browser | Indietro, Avanti, Ricarica · Copia indirizzo, Condividi (dove il sistema lo offre), Apri nel browser di sistema; zoom e dispositivo | contestuali, Cerca nella pagina, Console, Download, «Su altri dispositivi» (condivisione, disposizione dello specchio), «Strumenti» (motore, resa, DevTools, Dimentica questo sito…) |
+| chat | Interrompi (mentre lavora), Rinomina, Fissa · Copia link | Cerca nella chat, Impostazioni della chat, «Sposta» |
+| terminale | Ricarica, Rinomina, Fissa · Copia l'output | Cerca, Apri la sua cartella (solo nell'app sul Mac) |
+| file | Salva, Confronta (se il file è modificato in git), A capo · Copia percorso, Mostra nel Finder | Cerca nel file, Chiedi di questo file, Duplica, Sposta nel Cestino (non con testo da salvare) |
+| File del Mac | Nuovo file, Nuova cartella, Terminale qui · Copia percorso, Mostra nel Finder | Cerca qui, Apri come progetto, Mostra o nascondi i file di sistema |
+| progetto | Nuova chat, Nuovo terminale, Nuova pagina web, File del progetto · Copia percorso, Apri la cartella | Cerca qui, Board, Git (ramo e file cambiati), Processi (quanti accesi), «Avvia» |
+| Board e utilità | Copia link; Fissa solo dove la pane si può fissare (oggi nessuna) | Cerca (se la pane ha un cercatore) |
 
-| Tipo | Testata | Primo livello | Livelli |
-|------|---------|---------------|---------|
-| browser | indirizzo; Indietro, Avanti, Ricarica, Copia indirizzo, Apri nel browser di sistema; suggerimenti solo dalle porte dell'indirizzo | Riprendi il controllo, Riporta nella chat, Apri nel progetto, Torna alla chat che ha aperto questo browser (ognuna solo dove esiste); Cerca nella pagina; Chiudi (solo sulle tab chiudibili, come la X); Chiudi le altre (con più di una tab) | Pagina: Zoom della pagina, Dispositivo, Dimentica questo sito… · Strumenti: Console, Download, DevTools · Sessione: Condivisione, Motore, Resa · Tab: Rinomina, Fissa, Copia link alla tab · Disposizione |
-| chat | nome e stato | Interrompi il turno (solo mentre lavora), Cerca nella chat, Impostazioni della chat, Chiudi (solo sulle tab chiudibili, come la X), Chiudi le altre (con più di una tab) | Tab · Disposizione, con in più Sposta in una nuova finestra |
-| terminale | nome | Ricarica, Cerca, Chiudi (solo sulle tab chiudibili, come la X), Chiudi le altre (con più di una tab) | Tab · Disposizione |
-| progetto e utilità | nome | Cerca (se la pane ha un cercatore), Chiudi (solo sulle tab chiudibili, come la X), Chiudi le altre (con più di una tab) | Tab: Fissa il progetto, Fissa questa tab, Copia link · Disposizione |
+«Questa tab» SHALL contenere, dove hanno effetto e non sono già un'icona:
+Rinomina, Fissa (dentro un progetto, «Fissa il progetto» e «Fissa questa tab»),
+Copia link, «Tieni separata questa tab» (solo nell'app desktop, su una pagina
+disegnata dall'app: `BROWSER-PROFILE-04`), «Dividi» coi quattro lati in una riga
+di icone, Pareggia, Reimposta pannelli, Ingrandisci o Riduci, Ingrandisci solo
+questa, Sposta nel gruppo, Sposta in una cella separata o Riporta nel pannello,
+Sposta in una nuova finestra, Chiudi le altre, Elimina la chat.
 
-Disposizione SHALL contenere, dove hanno effetto: Ingrandisci o Riduci,
-Ingrandisci solo questa, Dividi a destra, Dividi in basso, Reimposta pannelli,
-Sposta nel gruppo (un livello con i gruppi e Nuovo gruppo), Sposta in una cella
-separata o Riporta nel pannello principale, Stacca il gruppo in una nuova
-finestra.
+Tre comandi delle tavole approvate non esistono ancora nell'app e quindi NON
+SHALL essere disegnati: «Permessi e accessi» di un sito (browser), «Cronologia»
+di un file, «Impostazioni del progetto».
 
-«Copia indirizzo» SHALL essere l'unico comando che copia l'indirizzo della
-pagina. «Chiudi» SHALL chiudere subito; la chiusura con il conto alla rovescia
-SHALL restare solo sulla X della tab. «Chiudi» SHALL comparire solo sulle tab
-chiudibili, con lo stesso cancello della X: una pane strutturale, che la barra
-riceve fra le non chiudibili (`nonClosablePaneIds`) e che non ha la X, NON SHALL
-offrire «Chiudi» nel foglio. Lo zoom della pagina SHALL chiamarsi «Zoom
-della pagina» e quello della cella «Ingrandisci».
+«Chiudi» SHALL chiudere subito, e SHALL comparire solo sulle tab chiudibili, con
+lo stesso cancello della X.
 
-Ogni parola del foglio SHALL venire dai cataloghi delle due lingue, compresi i
-nomi dei livelli e le code di stato.
+Ogni parola del foglio SHALL venire dai cataloghi delle due lingue.
 
 #### Scenario: niente si perde su una tab browser
 - **GIVEN** una tab browser di primo livello con split disponibili e più tab nel gruppo
-- **WHEN** l'utente apre il foglio col tasto destro e apre un livello alla volta
-- **THEN** Fissa, Cerca, Rinomina, Copia link alla tab, Copia indirizzo, Chiudi, Chiudi le altre, Ingrandisci, Dividi a destra, Dividi in basso, Reimposta pannelli, Sposta nel gruppo, Indietro, Avanti, Ricarica, Console, Zoom della pagina, Dispositivo e Dimentica questo sito… sono ciascuno raggiungibile
-- **AND** nessuna voce che copia l'indirizzo della pagina compare due volte
+- **WHEN** l'utente apre il foglio e un livello alla volta
+- **THEN** Indietro, Avanti, Ricarica, Copia indirizzo, zoom, dispositivo, Cerca, Console, Rinomina, Fissa, Copia link alla tab, i quattro lati, Ingrandisci, Sposta nel gruppo, Chiudi le altre, Chiudi e Dimentica questo sito… sono ciascuno raggiungibile
+- **AND** nessun comando compare due volte
 
 #### Scenario: una chat che lavora
 - **GIVEN** una tab di chat il cui turno è in corso
-- **WHEN** l'utente apre il foglio col tasto destro
-- **THEN** «Interrompi il turno» è al primo livello
+- **WHEN** l'utente apre il foglio
+- **THEN** l'icona «Interrompi il turno» è in cima
 - **WHEN** il turno finisce e l'utente riapre il foglio
-- **THEN** «Interrompi il turno» non c'è
+- **THEN** l'icona non c'è
 
 #### Scenario: chiudere dal foglio
 - **GIVEN** il foglio aperto su una tab chiudibile
 - **WHEN** l'utente sceglie «Chiudi»
 - **THEN** la tab sparisce dalla barra senza conto alla rovescia e il foglio è chiuso
-- **AND** il foglio non offre nessuna voce di chiusura col conto alla rovescia
 
 #### Scenario: una tab che non si chiude
 - **GIVEN** una pane strutturale fra le non chiudibili della sua barra, la cui tab non ha la X
 - **WHEN** l'utente apre il foglio di quella tab col tasto destro
 - **THEN** il foglio non offre «Chiudi»
-- **AND** la tab è ancora nella barra dopo che il foglio si è chiuso
 
-#### Scenario: in inglese
-- **GIVEN** la lingua dell'app è l'inglese
-- **WHEN** l'utente apre il foglio di una tab chat e il livello Tab
-- **THEN** nessuna voce, nome di livello o coda è in italiano
+#### Scenario: un file
+- **GIVEN** un file di un progetto in primo piano, scritto e non salvato
+- **WHEN** l'utente apre il foglio
+- **THEN** l'icona Salva è accesa, e «Sposta nel Cestino» non c'è
+- **WHEN** preme Salva
+- **THEN** il file su disco contiene il testo nuovo
 
 ### Requirement: TABSHEET-04 — La finestrella della topic e il titolo sul telefono aprono lo stesso foglio
 
 Le schede della barra della finestra browser della topic (`TOPIC-BROWSER-01`)
-SHALL aprire il foglio della tab browser: un clic sulla scheda attiva dalle porte
-dell'indirizzo, il tasto destro e la pressione lunga dalla porta dei comandi. In
+SHALL comportarsi come una tab browser (`TABSHEET-01`): un clic sulla scheda attiva
+SHALL aprire il campo su di lei, che si allarga sopra le altre schede e mai sopra i
+bottoni della finestrella; il tasto destro e la pressione lunga SHALL aprire il
+foglio dei comandi. In
 quel foglio «Apri come tab» SHALL stare al primo livello al posto di «Riporta
-nella chat», e i livelli Tab e Disposizione NON SHALL esserci. «Chiudi» SHALL
+nella chat», e il livello «Questa tab» NON SHALL esserci. «Chiudi» SHALL
 chiudere la scheda.
 
-Sotto i 768 px la pressione lunga e il tasto destro sul titolo della superficie
-in primo piano SHALL aprire il foglio di quella superficie come foglio dal basso,
-con le voci del suo tipo tranne Disposizione, e bersagli di almeno 44 px.
+Sotto i 768 px un tocco sul titolo di una pagina SHALL aprire il campo in quella
+riga, fino alla sua fine, con i suggerimenti sotto: il testo SHALL avere la stessa
+x, la stessa y e lo stesso corpo del titolo, e il campo SHALL dichiarare almeno
+16 px, così iOS non ingrandisce la pagina. La pressione lunga e il tasto destro sul
+titolo della superficie in primo piano SHALL aprire il foglio di quella superficie
+come foglio dal basso, con le voci del suo tipo tranne quelle di disposizione, e
+bersagli di almeno 44 px.
+
+#### Scenario: il titolo di una pagina sul telefono
+- **GIVEN** un viewport largo 390 px con una pagina in primo piano
+- **WHEN** l'utente tocca il titolo
+- **THEN** l'indirizzo è un campo a fuoco in quella riga, e il testo non si è spostato né ha cambiato corpo
 
 #### Scenario: una scheda della finestrella
 - **GIVEN** una topic con la finestra browser minimizzata su due schede
 - **WHEN** l'utente fa tasto destro sulla seconda scheda
-- **THEN** il foglio della tab di quella scheda è aperto, con «Apri come tab» al primo livello e senza Disposizione
+- **THEN** il foglio della tab di quella scheda è aperto, con «Apri come tab» al primo livello e senza «Questa tab»
 - **WHEN** sceglie «Apri come tab»
 - **THEN** compare una pane `[data-browser-pane]` nel layout con lo stesso `contextId` e la finestra elenca solo la prima scheda
 
 #### Scenario: il titolo sul telefono
 - **GIVEN** un viewport largo 390 px con una chat in primo piano
 - **WHEN** l'utente tiene premuto il titolo
-- **THEN** il foglio della chat si apre dal basso a tutta larghezza, con Chiudi, Impostazioni della chat e il livello Tab
-- **AND** nessun bersaglio è più basso di 44 px e non c'è Disposizione
+- **THEN** il foglio della chat si apre dal basso a tutta larghezza, con Chiudi, Impostazioni della chat e le icone della chat
+- **AND** nessun bersaglio è più basso di 44 px e non ci sono voci di disposizione
 
 ### Requirement: TABPOS-01 — Le tab stanno in un posto solo, sopra o di lato
 
