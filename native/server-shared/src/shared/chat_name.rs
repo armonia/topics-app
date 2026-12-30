@@ -1,9 +1,7 @@
-//! `shared/chat-name.ts`: when the AI owes a chat a name, and what of a message
-//! the person wrote.
+//! `shared/chat-name.ts`: when the AI owes a chat a name. `ownWords` is
+//! `topics_server_db::own_words` over `mention::plain_mentions`.
 
 use serde_json::Value;
-
-use super::mention::plain_mentions;
 
 /// The person's messages after which a name given at the start is looked at once more.
 pub const SECOND_LOOK_AT: usize = 6;
@@ -11,48 +9,6 @@ pub const SECOND_LOOK_AT: usize = 6;
 /// The `\s` of a JavaScript pattern, and what its `trim` cuts.
 pub fn is_js_space(c: char) -> bool {
     matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
-
-/// What the person wrote in a message, without what the composer wraps around
-/// it: attachments, context files, the quote of a reply.
-pub fn own_words(content: &str) -> String {
-    const OPEN: &str = "[Context files]";
-    const CLOSE: &str = "[/Context files]";
-    let plain = plain_mentions(content);
-    let mut text = String::new();
-    let mut rest = plain.as_str();
-    while let Some(start) = rest.find(OPEN) {
-        let after = &rest[start + OPEN.len()..];
-        let Some(end) = after.find(CLOSE) else { break };
-        text.push_str(&rest[..start]);
-        rest = &after[end + CLOSE.len()..];
-    }
-    text.push_str(rest);
-
-    // The line terminators of a JavaScript `^`/`$` with the `m` flag.
-    let ends_line = |c: char| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}');
-    let attached = |line: &str| line.starts_with("[Attached file: ") && line.ends_with(']');
-    let kept: String = text
-        .split_inclusive(ends_line)
-        .map(|piece| {
-            let line = piece.trim_end_matches(ends_line);
-            if attached(line) {
-                &piece[line.len()..]
-            } else {
-                piece
-            }
-        })
-        .collect();
-
-    let mut own = kept.trim_matches(is_js_space);
-    while own.starts_with('>') {
-        match own.find(ends_line) {
-            None => own = "",
-            Some(at) if own[at..].starts_with('\n') => own = &own[at + 1..],
-            Some(_) => break,
-        }
-    }
-    own.trim_matches(is_js_space).to_string()
 }
 
 /// Where a chat stands after the AI was asked: 0 never, -1 one try without a
