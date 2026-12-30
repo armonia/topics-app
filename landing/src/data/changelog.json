@@ -1,5 +1,28 @@
 [
   {
+    "version": "2.5.189",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [
+        {
+          "text": "an agent's pages are born muted, a window put back flies to its tab, and chats in line go on when the Mac is busy (#6576)",
+          "scope": "shell"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "one silent address of the relay no longer keeps the phone out (#6579)",
+          "scope": "relay"
+        },
+        {
+          "text": "the pictures of a version no longer freeze the window (#6602)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.188",
     "date": "2026-12-30",
     "sections": {

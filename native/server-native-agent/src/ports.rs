@@ -604,6 +604,12 @@ pub trait NativeHost: Send + Sync {
     fn reopen(&self, _topic: &Topic) -> Option<Result<(), HostError>> {
         None
     }
+    /// Brings back the checkout of an archived chat, if it was taken away. It
+    /// can take minutes (the project's line of worktrees), so it is called
+    /// BEFORE the sub-agents' turn is taken; [`Self::reopen`] then finds it there.
+    fn restore_folder(&self, _topic: &Topic) -> Result<(), HostError> {
+        Ok(())
+    }
     fn background_work(&self, _session_key: &str) -> bool {
         false
     }
