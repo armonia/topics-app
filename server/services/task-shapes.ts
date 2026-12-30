@@ -476,7 +476,8 @@ export interface Task extends CardWorkFields, CardAsks {
   /** Dispatch in the BLOCKER agent's conversation instead of a fresh topic. */
   reuseBlockerContext: boolean;
   /** The pull request (by number, in the project's repository) this card waits to see merged. */
-  blockedByPr: number | null;
+  /** Present only while the card waits for a pull request: a list pays no bytes for it otherwise. */
+  blockedByPr?: number | null;
   /** Direct-children counters (filled by list/get for board badges). */
   subtaskCount: number;
   subtaskDoneCount: number;
