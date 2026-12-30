@@ -9,8 +9,10 @@ import { useT } from '../../hooks/useT';
 import { COMPOSER_ICON_BUTTON } from './composerStyles';
 import type { useVoiceGesture } from './useVoiceGesture';
 
-/** No callout, loupe, selection or scroll: the press belongs to the app. */
-const UNDER_A_FINGER = 'touch-none select-none [-webkit-touch-callout:none]';
+/** No callout, loupe, selection or scroll: the press belongs to the app.
+ *  `touch-none!`: index.css gives every button `manipulation` under a finger,
+ *  unlayered, and with it a slide is taken back as `pointercancel`. */
+const UNDER_A_FINGER = 'touch-none! select-none [-webkit-touch-callout:none]';
 
 export function VoiceButton({ gesture }: { gesture: ReturnType<typeof useVoiceGesture> }) {
   const tr = useT();
