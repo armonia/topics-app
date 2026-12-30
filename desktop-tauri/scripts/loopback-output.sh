@@ -34,13 +34,22 @@ case "${1:-}" in
       sleep 1
     done
     "$TOOL" use "$DEVICE"
-    # A device that hears nothing would call every page silent.
-    (for _ in 1 2 3 4 5; do afplay /System/Library/Sounds/Submarine.aiff; done) &
+    # A device that hears nothing would call every page silent. One listen lasts 1.3 s
+    # and can fall between two sounds, or before the first one is out.
+    (for _ in $(seq 15); do afplay /System/Library/Sounds/Submarine.aiff; done) &
+    player=$!
     sleep 1
-    heard="$("$0" level)"
-    wait
-    echo "a known sound reads $heard dBFS"
-    awk -v heard="$heard" 'BEGIN { exit !(heard > -40) }'
+    is_heard() { awk -v heard="$heard" 'BEGIN { exit !(heard > -40) }'; }
+    for _ in $(seq 6); do
+      heard="$("$0" level)"
+      echo "a known sound reads $heard dBFS"
+      is_heard && break
+    done
+    # The loop first, or it would start the next sound; silence from here on.
+    kill "$player" 2>/dev/null || true
+    killall afplay 2>/dev/null || true
+    wait "$player" 2>/dev/null || true
+    is_heard
     ;;
   level)
     # A recording that is not allowed can hang: better an error than a stuck job.
