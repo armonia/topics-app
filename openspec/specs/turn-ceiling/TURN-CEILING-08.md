@@ -2,12 +2,12 @@
 
 The name in the notice SHALL be that of whatever holds the most CPU of the whole computer, everything of a group counted together: Topics (its server, what the server runs for itself, short commands already gone included, and its windows), the agents of its chats and cards, a build, a check or a test run of theirs, the operating system, or a program by its own name. The pages an application shows SHALL count as that application's. One piece of agents' work SHALL be named, with its time, only when that is what weighs most. With nothing above half a core nobody SHALL be named.
 
-The notice SHALL say what it means for whoever reads it: how many chats resume by themselves and that what they write starts at once, or how many paused jobs resume. The chat in line SHALL say that it starts by itself, and SHALL NOT give as its time the end of a job it does not wait for.
+The notice SHALL say what it means for whoever reads it: how many chats resume by themselves and that what they write starts at once, or how many paused jobs resume. The column has room for how many are in line, whole, never cut: a press on it SHALL say the rest first; the top-bar menu SHALL say it all. The chat in line SHALL say that it starts by itself, and SHALL NOT give as its time the end of a job it does not wait for.
 
 #### Scenario: Topics itself weighs most
 - **GIVEN** a browser at 55% of a core and a server that takes 60% with another 48% in short commands
 - **WHEN** eight chats are in line
-- **THEN** the notice SHALL say «Mac busy · Topics · 8 chats resume by themselves, your messages start at once»
+- **THEN** the column SHALL say «Mac busy · Topics · 8 in line», and a press «8 chats resume by themselves, your messages start at once»
 
 #### Scenario: a small build beside a busy browser
 - **WHEN** an agent's build runs while a browser weighs more

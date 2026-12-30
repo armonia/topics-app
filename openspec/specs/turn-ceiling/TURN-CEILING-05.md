@@ -16,7 +16,7 @@ A channel SHALL tell who is waiting nothing about the delay, since no true time 
 
 #### Scenario: a load that is not ours, with no end in sight
 - **WHEN** another application's processes weigh most and two things wait
-- **THEN** the line SHALL name the application and say that two chats resume by themselves
+- **THEN** the line SHALL name the application and say that two are in line
 
 #### Scenario: a person resumes everything
 - **WHEN** a person asks to resume all that is held
