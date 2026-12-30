@@ -50,6 +50,7 @@ use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_core::rusqlite::{self, params, types::ValueRef, Connection};
 use topics_server_core::{dirs, js, Ctx, Reply};
 use topics_server_db::Database;
+use topics_server_fleet::api::commands::Commands;
 use topics_server_fleet::api::processes::SpawnOptions;
 use topics_server_shared::ports::{self, BoundedResult, ProcessTree, TaskIdRef};
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
@@ -286,7 +287,8 @@ pub(crate) fn stop_session_processes(app: &Arc<App>, session_key: &str) {
         return;
     }
     let (db, key) = (app.ctx.db.clone(), session_key.to_string());
-    std::thread::spawn(move || chat_processes::stop(&db, &key));
+    let spared = app.services.find::<Commands>().map(|commands| commands.list_running_script_pids()).unwrap_or_default();
+    std::thread::spawn(move || chat_processes::stop(&db, &key, &spared));
 }
 
 /// The dependencies of `archiveTopicFully` at boot, when no window is connected yet.
