@@ -1,8 +1,17 @@
 #!/bin/bash
-# Cargo targets and test scratch of the guard, on a fake tree, always dry (NODE_DISK_DRY=1): nothing is deleted.
+# Cargo targets and test scratch of the guard, on a fake tree. Dry (NODE_DISK_DRY=1) except the last block, which calls
+# the emergency function alone on its own fake folder. Linux only (GNU tools, flock, /proc): CI and the node.
 set -u
 G=${G:-/usr/local/sbin/node-disk-guard}; t=$(mktemp -d); holder=""
 trap '[ -n "$holder" ] && kill $holder 2>/dev/null; rm -rf "$t"' EXIT; fail=0
+# Builds that other jobs of the same user run meanwhile stay out of sight: only the fake cargo of case (c) counts.
+mkdir -p "$t/bin"; real_ps=$(command -v ps)
+cat > "$t/bin/ps" <<PS
+#!/bin/sh
+[ "\$*" = "-e -o euid=,comm=" ] || exec $real_ps "\$@"
+$real_ps -e -o pid=,euid=,comm= | awk -v mine="\$(cat "$t/cargo.pid" 2>/dev/null)" '\$3 !~ /^(cargo|rustc|rustdoc|clippy|build-script)/ || \$1 == mine {print \$2, \$3}'
+PS
+chmod +x "$t/bin/ps"; export PATH="$t/bin:$PATH"
 mk() {  # path under $t, MB, minutes old
   local d=$t/$1; mkdir -p "$d/debug/deps"; : > "$d/CACHEDIR.TAG"
   fallocate -l "$2M" "$d/debug/deps/bin" 2>/dev/null || dd if=/dev/zero of="$d/debug/deps/bin" bs=1M count="$2" status=none
@@ -20,8 +29,8 @@ mkdir -p "$t/tmp/topics-tt-old_1/x" "$t/tmp/topics-tt-new_1/x" "$t/tmp/topics-te
 find "$t/tmp/topics-tt-old_1" "$t/tmp/topics-test-data-old_2" "$t/tmp/other-old_3" -exec touch -d "-2000 min" {} +
 ( cd "$t/off/w/busy_1/sub" && exec sleep 300 ) & holder=$!; sleep 1
 run() { NODE_DISK_SRV=$t/no-srv NODE_DISK_OFFLOAD=$t/off NODE_DISK_CARGO_SHARED=$t/shared/cargo NODE_DISK_TMP=$t/tmp TARGET_CAP_GB=1 \
-  NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=$1 NODE_DISK_STATE=$t/s.json "$G"; }
-chk() { if printf '%s\n' "$out" | grep -q "$1.*$2"; then [ "$3" = drop ]; else [ "$3" = keep ]; fi && echo "ok   $2 $3 ($4)" || { echo "FAIL $2 should $3 ($4)"; fail=1; }; }
+  NODE_DISK_TOPICS_HOME=$t/no-home NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=$1 NODE_DISK_FREE_GB=100 NODE_DISK_STATE=$t/s.json bash "$G"; }
+chk() { if printf '%s\n' "$out" | grep -qE "^(tolgo|toglierei) $1 .*$2"; then [ "$3" = drop ]; else [ "$3" = keep ]; fi && echo "ok   $2 $3 ($4)" || { echo "FAIL $2 should $3 ($4)"; fail=1; }; }
 out=$(run 60)
 chk cargo-target big_1 drop ok; chk cargo-target fresh_1 keep ok; chk cargo-target small_1 keep ok
 chk cargo-target stale_1 drop ok; chk cargo-target busy_1 keep ok; chk cargo-target warm_1 keep ok
@@ -30,4 +39,42 @@ chk test-tmp old_1 drop ok; chk test-tmp new_1 keep ok; chk test-tmp old_2 drop 
 grep -q '"cargo-target":' "$t/s.json" && echo "ok   basin in the state" || { echo "FAIL basin missing from the state"; fail=1; }
 out=$(run 10)
 chk cargo-target warm_1 drop pressure; chk cargo-target fresh_1 keep pressure; chk cargo-target busy_1 keep pressure
+said() { if printf '%s\n' "$out" | grep -qE "$1"; then echo "ok   $2"; else echo "FAIL $2"; fail=1; fi; }
+said "^keeping cargo-target .*fresh_1.*over the 1G cap: written" "why an over-cap target stays is in the log"
+
+# (e) a Topics checkout inside a copy, one level deeper; the same with its run alive stays
+mk off/w/deep_1/repo/native/x/target 1100 120
+mk off/w/live_1/repo/native/x/target 1100 120
+mkdir -p "$t/off/w/.vivi"; echo run > "$t/off/w/.vivi/live_1"
+out=$(run 60)
+chk cargo-target deep_1 drop "(e) deeper level"; chk cargo-target live_1 keep "alive run"
+
+# Emergency under 12 GB free, on its own shared folder.
+mk em/quiet 200 1; mk em/held 20 1; : > "$t/em/quiet/debug/.cargo-lock"
+em() { NODE_DISK_SRV=$t/no-srv NODE_DISK_OFFLOAD=$t/no-off NODE_DISK_CARGO_SHARED=$t/em NODE_DISK_TMP=$t/tmp NODE_DISK_TOPICS_HOME=$t/no-home \
+  NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=60 NODE_DISK_FREE_GB=$1 NODE_DISK_STATE=$t/s.json bash "$G"; }
+stop() { kill $holder 2>/dev/null; wait $holder 2>/dev/null; holder=""; }
+stop
+sleep 300 < "$t/em/held/debug/deps/bin" & holder=$!; sleep 1
+out=$(em 5)
+chk cargo-shared quiet drop "(a) written a minute ago, 5 GB free"; chk cargo-shared held keep "(b) a file open"
+out=$(em 13)
+chk cargo-shared quiet keep "(d) 13 GB free"
+stop
+cp "$(command -v sleep)" "$t/bin/cargo"; "$t/bin/cargo" 300 & holder=$!; echo $holder > "$t/cargo.pid"; sleep 1
+out=$(em 5)
+chk cargo-shared quiet keep "(c) cargo alive"
+stop; : > "$t/cargo.pid"
+
+# For real, on the fake folder only: a held lock keeps it, a free one empties it and leaves lock and tag.
+real() { NODE_DISK_LIB=1 NODE_DISK_CARGO_SHARED=$t/em NODE_DISK_FREE_GB=5 NODE_DISK_STATE=$t/s.json NODE_DISK_DRY="" \
+  bash -c '. "$1"; cargo_emergency' _ "$G"; }
+( exec 9< "$t/em/quiet/debug/.cargo-lock"; flock 9; exec sleep 300 ) & holder=$!; sleep 1
+out=$(real)
+said "^keeping cargo-shared .*quiet: cargo lock not taken" "a held cargo lock keeps the folder"
+stop
+out=$(real)
+chk cargo-shared quiet drop "free lock"
+[ ! -e "$t/em/quiet/debug/deps/bin" ] && [ -f "$t/em/quiet/debug/.cargo-lock" ] && [ -f "$t/em/quiet/CACHEDIR.TAG" ] &&
+  echo "ok   emptied, lock and tag stay" || { echo "FAIL emptied folder has the wrong content"; fail=1; }
 exit $fail
