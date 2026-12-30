@@ -85,7 +85,7 @@ fn quotes_of_owner(db: &Connection, description: &str) -> Result<Vec<String>> {
         let Some(close) = description[body_start..].find('»') else { break };
         let quote = &description[body_start..body_start + close];
         // The name sits before the quote, with no other quote or line break in between.
-        let window_start = description[..open].rfind(['«', '»', '\n']).map_or(0, |i| i + 1);
+        let window_start = description[..open].rmatch_indices(['«', '»', '\n']).next().map_or(0, |(i, mark)| i + mark.len());
         let window = description[window_start..open].to_lowercase();
         if !quote.is_empty() && name_introduces(&window, &names) {
             out.push(quote.to_string());
