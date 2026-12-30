@@ -629,7 +629,7 @@ impl TaskService<'_> {
     pub fn recheck_recent_deliveries(&self, since_iso:&str) -> Result<i64> {
         crate::service::comments::recheck_recent_deliveries(self, since_iso)
     }
-    pub fn claim_interruption(&self, task_id:&str, note:&str, by:Option<&str>, slot:Option<&str>) -> Result<Option<TaskComment>> {
+    pub fn claim_interruption(&self, task_id:&str, note:&str, by:Option<&str>, slot:Option<&serde_json::Value>) -> Result<Option<TaskComment>> {
         crate::service::comments::claim_interruption(self, task_id, note, by, slot)
     }
     pub fn claim_nudge(&self, task_id:&str, text:&str) -> Result<String> {

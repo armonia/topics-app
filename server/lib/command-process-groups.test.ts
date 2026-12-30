@@ -3,7 +3,7 @@
  *
  * @covers CARDPROCESS-01
  */
-import { afterAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,6 +66,14 @@ function startGroup(command = "exec sleep 90"): { proc: ReturnType<typeof Bun.sp
   live[live.length - 1] = { proc, pgid: identity.pgid };
   return { proc, pgid: identity.pgid, record: makeRecord(identity) };
 }
+
+// The first launch of /usr/bin/python3 on a macOS runner goes through the
+// developer-tools shim and took about 21 s once, which left the test that needs
+// it over its 30 s budget. Pay that launch here, outside any test's clock.
+beforeAll(async () => {
+  if (process.platform === "win32") return;
+  await Bun.spawn(["/usr/bin/python3", "-c", "pass"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited;
+}, 120_000);
 
 async function startTermResistantGroup(): Promise<{ proc: ReturnType<typeof Bun.spawn>; pgid: number; record: ReturnType<typeof makeRecord> }> {
   const proc = Bun.spawn(["/usr/bin/python3", "-c", "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(90)"], {

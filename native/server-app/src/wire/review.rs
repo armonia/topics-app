@@ -1334,6 +1334,7 @@ impl ev::TaskCards for ReviewHost {
             task_id: data.task_id.clone(),
             title: data.title.clone(),
             branch: data.branch.clone(),
+            commit: data.commit.clone(),
             files_changed: data.files_changed,
             subtasks_done: i64::try_from(data.subtasks_done).unwrap_or(i64::MAX),
             subtasks_total: i64::try_from(data.subtasks_total).unwrap_or(i64::MAX),

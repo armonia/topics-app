@@ -242,6 +242,8 @@ pub fn start(app: &Arc<App>) {
 mod mail_wait_tests;
 #[cfg(test)]
 mod owners_tests;
+#[cfg(test)]
+mod second_mail_wait_tests;
 
 #[cfg(test)]
 mod tests {

@@ -675,18 +675,19 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
           }).then(async (verdict) => {
             if (verdict.ok) {
               const text = [verdict.continueWith, askToPin ? PIN_YOUR_QUESTION : null].filter(Boolean).join("\n\n");
-              if (!text) return;
-              // ONE TURN PER TURN END, the goal loop first: the hook's
-              // request is decided only once the goal loop has, and it
-              // yields only when the goal loop really bought a turn. A goal
-              // achieved, capped or stalled leaves the end to the hook: that
-              // last turn is where a retrospective belongs.
+              // Sent on with no text too (a request may be owed); the pin question is its own request.
+              const requests = verdict.requests ?? (verdict.continueWith ? [{ text: verdict.continueWith, askedBy: verdict.askedBy }] : []);
+              // ONE TURN PER TURN END, the goal loop first: the hook's request is
+              // decided only once the goal loop has, and it yields only when the
+              // goal loop really bought a turn. A goal achieved, capped or stalled
+              // leaves the end to the hook: a retrospective belongs on that turn.
               const goalOwnsTurn = goalBoughtTurn(await goalOutcome);
               await continueAfterTurnEndHook({
                 sessionKey,
                 subagentChat: turn.nativeChildChat === true,
                 text,
                 askedBy: verdict.askedBy,
+                requests: askToPin ? [...requests, { text: PIN_YOUR_QUESTION }] : requests,
                 chainLength,
                 turnLastRowId,
                 endedCleanly,

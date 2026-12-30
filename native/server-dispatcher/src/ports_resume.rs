@@ -39,6 +39,8 @@ pub trait ResumePorts: Send + Sync {
 #[derive(Default)]
 pub struct FakeResume {
     /// Sessions whose turn lives in a process that survives the engine.
+    /// Sessions cut on a question their person has not answered.
+    pub open_questions: std::sync::Mutex<std::collections::BTreeSet<String>>,
     pub live_sessions: std::sync::Mutex<std::collections::BTreeSet<String>>,
     /// Sessions whose process is gone.
     pub dead_sessions: std::sync::Mutex<std::collections::BTreeSet<String>>,

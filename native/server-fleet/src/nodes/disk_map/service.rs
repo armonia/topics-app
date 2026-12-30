@@ -7,7 +7,7 @@
 //! folder explains is `unmeasuredBytes`. Measuring removes nothing.
 //!
 //! A round starts by itself at most once a day, slows down while the computer is
-//! hot and can be stopped between two slices. One cut by a restart starts again. Where the system says what changed
+//! hot and can be stopped between two slices. One cut by a restart goes on from where it was. Where the system says what changed
 //! (FSEvents, Windows), a round reads only those folders, and a whole round is
 //! taken again now and then.
 
@@ -142,7 +142,7 @@ struct VolumeSample {
     sum: u64,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Saved {
     roots: IndexMap<String, SavedRoot>,
@@ -156,6 +156,9 @@ struct Saved {
     /// True on disk while a round runs: still true at start-up, a restart cut it.
     under_way: bool,
     measured_at: Option<String>,
+    /// When the round a restart cut began: the next one goes on from there.
+    #[serde(skip)]
+    cut: Option<String>,
 }
 
 fn join(folder: &str, name: &str) -> String {
@@ -222,6 +225,27 @@ impl Saved {
     /// The roots measured on each disk, added up.
     fn sum_of(&self, mount: &str) -> u64 {
         self.roots.iter().filter(|(path, _)| self.mount_of(path) == Some(mount)).map(|(_, r)| r.folder.bytes.unwrap_or(0)).sum()
+    }
+
+    /// The sizes of a finished round join the history, and say what grew.
+    fn add_round(&mut self, at: i64, host: &dyn MapHost) {
+        let mut folders = IndexMap::new();
+        for root in self.roots.values() {
+            walk(&root.folder, &mut |f| {
+                if let Some(bytes) = f.bytes {
+                    let before = self.folders.get(&f.path).map_or(&[][..], Vec::as_slice);
+                    folders.insert(f.path.clone(), record(before, Sample { at, bytes }, |s| s.at));
+                }
+            });
+        }
+        self.folders = folders;
+        for disk in self.disks.clone() {
+            let sum = self.sum_of(&disk.mount);
+            let before = self.volumes.get(&disk.mount).map_or(&[][..], Vec::as_slice);
+            let next = record(before, VolumeSample { at, used: disk.used_bytes, sum }, |s| s.at);
+            self.volumes.insert(disk.mount, next);
+        }
+        self.growth = self.growth(at, host);
     }
 
     /// The folders that grew, the deepest first: a parent is listed only for the
@@ -299,7 +323,7 @@ impl Saved {
 
 pub struct DiskMapService {
     data_dir: PathBuf,
-    host: Box<dyn MapHost>,
+    host: Arc<dyn MapHost>,
     /// `None`: no scanner on this machine.
     scanner: Option<Arc<dyn RoundRunner>>,
     volumes: Arc<dyn Volumes>,
@@ -329,12 +353,13 @@ impl Drop for Ending<'_> {
 struct Recording<'a> {
     service: &'a DiskMapService,
     open: &'a [CatalogRoot],
+    since: Option<&'a str>,
 }
 
 impl RoundEvents for Recording<'_> {
     fn root(&mut self, index: usize, node: Option<ScannedNode>) {
         if let Some(root) = self.open.get(index) {
-            self.service.note(root, node);
+            self.service.note(root, node, self.since);
         }
     }
 
@@ -348,12 +373,14 @@ impl DiskMapService {
         // First run, or an unreadable file: everything is measured again.
         let mut saved: Saved = std::fs::read(data_dir.join("disk-map.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         // A server that restarts every few hours would otherwise never see a whole round.
+        // What was read more than a day ago is read again.
         if std::mem::take(&mut saved.under_way) {
-            saved.started_at = None;
+            let recent = |at: &String| parse_time(at).is_some_and(|at| host.now_ms() - at < DAY_MS);
+            saved.cut = saved.started_at.take().filter(recent);
         }
         Arc::new(Self {
             data_dir,
-            host,
+            host: Arc::from(host),
             scanner,
             volumes,
             new_watch,
@@ -394,9 +421,11 @@ impl DiskMapService {
         self.lock().disks = disks;
     }
 
-    /// One root of the round under way.
-    fn note(&self, root: &CatalogRoot, node: Option<ScannedNode>) {
-        let measured_at = iso_time(self.host.now_ms());
+    /// One root of the round under way. `since`: when the cut round it goes on from began.
+    fn note(&self, root: &CatalogRoot, node: Option<ScannedNode>, since: Option<&str>) {
+        // Read before the cut: it keeps the time of that reading.
+        let before = since.filter(|_| node.is_some()).and_then(|since| self.lock().roots.get(&root.path).map(|r| r.folder.measured_at.clone()).filter(|at| at.as_str() >= since));
+        let measured_at = before.unwrap_or_else(|| iso_time(self.host.now_ms()));
         let folder = match node {
             Some(node) => Folder { name: root.path.clone(), ..to_folder(root.path.clone(), &node, &measured_at) },
             None => Folder { path: root.path.clone(), name: root.path.clone(), bytes: None, reclaim_bytes: None, unreadable: 1, measured_at, children: Vec::new(), rest: None },
@@ -436,7 +465,7 @@ impl DiskMapService {
         self.stopping.send_replace(false);
         {
             let mut saved = self.lock();
-            saved.started_at = Some(iso_time(self.host.now_ms()));
+            saved.started_at = saved.cut.clone().or_else(|| Some(iso_time(self.host.now_ms())));
             saved.under_way = true;
         }
         self.save();
@@ -467,6 +496,7 @@ impl DiskMapService {
 
     async fn read_all(&self) {
         let Some(scanner) = self.scanner.clone() else { return };
+        let since = self.lock().cut.take();
         self.read_disks().await;
         let roots = self.host.roots();
         // A folder that left the catalog must stop counting before its space is charged elsewhere.
@@ -499,14 +529,14 @@ impl DiskMapService {
             (whole, held.0.is_some(), plan_roots)
         };
         for root in roots.iter().filter(|r| is_shut(&r.path)) {
-            self.note(root, None);
+            self.note(root, None, None);
         }
         // A stopped round keeps what it saved, and is not a whole measure.
         if !self.go_on().await {
             return;
         }
-        let plan = RoundPlan { roots: plan_roots, closed, depth: DEPTH, top: TOP, state: Some(self.data_dir.join("disk-round")), marks: watching.then_some(marks) };
-        match scanner.run(plan, &mut Recording { service: self, open: &open }).await {
+        let plan = RoundPlan { roots: plan_roots, closed, depth: DEPTH, top: TOP, state: Some(self.data_dir.join("disk-round")), marks: (watching && since.is_none()).then_some(marks), since: since.as_deref().and_then(parse_time).map(|ms| ms as u64) };
+        match scanner.run(plan, &mut Recording { service: self, open: &open, since: since.as_deref() }).await {
             Ok(true) => {}
             Ok(false) => return,
             Err(error) => return eprintln!("[disk-map] round failed: {error}"),
@@ -516,36 +546,39 @@ impl DiskMapService {
             if let Some(watch) = held.0.as_mut() {
                 watch.done();
             }
-            if whole {
+            // What changed before this server was watching is not known: the next one reads everything.
+            if whole && since.is_none() {
                 held.1 = Some(self.host.now_ms());
             }
         }
         let at = self.host.now_ms();
-        self.lock().measured_at = Some(iso_time(at));
+        {
+            let mut saved = self.lock();
+            // Taken up again after a restart, a measure is as old as what it had read before.
+            let oldest = since.as_ref().and_then(|_| saved.roots.values().map(|r| r.folder.measured_at.clone()).min());
+            saved.measured_at = oldest.or_else(|| Some(iso_time(at)));
+        }
         self.remember(at).await;
     }
 
     /// What one finished round adds to the history.
     async fn remember(&self, at: i64) {
         self.read_disks().await;
-        let mut saved = self.lock();
-        let mut folders = IndexMap::new();
-        for root in saved.roots.values() {
-            walk(&root.folder, &mut |f| {
-                if let Some(bytes) = f.bytes {
-                    let before = saved.folders.get(&f.path).map_or(&[][..], Vec::as_slice);
-                    folders.insert(f.path.clone(), record(before, Sample { at, bytes }, |s| s.at));
-                }
-            });
+        // On a copy, and where waiting stops nobody: who works in a folder is asked to the
+        // database, and `state()` needs the lock.
+        let mut saved = self.lock().clone();
+        let host = self.host.clone();
+        let done = tokio::task::spawn_blocking(move || {
+            saved.add_round(at, host.as_ref());
+            saved
+        });
+        match done.await {
+            Ok(next) => {
+                let mut saved = self.lock();
+                (saved.folders, saved.volumes, saved.growth) = (next.folders, next.volumes, next.growth);
+            }
+            Err(error) => eprintln!("[disk-map] history not updated: {error}"),
         }
-        saved.folders = folders;
-        for disk in saved.disks.clone() {
-            let sum = saved.sum_of(&disk.mount);
-            let before = saved.volumes.get(&disk.mount).map_or(&[][..], Vec::as_slice);
-            let next = record(before, VolumeSample { at, used: disk.used_bytes, sum }, |s| s.at);
-            saved.volumes.insert(disk.mount, next);
-        }
-        saved.growth = saved.growth(at, self.host.as_ref());
     }
 
     /// Ends the round under way at the next piece.
@@ -575,11 +608,16 @@ impl DiskMapService {
     }
 
     /// A round by itself: a day after the last one began, and never on a hot computer.
+    /// One that was cut goes on at once: it slows down by itself.
     pub fn due(&self) -> bool {
-        if self.busy.load(Ordering::SeqCst) || self.host.hot() {
+        if self.busy.load(Ordering::SeqCst) {
             return false;
         }
+        let hot = self.host.hot();
         let saved = self.lock();
+        if hot || saved.cut.is_some() {
+            return saved.cut.is_some();
+        }
         match saved.started_at.as_ref().or(saved.measured_at.as_ref()) {
             Some(last) => parse_time(last).is_some_and(|at| self.host.now_ms() - at >= DAY_MS),
             None => true,

@@ -40,6 +40,7 @@ import {
 } from './scrollAuthority';
 import { coalesceToolRuns, itemHolds, type CoalescedMessage } from './coalesceToolRun';
 import { groupSessionRuns, replyCalls, type SessionRunItem } from './sessionRuns';
+import { LateRows } from '../Shared/LateRows';
 import { SkeletonChatMessages } from '../Shared/Skeleton';
 import { PreviewTail } from './PreviewTail';
 import { listPaintedAndWhole } from './listPaintedAndWhole';
@@ -1314,6 +1315,9 @@ export function MessageList({
     openedAtRef.current = performance.now();
     setListSettled(false);
   }, [viewKey]);
+  // A chat that waited for its messages is still opening when they come, however late:
+  // past the arm window the loading rows went and left 200 ms of nothing (CHAT-OPENWAIT-01).
+  useEffect(() => (waitingForFirstRows ? () => { openedAtRef.current = performance.now(); } : undefined), [waitingForFirstRows]);
   /** Which rows play the entrance: only messages that arrived after the list
    *  settled (see `messageEntrance.ts`). Noted during render, before the rows
    *  of this render are drawn. */
@@ -2319,8 +2323,11 @@ export function MessageList({
           position: two positions remounted it 25-70 ms after its first paint
           (UI audit 2026-09-29, core:F07). */}
       {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
-        <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
+        <LateRows key={viewKey} chat={topic.id}>
+          <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
+        </LateRows>
       )}
+      {/* Outside the rows that wait: it is the last message, already here, and it is what a click paints first. */}
       {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
         <PreviewTail topicId={topic.id} isMobile={isMobile} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
