@@ -434,8 +434,8 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   passo verticale fra righe vicine, a ogni livello.
 - 23/12 «viene tagliato il bg della parte superiore [...] floating con bg blur squadrato allo scroll, che
   se non è scrollato non si deve neanche notare», «stesso discorso per la bottom bar» → testata e piede
-  della colonna galleggiano sul contenuto che ci passa sotto; il fondo sfocato, ad angoli vivi, c'è solo
-  quando sotto c'è davvero qualcosa.
+  della colonna galleggiano sul contenuto che ci passa sotto; il fondo c'è solo quando sotto c'è davvero qualcosa. Dal
+  30/12 è quasi pieno e finisce netto (CHROME-UNDER-02).
 - 24/12 «volevo che sopra e sotto le barre in sidebar siano arrotondate come le tab normali e non "a
   wrap", in modo che l'effetto che vanno sotto abbia ancora più senso, conservando il fatto che non si
   nota se non ci sono cose sotto» → il fondo di testata e piede ha il raggio, i margini laterali e la
