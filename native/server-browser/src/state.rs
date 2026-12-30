@@ -23,7 +23,8 @@ pub fn iso_from_millis(ms: u64) -> String {
 
 /// Milliseconds of an ISO timestamp as written by [`iso_now`].
 fn parse_iso(s: &str) -> Option<i64> {
-    topics_server_js::parse_iso_day(s).map(|date| date.utc_ms())
+    // To the second: the reader of these files never looked further.
+    topics_server_js::parse_iso_day(s).map(|date| date.utc_ms().div_euclid(1000) * 1000)
 }
 
 pub fn write_atomic(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {

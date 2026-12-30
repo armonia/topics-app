@@ -97,7 +97,7 @@ impl IsoDate {
 }
 
 /// The ISO forms of `Date.parse`: `YYYY[-MM[-DD]]` (or `±YYYYYY`), then `T`, `t`
-/// or a space, `HH:MM[:SS[.f]]`, and `Z`, `z` or `±HH[[:]MM]`.
+/// or a space, `HH:MM[:SS[.f]]`, and `Z`, `z` or `±HH[:]MM` (hours alone are `NaN` for Bun).
 pub fn parse_iso(text: &str) -> Option<IsoDate> {
     let mut at = Cursor(text.as_bytes());
     let year = match at.one_of(b"+-") {
@@ -145,8 +145,8 @@ pub fn parse_iso(text: &str) -> Option<IsoDate> {
         Some(b'Z' | b'z') => Some(0),
         Some(sign) => {
             let hours = at.number(2)?;
-            let colon = at.one_of(b":").is_some();
-            let minutes = if colon || !at.0.is_empty() { at.number(2)? } else { 0 };
+            at.one_of(b":");
+            let minutes = at.number(2)?;
             if hours > 23 || minutes > 59 {
                 return None;
             }

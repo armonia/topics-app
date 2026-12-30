@@ -18,7 +18,7 @@ fn iso_texts_are_read_and_written_as_javascript_does() {
     assert_eq!(read("2026-01-02T04:04:05.0079+01:00"), Some(1_767_323_045_007));
     assert_eq!(read("2026-02-30"), read("2026-03-02"));
     assert_eq!(read("2026-01-01T24:00"), read("2026-01-02"));
-    for no in ["2026-13-01", "2026-01-01T24:01", "2026-01-01T10", "2026-01-01x", "today"] {
+    for no in ["2026-13-01", "2026-01-01T24:01", "2026-01-01T10", "2026-01-01T10:00+02", "2026-01-01x", "today"] {
         assert_eq!(read(no), None, "{no}");
     }
     assert!(!parse_iso("2026-02-30").is_some_and(|d| d.is_real_day()));
