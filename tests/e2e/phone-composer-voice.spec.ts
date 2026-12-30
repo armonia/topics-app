@@ -353,3 +353,23 @@ for (const [width, height, touch] of [[834, 1112, true], [1440, 900, false]] as 
     });
   });
 }
+
+// A mouse in a narrow window: here the caret comes by itself, and the pane becomes active on the press itself.
+test.describe("a narrow window with a mouse", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: false, isMobile: false });
+
+  for (const [hand, delay] of [["a quick click", 0], ["a button held as long as a hand holds it", 180]] as const) {
+    test(`the first click above the card lands: ${hand}`, async ({ page }) => {
+      test.info().annotations.push({ type: "spec", description: "CHAT-FIELD-03" });
+      await page.route(`**/api/topics/${topicId}/live-work`, (r) => r.fulfill({ json: { rows: [
+        { kind: "agent", id: "w1", name: "Foto per le schede", runtime: "cli", state: "working", preview: "Edit: Photo.tsx", startedAt: new Date().toISOString() },
+      ] } }));
+      // Not by its address, which would make the pane the active one: on a new device nothing is, and this press does it.
+      await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
+      await page.goto("/");
+      await expect(page.getByTestId("composer-voice")).toBeVisible({ timeout: 20_000 });
+      await page.getByTestId("chat-work-toggle").click({ delay });
+      await expect(page.getByTestId("chat-work-sheet")).toBeVisible();
+    });
+  }
+});

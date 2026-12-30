@@ -8,8 +8,14 @@
  * reads `caretDue` instead and is born on the rows it will keep. Whatever ends
  * the hand-over (landed, or refused because someone else holds the focus) also
  * ends the promise: from there only the real caret counts.
+ *
+ * Not while something is pressed. A pane becomes active on the PRESS of what is
+ * clicked in it, and a card growing right then moved that thing before its click:
+ * the first click on the work row of a narrow window did nothing. The promise is
+ * not made, and the caret comes after the release.
  */
 import { useEffect, useState, type RefObject } from 'react';
+import { afterPress, pressed } from '../../lib/pointerPress';
 import { composerMayTakeFocus, phoneWaitsForTheFinger } from './composerFocus';
 
 export function useCaretOnArrival({ isFocused, textareaRef, paneRootRef }: {
@@ -17,7 +23,7 @@ export function useCaretOnArrival({ isFocused, textareaRef, paneRootRef }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   paneRootRef: RefObject<HTMLElement | null>;
 }): boolean {
-  const comes = () => isFocused && !phoneWaitsForTheFinger();
+  const comes = () => isFocused && !phoneWaitsForTheFinger() && !pressed();
   const [caretDue, setCaretDue] = useState(comes);
   const [seenFocused, setSeenFocused] = useState(isFocused);
   // In the render itself: an effect would be the second pass this file removes.
@@ -40,12 +46,11 @@ export function useCaretOnArrival({ isFocused, textareaRef, paneRootRef }: {
     // A control of this pane that already holds the focus (a fold header
     // toggled from the keyboard, whose click activated the pane) keeps it.
     const free = composerMayTakeFocus(at, paneRootRef.current);
-    const t = setTimeout(() => {
+    // Called off with the pane: tabs changed quickly must not leave a focus() in flight for one behind.
+    return afterPress(() => {
       if (free && document.activeElement === at) textareaRef.current?.focus({ preventScroll: true });
       setCaretDue(false);
     }, free ? 50 : 0);
-    // Tabs changed quickly must not leave a focus() in flight for a pane behind.
-    return () => clearTimeout(t);
   }, [isFocused, textareaRef, paneRootRef]);
 
   return caretDue;
