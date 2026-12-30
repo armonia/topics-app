@@ -394,7 +394,7 @@ export function showsCardThread(task: CardThreadRow): boolean {
   // vale la vecchia domanda, perche' qui si sta decidendo se CHIEDERLI, e
   // chiederli per ogni card senza thread sarebbe una richiesta a vuoto.
   return task.recentComments === undefined
-    && (!!task.assignedTopicId || task.deliveredReason === 'parked_children');
+    && (!!task.assignedTopicId || task.deliveredReason === 'parked_children' || task.deliveredReason === 'pr_closed');
 }
 
 /**
