@@ -542,10 +542,11 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
         await goToApp(p);
         const projectTab = p.getByTestId(`pane-tab-project:${encodeURIComponent(project)}`);
         await expect(projectTab).toBeVisible({ timeout: 30_000 });
-        // The second page comes back on the project: a click on the tab already in front writes its path (TABSHEET-01).
-        const inFront = p.locator('[role="tab"][data-active="true"]').filter({ has: projectTab });
-        if ((await inFront.count()) === 0) await projectTab.click();
-        await expect(p.locator(`[data-browser-pane="${ctx}"]`)).toBeVisible({ timeout: 30_000 });
+        // The second page comes back on the project by itself: a click on the tab already in front writes its path (TABSHEET-01).
+        const inside = p.locator(`[data-browser-pane="${ctx}"]`);
+        const back = await inside.waitFor({ state: "visible", timeout: 8_000 }).then(() => true, () => false);
+        if (!back) await projectTab.click();
+        await expect(inside).toBeVisible({ timeout: 30_000 });
       };
 
       await clipDiConsegna({
