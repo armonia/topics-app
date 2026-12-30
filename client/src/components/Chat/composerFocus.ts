@@ -22,3 +22,12 @@ export function composerMayTakeFocus(active: Element | null, paneRoot: Element |
   if (!active || !paneRoot || !paneRoot.contains(active)) return true;
   return !active.matches(CONTROL);
 }
+
+/**
+ * A chat opened on a phone does not take the caret by itself (CHAT-FIELD-03):
+ * no keyboard comes with a programmatic focus, and the caret alone would hold
+ * the card on two rows with nobody writing. A finger on the field does both.
+ */
+export function phoneWaitsForTheFinger(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px) and (pointer: coarse)').matches;
+}

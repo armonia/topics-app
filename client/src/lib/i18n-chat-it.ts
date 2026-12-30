@@ -70,6 +70,11 @@ const CHAT_IT: Dict = {
   'chat.recording.stop': 'Ferma',
   'chat.recording.startVoice': 'Registra la voce',
   'chat.recording.stopVoice': 'Ferma la registrazione',
+  'chat.recording.slideToCancel': 'Scorri via per annullare',
+  'chat.recording.releaseToCancel': 'Rilascia per annullare',
+  'chat.recording.holdWhileSpeaking': 'Tieni premuto finché parli.',
+  'chat.recording.notReady': 'Il microfono non era ancora pronto. Riprova.',
+  'chat.recording.interrupted': 'Registrazione interrotta, non inviata.',
   'chat.topicsEngine.down': 'Questa chat è legata al motore di Topics, che non è connesso. Riprova più tardi o scegli un altro modello dal selettore.',
 
   'chat.attachment.pastedImage': 'Immagine incollata',
