@@ -222,14 +222,15 @@ for (const size of [{ width: 390, height: 844 }, { width: 375, height: 812 }]) {
         }
         await page.reload();
         await expect(count).toBeVisible({ timeout: 30_000 });
-        const n = (await count.getAttribute("data-notification-count"))!;
-        await expect(button).toHaveAttribute("aria-label", new RegExp(`\\b${n}\\b`));
+        // The three arrive one after the other: the number is read once they are all in.
+        await expect(count).toHaveAttribute("data-notification-count", "3");
+        await expect(button).toHaveAttribute("aria-label", /\b3\b/);
         const chip = await box(count);
         const title = await box(page.getByTestId("mobile-pane-title-text").first());
         expect(chip.right, "clear of the title").toBeLessThanOrEqual(title.left);
         // The bell behind the Profile door says the same, and there the row says it: the button is bare.
         await openPhoneHomeTools(page);
-        await expect(page.getByTestId("profile-home-tools").getByTestId("inbox-count")).toHaveAttribute("data-notification-count", n);
+        await expect(page.getByTestId("profile-home-tools").getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "3");
         await expect(count).toHaveCount(0);
       } finally {
         for (const id of cards) await deleteTask(request, boardId, id).catch(() => {});
