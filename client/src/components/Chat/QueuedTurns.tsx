@@ -237,7 +237,9 @@ function QueuedBubble({
             diceva anche lei «in coda», e due strisce affiancate col nome della
             stessa cosa non si distinguono. Qui l'unica cosa che conta è il
             VERSO: questi messaggi partono da te. */}
-        {turn.steer ? (
+        {turn.steer?.handedOver ? (
+          <p data-testid="queued-handed-over" className="mt-0.5 text-right text-mini text-app-text-muted">{t('chat.queue.handedOver')}</p>
+        ) : turn.steer ? (
           <p data-testid="queued-steered" className="mt-0.5 flex flex-wrap items-center justify-end gap-x-3 text-mini text-app-text-muted">
             <span>{t(turn.steer.notStarted ? 'chat.queue.steeredNotStarted' : 'chat.queue.steered')}</span>
             {onInterrupt && (

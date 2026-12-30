@@ -284,6 +284,7 @@ impl SessionControlPorts for Fake {
 }
 
 impl AbortPorts for Fake {
+    fn return_handed_over(&self, _: &str) {}
     fn active_stream(&self, key: &str) -> Option<ActiveStreamView> {
         let s = self.some("active_stream", key)?;
         Some(ActiveStreamView {

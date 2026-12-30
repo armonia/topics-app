@@ -72,6 +72,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
     ...(typeof body.model === "string" && body.model.trim() ? { model: body.model } : {}),
     ...(typeof body.provider === "string" && body.provider.trim() ? { provider: body.provider } : {}),
     ...(body.fastMode === true ? { fastMode: true } : {}),
+    ...(body.handedOver === true ? { handedOver: true } : {}),
   });
 
   setSteerSink({
@@ -460,6 +461,9 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
       const kept = getWaiting(sessionKey, key);
       // A person's Stop holds it: the chat's next turn carries it.
       if (kept?.stopped) { finish(); return; }
+      // Handed over by a phone and out of the line: a Stop gave it back (CHAT-QUEUE-12), or a turn had it.
+      const gone = () => item.meta.replay?.handedOver === true && !getWaiting(sessionKey, key);
+      if (gone()) { finish(); return; }
       // Claimed by the turn that survived with the CLI, or already decided by it (read, stopped): not this try's.
       if (wired && !kept?.restored) { finish(); return; }
       if (chatBusy(sessionKey)) { later(5_000); return; }
@@ -469,6 +473,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
       // One send of the chat at a time: looked at again once it is this one's.
       const free = await chatLane(sessionKey);
       try {
+        if (gone()) { finish(); return; }
         if (chatBusy(sessionKey)) { later(5_000); return; }
         // A chat archived or deleted meanwhile gets no turn from the machine, as in the resume sweep.
         const topic = ctx.getTopicBySessionKey(sessionKey);

@@ -194,6 +194,11 @@ export function waitingInLine(sessionKey: string, id: string): void {
   setState(sessionKey, id, { state: "pending" });
 }
 
+/** A person's Stop took it out of the line: its sender keeps it. */
+export function noteSteerHeld(sessionKey: string, id: string): void {
+  setState(sessionKey, id, { state: "held" });
+}
+
 /** A turn carries it: its row is `messageId`. One a Stop held is taken now; any other outcome already said stays. */
 export function waitingCarried(sessionKey: string, id: string, messageId: string): void {
   const state = steerState(sessionKey, id)?.state;
