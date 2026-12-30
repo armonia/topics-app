@@ -232,7 +232,7 @@ describe("tasks router (session-scoped)", () => {
     const t = await (await call(r, "POST", "/api/sessions/s1/tasks", { text: "x" }))!.json();
     const rev = (await call(r, "PATCH", `/api/sessions/s1/tasks/${t.id}`, { status: "review", summary: "Fatto in `client/src/pose/worker/person.ts`." }))!;
     expect(rev.status).toBe(200);
-    expect(roots).toEqual([`/repos/${t.projectId}`]);
+    expect([...new Set(roots)]).toEqual([`/repos/${t.projectId}`]); // asked twice now, by the door of review and by the note after it
     expect(cited).toContain("client/src/pose/worker/person.ts");
   });
 
