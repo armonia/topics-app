@@ -109,7 +109,7 @@ fn environment(pid: u32, buffer: &mut [u8]) -> std::io::Result<&[u8]> {
 #[cfg(unix)]
 const SESSION_ENV: &str = "TOPICS_SESSION_KEY";
 
-/// Topics' own daemons outlive their parent on purpose and serve every chat.
+/// Topics' own daemons outlive their parent on purpose and are shared by all chats.
 #[cfg(unix)]
 const INFRASTRUCTURE: [&str; 3] = ["ai-bridge", "pty-bridge", "turn-host"];
 
