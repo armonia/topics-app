@@ -131,12 +131,12 @@ async fn what_grew_in_a_day_is_named_and_the_next_round_is_a_day_later() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_hot_computer_pauses_a_round_and_a_stopped_one_is_not_a_whole_measure() {
+async fn a_hot_computer_slows_a_round_and_a_stopped_one_is_not_a_whole_measure() {
     let f = fixture("stop", &[("apps", "/a", Some(1)), ("apps", "/b", Some(1))], &[]);
     f.machine.hot.store(true, Ordering::SeqCst);
     f.service.measure_behind();
     f.service.measure_behind();
-    tokio::time::sleep(Duration::from_secs(120)).await;
+    tokio::time::sleep(Duration::from_secs(20)).await;
     let waiting = f.service.state().await;
     assert_eq!((&waiting["measuring"], &waiting["paused"]), (&json!(true), &json!(true)));
     f.service.stop();
@@ -144,4 +144,25 @@ async fn a_hot_computer_pauses_a_round_and_a_stopped_one_is_not_a_whole_measure(
     let ended = f.service.state().await;
     assert_eq!((&ended["measuring"], &ended["paused"], &ended["measuredAt"]), (&json!(false), &json!(false), &Value::Null));
     assert!(f.plans.lock().expect("plans").is_empty());
+    assert!(!f.service.due());
+    // Hot from the first piece to the last, and it still ends.
+    f.service.measure().await;
+    assert!(f.service.state().await["measuredAt"].is_string());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_round_cut_by_a_restart_is_due_again_at_once() {
+    let f = fixture("cut", &[("apps", "/a", Some(1))], &[]);
+    f.machine.hot.store(true, Ordering::SeqCst);
+    f.service.measure_behind();
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    // The file as a server that ends now leaves it.
+    let cut = std::fs::read(f.dir.join("disk-map.json")).expect("saved");
+    f.service.stop();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    f.machine.hot.store(false, Ordering::SeqCst);
+    let again = || DiskMapService::new(f.dir.clone(), Box::new(Host(f.machine.clone())), None, Arc::new(Disks(f.machine.clone())), None);
+    assert!(!again().due(), "a round the person stopped waits for tomorrow");
+    std::fs::write(f.dir.join("disk-map.json"), cut).expect("written");
+    assert!(again().due());
 }

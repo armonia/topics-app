@@ -72,12 +72,20 @@ impl ImportSink for Sink {
 
     fn append_messages(&self, session_key: &str, messages: &[Value]) -> Result<(), Error> {
         // All or none, as the thread writes them: a row that is not one stops the batch.
-        let rows: Vec<Map<String, Value>> = messages
+        let mut rows: Vec<Map<String, Value>> = messages
             .iter()
             .map(|m| m.as_object().cloned().ok_or_else(|| Error("an imported message is not an object".into())))
             .collect::<Result<_, _>>()?;
         let key = session_key.to_owned();
-        self.write(move |t| t.append_imported_messages(&key, &rows))
+        self.write(move |t| {
+            t.append_transaction(&key, || {
+                // The parent was read before this write had its turn: a row may have come since.
+                if let Some(first) = rows.first_mut() {
+                    first.insert("parentId".into(), t.last_active_id(&key)?.into());
+                }
+                t.append_imported_messages(&key, &rows)
+            })
+        })
     }
 
     fn resolve_tool_result(&self, session_key: &str, resolution: &ToolResolution) -> Result<(), Error> {

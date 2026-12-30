@@ -2,7 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
-## 2.5.187 — 2026-12-29
+## 2.5.188 — 2026-12-30
+
+### Correzioni
+- **server,chat** · messages that arrive together stay in line, a quick shutdown, the disk map on a busy Mac (#6567)
+
+## 2.5.187 — 2026-12-30
 
 ### Novità
 - **app,server** · tabs as wide as their name, one automations panel, one dialog, keyboard answers, clearer Usage (one train) (#6513)
