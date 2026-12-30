@@ -15,6 +15,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { MoreVertical } from 'lucide-react';
 import { BrowserFavicon } from '../Browser/BrowserFavicon';
+import { NewTabKeys } from '../Browser/NewTabKeys';
 import { NewTabOption, type NewTabRow } from '../Browser/NewTabRows';
 import { setFramesInteractive } from '../Browser/hostedIframe';
 import type { BrowserPaneChrome } from '../../state/browserPaneChrome';
@@ -259,6 +260,7 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
               />
             ))}
           </div>
+          <NewTabKeys enter={t('newTab.does.open')} more={[{ key: 'Esc', does: t('tabSheet.address.restore') }]} />
         </div>
       )}
     </div>,
