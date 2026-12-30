@@ -2,7 +2,22 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.191 — 2026-12-30
+
+### Correzioni
+- **browser** · a file opened from the phone shows in the Mac's pane instead of "device not paired" (#6673)
+
+### Prestazioni
+- **ci** · the merge queue stops compiling from zero, ends when it is already red, and splits its tests by its own times (#6672)
+- **e2e** · stop filming the first attempt of every test (#6680)
+
+### Sotto il cofano
+- One train: the redesign, the sixth group and nine more reviewed pieces (#6638)
+
 ## 2.5.190 — 2026-12-30
+
+### Correzioni
+- **board** · archiving a card with two quotes no longer fails (#6626)
 
 ### Sotto il cofano
 - Fourth group: fourteen reviewed pieces of work, one round of checks (#6618)
