@@ -46,6 +46,7 @@ import { Plus, X, Maximize2, Minimize2, ExternalLink } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { RemoteBrowserPanel } from './RemoteBrowserPanel';
 import { useSurfaceFocus } from './useSurfaceFocus';
+import { PageSoundButton } from './PageSoundButton';
 import { useAreaRect, type AreaRef, type Rect } from './useAreaRect';
 import { FLOATING_HANDLES, handleBox } from './topicBrowserResizeHandles';
 import { useComposerBand } from './useComposerBand';
@@ -606,6 +607,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
                 {...sheetLongPress.handlers}
                 className={`flex items-center gap-1 px-2 h-7 rounded text-mini truncate min-w-22 max-w-40 ${isActive ? 'bg-app-hover text-app-text' : 'text-app-text-tertiary hover:bg-app-hover'}`}
               >
+                <PageSoundButton contextId={t.contextId} inButton />
                 <span className="truncate flex-1">{label}</span>
                 <X
                   size={11}

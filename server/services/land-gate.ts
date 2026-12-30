@@ -1,7 +1,7 @@
 /**
  * The gates of a land, followed by the fresh load of the card: every route that
  * lands or publishes a card runs this exact pair first, and `check:dup` started
- * flagging the copies once a third caller (`tasks-board.ts`'s publish branch,
+ * flagging the copies once a third caller (`tasks-board-feedback.ts`'s publish branch,
  * `board-actions.ts`'s land quick reply) joined the first.
  */
 import type { ApprovalCiGate } from "./approval-merge-group-gate";
