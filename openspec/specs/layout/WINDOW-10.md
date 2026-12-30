@@ -19,7 +19,7 @@ without a bounce, as the system's Quick Look panel goes back to the icon of its 
   meanwhile kept the main window from drawing the chat;
 - every flight SHALL leave one line in `topics-window.log`: how long after the click each
   step came, and why there was no flight;
-- the tab in the strip SHALL be out of sight 1200 ms at most;
+- the tab in the strip SHALL be out of sight 900 ms at most;
 - the tab can still move while the picture is on the way, as the strip of its project
   opens up: the picture SHALL bend towards it, without stopping and without a jerk;
 - a window with other tabs SHALL stay where it is, and its picture SHALL go all the same;
@@ -37,4 +37,4 @@ without a bounce, as the system's Quick Look panel goes back to the icon of its 
 #### Scenario: a shell that does not answer
 - **GIVEN** a shell that never says whether the picture set off
 - **WHEN** the tab is brought back
-- **THEN** its content SHALL be in front at once, and its tab in sight within 1200 ms
+- **THEN** its content SHALL be in front at once, and its tab in sight within 900 ms
