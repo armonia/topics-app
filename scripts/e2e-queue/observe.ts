@@ -152,7 +152,12 @@ export function main(argv: string[]): number {
     return 0;
   }
   if (argv[0] === "merge" && arg("--state") && arg("--events")) {
-    const fresh = filesUnder(arg("--events"), /\.json$/).flatMap((f) => readJson<Observation[]>(f, []));
+    const fresh = filesUnder(arg("--events"), /\.json$/)
+      .flatMap((f) => {
+        const read = readJson<unknown>(f, []);
+        return Array.isArray(read) ? (read as Observation[]) : [];
+      })
+      .filter((o) => typeof o?.run === "string" && typeof o.at === "string");
     write(arg("--state"), mergeObservations(readJson<Observation[]>(arg("--state"), []), fresh));
     return 0;
   }

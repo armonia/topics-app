@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EXPECTED_REPORTS, mergeObservations, observe, summarize } from "./observe.ts";
+import { EXPECTED_REPORTS, main, mergeObservations, observe, summarize } from "./observe.ts";
 import { drawnTestIds, gitTree, mainBase, selectForRange, selectQueueSpecs, type Change, type QueueSelection, type Tree } from "./select.ts";
 
 const tree = (files: Record<string, string>): Tree => ({ files: Object.keys(files), read: (p) => files[p] ?? null });
@@ -199,6 +199,20 @@ describe("the observation", () => {
 
   test("a run missing reports does not count as observed", () => {
     expect(summarize([observe(selection, [report("b.spec.ts", "expected")], meta)])).toContain(`with all ${EXPECTED_REPORTS} reports: 0`);
+  });
+
+  test("merge reads records only, whatever else sits in the events folder", () => {
+    const dir = mkdtempSync(join(tmpdir(), "queue-merge-"));
+    try {
+      writeFileSync(join(dir, "record.json"), JSON.stringify([observe(selection, [], meta)]));
+      writeFileSync(join(dir, "other.json"), '{"suites":[]}');
+      writeFileSync(join(dir, "broken.json"), "{");
+      const state = join(dir, "state", "e2e-selection.json");
+      expect(main(["merge", "--state", state, "--events", dir])).toBe(0);
+      expect(JSON.parse(readFileSync(state, "utf8"))).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("merge keeps one record per run", () => {
