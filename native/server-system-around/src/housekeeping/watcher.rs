@@ -145,7 +145,7 @@ fn status_thread<H: ProjectWatchHost + 'static>(path: String, host: Arc<H>, want
 fn debounce_thread<H: ProjectWatchHost + 'static>(path: String, host: Arc<H>, signals: mpsc::Receiver<Signal>) {
     let (rounds, wanted) = mpsc::channel();
     let (tree, teller) = (path.clone(), host.clone());
-    std::thread::spawn(move || status_thread(tree, teller, wanted));
+    std::thread::Builder::new().name("tree-status".into()).spawn(move || status_thread(tree, teller, wanted)).expect("a thread starts");
     let start = Instant::now();
     let now = move || start.elapsed().as_millis() as u64;
     let mut debouncer = Debouncer::new(SETTLE_MS, DEBOUNCE_MS);
@@ -215,7 +215,7 @@ impl<H: ProjectWatchHost + 'static> ProjectWatchers<H> {
         })?;
         watcher.watch(Path::new(path), RecursiveMode::Recursive)?;
         let (host, root) = (self.host.clone(), path.to_owned());
-        std::thread::spawn(move || debounce_thread(root, host, receive));
+        std::thread::Builder::new().name("tree-changes".into()).spawn(move || debounce_thread(root, host, receive)).expect("a thread starts");
         Ok(watcher)
     }
 

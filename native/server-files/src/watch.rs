@@ -213,7 +213,7 @@ impl Watchers {
             Ok(watcher) => {
                 let weak = Arc::downgrade(self);
                 let root = dir.to_path_buf();
-                std::thread::spawn(move || debounce(&weak, &root, &changes));
+                std::thread::Builder::new().name("git-changes".into()).spawn(move || debounce(&weak, &root, &changes)).expect("a thread starts");
                 let unused = self.lock().watched.insert(dir.to_path_buf(), watcher);
                 // Outside the lock: a watcher's callback takes it.
                 drop(unused);
