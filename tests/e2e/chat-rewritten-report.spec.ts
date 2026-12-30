@@ -77,6 +77,14 @@ async function openChat(page: Page, request: APIRequestContext, topicId: string)
   await page.goto(`/tab/chat/${topicId}`);
 }
 
+/** On a phone the conversation list opens over the chat: its own row puts it away. */
+async function closeDrawer(page: Page, name: string): Promise<void> {
+  const drawer = page.locator('[data-sidebar][data-drawer="open"]');
+  if ((page.viewportSize()?.width ?? 1280) >= 600 || !(await drawer.count())) return;
+  await drawer.getByText(name, { exact: true }).first().click();
+  await expect(drawer).toHaveCount(0);
+}
+
 async function toggleFromMenu(row: Locator): Promise<void> {
   await row.hover();
   await row.getByTestId("previous-versions-toggle").click();
@@ -175,6 +183,8 @@ test.describe("un resoconto riscritto, dal vivo", () => {
     await page.keyboard.press(`${MOD}+f`);
     const bar = page.getByTestId("find-bar").filter({ visible: true }).first();
     await bar.getByTestId("find-input").fill(ONLY_OLD);
+    await expect(bar.getByTestId("find-count")).toContainText("1");
+    await bar.getByTestId("find-input").press("Enter");
     await expect(page.getByTestId("previous-versions")).toContainText(ONLY_OLD);
     await page.keyboard.press("Escape");
     await toggleFromMenu(row);
@@ -254,6 +264,7 @@ test.describe("un resoconto riscritto, le altre forme", () => {
       await seedScene(request, `topic:${topic.id.slice(0, 8)}`);
       await openChat(page, request, topic.id);
       await expect(page.getByText(RETRO)).toBeVisible({ timeout: 30_000 });
+      await closeDrawer(page, topic.name);
       const row = bubble(page, "Quattordici modifiche in fila");
       const id = await row.getAttribute("data-message-id");
       const toggle = row.getByTestId("previous-versions-toggle");
@@ -284,6 +295,7 @@ test.describe("un resoconto riscritto, le foto", () => {
         await page.emulateMedia({ colorScheme: theme });
         await openChat(page, request, topic.id);
         await expect(page.getByText(ONLY_NEW, { exact: false })).toBeVisible({ timeout: 30_000 });
+        await closeDrawer(page, topic.name);
         await page.screenshot({ path: join(dir!, `${width}-${theme}.png`) });
         const toggle = page.getByTestId("previous-versions-toggle");
         if (await toggle.count()) {
