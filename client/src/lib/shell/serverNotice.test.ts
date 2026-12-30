@@ -8,6 +8,8 @@ describe("what the shell says about its server", () => {
   it("is read, and anything else is silence", () => {
     expect(parseServerNotice({ state: "bun" })).toBe("bun");
     expect(parseServerNotice({ state: "busy" })).toBe("busy");
+    expect(parseServerNotice({ state: "preparing" })).toBe("preparing");
+    expect(parseServerNotice({ state: "down" })).toBe("down");
     for (const raw of [null, undefined, "bun", {}, { state: null }, { state: "rust" }]) expect(parseServerNotice(raw)).toBeNull();
   });
 
