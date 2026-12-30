@@ -1,5 +1,6 @@
 import { useRef, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { useFoldAlong } from '@/lib/foldMotion';
+import { isWarmTint } from '@/lib/islandTint';
 import { COLUMN_GAP, NESTED_ISLAND, PROJECT_ISLAND, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
 
 const ground = (share: number): Keyframe => ({ opacity: share });
@@ -7,7 +8,7 @@ const ground = (share: number): Keyframe => ({ opacity: share });
 type ShellProps = { open: boolean; /** The colour its open ground takes: a folder's own, a project's from its icon. None: the plain grey. */ tint?: string | null } & HTMLAttributes<HTMLDivElement>;
 
 /** The ground's colour, read by `[data-island-tint]` in index.css. */
-const tinted = (tint: string | null | undefined) => (tint ? { 'data-island-tint': '', style: { '--island-tint': tint } as CSSProperties } : {});
+const tinted = (tint: string | null | undefined) => (tint ? { 'data-island-tint': isWarmTint(tint) ? 'warm' : '', style: { '--island-tint': tint } as CSSProperties } : {});
 
 /** A project's box in the column. Inside a folder (`member`) it sits on the folder's card instead, one step in. */
 export function ProjectShell({ member, ...props }: ShellProps & { member?: boolean }) {
