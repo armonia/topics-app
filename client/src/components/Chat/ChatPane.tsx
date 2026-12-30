@@ -731,7 +731,6 @@ function ChatPaneComponent({
     const lines: string[] = [`# ${topic.name}`, ''];
     // As the chat reads it: a report written again goes out once (CHAT-REWRITE-01).
     for (const m of collapseRewrites(currentMessages).messages) {
-      if (!m.content && m.mergedIds) continue;
       const who = m.role === 'user' ? 'You' : 'Assistant';
       const when = m.timestamp ? ` · ${new Date(m.timestamp).toLocaleString()}` : '';
       lines.push(`### ${who}${when}`, '', readableAnswers(m.content || ''), '');

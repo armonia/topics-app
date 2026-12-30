@@ -4,7 +4,7 @@
  * old ones as they were, each with the line of the check that asked again.
  * They open where the new one is, closed until asked for.
  */
-import { useContext, useEffect } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { History } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useFindFocusOnText } from '../../state/chatFindFocus';
@@ -14,14 +14,23 @@ import { MessageContent } from '../MessageContent';
 import { DisclosureBody } from './DisclosureBody';
 import { HookNudgeLine } from './HookNudgeLine';
 import type { ReplacedReport } from './rewrittenReport';
+import { useDisclosureToggle } from './transcriptDisclosure';
 import { TranscriptRowResizeContext } from './transcriptRowResize';
 
 export function PreviousVersionsButton({ messageId, count, className }: { messageId: string; count: number; className: string }) {
   const tr = useT();
   const open = usePreviousVersionsOpen(messageId);
+  const disclose = useDisclosureToggle();
+  const button = useRef<HTMLButtonElement>(null);
+  const toggle = () => {
+    // The old words open above the new report: it is the report that must stay
+    // where the reader has it, so it is what the transcript holds.
+    disclose(button.current?.closest('[data-row-body]')?.querySelector('[data-report-start]'));
+    setPreviousVersionsOpen(messageId, !open);
+  };
   const label = tr(open ? 'chat.message.hidePrevious' : count > 1 ? 'chat.message.showPreviousMany' : 'chat.message.showPrevious');
   return (
-    <Button variant="ghost" testId="previous-versions-toggle" pressed={open} title={label} onClick={() => setPreviousVersionsOpen(messageId, !open)} className={`!px-0 ${className}`}>
+    <Button variant="ghost" testId="previous-versions-toggle" pressed={open} title={label} buttonRef={button} onClick={toggle} className={`!px-0 ${className}`}>
       <History size={14} aria-hidden="true" />
       <span className="sr-only">{label}</span>
     </Button>
@@ -40,6 +49,7 @@ export function PreviousVersions({ messageId, versions }: { messageId: string; v
   }, [found, messageId]);
 
   return (
+    <>
     <DisclosureBody open={open} testId="previous-versions" className="ml-2.25 mb-2 pl-3 border-l border-app-border/50 text-app-text-secondary" onMotion={onRowResize ?? undefined}>
       {() => (
         <>
@@ -55,5 +65,7 @@ export function PreviousVersions({ messageId, versions }: { messageId: string; v
         </>
       )}
     </DisclosureBody>
+    <div data-report-start />
+    </>
   );
 }
