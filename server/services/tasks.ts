@@ -1,4 +1,5 @@
 
+import { assertPrNumber, paintPrWait } from "./tasks/pr-blocker";
 import type { Database } from "bun:sqlite";
 import { writeKeepingPolicies } from "../lib/permission-policy";
 
@@ -319,13 +320,13 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
 
       const bornAutoMergeIntent = input.autoMergeIntent === "yes" || input.autoMergeIntent === "no" ? input.autoMergeIntent : "board";
       db.prepare(
-        `INSERT INTO tasks (id, project_id, text, description, status, priority, kanban_order, assigned_to, chat_id, created_at, completed_at, updated_at, claude_task_id, parent_task_id, plan_first, model, blocked_by_task_id, reuse_blocker_context, created_by_topic_id, priority_auto, machine_id, topics_routing, created_by, stay_local, base_branch, created_source, origin_topic_id, channel_topic_id, bar, created_missing, auto_merge_intent)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (id, project_id, text, description, status, priority, kanban_order, assigned_to, chat_id, created_at, completed_at, updated_at, claude_task_id, parent_task_id, plan_first, model, blocked_by_task_id, blocked_by_pr, reuse_blocker_context, created_by_topic_id, priority_auto, machine_id, topics_routing, created_by, stay_local, base_branch, created_source, origin_topic_id, channel_topic_id, bar, created_missing, auto_merge_intent)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id, input.projectId, text, input.description ?? null, status, priority, order,
         input.assignedTo ?? null, input.chatId ?? null, ts, ts, input.idempotencyKey ?? null,
         input.parentTaskId ?? null, input.planFirst ? 1 : 0,
-        input.model ?? null, input.blockedByTaskId ?? null, input.reuseBlockerContext ? 1 : 0,
+        input.model ?? null, input.blockedByTaskId ?? null, input.blockedByPr ? assertPrNumber(input.blockedByPr) : null, input.reuseBlockerContext ? 1 : 0,
         input.createdByTopicId ?? null,
         // "Priorità automatica": no explicit choice at creation = the
         // dispatched agent evaluates and sets one at kickoff.
@@ -339,6 +340,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         bornSource, input.originTopicId?.trim() || null, input.channelTopicId?.trim() || null, bornBar, bornGaps ? bornGaps.join(",") : null,
         bornAutoMergeIntent,
       );
+      paintPrWait(db, id);
       if (input.requires != null) db.prepare("UPDATE tasks SET requires = ? WHERE id = ?").run(JSON.stringify(input.requires), id);
       if (input.agentId?.trim()) db.prepare("UPDATE tasks SET agent_id = ? WHERE id = ?").run(input.agentId.trim(), id);
       const bornFingerprint = (input.fingerprint ?? "").trim();

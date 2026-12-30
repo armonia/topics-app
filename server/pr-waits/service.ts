@@ -33,6 +33,8 @@ export interface PrSnapshot {
   checks: string | null;
   /** The checks that are not green, by name. */
   checkNotes?: string;
+  /** Closed without merging: the pull request that collected it, as its maintainers wrote. */
+  successor?: number | null;
 }
 
 export type PrReader = (repo: string, number: number) => Promise<Got<PrSnapshot | null>>;
@@ -103,6 +105,19 @@ export function outcomeOf(until: PrUntil, s: PrSnapshot): string | null {
   if (until === "dequeued" && !s.inMergeQueue && s.ejectedReason != null) return "dequeued";
   if (until === "checks_done" && s.checks && s.checks !== "PENDING" && s.checks !== "EXPECTED" && s.checks !== "UNKNOWN") return `checks done (${s.checks})`;
   return null;
+}
+
+/** A reader that asks GitHub at most once per pull request in `ttlMs`, a failed read included. */
+export function cachedPrReader(read: PrReader, ttlMs = 60_000, clock: () => number = Date.now): PrReader {
+  const seen = new Map<string, { at: number; got: ReturnType<PrReader> }>();
+  return (repo, number) => {
+    const key = `${repo}#${number}`;
+    const hit = seen.get(key);
+    if (hit && clock() - hit.at < ttlMs) return hit.got;
+    const got = read(repo, number);
+    seen.set(key, { at: clock(), got });
+    return got;
+  };
 }
 
 /**
@@ -264,14 +279,28 @@ export function createPrWaits(options: PrWaitsOptions) {
 
 export type PrWaits = ReturnType<typeof createPrWaits>;
 
-const QUERY = "query($o:String!,$n:String!,$num:Int!){repository(owner:$o,name:$n){pullRequest(number:$num){state mergeCommit{oid} mergeQueueEntry{state position} commits(last:1){nodes{commit{statusCheckRollup{state}}}} timelineItems(last:10,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}";
+const QUERY = "query($o:String!,$n:String!,$num:Int!){repository(owner:$o,name:$n){pullRequest(number:$num){state mergeCommit{oid} mergeQueueEntry{state position} comments(last:10){nodes{body authorAssociation}} commits(last:1){nodes{commit{statusCheckRollup{state}}}} timelineItems(last:10,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}";
 
 interface GraphqlPullRequest {
   state?: string;
   mergeCommit?: { oid?: string } | null;
+  comments?: { nodes?: { body?: string; authorAssociation?: string }[] };
   mergeQueueEntry?: { state?: string; position?: number } | null;
   commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: string } | null } }[] };
   timelineItems?: { nodes?: { __typename?: string; reason?: string }[] };
+}
+
+/** How a closing comment names the pull request that took the work (a redelivery, a train of several). */
+const COLLECTED_INTO = /\b(?:superseded by|replaced by|included in|folded into|collected in(?:to)?|inside|dentro)\s+#(\d+)/i; // allow-italian: the phrase our trains write
+
+/** The newest such comment wins. Only people with write access count: on a public repository anyone can comment. */
+function successorOf(pr: GraphqlPullRequest): number | null {
+  for (const c of [...(pr.comments?.nodes ?? [])].reverse()) {
+    if (!["OWNER", "MEMBER", "COLLABORATOR"].includes(c.authorAssociation ?? "")) continue;
+    const hit = COLLECTED_INTO.exec(c.body ?? "");
+    if (hit) return Number(hit[1]);
+  }
+  return null;
 }
 
 async function judgeHead(rollup: string, repo: string, number: number, run: typeof spawnCapped): Promise<ChecksVerdict> {
@@ -305,6 +334,7 @@ export function ghPrReader(run: typeof spawnCapped = spawnCapped): PrReader {
         queueState: pr.mergeQueueEntry?.state ?? null, queuePosition: pr.mergeQueueEntry?.position ?? null,
         ejectedReason: state === "OPEN" && !queued && last?.__typename === "RemovedFromMergeQueueEvent" ? last.reason ?? "" : null,
         checks: judged.checks, checkNotes: judged.notes,
+        successor: state === "CLOSED" ? successorOf(pr) : null,
       } };
     } catch (e) { return { ok: false, error: `gh api graphql: unreadable answer (${e instanceof Error ? e.message : String(e)})` }; }
   };

@@ -86,6 +86,12 @@ const asNumber = (raw: unknown): FieldRead =>
 const asBoolean = (raw: unknown): FieldRead =>
   typeof raw === "boolean" ? ok(raw) : no(`atteso boolean, ricevuto ${kindOf(raw)}`);
 
+/** A pull request number; `null` or 0 stops waiting. */
+const asPrNumberOrNull = (raw: unknown): FieldRead =>
+  raw === null || raw === 0 ? ok(null)
+    : typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? ok(raw)
+      : no(`expected a pull request number or null, received ${kindOf(raw)}`);
+
 /** MACHINE-20: a list of capability tokens, or null to go back to undeclared. */
 const asRequires = (raw: unknown): FieldRead => {
   const parsed = parseRequires(raw);
@@ -205,6 +211,7 @@ const HUMAN_FIELDS: Record<string, FieldSpec> = {
   // by `tasks.ts`'s update path, not applied here by itself.
   stayLocalReason: { to: "stayLocalReason", read: asStringOrNull },
   blockedByTaskId: { to: "blockedByTaskId", read: asRefOrNull },
+  blockedByPr: { to: "blockedByPr", read: asPrNumberOrNull },
   reuseBlockerContext: { to: "reuseBlockerContext", read: asBoolean },
   planFirst: { to: "planFirst", read: asBoolean },
   requires: { to: "requires", read: asRequires },
@@ -262,6 +269,7 @@ const AGENT_FIELDS: Record<string, FieldSpec> = {
   // create the dependent card but never attach the link after the fact
   // (review feedback, 26/11, point 4).
   blockedByTaskId: { to: "blockedByTaskId", read: asRefOrNull },
+  blockedByPr: { to: "blockedByPr", read: asPrNumberOrNull },
   // What the card needs from the machine (MACHINE-20): the agent that framed the work declares it.
   requires: { to: "requires", read: asRequires },
 };

@@ -221,6 +221,7 @@ function queueReasonOf(r: any, b: TaskBatch): QueueReason | null {
           scheduledBy: r.scheduled_by ?? null,
           deliveredReason: r.delivered_reason ?? null,
           blockedByTaskId: r.blocked_by_task_id ?? null,
+          blockedByPr: r.blocked_by_pr ?? null,
           blockedBy: r.blocked_by_task_id ? (b.blockers.get(r.blocked_by_task_id) ?? null) : null,
           assignedTo: r.assigned_to ?? null,
           machineId: r.machine_id ?? null,
@@ -493,6 +494,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       // creerebbe due verità libere di divergere.
       effort: r.assigned_topic_id ? (topic?.effort ?? null) : null,
       blockedByTaskId: r.blocked_by_task_id ?? null,
+      blockedByPr: r.blocked_by_pr ?? null,
       blockedBy: r.blocked_by_task_id ? (b.blockers.get(r.blocked_by_task_id) ?? null) : null,
       subtaskWork: resolveSubtaskWork(r),
       waitingOnCount: b.waitingOn.get(r.id) ?? 0,

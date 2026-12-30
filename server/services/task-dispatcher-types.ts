@@ -38,6 +38,10 @@ export interface DispatcherDeps {
    * is registered in the ProjectStore) the store UUID needed for worktrees.
    * Returns null when the board can't be mapped back to a project on disk.
    */
+  /** One look at a pull request of a card that waits for it. Absent ⇒ the wait is never checked. */
+  readPr?: import("../pr-waits/service").PrReader;
+  /** `owner/name` on GitHub of a project checkout, or null when it has none. */
+  prRepo?: (projectPath: string) => Promise<string | null>;
   resolveProject: (projectId: string) => { path: string; projectStoreId: string | null } | null;
   /**
    * The "generale" catch-all workspace path (a project-less task's dispatch
