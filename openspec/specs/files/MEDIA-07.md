@@ -18,7 +18,11 @@ or its row in the tab's sheet, which is where it stands on a phone. No tool, no
 command and no script of an agent SHALL turn it on; the agent can say in the
 chat that there is something to hear. The choice SHALL be of that tab alone,
 never of the site, and SHALL end when the page is made again or when the agent
-takes the tab to another site.
+takes the tab to another site. A viewer of a page of the server learns that the
+agent is acting from the server, and applies the same rule to its copy.
+
+When the person asks for a page where an agent had one, the agent's page SHALL
+stay as it is until theirs has arrived.
 
 A muted page that played SHALL show a crossed speaker until its next
 navigation. A page that plays SHALL be visible at rest: on its tab, on its tab
@@ -45,6 +49,11 @@ A page the person opened SHALL sound as before, with the same speaker.
 - **WHEN** the agent opens another site in that tab, or clicks its way to one
 - **THEN** the page is muted again
 
+#### Scenario: the agent goes elsewhere while a phone listens
+- **GIVEN** a phone's copy of an agent's page of the server, with the sound turned on there
+- **WHEN** the agent clicks its way to another site
+- **THEN** the copy is muted again
+
 #### Scenario: nobody told the window who opened the page
 - **GIVEN** a page of a terminal's agent, or a card's tab an agent opened while the app was closed, or that tab's copy in the project
 - **WHEN** a window draws it
@@ -52,7 +61,8 @@ A page the person opened SHALL sound as before, with the same speaker.
 
 #### Scenario: the person asks for a page where the agent had one
 - **WHEN** the person types `/browser` with an address in a chat whose page an agent opened
-- **THEN** that page is the person's, and is heard
+- **THEN** the agent's page stays muted while it is still there
+- **AND** the page that arrives is the person's, and is heard
 
 #### Scenario: a page of the person
 - **GIVEN** a page the person opened
