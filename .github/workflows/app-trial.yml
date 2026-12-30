@@ -1,0 +1,158 @@
+name: App trial
+
+# The desktop app as it would be released from this commit, installed OVER the
+# last published Bun version on macOS, Windows and Linux, then started, stopped
+# and made to fall back to Bun (RUSTSRV-13, scripts/app-trial/app-trial.ts).
+#
+# Never on a computer somebody uses: it installs Topics and kills its processes.
+on:
+  # By hand, all three systems. The one Mac job: start it only while no group is
+  # in the merge queue, since the organization shares five hosted Macs.
+  workflow_dispatch:
+    inputs:
+      systems:
+        description: JSON list of the systems
+        default: '["ubuntu-latest","windows-latest","macos-15"]'
+        type: string
+  # No Mac on a pull request: the builds are long and the Macs are few.
+  pull_request:
+    paths:
+      - "scripts/app-trial/**"
+      - "desktop-tauri/src-tauri/server-program"
+      - "desktop-tauri/src-tauri/src/server_*.rs"
+      - "desktop-tauri/src-tauri/tauri.rust-server.conf.json"
+      - ".github/workflows/app-trial.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: trial (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.systems || (github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]') || '["ubuntu-latest","windows-latest","macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            desktop-tauri/src-tauri
+            desktop-tauri/pty-bridge
+            desktop-tauri/webrtc-bridge
+            native/turn-host
+            server-rs
+            native/server-claude-code
+          key: ${{ matrix.os }}
+          cache-on-failure: true
+
+      - name: Linux build and run deps
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/ci-apt-drop-microsoft.sh
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb dbus-x11
+
+      # The next major: the version the switch ships in, and one no published release has.
+      - name: Version of the trial build
+        shell: bash
+        run: bash scripts/bump-version.sh major
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # The same programs the release builds (tauri-release.yml), from the same scripts.
+      - name: Build the sidecars
+        shell: bash
+        run: |
+          os="$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')"
+          ./scripts/build-server-sidecar.sh "$os"
+          ./scripts/build-pty-bridge.sh "$os"
+          ./scripts/build-webrtc-bridge.sh "$os"
+          ./scripts/build-turn-host-sidecar.sh "$os"
+
+      - name: Build the client
+        working-directory: client
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Build the packages
+        shell: bash
+        working-directory: desktop-tauri
+        run: |
+          case "$RUNNER_OS" in
+            macOS) args=(--target universal-apple-darwin --bundles dmg) ;;
+            Windows) args=(--bundles msi,nsis) ;;
+            Linux) args=(--bundles deb) ;;
+          esac
+          extra=()
+          if [ "$(tr -d '[:space:]' < src-tauri/server-program)" = rust ]; then
+            extra=(--config src-tauri/tauri.rust-server.conf.json)
+          fi
+          bunx @tauri-apps/cli@2.13.1 build "${args[@]}" ${extra[@]+"${extra[@]}"} --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Download the last published Bun version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Below 3.0 the server is Bun: from there on an "update from Bun" must start here.
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select((.draft or .prerelease) | not) | .tag_name | select(test("^tauri-v[0-2]\\."))][0]')"
+          echo "previous version: $tag"
+          case "$RUNNER_OS" in
+            macOS) patterns=('Topics_*_universal.dmg') ;;
+            Windows) patterns=('Topics_*_x64_en-US.msi' 'Topics_*_x64-setup.exe') ;;
+            Linux) patterns=('Topics_*_amd64.deb') ;;
+          esac
+          for pattern in "${patterns[@]}"; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$pattern" --dir previous
+          done
+
+      - name: Install, update, start, stop, fall back
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="desktop-tauri/src-tauri/target"
+          case "$RUNNER_OS" in
+            macOS)
+              previous="$(ls previous/*.dmg)"
+              next="$(ls $root/universal-apple-darwin/release/bundle/dmg/*.dmg)"
+              bun scripts/app-trial/app-trial.ts "$previous" "$next" trial-logs ;;
+            Windows)
+              previous="$(ls previous/*.msi),$(ls previous/*-setup.exe)"
+              next="$(ls $root/release/bundle/msi/*.msi),$(ls $root/release/bundle/nsis/*-setup.exe)"
+              bun scripts/app-trial/app-trial.ts "$previous" "$next" trial-logs ;;
+            Linux)
+              previous="$(ls previous/*.deb)"
+              next="$(ls $root/release/bundle/deb/*.deb)"
+              dbus-run-session -- xvfb-run -a bun scripts/app-trial/app-trial.ts "$previous" "$next" trial-logs ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-trial-logs-${{ runner.os }}
+          path: trial-logs/*.log
+          if-no-files-found: warn
+          retention-days: 3

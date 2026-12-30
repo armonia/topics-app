@@ -1694,6 +1694,8 @@ pub(crate) fn app_setup(
 
     // Env-gated sidebar FPS self-test: drive real collapse/expands and sample
     // rAF frame timing, writing the summary to /tmp/topics-fps-selftest.json.
+    crate::quit_file::watch(app.handle().clone());
+
     // OFF unless TOPICS_FPS_SELFTEST is set. The `fps_report` sink command is
     // debug-only (see its #[cfg(debug_assertions)]), so this probe only works
     // in debug builds even when the env var is set in release.

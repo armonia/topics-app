@@ -2,8 +2,8 @@
 
 One tracked word, `desktop-tauri/src-tauri/server-program`, SHALL say which
 server the desktop app starts: `bun` or `rust`. The build of the programs and the
-build of the shell SHALL read that same word, and it SHALL be `bun` until the Rust
-server has passed its days without a block.
+build of the shell SHALL read that same word, and it SHALL be `rust`: `bun` is the
+way to ship without the Rust server again.
 
 A build with `rust` SHALL carry the Bun server too, as `topics-server`, with the
 Rust server as `topics-server-rust` and the daemon of the Claude Code chats beside
@@ -46,9 +46,14 @@ With no Bun on the machine, the Rust server SHALL be the Topics MCP bridge of
 its agents (Claude Code, Codex, Muse and terminal panes) when started with `--topics-mcp-bridge`, and SHALL name as its version
 the one the shell passes.
 
-#### Scenario: the switch is off
+#### Scenario: the switch is on
 - **WHEN** the repository is built as it is
-- **THEN** the app SHALL carry the Bun server and ship no file more
+- **THEN** the app SHALL start the Rust server and SHALL carry the Bun server beside it
+
+#### Scenario: an update from a version that ran on Bun
+- **GIVEN** a published version with the Bun server has written data
+- **WHEN** the app is updated to a version with `rust`, on macOS, Windows or Linux
+- **THEN** that data SHALL be read, one server SHALL be alive and nothing of the previous version SHALL be left running
 
 #### Scenario: the Rust server does not start
 - **GIVEN** a build with `rust`
