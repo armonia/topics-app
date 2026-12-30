@@ -211,3 +211,93 @@ async fn the_worktree_of_a_card_goes_to_the_trash_or_stays() {
     assert!(moved.join(".git").exists());
     assert_eq!(git(&["branch", "--list", "topics/card"]), "");
 }
+
+/// The agent's delivery through its own route, on a real repo and worktree.
+///
+/// @covers KANBAN-164
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delivery_of_no_work_goes_back_to_the_queue_and_then_stops() {
+    let folder = Folder::new();
+    let app = app(&folder);
+    let (repo, origin, tree) = (folder.0.join("repo"), folder.0.join("origin.git"), folder.0.join("tree"));
+    std::fs::create_dir_all(&repo).expect("repo");
+    let git = |at: &std::path::Path, args: &[&str]| {
+        let out = std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"]).args(args).current_dir(at).output().expect("git");
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&repo, &["init", "-q", "--bare", "-b", "main", &origin.to_string_lossy()]);
+    git(&repo, &["remote", "add", "origin", &origin.to_string_lossy()]);
+    git(&repo, &["push", "-q", "-u", "origin", "main"]);
+    git(&repo, &["worktree", "add", "-q", "-b", "topics/card", &tree.to_string_lossy()]);
+    let rows = format!(
+        "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p1','r','r','{repo}','x','x');
+         INSERT INTO worktrees (id, project_id, name, branch_name, mode, abs_path, status, created_at, updated_at) VALUES ('w1','p1','one','topics/card','branch','{tree}','ready','x','x');
+         INSERT INTO topics (id, name, slug, session_key, project_path, worktree_id, created_at, updated_at) VALUES ('abcdef12-0000','chat','chat','topic:abcdef12','{repo}','w1','x','x');
+         INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('t1','{board}','a','in_progress','abcdef12-0000','x','x');",
+        repo = repo.display(),
+        tree = tree.display(),
+        board = topics_server_tasks::pure::board_base::project_id_for_path(&repo.to_string_lossy())
+    );
+    app.ctx.db.write(move |db| db.execute_batch(&rows)).await.expect("rows");
+    let api = app.services.get::<TasksApi>();
+    let db = app.ctx.db.clone();
+    tokio::task::spawn_blocking(move || {
+        let deliver = |summary: &str| {
+            let reply = api
+                .handle(&Request {
+                    method: "PATCH".into(),
+                    path: "/api/sessions/topic:abcdef12/tasks/t1".into(),
+                    query: Vec::new(),
+                    headers: Vec::new(),
+                    body: json!({ "status": "review", "summary": summary }).to_string().into_bytes(),
+                    identity: None,
+                })
+                .expect("a route")
+                .reply;
+            let body: Value = serde_json::from_slice(&reply.body).unwrap_or(Value::Null);
+            (reply.status, body["code"].as_str().unwrap_or("").to_string(), body.to_string())
+        };
+        let card = || {
+            db.read_blocking(|db| db.query_row("SELECT status, dispatch_state, assigned_topic_id FROM tasks WHERE id = 't1'", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?))))
+                .expect("card")
+        };
+        // The next claim of the queue, as far as this gate reads it.
+        let claim = || {
+            db.write_blocking(|db| db.execute_batch("UPDATE tasks SET status = 'in_progress', dispatch_state = 'working', assigned_topic_id = 'abcdef12-0000' WHERE id = 't1'"))
+                .expect("claim");
+        };
+        let not_done = "**Cosa e perché** Lavoro non fatto: nessun codice.\n**Prova** nessuna.\n**Decisione** rimettere in coda.";
+
+        for round in 1..=2 {
+            let (status, code, body) = deliver(not_done);
+            assert_eq!((status, code.as_str()), (409, "review_work_not_done"), "round {round}: {body}");
+            assert_eq!(card(), ("todo".to_string(), Some("queued".to_string()), None), "round {round}");
+            // The same turn insisting changes nothing.
+            assert_eq!(deliver(not_done).1, "review_work_not_done");
+            assert_eq!(card().0, "todo");
+            claim();
+        }
+        let (status, _, body) = deliver(not_done);
+        assert_eq!(status, 409, "{body}");
+        assert_eq!(card(), ("backlog".to_string(), Some("failed".to_string()), None));
+        let said: String = db
+            .read_blocking(|db| db.query_row("SELECT content FROM task_comments WHERE task_id = 't1' AND content LIKE 'Consegne senza lavoro finite%'", [], |r| r.get(0)))
+            .expect("the stop is said on the card");
+        assert!(said.contains("non riparte da sola"), "{said}");
+
+        // An analysis with no commit is a delivery like any other.
+        claim();
+        let (status, _, body) = deliver("**Cosa e perché** Analisi: nessun codice, il rapporto è nel thread.\n**Rischio e come si annulla** nessuno.\n**Decisione** nessuna.");
+        assert_eq!((status, card().0.as_str()), (200, "review"), "{body}");
+
+        // A branch that holds a commit has something to read, whatever it says.
+        claim();
+        git(&tree, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        assert_eq!(deliver(not_done).1, "");
+        assert_eq!(card().0, "review");
+    })
+    .await
+    .expect("done");
+}

@@ -255,6 +255,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     task_publish_branch: (id) => opts.taskPublishBranch(id),
     task_worktree_dirt_probe: (id) => opts.taskWorktreeDirtProbe(id),
     task_has_branch_attempt: (id) => opts.taskHasBranchAttempt?.(id) === true,
+    task_left_nothing: () => false, // Rust only: the Bun router has no such gate.
     preview_forget: () => null,
     remember_delivery: () => null,
     settle_delivery: () => null,

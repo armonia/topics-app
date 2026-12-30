@@ -437,6 +437,11 @@ pub(crate) fn review_delivery_gate_now(
         }
     }
 
+    // «Work not done» on an empty branch is not a delivery: see `not_done.rs`.
+    if let Some(refusal) = crate::not_done::gate(call, task_id, project_id, body, card.as_ref(), timeout)? {
+        return Ok(Some(refusal));
+    }
+
     // The same work-ref check CI runs, before the push.
     if call.has("taskWorkRef")? {
         match call.ports.task_work_ref(json!(task_id), json!(timeout)) {

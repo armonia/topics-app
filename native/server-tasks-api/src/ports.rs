@@ -209,6 +209,8 @@ ports! {
     fn task_publish_branch(task_id, timeout_ms);
     fn task_worktree_dirt_probe(task_id, timeout_ms);
     fn task_has_branch_attempt(task_id);
+    /// `true` only when read: a branch worktree, clean, with no commit of its own. Or `"timeout"`.
+    fn task_left_nothing(task_id, timeout_ms);
     fn task_released_delivery_safe(task_id, project_id, timeout_ms);
     fn task_branch_status(task_id);
     /// `taskMergedPrNote`: why the branch is `unmerged` although its pull request was merged, or `null`.
