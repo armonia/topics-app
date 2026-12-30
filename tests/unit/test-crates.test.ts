@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
-const SCRIPT = join(dirname(dirname(import.meta.dir)), "scripts", "test-crates.ts");
+const SCRIPT = join(dirname(dirname(import.meta.dir)), "scripts", "rust-port", "test-crates.ts");
 const made: string[] = [];
 afterEach(() => {
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
