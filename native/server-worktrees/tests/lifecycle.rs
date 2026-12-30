@@ -634,10 +634,11 @@ fn slow_checkouts(repo: &Path, script: &str) {
 #[test]
 fn a_creation_waiting_in_line_does_not_run_out_of_time() {
     let bench = bench();
-    slow_checkouts(&bench.repo, "sleep 0.5");
+    // Eight of one second stand in line for longer than the five given to each; one alone has four seconds to spare on a busy machine.
+    slow_checkouts(&bench.repo, "sleep 1");
     let rows: Vec<Worktree> = (0..8).map(|n| bench.manager.create(Bench::asked(&format!("card-{n}"))).expect("create")).collect();
     let ended: Vec<_> = std::thread::scope(|scope| {
-        let waits: Vec<_> = rows.iter().map(|row| scope.spawn(|| bench.manager.await_materialisation(&row.id, Duration::from_secs(2)))).collect();
+        let waits: Vec<_> = rows.iter().map(|row| scope.spawn(|| bench.manager.await_materialisation(&row.id, Duration::from_secs(5)))).collect();
         waits.into_iter().map(|wait| wait.join().expect("join")).collect()
     });
     for end in ended {
