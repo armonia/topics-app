@@ -12,8 +12,9 @@ import { describe, expect, test, beforeEach } from 'bun:test';
 import {
   __setQueueStorage, adoptLegacyQueue, claimBatch, clearQueue, decideSend, dropStoredTurns, enqueueTurn,
   getQueue, holdQueue, isHeld, legacyQueueKey, mergeBatch, parseQueue, queueKey, releaseClaim,
-  liftedStop, releaseHold, removeTurn, requeueFront, updateTurn, BATCH_SEPARATOR, CLAIM_LEASE_MS,
+  liftedStop, releaseHold, removeTurn, requeueFront, updateTurn, CLAIM_LEASE_MS,
 } from './chatQueue';
+import { BATCH_SEPARATOR } from './chatQueueBatch';
 import { __resetServerTurns, noteServerTurn } from './serverTurn';
 import type { QueueStorage } from '../hooks/outboundQueue';
 

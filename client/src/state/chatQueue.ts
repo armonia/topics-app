@@ -57,7 +57,7 @@ import type { QueueStorage } from '../hooks/outboundQueue';
 import { writeTypedText } from '../lib/typedTextStorage';
 import { lastStopOf, onStopHeard, serverTurnOf, type ServerTurn, type TurnRef } from './serverTurn';
 import { sameOptions } from './chatQueueBatch';
-export { BATCH_SEPARATOR, mergeBatch } from './chatQueueBatch';
+export { mergeBatch } from './chatQueueBatch';
 
 /** Un messaggio in attesa del suo turno, con le opzioni con cui è stato SCRITTO. */
 export interface QueuedTurn {

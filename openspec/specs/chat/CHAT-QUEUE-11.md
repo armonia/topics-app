@@ -14,7 +14,8 @@ edited, removed or sent a second time by the queue. While that command still
 stands in the heavy line the bubble SHALL say it has not started. «Stop and
 send» SHALL wait for the stopped turn to give the message back, however long its
 command takes to die, and then send it. A slash command SHALL NOT be handed to
-the turn: its bubble says it leaves when the turn ends.
+the turn: its bubble says it leaves when the turn ends. A row the turn read
+SHALL NOT make the chat read as unanswered, on screen or in its standing.
 
 #### Scenario: Handed to the running turn
 - **GIVEN** a queued message and a running turn that takes messages
@@ -36,3 +37,8 @@ the turn: its bubble says it leaves when the turn ends.
 - **GIVEN** a queued message beginning with `/` and a turn that takes messages
 - **WHEN** the queue is drawn
 - **THEN** «send now» is not offered for it and its bubble says why
+
+#### Scenario: Read by the turn, then answered
+- **GIVEN** a steered message the turn read and answered
+- **WHEN** the turn ends
+- **THEN** the chat shows no «no answer» notice and its standing does not wait for an answer

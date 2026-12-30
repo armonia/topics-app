@@ -213,8 +213,7 @@
     ],
     "client/src/components/Chat/ChatPane.tsx": [
       "annullato",
-      "raf",
-      "tentativo"
+      "raf"
     ],
     "client/src/components/Chat/MessageBubble.tsx": [
       "EMOJI_REGEX",
