@@ -185,7 +185,7 @@ pub fn append_log(path: &Path, line: &str) -> std::io::Result<()> {
 /// `startMemoryWatch`: a thread of its own, the first round ten minutes after
 /// boot, then every hour.
 pub fn start_memory_watch(ports: impl FootprintPorts + Send + 'static) {
-    std::thread::spawn(move || {
+    std::thread::Builder::new().name("memory-watch".into()).spawn(move || {
         let path = memory_watch_log_path(&topics_server_core::dirs::topics_home());
         let mut streak = 0;
         std::thread::sleep(MEMORY_WATCH_FIRST);
@@ -198,5 +198,5 @@ pub fn start_memory_watch(ports: impl FootprintPorts + Send + 'static) {
             }
             std::thread::sleep(MEMORY_WATCH_EVERY);
         }
-    });
+    }).expect("a thread starts");
 }

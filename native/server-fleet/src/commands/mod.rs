@@ -591,12 +591,12 @@ impl Commands {
     /// Reaps the child and closes its row when it ends.
     fn wait_for(&self, mut child: Child, id: String) {
         let me = self.me.clone();
-        std::thread::spawn(move || {
+        std::thread::Builder::new().name("command-end".into()).spawn(move || {
             let _ = child.wait();
             if let Some(commands) = me.upgrade() {
                 commands.finish_command(&id, false);
             }
-        });
+        }).expect("a thread starts");
     }
 
     fn announce(&self, state: &mut State, effects: &mut Effects, id: &str) {
