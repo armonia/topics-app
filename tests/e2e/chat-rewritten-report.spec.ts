@@ -173,8 +173,11 @@ test.describe("un resoconto riscritto, dal vivo", () => {
     await toggleFromMenu(row);
     await expect(page.getByTestId("previous-versions")).toContainText(ONLY_OLD);
     await expect(page.getByTestId("previous-versions").getByTestId("hook-nudge-row")).toContainText("troppo lungo");
+    // It opens above: the report the reader is on stays where it was.
+    await expect.poll(async () => Math.abs((await topY(newReport)) - after)).toBeLessThanOrEqual(2);
     await toggleFromMenu(row);
     await expect(oldWords(page)).toHaveCount(0);
+    await expect.poll(async () => Math.abs((await topY(newReport)) - after)).toBeLessThanOrEqual(2);
 
     // Copy gives the new report.
     await row.hover();
