@@ -122,6 +122,9 @@
         "scripts/test-touched.ts",
         // `bun scripts/ci-impact.ts`: what a pull request reaches (e2e specs and unit tests); ci.yml runs it.
         "scripts/ci-impact.ts",
+        // `bun scripts/e2e-queue-select.ts` and `e2e-queue-observe.ts`: the merge queue's spec selection (observation only) and what it would have skipped; ci.yml runs both.
+        "scripts/e2e-queue-select.ts",
+        "scripts/e2e-queue-observe.ts",
         // `bun scripts/ci-ink-scope.ts`: does a pull request touch what click-to-ink measures; ci.yml runs it.
         "scripts/ci-ink-scope.ts",
         // `bun scripts/ci-impact-measure.ts`: replays ci-impact on past red runs of main (needs gh).

@@ -1,0 +1,7 @@
+# The queue selection of e2e specs, observation only (GATE-48): two steps in the advisory e2e-shadow job
+# record what the selection would have skipped; prepare-e2e can reduce the plan only when the repository
+# variable E2E_QUEUE_SELECT is "1", which is not set.
+merge_group: e2e-shadow step selection-reports runs differently
+merge_group: e2e-shadow step Observe what the queue selection would have skipped runs differently
+merge_group: prepare-e2e step plan changed
+push: prepare-e2e step plan changed

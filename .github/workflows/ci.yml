@@ -261,7 +261,9 @@ jobs:
       # like a tree-verdict proof. Fails open: any doubt, full run.
       - name: Was this commit already judged by the merge queue?
         id: queue
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        # Not while the queue may run a selection (E2E_QUEUE_SELECT): a reduced group has not judged
+        # the tree, and main then runs the whole suite after the merge.
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.E2E_QUEUE_SELECT != '1' }}
         continue-on-error: true
         timeout-minutes: 2
         env:
@@ -597,6 +599,28 @@ jobs:
           QUARANTINE_GIT_NAME: ${{ github.actor }}
           QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
         run: scripts/e2e-shadow-commit.sh e2e-shadow
+
+      # WHAT THE QUEUE SELECTION WOULD HAVE SKIPPED (scripts/e2e-queue-observe.ts). Observation only:
+      # the shards above ran the whole tier, this reads their reports, computes the selection of the
+      # what the group would put on main and records it on ci-state. Every step is continue-on-error and no job waits for
+      # this one. `always()`: a red run is the one to observe. docs/e2e-queue-selection.md.
+      - name: Download the e2e reports (queue selection)
+        id: selection-reports
+        if: ${{ always() && github.event_name == 'merge_group' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: specflow-e2e-report-*
+          path: e2e-selection-reports
+      - name: Observe what the queue selection would have skipped
+        if: ${{ always() && github.event_name == 'merge_group' }}
+        continue-on-error: true
+        env:
+          QUARANTINE_GIT_NAME: ${{ github.actor }}
+          QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
+        run: |
+          bun run scripts/e2e-queue-observe.ts record --head "${{ github.sha }}" --reports e2e-selection-reports --run "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" --out e2e-selection/record.json
+          scripts/e2e-shadow-commit.sh e2e-selection scripts/e2e-queue-observe.ts e2e-selection.json
 
       # HOW LONG EACH SPEC TAKES IN THE QUEUE, for the plan of the next groups (GATE-46). The nightly runs
       # more tests per file: one spec weighed 1548 s there and 397 s here, and held a whole piece alone.
@@ -2384,6 +2408,14 @@ jobs:
               only=(--only only.json)
             fi
           fi
+          # THE QUEUE SELECTION, SWITCHED OFF (scripts/e2e-queue-select.ts). The repository variable
+          # E2E_QUEUE_SELECT is not set; what must hold before setting it is in docs/e2e-queue-selection.md.
+          # Any doubt or failure writes no only.json, and the plan is the whole tier.
+          if [ "${{ github.event_name }}" = "merge_group" ] && [ "${E2E_QUEUE_SELECT:-}" = "1" ]; then
+            if bun run scripts/e2e-queue-select.ts --from-main --head "${{ github.sha }}" --plan-out only.json && [ -f only.json ]; then
+              only=(--only only.json)
+            fi
+          fi
           bash scripts/ci-state-file.sh get e2e-durations.json scripts/e2e-durations.json
           # What the same tier cost in the last merge groups: it wins over the nightly, which runs more tests per file.
           bash scripts/ci-state-file.sh get e2e-durations-queue.json scripts/e2e-durations-queue.json
@@ -2404,6 +2436,7 @@ jobs:
           fi
         env:
           E2E_TIER: pr
+          E2E_QUEUE_SELECT: ${{ vars.E2E_QUEUE_SELECT }}
 
       - name: Carica il piano come artifact
         if: steps.plan.outputs.ok == 'true'
