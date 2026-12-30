@@ -4022,6 +4022,7 @@ dependencies = [
  "serde_json",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
 ]
 
 [[package]]

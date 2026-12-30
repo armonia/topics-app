@@ -133,8 +133,7 @@ pub fn is_command_in_reply(command: &str, texts: &[String]) -> bool {
     texts.iter().any(|t| runnable_commands(t).iter().any(|c| c == command))
 }
 
-/// More than this in one read is not shown.
-const TAIL_MAX_BYTES: u64 = 1024 * 1024;
+use topics_server_shared::server::file_tail::TAIL_MAX_BYTES;
 
 /// `lib/file-tail.ts`: a log somebody else writes.
 pub struct FileTail {

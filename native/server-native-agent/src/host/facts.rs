@@ -174,7 +174,7 @@ pub struct ToolPolicy {
 }
 
 const SUBAGENT_TOOLS: [&str; 5] = ["spawn_agent", "send_to_agent", "read_agent", "list_agents", "stop_agent"];
-const MAX_AGENT_DEPTH: u32 = 2;
+use topics_server_shared::server::subagent_tool_policy::MAX_AGENT_DEPTH;
 
 impl ToolPolicy {
     /// `toolAllowedByPolicy`.

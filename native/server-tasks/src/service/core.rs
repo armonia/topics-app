@@ -42,8 +42,7 @@ pub(crate) const DELIVERY_SNAPSHOT_COLUMNS: [&str; 9] = [
     "checks_json",
     "checks_commit",
 ];
-/// `RUNS_HERE_SQL` of `agent-census.ts`: `tasks` is the outer table.
-pub(crate) const RUNS_HERE_SQL: &str = "NOT EXISTS (SELECT 1 FROM machines m WHERE m.id = tasks.machine_id AND m.base_url IS NOT NULL)";
+pub(crate) use topics_server_shared::services::agent_census::RUNS_HERE_SQL;
 
 /// The dispatch chips of an agent here or coming, as a SQL list.
 pub(crate) fn child_agent_coming() -> String {

@@ -13,7 +13,7 @@ use super::js::trim;
 
 /// Turns replayed at most.
 const REPLAY_TURN_CAP: usize = 20;
-const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
+use topics_server_shared::shared::prompt_number::CONTEXT_PREFIX;
 const RESET_LINE: &str = "[The CLI session was reset and lost its memory. Recap of the conversation so far. Read it carefully, then respond to the new message that follows.]";
 
 static MARKERS: LazyLock<Vec<Regex>> = LazyLock::new(|| {

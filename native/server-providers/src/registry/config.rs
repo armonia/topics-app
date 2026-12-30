@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value};
 
-pub const DIRECT_PROVIDER_PREFIX: &str = "direct-";
+pub use topics_server_shared::shared::direct_endpoints::DIRECT_PROVIDER_PREFIX;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProviderConfig(pub Map<String, Value>);

@@ -17,7 +17,7 @@ const PROJECT_TEMPLATE_FILES: [&str; 4] = ["CLAUDE.md", "README.md", ".cursorrul
 const CONTEXT_SKIPPED_TEMPLATES: [&str; 1] = ["README.md"];
 const CHAT_CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
 const FS_SNAPSHOT_TTL_MS: u128 = 10_000;
-pub const MEMORY_INDEX_MAX_LINES: usize = 200;
+pub use topics_server_shared::server::native_parity::MEMORY_INDEX_MAX_LINES;
 pub const MEMORY_INDEX_MAX_BYTES: usize = 25_000;
 pub const REPLY_SHAPE_LINE: &str =
     "Answer concisely. The first sentence is the answer, or how it went. What the person has to do or decide goes on its own line, in words that make sense without the rest of the chat; when nothing is up to them, add no duty. Use plain words: internal ids, file names and jargon only if they ask. Keep warnings, exact figures and what you did not verify; add nothing you do not know.";

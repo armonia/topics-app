@@ -21,15 +21,15 @@ mod rules;
 use rules::{gb, line};
 pub use rules::{one_line, pick_victim, thaw_reason, ThawInput};
 
-pub const FREEZE_MIN_GB: f64 = 0.5;
-pub const FREEZE_MIN_CORES: f64 = 0.1;
-pub const FREEZE_MAX_MS: i64 = 600_000;
+pub use topics_server_shared::shared::swap_freeze::FREEZE_MIN_GB;
+pub use topics_server_shared::shared::swap_freeze::FREEZE_MIN_CORES;
+pub use topics_server_shared::shared::swap_freeze::FREEZE_MAX_MS;
 pub const FREEZES_PER_TREE: i64 = 2;
-pub const NO_EFFECT_RATIO: f64 = 0.8;
-pub const NO_EFFECT_FROM_MS: i64 = 120_000;
-pub const NO_EFFECT_TO_MS: i64 = 180_000;
-pub const SWAP_ACTION_SPACING_MS: i64 = 120_000;
-pub const SWAP_EPISODE_CALM_MS: i64 = 5 * 60_000;
+pub use topics_server_shared::shared::swap_freeze::NO_EFFECT_RATIO;
+pub use topics_server_shared::shared::swap_freeze::NO_EFFECT_FROM_MS;
+pub use topics_server_shared::shared::swap_freeze::NO_EFFECT_TO_MS;
+pub use topics_server_shared::shared::swap_freeze::SWAP_ACTION_SPACING_MS;
+pub use topics_server_shared::shared::swap_freeze::SWAP_EPISODE_CALM_MS;
 pub const LOG_COMMAND_MAX: usize = 120;
 /// Two ten-second beats and a margin: older than this is not the previous beat.
 const CPU_BASE_MAX_AGE_MS: i64 = 25_000;

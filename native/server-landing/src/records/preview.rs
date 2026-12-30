@@ -9,8 +9,7 @@ use serde_json::{json, Value};
 use super::text::{js_trim, utf16_prefix};
 use crate::ports::{Command, Runner, WorktreeRow};
 
-/// `AUTO_PREVIEW_DIR` of `shared/media-kind.ts`.
-const AUTO_PREVIEW_DIR: &str = "task-previews";
+use topics_server_shared::shared::media_kind::AUTO_PREVIEW_DIR;
 
 /// Live chat previews at the same time: `TOPICS_MAX_CHAT_PREVIEWS`, 2 by default.
 pub fn chat_preview_cap(env: Option<&str>) -> u64 {

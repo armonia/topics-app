@@ -72,7 +72,7 @@ pub fn archived_sentence(comments: Option<&Value>) -> String {
     }
 }
 
-const PROFILE_SUMMARY_MAX: usize = 120;
+use topics_server_shared::server::agent_profiles::PROFILE_SUMMARY_MAX;
 
 /// The `key: value` lines of a leading `---` block.
 fn front_matter(text: &str) -> Option<Vec<(String, String)>> {

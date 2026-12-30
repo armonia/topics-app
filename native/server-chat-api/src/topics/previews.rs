@@ -19,8 +19,7 @@ const SOURCE_CHARS: i64 = 600;
 const FALLBACK_DEPTH: i64 = 6;
 /// The client prunes again with the same limit.
 const MAX_CHARS: usize = 120;
-/// `CHAT_CONTEXT_PREFIX`: the envelope is scaffolding, not a message.
-const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
+use topics_server_shared::shared::prompt_number::CONTEXT_PREFIX;
 
 /// `MACHINE_ROW_KINDS` (`shared/prompt-number.ts`).
 const MACHINE_ROW_KINDS: [&str; 10] = [

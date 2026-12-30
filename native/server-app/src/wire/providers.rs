@@ -65,7 +65,7 @@ use topics_server_shared::server::provider_hold::ProviderHolds as SharedHolds;
 use crate::App;
 
 const BROADCAST_DEBOUNCE: Duration = Duration::from_millis(100);
-const DEFAULT_PERMISSION_MODE: &str = "bypassPermissions";
+use topics_server_shared::server::autonomy_mode::DEFAULT_PERMISSION_MODE;
 
 /// What this area keeps for its own routes.
 struct Providers {

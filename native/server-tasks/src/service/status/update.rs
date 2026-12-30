@@ -15,8 +15,7 @@ use crate::service::core::*;
 use crate::service::comments;
 use crate::service::deps;
 
-/// `STAGE_CI` of `shared/workflow.ts`, the one column that is not a status.
-const STAGE_CI: &str = "ci";
+use topics_server_shared::shared::workflow::STAGE_CI;
 const STATUSES: [&str; 5] = ["backlog", "todo", "in_progress", "review", "done"];
 /// `ASK_CLASSES` of `shared/ask-class.ts`.
 const ASK_CLASSES: [&str; 8] = ["visual", "money", "public", "people", "irreversible", "decision", "technical", "system"];
