@@ -18,7 +18,7 @@ use crate::ports_reconcile::StuckCallbacks;
 use crate::remote::{AfterRestart, SweepVerdict};
 use crate::resume::{start_now, topic_session_key};
 use crate::state::RECONCILE_GRACE_MS;
-use crate::support::{is_mirror_card, rotate_from, BOOT_QUEUED_NOTE, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, NO_LIVE_TURN_NOTE, RECOVERABLE_DISPATCH_STATES, REJECTION_RESUME_NOTE};
+use crate::support::{is_mirror_card, rotate_from, BOOT_QUEUED_NOTE, CHIP_QUEUED, CHIP_WORKING, DISPATCH_OFF_NOTE, LIVENESS_DEAD_SWEEPS, NO_LIVE_TURN_NOTE, OPEN_QUESTION_NOTE, OPEN_QUESTION_OPENINGS, RECOVERABLE_DISPATCH_STATES, REJECTION_RESUME_NOTE};
 use crate::types::{text, ResumeOpts, TaskExt};
 
 /// The stuck-card sweep reads every open card: once in a while is enough.
@@ -105,6 +105,11 @@ impl Engine {
     /// The note of an interrupted card: the claim on the task keeps it to one.
     fn note_interrupted(self: &Rc<Self>, task_id: &str, note: &str) {
         let _ = self.ports.claim_interruption(json!({ "taskId": task_id, "note": note }));
+    }
+
+    /// A note that comes back while the card stays as it is: one row in its slot.
+    fn note_in_slot(self: &Rc<Self>, task_id: &str, note: &str, slot: Value) {
+        let _ = self.ports.claim_interruption(json!({ "taskId": task_id, "note": note, "slot": slot }));
     }
 
     fn list_status(self: &Rc<Self>, status: &str) -> PortResult<Vec<Task>> {
@@ -355,7 +360,7 @@ impl Engine {
                 // Held, not lost: binding and worktree stay. Said once per hold.
                 if !self.core.held_off_noted.borrow().contains(task_id) {
                     self.core.held_off_noted.borrow_mut().insert(task_id.to_string());
-                    self.note_interrupted(task_id, "Dispatch spento: tengo la sessione e il worktree di questa card, riparte da sola (stessa sessione) quando riaccendi il dispatch."); // allow-italian: note on the card
+                    self.note_in_slot(task_id, DISPATCH_OFF_NOTE, DISPATCH_OFF_NOTE.into());
                     if state != Some(CHIP_QUEUED) {
                         let _ = self.emit_state(task_id, Some(CHIP_QUEUED));
                     }
@@ -424,7 +429,7 @@ impl Engine {
         // Cut on an open question: the card waits for its person.
         // An answer given on the card is news too: the turn that waited for a slot to bring it died with the process.
         if rejection.is_none() && self.ports.owed_answers(&task_id).is_none() && self.ports.has_open_question(&session_key) {
-            self.note_interrupted(&task_id, "Server ripartito mentre la card aspettava una tua risposta: non la riprendo da sola, riparte quando rispondi."); // allow-italian: note on the card
+            self.note_in_slot(&task_id, OPEN_QUESTION_NOTE, json!(OPEN_QUESTION_OPENINGS));
             return;
         }
         let queued = t.dispatch_state() == Some(CHIP_QUEUED);

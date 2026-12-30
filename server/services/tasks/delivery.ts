@@ -495,6 +495,9 @@ recordDelivery(this: TaskService, { taskId, branch, commit, stat }): void {
         stat?.filesChanged ?? null, stat?.insertions ?? null, stat?.deletions ?? null,
         taskId,
       );
+      // The card enters review BEFORE git is read, so the sheet drawn on that edge
+      // has no commit and no count: whoever writes them redraws it.
+      ensureDeliverySheet(taskId);
     },
 
 setDeliveryStat({ taskId, filesChanged, insertions, deletions }): boolean {

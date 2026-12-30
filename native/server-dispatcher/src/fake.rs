@@ -429,8 +429,12 @@ impl TaskStore for Fake {
         let note = json!({ "author": "system", "content": arg(&args, "note") });
         let mut state = self.state();
         // A slot holds one row, as in the task service.
-        if let (Some(slot), Some(thread)) = (args.get("slot").and_then(Value::as_str), state.comments.get_mut(&id)) {
-            thread.retain(|c| !(arg(c, "author") == "system" && arg(c, "content").starts_with(slot)));
+        let openings: Vec<&str> = match args.get("slot") {
+            Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).collect(),
+            slot => slot.and_then(Value::as_str).into_iter().collect(),
+        };
+        if let Some(thread) = state.comments.get_mut(&id) {
+            thread.retain(|c| !(arg(c, "author") == "system" && openings.iter().any(|o| arg(c, "content").starts_with(o))));
         }
         Ok(Some(state.comment(&id, &note)))
     }
@@ -648,6 +652,9 @@ impl TaskStore for Fake {
 }
 
 impl HostPorts for Fake {
+    fn has_open_question(&self, session_key: &str) -> bool {
+        self.other::<crate::ports_resume::FakeResume>().open_questions.lock().unwrap_or_else(PoisonError::into_inner).contains(session_key)
+    }
     fn log(&self, message: &str, error: Option<&str>) {
         let line = match error {
             Some(error) => format!("{message}: {error}"),

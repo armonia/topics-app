@@ -386,14 +386,47 @@ describe("a round on a real Mac", () => {
     expect(await map.state()).toMatchObject({ paused: false, measuring: false });
   });
 
-  test("a round cut by a restart is due again at once", async () => {
+  test("a round cut by a restart goes on from where it was", async () => {
     const dataDir = fresh();
-    const { map } = inPieces({ dataDir });
-    await map.measure();
-    expect(inPieces({ dataDir }).map.due()).toBe(false);
+    const began = Date.parse("2026-01-01T00:00:00Z");
+    let time = began;
+    const plans: RoundPlan[] = [];
+    const start = (hot: boolean) => service({
+      dataDir,
+      now: () => time,
+      hot: () => hot,
+      sleep: async () => {},
+      roots: () => [{ use: "apps", path: "/a" }, { use: "apps", path: "/b" }],
+      scanner: runOf(() => node("x", GB), plans),
+      volumes: disk(5 * GB),
+    });
+    await start(false).measure();
+    expect(start(false).due()).toBe(false);
+
+    // As a server that ended after the first folder leaves it.
     const file = join(dataDir, "disk-map.json");
-    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), underWay: true, measuredAt: null }));
-    expect(inPieces({ dataDir }).map.due()).toBe(true);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    delete saved.roots["/b"];
+    const cut = JSON.stringify({ ...saved, underWay: true, measuredAt: null });
+    writeFileSync(file, cut);
+    time += 3 * HOUR;
+    const resumed = start(true);
+    expect(resumed.due()).toBe(true);
+    await resumed.measure();
+    await resumed.measure();
+    expect(plans.map((p) => p.since)).toEqual([undefined, began, undefined]);
+
+    writeFileSync(file, cut);
+    const once = start(true);
+    await once.measure();
+    const times = (await once.state()).volumes[0]!.uses[0]!.folders.map((f) => [f.path, f.measuredAt]).sort();
+    expect(times).toEqual([["/a", new Date(began).toISOString()], ["/b", new Date(time).toISOString()]]);
+    expect((await once.state()).measuredAt).toBe(new Date(began).toISOString());
+
+    writeFileSync(file, cut);
+    time += 24 * HOUR;
+    expect(start(true).due()).toBe(false);
+    expect(start(false).due()).toBe(true);
   });
 
   test("a stopped round ends at the next piece, also while it waits, and is not a whole measure", async () => {

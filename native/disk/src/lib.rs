@@ -23,7 +23,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 mod platform;
 mod seen;
@@ -152,6 +152,9 @@ pub struct Plan {
     pub state: Option<PathBuf>,
     /// What changed since the state was written.
     pub marks: Marks,
+    /// When the round this one takes up again began: what it had read stands, and is
+    /// not read again. The marks of a watch born later must not be given with it.
+    pub since: Option<SystemTime>,
 }
 
 /// Folders read from the disk, and folders taken from an earlier round.
@@ -212,8 +215,13 @@ pub struct Step {
 }
 
 impl Round {
-    pub fn new(plan: Plan) -> Self {
+    pub fn new(mut plan: Plan) -> Self {
         if let Some(dir) = &plan.state {
+            if let Some(since) = plan.since {
+                for root in &mut plan.roots {
+                    root.reuse |= state::resume(dir, &root.path, since);
+                }
+            }
             state::prune(dir, plan.roots.iter().map(|r| r.path.as_path()));
         }
         Round { plan, next: 0, walking: None, seen: Seen::default(), counts: Counts::default() }

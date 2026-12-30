@@ -951,6 +951,21 @@ fn expires_at(body: &Value) -> String {
     }
 }
 
+/// One mail wait per card: a second one takes the card over and the first mail wakes nothing.
+fn second_mail_wait(call: &mut Call, task_id: &str) -> Result<Option<Reply>, PortError> {
+    let Some(task) = call.task(task_id, None)? else { return Ok(None) };
+    let Some(wait_id) = str_of(&task, "waitReason").and_then(|reason| reason.strip_prefix("mail-wait:")) else { return Ok(None) };
+    let wait = call.ports.mail_waits_get(json!(wait_id))?;
+    if str_of(&wait, "status") != Some("open") && str_of(&wait, "wakeState") != Some("pending") {
+        return Ok(None);
+    }
+    let message = format!(
+        "the card already waits for a mail from {} on {} (wait {wait_id}, until {}): one mail wait per card. Ask for the next one when this one wakes the card, or cancel it first.",
+        field(&wait, "fromMatch"), field(&wait, "mailbox"), field(&wait, "expiresAt")
+    );
+    refuse(409, &message, "already_waiting")
+}
+
 fn mail_wait_create(call: &mut Call, session_key: &str, project_id: &str) -> Routed {
     if !call.has("mailWaits")? {
         return refuse(503, "the mail waits are not running", "unavailable");
@@ -958,6 +973,10 @@ fn mail_wait_create(call: &mut Call, session_key: &str, project_id: &str) -> Rou
     let body = call.body();
     let task_id = js_trim(&text_of(&body, "task_id")).to_string();
     if !task_id.is_empty() {
+        // Ahead of the fan-out gate: a parked card is unbound, so its own running attempt reads there as a sibling.
+        if let Some(refused) = second_mail_wait(call, &task_id)? {
+            return Ok(Some(refused));
+        }
         if let Some(gated) = fan_out_gate(call, &task_id, "do NOT park the shared task")? {
             return Ok(Some(gated));
         }

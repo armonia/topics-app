@@ -45,6 +45,7 @@ import { sessionBigCards } from "./plan";
 import { refuseArchived } from "./tasks-archived";
 import { feedPage } from "./board-list";
 import { askBranchToKeep } from "./tasks-keep-branch";
+import { refuseSecondMailWait } from "../mail/waits/claim-hold";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
 
@@ -1506,6 +1507,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         const asked = await askBranchToKeep(svc, taskId, json);
         if (asked instanceof Response) return asked;
         keepBranch = asked.branch;
+        // Ahead of the fan-out gate: a parked card is unbound, so its own running attempt reads there as a sibling.
+        try { refuseSecondMailWait(db, taskId, ""); } catch (e) { return fail(e); }
         const gated = fanOutGate(taskId, "do NOT park the shared task");
         if (gated) return gated;
         if (!svc.get(taskId, { projectId: sess.projectId })?.task) return json({ error: "task not found", code: "not_found" }, 404);

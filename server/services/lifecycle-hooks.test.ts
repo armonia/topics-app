@@ -285,15 +285,30 @@ describe("turn-end can ask for one more turn on stdout (Claude Code's Stop)", ()
     expect(await runner().run("task-deliver", payload({ hook_event_name: "task-deliver" }))).toEqual({ ok: true });
   });
 
-  test("the first hook that asks wins, and the ones after it do not run", async () => {
-    const ran = join(dir, "second-ran");
+  // @covers HOOKS-04
+  test("every hook runs, and what they ask goes as one turn marked end-of-work when one of them is", async () => {
+    const closing = join(dir, "look-back.sh");
+    writeFileSync(closing, `#!/bin/sh\n${block("second")}\n`);
     writeHooks([
       { event: "turn-end", cmd: "true" },
       { event: "turn-end", cmd: block("first") },
-      { event: "turn-end", cmd: `touch ${JSON.stringify(ran)}; ${block("second")}` },
+      { event: "turn-end", cmd: `/bin/sh ${closing}`, endOfWork: true },
     ]);
+    expect(await runner().run("turn-end", turnEnd())).toEqual({
+      ok: true,
+      continueWith: "first\n\nsecond",
+      askedBy: { hook: "look-back.sh", endOfWork: true },
+      requests: [
+        { text: "first", askedBy: { hook: "printf", endOfWork: false } },
+        { text: "second", askedBy: { hook: "look-back.sh", endOfWork: true } },
+      ],
+    });
+  });
+
+  test("a refusal after a request is logged and does not lose what was asked", async () => {
+    writeHooks([{ event: "turn-end", cmd: block("first") }, { event: "turn-end", cmd: "echo red >&2; exit 2" }]);
     expect(await runner().run("turn-end", turnEnd())).toEqual({ ok: true, continueWith: "first", askedBy: { hook: "printf", endOfWork: false } });
-    expect(await Bun.file(ran).exists()).toBe(false);
+    expect(log.some((l) => l.includes("refused after another hook asked to continue: red"))).toBe(true);
   });
 
   test("continuationFromStdout, the parse alone", () => {

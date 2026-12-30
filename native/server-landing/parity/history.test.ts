@@ -554,7 +554,7 @@ describe("merged pull requests", () => {
       own.stop();
       expect(readFileSync(join(bin, "asked"), "utf8")).toBe(asked);
       expect(rust.carries).toBe(await mergedPullRequestCarries(got, "sha", async (_sha, head) => head === "descendant"));
-      if (got.ok) expect(rust.list).toEqual(got.value.map((p) => ({ number: p.number, mergeCommit: p.mergeCommit, headRefOid: p.headRefOid, intoDefault: p.intoDefault })));
+      if (got.ok) expect(rust.list).toEqual(got.value.map((p) => ({ number: p.number, mergeCommit: p.mergeCommit, headRefOid: p.headRefOid, mergedAt: p.mergedAt ?? null, intoDefault: p.intoDefault })));
       // The words of a JSON error are the parser's own.
       else if (name === "not JSON") expect(rust.error).toStartWith("gh api graphql: unreadable answer (");
       else expect(rust.error).toBe(got.error);
@@ -625,6 +625,8 @@ describe("publishing the card's branch", () => {
       openPullRequests: (cwd, repo) => unwrap(rust.port.openPullRequests(cwd, repo)),
       setPullRequestTitle: (cwd, repo, n, title) => unwrap(rust.port.setPullRequestTitle!(cwd, repo, n, title)),
       closeOtherRounds: async (input) => (await closeOtherRounds(rust.port, input)).problems,
+      mergedPullRequests: async (cwd, repo, b) => (rust.port.mergedPullRequests ? unwrap(rust.port.mergedPullRequests(cwd, repo, b)) : []),
+      remoteHead: (cwd, b) => unwrap(rust.port.remoteHead(cwd, b)),
     };
     resetPublishCachesForTests();
     await driver.ask("forgetPublished", {});
@@ -634,7 +636,8 @@ describe("publishing the card's branch", () => {
       await Bun.sleep(20); // the cleanup of Bun runs on its own
       const got = await driver.ask("publish", { repo: sides[1]!.repo, branch, mode, commit: sha, task, now: i }, answers);
       const words = (text: string | null) => text?.replaceAll(sides[1]!.repo, "<repo>").replaceAll(sides[0]!.repo, "<repo>").replaceAll(sides[1]!.origin, "<origin>").replaceAll(sides[0]!.origin, "<origin>") ?? null;
-      expect({ ...got, refusal: words(got.refusal) }).toEqual({ refusal: words(expected.refusal), prUrl: expected.prUrl ?? null });
+      const merged = expected.merged ? { ...expected.merged, mergedAt: expected.merged.mergedAt ?? null } : null;
+      expect({ ...got, refusal: words(got.refusal) }).toEqual({ refusal: words(expected.refusal), prUrl: expected.prUrl ?? null, merged });
       last = got;
     }
     expect(plain(rust.did)).toEqual(plain(bun.did));
@@ -646,6 +649,17 @@ describe("publishing the card's branch", () => {
     const { last, did } = await same(scene(() => {}), {}, {}, 2);
     expect(last.refusal).toBeNull();
     expect(did.map((d) => (d as unknown[])[0])).toEqual(["draft", "title", "close"]);
+  }, CASE_MS);
+
+  test("a branch already merged at its tip opens no draft", async () => {
+    const sides = scene(() => {});
+    const head = "a".repeat(40);
+    for (const [intoDefault, headRefOid, drafts] of [[true, head, 0], [true, "0".repeat(40), 1], [false, head, 1]] as const) {
+      const pr = { number: 9, state: "MERGED" as const, mergeCommit: "m", headRefOid, intoDefault, mergedAt: "2026-12-24T10:00:00Z", armed: false, dequeued: false };
+      const over = { mergedPullRequests: async () => ({ ok: true as const, value: [pr] }), remoteHead: async () => ({ ok: true as const, value: head }) };
+      const { did } = await same(sides, {}, over);
+      expect(did.filter((d) => (d as unknown[])[0] === "draft")).toHaveLength(drafts);
+    }
   }, CASE_MS);
 
   test("what refuses the review", async () => {
