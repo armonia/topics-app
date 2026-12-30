@@ -98,6 +98,16 @@ fn main() {
                     }
                     panes::sound(id)
                 };
+                // The first sound of all wakes the output, which takes longer than a measure.
+                let listen = || {
+                    let until = std::time::Instant::now() + Duration::from_secs(10);
+                    loop {
+                        let db = level();
+                        if loud(db) || std::time::Instant::now() > until {
+                            break db;
+                        }
+                    }
+                };
                 const UNHEARD: (bool, bool, bool) = (true, true, true);
                 const HEARD: (bool, bool, bool) = (false, true, false);
 
@@ -126,7 +136,7 @@ fn main() {
                     panes::set_visible(&app, &id, true).expect("show");
                     panes::set_muted(&app, &id, false).expect("sound on");
                     let state = wait_for(&id, HEARD);
-                    let db = level();
+                    let db = listen();
                     check(format!("{what}, sound turned on: heard"), state == Some(HEARD) && loud(db), format!("{state:?} {db} dBFS"));
                     panes::set_muted(&app, &id, true).expect("sound off");
                     pause(300);
@@ -150,14 +160,13 @@ fn main() {
                 let db = level();
                 check("the popup of a muted page is not heard".into(), silent(db), format!("{db} dBFS"));
                 panes::set_muted(&app, "chat-popup", false).expect("sound on");
-                pause(500);
-                let db = level();
+                let db = listen();
                 check("and is, once its page's sound is on".into(), loud(db), format!("{db} dBFS"));
                 panes::set_muted(&app, "chat-popup", true).expect("sound off");
 
                 panes::open(&app, "new-person", &format!("http://localhost:{port}/webaudio")).expect("the pane");
                 let state = wait_for("new-person", HEARD);
-                let db = level();
+                let db = listen();
                 check("a page of the person plays as before".into(), state == Some(HEARD) && loud(db), format!("{state:?} {db} dBFS"));
 
                 println!("{}", if ok { "all good" } else { "something is red" });
