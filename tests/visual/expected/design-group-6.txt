@@ -1,2 +1,0 @@
-# The phone's chat has no row of buttons, and no fade under its title (MOBILE-CHROME-15, MOBILE-CHROME-17).
-visual-phone/chat.png
