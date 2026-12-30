@@ -421,6 +421,7 @@ describe("a round on a real Mac", () => {
     await once.measure();
     const times = (await once.state()).volumes[0]!.uses[0]!.folders.map((f) => [f.path, f.measuredAt]).sort();
     expect(times).toEqual([["/a", new Date(began).toISOString()], ["/b", new Date(time).toISOString()]]);
+    expect((await once.state()).measuredAt).toBe(new Date(began).toISOString());
 
     writeFileSync(file, cut);
     time += 24 * HOUR;

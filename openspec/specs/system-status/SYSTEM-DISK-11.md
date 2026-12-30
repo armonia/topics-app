@@ -73,3 +73,4 @@ La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
 - **GIVEN** un giro in corso quando il server si riavvia
 - **THEN** il giro SHALL riprendere da solo, anche a computer carico, senza rileggere le cartelle già lette
 - **AND** ogni cartella già letta SHALL tenere l'ora di quella lettura
+- **AND** la misura completa SHALL avere l'ora della più vecchia di quelle letture

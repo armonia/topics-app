@@ -142,7 +142,7 @@ struct VolumeSample {
     sum: u64,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Saved {
     roots: IndexMap<String, SavedRoot>,
@@ -227,6 +227,27 @@ impl Saved {
         self.roots.iter().filter(|(path, _)| self.mount_of(path) == Some(mount)).map(|(_, r)| r.folder.bytes.unwrap_or(0)).sum()
     }
 
+    /// The sizes of a finished round join the history, and say what grew.
+    fn add_round(&mut self, at: i64, host: &dyn MapHost) {
+        let mut folders = IndexMap::new();
+        for root in self.roots.values() {
+            walk(&root.folder, &mut |f| {
+                if let Some(bytes) = f.bytes {
+                    let before = self.folders.get(&f.path).map_or(&[][..], Vec::as_slice);
+                    folders.insert(f.path.clone(), record(before, Sample { at, bytes }, |s| s.at));
+                }
+            });
+        }
+        self.folders = folders;
+        for disk in self.disks.clone() {
+            let sum = self.sum_of(&disk.mount);
+            let before = self.volumes.get(&disk.mount).map_or(&[][..], Vec::as_slice);
+            let next = record(before, VolumeSample { at, used: disk.used_bytes, sum }, |s| s.at);
+            self.volumes.insert(disk.mount, next);
+        }
+        self.growth = self.growth(at, host);
+    }
+
     /// The folders that grew, the deepest first: a parent is listed only for the
     /// growth its listed children do not explain.
     fn growth(&self, now: i64, host: &dyn MapHost) -> Vec<Value> {
@@ -302,7 +323,7 @@ impl Saved {
 
 pub struct DiskMapService {
     data_dir: PathBuf,
-    host: Box<dyn MapHost>,
+    host: Arc<dyn MapHost>,
     /// `None`: no scanner on this machine.
     scanner: Option<Arc<dyn RoundRunner>>,
     volumes: Arc<dyn Volumes>,
@@ -359,7 +380,7 @@ impl DiskMapService {
         }
         Arc::new(Self {
             data_dir,
-            host,
+            host: Arc::from(host),
             scanner,
             volumes,
             new_watch,
@@ -531,31 +552,33 @@ impl DiskMapService {
             }
         }
         let at = self.host.now_ms();
-        self.lock().measured_at = Some(iso_time(at));
+        {
+            let mut saved = self.lock();
+            // Taken up again after a restart, a measure is as old as what it had read before.
+            let oldest = since.as_ref().and_then(|_| saved.roots.values().map(|r| r.folder.measured_at.clone()).min());
+            saved.measured_at = oldest.or_else(|| Some(iso_time(at)));
+        }
         self.remember(at).await;
     }
 
     /// What one finished round adds to the history.
     async fn remember(&self, at: i64) {
         self.read_disks().await;
-        let mut saved = self.lock();
-        let mut folders = IndexMap::new();
-        for root in saved.roots.values() {
-            walk(&root.folder, &mut |f| {
-                if let Some(bytes) = f.bytes {
-                    let before = saved.folders.get(&f.path).map_or(&[][..], Vec::as_slice);
-                    folders.insert(f.path.clone(), record(before, Sample { at, bytes }, |s| s.at));
-                }
-            });
+        // On a copy, and where waiting stops nobody: who works in a folder is asked to the
+        // database, and `state()` needs the lock.
+        let mut saved = self.lock().clone();
+        let host = self.host.clone();
+        let done = tokio::task::spawn_blocking(move || {
+            saved.add_round(at, host.as_ref());
+            saved
+        });
+        match done.await {
+            Ok(next) => {
+                let mut saved = self.lock();
+                (saved.folders, saved.volumes, saved.growth) = (next.folders, next.volumes, next.growth);
+            }
+            Err(error) => eprintln!("[disk-map] history not updated: {error}"),
         }
-        saved.folders = folders;
-        for disk in saved.disks.clone() {
-            let sum = saved.sum_of(&disk.mount);
-            let before = saved.volumes.get(&disk.mount).map_or(&[][..], Vec::as_slice);
-            let next = record(before, VolumeSample { at, used: disk.used_bytes, sum }, |s| s.at);
-            saved.volumes.insert(disk.mount, next);
-        }
-        saved.growth = saved.growth(at, self.host.as_ref());
     }
 
     /// Ends the round under way at the next piece.

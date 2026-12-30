@@ -311,7 +311,9 @@ export function createDiskMapService(deps: DiskMapDeps) {
       watch?.done();
       // What changed before this server was watching is not known: the next one reads everything.
       if (whole && !since) wholeAt = now();
-      saved.measuredAt = new Date(now()).toISOString();
+      // Taken up again after a restart, a measure is as old as what it had read before.
+      const oldest = since ? Object.values(saved.roots).map((r) => r.folder.measuredAt).sort()[0] : undefined;
+      saved.measuredAt = oldest ?? new Date(now()).toISOString();
       await remember(now());
     } finally {
       // A stopped or failed round keeps what it had read.
