@@ -629,6 +629,7 @@ fn slow_checkouts(repo: &Path, script: &str) {
 
 /// The creations of a project stand in one line: the time given to each one
 /// starts when its own begins, not when it was asked for.
+/// @covers WORKTREE-24
 #[cfg(unix)]
 #[test]
 fn a_creation_waiting_in_line_does_not_run_out_of_time() {
@@ -644,6 +645,7 @@ fn a_creation_waiting_in_line_does_not_run_out_of_time() {
     }
 }
 
+/// @covers WORKTREE-24
 #[cfg(unix)]
 #[test]
 fn a_stuck_creation_still_fails_and_the_line_behind_it_is_given_up_without_a_folder() {

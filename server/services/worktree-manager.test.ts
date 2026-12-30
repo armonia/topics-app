@@ -299,7 +299,7 @@ describe("worktree-manager.del(): la cartella prima della riga", () => {
   }, 20_000);
 });
 
-/** The creations of a project stand in one line: waiting there is not a failure. */
+/** The creations of a project stand in one line: waiting there is not a failure. @covers WORKTREE-24 */
 describe("worktree-manager: the line of creations", () => {
   let root: string, repo: string, orig: string | undefined;
   const rows = new Map<string, Worktree>();

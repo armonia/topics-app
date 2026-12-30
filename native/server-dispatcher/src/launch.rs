@@ -861,6 +861,7 @@ mod engine_tests {
         });
     }
 
+    /// @covers WORKTREE-24
     #[test]
     fn a_creation_that_never_started_charges_no_attempt_and_parks_no_card() {
         let fake = Fake::new();
