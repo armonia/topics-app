@@ -122,6 +122,7 @@ mod browser_panes;
 mod shortcuts_menu;
 mod server_fallback;
 mod server_launch;
+mod quit_file;
 mod sidecar_boot;
 mod updater_background;
 mod refresh_rate;

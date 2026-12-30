@@ -2,7 +2,7 @@
  * @covers RUSTSRV-13
  *
  * The switch that decides which server the desktop app carries, and the files
- * that must agree with it. It is off: flipping it is a change of its own.
+ * that must agree with it. It is on: the app starts Rust, and carries Bun to go back to.
  */
 import { describe, it, expect } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,8 +19,8 @@ const BUILD_RS = read("desktop-tauri/src-tauri/build.rs");
 const RELEASE = read(".github/workflows/tauri-release.yml");
 
 describe("server program of the desktop app", () => {
-  it("is Bun as the repository stands", () => {
-    expect(read("desktop-tauri/src-tauri/server-program").trim()).toBe("bun");
+  it("is Rust as the repository stands", () => {
+    expect(read("desktop-tauri/src-tauri/server-program").trim()).toBe("rust");
   });
 
   it("is read from the same place by the program build, the shell build and the release", () => {
