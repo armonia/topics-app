@@ -7,7 +7,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { executeTool } from "./tools";
@@ -88,6 +88,31 @@ describe("signal guard of the native bash", () => {
     expect(r.isError).toBeFalsy();
     await Bun.sleep(200);
     expect(pids.some(alive)).toBe(false);
+  });
+
+  test("a detached script stops its own child, and still no foreign process", async () => {
+    const foreign = fakeProcess(elsewhere);
+    const script = join(elsewhere, "detached.sh");
+    const report = join(elsewhere, "report");
+    // The sleep lets the tool's shell exit first; the cwd keeps the workspace rule out.
+    writeFileSync(script, [
+      `cd '${elsewhere}'`, "sleep 300 & own=$!", "sleep 1",
+      "kill $own; a=$?", `kill ${foreign}; b=$?`,
+      `echo "$a $b $own" > '${report}.tmp'; mv '${report}.tmp' '${report}'`,
+    ].join("\n"));
+    expect((await bash(`(nohup bash '${script}' >/dev/null 2>&1 &)`)).isError).toBeFalsy();
+    for (let i = 0; i < 300 && !existsSync(report); i++) await Bun.sleep(20);
+    const [own, other, pid] = readFileSync(report, "utf8").trim().split(" ").map(Number);
+    orphans.push(pid!);
+    expect({ own, other }).toEqual({ own: 0, other: 1 });
+    expect(await gone(pid!)).toBe(true);
+    expect(alive(foreign)).toBe(true);
+  }, 15_000);
+
+  test("a guard that replaced the tool's shell does not reach what its parent runs", async () => {
+    const pid = fakeProcess(elsewhere);
+    expect((await bash(`exec pkill -f "sleep ${MARK}"`)).isError).toBe(true);
+    expect(alive(pid)).toBe(true);
   });
 
   test("a job spec still works", async () => {
