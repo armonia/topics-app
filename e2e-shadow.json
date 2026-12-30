@@ -2,78 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "turn-interrupted-banner.spec.ts",
-      "title": "«Riprova» rimanda l'ultimo messaggio dell'utente, e il banner se ne va",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('[data-testid=\"chat-message\"][data-role=\"assistant\"]').last()\nExpected substring: \"Il documento parla di tre cose. La prima\"\nReceived string:    \"↩↻Il server si è riavviato e ha ripreso da solo: questa è la risposta rifatta.okadesso0,0s\"\nTimeout: 15000ms\n\nCall log:\n  - Expect \"toContainText\" with timeout 15000ms\n  - waiting for locator('[data-testid=\"chat-message\"][data-role=\"assistant\"]').last()\n    34 × locator resolved to <div class=\"mb-1.5 \" data-role=\"assistant\" data-testid=\"chat-message\" data-message-id=\"3a5b06ab-d40…",
-      "sha": "385292a94f4746961c0b63efa163723fad7722a0",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875312886",
-      "shard": "2",
-      "at": "2026-12-26T01:35:17.503Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "385292a94f4746961c0b63efa163723fad7722a0",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875312886",
-      "shard": "8",
-      "at": "2026-12-26T01:31:41.416Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"b8fedb1d-83f4-4427-ab31-9a6e5c9a6b0c\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798248010412\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "385292a94f4746961c0b63efa163723fad7722a0",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875312886",
-      "shard": "4",
-      "at": "2026-12-26T01:30:28.596Z"
-    },
-    {
-      "file": "questions-badge.spec.ts",
-      "title": "every chip of a lit row reads on its fill, dark at 375",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByRole('treeitem', { name: 'Rifinire la landing', exact: true })\nExpected: \"needs-you\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Rifinire la landing', exact: true })",
-      "sha": "385292a94f4746961c0b63efa163723fad7722a0",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875312886",
-      "shard": "7",
-      "at": "2026-12-26T01:34:12.911Z"
-    },
-    {
-      "file": "right-click-menus.spec.ts",
-      "title": "RC-08 editor tab: the file tab has its own menu",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
-      "sha": "385292a94f4746961c0b63efa163723fad7722a0",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875312886",
-      "shard": "7",
-      "at": "2026-12-26T01:34:12.911Z"
-    },
-    {
-      "file": "tab-sheet.spec.ts",
-      "title": "a level carries out its command: Layout splits a browser tab, Tab renames a chat",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-sheet-level-layout-menu')\nExpected: visible\nTimeout: 3000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 3000ms\n  - waiting for getByTestId('tab-sheet-level-layout-menu')",
-      "sha": "385292a94f4746961c0b63efa163723fad7722a0",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875312886",
-      "shard": "3",
-      "at": "2026-12-26T01:40:04.948Z"
-    },
-    {
       "file": "chat-turn-end-still.spec.ts",
       "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
       "project": "webkit",
@@ -24000,6 +23928,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52830218146",
       "shard": "6",
       "at": "2026-12-30T20:42:48.842Z"
+    },
+    {
+      "file": "chat-live-work.spec.ts",
+      "title": "the output a command redirects to a file shows in its log",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('subagents-strip').locator('[data-testid=\"live-command-row\"][data-process-id=\"ff425a8b-ff10-4e7f-a58d-b23fe4b7f5d8\"]').getByRole('button').first()",
+      "sha": "6c719caf80b424fc6a67506e4482b37828e6192b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52840525331",
+      "shard": "8",
+      "at": "2026-12-30T21:37:06.385Z"
+    },
+    {
+      "file": "chat-live-work.spec.ts",
+      "title": "a local server shows its port, Open goes to its address, and Stop ends it and its row",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('subagents-strip').locator('[data-testid=\"live-command-row\"][data-process-id=\"55b684fa-125d-4fb2-8b4b-2ece9dbae7b7\"]').getByTestId('live-work-open')\n    - locator resolved to <button type=\"button\" data-testid=\"live-work-open\" title=\"Apri http://127.0.0.1:37259/ in una tab del browser\" class=\"flex flex-shrink-0 items-center gap-1 rounded px-1.5 py-0.5 mr-1 text-mini text-app-text-secondary hover:bg-app-hover hover:text-app-text\">…</button>\n  - attempting click action\n    2 × waiting for element to be vi…",
+      "sha": "6c719caf80b424fc6a67506e4482b37828e6192b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52840525331",
+      "shard": "8",
+      "at": "2026-12-30T21:37:06.385Z"
+    },
+    {
+      "file": "git-commit-history.spec.ts",
+      "title": "la riga d'intestazione non trabocca a barra STRETTA",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 0.5\nReceived:    NaN",
+      "sha": "6c719caf80b424fc6a67506e4482b37828e6192b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52840525331",
+      "shard": "4",
+      "at": "2026-12-30T21:37:04.016Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "an answer queued behind a turn in flight says it is on its way, across a reload",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 30000ms exceeded.",
+      "sha": "6c719caf80b424fc6a67506e4482b37828e6192b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52840525331",
+      "shard": "3",
+      "at": "2026-12-30T21:36:58.092Z"
+    },
+    {
+      "file": "message-banner-single-delivery.spec.ts",
+      "title": "due finestre nascoste, un turno finito → un banner solo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 1\nReceived: 2",
+      "sha": "6c719caf80b424fc6a67506e4482b37828e6192b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52840525331",
+      "shard": "1",
+      "at": "2026-12-30T21:40:40.083Z"
+    },
+    {
+      "file": "title-no-plus.spec.ts",
+      "title": "a new tab and the usage page hold no «+» either",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-testid=\"browser-new-tab\"]:visible')\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 20000ms\n  - waiting for locator('[data-testid=\"browser-new-tab\"]:visible')",
+      "sha": "6c719caf80b424fc6a67506e4482b37828e6192b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52840525331",
+      "shard": "1",
+      "at": "2026-12-30T21:40:40.083Z"
     }
   ]
 }
