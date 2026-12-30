@@ -17,7 +17,6 @@ topics-server-chat-api = { path = "../server-chat-api" }
 topics-server-chat = { path = "../server-chat" }
 unicode-normalization = "0.1"
 sha1 = "0.10"
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }

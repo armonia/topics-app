@@ -4522,6 +4522,7 @@ dependencies = [
  "topics-gate",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
  "url",
 ]
 
@@ -4550,7 +4551,6 @@ dependencies = [
 name = "topics-server-projects"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "regex",
  "rusqlite",
  "serde_json",
@@ -4673,8 +4673,6 @@ dependencies = [
 name = "topics-server-shared"
 version = "0.1.0"
 dependencies = [
- "aes",
- "aes-gcm",
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek",

@@ -11,7 +11,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, params, Connection};
 use topics_server_shared::server::device_time_zone::start_of_day_ms;
-use topics_server_shared::shared::relay_http::js_trim;
+use topics_server_shared::shared::wire_text::js_trim;
 
 use super::history::{points_per_hour, quota_rises, read_history, split_points, QuotaRise, QuotaSample, HOUR_MS};
 use super::js::{self, column_text, filled, num};

@@ -18,8 +18,6 @@ topics-server-files = { path = "../server-files" }
 # The access gate: headers as Bun presents them, principal types, session cookie.
 topics-gate = { path = "../gate" }
 # Relay envelopes, host proof and person signatures (RustCrypto / dalek).
-aes = "0.8"
-aes-gcm = "0.10"
 ed25519-dalek = "2"
 getrandom = "0.2"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }

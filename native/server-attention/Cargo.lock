@@ -3539,8 +3539,6 @@ dependencies = [
 name = "topics-server-shared"
 version = "0.1.0"
 dependencies = [
- "aes",
- "aes-gcm",
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek",

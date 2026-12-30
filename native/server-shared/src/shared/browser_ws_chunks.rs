@@ -6,8 +6,8 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Value};
 
-use crate::shared::relay_crypto::atob;
-use crate::shared::relay_http::{decode_utf8, integer, utf16_len};
+use crate::shared::wire_text::atob;
+use crate::shared::wire_text::{decode_utf8, integer, utf16_len};
 
 pub const BROWSER_WS_CHUNK_BYTES: usize = 192 * 1024;
 pub const BROWSER_WS_MAX_REASSEMBLED_BYTES: usize = 12 * 1024 * 1024;

@@ -138,11 +138,11 @@ What waits for another card is declared in `src/ports/`.
 | `shared/provider-labels.ts` | `shared::provider_labels` | 31 | 26 | ported |
 | `shared/pty-bridge.ts` | `shared::pty_bridge` | 15 | 16 | ported |
 | `shared/reasoning-sentences.ts` | `shared::reasoning_sentences` | 33 | 24 | ported |
-| `shared/relay-crypto.ts` | `shared::relay_crypto` | 137 | 177 | ported |
+| `shared/relay-crypto.ts` | `server-relay::crypto` | 137 | 0 | ported there: one copy |
 | `shared/relay-fake.ts` | `shared::relay_fake` | 664 | 3 | left: in-memory relay only tests import |
-| `shared/relay-http.ts` | `shared::relay_http` | 288 | 418 | ported |
-| `shared/relay-identita.ts` | `shared::relay_identita` | 89 | 82 | ported |
-| `shared/relay-ws.ts` | `shared::relay_ws` | 237 | 142 | ported |
+| `shared/relay-http.ts` | `server-relay::http` | 288 | 0 | ported there: one copy |
+| `shared/relay-identita.ts` | `server-relay::identity` | 89 | 0 | ported there: one copy |
+| `shared/relay-ws.ts` | `server-relay::ws` | 237 | 0 | ported there: one copy |
 | `shared/screen-work.ts` | `shared::screen_work` | 25 | 24 | ported |
 | `shared/shortcuts.ts` | `shared::shortcuts` | 269 | 3 | left: only the client and `scripts/gen-shortcuts.ts` |
 | `shared/slash-invocation.ts` | `shared::slash_invocation` | 44 | 2 | left: only the client |

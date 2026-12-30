@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use crate::shared::relay_http::js_trim;
+use crate::shared::wire_text::js_trim;
 
 static FORBIDDEN: LazyLock<Vec<(&'static str, fancy_regex::Regex)>> = LazyLock::new(|| {
     // `\b` of these patterns is ASCII, `\s` is JavaScript's.
