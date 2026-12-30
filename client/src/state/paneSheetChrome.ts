@@ -53,10 +53,6 @@ export function retirePaneSheetChrome(paneId: string): void {
   if (entries.delete(paneId)) listeners.emit(paneId);
 }
 
-export function getPaneSheetChrome(paneId: string): PaneSheetChrome | undefined {
-  return entries.get(paneId);
-}
-
 export function usePaneSheetChrome(paneId: string | undefined): PaneSheetChrome | undefined {
   return useSyncExternalStore(
     (fn) => (paneId ? listeners.subscribe(paneId, fn) : () => {}),
