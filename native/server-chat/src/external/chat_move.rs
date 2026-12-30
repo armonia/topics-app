@@ -90,7 +90,7 @@ fn move_refusal(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, cha
 fn move_widens(db: &Connection, chat: &Value, before: Option<&str>, after: Option<&str>) -> bool {
     let row = |path: Option<&str>| {
         let policy = chat.get("permissionPolicy").and_then(Value::as_str).map(str::to_string);
-        [PolicyRow { id: str_of(chat, "id").to_string(), policy, project_path: path.map(str::to_string) }]
+        [PolicyRow { id: str_of(chat, "id").to_string(), permission_policy: policy, project_path: path.map(str::to_string) }]
     };
     !widened_chats(&effective_policies(db, &row(before)), &effective_policies(db, &row(after))).is_empty()
 }
