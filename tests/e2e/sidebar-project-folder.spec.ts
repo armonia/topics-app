@@ -341,6 +341,27 @@ test.describe("Sidebar folders", () => {
     await expect.poll(async () => new Set((await colors()).filter(Boolean)).size).toBe(2);
   });
 
+  test("TOPIC-FOLDER-03n: a folder wears the drawing picked for it, then the real icon of a project inside", async ({ page }) => {
+    const [one] = KEPT;
+    writeFileSync(`${projects[one!]!.path}/favicon.svg`, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#0a0"/></svg>');
+    const id = await makeFolder(page.request, "e2e-signed", { items: [`project:${projects[one!]!.path}`] });
+    await open(page);
+    const stored = async () => (await tree(page.request)).folders.find((f) => f.id === id)?.icon;
+    const pick = async (name: string | RegExp) => {
+      await head(page, "e2e-signed").click({ button: "right" });
+      await page.getByTestId("folder-edit").click();
+      await page.getByTestId("folder-dialog-icons").getByRole("radio", { name }).click();
+      await page.getByTestId("folder-dialog-save").click();
+    };
+    const sign = head(page, "e2e-signed").locator('[data-row-glyph-slot="folder"]');
+    await pick("Tavolozza");
+    await expect.poll(stored).toBe("glyph:palette");
+    await expect(sign.locator("svg.lucide-palette")).toBeVisible();
+    await pick(/^Logo di /);
+    await expect.poll(stored).toBe(`project:${projects[one!]!.id.slice(0, 8)}`);
+    await expect(sign.locator("img")).toBeVisible();
+  });
+
   test("TOPIC-FOLDER-03b: a folder goes inside a folder, and a third level is refused", async ({ page }) => {
     const top = await makeFolder(page.request, "e2e-top");
     await makeFolder(page.request, "e2e-other");

@@ -311,6 +311,7 @@ interface SidebarTopicView {
   liveTopics: Record<string, Topic>;
   index: SidebarTopicIndex;
   roots: ProjectRootContext;
+  agentIds: Set<string>;
   /** Topic id -> the worktree folder name of a topic moved under its project. */
   folderByTopic: Map<string, string>;
 }
@@ -337,10 +338,10 @@ const sidebarTopicViewCache = new WeakMap<Record<string, Topic>, SidebarTopicVie
  */
 function sidebarTopicIndex(allTopics: Record<string, Topic>, roots: ProjectRootContext): SidebarTopicView {
   const hit = sidebarTopicViewCache.get(allTopics);
-  if (hit && hit.roots === roots) return hit;
   // The agents' sessions (Jarvis, Visione…) live under the «Agenti» row only,
   // open tab or not: the normal list never shows them.
   const agentIds = agentTopicIds(allTopics);
+  if (hit && hit.roots === roots && hit.agentIds === agentIds) return hit;
   const folderByTopic = new Map<string, string>();
   // Thousands of archived topics share a few hundred folders.
   const rootByPath = new Map<string, string>();
@@ -377,7 +378,7 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, roots: ProjectRootC
       standaloneChats.push(t);
     }
   }
-  const view = { liveTopics, roots, folderByTopic, index: { projectPaths: [...projectPaths], hasChat, nestCandidates, topicsByProject, standaloneChats } };
+  const view = { agentIds, liveTopics, roots, folderByTopic, index: { projectPaths: [...projectPaths], hasChat, nestCandidates, topicsByProject, standaloneChats } };
   sidebarTopicViewCache.set(allTopics, view);
   return view;
 }

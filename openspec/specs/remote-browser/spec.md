@@ -1095,6 +1095,10 @@ basta, invece di nasconderlo.
 La palette per spicchi SHALL rispecchiare DOVE il colore sta nell'icona, e uno
 spicchio vuoto SHALL ereditare il vicino invece di spegnersi.
 
+An icon drawn in black ink alone, or in white alone, on a transparent ground SHALL
+be inverted on the theme that would swallow it (dark, light); any other icon SHALL
+stay as it is.
+
 #### Scenario: una tinta trasparente su una superficie
 - **GIVEN** una tinta applicata a bassa opacità
 - **THEN** il rapporto SHALL essere calcolato sul composito
