@@ -6,7 +6,6 @@ use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
 use topics_server_shared::shared::workflow as shared;
 
-use super::text;
 use crate::api::{Result, TaskError};
 
 // The parsers are those of `shared/workflow.ts`; the rows keep their wire forms.

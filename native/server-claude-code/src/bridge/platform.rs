@@ -72,27 +72,7 @@ pub fn bridge_outside_gui_session(bridge_session: Option<&str>, server_session: 
 
 /// The user's home from the account database, not from a possibly clobbered `$HOME`.
 pub fn real_home() -> String {
-    #[cfg(unix)]
-    {
-        // SAFETY: getpwuid_r writes into the buffers we own and we check its result.
-        unsafe {
-            let mut entry: libc::passwd = std::mem::zeroed();
-            let mut buffer = vec![0 as libc::c_char; 16 * 1024];
-            let mut found: *mut libc::passwd = std::ptr::null_mut();
-            let rc = libc::getpwuid_r(libc::getuid(), &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found);
-            if rc == 0 && !found.is_null() && !entry.pw_dir.is_null() {
-                let home = std::ffi::CStr::from_ptr(entry.pw_dir).to_string_lossy().into_owned();
-                if !home.is_empty() {
-                    return home;
-                }
-            }
-        }
-        std::env::var("HOME").unwrap_or_default()
-    }
-    #[cfg(not(unix))]
-    {
-        std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_default()
-    }
+    topics_server_shared::utils::path_env::real_home().to_string()
 }
 
 /// `process.kill(pid, 0)` succeeds.

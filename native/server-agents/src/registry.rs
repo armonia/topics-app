@@ -50,37 +50,18 @@ fn engine_file(home: &Path) -> Option<Value> {
 
 // --- identity ---------------------------------------------------------------
 
-/// A `- **Label:** value` line, the value up to any JavaScript line terminator.
-fn field_line(label: &str) -> Regex {
-    let line = "[^\\n\\r\\u{2028}\\u{2029}]*";
-    pattern(&format!("(?m)^(\\s*[-*]?\\s*\\*\\*{label}:\\*\\*[ \\t]*)({line})"))
-}
-
 /// A pattern written here, compiled once.
 fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a pattern of this file")
 }
 
-static NAME_LINE: LazyLock<Regex> = LazyLock::new(|| field_line("Name"));
-static JOB_LINES: LazyLock<[Regex; 3]> = LazyLock::new(|| ["Creature", "Role", "Job"].map(field_line));
-/// The id note after a name, for whoever reads the file.
-static ID_NOTE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\s*\(id\s[^)]*\)\s*$"));
 /// The leading `+` and everything from `@` of a number.
 static NUMBER_FORM: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\+|@[^\n\r\u{2028}\u{2029}]*$"));
 
 /// `parseIdentity` of `shared/agent-identity.ts`: `(name, job)`.
 pub fn parse_identity(text: &str) -> (String, String) {
-    let field = |line: &Regex| line.captures(text).map(|m| m[2].to_string());
-    if let Some(name) = field(&NAME_LINE) {
-        let name = js::trim(&ID_NOTE.replace(&name, "")).to_string();
-        let job = JOB_LINES.iter().find_map(field).map(|j| js::trim(&j).to_string()).unwrap_or_default();
-        return (name, job);
-    }
-    let lines: Vec<&str> = text.split('\n').collect();
-    let Some(heading) = lines.iter().position(|l| js::trim(l).starts_with("# ")) else { return (String::new(), String::new()) };
-    let name = js::trim(&js::trim(lines[heading])[2..]).to_string();
-    let job = lines[heading + 1..].iter().map(|l| js::trim(l)).find(|l| !l.is_empty()).filter(|l| !l.starts_with('#')).unwrap_or("");
-    (name, job.to_string())
+    let identity = topics_server_shared::shared::agent_identity::parse_identity(text);
+    (identity.name, identity.job)
 }
 
 fn identity(workspace: &str) -> Option<(String, String)> {

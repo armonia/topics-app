@@ -3403,6 +3403,7 @@ dependencies = [
  "sha2 0.10.9",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
  "unicode-normalization",
 ]
 

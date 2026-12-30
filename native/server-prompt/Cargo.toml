@@ -7,6 +7,7 @@ license = "MIT"
 description = "The context handed to an agent: assembly, per-provider shaping, message thread, memory stores and the memory gate."
 
 [dependencies]
+topics-server-shared = { path = "../server-shared" }
 # What JavaScript does to text, numbers, dates and values, written once.
 topics-server-js = { path = "../server-js" }
 serde = { version = "1", features = ["derive"] }

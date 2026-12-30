@@ -5,120 +5,29 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use regex::Regex;
 
-use super::persist::output_within;
 use crate::ports::commands::Tail;
 
-/// `stripAnsi`: escape sequences, control bytes and the `\r` of a PTY.
-pub fn strip_ansi(input: &str) -> String {
-    static ANSI: OnceLock<Option<Regex>> = OnceLock::new();
-    static CONTROL: OnceLock<Option<Regex>> = OnceLock::new();
-    static PREAMBLE: OnceLock<Option<Regex>> = OnceLock::new();
-    // `script(1)` of macOS prints a caret-notation EOT followed by backspaces.
-    let preamble = PREAMBLE.get_or_init(|| Regex::new(r"\^[A-Z](\x08+)").ok());
-    let ansi = ANSI.get_or_init(|| {
-        Regex::new(r"[\x1b\x{9b}][\[\]()#;?]*(?:(?:(?:[a-zA-Z0-9]*(?:;[a-zA-Z0-9]*)*)?\x07)|(?:(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-PRZcf-ntqry=><~]))").ok()
-    });
-    let control = CONTROL.get_or_init(|| Regex::new(r"[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]").ok());
-    let mut out = input.to_string();
-    if let Some(re) = preamble {
-        out = re.replace_all(&out, "$1").into_owned();
-    }
-    for re in [ansi, control].into_iter().flatten() {
-        out = re.replace_all(&out, "").into_owned();
-    }
-    out.replace("\r\n", "\n").replace('\r', "")
-}
+pub use topics_server_shared::utils::path_env::strip_ansi;
 
 /// The home of the account database, not `$HOME`: a sandbox may override it.
 pub fn real_home() -> String {
-    static HOME: OnceLock<String> = OnceLock::new();
-    HOME.get_or_init(|| account_home().filter(|h| !h.is_empty()).or_else(|| std::env::var("HOME").ok()).unwrap_or_default()).clone()
+    topics_server_shared::utils::path_env::real_home().to_string()
 }
 
-#[cfg(unix)]
-fn account_home() -> Option<String> {
-    let mut buffer = vec![0 as libc::c_char; 16 * 1024];
-    // SAFETY: `passwd` is plain data and every pointer outlives the call.
-    unsafe {
-        let mut entry: libc::passwd = std::mem::zeroed();
-        let mut found: *mut libc::passwd = std::ptr::null_mut();
-        let failed = libc::getpwuid_r(libc::getuid(), &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found);
-        if failed != 0 || found.is_null() || entry.pw_dir.is_null() {
-            return None;
-        }
-        Some(std::ffi::CStr::from_ptr(entry.pw_dir).to_string_lossy().into_owned())
-    }
-}
-
-#[cfg(not(unix))]
-fn account_home() -> Option<String> {
-    std::env::var("USERPROFILE").ok()
-}
-
-fn extra_paths(home: &str) -> Vec<String> {
-    if cfg!(windows) {
-        return [".local\\bin", ".bun\\bin", ".cargo\\bin", "AppData\\Roaming\\npm", "AppData\\Local\\Microsoft\\WinGet\\Links"].iter().map(|d| format!("{home}\\{d}")).collect();
-    }
-    let mine = [".local/bin", ".bun/bin", ".cargo/bin", ".deno/bin", ".volta/bin", ".npm-global/bin"].iter().map(|d| format!("{home}/{d}"));
-    let system = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
-    mine.chain(system.map(String::from)).collect()
-}
-
-/// `loginShellPath`: the PATH of the person's interactive shell, asked once.
-fn login_shell_path() -> &'static str {
-    static FOUND: OnceLock<String> = OnceLock::new();
-    FOUND.get_or_init(|| {
-        if cfg!(windows) {
-            return String::new();
-        }
-        let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
-        let mut command = Command::new(shell);
-        command.args(["-lic", "printf \"__TP__%s__TP__\" \"$PATH\""]);
-        let out = output_within(command, Duration::from_secs(5)).unwrap_or_default();
-        out.split("__TP__").nth(1).filter(|_| out.matches("__TP__").count() >= 2).map(|p| p.trim().to_string()).unwrap_or_default()
-    })
-}
-
-/// `augmentPath`: the usual tool folders, the login shell's PATH, then `current`.
-pub fn augment_path(current: &str) -> String {
-    let separator = if cfg!(windows) { ';' } else { ':' };
-    let mut seen = HashSet::new();
-    extra_paths(&real_home())
-        .into_iter()
-        .chain(login_shell_path().split(separator).map(String::from))
-        .chain(current.split(separator).map(String::from))
-        .filter(|p| !p.is_empty() && seen.insert(p.clone()))
-        .collect::<Vec<_>>()
-        .join(&separator.to_string())
-}
+pub use topics_server_shared::utils::path_env::augment_path;
 
 /// `augmentEnv`: `base`, then `extra`, with PATH augmented.
 pub fn augment_env(base: impl IntoIterator<Item = (String, String)>, extra: impl IntoIterator<Item = (String, String)>) -> HashMap<String, String> {
-    let mut env: HashMap<String, String> = base.into_iter().chain(extra).collect();
-    let path = augment_path(env.get("PATH").map_or("", String::as_str));
-    env.insert("PATH".into(), path);
-    env
+    topics_server_shared::utils::path_env::augment_env(&base.into_iter().collect(), &extra.into_iter().collect()).into_iter().collect()
 }
 
 /// `wrapPty`: run under `script(1)` so that the child sees a terminal.
 pub fn wrap_pty(argv: Vec<String>) -> Vec<String> {
-    if argv.is_empty() {
-        return argv;
-    }
-    if cfg!(target_os = "macos") {
-        return ["script", "-F", "-q", "/dev/null"].iter().map(|s| s.to_string()).chain(argv).collect();
-    }
-    if cfg!(target_os = "linux") {
-        let quoted = argv.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ");
-        return vec!["script".into(), "-qfc".into(), quoted, "/dev/null".into()];
-    }
-    argv
+    topics_server_shared::utils::path_env::wrap_pty(&argv, topics_server_shared::server::low_priority::platform())
 }
 
 /// The body of the fence `markdown` leaves open at its end.
