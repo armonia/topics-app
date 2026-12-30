@@ -22,7 +22,7 @@ congelata) NON SHALL contare fra gli strati della finestra.
 - **THEN** la tela NON SHALL essere ridipinta
 
 #### Scenario: il mouse passa su un elemento senza comandi spenti
-- **GIVEN** un elemento senza suggerimento e senza comandi disattivati al suo interno
+- **GIVEN** un elemento senza suggerimento e che non è il genitore di un comando disattivato
 - **WHEN** il puntatore ci entra
 - **THEN** NON SHALL partire nessuna ricerca dell'elemento sotto il puntatore
 

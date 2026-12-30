@@ -131,11 +131,12 @@ export function borrowedHint(line: Element | null, target: Element): string {
  * pointer is on. Those are the hints that matter most, they say why the button
  * is off. The hit test makes the engine bring style and layout up to date, and
  * with something always moving on screen every element the pointer crossed paid
- * for that: it runs only when the target holds such a control.
+ * for that: it runs only when the target is the parent of such a control. One further
+ * down answers for its own parent, and counting it kept every large box in.
  */
 export function disabledTitleUnder(e: Pick<MouseEvent, 'target' | 'clientX' | 'clientY'>): Element | null {
   const target = e.target as Element;
-  if (!target.querySelector(':disabled[title]')) return null;
+  if (!target.querySelector(':scope > :disabled[title]')) return null;
   const hit = document.elementFromPoint(e.clientX, e.clientY);
   if (!hit || hit === target) return null;
   const el = hit.closest('[title]');
