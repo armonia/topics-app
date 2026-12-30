@@ -151,7 +151,7 @@ pub fn start_project_quota_sweep(
     delay_ms: u64,
     open: impl Fn() -> Result<Connection, String> + Send + 'static,
 ) {
-    std::thread::spawn(move || {
+    std::thread::Builder::new().name("quota-sweep".into()).spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(delay_ms));
         loop {
             match open() {
@@ -160,5 +160,5 @@ pub fn start_project_quota_sweep(
             }
             std::thread::sleep(SWEEP_EVERY);
         }
-    });
+    }).expect("a thread starts");
 }
