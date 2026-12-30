@@ -7,8 +7,8 @@
  * row. Only the model is fake (`helpers/fake-anthropic-api.ts`). The other
  * shapes (several rewrites in a row, a hook asking for other work) are seeded.
  *
- * With `REWRITE_SHOTS=<dir>` the last test also writes the pictures of one
- * scene, three widths and two themes.
+ * The last test walks one scene through three widths and two themes, and keeps
+ * a picture of each (in `REWRITE_SHOTS`, or in its own output folder).
  *
  * @covers CHAT-REWRITE-01
  */
@@ -39,10 +39,10 @@ const SHORT = "**La coda è ripartita dopo tre ore di fermo.** In fila quattordi
   + "Il primo registro arriva domani alle nove, non oggi. Il disco ha venticinque gigabyte liberi, ancora pochi.\n\n"
   + "I sei lavori automatici restano spenti: il sistema li rifiuta agli agenti.\n\n"
   + "Non chiuderla: aspetta la coda, i lavori spenti e il rimborso.";
-const SHORTEST = "**La coda è ripartita.** Quattordici modifiche in fila, compresa la nuova scheda; venticinque gigabyte liberi, ancora pochi.\n\n"
+const BRIEF = "**La coda è ripartita.** Quattordici modifiche in fila, compresa la nuova scheda; venticinque gigabyte liberi, ancora pochi.\n\n"
   + "Il primo registro arriva domani alle nove. I sei lavori automatici restano spenti.\n\n"
   + "Non chiuderla: aspetta la coda e il rimborso.";
-const RETRO = "Retrospettiva fatta: il tempo è andato nelle prove ripetute, ora lo dice una scheda di memoria e la regola sta nel file del progetto.";
+const RETROSPECTIVE = "Retrospettiva fatta: il tempo è andato nelle prove ripetute, ora lo dice una scheda di memoria e la regola sta nel file del progetto.";
 const REASON = "Il resoconto è troppo lungo: riscrivilo più corto.";
 /** Only in the old wording: what the find has to reach, and the export must not carry. */
 // The live turn ends without «do not close»: that line pins a bar over the
@@ -240,11 +240,11 @@ async function seedScene(request: APIRequestContext, sessionKey: string): Promis
   await nudge();
   await report(SHORT);
   await nudge();
-  await report(SHORTEST);
+  await report(BRIEF);
   await nudge();
-  await seed("assistant", RETRO, [
+  await seed("assistant", RETROSPECTIVE, [
     { kind: "tool", toolCall: { id: "tc-retro", name: "bash", args: { command: "ls memory" }, status: "success", detail: { type: "shell", command: "ls memory", output: "index.md\n", exitCode: 0 } } },
-    { kind: "text", text: RETRO },
+    { kind: "text", text: RETROSPECTIVE },
   ]);
 }
 
@@ -253,7 +253,7 @@ test.describe("un resoconto riscritto, le altre forme", () => {
     const topic = await createTopic(request, `Due riscritture ${Date.now()}`);
     await seedScene(request, `topic:${topic.id.slice(0, 8)}`);
     await openChat(page, request, topic.id);
-    await expect(page.getByText(RETRO)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(RETROSPECTIVE)).toBeVisible({ timeout: 30_000 });
     await expect(oldWords(page)).toHaveCount(0);
     // The one line left is the retrospective's: that turn replaced nothing.
     await expect(hookLines(page)).toHaveCount(1);
@@ -271,7 +271,7 @@ test.describe("un resoconto riscritto, le altre forme", () => {
       const topic = await createTopic(request, `Col dito ${Date.now()}`);
       await seedScene(request, `topic:${topic.id.slice(0, 8)}`);
       await openChat(page, request, topic.id);
-      await expect(page.getByText(RETRO)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(RETROSPECTIVE)).toBeVisible({ timeout: 30_000 });
       await closeDrawer(page, topic.name);
       const row = bubble(page, "Quattordici modifiche in fila");
       const id = await row.getAttribute("data-message-id");
@@ -286,12 +286,10 @@ test.describe("un resoconto riscritto, le altre forme", () => {
 });
 
 test.describe("un resoconto riscritto, le foto", () => {
-  const dir = process.env.REWRITE_SHOTS;
-  test.skip(!dir, "pictures only on request");
-
-  test("the scene at three widths, light and dark", async ({ page, request }) => {
+  test("the scene at three widths, light and dark", async ({ page, request }, testInfo) => {
+    const dir = process.env.REWRITE_SHOTS ?? testInfo.outputPath("shots");
     test.setTimeout(150_000); // eighteen pictures: WebKit on a busy runner takes over the default 30 s
-    mkdirSync(dir!, { recursive: true });
+    mkdirSync(dir, { recursive: true });
     const topic = await createTopic(request, "Coda ripartita");
     const sessionKey = `topic:${topic.id.slice(0, 8)}`;
     const t0 = Date.now() - 600_000;
@@ -306,18 +304,17 @@ test.describe("un resoconto riscritto, le foto", () => {
         await openChat(page, request, topic.id);
         await expect(page.getByText(ONLY_NEW, { exact: false })).toBeVisible({ timeout: 30_000 });
         await closeDrawer(page, topic.name);
-        await page.screenshot({ path: join(dir!, `${width}-${theme}.png`) });
+        await page.screenshot({ path: join(dir, `${width}-${theme}.png`) });
         const toggle = page.getByTestId("previous-versions-toggle");
-        if (await toggle.count()) {
-          const row = bubble(page, ONLY_NEW);
-          await row.hover();
-          await page.screenshot({ path: join(dir!, `${width}-${theme}-menu.png`) });
-          await toggle.click();
-          await expect(page.getByTestId("previous-versions")).toContainText(ONLY_OLD);
-          await page.mouse.move(0, 0);
-          await page.screenshot({ path: join(dir!, `${width}-${theme}-open.png`) });
-          await toggle.click({ force: true });
-        }
+        await expect(toggle).toHaveCount(1);
+        const row = bubble(page, ONLY_NEW);
+        await row.hover();
+        await page.screenshot({ path: join(dir, `${width}-${theme}-menu.png`) });
+        await toggle.click();
+        await expect(page.getByTestId("previous-versions")).toContainText(ONLY_OLD);
+        await page.mouse.move(0, 0);
+        await page.screenshot({ path: join(dir, `${width}-${theme}-open.png`) });
+        await toggle.click({ force: true });
       }
     }
     await deleteTopic(request, topic.id);

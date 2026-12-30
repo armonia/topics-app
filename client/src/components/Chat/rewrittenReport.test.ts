@@ -11,7 +11,7 @@ import { collapseRewrites, isRewriteOf } from './rewrittenReport';
 
 const LONG = 'La coda è ripartita dopo tre ore di fermo: avevo riacceso i server di casa, che non reggono quelle prove.\n\nIn fila ci sono quattordici modifiche, compresa la nuova scheda. Il disco ha venticinque gigabyte liberi.\n\nNon chiuderla: aspetta la coda, i lavori spenti e il rimborso.';
 const SHORT = 'La coda è ripartita dopo tre ore di fermo. In fila quattordici modifiche, compresa la nuova scheda; disco con venticinque gigabyte liberi.\n\nNon chiuderla: aspetta la coda, i lavori spenti e il rimborso.';
-const SHORTEST = 'La coda è ripartita: quattordici modifiche in fila, compresa la nuova scheda, venticinque gigabyte liberi.\n\nNon chiuderla: aspetta la coda e il rimborso.';
+const BRIEF = 'La coda è ripartita: quattordici modifiche in fila, compresa la nuova scheda, venticinque gigabyte liberi.\n\nNon chiuderla: aspetta la coda e il rimborso.';
 const OTHER = 'Retrospettiva fatta: il tempo è andato nelle prove ripetute, ora lo dice una scheda di memoria e la regola nuova sta nel file del progetto.';
 
 let n = 0;
@@ -57,7 +57,7 @@ describe('a report written again', () => {
   });
 
   it('several in a row end in one, with every older wording in order', () => {
-    const a = say(LONG); const b = say(SHORT); const c = say(SHORTEST);
+    const a = say(LONG); const b = say(SHORT); const c = say(BRIEF);
     const out = collapseRewrites([a, nudge(), b, nudge(), c]);
     expect(out.messages.map((m) => m.id)).toEqual([c.id]);
     expect(out.messages[0]!.replaced!.map((v) => v.messageId)).toEqual([a.id, b.id]);
