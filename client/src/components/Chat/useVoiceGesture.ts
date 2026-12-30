@@ -27,7 +27,7 @@ export function useVoiceGesture({ isRecording, start, send, cancel, notify }: {
   live.current = { isRecording, start, send, cancel, notify };
   // An opening that resolves late must not speak for a newer press.
   const ticketRef = useRef(0);
-  const unlistenRef = useRef<(() => void) | null>(null);
+  const stopListeningRef = useRef<(() => void) | null>(null);
 
   const dispatch = useCallback(function dispatch(event: VoiceGestureEvent) {
     let from = gestureRef.current;
@@ -36,7 +36,7 @@ export function useVoiceGesture({ isRecording, start, send, cancel, notify }: {
     const { gesture: next, effect } = voiceGestureReducer(from, event);
     gestureRef.current = next;
     setGesture(next);
-    if (next.phase !== 'pressed') { unlistenRef.current?.(); unlistenRef.current = null; }
+    if (next.phase !== 'pressed') { stopListeningRef.current?.(); stopListeningRef.current = null; }
     if (effect === 'start') {
       const ticket = ++ticketRef.current;
       void live.current.start().then((ok) => {
@@ -80,7 +80,7 @@ export function useVoiceGesture({ isRecording, start, send, cancel, notify }: {
     };
   }, [active, dispatch]);
 
-  useEffect(() => () => { unlistenRef.current?.(); }, []);
+  useEffect(() => () => { stopListeningRef.current?.(); }, []);
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -97,7 +97,7 @@ export function useVoiceGesture({ isRecording, start, send, cancel, notify }: {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', lost);
-    unlistenRef.current = () => {
+    stopListeningRef.current = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', lost);

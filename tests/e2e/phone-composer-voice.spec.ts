@@ -107,7 +107,7 @@ async function finger(page: Page) {
   };
 }
 
-// The gesture is measured in time: these are the durations of a person, not waits for the app.
+// DELIBERATE FIXED WAIT: the gesture is measured in time. These are the durations of a finger, not waits for the app.
 const hold = (page: Page, ms: number) => page.waitForTimeout(ms);
 
 const shot = async (page: Page, name: string) => {
