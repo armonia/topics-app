@@ -10,7 +10,7 @@ import { PaneTypeIcon } from './PaneTypeIcon';
 import { RowMenuItem } from '../Sidebar/RowMenuItem';
 import type { TrailWay } from '../../lib/navTrail';
 import { go, goToPlace, useNavArrow, type NavPlace } from '../../state/navTrail';
-import { TAB_BUTTON, TAB_BUTTON_PAIRED, tabButton } from '../../lib/selectionStyles';
+import { ROW_BUTTON_PAIRED, TAB_BUTTON, TAB_BUTTON_PAIRED, tabButton } from '../../lib/selectionStyles';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { shortcut } from '../../lib/shortcutLabel';
 import { LONG_PRESS_MS, useLongPress } from '../../hooks/useLongPress';
@@ -18,7 +18,7 @@ import { useT } from '../../hooks/useT';
 
 const LISTED_MAX = 12;
 
-export function NavArrow({ way, paired }: { way: TrailWay; paired?: boolean }) {
+export function NavArrow({ way, paired }: { way: TrailWay; paired?: 'tab' | 'action' }) {
   const tr = useT();
   const { enabled, places } = useNavArrow(way);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -55,7 +55,7 @@ export function NavArrow({ way, paired }: { way: TrailWay; paired?: boolean }) {
         onPointerLeave={release}
         onContextMenu={(e) => { e.preventDefault(); list(); }}
         data-pressing={hold.pressed || undefined}
-        className={`${paired ? TAB_BUTTON_PAIRED : TAB_BUTTON} ${enabled ? tabButton(!!listed) : 'text-app-text-secondary'} select-none disabled:opacity-40 app-no-drag`}
+        className={`${paired === 'action' ? ROW_BUTTON_PAIRED : paired ? TAB_BUTTON_PAIRED : TAB_BUTTON} ${enabled ? tabButton(!!listed) : 'text-app-text-secondary'} select-none disabled:opacity-40 app-no-drag`}
         {...NO_DRAG_REGION}
         aria-haspopup="menu"
         aria-expanded={!!listed}
@@ -77,12 +77,13 @@ export function NavArrow({ way, paired }: { way: TrailWay; paired?: boolean }) {
 }
 
 /** The pair, as wide together as the board drew it: 56, so that with the
- *  window's lights the row still fits the column's 256. */
-export function NavArrows() {
+ *  window's lights the row still fits the column's 256. `action`: in the row of a
+ *  strip, as tall as its other buttons. */
+export function NavArrows({ size = 'tab' }: { size?: 'tab' | 'action' }) {
   return (
     <div className="flex items-center" data-testid="nav-arrows">
-      <NavArrow way="back" paired />
-      <NavArrow way="forward" paired />
+      <NavArrow way="back" paired={size} />
+      <NavArrow way="forward" paired={size} />
     </div>
   );
 }

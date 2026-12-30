@@ -641,11 +641,14 @@
     "server/routes/static-files.ts": {
       "any": 1
     },
+    "server/routes/tasks-board-feedback.ts": {
+      "any": 2
+    },
     "server/routes/tasks-board-settings.ts": {
       "any": 1
     },
     "server/routes/tasks-board.ts": {
-      "any": 7
+      "any": 5
     },
     "server/routes/tasks-guards.ts": {
       "any": 1

@@ -6,18 +6,20 @@
  * links inside, a chat of it deleted while its browser was open, a chat of
  * another project torn off in a window of its own, the pages reloaded.
  *
- * @covers NEWTAB-ARC-06, WINDOW-06
+ * @covers NEWTAB-ARC-06, WINDOW-06, WINDOW-03
  */
 import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { goToApp } from "./helpers";
 import {
-  closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore, seedProjectInnerPanes, seedProjectPane,
+  closeAllBrowserContexts, createTopic, deleteTask, deleteTopic, resetPaneStore, seedProjectInnerPanes, seedProjectPane,
 } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { projectRow } from "./helpers/project-row";
 import { E2E_BASE } from "./helpers/test-server";
-import { openAsked, openWindow, tabOf } from "./helpers/two-windows";
+import { calls, openAsked, openWindow, tabOf } from "./helpers/two-windows";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -143,3 +145,51 @@ for (const door of DOORS) {
     await expect(main.locator('[data-testid="browser-new-tab-input"]:visible')).toHaveCount(0);
   });
 }
+
+/** From the window of a chat torn off `studio`, something is asked of the project,
+ *  which the main window has: that window comes forward and opens it. */
+async function askProjectFromTorn(context: BrowserContext, press: (torn: Page) => Promise<void>): Promise<{ main: Page; torn: Page }> {
+  const main = await openWindow(context, "main");
+  await goToApp(main);
+  await openStudio(main);
+  await main.evaluate((id) => window.dispatchEvent(new CustomEvent("topics:tear-off", { detail: { paneIds: [id] }, cancelable: true })), studioChat);
+  const { page: torn } = await openAsked(context, main);
+  await expect(tabOf(torn, studioChat)).toBeAttached({ timeout: 15_000 });
+  // The project is behind another tab over there, so that "in front" means something.
+  await main.locator(`[data-testid^="pane-tab-"][data-pane-id="project:${encodeURIComponent(clinic)}"]`).first().click();
+  await torn.getByTestId("sidebar-reopen").filter({ visible: true }).first().click();
+  await press(torn);
+  await expect.poll(async () => (await calls(torn, "window_show_pane")).length, { message: "the window that has the project is asked", timeout: 5_000 }).toBe(1);
+  const [sent] = await calls(torn, "window_show_pane");
+  expect(sent).toMatchObject({ label: "main", pane: `project:${encodeURIComponent(studio)}`, adopt: false, data: { inProject: studio } });
+  // The shell passes it on as it is.
+  await main.evaluate((d) => window.dispatchEvent(new CustomEvent("topics:show-pane", { detail: { paneId: d.pane, adopt: d.adopt, pane: d.data } })), sent);
+  await expect(studioWindow(main)).toBeVisible({ timeout: 15_000 });
+  return { main, torn };
+}
+
+test("the «+» on the row of a project that is in the main window", async ({ context }) => {
+  const { main, torn } = await askProjectFromTorn(context, async (page) => {
+    const name = projectRow(page, "studio");
+    await name.hover();
+    await name.locator('xpath=ancestor::*[.//button[@data-testid="new-tab-button"]][1]').getByTestId("new-tab-button").first().click();
+  });
+  await expect(studioWindow(main).getByTestId("browser-new-tab-input")).toBeVisible({ timeout: 15_000 });
+  await expect(newTabs(torn), "nothing opened here").toHaveCount(0);
+  await expect(tabOf(torn, studioChat)).toBeAttached();
+});
+
+test("the board on the row of a project that is in the main window", async ({ context, request }) => {
+  const board = boardIdFor(studio);
+  await ensureBoardProject(request, board);
+  const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: "Rivedere la pagina", status: "todo" } });
+  expect(made.ok(), await made.text()).toBe(true);
+  const task = (await made.json()) as { id: string };
+  try {
+    const { main, torn } = await askProjectFromTorn(context, (page) => page.getByTestId("project-board-studio").click());
+    expect((await calls(torn, "window_show_pane"))[0]).toMatchObject({ data: { type: "kanban" } });
+    await expect(studioWindow(main).locator('[data-pane-id^="kanban"][data-active="true"], [data-pane-id*="kanban"][data-active="true"]').first()).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await deleteTask(request, board, task.id).catch(() => {});
+  }
+});

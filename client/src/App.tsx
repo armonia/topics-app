@@ -45,6 +45,7 @@ import { useTerminalLifecycle } from './hooks/useTerminalLifecycle';
 import { usePanelLifecycle } from './hooks/usePanelLifecycle';
 import { sendBlur } from './lib/focusMessaging';
 import { useRefMirror } from './hooks/useRefMirror';
+import { useShownPanels } from './hooks/useShownPanels';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useBrowserContexts } from './hooks/useBrowserContexts';
 import { useClosedTabs, isProjectPaneId, createPaneId, getProjectPathFromPaneId, newBrowserContextId } from './state/pane/adapters';
@@ -638,6 +639,8 @@ function App() {
     handleOpenAsPage('board');
   }, [paneSpaceById, goToSpace, handleOpenAsPage]);
 
+  const shownPanels = useShownPanels(visiblePanels);
+
   // ⌘T, ⌘N and the header's «+»: the field, where the person is. The chat of a
   // project can be here with its project in another window (WINDOW-06): the tab
   // is then of this window, as from the «+» of its strip.
@@ -1129,7 +1132,7 @@ function App() {
         ) : (
         <Suspense fallback={<div className="flex-1 min-h-0 min-w-0" aria-busy="true" />}>
         <PanelGrid
-          openPanels={visiblePanels}
+          openPanels={shownPanels}
           focusedPanelId={focusedPanelId}
           onFocusPanel={handleFocusPanel}
           onClosePanel={handleClosePanelDeferred}
