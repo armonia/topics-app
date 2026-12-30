@@ -1,5 +1,5 @@
 /**
- * @covers KANBAN-16
+ * @covers KANBAN-16, JOBQUOTA-01
  */
 import { test, expect, describe, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
