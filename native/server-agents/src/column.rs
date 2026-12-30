@@ -47,7 +47,7 @@ impl Routes {
         }
         let ask = || {
             let health = health::check();
-            Some(json!({ "text": health.text, "ok": health.ok }))
+            Some(health.json())
         };
         remembered(&self.health, ask).unwrap_or(Value::Null)
     }
@@ -79,13 +79,16 @@ impl Routes {
         }
         let chats: Vec<&str> = mine.iter().map(|link| link.chat.as_str()).collect();
         let facts = self.facts_now(&chats);
-        let trouble = self.trouble();
+        let health = self.health_now();
+        let trouble = (health["ok"] == false).then(|| health["text"].as_str().unwrap_or(""));
+        // Of an answer only the dropped links count; no answer is judged whole.
+        let said = trouble.map(|text| health["lost"].as_str().unwrap_or(text)).filter(|words| !words.is_empty());
         let titles = self.titles_now(&chats)?;
         let row = |link: &&Link| {
             let fact = facts.as_ref().and_then(|facts| facts.get(&link.chat));
             let service = fact.map_or("", |f| f.service.as_str());
-            let down = facts.is_none() || feed::is_down(service, trouble.as_deref());
-            let why = trouble.as_deref().filter(|_| down).map(|words| WORDS.find(words).map_or("", |m| &words[m.start()..]));
+            let down = facts.is_none() || feed::is_down(service, said);
+            let why = said.or(trouble).filter(|_| down).map(|words| WORDS.find(words).map_or("", |m| &words[m.start()..]));
             let arrivals: Vec<Value> = fact.into_iter().flat_map(|f| f.arrivals.iter().copied().map(js::value)).collect();
             json!({
                 "projectPath": link.project_path,
@@ -149,6 +152,34 @@ mod tests {
         let column = routes.column(&[link("/w/hidden", "7", false), link("/w/site", "9", true)]).unwrap();
         let row = json!({ "projectPath": "/w/site", "chat": "9", "service": "", "name": null, "last": 0.0, "state": null, "arrivals": [], "down": true, "why": null });
         assert_eq!(column, json!({ "rows": [row] }), "the file is gone: the row stays and says so");
+    }
+
+    #[test]
+    fn only_a_dropped_link_or_no_answer_takes_the_line_down() {
+        let home = std::env::temp_dir().join(format!("channel-health-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("config.json"), "{}").unwrap();
+        let path = home.join("c.sqlite");
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                r#"CREATE TABLE turns (id INTEGER PRIMARY KEY, channel TEXT, chat TEXT, thread TEXT, text TEXT, status TEXT, created INTEGER, meta TEXT);
+                   INSERT INTO turns VALUES (1, 'discord', '7', '', 'a', 'done', 5000, '{}');
+                   INSERT INTO turns VALUES (2, 'whatsapp', '8', '', 'b', 'done', 5000, '{}');"#,
+            )
+            .unwrap();
+        let routes = Routes::new(Env { channels_home: home.clone(), channels_db: path, ..Env::from_process(home.clone()) });
+        let down = |code: i32, out: &str| {
+            let value = health::read(code, out.to_string()).json();
+            *routes.health.lock().unwrap() = Some(Cached { at: Instant::now(), value });
+            let column = routes.column(&[link("/w/site", "7", true), link("/w/site", "8", true)]).unwrap();
+            [column["rows"][0]["down"] == true, column["rows"][1]["down"] == true]
+        };
+        assert_eq!(down(1, "\u{26a0}\u{fe0f} Canali: 1 lavori senza esito"), [false, false]);
+        assert_eq!(down(1, "\u{26a0}\u{fe0f} Canali: WhatsApp scollegato; 2 messaggi non consegnati su discord nell'ultima ora"), [false, true]);
+        assert_eq!(down(127, ""), [true, true]);
+        assert_eq!(down(1, ""), [true, true]);
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
