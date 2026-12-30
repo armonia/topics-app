@@ -174,7 +174,7 @@ test("CHROME-UNDER-04b: the head of the table stands right below the bar, at res
   await open(page, request, SCENES["board, table"]!);
   const read = () => page.evaluate(() => {
     const foot = document.querySelector(".pane-chrome-bar")!.getBoundingClientRect().bottom;
-    const head = document.querySelector('[data-testid="board-table"] [data-line-at-bar]')!.getBoundingClientRect();
+    const head = document.querySelector('[data-testid="board-table"] [role="row"]')!.getBoundingClientRect();
     const row = document.querySelector('[data-testid="board-table-row"]')!.getBoundingClientRect();
     return { gap: head.top - foot, first: row.top - head.bottom };
   });
