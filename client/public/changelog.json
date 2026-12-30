@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.190",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Fourth group: fourteen reviewed pieces of work, one round of checks (#6618)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.189",
     "date": "2026-12-30",
     "sections": {
