@@ -66,14 +66,36 @@ const HEAVY: RegExp[] = [
   /(^|[^\w-])next\s+dev(\s|[;&|)`'"]|$)/,
 ];
 
+/** `simctl boot`, or `bootstatus -b` which boots too, launched directly or through `xcrun`. */
+const BOOTS_SIMULATOR = new RegExp(
+  String.raw`${AT}(${PATH}xcrun\s+((--sdk|--toolchain)\s+${ARG}\s+|${OPT}\s+)*)?${PATH}simctl\s+(boot${END_OF_NAME}|bootstatus\s[^;&|\n]*\s-b${END_OF_NAME})`,
+);
+const BOOTED_DEVICE = /simctl\s+boot(?:status)?\s+(?:"([^"]*)"|'([^']*)'|([^\s;&|()<>'"`]+))/;
+
+/**
+ * The device a command boots, by name or id; `*` when it cannot be read from the
+ * text (a variable, `all`); null when the command boots no simulator.
+ */
+export function simulatorBootTarget(command: string): string | null {
+  if (!BOOTS_SIMULATOR.test(withoutQuotedData(command))) return null;
+  const m = BOOTED_DEVICE.exec(command);
+  const named = m?.[1] ?? m?.[2] ?? m?.[3] ?? "";
+  return !named || named === "all" || /[$`]/.test(named) ? "*" : named;
+}
+
 /** A language server is not a check: `tsc --lsp` stays light. A command only named in a quoted text is not run. */
 export function isHeavyCommand(command: string): boolean {
   const text = withoutQuotedData(command).replace(/(tsgo|tsc)\s+--lsp/g, "");
   if (SENDS_A_REPLY.test(text)) return false;
-  return HEAVY.some((re) => re.test(text)) || LAUNCHED.some((re) => re.test(text));
+  return HEAVY.some((re) => re.test(text)) || LAUNCHED.some((re) => re.test(text)) || BOOTS_SIMULATOR.test(text);
 }
 
-/** A short line for the queue: the command's first 80 characters. */
+/**
+ * A short line for the queue: the command's first 80 characters. A simulator
+ * boot names its device first, where the broker reads it.
+ */
 export function heavyLabel(command: string): string {
-  return command.replace(/\s+/g, " ").trim().slice(0, 80);
+  const flat = command.replace(/\s+/g, " ").trim();
+  const device = simulatorBootTarget(command);
+  return (device === null ? flat : `simctl boot "${device}": ${flat}`).slice(0, 80);
 }
