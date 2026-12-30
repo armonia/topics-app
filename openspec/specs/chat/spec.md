@@ -3448,9 +3448,9 @@ quale modello — e sotto una soglia di altezza NON SHALL mostrarle affatto. La
 verifica SHALL guardare il DOCUMENTO: provare la funzione che compone la stringa
 lascia scoperto il caso in cui il componente non la disegna mai.
 
-Su TELEFONO nessun testo SHALL dipingere DIETRO il campo di scrittura, a NESSUNA
-posizione di scorrimento: il difetto segnalato era il BORDO — la riga tagliata di
-netto che restava mezza e illeggibile.
+Il testo SHALL passare DIETRO il campo di scrittura, che ha il suo fondo pieno, senza
+sfumare (30/12), e a NESSUNA posizione di scorrimento SHALL vedersi dentro il campo o
+sotto di lui: né nel margine né nella fascia dell'indicatore.
 
 La misura SHALL essere accompagnata da una CONTROPROVA che inietta i difetti
 apposta: un misuratore che non si è visto fallire non misura.

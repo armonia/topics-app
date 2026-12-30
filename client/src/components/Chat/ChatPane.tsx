@@ -620,7 +620,7 @@ function ChatPaneComponent({
   const { inputAreaHeight, paneHeight, greetingHeight, composerCentered, composerOffset, showGreeting, composerResizeRef, startDescent, settleDescent, bornFromDraft } = useComposerDock({
     topicId: topic.id, paneRootRef, inputAreaRef, greetingRef, textareaRef, isFocused, historyProbed, knownEmpty: emptyOnDevice, loading: currentLoading, messageCount: currentMessages.length,
   });
-  const noticesAbove = useNoticeOverComposer({ composerResizeRef, inFront: isMobile && isFocused, inputAreaHeight, composerOffset });
+  const noticesAbove = useNoticeOverComposer({ composerResizeRef, isMobile, isFocused, inputAreaHeight, composerOffset });
   const composerField = useComposerFieldHeight({ message, paneHeight, inputAreaHeight, greetingHeight, inputAreaRef, greetingRef, textareaRef });
   // Mark topic as read when this chat pane gains focus (covers ProjectWindow usage)
   // Solo il ping di focus: l'azzeramento locale e la POST di lettura li fa
@@ -1307,6 +1307,7 @@ function ChatPaneComponent({
             />
           </div>
         )}
+        <div className="over-field flow-root">
         {pendingPlan && (
           <PlanApprovalBar
             busy={planBusy}
@@ -1348,21 +1349,18 @@ function ChatPaneComponent({
         <UnsentStrip sessionKey={topic.sessionKey} />
         {commandAnswer && <CommandAnswerCard answer={commandAnswer} isMobile={isMobile} onDismiss={() => { if (commandAnswer.kind === 'running') compactWatchRef.current = null; setCommandAnswer(null); }} />}
         {sideQuestion.state && <SideQuestionPanel state={sideQuestion.state} onClose={sideQuestion.close} tr={tr} />}
+        </div>
         <ChatInput fieldHeight={composerField} onRunCommand={(text) => { void handleSendMessage(undefined, text); }} onPermissionPolicyChange={handlePermissionPolicyChange} isMobile={isMobile} isFocused={isFocused} topic={topic} currentMessages={currentMessages} currentStreaming={currentStreaming} stoppedByUser={currentStoppedByUser} message={message} setMessage={setMessage} pendingFiles={pendingFiles} pendingImages={pendingImages} setPendingImages={setPendingImages} uploading={isUploading} replyingTo={replyingTo} setReplyingTo={setReplyingTo} isRecording={isRecording} recordingTime={recordingTime} fileInputRef={fileInputRef} textareaRef={textareaRef} onSubmit={handleSendMessage} onStop={() => { void stopSession(topic.sessionKey); }} onKeyDown={handleKeyDown} onFileSelect={handleFileSelect} removePendingFile={removePendingFile} onPaste={handlePaste} startRecording={startRecording} stopRecording={stopRecording} cancelRecording={cancelRecording} formatRecordingTime={formatRecordingTime} isImageFile={isImageFile} chatError={chatError[topic.sessionKey] ?? null} sendMessageDirect={async (c: string, options?: SendMessageOptions) => {
           // Through the slash door: typed, from the button or from the ring, a
           // command does the same thing and shows its status and its outcome.
           if (c.startsWith('/') && (await handleSlashCommand(c))) return true;
           return sendMessage(topic.sessionKey, c, options);
         }} othersTyping={othersTyping} othersTypingText={othersTypingText} mentions={mentions} setMentions={setMentions} fastMode={fastMode} onToggleFastMode={toggleFastMode} editingMessage={editingMessage} onCancelEdit={handleCancelEdit} onExportConversation={currentMessages.length > 0 ? handleExportConversation : undefined} providerOverride={providerOverride} onProviderOverrideChange={handleProviderOverrideChange} onProviderOnlyChange={handleProviderOnlyChange} topicsRouting={topicsRouting} onTopicsRoutingChange={handleTopicsRoutingChange} effort={effort} onEffortChange={handleEffortChange} defaultProviderLabel={defaultProviderLabel} pinnedModel={pinnedModel} onUpdateTopic={onUpdateTopic} onMessage={onWSMessage} controlsRef={composerControlsRef} />
-        {/* The phone's button row, when this chat owns its band (`bandOwned` in
-            App): a box at the foot of the block and not a padding, because the
-            block's height is read from `contentRect`, which leaves padding out.
-            Counted there, the band reaches every reader of that height at once:
-            the transcript's trailing spacer (so it scrolls down to the glass
-            and its last message still ends above the composer), the ink mask,
-            the centred composer of an empty chat and the jump-to-bottom
-            button. 0px off the phone, in a project window and with the
-            keyboard open (the row is gone, and so is its height). */}
+        {/* The room this chat owns at the foot of a phone (`bandOwned` in App): a box at
+            the foot of the block and not a padding, because the block's height is read
+            from `contentRect`, which leaves padding out. Counted there, it reaches every
+            reader of that height at once: the transcript's trailing spacer, the centred
+            composer and the jump-to-bottom button. */}
         <div aria-hidden="true" data-testid="chat-band-spacer" style={{ height: `var(${BAND_OWN_PROPERTY}, 0px)` }} />
       </div>
     </div>

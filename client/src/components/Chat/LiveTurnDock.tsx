@@ -107,8 +107,7 @@ export function LiveTurnDock({
       className="pointer-events-none absolute left-0 right-0 z-10 chat-measure"
       style={{ bottom: aboveChatRow(bottomInset) }}
     >
-      <div aria-hidden="true" className="h-3 bg-linear-to-t from-surface to-transparent" />
-      <div data-testid="live-turn-dock-band" className="flex justify-start bg-surface px-4 pb-1.5">
+      <div data-testid="live-turn-dock-band" className="flex justify-start bg-surface px-4 py-1.5">
       <div className="pointer-events-auto max-w-full overflow-x-auto scrollbar-none whitespace-nowrap rounded-md border border-app-border-light bg-elevated dark:bg-app-surface px-2 py-0.5 text-mini shadow-sm">
         <TurnActivityIndicator
           testId="live-turn-dock-indicator"

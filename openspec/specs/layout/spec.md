@@ -421,7 +421,7 @@ riga svuotata NON SHALL spostarsi.
 #### Scenario: i comandi del progetto nel titolo del telefono
 - **GIVEN** la finestra di un progetto con una chat dentro, larga 390
 - **THEN** i comandi del progetto stanno nella riga del titolo, alti come il tasto della barra laterale e interi dentro la riga (09/12: da 44 venivano tagliati sopra e sotto), con l'area di tocco da 44 sotto un dito
-- **AND** con la fascia dell'home indicator il compositore sta a non più di 12px dalla fila in basso, che la fascia la copre già
+- **AND** con la fascia dell'home indicator il compositore sta appena sopra di lei: dentro una chat la fila in basso non c'è (`MOBILE-CHROME-17`)
 
 ### Requirement: CHROME-04 — Il cerchio di chiusura cade dove cadeva il segno che sostituisce
 

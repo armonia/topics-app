@@ -91,7 +91,7 @@ const downloadServed = (page: Page) =>
  */
 async function openApp(page: Page): Promise<void> {
   await page.goto("/");
-  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first())
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first())
     .toBeVisible({ timeout: 15_000 });
 }
 
