@@ -5,29 +5,10 @@
  * `background-probes` and endpoint sync answered on the same inputs, recorded in
  * `openai-shared.cases.json`.
  */
-<<<<<<< HEAD
 import { afterAll, describe, expect, test } from "bun:test";
 import { gunzipSync } from "node:zlib";
 import { recordedCases } from "../../recorded";
 import { caseKey, startDriver } from "./harness";
-=======
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { detectUserInputRequest } from "../../../server/providers/ask-user-detector";
-import * as probes from "../../../server/providers/background-probes";
-import { syncDirectEndpointProviders } from "../../../server/providers/direct-endpoint-registry";
-import { freshSessionPreamble, handoffFromStore, renderHandoff } from "../../../server/providers/handoff";
-import * as index from "../../../server/providers/index";
-import * as compaction from "../../../server/providers/native/compaction";
-import { configureNativeHistorySource, type PersistedTurn } from "../../../server/providers/native/history-rehydrate";
-import * as rehydrate from "../../../server/providers/native/history-rehydrate";
-import { extractPartialToolArgs, extractPrimaryToolArg } from "../../../server/providers/partial-tool-input";
-import { applyPromptCache } from "../../../server/providers/prompt-cache";
-import { saveDirectEndpoint, writeEndpointSecret, listDirectEndpoints, readEndpointSecret } from "../../../server/services/direct-endpoint-store";
-import { bunAnswer, startDriver } from "./harness";
->>>>>>> origin/main
 
 const cases = recordedCases(import.meta.path);
 const driver = startDriver();
@@ -72,7 +53,7 @@ test("extractPartialToolArgs: the end of a file being written, on every cut", as
   for (const [name, buf] of cuts) {
     // Half a surrogate pair cannot cross to Rust.
     if (/[\ud800-\udbff]$/.test(buf)) continue;
-    await same("openai.partialArgs", { name, buf }, () => extractPartialToolArgs(name, buf));
+    await same("openai.partialArgs", { name, buf });
   }
 }, 60_000);
 

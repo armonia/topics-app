@@ -262,6 +262,10 @@ pub trait CardPorts: Clock {
     fn machine_seats(&self, machine: &serde_json::Value, running: i64) -> i64;
     /// `MODEL_SKIP_MS` of the overflow.
     fn model_skip_ms(&self) -> i64;
+    /// The measured share of an account's week per dollar, when there is a quota history.
+    fn points_per_usd(&self) -> Option<f64> {
+        None
+    }
     /// The internal `DELETE` on the tasks router, marked with the stop cause `superseded`.
     fn delegated_delete(&self, path: &str) -> serde_json::Value;
     /// The launches of a card, oldest first: `{ error, summary }`.

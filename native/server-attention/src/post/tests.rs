@@ -37,9 +37,7 @@ fn database() -> Arc<Mutex<Connection>> {
          CREATE TABLE deliveries (key TEXT PRIMARY KEY, kind TEXT, state TEXT, attempts INTEGER DEFAULT 0, detail TEXT, payload_json TEXT, created_at TEXT, updated_at TEXT);",
     )
     .unwrap();
-    for migration in [include_str!("../../../../server/db/migrations/20261128140000-mail-waits.sql")] {
-        db.execute_batch(migration).unwrap();
-    }
+    db.execute_batch(topics_server_db::migration("20261128140000-mail-waits.sql")).unwrap();
     Arc::new(Mutex::new(db))
 }
 

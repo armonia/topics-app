@@ -17,6 +17,10 @@ serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
 url = "2"
 
+[dev-dependencies]
+# The schema of the tests: the migrations baked into the crate.
+topics-server-db = { path = "../server-db" }
+
 [profile.release]
 opt-level = 3
 lto = true

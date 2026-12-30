@@ -174,10 +174,6 @@ impl<H: UsageLedgerHost> UsageLedger<H> {
         let _ = self.host.raise_agent_usage(task_id, tokens, cache_read, cents, unpriced);
     }
 
-    pub fn record_turn_ms(&mut self, task_id: &str, started_at: f64) {
-        let _ = self.host.record_agent_ms(task_id, self.host.now_ms() - started_at);
-    }
-
     fn still_triaging(&self, task_id: &str, from: &(String, bool, f64)) -> bool {
         match self.host.framing_mark(task_id) {
             None => true,

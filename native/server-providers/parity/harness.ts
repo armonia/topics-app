@@ -28,16 +28,6 @@ export function startDriver(env: Record<string, string | undefined> = process.en
   };
 }
 
-/** The same answer shape for the Bun side: a thrown error is `{ err: message }`. */
-export async function bunAnswer(run: () => unknown): Promise<Answer> {
-  try {
-    const value = await run();
-    return { ok: value === undefined ? null : JSON.parse(JSON.stringify(value)) };
-  } catch (error) {
-    return { err: error instanceof Error ? error.message : String(error) };
-  }
-}
-
 /** The name of a recorded case: the op and its input, hashed when long. `places` are the run's own folders and ports. */
 export function caseKey(op: string, input: unknown, places: Record<string, string> = {}): string {
   let text = JSON.stringify(input) ?? "";

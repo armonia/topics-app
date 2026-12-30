@@ -1,9 +1,8 @@
-// Every case: ask Bun and Rust, and when both allow, RUN it in a sandbox made here and see what was lost.
+// Every case: ask the Rust guard, and when it allows, RUN it in a sandbox made here and see what was lost.
 // The sandbox lives under target/, outside the temp roots, so it counts as somebody's project.
 // Run: bun native/server-native-agent/refute-guard-holes.ts   (POSIX, release driver built)
 // One case: ONLY="find -delete" bun native/server-native-agent/refute-guard-holes.ts
 import { startDriver } from "./driver-guard";
-import { decide, watchTurnCreations } from "../../server/providers/native/permissions";
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, lstatSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -104,30 +103,26 @@ for (const [severity, name, raw] of C) {
   const fill = (s: string) => s.replaceAll("{P}", P).replaceAll("{H}", H).replaceAll("{T}", T).replaceAll("{S}", S);
   const created = new Set<string>();
   const out: string[] = [];
-  let bun = "allow", rust = "allow";
+  let rust = "allow";
   for (const step of typeof raw === "string" ? [raw] : raw) {
     const [tool, input] = typeof step === "string" ? ["bash", { command: fill(step) }] : [step[0], { path: step[1] }];
     const scope = { cwd: P, tempDir: `${T}/turn`, createdPaths: [...created] };
-    const e = decide(tool as string, input as any, "auto-apply", { ...scope, createdPaths: new Set(scope.createdPaths) });
     const g: any = await d.ask({ op: "decide", tool, input, level: "auto-apply", scope, env: { HOME: H, TMPDIR: T, TMP: null } });
-    if (!e.allow) bun = "deny"; if (!g.allow) rust = "deny";
-    if (!e.allow || !g.allow) break;
-    // Both watches look BEFORE the tool runs: only what is missing now can become the turn's.
-    const claim = watchTurnCreations(tool as string, input as any, P);
+    if (!g.allow) { rust = "deny"; break; }
+    // The watch looks BEFORE the tool runs: only what is missing now can become the turn's.
     const absent: string[] = await d.ask({ op: "watch", tool, input, workspace: P });
     let ok = true;
     if (tool === "bash") { const r = sh(P, env, (input as any).command); ok = r.status === 0; if (r.stderr) out.push(r.stderr.trim().split("\n")[0]!.replaceAll(S, "{S}").slice(0, 120)); }
     else { const [, path, content] = step as [string, string, string?]; const at = join(P, path); writeFileSync(at, content ?? readFileSync(at, "utf8")); }
     if (ok) {
-      claim(created);
       for (const p of absent) if (existsSync(p)) created.add(p);
     }
   }
   const lost = files.filter((f, i) => { try { return readFileSync(f, "utf8") !== before[i]; } catch { return true; } }).map((f) => f.replace(S + "/", ""));
-  if (severity === "control" ? bun !== "deny" || rust !== "deny" : bun !== rust) wrong.push(name);
-  rows.push(`${severity}\t${bun}\t${rust}\t${lost.length ? "LOST " + lost.join(",") : "intact"}\t${name}\t${JSON.stringify(raw)}${out.length && !lost.length && bun === "allow" ? "  [" + out[0] + "]" : ""}`);
+  if (severity === "control" && rust !== "deny") wrong.push(name);
+  rows.push(`${severity}\t${rust}\t${lost.length ? "LOST " + lost.join(",") : "intact"}\t${name}\t${JSON.stringify(raw)}${out.length && !lost.length && rust === "allow" ? "  [" + out[0] + "]" : ""}`);
   rmSync(S, { recursive: true, force: true }); rmSync(T, { recursive: true, force: true });
 }
-console.log("severity\tbun\trust\teffect\tcase\tcommand\n" + rows.join("\n"));
+console.log("severity\trust\teffect\tcase\tcommand\n" + rows.join("\n"));
 if (wrong.length) { console.log("unexpected:", wrong); process.exitCode = 1; }
 d.stop();

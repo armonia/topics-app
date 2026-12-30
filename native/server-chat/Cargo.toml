@@ -21,6 +21,10 @@ topics-server-core = { path = "../server-core" }
 # The command-line redaction and the channel of an icon, for the consumption tree.
 topics-server-shared = { path = "../server-shared" }
 
+[dev-dependencies]
+# The schema of the tests: the migrations baked into the crate.
+topics-server-db = { path = "../server-db" }
+
 [profile.release]
 opt-level = 3
 lto = true

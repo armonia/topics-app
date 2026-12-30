@@ -14,37 +14,7 @@ import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-<<<<<<< HEAD
 import { recordedCases } from "../recorded";
-=======
-import { closeDatabase, getDatabase, initDatabase } from "../../server/db";
-import * as events from "../../server/providers/claude/events";
-import * as bg from "../../server/providers/claude/background-work";
-import * as shell from "../../server/providers/claude/background-shell";
-import * as partial from "../../server/providers/claude/partial-input";
-import * as pproc from "../../server/providers/claude/persistent-process";
-import * as woken from "../../server/providers/claude/woken-turn";
-import { isSubAgentToolName, SidechainTracker } from "../../server/providers/claude/sidechain-tracker";
-import { readMonitorEnd, resolveWakeSource } from "../../server/providers/claude/wake-source";
-import * as session from "../../server/providers/claude-code-session";
-import { extractPartialToolArgs } from "../../server/providers/partial-tool-input";
-import { detectUserInputRequest } from "../../server/providers/ask-user-detector";
-import { hasPriorMessagesInDB } from "../../server/providers/claude/history-replay";
-import { resolveInheritedMcp } from "../../server/providers/mcp-inheritance";
-import { gatewayServerSpec } from "../../server/mcp/gateway/session-spec";
-import { isSpawnedChildSession } from "../../server/lib/subagent-tool-policy";
-import { claudeTranscriptPath, findClaudeTranscript } from "../../server/lib/claude-transcript-path";
-import { restoreSweptTranscript } from "../../server/lib/transcript-keeper";
-import { forkStartFor } from "../../server/lib/chat-fork";
-import { insertChatFork, readForkOrigin } from "../../server/lib/chat-fork-store";
-import { insertSubagent } from "../../server/lib/subagent-store";
-import { readDispatchBinding } from "../../server/services/agent-job-quota";
-import { topicsHome } from "../../server/services/daemon-state";
-import { issueSessionTokenFile, sessionTokenPath } from "../../server/lib/session-token";
-import { topicsMcpBridgeLaunch } from "../../server/lib/topics-mcp-bridge-argv";
-import { emitHumanHoldChange, humanHoldReleasedAt } from "../../server/lib/human-hold-events";
-import { cancelled } from "../../server/providers/stop-reason";
->>>>>>> origin/main
 
 const REPO = resolve(import.meta.dir, "../..");
 const BINARY = join(import.meta.dir, "target", process.env.PARITY_PROFILE ?? "debug", "driver_turn");
@@ -68,7 +38,6 @@ function setEnv(key: string, value: string | undefined): void {
   else process.env[key] = value;
 }
 
-<<<<<<< HEAD
 /**
  * A port of the driver, answered with what Bun's own code answered to the same
  * call. A session id born at run time stands as `<id0>` in the key and in the
@@ -84,34 +53,6 @@ function port(name: string, args: unknown[]): unknown {
 }
 /** The ports Rust asked, in order. */
 const asked: string[] = [];
-=======
-/** Every port of the driver, answered with Bun's own code. */
-const PORTS: Record<string, (...args: any[]) => unknown> = {
-  readBackgroundTasks: (e) => events.readBackgroundTasks(e),
-  readParentToolUseId: (e) => events.readParentToolUseId(e),
-  decodePartialStreamEvent: (e) => events.decodePartialStreamEvent(e),
-  parseToolInputBuffer: (b) => events.parseToolInputBuffer(b),
-  extractPartialToolArgs: (name, b) => extractPartialToolArgs(name, b),
-  detectUserInputRequest: (name, input) => detectUserInputRequest({ name, input }),
-  isSpawnedChildSession: (k) => isSpawnedChildSession(k),
-  claudeTranscriptPath: (cwd, id) => claudeTranscriptPath(cwd, id),
-  findClaudeTranscript: (cwd, id) => findClaudeTranscript(cwd, id),
-  restoreSweptTranscript: (ws, id, who) => restoreSweptTranscript(getDatabase(), ws, id, who),
-  forkStart: (key, id, exists) => {
-    const origin = readForkOrigin(getDatabase(), key);
-    return origin ? forkStartFor(origin, id, exists) : null;
-  },
-  hasPriorMessagesInDB: (k) => hasPriorMessagesInDB(k),
-  isDispatched: (k) => readDispatchBinding(getDatabase(), k).dispatched,
-  topicsHome: () => topicsHome(),
-  issueSessionTokenFile: (home, key) => issueSessionTokenFile(home, key),
-  topicsMcpBridgeLaunch: (flags) => topicsMcpBridgeLaunch(flags),
-  resolveInheritedMcp: () => resolveInheritedMcp(),
-  gatewayServerSpec: (base, home) => gatewayServerSpec(base, home),
-  humanHoldReleasedAt: (k) => humanHoldReleasedAt(k) ?? null,
-  cancelled: (cause, detail) => cancelled(cause, detail ?? undefined),
-};
->>>>>>> origin/main
 
 let child: ReturnType<typeof spawnDriver>;
 function spawnDriver() {

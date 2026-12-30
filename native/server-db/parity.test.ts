@@ -12,6 +12,7 @@
  * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
+import { spawnSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
 import { recordedCases } from "../recorded";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,10 +20,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectIdForPath, TOPICS_APP_KICKOFF_RULES } from "../../shared/board-base";
 import { decodeCol } from "../../shared/message-blob";
-import { startDriver } from "./driver";
+import { DRIVER, startDriver } from "./driver";
 
-const REPO = join(import.meta.dir, "../..");
-const MIGRATIONS = join(REPO, "server/db/migrations");
 const versionOf = (f: string) => parseInt(f, 10);
 
 const root = mkdtempSync(join(tmpdir(), "db-parity-"));
@@ -35,6 +34,10 @@ const taken = <T = any>(label: string): T => cases.take<T>(`${current}: ${label}
 const FILES = cases
   .take<string[]>("migrations")
   .sort((a, b) => versionOf(a) - versionOf(b) || (a < b ? -1 : a > b ? 1 : 0));
+/** Today's migrations as files: the ones the driver carries. */
+const MIGRATIONS = join(root, "migrations");
+const exported = spawnSync(DRIVER, [], { input: `${JSON.stringify({ op: "exportMigrations", dir: MIGRATIONS })}\n`, encoding: "utf8" });
+if (exported.stdout?.trim() !== '{"ok":null}') throw new Error(`no migrations from the driver: ${exported.stdout}${exported.stderr}`);
 /** A folder holding those migrations and no later one. */
 const PINNED = join(root, "pinned");
 mkdirSync(PINNED);

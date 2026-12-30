@@ -1,9 +1,10 @@
 /**
- * Sessions, usage and node runs of a card, Bun against Rust.
+ * Sessions, usage and node runs of a card, Rust held to what Bun answered (`worktree.cases.json`).
  *
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, test } from "bun:test";
+import { recordedCases } from "../../recorded";
 import { bench, card, comment, insert } from "./query-bench";
 
 function seed(db: import("bun:sqlite").Database) {
@@ -22,8 +23,9 @@ function seed(db: import("bun:sqlite").Database) {
   comment(db, "parent", "before");
 }
 
+const cases = recordedCases(import.meta.path);
 let b: Awaited<ReturnType<typeof bench>>;
-beforeAll(async () => { b = await bench(seed); });
+beforeAll(async () => { b = await bench(cases, seed); });
 afterAll(() => b?.stop());
 
 describe("bindTopic", () => {
@@ -35,7 +37,7 @@ describe("bindTopic", () => {
   ]) {
     test(JSON.stringify(args), async () => {
       const s = b.open();
-      await s.same("worktree.bindTopic", args, (v) => v.bindTopic(args));
+      await s.same("worktree.bindTopic", args);
       s.sameRows();
       s.close();
     });
@@ -46,7 +48,7 @@ describe("usage, node runs and model", () => {
   test("usage counters and spend", async () => {
     const s = b.open();
     const raise = (a: { taskId: string; tokens: number; cacheReadTokens: number; costCents?: number; unpricedCostTokens?: number }) =>
-      s.same("worktree.raiseAgentUsage", a, (v) => v.raiseAgentUsage(a));
+      s.same("worktree.raiseAgentUsage", a);
     await raise({ taskId: "run", tokens: 100, cacheReadTokens: 2 });
     await raise({ taskId: "run", tokens: 50, cacheReadTokens: 1, costCents: 40, unpricedCostTokens: 9 });
     await raise({ taskId: "run", tokens: 200, cacheReadTokens: 1, costCents: 30, unpricedCostTokens: 9 });
@@ -59,18 +61,18 @@ describe("usage, node runs and model", () => {
     const s = b.open();
     const all = async () => {
       for (const id of ["run", "nope"]) {
-        await s.same("worktree.nodeRunOf", { taskId: id }, (v) => v.nodeRunOf(id));
-        await s.same("worktree.nodeRunBriefedAt", { taskId: id }, (v) => v.nodeRunBriefedAt(id));
-        await s.same("worktree.nodeRunIsOpen", { taskId: id }, (v) => v.nodeRunIsOpen(id));
+        await s.same("worktree.nodeRunOf", { taskId: id });
+        await s.same("worktree.nodeRunBriefedAt", { taskId: id });
+        await s.same("worktree.nodeRunIsOpen", { taskId: id });
       }
-      await s.same("worktree.retiredNodeRuns", {}, (v) => v.retiredNodeRuns!());
+      await s.same("worktree.retiredNodeRuns", {});
     };
     await all();
-    await s.same("worktree.setNodeRun", { taskId: "run", runId: "r1", briefedAt: "b" }, (v) => v.setNodeRun("run", "r1", "b"));
+    await s.same("worktree.setNodeRun", { taskId: "run", runId: "r1", briefedAt: "b" });
     await all();
-    await s.same("worktree.closeNodeRun", { taskId: "run" }, (v) => v.closeNodeRun("run"));
+    await s.same("worktree.closeNodeRun", { taskId: "run" });
     s.sameRows();
-    await s.same("worktree.setNodeRun", { taskId: "run", runId: null, briefedAt: "b" }, (v) => v.setNodeRun("run", null, "b"));
+    await s.same("worktree.setNodeRun", { taskId: "run", runId: null, briefedAt: "b" });
     s.sameRows();
     s.close();
   });
@@ -87,7 +89,7 @@ describe("usage, node runs and model", () => {
   ] as Array<{ taskId: string; model: string | null; effort?: string | null }>) {
     test(`setModel ${JSON.stringify(args)}`, async () => {
       const s = b.open();
-      await s.same("worktree.setModel", args, (v) => v.setModel(args));
+      await s.same("worktree.setModel", args);
       s.sameRows();
       s.close();
     });

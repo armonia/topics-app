@@ -1,6 +1,6 @@
 /**
- * Area `processes` of the Rust port against the server's TypeScript, on the same
- * inputs, errors included. No process of this machine is signalled: the signals
+ * Area `processes` of the Rust port against what Bun answered on the same inputs
+ * (`parity_processes.cases.json`, long answers by their sha256), errors included. No process of this machine is signalled: the signals
  * of the freezer and of the sweep are recorded by fakes.
  *
  *   cargo build --manifest-path native/server-system-around/Cargo.toml --bin parity_processes
@@ -8,26 +8,49 @@
  *
  * @covers RUSTSRV-01
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test as bunTest } from "bun:test";
 import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { childEstimate } from "../../server/lib/child-weight";
-import { encodeAsPsWould } from "../../server/lib/agent-tool-children";
-import { swapReasonIt, swapSigns } from "../../server/services/mem-signal";
+import { createHash } from "node:crypto";
 import { estimateBasis } from "../../shared/task-countdown";
-import { runBun, runRust, type Case } from "./driver_processes";
+import { migratedDatabase } from "../chat-schema";
+import { recordedCases } from "../recorded";
+import { runRust, type Case } from "./driver_processes";
+
+// The dates without a zone read as Bun read them when the answers were recorded.
+process.env.TZ = "Europe/Rome";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-processes-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-async function same(cases: Case[]): Promise<any[]> {
-  const [bun, rust] = [await runBun(cases), await runRust(cases)];
-  expect(rust.length).toBe(cases.length);
-  cases.forEach((c, i) => expect({ case: c, answer: rust[i] }).toEqual({ case: c, answer: bun[i] }));
-  return bun;
+const cases = recordedCases(import.meta.path);
+let current = "";
+const test = (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout);
+/** What Bun answered at this point of the test (`key` names it where the order is not fixed). */
+function said<T = any>(key = current): T {
+  return cases.take<T>(key);
+}
+/** JSON with the keys in order: the two sides may write them in another. */
+const stable = (v: any): string => Array.isArray(v) ? `[${v.map(stable).join(",")}]` : v && typeof v === "object"
+  ? `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}` : JSON.stringify(v ?? null);
+
+/** An answer as the cases file keeps it: the run's folder hidden, a long one by its hash. */
+function kept(answer: unknown): unknown {
+  const text = stable(answer).replaceAll(root, "{{root}}");
+  return text.length > 600 ? { sha: createHash("sha256").update(text).digest("hex") } : JSON.parse(text);
+}
+
+/** Rust's answers, each held to what Bun answered to the same question. */
+async function same(asked: Case[]): Promise<any[]> {
+  const want = said<unknown[]>();
+  const rust = await runRust(asked);
+  expect(rust.length).toBe(asked.length);
+  expect(want.length).toBe(asked.length);
+  asked.forEach((c, i) => expect({ case: c, answer: kept(rust[i]) }).toEqual({ case: c, answer: want[i] }));
+  return rust;
 }
 const all = (op: string, list: unknown[]): Case[] => list.map((args) => ({ op, args }));
 
@@ -53,11 +76,12 @@ describe("agent tool children", () => {
   test("roots, guard and groups over random tables", async () => {
     const r = random(7);
     const commands = ["claude --resume=a", "bun test --grep 'brina'", "bun test", "make\n&& make install", "node server.js", "codex", "/usr/bin/yes", "ò run"];
-    const cases: Case[] = [];
+    const encoded = said<Record<string, string>>();
+    const asked: Case[] = [];
     for (let n = 0; n < 150; n++) {
       const rows = Array.from({ length: 4 + r(12) }, (_, i) => {
         const pid = 100 + i, command = pick(r, commands);
-        const shown = r(2) ? `/bin/zsh -c eval '${encodeAsPsWould(command).replace(/'/g, "'\\''")}' < /dev/null` : command;
+        const shown = r(2) ? `/bin/zsh -c eval '${encoded[command]!.replace(/'/g, "'\\''")}' < /dev/null` : command;
         return { pid, ppid: pick(r, [1, 100, 101, 102, pid - 1]), pgid: pick(r, [pid, pid, 100, 101, pid - 1]), cpuSeconds: r(100), command: shown };
       });
       const record = () => ({ command: pick(r, commands), startedAt: r(1000) });
@@ -66,12 +90,12 @@ describe("agent tool children", () => {
         backgroundBash: Array.from({ length: r(3) }, record), foregroundBash: Array.from({ length: r(2) }, () => pick(r, commands)),
       }));
       const natives = r(2) ? [{ sessionKey: "n", pid: 100 + r(8), command: "  make   all ", topicId: null, terminalId: null, taskId: null }] : [];
-      cases.push({ op: "toolRoots", args: { rows, sessions, natives } });
-      cases.push({ op: "tree", args: { rows, pid: pick(r, [100, 101, 103, 999]), roles: {
+      asked.push({ op: "toolRoots", args: { rows, sessions, natives } });
+      asked.push({ op: "tree", args: { rows, pid: pick(r, [100, 101, 103, 999]), roles: {
         serverPid: pick(r, [100, 101, 500]), sidecarPids: r(2) ? [101] : [], cliPids: r(2) ? [100, 102] : [], nativeRootPids: r(2) ? [103, 100] : [],
       } } });
     }
-    await same(cases);
+    await same(asked);
   });
 });
 
@@ -176,8 +200,8 @@ describe("commands", () => {
     await same(all("closeClaim", [...fromTests, "", ...Array.from({ length: 300 }, () => words(r, parts, 7))]));
   });
   test("the stdout a command takes away", async () => {
-    const source = readFileSync(join(import.meta.dir, "../../server/lib/command-redirect.test.ts"), "utf8");
-    const written = [...source.matchAll(/\bof\((['"])((?:\\.|(?!\1)[^\\\n])*)\1/g)].map((m) => new Function(`return ${m[1]}${m[2]}${m[1]}`)() as string);
+    // The commands written out in Bun's own test of the redirect.
+    const written = said<string[]>();
     expect(written.length).toBeGreaterThan(40);
     const r = random(3);
     const parts = ["make", " ", " ", ">", ">>", "&>", "2>", "1>", ">&", "|", "tee", "-a", " cd ", "a.log", "/tmp/x", "/dev/null", "~", "~/p", "~u/x", "..", "/", "./", ";", "&&", "||", "&",
@@ -186,15 +210,11 @@ describe("commands", () => {
     await same(commands.map((command) => ({ op: "redirect", args: { command, cwd: "/w/dir", home: "/home/u" } })));
   });
   test("the rows of command_runs", async () => {
-    const schema = ["20261001220421-command-runs.sql", "20261002192446-command-runs-last-output.sql"]
-      .map((f) => readFileSync(join(import.meta.dir, "../../server/db/migrations", f), "utf8")).join("\n");
     const exit = join(root, "run.exit"), log = join(root, "run.log");
     writeFileSync(exit, "0\n"); writeFileSync(log, "one\ntwo\n");
     utimesSync(exit, 1_790_000_000, 1_790_000_000); utimesSync(log, 1_790_000_000, 1_790_000_000);
-    const { endedWhileAway, readExitCode } = await import("../../server/lib/command-process");
-    const { readFileEnd } = await import("../../server/lib/file-tail");
     const started = "2026-09-01T00:00:00.000Z";
-    const files = { exit: readExitCode(exit), ended: endedWhileAway(exit, log, started), log: readFileEnd(log, 262144)?.text ?? null };
+    const files = said<{ exit: unknown; ended: unknown; log: unknown }>();
     const run = (id: string, blockKey = 0) => ({ do: "insert", run: { id, sessionKey: "s", messageId: "m", blockKey, command: "c", cwd: "/w", startedAt: started, authorDeviceId: null } });
     const registry = (processId: string, extra: object) => ({ do: "registry", now: Date.parse("2026-09-02T00:00:00Z"), row: { processId, stopped: false, output: ["a", "b"], ...extra } });
     const big = ["x".repeat(200_000), "è".repeat(100_000), "z".repeat(10)];
@@ -208,19 +228,16 @@ describe("commands", () => {
       { do: "lost", run: { processId: "6", startedAt: started, exitPath: exit, logPath: log }, files },
       { do: "latest", sessionKey: "s", messageId: "m" }, { do: "latest", sessionKey: "s", messageId: "other" },
     ];
-    const databases = ["bun", "rust"].map((side) => {
+    const database = (side: string) => {
       const path = join(root, `runs-${side}.db`);
-      const db = new Database(path);
-      db.exec("CREATE TABLE IF NOT EXISTS topics (id TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY);");
-      db.exec(schema);
-      db.close();
+      migratedDatabase(path).close();
       return path;
-    });
-    const [bun] = await runBun([{ op: "runs", args: { db: databases[0], steps } }]);
-    const [rust] = await runRust([{ op: "runs", args: { db: databases[1], steps } }]);
-    expect(rust).toEqual(bun);
+    };
     const dump = (path: string) => new Database(path).query("SELECT * FROM command_runs ORDER BY id").all();
-    expect(dump(databases[1]!)).toEqual(dump(databases[0]!));
+    const want = said<any>();
+    const path = database("rust");
+    const [rust] = await runRust([{ op: "runs", args: { db: path, steps } }]);
+    expect({ answer: kept(rust), rows: kept(dump(path)) }).toEqual(want);
   });
 });
 
@@ -232,14 +249,14 @@ describe("live work and load", () => {
     const id = () => `c${r(5)}`;
     const base = () => ({ id: id(), name: "n", createdAt: pick(r, ["2026-10-01T10:00:00.000Z", "2026-10-01T09:00:00.000Z"]), preview: "p" });
     const phase = () => pick(r, [null, "waiting-prompt", "working", "waiting-results", "finished"]);
-    const cases = Array.from({ length: 200 }, () => ({ op: "liveWork", args: { now, ttl: 60_000, input: {
+    const asked = Array.from({ length: 200 }, () => ({ op: "liveWork", args: { now, ttl: 60_000, input: {
       cli: Array.from({ length: r(3) }, () => ({ ...base(), phase: phase(), busy: !!r(2), reportedAt: at() })),
       native: Array.from({ length: r(3) }, () => ({ ...base(), phase: phase(), sessionKey: pick(r, [null, "", "k"]), unreportedTurn: !!r(2) })),
       ended: Array.from({ length: r(3) }, () => ({ ...base(), runtime: pick(r, ["cli", "topics"]), sessionKey: pick(r, [null, "k"]), endedAt: at(), reportedAt: at() })),
       commands: Array.from({ length: r(2) }, () => ({ processId: id(), name: "cmd", command: "c", startedAt: pick(r, ["b", "a"]), lastLine: "l", listen: [{ host: "h", port: 1 }], wakes: !!r(2) })),
     } } }));
     const usage = (billableTokens: number, cacheReadTokens: number, costUsd?: number) => ({ billableTokens, cacheReadTokens, ...(costUsd === undefined ? {} : { costUsd }) });
-    await same([...cases, ...all("weight", [
+    await same([...asked, ...all("weight", [
       { usage: usage(0, 0), context: null }, { usage: usage(0, 0), context: { used: 1, size: 2, estimated: true } },
       { usage: usage(3, 0, 0.125), context: null }, { usage: usage(0, 4, 0.015), context: null },
     ])]);
@@ -254,9 +271,8 @@ describe("live work and load", () => {
     db.close();
     for (const runtime of ["claude-code", "topics", "none"]) {
       const [durations] = await runRust([{ op: "childEstimate", args: { db: path, runtime } }]);
-      const read = new Database(path, { readonly: true });
-      expect(estimateBasis((durations as number[]).map((agentMs) => ({ agentMs }))) ?? undefined).toEqual(childEstimate(read, runtime as any));
-      read.close();
+      const bun = said<any>();
+      expect(estimateBasis((durations as number[]).map((agentMs) => ({ agentMs }))) ?? null).toEqual(bun as any);
     }
   });
   test("who is burning the machine", async () => {
@@ -270,7 +286,6 @@ describe("live work and load", () => {
 
 describe("offload guard", () => {
   test("verdicts, scripts and configuration", async () => {
-    const { shellExecText } = await import("../../server/lib/shell-exec-text");
     const config = { offloadCommand: "offload", strainPerCore: 3, localOnlyRepos: ["mac-only"], localReasonCategories: ["service", "platform", "output"], agentLaunchers: ["codex", "claude", "jcode", "delegate"] };
     const scripts: Record<string, string> = { "gate.sh": "set -e\nvitest run\n", "a.sh": "bash b.sh", "b.sh": "bash c.sh\nbash a.sh", "c.sh": "cargo test", "./run.sh": "echo hi", "long.sh": "import torch\n" };
     const r = random(9);
@@ -278,16 +293,19 @@ describe("offload guard", () => {
       "OFFLOAD=local ", 'OFFLOAD_WHY="service: local postgres" ', 'OFFLOAD_WHY="output: one build" ', "OFFLOAD_WHY=platform:macos-only ", 'OFFLOAD_WHY="because" ', "codex exec ", 'echo "npm test" ', "# vitest\n",
       "bash gate.sh", "bash a.sh", "./run.sh", " ; ", " | ", "python3 x.py", "python3.11 - ", "bun x.ts", "timeout 300 ", "timeout -s KILL 3m ", "X=1 ", "src/jest.config ", "my-vitest", " ", "long.sh ", "node -e 1", "bun test", "yarn lint:ci"];
     const commands = [...Array.from({ length: 700 }, () => words(r, parts, 5)), "", "npm test", "bash gate.sh", "python3 x.py"];
-    const cases = commands.map((command, i) => {
-      const exec: Record<string, string> = {};
-      for (const text of [command, ...Object.values(scripts).map((s) => s.split("\n").slice(0, 200).join("\n"))]) exec[text] = shellExecText(text);
+    const bodies = Object.values(scripts).map((s) => s.split("\n").slice(0, 200).join("\n"));
+    // What the shell would run of each text: asked of Bun once, not ported here.
+    const shell = said<string[]>();
+    const asked = commands.map((command, i) => {
+      const exec: Record<string, string> = { [command]: shell[i]! };
+      bodies.forEach((body, at) => { exec[body] = shell[commands.length + at]!; });
       return { op: "offload", args: {
         input: { command, cwd: pick(r, ["/w/app", "/w/mac-only/x", undefined]), timeoutMs: pick(r, [undefined, 1000, 600_000, 120_000]), toolName: pick(r, [undefined, "run_command", "bash"]) },
         config: i % 13 === 0 ? { ...config, offloadCommand: "" } : i % 17 === 0 ? { ...config, strainPerCore: 1.5, localReasonCategories: ["a+b", "service"] } : config,
         load: pick(r, [0.5, 3, 3.05, 4.25, 1.55]), scripts, exec,
       } };
     });
-    await same([...cases, ...all("offloadConfig", [null, 3, "x", {}, { offloadCommand: " offload ", strainPerCore: "x", localOnlyRepos: [1] },
+    await same([...asked, ...all("offloadConfig", [null, 3, "x", {}, { offloadCommand: " offload ", strainPerCore: "x", localOnlyRepos: [1] },
       { strainPerCore: -1, localReasonCategories: ["z"], agentLaunchers: [] }, { offloadCommand: 4, strainPerCore: 2.5, localOnlyRepos: ["r"] }])]);
   });
 });
@@ -297,7 +315,7 @@ describe("leftovers and sub-agents", () => {
     const r = random(13);
     const worktree = join(root, "wt");
     mkdirSync(worktree, { recursive: true });
-    const cases = Array.from({ length: 150 }, () => {
+    const asked = Array.from({ length: 150 }, () => {
       const table: Record<number, unknown> = {}, cwds: Record<number, string> = {};
       for (let pid = 10; pid < 10 + r(10); pid++) {
         table[pid] = { ppid: pick(r, [1, 0, 10, 11, pid - 1, 500]), command: pick(r, ["yes", "node x", "pty-bridge --socket s", "bun"]) };
@@ -305,7 +323,7 @@ describe("leftovers and sub-agents", () => {
       }
       return { op: "leftovers", args: { worktree: pick(r, [worktree, worktree, "relative", "", `${root}/gone`]), spare: [pick(r, [12, 0, 99])], own: [500], table: r(10) ? table : {}, cwds } };
     });
-    await same(cases);
+    await same(asked);
   });
   test("may a child leave this machine", async () => {
     const r = random(17);
@@ -433,14 +451,17 @@ describe("swap freezer", () => {
   const session = { sessionKey: "sess", cliPid: CLI, topicId: "t", terminalId: null, taskId: "card", backgroundBash: [{ command: "bun test e2e", startedAt: Date.parse("2026-10-04T22:03:20") }], foregroundBash: [] };
   const lstart = Object.fromEntries([1, SERVER, CLI, 39135, 500, 504, 600, 700].map((p) => [p, lstartText]));
   const verdict = (sustained: boolean, pages = 100) => ({ sustained, pagesReadBackPerS: pages, debtGBPerMin: -1.9, swapPct: 0.9 });
+  /** The words Bun puts on each verdict the beats use. */
+  let words_: Record<string, string[]> = {};
   const tick = (i: number, extra: object = {}, sustained = true, pages = 100) => {
     const swap = verdict(sustained, pages);
     return { do: "tick", now: T0 + i * 10_000, table: rows(i * 5), swap, held: { heldGB: 2 }, brake: { interrupted: false, skipped: "noHeavyRun" },
-      words: [swapSigns(swap as any), swapReasonIt(swap as any)], ...extra };
+      words: words_[`${sustained}/${pages}`]!, ...extra };
   };
   const world = { footprint: 2_000_000, sessions: [session], natives: [], roles: { serverPid: SERVER, sidecarPids: [], cliPids: [CLI] }, lstart, peers: [], inFlight: 3, mute: [] };
 
   test("beats: freeze, thaw, refusals", async () => {
+    words_ = said<Record<string, string[]>>();
     const scenarios = [
       [tick(0, world), tick(1), tick(2), tick(3), tick(13), tick(14), tick(30, {}, false), tick(31, {}, false), tick(70, {}, false), tick(71), tick(72)],
       [tick(0, world), tick(1), { do: "release", sessionKey: "other", now: T0 + 15_000 }, { do: "release", sessionKey: "sess", now: T0 + 20_000 }, tick(20), tick(21), { do: "thawAll", now: T0 + 230_000 }, tick(40), tick(41)],

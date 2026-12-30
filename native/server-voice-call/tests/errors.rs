@@ -212,3 +212,40 @@ fn a_bridge_before_start_has_no_call() {
     s.on_close();
     assert!(s.host_mut().is_some_and(|h| h.0.is_empty()));
 }
+
+#[tokio::test]
+async fn a_frame_over_the_limit_never_reaches_the_call() {
+    use axum::routing::get;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use vc::socket::{upgrade, WebSocketUpgrade};
+
+    let (told, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    let app = axum::Router::new().route(
+        "/",
+        get(move |ws: WebSocketUpgrade| async move {
+            upgrade(ws, move |mut frames, _socket| async move {
+                while let Some(frame) = frames.recv().await {
+                    let _ = told.send(Some(matches!(frame, vc::socket::Frame::Binary(_))));
+                }
+                let _ = told.send(None);
+                drop(_socket);
+            })
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let mut peer = tokio::net::TcpStream::connect(address).await.unwrap();
+    peer.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").await.unwrap();
+    let mut head = [0u8; 12];
+    peer.read_exact(&mut head).await.unwrap();
+    assert_eq!(&head, b"HTTP/1.1 101");
+    // a binary frame that announces one byte more than 1 MiB, masked
+    let mut frame = vec![0x82, 0xff];
+    frame.extend_from_slice(&(1024 * 1024 + 1u64).to_be_bytes());
+    frame.extend_from_slice(&[0; 4]);
+    peer.write_all(&frame).await.unwrap();
+    let first = tokio::time::timeout(std::time::Duration::from_secs(5), heard.recv()).await.unwrap();
+    assert_eq!(first, Some(None));
+}

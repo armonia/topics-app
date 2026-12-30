@@ -266,7 +266,10 @@ impl Engine {
     fn live_tool(self: &Rc<Self>, session_key: &str) -> Value {
         let Some(activity) = self.ports.session_activity(session_key) else { return Value::Null };
         let Some(name) = text(&activity, "name") else { return Value::Null };
-        let input = support::summarize_tool_input(name, activity.get("input").unwrap_or(&Value::Null));
+        let args = activity.get("input").unwrap_or(&Value::Null);
+        // `commandPreview`: a command travels with its lines, cut at `COMMAND_PREVIEW_CHARS`.
+        let command = args.get("command").and_then(Value::as_str).map(|c| support::utf16_prefix(support::js_trim(c), 2_048)).filter(|c| !c.is_empty());
+        let input = command.or_else(|| support::summarize_tool_input(name, args));
         json!({ "name": name, "input": input, "since": activity.get("since") })
     }
 

@@ -1,5 +1,5 @@
 //! Drive the engine with one JSON command per line on stdin, one JSON answer per
-//! line on stdout. Used by `parity/compare.ts` to hold it against Bun's engine.
+//! line on stdout, to try the engine by hand.
 //!
 //! `cargo run --example probe -- <state dir>`
 

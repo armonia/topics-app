@@ -1,8 +1,8 @@
 /**
- * The ACP provider of Bun and the one of Rust, each in its own process, given
- * the same operations and the same local agents. Everything they say is
- * compared: the events of every turn in their order, the answers, the log
- * lines, and what the agent received on its stdin.
+ * The ACP provider in Rust held to what Bun's did on the same operations and the
+ * same local agents: the events of every turn in their order, the answers, the
+ * log lines, and what the agent received on its stdin. Bun's answers are in
+ * `acp.cases.json`.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -10,13 +10,15 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onLines, type Script, type Step } from "./acp-agent";
+import { recordedCases } from "../../recorded";
+import { migratedDatabase } from "../../chat-schema";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- loose JSON on purpose: the two sides are compared as they are */
 type Json = any;
 
 const WINDOWS = process.platform === "win32";
 const RUST = process.env.TOPICS_ACP_DRIVER ?? join(import.meta.dir, "../target/release", WINDOWS ? "acp_driver.exe" : "acp_driver");
-const FIXTURE = join(import.meta.dir, "../../../server/providers/acp/fake-agent.fixture.ts");
+const FIXTURE = join(import.meta.dir, "fake-agent.fixture.ts");
 const SCRIPTED = join(import.meta.dir, "acp-agent.ts");
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "acp-parity-")));
@@ -24,6 +26,9 @@ const home = join(root, "home");
 const work = join(root, "work");
 const other = join(root, "other");
 const log = join(root, "agent.log");
+const cases = recordedCases(join(import.meta.dir, "acp.ts"), { root, here: import.meta.dir, bunPath: process.execPath, bunVersion: Bun.version, shPath: Bun.which("sh") ?? "/bin/sh" });
+/** What Bun answered. */
+const bunSaid = <T>(key: string): T => cases.take<T>(key.length <= 120 ? key : `${key.slice(0, 40)} #${Bun.hash(key).toString(36)}`);
 
 /** Rust strings cannot hold half a surrogate pair: it is U+FFFD there, and in Bun as soon as it leaves the process. */
 const wellFormed = (value: Json): Json => typeof value === "string" ? value.toWellFormed()
@@ -38,8 +43,8 @@ class Side {
   warns: string[] = [];
   private changed: Array<() => void> = [];
 
-  constructor(readonly name: string, command: string, args: string[]) {
-    const env = { ...process.env, HOME: home, ACP_PARITY_DATA: join(root, `data-${name}`), SECRET_OF_THE_SERVER: "x", GEMINI_API_KEY: "key", TZ: "" };
+  constructor(command: string, args: string[]) {
+    const env = { ...process.env, HOME: home, ACP_PARITY_DATA: join(root, "data"), SECRET_OF_THE_SERVER: "x", GEMINI_API_KEY: "key", TZ: "" };
     this.child = spawn(command, args, { env, stdio: ["pipe", "pipe", "inherit"] });
     onLines(this.child.stdout!, (line) => {
       const message = wellFormed(JSON.parse(line));
@@ -64,7 +69,7 @@ class Side {
   async until(what: string, ready: () => boolean): Promise<void> {
     const deadline = Date.now() + 10_000;
     while (!ready()) {
-      if (Date.now() > deadline) throw new Error(`${this.name}: ${what} never happened; events ${JSON.stringify(this.events)}`);
+      if (Date.now() > deadline) throw new Error(`${what} never happened; events ${JSON.stringify(this.events)}`);
       await Promise.race([new Promise<void>((done) => this.changed.push(done)), Bun.sleep(20)]);
     }
   }
@@ -83,51 +88,46 @@ function wire(): Json[] {
   return existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
 }
 
-let bun: Side;
 let rust: Side;
 
 beforeAll(() => {
-  for (const dir of [home, work, other, join(root, "data-bun")]) mkdirSync(dir, { recursive: true });
+  for (const dir of [home, work, other]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(root, "agent.cmd"), "@echo off\r\n");
   writeFileSync(join(root, "plain"), "x");
   writeFileSync(join(root, "hangs"), "#!/bin/sh\nexec sleep 20\n");
   chmodSync(join(root, "hangs"), 0o755);
   if (!existsSync(RUST)) throw new Error(`no driver at ${RUST}: cargo build --release --manifest-path native/server-remote-agents/Cargo.toml`);
-  bun = new Side("bun", process.execPath, [join(import.meta.dir, "acp-driver.ts")]);
-  rust = new Side("rust", RUST, []);
+  rust = new Side(RUST, []);
 });
 
 afterAll(async () => {
-  const ended = [bun, rust].filter(Boolean).map((side) => new Promise((done) => { side.child.once("exit", done); side.child.stdin!.end(); }));
-  await Promise.race([Promise.all(ended), Bun.sleep(3_000)]);
+  const ended = new Promise((done) => { rust.child.once("exit", done); rust.child.stdin!.end(); });
+  await Promise.race([ended, Bun.sleep(3_000)]);
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
 const LIMITS = { killGrace: 500 };
 let scenario = 0;
 
-/** Plays the same scenario on the two sides and compares all that came out. */
+/** Plays a scenario and compares all that came out with what came out of Bun. */
 function same(name: string, config: Json, play: (side: Side, chat: string) => Promise<Json>, expected?: (seen: Json) => void) {
   const { limits, ...agent } = config;
   const chat = `topic:${++scenario}`;
   test(name, async () => {
-    const seen: Json[] = [];
-    for (const side of [bun, rust]) {
-      rmSync(log, { force: true });
-      side.fresh();
-      const spec = { name: `agent-${chat}`, command: process.execPath, args: [], defaultWorkspace: work, ...agent };
-      await side.op("new", { config: spec, limits: { ...LIMITS, ...limits } });
-      await side.op("start");
-      const result = await play(side, chat);
-      const state = await side.op("state", { key: chat });
-      const remembered = await side.op("remembered", { name: spec.name, key: chat });
-      const wrote = wire();
-      await side.op("stop");
-      const stopped = await side.op("state", { key: chat });
-      seen.push(wellFormed({ result, state, remembered, wire: wrote, stopped, events: side.events, warns: side.warns }));
-    }
-    expected?.(seen[0]);
-    expect(seen[1]).toEqual(seen[0]);
+    rmSync(log, { force: true });
+    rust.fresh();
+    const spec = { name: `agent-${chat}`, command: process.execPath, args: [], defaultWorkspace: work, ...agent };
+    await rust.op("new", { config: spec, limits: { ...LIMITS, ...limits } });
+    await rust.op("start");
+    const result = await play(rust, chat);
+    const state = await rust.op("state", { key: chat });
+    const remembered = await rust.op("remembered", { name: spec.name, key: chat });
+    const wrote = wire();
+    await rust.op("stop");
+    const stopped = await rust.op("state", { key: chat });
+    const theirs = bunSaid(`scenario ${name}`);
+    expected?.(theirs);
+    expect(wellFormed({ result, state, remembered, wire: wrote, stopped, events: rust.events, warns: rust.warns })).toEqual(theirs);
   }, 30_000);
 }
 
@@ -394,7 +394,7 @@ describe("ACP: commands, completions, diagnosis", () => {
 describe("ACP: the pure functions", () => {
   const text = { type: "text", text: "x" };
   const option = (rest: Json) => ({ configOptions: [null, { id: "other" }, { id: "model", ...rest }] });
-  const cases: Record<string, Json[][]> = {
+  const pureInputs: Record<string, Json[][]> = {
     translateSessionUpdate: [[[null, 3, [], {}, { sessionUpdate: 4 }, { sessionUpdate: "future", content: text }]],
       [["agent_message_chunk", "agent_thought_chunk", "user_message_chunk"].flatMap((sessionUpdate) => [undefined, null, "s", text, [text], { text: "" }, { text: 3 }, { type: "image" }].map((content) => ({ sessionUpdate, content })))],
       [[{ kind: "read" }, { title: "  " }, { title: " T ", kind: "k" }, { rawInput: [] }, { rawInput: { kind: null, locations: 1 }, kind: "k", locations: [1] }, { locations: [] }, { kind: "" }, { toolCallId: "" }, { toolCallId: 3 },
@@ -424,10 +424,12 @@ describe("ACP: the pure functions", () => {
       '{"b":1,"01":2,"1":3,"0":4,"4294967295":5,"4294967294":6,"a":{"2":1,"1":[{"9":1,"8":2}]}}', '{"a":1,"b":2,"a":3}', '"\\ud83d\\ude00 \\u0001\\u007f\\u2028\\b\\f"', "[null,[1,null],{}]", '["\\\\ud800"]', " [1] "].map((a) => [a]),
     ...(WINDOWS ? {} : { parseVersion: ["", " \n", "1.2.3", "tool v1.2-beta.1 (x)", "version 7", "\u001b[1;32mv0.9\u001b[0m\nmore 2.0.0", "v.1 1.", "a1.2.x", "\u001b[0m", "\u001b[K 3.4", "è 1.2.3-"].map((a) => [a]) }),
   };
-  for (const [name, calls] of Object.entries(cases)) {
+  for (const [name, calls] of Object.entries(pureInputs)) {
     test(name, async () => {
       for (const args of calls) {
-        const [a, b] = await Promise.all([bun.op("pure", { name, args }), rust.op("pure", { name, args })]);
+        const b = await rust.op("pure", { name, args });
+        // Root names stand for folders in the key too.
+        const a = bunSaid<Json>(`pure ${name} ${JSON.stringify(args).replaceAll(root, "{{root}}")}`);
         expect(b, JSON.stringify(args)).toEqual(a);
         // Key order too: `rawOutput` reaches the chat as text.
         if (name === "json" || name === "translateSessionUpdate") expect(JSON.stringify(b)).toBe(JSON.stringify(a));
@@ -437,11 +439,24 @@ describe("ACP: the pure functions", () => {
   }
 
   test("the statements on `provider_sessions` do what the Bun functions do", async () => {
-    const statements = await rust.op("pure", { name: "sql", args: [] });
-    const seen = await bun.op("pure", { name: "sql", args: statements }) as [Json, Json][];
-    expect(seen).toHaveLength(6);
-    for (const [viaBun, viaRust] of seen) expect(viaRust).toEqual(viaBun);
-    expect(seen.map(([row]) => row?.providerSessionId ?? null)).toEqual(["one", "one", "two", "two", null, null]);
+    const [read, write, forget] = await rust.op("pure", { name: "sql", args: [] }) as string[];
+    const db = migratedDatabase(join(root, "sql.db"));
+    const at = (day: number) => `2026-01-0${day}T00:00:00.000Z`;
+    const seen: Json[] = [];
+    const look = (key: string) => {
+      const row = db.query(read!).values("sql", key)[0];
+      seen.push(row ? { providerSessionId: row[0], cwd: row[1] } : null);
+    };
+    for (const key of ["bun", "rust"]) db.query(write!).run("sql", key, "one", "/a", at(1), at(1));
+    look("bun"); look("rust");
+    for (const key of ["bun", "rust"]) db.query(write!).run("sql", key, "two", null, at(2), at(2));
+    look("bun"); look("rust");
+    for (const key of ["bun", "rust"]) db.query(forget!).run("sql", key);
+    look("bun"); look("rust");
+    db.close();
+    // Recorded from `writeProviderSession` / `readProviderSession` / `forgetProviderSession` run on the same steps.
+    expect(seen).toEqual(bunSaid("sql"));
+    expect(seen.map((row) => row?.providerSessionId ?? null)).toEqual(["one", "one", "two", "two", null, null]);
   });
 
   const line = (message: Json) => `${JSON.stringify(message)}\n`;
@@ -456,7 +471,8 @@ describe("ACP: the pure functions", () => {
   };
   for (const [name, steps] of Object.entries(peers)) {
     test(`the peer: ${name}`, async () => {
-      const [a, b] = await Promise.all([bun.op("peer", { steps }), rust.op("peer", { steps })]);
+      const b = await rust.op("peer", { steps });
+      const a = bunSaid<Json[]>(`peer ${name}`);
       expect(b).toEqual(a);
       expect(a.length).toBeGreaterThan(steps.length);
     });

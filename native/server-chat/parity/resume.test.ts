@@ -16,15 +16,6 @@ import { join } from "node:path";
 import { SIDE_QUESTION_TOPIC_PREFIX } from "../../../shared/chat-fork";
 import { questionToProse } from "../../../shared/question-prose";
 import { parseQuestionBlock } from "../../../shared/board";
-<<<<<<< HEAD
-=======
-import { OPEN_QUESTIONS_DDL, RESEND_COUNTS_DDL } from "../../../server/db/test-schema";
-import * as ripresa from "../../../server/lib/ripresa-boot";
-import * as notices from "../../../server/lib/resume-notices";
-import * as cancelled from "../../../server/lib/cancelled-notice";
-import { ORPHAN_ERRORS } from "../../../server/lib/orphan-tool-sweep";
-import { NOT_STEERED_ROW } from "../../../server/lib/steered-row";
->>>>>>> origin/main
 import { MACHINE_ROW_SQL } from "../../../shared/prompt-number";
 import { PLAN_APPROVAL_QUESTION, PLAN_APPROVE_LABEL, PLAN_REJECT_LABEL } from "../../../shared/plan-decision";
 import * as answers from "../../../shared/open-questions";
@@ -125,7 +116,6 @@ CREATE TABLE task_attempts (id INTEGER PRIMARY KEY, task_id TEXT);
 CREATE TABLE task_comments (id TEXT, task_id TEXT, author TEXT, content TEXT, created_at TEXT, kind TEXT);
 CREATE TABLE compaction_markers (session_key TEXT, after_message_id TEXT, trigger TEXT);
 CREATE TABLE activity_log (session_key TEXT, category TEXT, title TEXT, timestamp TEXT);
-${OPEN_QUESTIONS_DDL}
 `;
 
 /** A database seeded by the test, and the copy Rust works on. */
@@ -134,7 +124,7 @@ function twins(name: string, fill: (db: Database) => void) {
   const rust = join(root, `${name}-rust.db`);
   const db = new Database(bun, { create: true });
   db.exec(SCHEMA);
-  for (const statement of schemaOf("resend_counts")) db.run(statement);
+  for (const statement of schemaOf("resend_counts", "open_questions")) db.run(statement);
   fill(db);
   db.close();
   copyFileSync(bun, rust);
