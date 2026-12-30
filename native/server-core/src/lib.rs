@@ -39,13 +39,13 @@ use axum::http::request::Parts;
 pub use bun::{Bun, BunError, BunReply};
 pub use caller::{Caller, Role};
 pub use channels_db::open_channels_db;
-pub use db::{Db, DbError, SOLE_WRITER};
+pub use db::{write_transaction, Db, DbError, SOLE_WRITER};
 pub use events::Events;
 pub use off_loop::{off_the_loop, open_paths, OpenPath};
 pub use recent::Recent;
 pub use reply::Reply;
 pub use rusqlite;
-pub use writer_watch::{holding_the_writer, inside_a_write};
+pub use writer_watch::{asked_writes_end, holding_the_writer, inside_a_write};
 /// The path boundary of slice S3: resolve, join, "is this inside that folder".
 pub use topics_server_files::paths;
 

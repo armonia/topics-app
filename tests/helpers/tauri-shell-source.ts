@@ -12,6 +12,7 @@ const SHELL_FILES = [
   "traffic_light_geometry.rs",
   "shortcuts_menu.rs",
   "sidecar_boot.rs",
+  "server_launch.rs",
   "perf_metrics.rs",
   "os_integration.rs",
 ];
