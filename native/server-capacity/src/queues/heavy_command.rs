@@ -39,16 +39,28 @@ fn spelled(pattern: &str) -> Regex {
 
 static LAUNCHED: LazyLock<Vec<Regex>> = LazyLock::new(|| command_text::launch_patterns().launched.iter().map(|p| spelled(p)).collect());
 static SENDS_A_REPLY: LazyLock<Regex> = LazyLock::new(|| spelled(&command_text::launch_patterns().sends_a_reply));
+static BOOTS_SIMULATOR: LazyLock<Regex> = LazyLock::new(|| spelled(&command_text::launch_patterns().boots_simulator));
 static LANGUAGE_SERVER: LazyLock<Regex> = LazyLock::new(|| fixed(&format!("(tsgo|tsc)[{SPACE}]+--lsp")));
 static SPACES: LazyLock<Regex> = LazyLock::new(|| fixed(&format!("[{SPACE}]+")));
 
 pub fn is_heavy_command(command: &str) -> bool {
     let data_free = command_text::without_quoted_data(command);
     let text = LANGUAGE_SERVER.replace_all(&data_free, "");
-    !SENDS_A_REPLY.is_match(&text) && HEAVY.iter().chain(LAUNCHED.iter()).any(|re| re.is_match(&text))
+    !SENDS_A_REPLY.is_match(&text) && HEAVY.iter().chain(LAUNCHED.iter()).chain([&*BOOTS_SIMULATOR]).any(|re| re.is_match(&text))
+}
+
+/// The device a command boots, `None` when it boots no simulator.
+pub fn simulator_boot_target(command: &str) -> Option<String> {
+    BOOTS_SIMULATOR.is_match(&command_text::without_quoted_data(command)).then(|| command_text::booted_device(command))
 }
 
 pub fn heavy_label(command: &str) -> String {
     // `trim` removes the same characters as `\s`, all turned into spaces here.
-    utf16_prefix(SPACES.replace_all(command, " ").trim_matches(' '), 80)
+    let flat = SPACES.replace_all(command, " ");
+    let flat = flat.trim_matches(' ');
+    // A simulator boot names its device first, where the broker reads it.
+    match simulator_boot_target(command) {
+        Some(device) => utf16_prefix(&format!("simctl boot \"{device}\": {flat}"), 80),
+        None => utf16_prefix(flat, 80),
+    }
 }
