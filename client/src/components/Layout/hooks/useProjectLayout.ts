@@ -51,6 +51,7 @@ import {
   clearBrowserTombstone,
   clearViewTombstone,
   getViewTombstones,
+  viewTombstoneSubject,
   viewTombstoneKey,
   getBrowserTombstones,
   recordBrowserOrigin,
@@ -302,7 +303,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
           return !tombstoned;
         }
         if (p.type === 'chat' || p.type === 'terminal') return true;
-        return !viewTombstones.has(viewTombstoneKey(projectPath, p.type));
+        return !viewTombstones.has(viewTombstoneKey(projectPath, viewTombstoneSubject(p)));
       });
     const seenIds = new Set(seed.map(p => p.id));
     for (const topicId of initial?.openChatTopicIds || []) {

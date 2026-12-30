@@ -29,7 +29,7 @@
  */
 import { useCallback, useEffect } from 'react';
 import type { Pane, PaneGroup } from '../../../types';
-import { createPaneId, getProjectPathFromPaneId } from '../../../state/pane/adapters';
+import { clearViewTombstone, createPaneId, getProjectPathFromPaneId } from '../../../state/pane/adapters';
 import { takeFileForProject } from '../../../lib/newTabLaunch';
 import { basename } from '../../../lib/path-utils';
 import { shouldHandleOpenFile, shouldHandleOpenDiff } from '../fileOpenScope';
@@ -75,6 +75,10 @@ export function useProjectFileOpen({
         newPane,
         opts,
       );
+      // A diff and a process log have the same id every time: closed a moment
+      // ago and opened again, the tab would not survive a reload.
+      const projectPath = getProjectPathFromPaneId(wrapperPaneId);
+      if (projectPath && plan.kind !== 'focus') clearViewTombstone(projectPath, newPane.id);
       if (plan.kind === 'focus') {
         if (!plan.groupId) return;
         const gid = plan.groupId;

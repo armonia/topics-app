@@ -100,10 +100,13 @@ export const SHOW_PANE_EVENT = 'topics:show-pane';
 const TEAR_OFF_EVENT = 'topics:tear-off';
 /** A row clicked in this window for a tab that can be in any. */
 export const GO_TO_PANE_EVENT = 'topics:go-to-pane';
+/** `inProject`: the tab lives inside this project, which knows it and nobody else does. */
+export interface GoToPaneDetail { paneId: string; inProject?: string }
 
 /** A tab to open in a project that the other window has. It travels in the place of
  *  a tab: an app that knows `window_show_pane` passes it on as it is. */
-export interface ProjectRequest { inProject: string; type: PaneType; subType?: string }
+/** `showPane`: not one to open, one the project already has, to put in front. */
+export interface ProjectRequest { inProject: string; type: PaneType; subType?: string; showPane?: string }
 
 export interface ShowPaneDetail {
   paneId: string;
