@@ -67,7 +67,8 @@ test("MOBILE-CHROME-15 — titolo su due righe e sfumatura sotto il chrome", asy
 
   // The transcript, or the empty chat's scroller, wears the mask.
   const scroller = page.locator(".chat-under-chrome").first();
-  await expect(scroller).toBeAttached();
+  // Waited for: the scroller of the opening is replaced by the chat's, and one gone from the page has no style at all.
+  await expect(scroller).toHaveCSS("mask-image", /linear-gradient/);
   const mask = await scroller.evaluate((el) => {
     const s = getComputedStyle(el);
     return s.maskImage || s.getPropertyValue("-webkit-mask-image");
