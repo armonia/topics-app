@@ -20,7 +20,7 @@ const CONTENT_WAIT_MS = 450;
  *  it along by 200 px: the picture is told, and bends. */
 const FOLLOW_EVERY_MS = 40;
 /** The tab stays out of sight for this long at most, whatever the shell does. */
-const HIDDEN_MAX_MS = 1200;
+const HIDDEN_MAX_MS = 900;
 /** The picture starts to fade here, on the tab already (`FADE_FROM` in window_flight.rs). */
 export const TAB_SHOWS_AT = 0.55;
 

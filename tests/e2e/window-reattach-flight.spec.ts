@@ -235,7 +235,7 @@ test("a shell that never answers holds nothing back", async ({ context }) => {
   await rowOf(main, OTHER).click();
   expect(await bringBack(main, torn, looseId)).toBeLessThan(1_500);
   // Out of sight at most until the picture would have been on it.
-  await expect.poll(() => opacityOf(main, looseId), { timeout: 1_500 }).toBe(1);
+  await expect.poll(() => opacityOf(main, looseId), { timeout: 1_500, intervals: [50] }).toBe(1);
 });
 
 test("less motion asked of the system: the tab comes back, nothing flies", async ({ context }) => {
