@@ -247,6 +247,16 @@ controllo non cancella mai dati dell'utente né tocca il database vivo.
 - **GIVEN** una cartella dati più grande di 3 volte il database vivo
 - **THEN** il controllo SHALL essere rosso e nominare le cartelle più pesanti
 
+Il controllo da riga di comando SHALL uscire con 0 entro il tetto e con 90 oltre
+il tetto, cioè a verdetto già detto; un guasto del controllo SHALL uscire diverso
+da 0 e da 90, così chi sorveglia il lavoro notturno distingue i due casi.
+
+#### Scenario: tetto superato e guasto hanno codici diversi
+- **GIVEN** una cartella dati oltre il tetto
+- **WHEN** il controllo gira
+- **THEN** SHALL uscire 90
+- **AND** un controllo che si rompe prima del verdetto SHALL uscire diverso da 0 e da 90
+
 #### Scenario: registro scaduto
 - **GIVEN** un file di registro più vecchio della scadenza
 - **THEN** SHALL essere fra quelli da potare, e uno più recente no
