@@ -9,6 +9,7 @@ import { BrowserFavicon } from '../Browser/BrowserFavicon';
 import type { NewTabRow } from '../Browser/NewTabRows';
 import type { BrowserPaneChrome } from '../../state/browserPaneChrome';
 import { pagesSnapshot, rankSites, siteKeyOf, sitesSnapshot, subscribeSites } from '../../state/browserSiteHistory';
+import { pagesOfTab } from '../../state/pane/browserPaneUrl';
 import { usePaneStore } from '../../state/pane/store';
 import { prettyUrl, toNavigableUrl, webSearchUrl } from '../../lib/browserNavUrl';
 import { addCatalogue } from '../../lib/i18n';
@@ -88,7 +89,7 @@ export function useAddressRows({ paneId, chrome, typed, go, forget, onClose }: {
       });
     }
 
-    const been = history.filter((u) => u !== current).slice(0, SUGGESTIONS);
+    const been = pagesOfTab(history, current).slice(0, SUGGESTIONS);
     const here = been.map((url) => {
       const seen = pages.find((p) => p.url === url);
       return page(`been:${url}`, url, seen?.title ?? '', { favicon: seen?.favicon, at: seen?.at });
