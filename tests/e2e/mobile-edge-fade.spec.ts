@@ -144,6 +144,15 @@ const verticalMasks = (page: Page) => page.evaluate(() => Array.from(document.qu
   .map((el) => ({ el, mask: getComputedStyle(el).maskImage }))
   .filter(({ mask }) => mask.includes("gradient") && !/to (left|right)|(90|270)deg/.test(mask))
   .map(({ el, mask }) => `${el.dataset.testid ?? el.className} ${mask}`.slice(0, 160)));
+/** The bars whose glass blurs more than 2px: a dark block behind one becomes a grey halo (CHROME-UNDER-02). */
+const wideGlasses = (page: Page) => page.evaluate(() => {
+  const bars: [string, string?][] = [["[data-split-card]", "::after"], [".phone-bar", "::before"], [".sidebar-drawer", "::after"], [".sidebar-float-ground"], [".board-phone-head"], [".under-chrome-column-head"], [".under-chrome-head"]];
+  return bars.flatMap(([selector, pseudo]) => Array.from(document.querySelectorAll(selector)).flatMap((el) => {
+    const s = getComputedStyle(el, pseudo);
+    const px = Number(/blur\(([\d.]+)px\)/.exec(s.backdropFilter)?.[1] ?? 0);
+    return px > 2 ? [`${selector} blurs ${px}px`] : [];
+  }));
+});
 /** The glass over the title: how visible it is, and the box it covers. */
 const glass = (page: Page) => page.evaluate(() => {
   const card = Array.from(document.querySelectorAll<HTMLElement>("[data-split-card]")).find((c) => c.checkVisibility() && c.querySelector(":scope > .pane-chrome-bar"))!;
@@ -206,6 +215,7 @@ for (const [name, pane] of [["chat", null], ["usage", { id: "__dashboard__", typ
     }, SAT);
     expect(clock, "the scroller reaches the top of the screen").toBe(true);
     expect(await verticalMasks(page)).toEqual([]);
+    expect(await wideGlasses(page), "no bar spreads what passes into a halo").toEqual([]);
 
     await behindTheBar(page, 0);
     await expect.poll(async () => (await glass(page)).opacity, { message: "back at the top it is gone" }).toBe(0);

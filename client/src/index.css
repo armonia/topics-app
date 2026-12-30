@@ -1356,24 +1356,19 @@ html {
     position: absolute;
     inset-inline: var(--sidebar-float-inset);
     z-index: -1;
-    /* 2px: WebKit scales the radius with the display, and 4px turned the rows into a smear on Retina. */
-    @apply backdrop-blur-[2px] backdrop-saturate-150;
+    -webkit-backdrop-filter: var(--bar-blur);
+    backdrop-filter: var(--bar-blur);
+    /* The bars' veil, whole to its edge: the rows end on the shape, they do not fade into it (30/12). */
+    background-image: linear-gradient(var(--sidebar-veil), var(--sidebar-veil));
     opacity: 0;
     transition: opacity var(--motion-fast);
   }
   /* The tab's fill again, above the veil, so the shape keeps a tab's tone (`::before` also draws its edge). */
   .sidebar-float > .sidebar-float-ground::before { background-color: inherit; }
-  /* The veil is heavy behind the buttons and thin in a 12px band on the side the rows come from: the rows are
-   * seen going under, and icons stay above 3:1 and text above 4.5:1 with the column's own text behind them. */
-  .sidebar-float-top > .sidebar-float-ground {
-    inset-block: var(--sidebar-head-inset);
-    background-image: linear-gradient(to bottom, var(--sidebar-veil) calc(100% - 12px), var(--sidebar-veil-edge));
-  }
+  .sidebar-float-top > .sidebar-float-ground { inset-block: var(--sidebar-head-inset); }
   .sidebar-float-bottom > .sidebar-float-ground {
     top: 0;
     bottom: var(--sidebar-float-inset);
-    /* Solid in the band under the home indicator: nothing is written there, so a row passing behind read as a stain. */
-    background-image: linear-gradient(to top, rgb(from var(--chrome-bg) r g b) calc(var(--sab, 0px) * 0.6), var(--sidebar-veil) var(--sab, 0px), var(--sidebar-veil) calc(100% - 12px), var(--sidebar-veil-edge));
   }
   /* No slivers of rows past the shapes, over the header or under the foot. Menus are portaled, so not cut. */
   .sidebar-float-list { clip-path: inset(var(--sidebar-head-inset) 0 var(--sidebar-float-inset)); }
@@ -1386,12 +1381,10 @@ html {
 /* The veil is the chrome's colour at its own opacity, translucent window or not. Declared on the column:
  * `.dark` redefines the token further down the tree than `:root`. */
 [data-sidebar] {
-  --sidebar-veil: rgb(from var(--chrome-bg) r g b / 0.96);
-  --sidebar-veil-edge: rgb(from var(--chrome-bg) r g b / 0.3);
+  --sidebar-veil: rgb(from var(--chrome-bg) r g b / var(--bar-veil));
 }
 .dark [data-sidebar] {
-  --sidebar-veil: rgb(from var(--chrome-bg) r g b / 0.8);
-  --sidebar-veil-edge: rgb(from var(--chrome-bg) r g b / 0.25);
+  --sidebar-veil: rgb(from var(--chrome-bg) r g b / var(--bar-veil));
 }
 @media (prefers-reduced-motion: reduce) {
   .scroll-rail, .sidebar-float-ground { transition: none !important; }
@@ -2785,8 +2778,8 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 .phone-bar::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background-color: color-mix(in srgb, var(--bg) var(--bar-veil), transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
-  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: var(--bar-blur);
+  backdrop-filter: var(--bar-blur);
 }
 /* Back from a chat it arrives with the drawer, on the drawer's clock (MOBILE-CHROME-17). */
 .phone-bar-with-drawer { animation: phone-bar-in var(--motion-fast) var(--ease-spring); }
@@ -4388,10 +4381,14 @@ html.native-frost:not(.dark) .chrome-glass {
  * blocco `html.native-frost`, e tenerne due significava che web e desktop
  * mostravano due barre diverse per una decisione che è una sola. */
 :root { --chrome-overlay-bg: transparent; }
-/* How much of its page's colour the bars' glass has. Closer on a phone, where the glass lies over whole lines of text
- * with the title right on them: with no blur drawn yet, or none at all, the line behind must not compete with it. */
-:root { --bar-veil: 78%; }
-@media (max-width: 767px) { :root { --bar-veil: 88%; } }
+/* THE BARS' GLASS, one for all of them: the page's colour, nearly whole, and the least blur that keeps a line behind
+ * from being read under the title. What goes by keeps its own edge. A wide blur over a thin colour (14px on 78%) spread
+ * a dark block into a grey halo, which is a fade under the header by another road (30/12). 2px: WebKit scales the radius
+ * with the display, and 4px is already a smear on Retina. */
+:root { --bar-veil: 94%; --bar-blur: blur(2px); --bar-ground: var(--bg); }
+/* Over the translucent window `--bg` lets the desktop through: a veil made of it would let the lines through too. */
+html.native-frost.dark { --bar-ground: hsl(224 26% 4.5%); }
+html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); }
 
 /* NOTA (19/08): questo blocco e' stato rimesso dopo che una card l'aveva
  * ribaltato. La card chiedeva PIU' trasparenza — «la topbar dovrebbe essere
@@ -4662,9 +4659,9 @@ html.native-frost:not(.dark) .chrome-glass {
   z-index: 2;
   height: var(--head-h);
   margin-top: var(--chat-gutter, 0px);
-  background-color: color-mix(in srgb, var(--bg-surface) 82%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
-  backdrop-filter: blur(14px) saturate(150%);
+  background-color: color-mix(in srgb, var(--bg-surface) var(--bar-veil), transparent);
+  -webkit-backdrop-filter: var(--bar-blur);
+  backdrop-filter: var(--bar-blur);
 }
 .under-chrome-headed > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
 /* The board. Its row of columns and its lists start at the top of the pane
@@ -4686,8 +4683,8 @@ html.native-frost:not(.dark) .chrome-glass {
   /* Closer than the bar's veil, and with no saturation: a full green button
    * going by must not tint the column's name. */
   background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #000) 99%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(40%);
-  backdrop-filter: blur(14px) saturate(40%);
+  -webkit-backdrop-filter: var(--bar-blur);
+  backdrop-filter: var(--bar-blur);
 }
 /* Between the bar and the head the board's own air would show a slice of a card: while cards go by it is the page's
  * ground, so they are behind the head, then behind the bar, and never read in between. */
@@ -4752,12 +4749,12 @@ html.native-frost:not(.dark) .chrome-glass {
   pointer-events: none;
   opacity: 0;
   background-color: color-mix(in srgb, var(--bg-surface) var(--bar-veil), transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
-  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: var(--bar-blur);
+  backdrop-filter: var(--bar-blur);
   transition: opacity 120ms ease;
 }
 [data-content-under]:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { opacity: 1; }
-[data-content-under='app']:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { background-color: color-mix(in srgb, var(--bg) var(--bar-veil), transparent); }
+[data-content-under='app']:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { background-color: color-mix(in srgb, var(--bar-ground) var(--bar-veil), transparent); }
 /* The veil is the glass: the title's own would draw its box over it. */
 .pane-chrome-bar .tab-as-title:not(:hover) {
   -webkit-backdrop-filter: none;
@@ -4768,9 +4765,9 @@ html.native-frost:not(.dark) .chrome-glass {
  * commands beside them get one too, while something passes behind. */
 [data-command-row='strip'] .strip-commands { border-radius: 8px; transition: background-color 120ms ease; }
 [data-content-under] > .pane-chrome-bar [data-command-row='strip'] .strip-commands:not(:empty) {
-  background-color: color-mix(in srgb, var(--bg-surface) 88%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
-  backdrop-filter: blur(14px) saturate(150%);
+  background-color: color-mix(in srgb, var(--bg-surface) var(--bar-veil), transparent);
+  -webkit-backdrop-filter: var(--bar-blur);
+  backdrop-filter: var(--bar-blur);
 }
 
 /* BETWEEN TWO TABS NOTHING IS READ. The gap is a slit of six pixels: what goes
@@ -5983,8 +5980,8 @@ details[open] > :not(summary) {
     pointer-events: none;
     opacity: 0;
     background-color: color-mix(in srgb, var(--chrome-bg) var(--bar-veil), transparent);
-    -webkit-backdrop-filter: blur(14px) saturate(150%);
-    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: var(--bar-blur);
+    backdrop-filter: var(--bar-blur);
     transition: opacity 120ms ease;
   }
   .sidebar-drawer:not([data-at-top])::after { opacity: 1; }
@@ -6003,8 +6000,8 @@ details[open] > :not(summary) {
   .board-phone-head ~ * .under-chrome-aside { margin-top: var(--chrome-bar-h, 0px); }
   [data-content-under] .board-phone-head {
     background-color: color-mix(in srgb, var(--bg-surface) var(--bar-veil), transparent);
-    -webkit-backdrop-filter: blur(14px) saturate(150%);
-    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: var(--bar-blur);
+    backdrop-filter: var(--bar-blur);
   }
 }
 
@@ -6026,11 +6023,11 @@ details[open] > :not(summary) {
 .over-field { --under-field: calc(var(--composer-gap) + 1rem); margin-bottom: calc(-1 * var(--under-field)); padding-bottom: var(--under-field); }
 .foot-ground,
 .over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"])) { background-color: var(--bg-surface); }
-/* Over the translucent window a fill would show at rest: there the blur does it alone. */
+/* Over the translucent window the ground is the bars': a blur alone would smear the lines that pass. */
 html.native-frost :is(.foot-ground, .over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"]))) {
-  background-color: transparent;
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  background-color: color-mix(in srgb, var(--bar-ground) var(--bar-veil), transparent);
+  -webkit-backdrop-filter: var(--bar-blur);
+  backdrop-filter: var(--bar-blur);
 }
 [data-testid="others-typing-indicator"] { width: fit-content; border-radius: 8px; background-color: var(--bg-surface); }
 
