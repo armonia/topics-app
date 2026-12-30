@@ -164,6 +164,14 @@ describe('when it looks', () => {
     expect(written().map((f) => f.ms)).toEqual([1_500, 6_000, 1_500]);
   });
 
+  test('looks at the chat, not at its open work panel, which carries the same chat id', () => {
+    const panel: Part = { testid: 'chat-work-panel', box: [1120, 12, 318, 876] };
+    page = [...chat(), panel, { attrs: { 'data-chat-topic-id': TOPIC }, box: [1120, 40, 318, 848], inside: panel }];
+    traceViewAfterAnswer(TOPIC);
+    jest.advanceTimersByTime(1_500);
+    expect(written()[0]!.pane).toEqual([280, 0, 1160, 900]);
+  });
+
   test('a pane that went away after the answer is said', () => {
     traceViewAfterAnswer(TOPIC);
     page = [];
