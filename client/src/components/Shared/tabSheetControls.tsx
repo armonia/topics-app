@@ -23,6 +23,9 @@ import type { TabSheetDoor } from '../../state/tabSheet';
 import type { TabSheetTarget } from './tabSheetTypes';
 import { DEVICE_LABEL_KEY } from './tabSheetEntries';
 import { StripKeys } from './tabSheetStrip';
+import { useTopics, useWorkspaceProjects } from '../../contexts/TopicsContext';
+import { useMoveChat } from '../../hooks/useMoveChat';
+import { MoveLevel } from '../Modals/ContextMenu';
 
 /** One glyph per device mode, never the same twice. */
 const DEVICE_GLYPH: Record<DeviceMode, typeof Monitor> = {
@@ -38,6 +41,23 @@ export interface ControlRenderers {
   onClose: () => void;
   toast: ReturnType<typeof useToast>;
   t: ReturnType<typeof useT>;
+}
+
+/** Where this chat can go: the level of the chat's own menu, unchanged. */
+function MoveChatControl({ target, onClose }: { target: TabSheetTarget; onClose: () => void }) {
+  const topics = useTopics();
+  const projects = useWorkspaceProjects();
+  const moveChat = useMoveChat();
+  const topic = target.pane.topicId ? topics[target.pane.topicId] : undefined;
+  if (!topic) return null;
+  return (
+    <MoveLevel
+      topic={topic}
+      parentKey={topic.subagentOf ?? topic.adoptedBy ?? null}
+      targets={{ topics, projects }}
+      onMove={(to, parentName = null) => { onClose(); void moveChat(topic, to, parentName); }}
+    />
+  );
 }
 
 /** The rows that are controls: they act in place and keep the level open. */
@@ -58,6 +78,8 @@ export function ControlRow({ id, controls }: { id: string; controls: ControlRend
       </button>
     );
   }
+
+  if (id === 'move-chat') return <MoveChatControl target={target} onClose={onClose} />;
 
   if (!chrome || !c) return null;
 

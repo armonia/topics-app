@@ -51,6 +51,8 @@ import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
 import { prefetchTabSheet } from '../Shared/tabSheetLazy';
 import type { TabSheetActions } from '../Shared/tabSheetTypes';
 import { openTabSheet } from '../../state/tabSheet';
+import { hasPathField } from '../../lib/tabPathField';
+import { FolderTabWords } from '../Shared/FolderTabWords';
 import { getBrowserPaneChrome } from '../../state/browserPaneChrome';
 import { browserTabLabel, browserTabSubtitle, NEW_TAB_LABEL } from '../../lib/browserTabLabel';
 import { releaseNativeFocus } from '../../lib/shell/tauri';
@@ -1499,9 +1501,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // on the tab you are already looking at: the first click on another tab
         // still means "bring me there", and the second of a double click on it
         // is a rename. On this one the second click is the field's: a word.
-        const editAddress = pane.type === 'browser' && !isNewTab && isFullyActive
+        const pathTab = hasPathField(pane);
+        const editAddress = (pathTab || (pane.type === 'browser' && !isNewTab)) && isFullyActive
           ? (e: React.MouseEvent) => {
-            const edit = getBrowserPaneChrome(pane.id)?.commands.editAddress;
+            const edit = pathTab ? () => openTabSheet(pane.id, 'address') : getBrowserPaneChrome(pane.id)?.commands.editAddress;
             if (!edit) return;
             e.stopPropagation();
             if (e.detail > 1 || tabLongPress.consumeClick()) return;
@@ -1659,7 +1662,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.target !== e.currentTarget || crumb) return;
               e.preventDefault();
-              const edit = editAddress && getBrowserPaneChrome(pane.id)?.commands.editAddress;
+              const edit = !editAddress ? undefined : pathTab ? () => openTabSheet(pane.id, 'address') : getBrowserPaneChrome(pane.id)?.commands.editAddress;
               if (edit) edit(); else onActivate(pane.id);
             }}
             aria-haspopup={crumb ? 'menu' : undefined}
@@ -1769,7 +1772,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               // (CHROME-14, TABSLOT-03).
               <ProjectTabLead path={pane.projectPath} onFill={onFill} />
             ) : Icon ? (
-              <span className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
+              <span data-tab-icon className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
                 <Icon size={14} />
               </span>
             ) : null}
@@ -1780,9 +1783,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             <TabWords address={tabAddress} grow={!asTitle} onClick={editAddress}>
             <TabRename paneId={pane.id} name={label}><TabLabel
               className={`${isSquareInactive ? 'hidden' : `truncate ${shortTitle ? 'flex-none' : `${asTitle ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : crumb ? 'min-w-0' : 'min-w-14'}`}`} ${pane.preview ? 'italic' : ''} ${
-                pane.type === 'browser' && isFullyActive ? 'cursor-text' : ''
+                (pane.type === 'browser' || pathTab) && isFullyActive ? 'cursor-text' : ''
               }`}
-              sheetDoor={pane.type === 'browser' && !isNewTab}
+              sheetDoor={pathTab || (pane.type === 'browser' && !isNewTab)}
               subjectId={pane.type === 'chat' ? pane.topicId : termSid}
               projectPath={pane.type === 'project' && !isSelected ? pane.projectPath : undefined}
               onClick={editAddress}
@@ -1795,7 +1798,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 pane.type === 'chat' ? sessionKeyForPaneId(pane.id, topics) : null,
                 pane.type === 'project',
               )}${pane.type === 'project' ? formatProjectUsageLine(pane.projectPath) : ''}`}
-            >{label}</TabLabel></TabRename>
+            >{pane.type === 'home-files' ? <FolderTabWords name={label} /> : label}</TabLabel></TabRename>
             </TabWords>
             {!isMobile && !crumb && !isSquareInactive && pane.type === 'project' && pane.projectPath && (
               <ProjectTabNumbers

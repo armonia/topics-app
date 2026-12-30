@@ -25,7 +25,8 @@ import { Suspense, useCallback, useEffect, useRef } from 'react';
 import { useBrowserPaneChrome } from '../../state/browserPaneChrome';
 import { closeTabSheet, openTabSheet, swallowNextOpen, useOpenTabSheet } from '../../state/tabSheet';
 import { registerOpenPopover } from '../../lib/popoverRegistry';
-import { TabAddressField, TabSheetBody } from './tabSheetLazy';
+import { TabAddressField, TabPathDoor, TabSheetBody } from './tabSheetLazy';
+import { hasPathField } from '../../lib/tabPathField';
 import type { TabSheetTarget } from './tabSheetTypes';
 
 /** The attribute a surface puts on the element the sheet grows out of. */
@@ -184,6 +185,16 @@ export function TabSheet({ sheetKey, target, listenToPane = true }: TabSheetProp
               anchor={anchor}
               panelRef={panelRef}
               chrome={chrome}
+              onClose={close}
+              onCommands={() => openTabSheet(sheetKey, 'commands')}
+            />
+          ) : open.door === 'address' && hasPathField(target.pane) ? (
+            <TabPathDoor
+              key={open.seq}
+              pane={target.pane}
+              projectPath={target.actions.linkContext?.projectPath}
+              anchor={anchor}
+              panelRef={panelRef}
               onClose={close}
               onCommands={() => openTabSheet(sheetKey, 'commands')}
             />

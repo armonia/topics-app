@@ -1,8 +1,8 @@
 /**
- * THE ADDRESS, EDITED WHERE IT IS WRITTEN (TABSHEET-01).
+ * THE ADDRESS OR THE PATH, EDITED WHERE IT IS WRITTEN (TABSHEET-01).
  *
  * The tab becomes the field: this surface stands exactly on it, with the icon
- * and the name where they were and the address in an input whose text has the
+ * and the name where they were and the address (or the path) in an input whose text has the
  * same x, the same y and the same size (`lib/tabAddressPlacement`). It then
  * widens over its neighbours, which do not move, and the suggestions hang
  * under it.
@@ -15,7 +15,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { MoreVertical } from 'lucide-react';
 import { BrowserFavicon } from '../Browser/BrowserFavicon';
-import { NewTabOption } from '../Browser/NewTabRows';
+import { NewTabOption, type NewTabRow } from '../Browser/NewTabRows';
 import { setFramesInteractive } from '../Browser/hostedIframe';
 import type { BrowserPaneChrome } from '../../state/browserPaneChrome';
 import { forgetSite, siteKeyOf } from '../../state/browserSiteHistory';
@@ -37,26 +37,41 @@ const TOUCH_FONT = 16;
 
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
-export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onCommands }: {
-  paneId: string;
+/** What one kind of tab writes in its field, and what it proposes under it. */
+export interface FieldSource {
+  /** What the field says before anything is typed, written short. */
+  short: string;
+  /** What copying all of `short` gives. */
+  whole: string;
+  icon: React.ReactNode;
+  label: string;
+  placeholder: string;
+  testId: string;
+  /** `null`: the field still says `short`, and follows it. */
+  typed: string | null;
+  setTyped: (text: string) => void;
+  rows: NewTabRow[];
+  /** Enter with no row chosen. */
+  commit: (text: string) => void;
+}
+
+export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClose }: {
   /** The tab, or the phone's title. */
   anchor: () => HTMLElement | null;
   panelRef: React.RefObject<HTMLDivElement | null>;
-  chrome: BrowserPaneChrome;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  source: FieldSource;
   onClose: () => void;
   /** The dots: the commands in place of the field. */
   onCommands: () => void;
 }) {
   const t = useT();
   const { isMobile, isTouch } = useMobile();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const { short, whole, rows, typed } = source;
   const activeRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const [place, setPlace] = useState<FieldPlacement | null>(null);
   const [motion, setMotion] = useState<'rest' | 'growing' | 'settled'>(() => (prefersReducedMotion() ? 'settled' : 'rest'));
-  // Until the person types the field FOLLOWS the page: one still restoring its
-  // address must not freeze on an empty field.
-  const [typed, setTyped] = useState<string | null>(null);
   const [active, setActive] = useState(-1);
   useExitGhost(panelRef, true, 'popover');
 
@@ -89,7 +104,6 @@ export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onC
     return () => clearTimeout(timer);
   }, [placed, motion]);
 
-  const short = prettyUrl(chrome.url);
   const value = typed ?? short;
   // In the layout phase of the gesture itself: iOS opens the keyboard only then.
   useLayoutEffect(() => {
@@ -98,7 +112,7 @@ export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onC
     input.focus({ preventScroll: true });
     input.select();
     input.scrollLeft = 0;
-  }, [placed, typed, short]);
+  }, [placed, typed, short, inputRef]);
 
   // A hosted frame does not tell the app it was clicked: see `TabSheetBody`.
   useEffect(() => {
@@ -106,13 +120,6 @@ export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onC
     return () => setFramesInteractive(true);
   }, []);
 
-  const navigate = chrome.commands.navigate;
-  const go = useCallback((url: string) => { onClose(); if (url) navigate?.(url); }, [navigate, onClose]);
-  const forget = useCallback((url: string) => {
-    forgetSite(siteKeyOf(url));
-    inputRef.current?.focus({ preventScroll: true });
-  }, []);
-  const rows = useAddressRows({ paneId, chrome, typed, go, forget, onClose });
   const current = Math.min(active, rows.length - 1);
   useEffect(() => { activeRef.current?.scrollIntoView({ block: 'nearest' }); }, [current]);
 
@@ -127,7 +134,7 @@ export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onC
       e.preventDefault();
       const row = rows[current];
       if (row) row.run();
-      else if (value.trim()) go(fieldTarget(value, chrome.url));
+      else if (value.trim()) source.commit(value);
     } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && rows.length > 0) {
       e.preventDefault();
       const step = e.key === 'ArrowDown' ? 1 : -1;
@@ -135,12 +142,12 @@ export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onC
     }
   };
 
-  // The address is written short, so all of it copied is the whole one.
+  // It is written short, so all of it copied is the whole one.
   const onCopy = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const { selectionStart, selectionEnd, value: text } = e.currentTarget;
     if (!text || text !== short || selectionStart !== 0 || selectionEnd !== text.length) return;
     e.preventDefault();
-    e.clipboardData.setData('text/plain', displayUrl(chrome.url));
+    e.clipboardData.setData('text/plain', whole);
   };
 
   if (typeof document === 'undefined') return null;
@@ -171,7 +178,7 @@ export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onC
         <div className="relative" style={{ height: place.height }}>
           {place.icon && (
             <span aria-hidden className="absolute flex items-center justify-center" style={place.icon}>
-              <BrowserFavicon url={chrome.url} faviconUrl={chrome.faviconUrl} size={16} />
+              {source.icon}
             </span>
           )}
           {place.name && (
@@ -186,18 +193,18 @@ export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onC
           )}
           <input
             ref={inputRef}
-            data-testid="browser-tab-address-input"
+            data-testid={source.testId}
             role="combobox"
-            aria-label={t('browser.tab.sheet.address')}
+            aria-label={source.label}
             aria-autocomplete="list"
             aria-expanded={rows.length > 0}
             aria-controls={rows.length > 0 ? listId : undefined}
             aria-activedescendant={current >= 0 ? `${listId}-${current}` : undefined}
             value={value}
-            onChange={(e) => { setTyped(e.target.value); setActive(e.target.value.trim() ? 0 : -1); }}
+            onChange={(e) => { source.setTyped(e.target.value); setActive(e.target.value.trim() ? 0 : -1); }}
             onKeyDown={onKeyDown}
             onCopy={onCopy}
-            placeholder={t('browser.url.placeholder')}
+            placeholder={source.placeholder}
             spellCheck={false}
             autoComplete="off"
             autoCapitalize="none"
@@ -246,7 +253,7 @@ export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onC
                 optionRef={i === current ? activeRef : undefined}
                 active={i === current}
                 tall={isMobile}
-                forgetLabel={t('newTab.forget', { host: siteKeyOf(row.value) })}
+                forgetLabel={row.forget ? t('newTab.forget', { host: siteKeyOf(row.value) }) : ''}
                 onHover={() => setActive(i)}
               />
             ))}
@@ -256,4 +263,39 @@ export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onC
     </div>,
     document.body,
   );
+}
+
+export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onCommands }: {
+  paneId: string;
+  anchor: () => HTMLElement | null;
+  panelRef: React.RefObject<HTMLDivElement | null>;
+  chrome: BrowserPaneChrome;
+  onClose: () => void;
+  onCommands: () => void;
+}) {
+  const t = useT();
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Until the person types the field FOLLOWS the page: one still restoring its
+  // address must not freeze on an empty field.
+  const [typed, setTyped] = useState<string | null>(null);
+  const navigate = chrome.commands.navigate;
+  const go = useCallback((url: string) => { onClose(); if (url) navigate?.(url); }, [navigate, onClose]);
+  const forget = useCallback((url: string) => {
+    forgetSite(siteKeyOf(url));
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
+  const rows = useAddressRows({ paneId, chrome, typed, go, forget, onClose });
+  const source: FieldSource = {
+    short: prettyUrl(chrome.url),
+    whole: displayUrl(chrome.url),
+    icon: <BrowserFavicon url={chrome.url} faviconUrl={chrome.faviconUrl} size={16} />,
+    label: t('browser.tab.sheet.address'),
+    placeholder: t('browser.url.placeholder'),
+    testId: 'browser-tab-address-input',
+    typed,
+    setTyped,
+    rows,
+    commit: (text) => go(fieldTarget(text, chrome.url)),
+  };
+  return <TabField anchor={anchor} panelRef={panelRef} inputRef={inputRef} source={source} onClose={onClose} onCommands={onCommands} />;
 }

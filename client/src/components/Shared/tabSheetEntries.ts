@@ -42,6 +42,8 @@ export interface SheetAction {
   testId?: string;
   /** A keyboard hint drawn at the end of the row. */
   hint?: string;
+  /** What the thing the row leads to is doing now: a branch, a count. */
+  tail?: string;
   title?: string;
   danger?: boolean;
   /** Drawn as the current choice and not clickable (the group the tab is in). */
@@ -77,12 +79,14 @@ export interface SheetStrip {
 /** A row the body draws itself, because it is a control and not a command. */
 export interface SheetControl {
   kind: 'control';
-  id: 'page' | 'console' | 'downloads' | 'share' | 'engine' | 'render' | 'mirror-layout' | 'rename';
+  id: 'page' | 'console' | 'downloads' | 'share' | 'engine' | 'render' | 'mirror-layout' | 'rename' | 'move-chat';
 }
 
 export interface SheetLevel {
   kind: 'level';
-  id: 'devices' | 'tools' | 'this-tab' | 'move-to-group' | 'scripts';
+  id: 'devices' | 'tools' | 'this-tab' | 'move-to-group' | 'scripts' | 'move-chat';
+  /** Stays a level with one child: what is inside is a panel of its own. */
+  keep?: boolean;
   label: string;
   icon?: Glyph;
   /** What the level says while closed: sharing, the group, the scripts. */
@@ -207,7 +211,7 @@ export function shapeLevels(entries: SheetEntry[]): SheetEntry[] {
     const rows = children.filter((c) => c.kind !== 'divider');
     if (rows.length === 0) continue;
     const only = rows.length === 1 ? rows[0] : null;
-    if (only && !(only.kind === 'action' && only.danger)) {
+    if (only && !entry.keep && !(only.kind === 'action' && only.danger)) {
       out.push(only);
       continue;
     }

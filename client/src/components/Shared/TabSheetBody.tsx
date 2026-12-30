@@ -62,6 +62,7 @@ import { SubmenuItem, SubmenuOwnerProvider } from './SubmenuItem';
 import { LevelFrame } from './LevelFrame';
 import { LevelInsideContext } from './levelFrameContext';
 import { SuggestionSectionLabel as SectionLabel } from './Suggestion';
+import { useKindCommands } from './tabSheetKinds';
 import { buildTabSheetEntries, type SheetEntry, type TabSheetModel } from './tabSheetEntries';
 import { ControlRow, type ControlRenderers } from './tabSheetControls';
 import type { TabSheetDoor } from '../../state/tabSheet';
@@ -178,8 +179,9 @@ export function TabSheetBody({
   const fullAddress = displayUrl(chrome ? chrome.url : (storedUrl ?? ''));
 
   const working = useTopicLoading(pane.type === 'chat' ? pane.topicId : undefined);
-  const model = useTabSheetModel({ target, chrome, working, address: fullAddress, chat: pane.type === 'chat' && pane.topicId ? topics[pane.topicId] : undefined, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t });
-  const entries = useMemo(() => buildTabSheetEntries(model), [model]);
+  const kindCommands = useKindCommands(target);
+  const base = useTabSheetModel({ target, chrome, working, address: fullAddress, chat: pane.type === 'chat' && pane.topicId ? topics[pane.topicId] : undefined, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t });
+  const entries = useMemo(() => buildTabSheetEntries({ ...base, ...kindCommands, find: kindCommands.find ?? base.find }), [base, kindCommands]);
 
   // THE NAME IS ON THE TAB, not repeated here. A finger has no hint to read a
   // cut one in, though: on the phone, a title cut at the top is said whole.
@@ -325,6 +327,7 @@ function EntryList({ entries, controls, depth }: { entries: SheetEntry[]; contro
           >
             {Icon ? <Icon size={14} className="flex-shrink-0" /> : <span className="w-3.5 flex-shrink-0" />}
             <span className="flex-1 text-left truncate">{entry.label}</span>
+            {entry.tail && <span className="max-w-[55%] truncate text-mini text-app-text-faint tabular-nums">{entry.tail}</span>}
             {entry.hint && <span aria-hidden className="shrink-0 text-mini text-app-text-faint tabular-nums">{entry.hint}</span>}
           </button>
         );
