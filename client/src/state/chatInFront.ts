@@ -1,5 +1,5 @@
 /**
- * IS THE SCREEN IN FRONT A CHAT? (MOBILE-CHROME-16)
+ * IS THE SCREEN IN FRONT A CHAT? (MOBILE-CHROME-17)
  *
  * On a phone a chat has no row of buttons at the bottom, and the number that row
  * carried goes on the button that opens the column: whoever draws either asks

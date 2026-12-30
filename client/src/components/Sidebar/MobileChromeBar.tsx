@@ -108,7 +108,7 @@ import { useLoadSampler } from '@/hooks/useLoadSampler';
  * ruba righe al testo che si sta scrivendo, ed è il momento in cui nessuna
  * delle cinque porte serve.
  *
- * ── NOR INSIDE A CHAT (MOBILE-CHROME-16) ───────────────────────────────────
+ * ── NOR INSIDE A CHAT (MOBILE-CHROME-17) ───────────────────────────────────
  * «From mobile it is useless to show the bottom bar in a chat» (30/12). A chat
  * is for reading and writing, and the row took 84 px from both: with a chat in
  * front and the drawer closed it leaves the way it leaves for the keyboard, and
@@ -174,7 +174,7 @@ export interface MobileChromeBarProps {
    * only exists under 768px», and that is finally true.
    */
   mobile: boolean;
-  /** A chat is in front and the drawer is closed: no row (MOBILE-CHROME-16). */
+  /** A chat is in front and the drawer is closed: no row (MOBILE-CHROME-17). */
   hidden: boolean;
   /** How many chats are waiting for you: the length of the ⌘J queue. */
   waitingCount: number;

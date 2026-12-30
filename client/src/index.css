@@ -2788,7 +2788,7 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   -webkit-backdrop-filter: blur(14px) saturate(150%);
   backdrop-filter: blur(14px) saturate(150%);
 }
-/* Back from a chat it arrives with the drawer, on the drawer's clock (MOBILE-CHROME-16). */
+/* Back from a chat it arrives with the drawer, on the drawer's clock (MOBILE-CHROME-17). */
 .phone-bar-with-drawer { animation: phone-bar-in var(--motion-fast) var(--ease-spring); }
 @keyframes phone-bar-in { from { transform: translateX(-100%); } }
 @media (prefers-reduced-motion: reduce) { .phone-bar-with-drawer { animation: none; } }
