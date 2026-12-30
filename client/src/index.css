@@ -2658,6 +2658,13 @@ input[type="range"]::-webkit-slider-thumb {
   .dark .project-rows .open-tab-row:not(:hover, :has(> .row-end[data-fill])) { background-color: rgb(255 255 255 / 0.03); }
   /* The command still ends where the header's does, 8px from the card's edge. */
   .project-rows .row-card > .row-actions { right: -2px; }
+  /* ONE LINE AT THE RIGHT, at any depth: each box stands 4px inside the one around it, and the padding gives those
+   * 4px back, so a sign or a time ends 18px from the column's edge on every row. What the padding
+   * takes comes off the room kept for the commands (`--row-air`), never off the name. */
+  .row-card { --row-air: 4px; }
+  .row-card:where(:has(> .row-end)) { padding-right: 12px; }
+  .project-rows .row-card:where(:has(> .row-end)) { padding-right: 8px; }
+  .project-rows .project-rows .row-card, .project-rows [data-sidebar-folder-head] { padding-right: 4px; }
 }
 
 /* A finger on a wide screen: the row's step is 44 there too. */
@@ -2688,6 +2695,8 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
   .row-card { --row-letter: 8.2px; }
   .row-card [data-row-name], [data-pinned-tile] [data-testid="pinned-tile-name"] { font-size: 15.5px; line-height: 20px; }
   .row-second, .row-second > * { font-size: 13px; }
+  /* The smaller line leaves more air under it: the pair goes up by half of that. */
+  .row-words:has(> .row-second) { padding-bottom: 1px; }
 }
 
 /* THE COLOUR OF A STATE, OVER THE WHOLE ROW: amber asks, blue is new, red broke. The end of the row declares it
@@ -2747,10 +2756,11 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 /* A zero-wide first item as tall as the line: a time with no sign has a line to leave too, and a small sign stays on the axis. */
 .row-end::before { content: ""; width: 0; height: 20px; margin-right: -6px; }
 /* As wide as the command that comes over it, where there are pills it would reach. */
-.row-counts ~ .row-end { min-width: max(22px, var(--sign, 0px)); }
-.row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px, var(--sign, 0px)); }
-/* A project has two commands at its end: they come over the sign and the time, never over a pill beside them. */
-.row-head:has(> .row-actions) > .row-end { min-width: max(52px, var(--sign, 0px)); }
+.row-counts ~ .row-end { min-width: max(22px - var(--row-air, 0px), var(--sign, 0px)); }
+.row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px - var(--row-air, 0px), var(--sign, 0px)); }
+/* A project has two commands at its end: they come over the sign and the time, never over a pill beside them.
+ * A folder keeps the same room, so the pills of the two kinds stand in one column. */
+.row-head:has(> .row-actions) > .row-end, .row-head > .row-counts ~ .row-end { min-width: max(52px - var(--row-air, 0px), var(--sign, 0px)); }
 /* Under a finger its arrow answers on 44, two pixels over each edge of the header. */
 @media (pointer: coarse) { .row-head { overflow: visible; } }
 /* Beside the pills the moving mark is enough: its time leaves the room to the name. */

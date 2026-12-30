@@ -20,6 +20,7 @@ A folder SHALL be an entity of its own (name, colour, icon, parent, position) wi
 - **GIVEN** a folder with a project and an open folder inside
 - **WHEN** both folders are open
 - **THEN** each SHALL paint one card around its header and all its rows
+- **AND** the signs and times at the end of the rows SHALL stand on one line, whatever the depth
 - **AND** shutting the inner one SHALL leave its header with no ground
 
 #### Scenario: A chat between two projects
