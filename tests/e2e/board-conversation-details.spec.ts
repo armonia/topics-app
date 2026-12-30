@@ -634,10 +634,8 @@ test('the current question is actionable once; history and centered status stay 
   await expect(drawer.getByTestId('task-composer').getByTestId('task-composer-submit')).toHaveAccessibleName(/Invia all.agente|Send to agent/);
   // The field also grows a frame after its text: the assertion is about the
   // settled layout, so it waits for it (CI read 32px once, run 36030171515).
-  await expect.poll(async () => (await input.boundingBox())?.height ?? 0).toBeGreaterThan(60);
-  const inputBox = await input.boundingBox();
-  expect(inputBox!.height).toBeGreaterThan(60);
-  expect(inputBox!.height).toBeLessThanOrEqual(140);
+  // One reading for both ends: the field can be replaced between two of them.
+  await expect.poll(async () => { const h = (await input.boundingBox())?.height ?? 0; return h > 60 && h <= 140; }, { message: 'three lines: over 60, 140 at most' }).toBe(true);
   expect(await drawer.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   // Status events are chronicle now: they live under Details, not in the column.
   if (await drawer.getByTestId('task-status-trail').count() === 0) await drawer.getByTestId('task-details-toggle').click();

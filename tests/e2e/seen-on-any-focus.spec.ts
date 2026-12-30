@@ -31,6 +31,7 @@
  */
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
+import { boardCommand } from "./helpers/board-sheet";
 import { splitViaContextMenu } from "./helpers/layout";
 import { createTopic, deleteTerminalSession, deleteTopic, resetPaneStore, seedPaneStore, unarchiveTopic } from "./helpers/api-fixtures";
 import { installSlowTurnCli } from "./helpers/fake-claude-cli";
@@ -397,7 +398,7 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     await tab(page, board).click();
     await expect(tab(page, board)).toHaveAttribute("data-focused", "true", { timeout: 10_000 });
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
-    await page.getByTestId("board-open-orchestrator").click();
+    await (await boardCommand(page, "board-open-orchestrator")).click();
     const drawer = page.getByTestId("board-orchestrator-drawer");
     await expect(drawer.getByTestId("chat-panel")).toBeVisible({ timeout: 15_000 });
     const res = await request.get(`${BASE}/api/topics`);

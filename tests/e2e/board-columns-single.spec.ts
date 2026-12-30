@@ -22,6 +22,7 @@
  * Screenshots for the delivery review go to ~/.topics/media/board-tabella.
  */
 import { openAddMenuItem } from "./helpers/add-menu";
+import { boardCommand, chooseOnBoard, closeBoardSheet, pressOnBoard } from "./helpers/board-sheet";
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -74,8 +75,9 @@ async function openBoard(page: Page) {
 }
 
 async function groupByProject(page: Page) {
-  await page.getByTestId("board-group-by").click();
+  await (await boardCommand(page, "board-group-by")).click();
   await page.getByRole("option", { name: "Progetto", exact: true }).click();
+  await closeBoardSheet(page);
   await expect(page.locator(`[data-testid="board-lane"][data-project-id="${ID_A}"]`)).toBeVisible();
 }
 
@@ -93,6 +95,12 @@ const isTransparent = (c: string) => c === "transparent" || /^rgba\(\s*\d+,\s*\d
 async function noSideScroll(page: Page) {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over, "page scrolls sideways").toBeLessThanOrEqual(0);
+}
+
+/** What the switch says, wherever the bar keeps it. */
+async function expectColumns(page: Page, value: "single" | "split"): Promise<void> {
+  await expect(await boardCommand(page, "board-columns-toggle")).toHaveAttribute("data-columns", value);
+  await closeBoardSheet(page);
 }
 
 test.describe("Board — colonne vuote senza sfondo e colonna unica", () => {
@@ -155,11 +163,10 @@ test.describe("Board — colonne vuote senza sfondo e colonna unica", () => {
     await resetPaneStore(page.request, []);
     await openBoard(page);
 
-    const toggle = page.getByTestId("board-columns-toggle");
-    await expect(toggle).toHaveAttribute("data-columns", "split");
+    await expectColumns(page, "split");
     await expect(page.getByTestId("kanban-column-merged")).toHaveCount(0);
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("data-columns", "single");
+    await pressOnBoard(page, "board-columns-toggle");
+    await expectColumns(page, "single");
 
     const merged = page.getByTestId("kanban-column-merged");
     await expect(merged).toHaveCount(1);
@@ -187,9 +194,9 @@ test.describe("Board — colonne vuote senza sfondo e colonna unica", () => {
     // Persisted per board: survives a reload; and back to «Separate» restores the columns.
     await page.reload();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
-    await expect(page.getByTestId("board-columns-toggle")).toHaveAttribute("data-columns", "single");
+    await expectColumns(page, "single");
     await expect(page.getByTestId("kanban-column-merged")).toHaveCount(1);
-    await page.getByTestId("board-columns-toggle").click();
+    await pressOnBoard(page, "board-columns-toggle");
     await expect(page.getByTestId("kanban-column-todo")).toBeVisible();
     await expect(page.getByTestId("kanban-column-merged")).toHaveCount(0);
   });
@@ -198,8 +205,8 @@ test.describe("Board — colonne vuote senza sfondo e colonna unica", () => {
     await resetPaneStore(page.request, []);
     await openBoard(page);
     await groupByProject(page);
-    await page.getByTestId("board-columns-toggle").click();
-    await expect(page.getByTestId("board-columns-toggle")).toHaveAttribute("data-columns", "single");
+    await pressOnBoard(page, "board-columns-toggle");
+    await expectColumns(page, "single");
 
     const laneA = page.locator(`[data-testid="board-lane"][data-project-id="${ID_A}"]`);
     const laneB = page.locator(`[data-testid="board-lane"][data-project-id="${ID_B}"]`);
@@ -229,7 +236,7 @@ test.describe("Board — colonne vuote senza sfondo e colonna unica", () => {
     await resetPaneStore(page.request, []);
     await openBoard(page);
     await groupByProject(page);
-    await page.getByTestId("board-columns-toggle").click();
+    await pressOnBoard(page, "board-columns-toggle");
     await expect(page.getByTestId("kanban-column-merged")).toHaveCount(2);
 
     for (const width of WIDTHS) {
@@ -241,8 +248,9 @@ test.describe("Board — colonne vuote senza sfondo e colonna unica", () => {
 
     // The flat single column too (screenshot only plus the same no-scroll bar).
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByTestId("board-group-by").click();
+    await (await boardCommand(page, "board-group-by")).click();
     await page.getByRole("option", { name: "Nessun raggruppamento", exact: true }).click();
+    await closeBoardSheet(page);
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: width >= 3000 ? 1440 : 900 });
       await noSideScroll(page);
@@ -251,7 +259,7 @@ test.describe("Board — colonne vuote senza sfondo e colonna unica", () => {
 
     // The table has no status columns: no switch.
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByTestId("board-view-table").click();
+    await chooseOnBoard(page, "board-view-table");
     await expect(page.getByTestId("board-table")).toBeVisible();
     await expect(page.getByTestId("board-columns-toggle")).toHaveCount(0);
   });
