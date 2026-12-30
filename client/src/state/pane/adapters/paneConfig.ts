@@ -447,6 +447,11 @@ export function isKnownPanePrefix(id: string): boolean {
   return KNOWN_PANE_PREFIXES.some((prefix) => id.startsWith(prefix));
 }
 
+/** A chat's pane: a bare topic id at the window's level, `chat:` inside a project, or a draft. */
+export function isChatPaneId(id: string): boolean {
+  return id.startsWith('chat:') || isDraftPaneId(id) || !isKnownPanePrefix(id);
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isUUIDLike(id: string): boolean {

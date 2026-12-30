@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "child_process";
 import { join } from "path";
+import { showPhoneBar } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_DATA_DIR } from "./helpers/test-server";
@@ -108,6 +109,7 @@ test.describe.serial("Terminali vivi", () => {
     try {
       await resetPaneStore(request, [chatId!]);
       await goToApp(page);
+      await showPhoneBar(page);
       await page.getByTestId("mobile-chrome-profile").tap();
       const tools = page.getByTestId("profile-home-tools");
       await expect(tools).toBeVisible();

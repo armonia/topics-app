@@ -70,6 +70,17 @@ fn an_answer_is_owed_until_the_message_that_carries_it_is_stored() {
 }
 
 #[test]
+fn the_second_of_two_answers_given_together_writes_nothing() {
+    let db = board();
+    let given = |id: &str, answer: &str| GivenAnswer { id: id.into(), answer: answer.into(), change: false };
+    assert!(record_answers(&db, &[given("aaaaaaaa-1", "Warm")], "first").expect("written"));
+    let late = [given("bbbbbbbb-2", "Big"), given("aaaaaaaa-1", "Cool")];
+    assert!(!record_answers(&db, &late, "second").expect("refused"));
+    assert_eq!(card_questions_for(&db, &["card".into()])["card"].open.len(), 1, "the other question of the refused answer is still open");
+    assert_eq!(owed_answers_message(&db, "card").expect("owed").answers[0]["answer"], "Warm");
+}
+
+#[test]
 fn a_new_chat_takes_the_questions_of_its_card() {
     let db = board();
     move_questions_to_topic(&db, "card", "chat-2");

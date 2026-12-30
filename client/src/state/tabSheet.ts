@@ -82,6 +82,11 @@ function subscribe(fn: () => void): () => void {
   return () => { listeners.delete(fn); };
 }
 
+/** Is the address of this pane being written on its tab, or on the phone's title? */
+export function isWritingAddress(paneId: string): boolean {
+  return current?.door === 'address' && (current.key === paneId || current.key === `title:${paneId}`);
+}
+
 /** The open sheet when it is the one of `key`, otherwise null. */
 export function useOpenTabSheet(key: string): OpenTabSheet | null {
   return useSyncExternalStore(

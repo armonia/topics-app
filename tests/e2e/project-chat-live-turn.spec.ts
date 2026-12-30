@@ -30,6 +30,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { installSlowTurnCli } from "./helpers/fake-claude-cli";
 import { projectPanesKey } from "../../shared/project-keys";
 import { VIDEO_ON } from "./video-evidence";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -260,12 +261,12 @@ test.describe("a chat inside a project pane shows the true state of its turn", (
   /** Both project windows mounted, A's chat seen once, the focus on `onScreen`. */
   async function openBoth(page: Page, onScreen: "P1" | "P2"): Promise<void> {
     await goToApp(page);
-    await projectTab(page, p1).click();
+    await bringTabForward(projectTab(page, p1));
     await expect(page.locator(`[data-chat-topic-id="${a}"]`).first()).toBeVisible({ timeout: 20_000 });
-    await projectTab(page, p2).click();
+    await bringTabForward(projectTab(page, p2));
     await expect(page.locator(`[data-chat-topic-id="${b}"]`).first()).toBeVisible({ timeout: 20_000 });
     if (onScreen === "P1") {
-      await projectTab(page, p1).click();
+      await bringTabForward(projectTab(page, p1));
       await expect(page.locator(`[data-chat-topic-id="${a}"]`).first()).toBeVisible();
     }
   }
@@ -285,7 +286,7 @@ test.describe("a chat inside a project pane shows the true state of its turn", (
     await expect
       .poll(() => state.delivered > 0 && state.delivered === state.held, { timeout: 15_000, message: "the held answers have landed" })
       .toBe(true);
-    await projectTab(page, p1).click();
+    await bringTabForward(projectTab(page, p1));
     await expect(page.locator(`[data-chat-topic-id="${a}"]`).first()).toBeVisible();
     await expect.poll(() => busy(page, a), { timeout: 5_000, message: "no turn running on screen" }).toBe(false);
     const text = (await page.locator(`[data-chat-topic-id="${a}"] [data-testid="chat-message"][data-role="assistant"]`).last().textContent()) ?? "";
@@ -298,13 +299,13 @@ test.describe("a chat inside a project pane shows the true state of its turn", (
     await openBoth(page, "P1");
     const turn = startTurn(skA, TURN);
     await expect.poll(() => app.saw("stream:tool_result"), { timeout: 20_000, message: "A is focused: its tool reaches the window" }).toBe(true);
-    await projectTab(page, p2).click();
+    await bringTabForward(projectTab(page, p2));
     await expect.poll(() => app.saw("stream:end"), { timeout: 30_000 }).toBe(true);
     await expect
       .poll(() => bubbleOf(page, a), { timeout: 1_000, message: `within 1 s of the end, frames about A: ${app.state.frames.join(",")}` })
       .toEqual(WHOLE);
     await turn.done;
-    await projectTab(page, p1).click();
+    await bringTabForward(projectTab(page, p1));
     await expect.poll(() => bubbleOf(page, a)).toEqual(WHOLE);
   });
 
@@ -314,7 +315,7 @@ test.describe("a chat inside a project pane shows the true state of its turn", (
     await openBoth(page, "P2");
     const turn = startTurn(skA, TURN);
     await expect.poll(() => turn.ranTool(), { timeout: 20_000, message: "the server ran the tool" }).toBe(true);
-    await projectTab(page, p1).click();
+    await bringTabForward(projectTab(page, p1));
     await expect(page.locator(`[data-chat-topic-id="${a}"]`).first()).toBeVisible();
     await expect.poll(() => app.saw("stream:end"), { timeout: 30_000 }).toBe(true);
     await expect
@@ -344,7 +345,7 @@ test.describe("a chat inside a project pane shows the true state of its turn", (
       await seedLayout(request, p1, d, p2, b);
       const sent = historyRequests(page, skD);
       await goToApp(page);
-      await projectTab(page, p1).click();
+      await bringTabForward(projectTab(page, p1));
       await expect(page.locator(`[data-chat-topic-id="${d}"]`).first()).toBeVisible({ timeout: 20_000 });
       const all = Array.from({ length: 150 }, (_, i) => i + 1);
       for (let rep = 1; rep <= 6; rep++) {
@@ -416,7 +417,7 @@ test.describe("a chat inside a project pane shows the true state of its turn", (
       const app = await proxyAppSocket(page, skC);
       const answers = holdHistoryUntil(page, skC, () => app.saw("stream:end"));
       await goToApp(page);
-      await projectTab(page, p1).click();
+      await bringTabForward(projectTab(page, p1));
       await expect(page.locator(`[data-chat-topic-id="${c}"]`).first()).toBeVisible({ timeout: 20_000 });
       await pastHistoryDedup(sent);
       startTurn(skC, "SILENT:30000");
@@ -461,7 +462,7 @@ test.describe("a chat inside a project pane shows the true state of its turn", (
       const sent = historyRequests(page, skC);
       const app = await proxyAppSocket(page, skC);
       await goToApp(page);
-      await projectTab(page, p1).click();
+      await bringTabForward(projectTab(page, p1));
       await expect(page.locator(`[data-chat-topic-id="${c}"]`).first()).toBeVisible({ timeout: 20_000 });
       startTurn(skC, "SILENT:30000");
       await expect.poll(() => busy(page, c), { timeout: 20_000, message: "the turn is lit on screen" }).toBe(true);
@@ -519,7 +520,7 @@ test.describe("a chat inside a project pane shows the true state of its turn", (
     // The read on the socket's return is the one that must fill it: coming
     // back reads nothing more.
     const readsBeforeFocus = historyOfA.length;
-    await projectTab(page, p1).click();
+    await bringTabForward(projectTab(page, p1));
     await expect.poll(() => bubbleOf(page, a)).toEqual(WHOLE);
     expect(historyOfA.length, "coming back to A read its history again").toBe(readsBeforeFocus);
   });

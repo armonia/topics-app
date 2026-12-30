@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { PanelLeft } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { LucideIcon } from 'lucide-react';
@@ -33,6 +34,9 @@ interface SidebarToggleButtonProps {
    *  hypothetical: LAYOUT-35 asserts the reopen command stays reachable while a
    *  cell is zoomed, and it lives inside the frame (D6). */
   testId?: string;
+  /** A number on the button (the phone's, in a chat). Its words go in `accessibleName`: drawn, it is not read. */
+  badge?: ReactNode;
+  accessibleName?: string;
 }
 
 /**
@@ -47,6 +51,8 @@ export function SidebarToggleButton({
   icon: Icon = PanelLeft,
   testId = 'sidebar-toggle',
   surface = tabButton(false),
+  badge,
+  accessibleName,
 }: SidebarToggleButtonProps) {
   const tr = useT();
   const name = title ?? tr('names.toggleColumn');
@@ -62,12 +68,13 @@ export function SidebarToggleButton({
   return (
     <button
       onClick={(e) => { e.stopPropagation(); onClick(e); }}
-      className={`${dim} ${hitArea} flex items-center justify-center rounded-lg ${surface} transition-colors app-no-drag flex-shrink-0 ${className}`} {...NO_DRAG_REGION}
+      className={`relative ${dim} ${hitArea} flex items-center justify-center rounded-lg ${surface} transition-colors app-no-drag flex-shrink-0 ${className}`} {...NO_DRAG_REGION}
       title={name}
-      aria-label={name}
+      aria-label={accessibleName ?? name}
       data-testid={testId}
     >
       <Icon size={iconSize} />
+      {badge}
     </button>
   );
 }

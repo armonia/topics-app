@@ -2,7 +2,7 @@
  * @covers TOPIC-PREVIEW-01
  */
 import { describe, it, expect } from 'bun:test';
-import { hookNudgeOf, isMachineRow, machineStopOf } from './machineRow';
+import { hookNudgeOf, isMachineRow, lastConversationMessage, machineStopOf } from './machineRow';
 
 describe('isMachineRow', () => {
   it('the goal loop and the board envelope are machinery', () => {
@@ -43,5 +43,13 @@ describe('hookNudgeOf (HOOKS-04)', () => {
   it('is null on a row without the mark, even with the same words', () => {
     expect(hookNudgeOf([{ kind: 'goal-nudge', attempt: 1 }], 'Run the retrospective')).toBeNull();
     expect(hookNudgeOf(undefined, 'Run the retrospective')).toBeNull();
+  });
+});
+
+// @covers CHAT-QUEUE-11
+describe('lastConversationMessage', () => {
+  it('a message steered into a turn does not leave the chat unanswered', () => {
+    const answer = { id: 'a', blocks: null };
+    expect(lastConversationMessage([answer, { id: 'u', blocks: [{ kind: 'steered' as const, into: 'a' }] }])).toEqual(answer);
   });
 });

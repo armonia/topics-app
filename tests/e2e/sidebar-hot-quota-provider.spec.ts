@@ -14,6 +14,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { OPEN_INBOX_EVENT } from "../../client/src/lib/inboxEvents";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { openOther } from "./helpers/bell-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
@@ -74,6 +75,8 @@ test.describe("a spent quota", () => {
     await page.keyboard.press("Escape");
 
     await page.setViewportSize({ width: 390, height: 844 });
+    // The window narrowed on a chat: the row is behind the column there.
+    await showPhoneBar(page);
     const door = page.getByTestId("mobile-chrome-profile");
     await expect(door).not.toContainText("%");
     // The face carries no number (MOBILE-CHROME-07): the bell inside the Profile pane does.

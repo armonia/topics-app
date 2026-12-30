@@ -207,7 +207,7 @@ export function HomeFilesList(props: HomeFilesListProps) {
 
   return (
     <div className="under-chrome-headed @container/files flex min-h-0 min-w-0 flex-1 flex-col">
-      <div role="presentation" data-line-at-bar="" className={`under-chrome-head ${COLUMNS} px-2 h-8 shrink-0 border-b border-app-border-light text-mini text-app-text-secondary`}>
+      <div role="presentation" className={`under-chrome-head ${COLUMNS} px-2 h-8 shrink-0 border-b border-app-border-light text-mini text-app-text-secondary`}>
         {HEADINGS.map(({ key, label: heading, className }) => {
           const active = sort.key === key;
           const Arrow = sort.down ? ArrowDown : ArrowUp;

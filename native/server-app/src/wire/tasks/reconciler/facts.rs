@@ -113,6 +113,9 @@ impl ThreadRules for Speech {
     fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
         is_held_by_bounce_cap(description)
     }
+    fn waits_on_owner(&self, _description: Option<&str>) -> bool {
+        false
+    }
     fn closes_alone(&self, _labels: &[String], _checks_state: Option<&str>) -> bool {
         false
     }

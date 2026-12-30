@@ -3,7 +3,7 @@
  * lookup of a task the feed does not hold, and the `/task/<id>` URL (with
  * Back/forward). The selection itself lives in `useTaskDeepLink`.
  */
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { boardApi, type BoardTask } from '../../lib/board';
 import { currentTaskTarget, reflectTaskOpen, reflectTaskClose, reflectTaskFocus, subscribePopstateTask } from '../../lib/openTaskLink';
 import { DEAD_TAB_MESSAGE } from '../../lib/tabLink';
@@ -11,13 +11,16 @@ import { usePaneStore } from '../../state/pane/store';
 import { parseUtilityPanelType } from '../Layout/UtilityPanel';
 import type { useToast } from '../Shared/Toast';
 import type { useTaskDeepLink } from './useTaskDeepLink';
+import { GLOBAL_BOARD } from '../../state/boardDrawer';
+import { useBoardDrawerPlace } from './useBoardDrawerPlace';
 
 type DeepLink = ReturnType<typeof useTaskDeepLink>;
 
 export function useBoardDrawerSync({
-  global, tasks, selected, selectedId, setSelectedId, pendingSelect, setPendingSelect, promote, setOutsider, toast,
+  global, projectPath, tasks, selected, selectedId, setSelectedId, pendingSelect, setPendingSelect, promote, setOutsider, toast,
 }: {
   global: boolean;
+  projectPath?: string;
   tasks: readonly BoardTask[];
   selected: BoardTask | null;
   selectedId: DeepLink['selectedId'];
@@ -31,6 +34,9 @@ export function useBoardDrawerSync({
   // The id the drawer must show: the selection, or the deep link still in
   // flight. Only one of the two is set in the normal case.
   const wantId = selectedId ?? pendingSelect;
+  const show = useCallback((card: string | null) => { setPendingSelect(null); setSelectedId(card); }, [setPendingSelect, setSelectedId]);
+  // A link in flight goes first: the card it replaces is no longer where one is going.
+  useBoardDrawerPlace({ board: global ? GLOBAL_BOARD : projectPath ?? null, card: pendingSelect ?? selectedId, title: selected?.text, show });
   const inFeed = !!wantId && tasks.some((t) => t.id === wantId);
 
   // Promote a deep-link target to the selection once the task lands in the

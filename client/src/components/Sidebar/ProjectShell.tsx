@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type HTMLAttributes } from 'react';
+import { useRef, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { useFoldAlong } from '@/lib/foldMotion';
 import { COLUMN_GAP, NESTED_ISLAND, PROJECT_ISLAND, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
 
@@ -50,6 +50,18 @@ export function NestedFolderShell({ open, tint, children, ...rest }: ShellProps)
 function FolderMemberShell({ open: _open, tint: _tint, children, ...rest }: ShellProps) {
   return (
     <div {...rest} data-sidebar-flip="" className="flex flex-col" style={{ marginLeft: SIDEBAR_INDENT_STEP }}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A folder's row that is not a project: the same step in as {@link FolderMemberShell}, so the two read as siblings.
+ * The base goes back by that step: the row's own `rowIndent(1)` lands on the box's edge, what it nests one step in.
+ */
+export function FolderRowShell({ children }: { children: ReactNode }) {
+  return (
+    <div data-folder-row="" className="flex flex-col" style={{ marginLeft: SIDEBAR_INDENT_STEP, '--row-base': `${-SIDEBAR_INDENT_STEP}px` } as CSSProperties}>
       {children}
     </div>
   );

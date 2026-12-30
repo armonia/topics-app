@@ -1,6 +1,7 @@
 /**
  * @covers TABOPEN-01
  */
+import { REVEAL_LINKED_EVENT } from './revealLinked';
 import { describe, test, expect, beforeEach, afterAll } from 'bun:test';
 import {
   buildTabLinkForTarget,
@@ -54,6 +55,8 @@ class StubCustomEvent {
 
 function stubWindow(href: string) {
   const events: Array<{ type: string; detail: unknown }> = [];
+  // Every successful opening ends by saying so (`lib/revealLinked`): counted apart, or each sequence below would repeat it.
+  const reveals: string[] = [];
   const u0 = new URL(href);
   const sync = (url: string) => {
     const u = new URL(url);
@@ -64,14 +67,14 @@ function stubWindow(href: string) {
   };
   g.window = {
     location: { origin: u0.origin, href: u0.href, pathname: u0.pathname, search: u0.search },
-    dispatchEvent: (e) => { events.push({ type: e.type, detail: e.detail }); return true; },
+    dispatchEvent: (e) => { if (e.type === REVEAL_LINKED_EVENT) reveals.push(events.at(-1)?.type ?? ''); else events.push({ type: e.type, detail: e.detail }); return true; },
     history: { replaceState: (_s, _t, url) => sync(url) },
     // Niente localStorage: il lettore dei layout di progetto degrada a vuoto,
     // che è esattamente il caso "nessun progetto ospita questa pane".
     localStorage: undefined,
   };
   g.CustomEvent = StubCustomEvent;
-  return { events };
+  return { events, reveals };
 }
 
 /**
@@ -306,6 +309,21 @@ describe('openTabInApp — un ramo per tipo, tutti su eventi che l’app già ge
       { type: 'topics:open-tab', detail: { paneId: `project:${encodeURIComponent('/work/x')}` } },
       { type: 'topics:open-project', detail: { projectPath: '/work/x' } },
     ]);
+  });
+
+  test('an opening says so once, after its thing; a repeat of the boot and a dead end say nothing', async () => {
+    const { reveals } = stubWindow(`${origin}/`);
+    stubResolver([{ kind: 'chat', key: 'topic-1' }, { kind: 'project', key: '/work/x' }]);
+    openTabInApp({ kind: 'chat', key: 'topic-1' });
+    await settle();
+    expect(reveals).toEqual(['topics:open-topic']);
+    openTabInApp({ kind: 'project', key: '/work/x' });
+    await settle();
+    expect(reveals).toEqual(['topics:open-topic', 'topics:open-project']);
+    openTabInApp({ kind: 'chat', key: 'topic-1' }, { reveal: false });
+    openTabInApp({ kind: 'panel', key: 'agents' });
+    await settle();
+    expect(reveals).toHaveLength(2);
   });
 
   test('panel: solo i tipi indirizzabili; un panel morto avvisa e NON emette niente', () => {

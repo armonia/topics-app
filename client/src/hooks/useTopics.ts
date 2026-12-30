@@ -11,7 +11,7 @@ import { createThrottledLocalWriter } from '../lib/throttledLocalWrite';
 import { useRefMirror } from './useRefMirror';
 import {
   ARCHIVED_CACHE_KEY,
-  LIVE_CACHE_KEY,
+  createTopicsCacheWriter,
   emptyBuckets,
   keepAnnounced,
   mergeBuckets,
@@ -44,7 +44,8 @@ import { tNow } from './useT';
  * webview lives. Two seconds of window, plus the skip when the bytes are
  * identical, and the burst costs one write or none. Nobody reads these keys
  * before the next boot, and the writer flushes on `pagehide`, so the delay
- * costs nothing. See `lib/throttledLocalWrite.ts`.
+ * costs nothing. See `lib/throttledLocalWrite.ts`. The live topics wait a
+ * whole minute and write only what changed (`createTopicsCacheWriter`).
  *
  * And the map is in TWO halves (see `topicBuckets.ts`): the live topics are
  * the boot list and `topics-cache`; the archived ones - 1,535 of 1,554 on the
@@ -52,10 +53,7 @@ import { tNow } from './useT';
  * and are not cached at all.
  */
 const TOPICS_CACHE_DEBOUNCE_MS = 2000;
-const liveCacheWriter = createThrottledLocalWriter({
-  key: LIVE_CACHE_KEY,
-  debounceMs: TOPICS_CACHE_DEBOUNCE_MS,
-});
+const liveCacheWriter = createTopicsCacheWriter();
 const workspaceProjectsCacheWriter = createThrottledLocalWriter({
   key: 'workspace-projects-cache',
   debounceMs: TOPICS_CACHE_DEBOUNCE_MS,

@@ -22,7 +22,7 @@ const list = (page: Page) => page.getByTestId("home-files-list");
 
 async function start(page: Page): Promise<void> {
   await page.goto("/");
-  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first()).toBeVisible({ timeout: 15_000 });
   await openPage(page);
 }
 

@@ -390,12 +390,12 @@ impl BootPasses for Link {
         }
         vec![]
     }
-    fn judge_unpushed(&self, repo: &str, cards: &[(String, Option<String>)]) -> Result<Vec<UnpushedVerdict>, String> {
+    fn judge_unpushed(&self, repo: &str, cards: &[UnpushedCardAsked]) -> Result<Vec<UnpushedVerdict>, String> {
         let said = self.call("judge", json!([repo, cards]))?;
         Ok(said.as_array().into_iter().flatten().map(|v| match v.as_bool() {
             Some(true) => UnpushedVerdict::OnMain,
             Some(false) => UnpushedVerdict::NotOnMain,
-            None => UnpushedVerdict::Unknown,
+            None => v.as_str().map_or(UnpushedVerdict::Unknown, |sha| UnpushedVerdict::MoreOnBranch(sha.to_owned())),
         }).collect())
     }
     fn settle_merged(&self, cards: &[MergedCard], closed: &mut dyn FnMut(&MergedCard)) {

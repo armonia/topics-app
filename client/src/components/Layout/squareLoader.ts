@@ -460,6 +460,10 @@ export interface ClockEnv {
 /** Counters a test (and the dev tools) read. */
 interface ClockStats { frames: number; draws: number; }
 
+/** Half a second of movement: long enough for its dots to be there. */
+const STILL_STEPS = 10;
+const STILL_DT = 0.05;
+
 /**
  * ONE clock for every loader. It runs only while at least one client is
  * registered and the window is visible; a hidden window cancels the pending
@@ -483,6 +487,13 @@ export function createLoaderClock(env: ClockEnv) {
     stats.draws++;
   };
 
+  /** One frame for a mark born while nothing moves: with none drawn, a row at work beside another app looked idle. */
+  const drawStill = (cl: ClockClient): void => {
+    for (let i = 0; i < STILL_STEPS; i++) cl.body.step(cl.activity(), i * STILL_DT, STILL_DT);
+    cl.body.draw(cl.color());
+    stats.draws++;
+  };
+
   const loop = (ms: number): void => {
     id = 0;
     if (clients.size === 0 || env.hidden()) return;
@@ -503,7 +514,7 @@ export function createLoaderClock(env: ClockEnv) {
 
   return {
     stats,
-    add(cl: ClockClient): void { cl.body.lastStep = -1; clients.add(cl); wake(); },
+    add(cl: ClockClient): void { cl.body.lastStep = -1; clients.add(cl); if (env.hidden()) drawStill(cl); else wake(); },
     remove(cl: ClockClient): void {
       clients.delete(cl);
       if (clients.size === 0 && id) { env.cancel(id); id = 0; }

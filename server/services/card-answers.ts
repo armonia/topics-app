@@ -57,22 +57,24 @@ export function answerCardQuestions(
   if (!listed) return { ok: false, status: 400, code: "bad_answers", error: "answers must be a list of { id, answer }, each with its words" };
   const card = deps.svc.get(at.taskId, { projectId: at.projectId })?.task;
   if (!card) return { ok: false, status: 404, code: "not_found", error: "task not found" };
+  const closed: CardAnswerOutcome = { ok: false, status: 409, code: "question_closed", error: "this question is no longer open on the card: it was withdrawn or already answered. Nothing was sent." };
   const answered = questionsAnswered(deps.db, at.taskId, listed);
-  if (!answered) {
-    return { ok: false, status: 409, code: "question_closed", error: "this question is no longer open on the card: it was withdrawn or already answered. Nothing was sent." };
-  }
+  if (!answered) return closed;
   // The answer it already has is no news: a node that took it and lost the reply is handed it again.
   const given = listed.filter((g, i) => answered[i]!.before !== g.answer);
   if (given.length === 0) return { ok: true, task: card };
   const asked = answered.filter((q, i) => q.before !== listed[i]!.answer);
-  const comment = deps.svc.addComment({
+  // The rows first: of two devices answering together the second is refused, and leaves no line in the thread.
+  const commentId = crypto.randomUUID();
+  if (!recordAnswers(deps.db, given, commentId)) return closed;
+  deps.svc.addComment({
+    id: commentId,
     taskId: at.taskId, author: at.signer, projectId: at.projectId, origin: at.origin,
     content: given.map((g, i) => answerLine(asked[i]!, g.answer)).join("\n"),
     // An annotation for whoever reads the thread: the answer travels on its own row, and a plain comment would
     // also stop a run on a node to start it over.
     quiet: true,
   });
-  recordAnswers(deps.db, given, comment.id);
   let task = deps.svc.questionsChanged(at.taskId) ?? card;
   if (task.status === "review") {
     task = deps.svc.reviewDecision({ taskId: at.taskId, by: at.signer, decision: "reject", projectId: at.projectId, origin: at.origin });

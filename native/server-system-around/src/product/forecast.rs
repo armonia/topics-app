@@ -362,8 +362,21 @@ fn day_key(ms: i64) -> String {
     day_of(ms).map_or_else(String::new, |d| format!("{}-{}-{}", d.year(), d.month0(), d.day()))
 }
 
-/// Computes and stores the forecasts of `groups`; what is news goes in `changed`.
-fn compute(db: &Connection, rules: &dyn PlanRules, now: i64, groups: &[BigCardGroup], changed: &mut Vec<Value>) -> Result<Vec<Value>, Failed> {
+/// One row of `plan_forecasts`, computed and not yet written.
+struct Computed {
+    project_id: String,
+    key: String,
+    first_eta: Option<String>,
+    brake_day: Option<String>,
+    brake_label: Option<String>,
+    payload: String,
+    at: String,
+    forecast: Value,
+    news: bool,
+}
+
+/// Computes the forecasts of `groups`. It only reads: seconds on a loaded machine, and the writer is one for everybody.
+fn compute(db: &Connection, rules: &dyn PlanRules, now: i64, groups: &[BigCardGroup]) -> Result<Vec<Computed>, Failed> {
     let now_iso = iso_time(now);
     let cards = load_cards(db, groups)?;
     let mut reading = Reading::new(db, rules, now, &cards)?;
@@ -445,13 +458,6 @@ fn compute(db: &Connection, rules: &dyn PlanRules, now: i64, groups: &[BigCardGr
             "brake": brake, "trends": trends_of(&mine, &reading.history, now, rules), "computedAt": now_iso, "failed": false,
         });
         let payload = stringify(&forecast);
-        db.execute(
-            "INSERT INTO plan_forecasts (project_id, title_key, first_eta90, brake_day, brake_label, payload, computed_at)
-             VALUES (?,?,?,?,?,?,?)
-             ON CONFLICT(project_id, title_key) DO UPDATE SET first_eta90 = excluded.first_eta90, brake_day = excluded.brake_day,
-               brake_label = excluded.brake_label, payload = excluded.payload, computed_at = excluded.computed_at",
-            params![group.project_id, group.key, first_eta, label.as_ref().map(|_| &today), label, payload, now_iso],
-        )?;
         // A new `computedAt` alone is not news.
         let same = prior.is_some_and(|p| {
             serde_json::from_str::<Value>(&p.payload).is_ok_and(|mut before| {
@@ -459,12 +465,32 @@ fn compute(db: &Connection, rules: &dyn PlanRules, now: i64, groups: &[BigCardGr
                 stringify(&before) == payload
             })
         });
-        if !same {
-            changed.push(forecast.clone());
-        }
-        results.push(forecast);
+        results.push(Computed {
+            project_id: group.project_id.clone(),
+            key: group.key.clone(),
+            first_eta,
+            brake_day: label.as_ref().map(|_| today),
+            brake_label: label,
+            payload,
+            at: now_iso.clone(),
+            forecast,
+            news: !same,
+        });
     }
     Ok(results)
+}
+
+/// The first date stays the first even when two computations started from the same empty row.
+fn write_row(db: &Connection, row: &Computed) -> Result<(), Failed> {
+    db.execute(
+        "INSERT INTO plan_forecasts (project_id, title_key, first_eta90, brake_day, brake_label, payload, computed_at)
+         VALUES (?,?,?,?,?,?,?)
+         ON CONFLICT(project_id, title_key) DO UPDATE SET
+           first_eta90 = COALESCE(plan_forecasts.first_eta90, excluded.first_eta90), brake_day = excluded.brake_day,
+           brake_label = excluded.brake_label, payload = excluded.payload, computed_at = excluded.computed_at",
+        params![row.project_id, row.key, row.first_eta, row.brake_day, row.brake_label, row.payload, row.at],
+    )?;
+    Ok(())
 }
 
 /// The forecast of one big card already in the table.
@@ -498,11 +524,27 @@ impl Forecaster {
         *self.seen.lock().unwrap_or_else(PoisonError::into_inner) == fingerprint
     }
 
-    /// One pass over every big card, on the writer. Answers the forecasts that
-    /// changed; a failure leaves every stored one marked as stale, with its last
-    /// good figures, and the next round tries again.
+    /// Both halves of a pass on one connection.
     pub fn pass(&self, db: &Connection, rules: &dyn PlanRules, now: i64) -> Vec<Value> {
-        match Self::compute_all(db, rules, now) {
+        self.store(db, Self::compute_pass(db, rules, now))
+    }
+
+    /// One pass over every big card, on a reader: nothing is written.
+    pub fn compute_pass(db: &Connection, rules: &dyn PlanRules, now: i64) -> Result<Pass, Failed> {
+        let fingerprint = Self::fingerprint(db, now)?;
+        let groups = big_card_groups(db, None)?;
+        let alive: HashSet<(&str, &str)> = groups.iter().map(|g| (g.project_id.as_str(), g.key.as_str())).collect();
+        let mut query = db.prepare("SELECT project_id, title_key FROM plan_forecasts")?;
+        let held = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+        let gone = held.into_iter().filter(|(p, k)| !alive.contains(&(p.as_str(), k.as_str()))).collect();
+        Ok(Pass { fingerprint, rows: compute(db, rules, now, &groups)?, gone })
+    }
+
+    /// Writes a pass, in one short transaction on the writer. Answers the forecasts
+    /// that changed; a failure leaves every stored one marked as stale, with its last
+    /// good figures, and the next round tries again.
+    pub fn store(&self, db: &Connection, pass: Result<Pass, Failed>) -> Vec<Value> {
+        match pass.and_then(|pass| pass.write(db)) {
             Ok((fingerprint, changed)) => {
                 *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = fingerprint;
                 changed
@@ -517,31 +559,13 @@ impl Forecaster {
         }
     }
 
-    fn compute_all(db: &Connection, rules: &dyn PlanRules, now: i64) -> Result<(String, Vec<Value>), Failed> {
-        let fingerprint = Self::fingerprint(db, now)?;
-        let change = db.unchecked_transaction()?;
-        let groups = big_card_groups(db, None)?;
-        // A big card that is gone takes its row with it.
-        let alive: HashSet<(&str, &str)> = groups.iter().map(|g| (g.project_id.as_str(), g.key.as_str())).collect();
-        let mut query = db.prepare("SELECT project_id, title_key FROM plan_forecasts")?;
-        let held = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
-        for (project, key) in held.iter().filter(|(p, k)| !alive.contains(&(p.as_str(), k.as_str()))) {
-            db.execute("DELETE FROM plan_forecasts WHERE project_id = ? AND title_key = ?", [project, key])?;
-        }
-        let mut changed = Vec::new();
-        compute(db, rules, now, &groups, &mut changed)?;
-        change.commit()?;
-        Ok((fingerprint, changed))
-    }
-
-    /// The forecast of a big card never seen, computed on the spot and stored: `(it, is it news)`.
+    /// The forecast of a big card never seen, computed on the spot, on a reader.
     /// `None` = no such big card.
-    pub fn compute_one(db: &Connection, rules: &dyn PlanRules, now: i64, project_id: &str, title: &str) -> Result<Option<(Value, bool)>, Failed> {
+    pub fn compute_one(db: &Connection, rules: &dyn PlanRules, now: i64, project_id: &str, title: &str) -> Result<Option<One>, Failed> {
         let key = title_key(title);
         let Some(group) = big_card_groups(db, Some(project_id))?.into_iter().find(|g| g.key == key) else { return Ok(None) };
-        let mut changed = Vec::new();
-        match compute(db, rules, now, std::slice::from_ref(&group), &mut changed) {
-            Ok(found) => Ok(found.into_iter().next().map(|forecast| (forecast, !changed.is_empty()))),
+        match compute(db, rules, now, std::slice::from_ref(&group)) {
+            Ok(found) => Ok(found.into_iter().next().map(|row| One { forecast: row.forecast.clone(), row: Some(row) })),
             Err(error) => {
                 eprintln!("[plan-forecast] computation failed: {error}");
                 let failed = json!({
@@ -549,9 +573,44 @@ impl Forecaster {
                     "eta90": null, "firstEta90": null, "delayHours": null, "doneAt": null, "errorHours": null, "brake": null,
                     "trends": { "closedPerDay": [], "lifeHours": [], "bounceShare": [] }, "computedAt": iso_time(now), "failed": true,
                 });
-                Ok(Some((failed, false)))
+                Ok(Some(One { forecast: failed, row: None }))
             }
         }
+    }
+}
+
+/// What a pass found, for [`Forecaster::store`].
+pub struct Pass {
+    fingerprint: String,
+    rows: Vec<Computed>,
+    /// A big card that is gone takes its row with it.
+    gone: Vec<(String, String)>,
+}
+
+impl Pass {
+    fn write(self, db: &Connection) -> Result<(String, Vec<Value>), Failed> {
+        let change = db.unchecked_transaction()?;
+        for (project, key) in &self.gone {
+            change.execute("DELETE FROM plan_forecasts WHERE project_id = ? AND title_key = ?", [project, key])?;
+        }
+        self.rows.iter().try_for_each(|row| write_row(&change, row))?;
+        change.commit()?;
+        Ok((self.fingerprint, self.rows.into_iter().filter(|row| row.news).map(|row| row.forecast).collect()))
+    }
+}
+
+/// One forecast asked for before any pass saw its big card.
+pub struct One {
+    pub forecast: Value,
+    row: Option<Computed>,
+}
+
+impl One {
+    /// Keeps it, on the writer. Answers whether it is news.
+    pub fn store(&self, db: &Connection) -> Result<bool, Failed> {
+        let Some(row) = &self.row else { return Ok(false) };
+        write_row(db, row)?;
+        Ok(row.news)
     }
 }
 

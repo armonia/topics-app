@@ -100,6 +100,12 @@ for (const [width, height] of WINDOWS) {
       await expect(deck).toBeInViewport({ ratio: 0.98 });
       await expect(row.getByTestId("chat-standing-answer")).toHaveCount(0);
     };
+    // On the phone the card is measured at rest: the caret holds it on two rows (CHAT-FIELD-03).
+    if (width === 390) {
+      const field = page.getByTestId("chat-message-input");
+      await field.blur();
+      await expect.poll(async () => (await page.getByTestId("composer-row").boundingBox())!.height).toBeLessThan(64);
+    }
     // In the list itself: while the chat loads, a narrower preview of its last message stands over it.
     const words = page.getByTestId("chat-scroll-container").getByTestId("virtuoso-item-list").getByText("Due schede su tre sono pronte").first();
     const closed = (await words.boundingBox())!;

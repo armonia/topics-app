@@ -92,10 +92,12 @@ export function TitleTrail({ pane, projectPath, label, underProject, peers, labe
     }
     const above = type === 'file' && filePath && projectPath && filePath.startsWith(`${projectPath}/`)
       ? filePath.slice(projectPath.length + 1).split('/').slice(0, -1) : [];
-    const folder = above.at(-1);
-    if (!folder || !projectPath) return [];
-    const dir = [projectPath, ...above.slice(0, -1)].join('/');
-    return [{ key: `${dir}/${folder}`, label: folder, beside: folderMenu(dir, folder, projectPath) }];
+    if (!projectPath) return [];
+    // Every folder of the path, so the title says it whole and nothing repeats it below.
+    return above.map((folder, i) => {
+      const dir = [projectPath, ...above.slice(0, i)].join('/');
+      return { key: `${dir}/${folder}`, label: folder, beside: folderMenu(dir, folder, projectPath) };
+    });
   }, [topics, type, topicId, filePath, projectPath]);
 
   // A door on a level with nobody else in it would open on the title itself.

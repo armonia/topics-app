@@ -50,6 +50,7 @@ import { TopicPageRows } from './TopicPagesNest';
 import { useTopicPages } from '../../state/topicBrowserPages';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { TintedProjectShell } from './TintedProjectShell';
+import { ProjectFileRow } from './ProjectFileRow';
 import { ScrollThumb } from './ScrollThumb';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
@@ -1089,18 +1090,19 @@ export function TopicTree({
    * fissata) DEVE dichiararlo, o quelle righe escono a filo del bordo mentre le
    * stesse righe altrove sono rientrate — la tabulazione che salta.
    */
-  const renderItem = (item: SidebarItem, depth = 0) => {
+  // `inFolder`: a row of a folder stands for a tab, open or closed, like the projects beside it.
+  const renderItem = (item: SidebarItem, depth = 0, inFolder = false) => {
     switch (item.type) {
       case 'project':
         return renderProjectItem(item);
       case 'chat':
-        return renderChatItem(item, depth);
+        return renderChatItem(item, depth, { inProject: inFolder });
       case 'channel':
         return renderChannelItem(item, depth);
       case 'terminal':
-        return renderTerminalItem(item, depth);
+        return renderTerminalItem(item, depth, inFolder);
       case 'browser':
-        return renderBrowserItem(item, depth);
+        return renderBrowserItem(item, depth, inFolder);
       case 'utility':
         return renderUtilityItem(item);
     }
@@ -1529,6 +1531,7 @@ export function TopicTree({
       // A project inside a folder: its whole row, one step in.
       if (child.type === 'project') return renderProjectItem(child);
       if (child.type === 'utility') return renderUtilityItem(child);
+      if (child.type === 'file') return <ProjectFileRow key={child.id} item={child} depth={d} isInFront={isActiveInnerChild} />;
       return null;
     };
     const baseGroupId = `project:${pp}:base`;
@@ -2064,7 +2067,7 @@ export function TopicTree({
       searching={!!searchQuery.trim()}
       pinned={pinnedIds}
       onTogglePin={onTogglePin}
-      renderRow={(item) => (item.type === 'project' ? renderProjectItem(item) : renderItem(item, 1))}
+      renderRow={(item) => (item.type === 'project' ? renderProjectItem(item) : renderItem(item, 1, true))}
     />
   );
 

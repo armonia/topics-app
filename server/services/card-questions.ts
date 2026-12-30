@@ -68,12 +68,20 @@ export function questionsAnswered(db: Database, taskId: string, given: readonly 
   return found.every((q) => q !== undefined) ? found : null;
 }
 
-/** Writes the answers down: from here on they are owed to the agent. */
-export function recordAnswers(db: Database, given: readonly GivenAnswer[], commentId: string): void {
+/**
+ * Writes the answers down, all of them or none: from here on they are owed to the agent. False when one of them found
+ * its question closed: somebody answered first, from another device, and nothing is written.
+ */
+export function recordAnswers(db: Database, given: readonly GivenAnswer[], commentId: string): boolean {
   const write = db.prepare("UPDATE open_questions SET status = 'answered', answer = ?, answer_comment_id = ?, closed_at = ?, delivered_at = NULL WHERE id = ? AND (status = 'open' OR (? AND status = 'answered'))");
   const at = new Date().toISOString();
-  db.transaction(() => { for (const g of given) write.run(g.answer, commentId, at, g.id, g.change === true); })();
+  const all = db.transaction(() => {
+    for (const g of given) if (write.run(g.answer, commentId, at, g.id, g.change === true).changes === 0) throw CLOSED;
+  });
+  try { all(); return true; } catch (err) { if (err === CLOSED) return false; throw err; }
 }
+/** Takes back what the transaction had written. */
+const CLOSED = Symbol("question closed");
 
 /** The answers owed to a card's agent, or null when it has them all. */
 export function owedAnswersMessage(db: Database, taskId: string): OwedMessage | null {

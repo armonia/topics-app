@@ -63,7 +63,7 @@ describe('the labels in an English app', () => {
   test('the phone bar', () => {
     const read = words(renderToStaticMarkup(
       <MobileChromeBar onSearch={noop} addSlot={null} boardInFront={false} onToggleBoard={noop}
-        onOpenProfile={noop} mobile waitingCount={0} onNextWaiting={noop} />,
+        onOpenProfile={noop} mobile hidden={false} waitingCount={0} onNextWaiting={noop} />,
     ));
     expect(read).toContain('Search');
     expect(read).toContain('Profile');

@@ -27,6 +27,7 @@
  */
 import { mkdirSync, realpathSync } from "fs";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { openPhoneColumn } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, cleanupFileProject, removeTmpDir, seedFileProject } from "./helpers/file-project";
@@ -251,6 +252,8 @@ test.describe("the «Chat ferme» door, on the phone", () => {
       await expect(focusedRow(page)).toHaveAttribute("aria-label", c.name);
 
       for (const expected of [queue[0], queue[1]]) {
+        // In a chat the door is behind the column (MOBILE-CHROME-17).
+        await openPhoneColumn(page);
         await door(page).tap();
         const name = [a, b].find((s) => s.id === expected)!.name;
         await expect(focusedRow(page)).toHaveAttribute("aria-label", name);
@@ -273,7 +276,7 @@ test.describe("the «Chat ferme» door, on the phone", () => {
       // a gesture that answers nothing, so with an empty queue it opens the
       // Inbox's Now instead of stepping.
       await expect(door(page)).toBeEnabled();
-      await expect(door(page), "zero is said, not left out").toHaveAccessibleName("Chat ferme ad aspettarti: 0");
+      await expect(door(page), "with no chat stopped it is the bell's door, and says the bell's number").toHaveAccessibleName(/^Da guardare: \d+$/);
 
       const widths = () => page.evaluate(() =>
         Array.from(document.querySelectorAll('[data-testid="mobile-chrome-bar"] button')).map((el) => {
