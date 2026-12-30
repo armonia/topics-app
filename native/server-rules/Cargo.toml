@@ -1,0 +1,13 @@
+[package]
+name = "topics-server-rules"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The rules the server and the turn host both apply, written once: image shape, hooks.json. Small enough for the turn host to build on."
+
+[dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+topics-server-js = { path = "../server-js" }

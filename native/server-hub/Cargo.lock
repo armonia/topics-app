@@ -3028,6 +3028,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "topics-server-rules"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "topics-server-js",
+]
+
+[[package]]
 name = "topics-server-shared"
 version = "0.1.0"
 dependencies = [
@@ -3051,6 +3061,7 @@ dependencies = [
  "topics-server-core",
  "topics-server-files",
  "topics-server-js",
+ "topics-server-rules",
  "unicode-normalization",
  "unicode-segmentation",
  "url",

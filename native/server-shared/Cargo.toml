@@ -7,6 +7,8 @@ license = "MIT"
 description = "The files the whole Topics server shares: data folders, safe writes, settings, project identity, types."
 
 [dependencies]
+# The rules the server and the turn host both apply.
+topics-server-rules = { path = "../server-rules" }
 # What JavaScript does to text, numbers, dates and values, written once.
 topics-server-js = { path = "../server-js", features = ["local-time"] }
 uuid = { version = "1", features = ["v4"] }

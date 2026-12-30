@@ -11,15 +11,15 @@ runs:
       id: binary
       with:
         path: native/turn-host/target/release/turn-host
-        key: turn-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}-${{ hashFiles('native/turn-host/Cargo.toml', 'native/turn-host/Cargo.lock', 'native/turn-host/src/**', 'native/server-js/Cargo.toml', 'native/server-js/src/**') }}
+        key: turn-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}-${{ hashFiles('native/turn-host/Cargo.toml', 'native/turn-host/Cargo.lock', 'native/turn-host/src/**', 'native/server-js/Cargo.toml', 'native/server-js/src/**', 'native/server-rules/Cargo.toml', 'native/server-rules/src/**') }}
     # HEAD^1 is the base on a pull request, in the queue and on main.
     - id: sources
       if: inputs.test == 'true'
       shell: bash
       run: |
         git rev-parse -q --verify HEAD^1 >/dev/null || git fetch --no-tags --depth=2 origin "$(git rev-parse HEAD)"
-        if git diff --quiet HEAD^1 HEAD -- native/turn-host native/server-js .github/actions/prepare-turn-host; then echo "changed=false"; else echo "changed=true"; fi >> "$GITHUB_OUTPUT"
-        if git diff --quiet HEAD^1 HEAD -- native/turn-host native/server-js .github/actions/prepare-turn-host server/providers/native tests/helpers; then echo "guards=false"; else echo "guards=true"; fi >> "$GITHUB_OUTPUT"
+        if git diff --quiet HEAD^1 HEAD -- native/turn-host native/server-js native/server-rules .github/actions/prepare-turn-host; then echo "changed=false"; else echo "changed=true"; fi >> "$GITHUB_OUTPUT"
+        if git diff --quiet HEAD^1 HEAD -- native/turn-host native/server-js native/server-rules .github/actions/prepare-turn-host server/providers/native tests/helpers; then echo "guards=false"; else echo "guards=true"; fi >> "$GITHUB_OUTPUT"
     - uses: dtolnay/rust-toolchain@stable
       if: steps.binary.outputs.cache-hit != 'true' || steps.sources.outputs.changed == 'true'
     - run: bash scripts/ensure-turn-host.sh
