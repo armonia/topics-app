@@ -55,7 +55,8 @@ esac
   fail "the symbols are of another build: binary [$of_binary], symbols [$of_symbols]"
 
 # The repository is public and so are its artifacts: only the folders of the CI runner.
-homes=$(LC_ALL=C grep -ahoE '/(Users|home)/[A-Za-z0-9._-]+' "${dwarf[@]}" | sort -u |
+# A path opens its string: `src/home/mod.rs` is a source file, not a home folder.
+homes=$(cat "${dwarf[@]}" | tr '\0' '\n' | LC_ALL=C grep -aoE '^/(Users|home)/[^/]+' | sort -u |
   grep -vxE '/(Users|home)/runner' || true)
 [ -z "$homes" ] || fail "the symbols name the folder of a person: $homes"
 
