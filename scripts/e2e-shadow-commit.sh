@@ -2,7 +2,7 @@
 # Append a run's records to one file on the `ci-state` branch and push, retrying on a race. It touches
 # NO other file there (never quarantine.json). Usage: EVENTS_DIR [MERGE_SCRIPT STATE_FILE]
 # Defaults to the e2e shadow (scripts/e2e-shadow.ts, e2e-shadow.json); the queue selection observation
-# (scripts/e2e-queue-observe.ts, e2e-selection.json) has the same `merge --state --events`.
+# (scripts/e2e-queue/observe.ts, e2e-selection.json) has the same `merge --state --events`.
 set -euo pipefail
 events=$1
 merge=${2:-scripts/e2e-shadow.ts}

@@ -1,22 +1,22 @@
 #!/usr/bin/env bun
 /**
- * scripts/e2e-queue-observe.ts - what the queue selection WOULD have skipped on
+ * scripts/e2e-queue/observe.ts - what the queue selection WOULD have skipped on
  * a merge group that ran the whole tier, and whether a red was among it.
  *
  * It decides nothing: it runs after the shards, in the `e2e-shadow` job
  * (continue-on-error, nothing waits for it), computes the selection of
- * e2e-queue-select.ts on the group's diff and reads the Playwright reports the
+ * select.ts on the group's diff and reads the Playwright reports the
  * shards left. One record per run goes to `e2e-selection.json` on `ci-state`.
  *
  * USAGE
- *   e2e-queue-observe.ts record --head <sha> --reports <dir> --run <url> --out <f.json>
- *   e2e-queue-observe.ts merge --state <f.json> --events <dir>     (scripts/e2e-shadow-commit.sh)
- *   e2e-queue-observe.ts summary --state <f.json>                  what the switch is decided on
+ *   observe.ts record --head <sha> --reports <dir> --run <url> --out <f.json>
+ *   observe.ts merge --state <f.json> --events <dir>     (scripts/e2e-shadow-commit.sh)
+ *   observe.ts summary --state <f.json>                  what the switch is decided on
  */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { PwReport } from "./e2e-shadow.ts";
-import { mainBase, selectForRange, type QueueSelection } from "./e2e-queue-select.ts";
+import type { PwReport } from "../e2e-shadow.ts";
+import { mainBase, selectForRange, type QueueSelection } from "./select.ts";
 
 /** Pieces of the plan a whole tier writes a report for (ci.yml: eight shards, two processes). */
 export const EXPECTED_REPORTS = 16;
@@ -160,7 +160,7 @@ export function main(argv: string[]): number {
     console.log(summarize(readJson<Observation[]>(arg("--state"), [])));
     return 0;
   }
-  console.error("usage: e2e-queue-observe.ts record|merge|summary (see the header)");
+  console.error("usage: observe.ts record|merge|summary (see the header)");
   return 2;
 }
 

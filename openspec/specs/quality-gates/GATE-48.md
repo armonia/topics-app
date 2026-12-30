@@ -2,7 +2,7 @@
 
 Ogni gruppo della coda SHALL far girare il tier e2e intero finché la variabile del repository `E2E_QUEUE_SELECT` non
 vale `1`; oggi non è impostata. Dopo le shard il job `e2e-shadow`, che non decide nessun verdetto e che nessun job
-aspetta, SHALL calcolare la selezione sul diff del gruppo (`scripts/e2e-queue-select.ts`) e registrare su `ci-state`
+aspetta, SHALL calcolare la selezione sul diff del gruppo (`scripts/e2e-queue/select.ts`) e registrare su `ci-state`
 (`e2e-selection.json`) quante prove avrebbe saltato e quali rosse erano fra le saltate.
 
 La selezione SHALL ridurre solo quando ogni file del diff è documentazione, una prova unitaria, una spec cambiata o un

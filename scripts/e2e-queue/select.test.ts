@@ -9,8 +9,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EXPECTED_REPORTS, mergeObservations, observe, summarize } from "./e2e-queue-observe.ts";
-import { drawnTestIds, gitTree, mainBase, selectForRange, selectQueueSpecs, type Change, type QueueSelection, type Tree } from "./e2e-queue-select.ts";
+import { EXPECTED_REPORTS, mergeObservations, observe, summarize } from "./observe.ts";
+import { drawnTestIds, gitTree, mainBase, selectForRange, selectQueueSpecs, type Change, type QueueSelection, type Tree } from "./select.ts";
 
 const tree = (files: Record<string, string>): Tree => ({ files: Object.keys(files), read: (p) => files[p] ?? null });
 const C = "client/src/components";
@@ -92,7 +92,7 @@ describe("in doubt, the whole suite", () => {
 
   // The holes the replay on the queue runs of 17-30/12/2026 found, on the tree as it is now.
   test("the chat pane, the tab bar and a pane group of this repository", () => {
-    const real = gitTree("HEAD", join(import.meta.dir, ".."));
+    const real = gitTree("HEAD", join(import.meta.dir, "../.."));
     for (const file of [`${C}/Chat/ChatPane.tsx`, `${C}/Layout/PaneTabBar.tsx`, `${C}/Layout/StandaloneChatGroup.tsx`]) {
       expect(real.read(file), file).not.toBeNull();
       expect(selectQueueSpecs([m(file)], real, real).kind, file).toBe("full");
@@ -208,7 +208,7 @@ describe("the observation", () => {
 });
 
 describe("ci.yml: observing is on, selecting is off", () => {
-  const workflow = readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8");
+  const workflow = readFileSync(join(import.meta.dir, "../../.github/workflows/ci.yml"), "utf8");
   type Step = { name?: string; id?: string; if?: string; run?: string; "continue-on-error"?: boolean };
   const doc = Bun.YAML.parse(workflow) as { jobs: Record<string, { needs?: string | string[]; steps?: Step[] }> };
   const step = (job: string, pick: (s: Step) => boolean) => doc.jobs[job]!.steps!.find(pick)!;
@@ -220,7 +220,7 @@ describe("ci.yml: observing is on, selecting is off", () => {
     try {
       mkdirSync(join(dir, "scripts"));
       writeFileSync(join(dir, "scripts/ci-state-file.sh"), "true\n");
-      const stubs = `git() { :; }; npx() { :; }; bun() { echo "bun $*"; case "$2" in scripts/e2e-queue-select.ts|scripts/ci-impact.ts) echo '{}' > only.json;; esac; }`;
+      const stubs = `git() { :; }; npx() { :; }; bun() { echo "bun $*"; case "$2" in scripts/e2e-queue/select.ts|scripts/ci-impact.ts) echo '{}' > only.json;; esac; }`;
       const p = Bun.spawnSync(["bash", "-e", "-c", `${stubs}\n${run}`], {
         cwd: dir,
         env: { ...process.env, E2E_QUEUE_SELECT: variable, GITHUB_OUTPUT: join(dir, "out") },
@@ -251,7 +251,7 @@ describe("ci.yml: observing is on, selecting is off", () => {
     expect(observing.if).toContain("always()");
     expect(observing.if).toContain("github.event_name == 'merge_group'");
     expect(observing["continue-on-error"]).toBe(true);
-    expect(observing.run).toContain("e2e-queue-observe.ts record");
+    expect(observing.run).toContain("e2e-queue/observe.ts record");
     for (const job of Object.values(doc.jobs)) expect([job.needs ?? []].flat()).not.toContain("e2e-shadow");
   });
 });

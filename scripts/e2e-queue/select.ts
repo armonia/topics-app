@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * scripts/e2e-queue-select.ts - which e2e specs a merge group could run instead
+ * scripts/e2e-queue/select.ts - which e2e specs a merge group could run instead
  * of the whole tier, built on the selection of check-e2e-touched.ts.
  *
  * WHY. A queue run is about 4,700 browser tests, about 200 machine-minutes over
@@ -26,18 +26,18 @@
  * traced to it, and leaving it out would be a guess).
  *
  * IT ONLY OBSERVES. ci.yml computes this selection on every merge group and
- * records what it would have skipped (scripts/e2e-queue-observe.ts); the plan
+ * records what it would have skipped (scripts/e2e-queue/observe.ts); the plan
  * is reduced only when the repository variable E2E_QUEUE_SELECT is "1", and it
  * is not set. What has to be true before setting it: docs/e2e-queue-selection.md.
  *
  * USAGE
- *   bun run scripts/e2e-queue-select.ts (--from-main | --base <sha>) [--head <sha>] [--out f.json] [--plan-out only.json]
+ *   bun run scripts/e2e-queue/select.ts (--from-main | --base <sha>) [--head <sha>] [--out f.json] [--plan-out only.json]
  */
 import { writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { areaTokens } from "./check-e2e-touched.ts";
-import { SMOKE_SPECS } from "./ci-impact.ts";
-import { resolveSpecifier, specifiersOf } from "./test-touched.ts";
+import { areaTokens } from "../check-e2e-touched.ts";
+import { SMOKE_SPECS } from "../ci-impact.ts";
+import { resolveSpecifier, specifiersOf } from "../test-touched.ts";
 
 export interface Change {
   /** git name-status letter: A, M, D (renames are read as D plus A). */
@@ -394,7 +394,7 @@ if (import.meta.main) {
   // `--from-main` is the queue's call; `--base` reads any range by hand.
   const base = argv.includes("--from-main") ? mainBase(head) : (arg("--base") ?? null);
   if (!base && !argv.includes("--from-main")) {
-    console.error("usage: e2e-queue-select.ts (--from-main | --base <sha>) [--head <sha>] [--out f.json] [--plan-out only.json]");
+    console.error("usage: e2e-queue/select.ts (--from-main | --base <sha>) [--head <sha>] [--out f.json] [--plan-out only.json]");
     process.exit(2);
   }
   const selection: QueueSelection = base ? selectForRange(base, head) : { kind: "full", reason: "no merge base with main" };

@@ -600,7 +600,7 @@ jobs:
           QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
         run: scripts/e2e-shadow-commit.sh e2e-shadow
 
-      # WHAT THE QUEUE SELECTION WOULD HAVE SKIPPED (scripts/e2e-queue-observe.ts). Observation only:
+      # WHAT THE QUEUE SELECTION WOULD HAVE SKIPPED (scripts/e2e-queue/observe.ts). Observation only:
       # the shards above ran the whole tier, this reads their reports, computes the selection of the
       # what the group would put on main and records it on ci-state. Every step is continue-on-error and no job waits for
       # this one. `always()`: a red run is the one to observe. docs/e2e-queue-selection.md.
@@ -619,8 +619,8 @@ jobs:
           QUARANTINE_GIT_NAME: ${{ github.actor }}
           QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
         run: |
-          bun run scripts/e2e-queue-observe.ts record --head "${{ github.sha }}" --reports e2e-selection-reports --run "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" --out e2e-selection/record.json
-          scripts/e2e-shadow-commit.sh e2e-selection scripts/e2e-queue-observe.ts e2e-selection.json
+          bun run scripts/e2e-queue/observe.ts record --head "${{ github.sha }}" --reports e2e-selection-reports --run "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" --out e2e-selection/record.json
+          scripts/e2e-shadow-commit.sh e2e-selection scripts/e2e-queue/observe.ts e2e-selection.json
 
       # HOW LONG EACH SPEC TAKES IN THE QUEUE, for the plan of the next groups (GATE-46). The nightly runs
       # more tests per file: one spec weighed 1548 s there and 397 s here, and held a whole piece alone.
@@ -2408,11 +2408,11 @@ jobs:
               only=(--only only.json)
             fi
           fi
-          # THE QUEUE SELECTION, SWITCHED OFF (scripts/e2e-queue-select.ts). The repository variable
+          # THE QUEUE SELECTION, SWITCHED OFF (scripts/e2e-queue/select.ts). The repository variable
           # E2E_QUEUE_SELECT is not set; what must hold before setting it is in docs/e2e-queue-selection.md.
           # Any doubt or failure writes no only.json, and the plan is the whole tier.
           if [ "${{ github.event_name }}" = "merge_group" ] && [ "${E2E_QUEUE_SELECT:-}" = "1" ]; then
-            if bun run scripts/e2e-queue-select.ts --from-main --head "${{ github.sha }}" --plan-out only.json && [ -f only.json ]; then
+            if bun run scripts/e2e-queue/select.ts --from-main --head "${{ github.sha }}" --plan-out only.json && [ -f only.json ]; then
               only=(--only only.json)
             fi
           fi
