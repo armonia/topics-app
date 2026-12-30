@@ -72,6 +72,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native/turn-host
+          # A pull request reads main's entry and saves none (GATE-45).
+          save-if: ${{ github.event_name == 'push' }}
       - name: Native turns on Windows
         if: runner.os == 'Windows'
         shell: bash
