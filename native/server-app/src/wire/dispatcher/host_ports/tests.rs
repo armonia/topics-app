@@ -362,6 +362,7 @@ mod auto_model;
 
 /// The open-question slot is a list of openings: it must cross the host to the
 /// task service, and empty the old wording too.
+/// @covers THREAD-08
 #[test]
 fn a_slot_of_two_openings_leaves_one_row_through_the_store() {
     let folder = folder();
