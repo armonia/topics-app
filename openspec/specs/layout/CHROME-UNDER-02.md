@@ -4,7 +4,8 @@ Con le tab di lato, e sul telefono, il titolo a riposo non ha fondo. Quando qual
 UN velo SHALL coprire tutta la riga del titolo, da un lato all'altro: lascia intravedere
 ciò che passa, e SHALL finire netto col piede della barra, senza sfumare (30/12). Ciò che passa SHALL tenere il suo bordo:
 il velo è al 94% del colore della pagina con una sfocatura di 2px, perché una larga allarga un blocco scuro in un alone
-grigio, che è una sfumatura per un'altra strada. Lo stesso vetro SHALL valere per ogni barra che ha righe dietro: titolo,
+grigio, che è una sfumatura per un'altra strada. Sotto i 768px il velo SHALL essere pieno e senza sfocatura: lì la testata è
+larga quanto il testo, e anche una traccia di un blocco scuro si legge come un riquadro dietro il titolo. Lo stesso vetro SHALL valere per ogni barra che ha righe dietro: titolo,
 tasti in basso, testa e piede della colonna, teste delle colonne in bacheca, piede della chat. Ha il
 colore della pagina che sta sotto. Tornati in cima SHALL sparire. Il titolo e i comandi NON SHALL avere un fondo
 loro sopra il testo: un riquadro taglia le parole dove finisce, e mezza parola si legge
