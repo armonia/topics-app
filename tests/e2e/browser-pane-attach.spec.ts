@@ -198,8 +198,7 @@ async function leaveBrowserInBackground(
 ): Promise<void> {
   await bringTabForward(projectTab(page, path));
   const browser = innerTab(page, `browser:${topicId}`);
-  await expect(browser).toBeVisible({ timeout: 15_000 });
-  await browser.click();
+  await bringTabForward(browser);
   await expect(browser).toHaveAttribute("data-active", "true");
   await expect
     .poll(() => watch.opensSince(0), { timeout: 15_000, message: "the browser, shown, mounts and attaches its pane socket" })
