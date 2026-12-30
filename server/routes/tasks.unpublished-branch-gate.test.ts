@@ -45,7 +45,7 @@ async function deliver(opts: { pushBranch?: boolean; pulls?: string; muteOrigin?
 
     const db = freshDb();
     const probe = probeWithRunner(card, async (cmd, cwd) =>
-      cmd[0] === "gh" ? { code: 0, out: opts.pulls ?? "[]" } : spawnCapped(cmd, cwd));
+      cmd[0] === "gh" ? { code: 0, out: opts.pulls ?? "[]", err: "" } : spawnCapped(cmd, cwd));
     const router = createTasksRouter(makeCtx(db, []), undefined, {
       repoRootFor: () => card,
       listRepoRoots: () => [other],

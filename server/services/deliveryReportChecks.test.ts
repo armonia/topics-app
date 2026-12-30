@@ -587,7 +587,7 @@ describe("a cure on a branch of another repo: published or not", () => {
         if (opts.muteOrigin) g(otherRepo, "remote", "set-url", "origin", join(scratch, "gone.git"));
         const report = `Fatto in ${otherRepo}: commit ${sha}.`;
         const probe = probeWithRunner(cardRepo, async (cmd, cwd) =>
-          cmd[0] === "gh" ? { code: 0, out: opts.pulls } : spawnCapped(cmd, cwd));
+          cmd[0] === "gh" ? { code: 0, out: opts.pulls, err: "" } : spawnCapped(cmd, cwd));
         const answers = await probe.prepare!([report], { knownRoots: [otherRepo] });
         return { refusal: unpublishedRefusal([report], answers), codes: checkReport(report, answers).map((f) => f.code) };
       } finally {
