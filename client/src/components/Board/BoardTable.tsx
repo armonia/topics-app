@@ -21,7 +21,7 @@ import { taskWaitsOnPerson } from './boardLanes';
 import { COLUMNS_ROW_LIST } from './boardGeometry';
 import { DEFAULT_TABLE_SORT, nextTableSort, sortTableTasks, tableLayout, type TableSort, type TableSortKey } from './boardTableModel';
 import type { GroupKey, GroupNode } from './boardGrouping';
-import { PRIORITY_DOT, PRIORITY_LABEL } from './constants';
+import { PRIORITY_DOT, priorityLabel } from './constants';
 import { DraftCard } from './DraftCard';
 import type { DraftPreview } from './draftPreview';
 import { GroupedBoard } from './GroupedBoard';
@@ -133,9 +133,9 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
           {/* The card's own owner chip, always with its name: the column is there to read who. Not a door to the chat here, a click on the row opens the task. */}
           <OriginChipView chip={{ ...chip, label: ownerName, openTopicId: null }} />
         </span>
-        <span role="cell" data-col="priority" className={`${CELL} ${layout.extra} text-app-text-secondary`} title={PRIORITY_LABEL[task.priority] ?? String(task.priority)}>
+        <span role="cell" data-col="priority" className={`${CELL} ${layout.extra} text-app-text-secondary`} title={priorityLabel(tr, task.priority) ?? String(task.priority)}>
           <span className={`h-2 w-2 shrink-0 rounded-full ${PRIORITY_DOT[task.priority] ?? PRIORITY_DOT[2]}`} />
-          <span className="truncate">{PRIORITY_LABEL[task.priority] ?? task.priority}</span>
+          <span className="truncate">{priorityLabel(tr, task.priority) ?? task.priority}</span>
         </span>
         <span role="cell" data-col="updated" className={`flex ${CELL} whitespace-nowrap text-mini text-app-text-secondary`} title={new Date(task.updatedAt).toLocaleString()}>
           <UpdatedAgo iso={task.updatedAt} />
