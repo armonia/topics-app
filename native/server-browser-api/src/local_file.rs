@@ -89,10 +89,11 @@ fn serve_local_path<'a>(url: &str, files: Option<&'a dyn LocalFiles>) -> Result<
 }
 
 /// `toServableUrl` for the engine's own navigations: the URL to load instead of
-/// a local file, `None` to go on with `url` as it is.
+/// a local file, `None` to go on with `url` as it is. A reference already served
+/// comes from a phone, which leaves the origin to whoever loads the page.
 pub fn servable_url(url: &str, files: &dyn LocalFiles) -> Result<Option<String>, String> {
     if url.starts_with(MEDIA_REF_PREFIX) {
-        return Ok(None);
+        return Ok(Some(format!("{}{url}", files.origin().trim_end_matches('/'))));
     }
     Ok(serve_local_path(url, Some(files))?.map(|(reference, files)| format!("{}{reference}", files.origin().trim_end_matches('/'))))
 }

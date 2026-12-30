@@ -139,6 +139,13 @@ echo 'sleep 60' >"$CASE/step.sh"
 run_step
 check "red gates: exit 1, gates named" bash -c '[ "$1" -eq 1 ] && grep -qF "fermato: gates rosso" "$2"' _ "$RC" "$CASE/out"
 
+# 2b. In the merge queue too: no pull request runs the e2e since 18/12/2026.
+new_case red-gates-queue
+jobs_json in_progress null completed failure >"$FAKE_API/body.2"
+echo 'sleep 60' >"$CASE/step.sh"
+EVENT=merge_group run_step
+check "red gates in a merge group: exit 1, gates named" bash -c '[ "$1" -eq 1 ] && grep -qF "fermato: gates rosso" "$2"' _ "$RC" "$CASE/out"
+
 # 3. A step that ignores SIGTERM is killed after the grace.
 new_case deaf
 jobs_json completed failure in_progress null >"$FAKE_API/body"
@@ -246,7 +253,7 @@ run_step
 check "rate limit: stops asking after one call, exit 0" bash -c '[ "$1" -eq 0 ] && [ "$2" -eq 1 ]' _ "$RC" "$(calls)"
 check "rate limit: says so" said "100 API requests left on the token (reserve 250)"
 
-# 11. Not a pull request: no API call at all, the plain shell.
+# 11. A push: no API call at all, the plain shell.
 new_case push
 jobs_json completed failure completed failure >"$FAKE_API/body"
 echo 'sleep 1; exit 5' >"$CASE/step.sh"
