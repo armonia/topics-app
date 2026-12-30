@@ -52,14 +52,14 @@ export async function expectSameText(before: Written, field: Locator, why: strin
   expect(Math.abs(after.size - before.size), `${why}: same size`).toBeLessThanOrEqual(0.1);
 }
 
-/** The field's box once it has stopped widening. */
+/** The box of a surface once it has stopped widening and moving. */
 export async function settledField(field: Locator): Promise<Box> {
   await expect(field).toBeVisible();
-  let last = -1;
+  let last: Box = { x: -1, y: -1, width: -1, height: -1 };
   await expect.poll(async () => {
-    const { width } = await boxOf(field);
-    const still = Math.abs(width - last) < 0.1;
-    last = width;
+    const now = await boxOf(field);
+    const still = Math.abs(now.width - last.width) + Math.abs(now.x - last.x) + Math.abs(now.y - last.y) < 0.1;
+    last = now;
     return still;
   }, { intervals: [120] }).toBe(true);
   return boxOf(field);

@@ -154,15 +154,15 @@ test.describe("TABSHEET: the tab is the command surface", () => {
     const address = page.getByTestId("browser-tab-address-input");
 
     // 1. THE RIGHT CLICK OPENS THE SHEET, from the commands door: the focus on
-    //    the first command that can be used (Back is out: this page has no
-    //    history), no address field in it (there is one, and it is the tab),
+    //    the first icon that can be used, no address field in it (there is one, and it is the tab),
     //    no suggestion, and no cursor menu anywhere.
     await browserTab.click({ button: "right" });
     await expect(sheet).toBeVisible();
     await expect(sheet).toHaveAttribute("data-door", "commands");
     await expect(sheet).toHaveAttribute("data-pane-type", "browser");
     await expect(page.locator('[role="menu"]:not([data-testid="tab-sheet-commands"])'), "no cursor menu").toHaveCount(0);
-    await expect(page.locator('[data-testid="tab-sheet-commands"] [role="menuitem"]:not([disabled])').first()).toBeFocused();
+    // Counted, not named: Back lights up when the page says it has a history.
+    await expect(page.locator('[data-testid="tab-sheet-strip-gestures"] [role="menuitem"]:focus')).toHaveCount(1);
     await expect(address, "the commands have no address field").toHaveCount(0);
     await expect(page.getByTestId("tab-address-suggestions")).toHaveCount(0);
 

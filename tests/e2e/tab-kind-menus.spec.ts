@@ -413,6 +413,8 @@ test.describe("a chat, a terminal, and what every tab has", () => {
     await goToApp(page);
     const tab = page.locator(`[role="tab"][data-pane-id="${id}"]`).first();
     await expect(tab).toBeVisible({ timeout: 30_000 });
+    // The chat is drawn: its search is a row of the sheet only from then on.
+    await expect(page.getByTestId("chat-message-input").filter({ visible: true })).toBeVisible({ timeout: 20_000 });
     // Away from where the sheet opens: this is about the keyboard alone.
     await page.mouse.move(2, 890);
     await tab.focus();
