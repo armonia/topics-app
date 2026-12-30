@@ -41,6 +41,7 @@ import { bridgeIdsOfTopic, resetBridgeTopicMapCacheForTests, sessionKeyOfBridgeT
 import { createExternalSessionsService } from "../../../server/services/external-sessions";
 import * as finished from "../../../server/services/finished-session-archive";
 import { cardRequestSources, createChatRequestAudit } from "../../../server/services/request-audit";
+import { compareSteeredChats } from "./steered-chats";
 import { withPersonAsks } from "../../../server/lib/verbatim-asks";
 import { parsePhrases, readClosePhrase } from "../../../shared/close-phrase";
 import { purgeTopicBrowserState } from "../../../server/services/topic-browser-teardown";
@@ -780,6 +781,7 @@ test("the requests of a message: same sources, same prompt, same gate", async ()
   expect(prompts.length).toBe(3);
   expect(await rust("requestAudit", { db: path, taskId: "c1", sessionKey: "long", answers, passes: 1, mandate, now, asks: [] }))
     .toMatchObject({ held: kept, prompts, said: [] });
+  await compareSteeredChats(db, gate, prompts, (chat) => { turn = 0; return rust("requestAudit", { db: path, taskId: `card-${chat}`, sessionKey: chat, answers, passes: 1, mandate, now, asks: [] }); });
   db.close();
 });
 

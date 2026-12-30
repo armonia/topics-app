@@ -130,6 +130,17 @@ const personWords = (rows: readonly Row[]): string[] => rows.flatMap((r) => {
   return text ? [`${dated(r.at)}${text}`] : [];
 });
 
+/**
+ * How a message joined a turn already running (CHAT-QUEUE-08): the assistant row that
+ * answered it, written BEFORE it, or null when the mark names none. Undefined = it did not.
+ */
+function steeredInto(marks: string | null): string | null | undefined {
+  try {
+    const mark = (JSON.parse(marks ?? "[]") as Array<{ kind?: unknown; into?: unknown } | null>).find((b) => b?.kind === "steered");
+    return mark && (typeof mark.into === "string" && mark.into ? mark.into : null);
+  } catch { return undefined; }
+}
+
 /** When the person wrote it, to the minute: a span like "the last 29 days" is counted from there. */
 function dated(at: unknown): string {
   const m = typeof at === "string" ? /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)/.exec(at) : null;
@@ -169,16 +180,16 @@ function cardsOf(db: Database, sessionKey: string, messageIds: readonly string[]
   return rows.map((c) => `${c.id} [${c.status}] ${c.text}${note("outcome", c.outcome, MAX_OUTCOME_CHARS)}${c.comment === c.outcome ? "" : note("this chat wrote there", c.comment, MAX_COMMENT_CHARS)}`).join("\n");
 }
 
-/** The message a card was born from, or null when it was not (or the message is gone). */
-function cardOrigin(db: Database, taskId: string): { id: string; sessionKey: string; position: number; requests: string } | null {
+/** The message a card was born from, or null when it was not (or the message is gone). `into` = the row that answered it, when it is before it. */
+function cardOrigin(db: Database, taskId: string): { id: string; sessionKey: string; position: number; requests: string; into: string | null } | null {
   const card = db.query("SELECT created_source AS source FROM tasks WHERE id = ?").get(taskId) as { source: string | null } | null;
   const id = card?.source?.startsWith("message:") ? card.source.slice("message:".length).trim() : "";
   if (!id) return null;
-  const origin = db.query("SELECT session_key AS sessionKey, sort_order AS position, content, timestamp AS at FROM messages WHERE id = ?")
-    .get(id) as { sessionKey: string; position: number; content: unknown; at: string | null } | null;
+  const origin = db.query("SELECT session_key AS sessionKey, sort_order AS position, content, timestamp AS at, " + MARKS + " FROM messages WHERE id = ?")
+    .get(id) as { sessionKey: string; position: number; content: unknown; at: string | null; marks: string | null } | null;
   const requests = origin ? decodeCol(origin.content)?.trim() : "";
   if (!origin || !requests) return null;
-  return { id, sessionKey: origin.sessionKey, position: origin.position, requests: `${dated(origin.at)}${requests}` };
+  return { id, sessionKey: origin.sessionKey, position: origin.position, requests: `${dated(origin.at)}${requests}`, into: steeredInto(origin.marks) ?? null };
 }
 
 /** Does the card name a message that is not there any more? Its requests are then checked on the card alone. */
@@ -191,12 +202,12 @@ export function cardOriginLost(db: Database, taskId: string): boolean {
 export function cardRequestSources(db: Database, taskId: string): RequestSources | null {
   const origin = cardOrigin(db, taskId);
   if (!origin) return null;
-  const after = rowsOf(db, origin.sessionKey, origin.position);
-  const delivered = deliveredFrom(exchangesOf(after, { asked: [origin.requests], ran: new Set(), said: [] }), 0);
+  const read = rowsOf(db, origin.sessionKey, origin.position, origin.into);
+  const delivered = deliveredFrom(exchangesOf(read, { asked: [origin.requests], ran: new Set(), said: [] }), 0);
   return {
     requests: origin.requests,
     otherCards: cardsOf(db, origin.sessionKey, [origin.id], taskId),
-    later: personWords(after).join("\n\n"),
+    later: personWords(read.filter((r) => r.position > origin.position)).join("\n\n"),
     ...(delivered ? { delivered } : {}),
   };
 }
@@ -301,35 +312,52 @@ function stretchesOf(exchanges: readonly Exchange[]): Stretch[] {
 
 type ChatReading = RequestSources & { delivered: string; asks: number[] };
 
-type ChatRow = Row & { id: string; toolCalls: unknown; blocks: unknown };
+type ChatRow = Row & { id: string; position: number; toolCalls: unknown; blocks: unknown };
 
-/** The rows of a chat after `after`, in order. */
-function rowsOf(db: Database, sessionKey: string, after: number | null = null): ChatRow[] {
+/** The rows of a chat after `after`, in order; from the assistant row `into` on, when it comes before. */
+function rowsOf(db: Database, sessionKey: string, after: number | null = null, into: string | null = null): ChatRow[] {
   return db.query(
-    `SELECT id, role, content, timestamp AS at, ${MARKS}, client_message_id AS key, tool_calls AS toolCalls, CASE WHEN role = 'assistant' THEN blocks END AS blocks
-       FROM messages WHERE session_key = ?1 AND (?2 IS NULL OR sort_order > ?2) ORDER BY sort_order, rowid`,
-  ).all(sessionKey, after) as ChatRow[];
+    `SELECT id, sort_order AS position, role, content, timestamp AS at, ${MARKS}, client_message_id AS key, tool_calls AS toolCalls, CASE WHEN role = 'assistant' THEN blocks END AS blocks
+       FROM messages WHERE session_key = ?1 AND (?2 IS NULL OR sort_order > ?2
+          OR sort_order >= (SELECT sort_order FROM messages WHERE id = ?3 AND session_key = ?1 AND role = 'assistant')) ORDER BY sort_order, rowid`,
+  ).all(sessionKey, after, into) as ChatRow[];
 }
 
-/** The rows cut into exchanges; `first` is one already open, for a reading that starts at its message. */
+/**
+ * The rows cut into exchanges; `first` is one already open, for a reading that starts at its message.
+ * A steered message is stored after the row that answered it: it is asked in the exchange that holds that row,
+ * or its answer would stand under an earlier number and the request would read as missing.
+ */
 function exchangesOf(rows: readonly ChatRow[], first?: Exchange): Exchange[] {
   const exchanges: Exchange[] = first ? [first] : [];
+  const holder = new Map<string, number>();
   let answered = false;
-  for (const row of rows) {
+  const hear = (row: ChatRow, open: Exchange) => {
+    holder.set(row.id, exchanges.length - 1);
+    const commands = commandsOf(row.toolCalls, row.blocks);
+    // A command run again moves to where it ran last.
+    for (const line of commands) { open.ran.delete(line); open.ran.add(line); }
+    const text = decodeCol(row.content)?.trim() ?? "";
+    if (text) open.said.push(text);
+    if (text || commands.length > 0) answered = true;
+  };
+  for (const [i, row] of rows.entries()) {
     const [words] = personWords([row]);
     const open = exchanges.at(-1);
-    if (words) {
+    const into = words ? steeredInto(row.marks) : undefined;
+    if (words && into !== undefined && open) {
+      exchanges[holder.get(into ?? "") ?? exchanges.length - 1]!.asked.push(words);
+    } else if (words && into !== undefined) {
+      // Nobody had asked anything yet (a wake, a mandate): the exchange opens with the turn it joined.
+      const opened: Exchange = { asked: [words], ran: new Set(), said: [] };
+      exchanges.push(opened);
+      const from = rows.findIndex((r) => r.id === into && r.role === "assistant");
+      for (const r of from < 0 ? [] : rows.slice(from, i)) if (r.role === "assistant") hear(r, opened);
+    } else if (words) {
       if (answered || !open) exchanges.push({ asked: [words], ran: new Set(), said: [] });
       else open.asked.push(words);
       answered = false;
-    } else if (row.role === "assistant" && open) {
-      const commands = commandsOf(row.toolCalls, row.blocks);
-      // A command run again moves to where it ran last.
-      for (const line of commands) { open.ran.delete(line); open.ran.add(line); }
-      const text = decodeCol(row.content)?.trim() ?? "";
-      if (text) open.said.push(text);
-      if (text || commands.length > 0) answered = true;
-    }
+    } else if (row.role === "assistant" && open) hear(row, open);
   }
   return exchanges;
 }

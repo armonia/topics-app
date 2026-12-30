@@ -345,6 +345,52 @@ describe("only the person's words are requests", () => {
   });
 });
 
+describe("a message steered into a running turn", () => {
+  const into = [{ kind: "steered", into: "a1" }];
+  const shown = async (db: Database) => {
+    const prompts = new Set<string>();
+    await createChatRequestAudit({ db, nonce: () => "n1", say: () => {}, judge: async (p) => { prompts.add(p); return { kind: "ok", note: "", requests: ["#1 all: done", "#2 all: done"] }; } })(["s"]);
+    expect(prompts.size).toBe(1);
+    const block = (name: string) => [...prompts][0]!.split(`<<<${name}-n1\n`)[1]?.split(`\n${name}-n1>>>`)[0] ?? "";
+    return { asked: block("MESSAGE"), delivered: block("DELIVERED") };
+  };
+
+  test("is asked with the answer it joined, not under a number of its own", async () => {
+    const { db, say } = world();
+    say("m2", "user", "use port 2222", into);
+    expect(await shown(db)).toEqual({ asked: `#1 ${ASK}\n\nuse port 2222`, delivered: "#1\nDone: button, csv, dark mode, search. You can close it." });
+  });
+
+  test("leaves the next message to open an exchange of its own", async () => {
+    const { db, say } = world();
+    say("m2", "user", "use port 2222", into);
+    say("m3", "user", "and the footer");
+    expect((await shown(db)).asked).toBe(`#1 ${ASK}\n\nuse port 2222\n\n#2 and the footer`);
+  });
+
+  test("keeps its answer when nobody had asked for that turn", async () => {
+    const { db, say } = world();
+    db.run("DELETE FROM messages WHERE id = 'm1'");
+    say("m2", "user", "use port 2222", into);
+    expect(await shown(db)).toEqual({ asked: "#1 use port 2222", delivered: "#1\nDone: button, csv, dark mode, search. You can close it." });
+  });
+
+  test("a card born from it is shown the answer, and as newer words only what came after it", () => {
+    const { db, say } = world();
+    say("m2", "user", "use port 2222", into);
+    say("m3", "user", "and the footer");
+    db.run("INSERT INTO tasks (id, text, status, created_source) VALUES ('c1', 'the port', 'review', 'message:m2')");
+    expect(cardRequestSources(db, "c1")).toEqual({ requests: "use port 2222", otherCards: "", later: "and the footer", delivered: "#1\nDone: button, csv, dark mode, search. You can close it." });
+  });
+
+  test("stays a request with no answer when the turn was stopped with no words", async () => {
+    const { db, say } = world();
+    db.run("UPDATE messages SET content = '' WHERE id = 'a1'");
+    say("m2", "user", "use port 2222", into);
+    expect(await shown(db)).toEqual({ asked: `#1 ${ASK}\n\nuse port 2222`, delivered: "" });
+  });
+});
+
 describe("a person who writes while the model judges", () => {
   test("is not told anything, and the chat is not archived in that pass", async () => {
     for (const answer of ["ok", "reject"] as const) {

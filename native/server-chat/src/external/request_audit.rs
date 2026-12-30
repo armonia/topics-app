@@ -41,6 +41,15 @@ struct Said {
     marks: Option<String>,
     at: Option<String>,
     key: Option<String>,
+    position: Option<f64>,
+}
+
+/// How a message joined a turn already running (CHAT-QUEUE-08): the assistant row that
+/// answered it, written BEFORE it, or `Some(None)` when the mark names none. `None` = it did not.
+fn steered_into(marks: Option<&str>) -> Option<Option<String>> {
+    let marks: Value = serde_json::from_str(marks?).ok()?;
+    let mark = marks.as_array()?.iter().find(|b| b["kind"] == "steered")?;
+    Some(mark["into"].as_str().filter(|id| !id.is_empty()).map(str::to_string))
 }
 
 /// When the person wrote it, to the minute: a span like "the last 29 days" is counted from there.
@@ -67,6 +76,7 @@ fn said(row: &Row) -> rusqlite::Result<Said> {
         marks: row.get::<_, Option<String>>(3)?,
         at: row.get::<_, Option<String>>(4)?,
         key: row.get::<_, Option<String>>(5)?,
+        position: row.get::<_, Option<f64>>(8)?,
     })
 }
 
@@ -131,6 +141,8 @@ struct Origin {
     position: Option<f64>,
     /// The message as the person wrote it, dated.
     requests: String,
+    /// The row that answered it, when that row is before it.
+    into: Option<String>,
 }
 
 /// The message a card was born from, or `None` when it was not (or the message is gone).
@@ -142,12 +154,13 @@ fn card_origin(db: &Connection, task_id: &str) -> rusqlite::Result<Option<Origin
         return Ok(None);
     }
     let origin = db
-        .query_row("SELECT session_key, sort_order, content, timestamp FROM messages WHERE id = ?", [id], |r| {
-            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<f64>>(1)?, content(r, 2)?, r.get::<_, Option<String>>(3)?))
+        .query_row(&format!("SELECT session_key, sort_order, content, timestamp, {MARKS} FROM messages WHERE id = ?"), [id], |r| {
+            let into = steered_into(r.get::<_, Option<String>>(4)?.as_deref()).flatten();
+            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<f64>>(1)?, content(r, 2)?, r.get::<_, Option<String>>(3)?, into))
         })
         .optional()?;
-    let Some((session_key, position, requests, at)) = origin.filter(|(_, _, text, _)| !text.is_empty()) else { return Ok(None) };
-    Ok(Some(Origin { id: id.to_string(), session_key: session_key.unwrap_or_default(), position, requests: format!("{}{requests}", dated(at.as_deref())) }))
+    let Some((session_key, position, requests, at, into)) = origin.filter(|(_, _, text, ..)| !text.is_empty()) else { return Ok(None) };
+    Ok(Some(Origin { id: id.to_string(), session_key: session_key.unwrap_or_default(), position, requests: format!("{}{requests}", dated(at.as_deref())), into }))
 }
 
 /// The words of the message a card was born from, empty when there is none.
@@ -165,11 +178,12 @@ pub fn card_origin_lost(db: &Connection, task_id: &str) -> rusqlite::Result<bool
 
 /// The sources of a card born from a message, or `None` when `card_origin` finds none.
 pub fn card_request_sources(db: &Connection, task_id: &str) -> rusqlite::Result<Option<RequestSources>> {
-    let Some(Origin { id, session_key, position, requests }) = card_origin(db, task_id)? else { return Ok(None) };
-    let after = rows_of(db, &session_key, position)?;
+    let Some(Origin { id, session_key, position, requests, into }) = card_origin(db, task_id)? else { return Ok(None) };
+    let read = rows_of(db, &session_key, position, into.as_deref())?;
     let first = Exchange { asked: vec![requests.clone()], ..Exchange::default() };
-    let delivered = delivered_from(&exchanges_of(&after, Some(first)), 0);
-    let later: Vec<String> = after.iter().flat_map(|(row, _)| person_words(std::slice::from_ref(row))).collect();
+    let delivered = delivered_from(&exchanges_of(&read, Some(first)), 0);
+    let after = |row: &Said| position.is_none_or(|from| row.position.is_some_and(|at| at > from));
+    let later: Vec<String> = read.iter().filter(|(row, _)| after(row)).flat_map(|(row, _)| person_words(std::slice::from_ref(row))).collect();
     let other_cards = cards_of(db, &session_key, &[&id], task_id)?;
     Ok(Some(RequestSources { requests, other_cards, later: later.join("\n\n"), delivered }))
 }
@@ -205,38 +219,67 @@ pub struct ChatReading {
     pub asks: Vec<usize>,
 }
 
-/// The rows of a chat after `after`, in order, each with the commands it ran.
-fn rows_of(db: &Connection, session_key: &str, after: Option<f64>) -> rusqlite::Result<Vec<(Said, Vec<String>)>> {
+/// The rows of a chat after `after`, in order, each with the commands it ran; from the
+/// assistant row `into` on, when it comes before.
+fn rows_of(db: &Connection, session_key: &str, after: Option<f64>, into: Option<&str>) -> rusqlite::Result<Vec<(Said, Vec<String>)>> {
     let sql = format!(
-        "SELECT id, role, content, {MARKS}, timestamp, client_message_id, tool_calls, CASE WHEN role = 'assistant' THEN blocks END
-           FROM messages WHERE session_key = ?1 AND (?2 IS NULL OR sort_order > ?2) ORDER BY sort_order, rowid"
+        "SELECT id, role, content, {MARKS}, timestamp, client_message_id, tool_calls, CASE WHEN role = 'assistant' THEN blocks END, sort_order
+           FROM messages WHERE session_key = ?1 AND (?2 IS NULL OR sort_order > ?2
+             OR sort_order >= (SELECT sort_order FROM messages WHERE id = ?3 AND session_key = ?1 AND role = 'assistant')) ORDER BY sort_order, rowid"
     );
     let mut query = db.prepare(&sql)?;
-    let rows = query.query_map(params![session_key, after], |r| Ok((said(r)?, commands_of(parsed(r, 6)?, parsed(r, 7)?))))?.collect();
+    let rows = query.query_map(params![session_key, after, into], |r| Ok((said(r)?, commands_of(parsed(r, 6)?, parsed(r, 7)?))))?.collect();
     rows
 }
 
+/// What an assistant row ran and said goes into the open exchange; does it answer anything?
+fn hear(open: &mut Exchange, row: &Said, commands: &[String]) -> bool {
+    // A command run again moves to where it ran last.
+    for line in commands {
+        open.ran.retain(|seen| seen != line);
+        open.ran.push(line.clone());
+    }
+    if !row.text.is_empty() {
+        open.said.push(row.text.clone());
+    }
+    !row.text.is_empty() || !commands.is_empty()
+}
+
 /// The rows cut into exchanges; `first` is one already open, for a reading that starts at its message.
+/// A steered message is stored after the row that answered it: it is asked in the exchange that holds that row,
+/// or its answer would stand under an earlier number and the request would read as missing.
 fn exchanges_of(rows: &[(Said, Vec<String>)], first: Option<Exchange>) -> Vec<Exchange> {
     let mut exchanges: Vec<Exchange> = first.into_iter().collect();
+    let mut holder: HashMap<&str, usize> = HashMap::new();
     let mut answered = false;
-    for (row, commands) in rows {
+    for (i, (row, commands)) in rows.iter().enumerate() {
         if let Some(words) = person_words(std::slice::from_ref(row)).first() {
+            if let Some(into) = steered_into(row.marks.as_deref()) {
+                let into = into.unwrap_or_default();
+                if let Some(last) = exchanges.len().checked_sub(1) {
+                    let at = holder.get(into.as_str()).copied().unwrap_or(last);
+                    exchanges[at].asked.push(words.clone());
+                    continue;
+                }
+                // Nobody had asked anything yet (a wake, a mandate): the exchange opens with the turn it joined.
+                let mut opened = Exchange { asked: vec![words.clone()], ..Exchange::default() };
+                let from = rows[..i].iter().position(|(r, _)| r.id == into && r.role == "assistant").unwrap_or(i);
+                for (heard, commands) in rows[from..i].iter().filter(|(r, _)| r.role == "assistant") {
+                    holder.insert(&heard.id, 0);
+                    answered |= hear(&mut opened, heard, commands);
+                }
+                exchanges.push(opened);
+                continue;
+            }
             match exchanges.last_mut() {
                 Some(open) if !answered => open.asked.push(words.clone()),
                 _ => exchanges.push(Exchange { asked: vec![words.clone()], ..Exchange::default() }),
             }
             answered = false;
-        } else if let Some(open) = exchanges.last_mut().filter(|_| row.role == "assistant") {
-            // A command run again moves to where it ran last.
-            for line in commands {
-                open.ran.retain(|seen| seen != line);
-                open.ran.push(line.clone());
-            }
-            if !row.text.is_empty() {
-                open.said.push(row.text.clone());
-            }
-            answered |= !row.text.is_empty() || !commands.is_empty();
+        } else if row.role == "assistant" && !exchanges.is_empty() {
+            let at = exchanges.len() - 1;
+            holder.insert(&row.id, at);
+            answered |= hear(&mut exchanges[at], row, commands);
         }
     }
     exchanges
@@ -245,7 +288,7 @@ fn exchanges_of(rows: &[(Said, Vec<String>)], first: Option<Exchange>) -> Vec<Ex
 /// A whole chat, one entry per reading: what the person asked and the cards that may
 /// cover it, and what was answered. Empty when nobody asked anything.
 pub fn chat_request_sources(db: &Connection, session_key: &str) -> rusqlite::Result<Vec<ChatReading>> {
-    let rows = rows_of(db, session_key, None)?;
+    let rows = rows_of(db, session_key, None, None)?;
     let exchanges = exchanges_of(&rows, None);
     if exchanges.is_empty() {
         return Ok(Vec::new());
@@ -507,6 +550,54 @@ mod tests {
         .expect("cards");
         let sources = chat_request_sources(&db, "s").expect("read").remove(0).sources;
         assert_eq!(sources.other_cards, "c1 [done] the banner\nc2 [todo] search | this chat wrote there: also faster search");
+    }
+
+    const STEERED: Option<&str> = Some(r#"[{"kind":"steered","into":"a1"}]"#);
+
+    #[test]
+    fn a_steered_message_is_asked_with_the_answer_it_joined() {
+        let db = world();
+        say(&db, "m2", "user", "use port 2222", STEERED);
+        let mut read = chat_request_sources(&db, "s").expect("read");
+        assert_eq!(read.len(), 1);
+        let one = read.remove(0);
+        assert_eq!((one.sources.requests, one.asks), (format!("#1 {ASK}\n\nuse port 2222"), vec![1]));
+        assert!(one.sources.delivered.starts_with("#1\nDone: button"));
+        // The next message opens an exchange of its own.
+        say(&db, "m3", "user", "and the footer", None);
+        let next = chat_request_sources(&db, "s").expect("read").remove(0);
+        assert_eq!((next.sources.requests, next.asks), (format!("#1 {ASK}\n\nuse port 2222\n\n#2 and the footer"), vec![1, 2]));
+    }
+
+    #[test]
+    fn a_message_steered_into_a_turn_nobody_asked_for_keeps_its_answer() {
+        let db = world();
+        db.execute_batch("DELETE FROM messages WHERE id = 'm1'").expect("a wake's turn");
+        say(&db, "m2", "user", "use port 2222", STEERED);
+        let read = chat_request_sources(&db, "s").expect("read").remove(0);
+        assert_eq!(read.sources.requests, "#1 use port 2222");
+        assert!(read.sources.delivered.starts_with("#1\nDone: button"));
+    }
+
+    #[test]
+    fn a_card_born_from_a_steered_message_is_shown_its_answer() {
+        let db = world();
+        say(&db, "m2", "user", "use port 2222", STEERED);
+        say(&db, "m3", "user", "and the footer", None);
+        db.execute_batch("INSERT INTO tasks (id, text, status, created_source) VALUES ('c1', 'the port', 'review', 'message:m2');").expect("card");
+        let origin = card_request_sources(&db, "c1").expect("read").expect("sources");
+        assert_eq!((origin.requests.as_str(), origin.later.as_str()), ("use port 2222", "and the footer"));
+        assert_eq!(origin.delivered, "#1\nDone: button, csv, dark mode, search. You can close it.");
+    }
+
+    #[test]
+    fn a_message_steered_into_a_stopped_turn_stays_a_request_with_no_answer() {
+        let db = world();
+        db.execute_batch("UPDATE messages SET content = '' WHERE id = 'a1'").expect("a stopped turn");
+        say(&db, "m2", "user", "use port 2222", STEERED);
+        let read = chat_request_sources(&db, "s").expect("read").remove(0);
+        assert!(read.sources.requests.contains("use port 2222"));
+        assert_eq!(read.sources.delivered, "");
     }
 
     #[test]
