@@ -713,6 +713,8 @@ export default defineConfig({
         "**/board-decide-on-card.spec.ts",
         // The glass of the board's field and a line that wraps its figures: both are the shell's engine to draw.
         "**/board-composer-ground.spec.ts",
+        // The choices of a new card and the search of the bar are fitted on the words, which this engine draws at its own width.
+        "**/board-at-a-glance.spec.ts",
         "**/board-card-measure.spec.ts",
         "**/board-ask-while-working.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
