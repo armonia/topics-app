@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use topics_server_core::js;
-use topics_server_landing::ports::flow::{FlowCards, FlowHost, FlowNote, FlowScheduled, OutcomeRecord, ScheduledCard, ScheduledDoors, ScheduledOnMain, SenseAsk};
+use topics_server_landing::ports::flow::{FlowCards, FlowHost, FlowNote, FlowScheduled, OutcomeRecord, OutsideMain, ScheduledCard, ScheduledDoors, ScheduledOnMain, SenseAsk};
 use topics_server_landing::records::card_work_dirs;
 use topics_server_metering::review::api as review;
-use topics_server_metering::review::ports::{OnMain, PrCi, ReviewDoors};
+use topics_server_metering::review::ports::{BranchRest, OnMain, PrCi, ReviewDoors};
 use topics_server_native_agent::session::host_binary::{turn_host_binary, Lookup};
 use topics_server_tasks::reconciler::ReviewCi;
 
@@ -83,6 +83,13 @@ impl ReviewDoors for Pass<'_> {
             ScheduledOnMain::Undone => OnMain::Undone,
             ScheduledOnMain::Unclear => OnMain::Unclear,
         }))
+    }
+    fn outside_main(&mut self, _: &Card) -> Result<BranchRest, String> {
+        Ok(match self.doors.outside_main() {
+            OutsideMain::Nothing => BranchRest::Nothing,
+            OutsideMain::Commit(sha) => BranchRest::Commit(sha),
+            OutsideMain::Unknown => BranchRest::Unknown,
+        })
     }
     fn bounced_before(&mut self, _: &Card) -> Option<String> {
         self.doors.bounced_before()

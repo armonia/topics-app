@@ -41,7 +41,7 @@ import { createLandConflicts, closedOnPurpose, stayedClosedLine } from "./tasks-
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
-import { settleIfAlreadyLanded } from "./tasks-land-proof";
+import { restReason, settleIfAlreadyLanded, staysOpenNote } from "./tasks-land-proof";
 import { WORK_UNCLEAR, workOnPublishedMain, workTakenBackNote } from "../services/work-on-main";
 import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow, mergeVerdictStands, judgedWithNothingToLand, judgedCommitTag, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -570,6 +570,16 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           broadcastToAll({ type: "task:updated", projectId: c.projectId, task: svc.get(c.id, { projectId: c.projectId })?.task ?? fresh });
         }
         return work === "there" ? true : work === "gone" ? "undone" : "unclear";
+      }),
+      outsideMain: doors.outsideMain ?? (async (c) => {
+        if (!opts?.branchOutsideMain) return null;
+        const outside = await opts.branchOutsideMain(repo, c.deliveryBranch!, c.deliveryCommit!);
+        const fresh = outside ? svc.get(c.id, { projectId: c.projectId })?.task : null;
+        if (outside && fresh?.status === "review" && !inCiPhase(fresh)) {
+          svc.addComment({ taskId: c.id, author: "system", once: true, content: staysOpenNote(restReason(outside)) });
+          broadcastToAll({ type: "task:updated", projectId: c.projectId, task: svc.get(c.id, { projectId: c.projectId })?.task ?? fresh });
+        }
+        return outside;
       }),
       bouncedBefore: () => {
         const earlier = thread().filter((c) => c.content.includes(marker)).pop();
