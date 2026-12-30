@@ -10,6 +10,8 @@
 -- took it has written its row: whoever sends it again reuses that row. `wire`
 -- is set on one written to the agent CLI's stdin: the uuid the CLI names it by,
 -- so a server that restarts asks the CLI instead of sending it a second time.
+-- `stopped` marks one a person's Stop held before the turn read it: it goes with
+-- the chat's next turn, and no restart opens a turn for it.
 CREATE TABLE IF NOT EXISTS waiting_messages (
   session_key TEXT NOT NULL,
   message_key TEXT NOT NULL,
@@ -20,6 +22,7 @@ CREATE TABLE IF NOT EXISTS waiting_messages (
   body        TEXT NOT NULL,
   row_id      TEXT,
   wire        TEXT,
+  stopped     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (session_key, message_key)
 );
 

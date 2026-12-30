@@ -34,6 +34,8 @@ export interface WaitingMessage {
   wire?: { uuid: string; meta: unknown };
   /** Read back with a `wire` and not yet claimed by the turn that survived with the CLI. */
   restored?: boolean;
+  /** A person's Stop came before the running turn read it. The chat's next turn carries it; after a restart it opens none by itself. */
+  stopped?: boolean;
   /** Not written to the store: nobody was told it is taken, or another store keeps it. It is written once a turn binds it. */
   volatile?: boolean;
 }
@@ -57,16 +59,16 @@ function tryWrite(change: () => void): void {
 
 function save(sessionKey: string, w: WaitingMessage): void {
   db?.prepare(
-    `INSERT INTO waiting_messages (session_key, message_key, id, text, author, sender, body, row_id, wire) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(session_key, message_key) DO UPDATE SET row_id = COALESCE(excluded.row_id, row_id), id = excluded.id, wire = excluded.wire`,
-  ).run(sessionKey, w.key, w.id, w.text, w.author == null ? null : JSON.stringify(w.author), JSON.stringify(w.sender), JSON.stringify(w.body), w.row ?? null, w.wire ? JSON.stringify(w.wire) : null);
+    `INSERT INTO waiting_messages (session_key, message_key, id, text, author, sender, body, row_id, wire, stopped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(session_key, message_key) DO UPDATE SET row_id = COALESCE(excluded.row_id, row_id), id = excluded.id, wire = excluded.wire, stopped = excluded.stopped`,
+  ).run(sessionKey, w.key, w.id, w.text, w.author == null ? null : JSON.stringify(w.author), JSON.stringify(w.sender), JSON.stringify(w.body), w.row ?? null, w.wire ? JSON.stringify(w.wire) : null, w.stopped ? 1 : 0);
 }
 
 /** Every message the store holds, by chat, in the order their rows stand, the ones without a row last and in order of arrival. */
 export function storedLine(): Array<{ sessionKey: string; waiting: WaitingMessage }> {
   if (!db) return [];
   const rows = db.query(
-    `SELECT w.session_key, w.message_key, w.id, w.text, w.author, w.sender, w.body, w.row_id, w.wire FROM waiting_messages w
+    `SELECT w.session_key, w.message_key, w.id, w.text, w.author, w.sender, w.body, w.row_id, w.wire, w.stopped FROM waiting_messages w
        LEFT JOIN messages m ON m.id = w.row_id ORDER BY w.session_key, m.sort_order IS NULL, m.sort_order, w.rowid`,
   ).all() as Array<Record<string, string | null>>;
   return rows.map((r) => ({
@@ -77,6 +79,7 @@ export function storedLine(): Array<{ sessionKey: string; waiting: WaitingMessag
       sender: JSON.parse(r.sender!), body: JSON.parse(r.body!),
       ...(r.row_id ? { row: r.row_id } : {}),
       ...(r.wire ? { wire: JSON.parse(r.wire) as WaitingMessage["wire"] } : {}),
+      ...(Number(r.stopped) ? { stopped: true } : {}),
     },
   }));
 }
@@ -136,6 +139,18 @@ export function releaseLine(sessionKey: string, key: string): void {
   tryWrite(() => save(sessionKey, listed));
 }
 
+/** A person's Stop came before the turn read it: it waits, on disk, for the chat's next turn. */
+export function holdForStop(sessionKey: string, key: string): void {
+  const listed = getWaiting(sessionKey, key);
+  if (!listed) return;
+  listed.taken = false;
+  listed.restored = false;
+  listed.volatile = false;
+  listed.stopped = true;
+  delete listed.wire;
+  tryWrite(() => save(sessionKey, listed));
+}
+
 /**
  * Back in line as the store held it: nothing to write. One the CLI was given
  * stays taken, so no turn carries it while the CLI may still read it.
@@ -174,9 +189,9 @@ export function settleLine(sessionKey: string, key: string): void {
   if (!getWaiting(sessionKey, key)?.row) leaveLine(sessionKey, key);
 }
 
-/** What a turn holds leaves the line: the person stopped it. */
+/** What a turn holds leaves the line: the person stopped it. A steered message it has not read has no row, and is not the turn's yet. */
 export function dropTakenLine(sessionKey: string): void {
-  for (const waiting of [...(lines.get(sessionKey) ?? [])]) if (waiting.taken) leaveLine(sessionKey, waiting.key);
+  for (const waiting of [...(lines.get(sessionKey) ?? [])]) if (waiting.taken && waiting.row) leaveLine(sessionKey, waiting.key);
 }
 
 /** May the turn that `body` asks for carry this message too? */
@@ -202,6 +217,7 @@ export function takeLine(sessionKey: string, ownKey: string | null, ownRow: stri
     else if (ridesWith(waiting, body)) (own ? after : before).push(waiting);
     else continue;
     waiting.taken = true;
+    waiting.stopped = false;
   }
   return { before, after, ...(own ? { own } : {}) };
 }

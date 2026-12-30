@@ -3292,7 +3292,9 @@ from the database SHALL place it before that turn's answer.
 Nothing SHALL be lost or read twice. A message the turn never read SHALL go as
 a turn of its own once the session is free, with the same key, author and
 sender kind, unless the chat was archived meanwhile. A person's Stop SHALL hold
-it instead (Stop stops), after a server restart too. A turn cut after a message
+it instead (Stop stops): it stays in the chat's line, on disk, and the chat's
+next turn carries it. A held message SHALL open no turn by itself, after a server
+restart too. A turn cut after a message
 was steered into it SHALL be resumed as if that row were not there; the same
 holds wherever "the person's last row" is read: a turn adopted after a restart
 keeps writing into its own row, a resent row keeps its marks, and Retry resends
@@ -3304,7 +3306,7 @@ of it (pending, taken, returned, held, unknown, failed) and, once written, its
 row id. Without `steer: true` CHAT-QUEUE-07 applies unchanged.
 
 A running claude-code turn SHALL take the message too: it is written on the
-CLI's stdin during the turn and read at the next tool boundary, and it counts as
+CLI's stdin during the turn, with the note of its `@` mentions, and read at the next tool boundary, and it counts as
 taken only when the CLI says `command_lifecycle started`. One the CLI has not
 started when the turn ends SHALL be taken back (`cancel_async_message`) and go
 as a turn of its own. A running turn that takes no messages (a turn the CLI
@@ -3331,6 +3333,8 @@ in CHAT-QUEUE-09 and answered 202 `queued`.
 - **GIVEN** a steered message the turn never read
 - **WHEN** the person presses Stop
 - **THEN** the message is held, not sent
+- **AND** after a server restart it is still in line and no turn has started
+- **AND** the chat's next turn carries it, once
 
 #### Scenario: A resend while it waits
 - **GIVEN** a steered message still waiting

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
-use topics_server_chat::api::{SteerItem, SteerOutcome, SteerTarget, TurnSteer};
+use topics_server_chat::api::{model_words, SteerItem, SteerOutcome, SteerTarget, TurnSteer};
 use topics_server_core::js;
 
 use super::Inner;
@@ -67,15 +67,18 @@ impl Steering {
         steer.forward_to(
             &target,
             Arc::new(move |item: SteerItem| {
-                let Some(engine) = engine.upgrade() else { return };
+                let (engine, chat, session) = (engine.clone(), chat.clone(), session.clone());
                 let uuid = uuid::Uuid::new_v4().to_string();
-                let line = json!({ "type": "user", "uuid": uuid, "message": { "role": "user", "content": item.text } });
-                // Listed before anything else: a turn that ends from here on takes it back and does
-                // not hand it to the next one. Kept with the message before the CLI has it: a
-                // server that dies from here on asks the CLI.
+                // Listed here, under the queue's lock: a turn that ends from now on takes it back and
+                // does not hand it to the next one.
                 lock(&sent).insert(uuid.clone(), item.clone());
-                chat.written(&session, &item, &uuid);
-                engine.with(id, |_, rec| rec.pp.io.write_stdin(&format!("{}\n", js::stringify(&line)), None));
+                Box::new(move || {
+                    let Some(engine) = engine.upgrade() else { return };
+                    let line = json!({ "type": "user", "uuid": uuid, "message": { "role": "user", "content": model_words(&item) } });
+                    // Kept with the message before the CLI has it: a server that dies from here on asks the CLI.
+                    chat.written(&session, &item, &uuid);
+                    engine.with(id, |_, rec| rec.pp.io.write_stdin(&format!("{}\n", js::stringify(&line)), None));
+                })
             }),
         );
         Some(Self { steer, fate: Fate::Live(target), session_key: key.to_owned(), written, said })
@@ -132,6 +135,10 @@ impl Steering {
 
     /// The turn is over. `stopped`: how, when it did not end by itself.
     pub(super) async fn close(mut self, inner: &Arc<Inner>, id: u64, stopped: Option<AbortReason>) {
+        // From here what is written is only waited for: a later message goes back to the chat.
+        if let Fate::Live(target) = &self.fate {
+            self.steer.seal(target);
+        }
         while let Ok(said) = self.said.try_recv() {
             self.heard(said);
         }

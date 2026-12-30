@@ -9,7 +9,7 @@ import { userRowMarks } from "../lib/user-row-marks";
 import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
 import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, steerState, waitingCarried, waitingInLine, type SteerItem, type SteerMeta } from "../lib/turn-steer";
-import { bindWire, claimWired, getWaiting, joinLine, leaveLine, releaseLine, renameWaiting, restoreLine, settleLine, storedLine } from "../lib/waiting-messages";
+import { bindWire, claimWired, getWaiting, holdForStop, joinLine, leaveLine, releaseLine, renameWaiting, restoreLine, settleLine, storedLine } from "../lib/waiting-messages";
 import { internalRequest, isInternalRequest } from "../lib/abort-cause";
 import { onTurnEnded } from "../lib/turn-ended";
 import { getActiveGoal } from "../services/goals";
@@ -118,6 +118,10 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
       // The turn that held it is over: it waits again.
       releaseLine(sessionKey, steerKey(item));
       replayReturnedSteer(sessionKey, item);
+    },
+    held(sessionKey, item) {
+      pendingSteerBySlot.delete(`${sessionKey} ${steerKey(item)}`);
+      holdForStop(sessionKey, steerKey(item));
     },
     written(sessionKey, item, uuid) {
       bindWire(sessionKey, steerKey(item), { uuid, meta: item.meta });
@@ -450,6 +454,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
     const attempt = async (): Promise<void> => {
       if (done || sending) return;
       const kept = getWaiting(sessionKey, key);
+      // A person's Stop holds it: the chat's next turn carries it.
+      if (kept?.stopped) { finish(); return; }
       // Claimed by the turn that survived with the CLI, or already decided by it (read, stopped): not this try's.
       if (wired && !kept?.restored) { finish(); return; }
       if (chatBusy(sessionKey)) { later(5_000); return; }
@@ -531,6 +537,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
     for (const { sessionKey, waiting } of stored) {
       if (getWaiting(sessionKey, waiting.key)) continue;
       restoreLine(sessionKey, waiting);
+      // One a Stop held is back in line and sends nothing by itself.
+      if (waiting.stopped) continue;
       waitingInLine(sessionKey, waiting.id);
       const body = waiting.body;
       toSend.push({ sessionKey, item: {

@@ -284,8 +284,8 @@ jobs:
         run: |
           BIN="$PWD/bin/topics-server-rs"
           # Three files wait out held and restarted messages in real time, five minutes a round:
-          # four rounds of them run past the job's limit. The first three rounds serve the chat
-          # from Bun, where `ci.yml` runs them too, so they run once, on the Rust chat (the last).
+          # four rounds of them run past the job's limit. Every round here serves the chat from
+          # Bun, so they run in the last one only. The Rust chat runs them in `without-bun`.
           quick=$(ls ./tests/contract/*.test.ts | grep -vE '/(held-messages|waiting-restart|waiting-server-only)\.test\.ts$')
           TOPICS_CONTRACT_SERVER_CMD="[\"$BIN\"]" bun test $quick --timeout 30000
           TOPICS_CONTRACT_SERVER_CMD='["env","TOPICS_RUST_FRONT=1","bun","--no-env-file","server.ts"]' bun test $quick --timeout 30000

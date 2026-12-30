@@ -44,6 +44,9 @@ pub struct Waiting {
     /// Read back with a `wire` and not yet claimed by the turn that survived
     /// with the CLI.
     pub restored: bool,
+    /// A person's Stop came before the running turn read it. The chat's next turn
+    /// carries it; after a restart it opens none by itself.
+    pub stopped: bool,
 }
 
 /// Where the line is written.
@@ -249,10 +252,10 @@ impl WaitingRoom {
         for waiting in line.iter_mut().filter(|w| !w.taken) {
             let own = Some(waiting.key.as_str()) == own_key || (own_row.is_some() && waiting.row.as_deref() == own_row);
             if own {
-                waiting.taken = true;
+                (waiting.taken, waiting.stopped) = (true, false);
                 taken.own = Some(waiting.clone());
             } else if waiting.rides_with(body) {
-                waiting.taken = true;
+                (waiting.taken, waiting.stopped) = (true, false);
                 if taken.own.is_some() { &mut taken.after } else { &mut taken.before }.push(waiting.clone());
             }
         }
@@ -289,6 +292,21 @@ impl WaitingRoom {
             w.taken = true;
             w.key.clone()
         }).collect()
+    }
+
+    /// A person's Stop came before the turn read it: it waits, on disk, for the
+    /// chat's next turn.
+    pub fn hold_for_stop(&self, session_key: &str, key: &str) {
+        let writer = self.writer(session_key);
+        let _one = writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = self.change(session_key, key, |w| {
+            (w.taken, w.restored, w.volatile, w.stopped, w.wire) = (false, false, false, true, None);
+        });
+        if let Some(waiting) = held {
+            if let Err(error) = self.save(session_key, &waiting) {
+                eprintln!("[chat] waiting line, {session_key} {key}: {error}");
+            }
+        }
     }
 
     /// The turn never reached the model: its messages wait again, rows and all.

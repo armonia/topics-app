@@ -235,6 +235,8 @@ pub enum ReplayOutcome {
     Parked,
     /// The turn that survived with the CLI that was given it decides.
     Adopted,
+    /// A person's Stop holds it: the chat's next turn carries it.
+    Held,
 }
 
 /// Why a try did not get the message a turn.
@@ -297,6 +299,9 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
     let mut failures = 0u32;
     let mut unreachable = 0u32;
     loop {
+        if state.room.get(session_key, &key).is_some_and(|w| w.stopped) {
+            return ReplayOutcome::Held;
+        }
         // Claimed by that turn, or already decided by it (read, stopped): not this try's.
         if wired && !state.room.get(session_key, &key).is_some_and(|w| w.restored) {
             return ReplayOutcome::Adopted;
@@ -473,8 +478,11 @@ pub fn restore_line(state: &IntakeState, stored: Vec<(String, Waiting)>) -> Vec<
                 restored: true,
             };
             let item = SteerItem { id: waiting.id.clone(), text: waiting.text.clone(), meta };
+            // One a Stop held is back in line and sends nothing by itself.
+            let sends = !waiting.stopped;
             state.room.restore(&session_key, waiting);
-            (session_key, item)
+            sends.then_some((session_key, item))
         })
+        .flatten()
         .collect()
 }

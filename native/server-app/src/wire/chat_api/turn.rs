@@ -183,7 +183,7 @@ impl SteerSink for SteeredRows {
 
     fn held(&self, session_key: &str, item: &QueuedSteer) -> Result<(), String> {
         let app = self.0.upgrade().ok_or("the server is stopping")?;
-        router_state(&app).intake.room.leave(session_key, steer_item(item).key());
+        router_state(&app).intake.room.hold_for_stop(session_key, steer_item(item).key());
         Ok(())
     }
 

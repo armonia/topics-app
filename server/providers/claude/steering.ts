@@ -9,6 +9,7 @@
  * waiting message, so a server that restarts asks the CLI. The Rust twin is
  * `server-claude-code/src/engine/steer.rs`.
  */
+import { withMentionNote } from "../../../shared/mention";
 import { claimWritten, openSteerTarget, steerSettled, steerTaken, steerWritten, type SteerItem } from "../../lib/turn-steer";
 
 /** How long the CLI has to answer a take-back. */
@@ -27,6 +28,8 @@ type Write = (line: string) => void;
 interface Fate {
   /** The CLI does not have it: the chat sends it. */
   takeBack: (item: SteerItem) => void;
+  /** From here what is written is only waited for: a later message goes back to the chat. */
+  seal: () => void;
   close: (how: { stoppedByPerson: boolean; journalLost: boolean }) => void;
 }
 
@@ -50,6 +53,7 @@ function follow(sessionKey: string, write: Write, written: Map<string, SteerItem
       if (written.size === 0) answered?.();
     },
     async close(stopped, alive) {
+      fate.seal();
       const byPerson = stopped === "user";
       // A child that outlives this server still holds its queue.
       const cut = stopped === "server-shutdown";
@@ -88,12 +92,12 @@ export function steerIntoCli(sessionKey: string, write: Write): TurnSteering {
     // Kept with the message before the CLI has it: a server that dies from here on asks the CLI, never resends blind.
     steerWritten(sessionKey, item, uuid);
     try {
-      write(JSON.stringify({ type: "user", uuid, message: { role: "user", content: item.text } }) + "\n");
+      write(JSON.stringify({ type: "user", uuid, message: { role: "user", content: item.meta.prompt ?? withMentionNote(item.text) } }) + "\n");
     } catch (err) {
       console.warn(`[claude-code] ${sessionKey}: a steered message was not written:`, err);
     }
   });
-  return follow(sessionKey, write, written, { takeBack: (item) => target.takeBack(item.id), close: (how) => target.close(how) });
+  return follow(sessionKey, write, written, { takeBack: (item) => target.takeBack(item.id), seal: () => target.seal(), close: (how) => target.close(how) });
 }
 
 /**
@@ -107,6 +111,7 @@ export function resumeCliSteering(sessionKey: string, write: Write): TurnSteerin
   const written = new Map(carried.map((c) => [c.uuid, c.item]));
   return follow(sessionKey, write, written, {
     takeBack: (item) => steerSettled(sessionKey, [item], "returned"),
+    seal: () => { /* No queue of this process takes messages for an adopted turn. */ },
     close: (how) => { if (how.stoppedByPerson) steerSettled(sessionKey, [...written.values()], "held"); },
   });
 }

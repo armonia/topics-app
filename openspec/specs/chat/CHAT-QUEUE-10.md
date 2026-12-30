@@ -14,7 +14,9 @@ A message answered with 202 as waiting SHALL survive a restart of the server.
 A turn that takes waiting messages holds them until the model speaks: if the
 server stops, or the turn is refused or fails before that, the next turn SHALL
 carry all of them again, on the rows already written. A turn the person stops
-does not send them again. The resume of a turn cut by a restart SHALL send the
+does not send them again. A steered message the turn had not read when the person
+pressed Stop is not one the turn holds: it stays in line for the next turn
+(CHAT-QUEUE-08). The resume of a turn cut by a restart SHALL send the
 person's message on its own row, never on a copy. Two messages with the same
 words and different keys are two messages.
 

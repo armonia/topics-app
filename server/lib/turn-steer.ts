@@ -62,6 +62,8 @@ export type SteerState =
 export interface SteerSink {
   taken: (sessionKey: string, item: SteerItem) => void;
   returned: (sessionKey: string, item: SteerItem) => void;
+  /** The person pressed Stop before the turn read it: it is not sent. */
+  held?: (sessionKey: string, item: SteerItem) => void;
   /** About to be written to the agent CLI's stdin under `uuid`. */
   written?: (sessionKey: string, item: SteerItem, uuid: string) => void;
   /** What a previous server wrote to the CLI of this session, still unaccounted for. */
@@ -121,6 +123,7 @@ function settle(sessionKey: string, items: SteerItem[], outcome: SteerOutcome): 
     try {
       if (outcome === "taken") sink?.taken(sessionKey, it);
       else if (outcome === "returned") sink?.returned(sessionKey, it);
+      else if (outcome === "held") sink?.held?.(sessionKey, it);
     } catch (err) {
       console.warn(`[steer] ${sessionKey} ${it.id}: the sink failed on ${outcome}: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -186,10 +189,10 @@ export function waitingInLine(sessionKey: string, id: string): void {
   setState(sessionKey, id, { state: "pending" });
 }
 
-/** A turn carries it: its row is `messageId`. An outcome already said stays. */
+/** A turn carries it: its row is `messageId`. One a Stop held is taken now; any other outcome already said stays. */
 export function waitingCarried(sessionKey: string, id: string, messageId: string): void {
   const state = steerState(sessionKey, id)?.state;
-  if (state === undefined || state === "pending") setState(sessionKey, id, { state: "taken" });
+  if (state === undefined || state === "pending" || state === "held") setState(sessionKey, id, { state: "taken" });
   noteSteerMessage(sessionKey, id, messageId);
 }
 
@@ -201,6 +204,8 @@ export interface SteerTarget {
    * later one goes there, and the host acknowledges through `steerTaken`.
    */
   forwardTo: (forward: (item: SteerItem) => void) => void;
+  /** The turn is ending: a message offered from here on is queued and not forwarded, so `close` hands it back. */
+  seal: () => void;
   /** In-process: what is waiting, taken now, oldest first. `onPerson` hears the ones a person wrote. */
   take: (onPerson?: (text: string) => void) => string[];
   /**
@@ -222,6 +227,9 @@ export function openSteerTarget(sessionKey: string): SteerTarget {
     takeBack(id) {
       if (targets.get(sessionKey) !== target) return;
       for (const it of queues.get(sessionKey) ?? []) if (it.id === id) it.forwarded = false;
+    },
+    seal() {
+      if (targets.get(sessionKey) === target) target.forward = null;
     },
     forwardTo(forward) {
       if (targets.get(sessionKey) !== target) return;

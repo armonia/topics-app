@@ -57,8 +57,19 @@ pub trait SteerSink: Send + Sync {
     }
 }
 
-/// The control channel of a detached turn.
-pub type Forward = Arc<dyn Fn(SteerItem) + Send + Sync>;
+/// What the model reads of a message: with the note of its mentions, worked out
+/// when it arrived.
+pub fn model_words(item: &SteerItem) -> String {
+    item.meta["prompt"].as_str().map_or_else(|| topics_server_shared::shared::mention::with_mention_note(&item.text), str::to_string)
+}
+
+/// The control channel of a detached turn. Called under the queue's lock, so no
+/// end of turn falls between the queue saying a message left and the channel
+/// knowing it: it lists the message, without calling back here, and returns the
+/// sending, which runs after.
+pub type Forward = Arc<dyn Fn(SteerItem) -> Sending + Send + Sync>;
+
+pub type Sending = Box<dyn FnOnce() + Send>;
 
 /// Names one opening of a session to steering; a later one replaces it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,16 +152,17 @@ impl TurnSteer {
     /// takes messages, the caller goes the usual way.
     pub fn offer(&self, session_key: &str, text: &str, meta: Value) -> Option<SteerItem> {
         let now = (self.clock)();
-        let (item, forward) = {
+        let (item, sending) = {
             let mut inner = self.lock();
             let forward = inner.targets.get(session_key)?.1.clone();
             let item = SteerItem { id: (self.ids)(), text: text.to_string(), meta };
             inner.queues.entry(session_key.to_string()).or_default().push(Pending { item: item.clone(), forwarded: forward.is_some() });
             inner.set_state(session_key, &item.id, SteerState::Pending, now);
-            (item, forward)
+            let sending = forward.map(|forward| forward(item.clone()));
+            (item, sending)
         };
-        if let Some(forward) = forward {
-            forward(item.clone());
+        if let Some(sending) = sending {
+            sending();
         }
         Some(item)
     }
@@ -254,9 +266,11 @@ impl TurnSteer {
         self.lock().set_state(session_key, id, SteerState::Pending, now);
     }
 
-    /// A turn carries it: its row is `message_id`. An outcome already said stays.
+    /// A turn carries it: its row is `message_id`. One a Stop held is taken now;
+    /// any other outcome already said stays.
     pub fn carried(&self, session_key: &str, id: &str, message_id: &str) {
-        if self.state(session_key, id).is_none_or(|s| s == SteerState::Pending) {
+        let open = |s: SteerState| matches!(s, SteerState::Pending | SteerState::Done { outcome: SteerOutcome::Held, .. });
+        if self.state(session_key, id).is_none_or(open) {
             let now = (self.clock)();
             self.lock().set_state(session_key, id, SteerState::Done { outcome: SteerOutcome::Taken, message_id: None }, now);
         }
@@ -274,7 +288,7 @@ impl TurnSteer {
 
     /// Every message waiting and every later one goes to `forward`.
     pub fn forward_to(&self, target: &SteerTarget, forward: Forward) {
-        let waiting: Vec<SteerItem> = {
+        let sendings: Vec<Sending> = {
             let mut inner = self.lock();
             if !inner.current(target) {
                 return;
@@ -285,10 +299,22 @@ impl TurnSteer {
             let queue = inner.queues.get_mut(&target.session_key);
             queue.into_iter().flatten().filter(|p| !p.forwarded).map(|p| {
                 p.forwarded = true;
-                p.item.clone()
+                forward(p.item.clone())
             }).collect()
         };
-        waiting.into_iter().for_each(|item| forward(item));
+        sendings.into_iter().for_each(|sending| sending());
+    }
+
+    /// The turn is ending: a message offered from here on is queued and not
+    /// forwarded, so [`Self::close`] hands it back and it is sent once.
+    pub fn seal(&self, target: &SteerTarget) {
+        let mut inner = self.lock();
+        if !inner.current(target) {
+            return;
+        }
+        if let Some(slot) = inner.targets.get_mut(&target.session_key) {
+            slot.1 = None;
+        }
     }
 
     /// In-process: what is waiting, taken now, oldest first.
@@ -301,10 +327,7 @@ impl TurnSteer {
             Self::drain(&mut inner, &target.session_key).into_iter().map(|p| p.item).collect()
         };
         self.settle(&target.session_key, &items, SteerOutcome::Taken);
-        items
-            .into_iter()
-            .map(|i| i.meta["prompt"].as_str().map_or_else(|| topics_server_shared::shared::mention::with_mention_note(&i.text), str::to_string))
-            .collect()
+        items.iter().map(model_words).collect()
     }
 
     /// The host gave a forwarded message back unread.

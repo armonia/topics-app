@@ -6,7 +6,7 @@
  * agent CLI (a script of this file) and once for the native engine (a model API
  * of this file).
  *
- * @covers CHAT-QUEUE-10, RUSTSRV-01
+ * @covers CHAT-QUEUE-08, CHAT-QUEUE-10, RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -225,3 +225,38 @@ for (const [engine, provider] of [["Claude Code", "claude-code"], ["the native e
     }, 90_000);
   });
 }
+
+test("a steered message a Stop holds outlives a restart, opens no turn, and goes with the next one", async () => {
+  rmSync(gate, { force: true });
+  writeFileSync(asked, "");
+  const { id, sessionKey } = await api("/api/topics", { name: "Stop holds" });
+  await api(`/api/topics/${id}`, { provider: "claude-code" }, "PATCH");
+  expect(await send(sessionKey, "keep busy stop", "stop-busy")).toBe(200);
+  await until("the turn", () => requests().length === 1);
+
+  // The CLI is in the middle of its turn and reads nothing: the Stop comes first.
+  const words = "a warning the Stop came before";
+  const answer = await api("/api/chat", { sessionKey, messages: [{ role: "user", content: words }], steer: true, clientMessageId: "stop-steer" });
+  const state = () => api(`/api/chat/steer?sessionKey=${encodeURIComponent(sessionKey)}&id=${answer.steerId}`);
+  await api("/api/chat/abort", { sessionKey });
+  await until("held", async () => (await state()).state === "held");
+
+  const stillWaits = async () => {
+    // Long enough for a sender to have tried.
+    await Bun.sleep(7_000);
+    expect(requests()).toHaveLength(1);
+    expect((await rows(sessionKey)).filter((r) => r.content === words)).toHaveLength(0);
+    const again = await api("/api/chat", { sessionKey, messages: [{ role: "user", content: words }], deliverWhenIdle: true, clientMessageId: "stop-steer" });
+    expect(again).toMatchObject({ queued: true, duplicate: true });
+  };
+  await stillWaits();
+  await restart();
+  await stillWaits();
+
+  writeFileSync(gate, "");
+  expect(await send(sessionKey, "and after the stop", "stop-next")).toBe(200);
+  await until("the next turn", () => requests().some((r) => r.includes(words) && r.includes("and after the stop")));
+  await Bun.sleep(3_000);
+  expect((await rows(sessionKey)).filter((r) => r.role === "user").map((r) => r.content)).toEqual(["keep busy stop", words, "and after the stop"]);
+  expect(requests()).toHaveLength(2);
+}, 120_000);
