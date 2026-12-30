@@ -188,12 +188,15 @@ for (const [name, pane] of [["chat", null], ["usage", { id: "__dashboard__", typ
     await expect.poll(async () => (await glass(page)).opacity, { message: "at rest no glass" }).toBe(0);
     expect(await verticalMasks(page)).toEqual([]);
 
-    let passed: string[] = [];
-    for (const by of [60, 90, 120, 160, 220, 300]) {
-      passed = (await behindTheBar(page, by)).behind;
-      if (passed.length) break;
-    }
-    expect(passed, "the content passes behind the title").not.toEqual([]);
+    // Tried again whole: a page still filling up has nothing at that height yet.
+    await expect(async () => {
+      let passed: string[] = [];
+      for (const by of [60, 90, 120, 160, 220, 300]) {
+        passed = (await behindTheBar(page, by)).behind;
+        if (passed.length) break;
+      }
+      expect(passed, "the content passes behind the title").not.toEqual([]);
+    }).toPass({ timeout: 20_000 });
     await expect.poll(async () => (await glass(page)).opacity, { message: "and the glass is there" }).toBe(1);
     const over = await glass(page);
     expect(over, "from the top of the screen to the foot of the row, on a clean edge").toMatchObject({ top: 0, foot: SAT + CHROME_BAR_PHONE_H, bar: SAT + CHROME_BAR_PHONE_H, mask: "none", blur: true });
