@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChannelHealth } from "../services/channel-feed";
+import { healthOf } from "../services/channel-health";
 import { createAgentChannelsRouter } from "./agent-channels";
 
 let dir: string;
@@ -65,6 +66,11 @@ test("no channel under any project: nothing, and the service is not even asked",
   projects = [{ path: "/w/none", channelChats: [] }];
   health = null;
   expect((await get("column")).body).toEqual({ rows: [] });
+});
+
+test("a notice that is no dropped link leaves the rows up", async () => {
+  health = healthOf({ stdout: "⚠️ Canali: 1 lavori senza esito", stderr: "", exitCode: 1, timedOut: false, spawnFailed: false });
+  expect((await get("column")).body.rows.map((r: { down: boolean; why: string | null }) => [r.down, r.why])).toEqual([[false, null], [false, null]]);
 });
 
 test("the service down, or its file gone: the rows stay and say so", async () => {
