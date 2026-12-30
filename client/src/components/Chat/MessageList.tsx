@@ -2552,6 +2552,7 @@ export function MessageList({
               <CompactionHoistContext.Provider value={hoistOwnSummary}>
               <div
                 data-row-body
+                data-row-key={msg.id}
                 className={
                   (isMobile ? 'px-2' : 'pl-4 pr-[var(--chat-gutter-end,--spacing(4))]') +
                   (msg.id === jumpHighlightId ? ' chat-msg-jump-highlight' : '')
