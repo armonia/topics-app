@@ -7,6 +7,7 @@
 //! into a red result that means nothing.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -96,13 +97,43 @@ fn base(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+/// The most spaces looked past for the end of a path.
+const SPACES_IN_A_PATH: usize = 8;
+
+/// The path `text` starts with. `ps` quotes nothing, so a folder with a space
+/// («Application Support») cuts it: the first longer piece that is a file on
+/// disk is the whole of it. None found: the first word.
+fn leading_path(text: &str) -> &str {
+    let first = text.split(char::is_whitespace).next().unwrap_or_default();
+    if !first.starts_with('/') || Path::new(first).is_file() {
+        return first;
+    }
+    let mut end = first.len();
+    for _ in 0..SPACES_IN_A_PATH {
+        let Some(rest) = text[end..].strip_prefix(' ') else { break };
+        let word = rest.split(' ').next().unwrap_or_default();
+        // A new argument: the path ended before it.
+        if word.starts_with('-') || word.starts_with('/') {
+            break;
+        }
+        end += 1 + word.len();
+        if Path::new(&text[..end]).is_file() {
+            return &text[..end];
+        }
+    }
+    first
+}
+
 /// The tool a command line runs: `node …/bin/tsc -p x` is `tsc`, `swift build` is `swift-build`.
 pub fn tool_name(command: &str) -> String {
-    let words: Vec<&str> = command.split_whitespace().collect();
-    let mut name = base(words.first().unwrap_or(&""));
+    let command = command.trim_start();
+    let program = leading_path(command);
+    let rest = &command[program.len()..];
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let mut name = base(program);
     if RUNTIMES.contains(&name) {
-        if let Some(script) = words.iter().skip(1).find(|w| !w.starts_with('-') && **w != "run" && **w != "x") {
-            let script = base(script);
+        if let Some(script) = words.iter().find(|w| !w.starts_with('-') && **w != "run" && **w != "x") {
+            let script = base(leading_path(&rest[rest.find(script).unwrap_or_default()..]));
             name = [".cjs", ".mjs", ".js"].iter().find_map(|end| script.strip_suffix(end)).unwrap_or(script);
         }
     }

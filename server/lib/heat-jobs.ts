@@ -11,6 +11,8 @@
  * slow machine into a red result that means nothing.
  */
 
+import { statSync } from "node:fs";
+
 import type { HeatWeight } from "../../shared/machine-heat";
 
 export interface HeatRow {
@@ -60,13 +62,42 @@ const RUNTIMES = new Set(["node", "bun", "bunx", "npx"]);
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
+/** The most spaces looked past for the end of a path. */
+const SPACES_IN_A_PATH = 8;
+
+function isFile(path: string): boolean {
+  try { return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false; }
+  catch { return false; }
+}
+
+/**
+ * The path `text` starts with. `ps` quotes nothing, so a folder with a space («Application Support») cuts it: the first
+ * longer piece that is a file on disk is the whole of it. None found: the first word.
+ */
+function leadingPath(text: string): string {
+  const first = text.split(/\s/, 1)[0]!;
+  if (!first.startsWith("/") || isFile(first)) return first;
+  let end = first.length;
+  for (let spaces = 0; spaces < SPACES_IN_A_PATH && text[end] === " "; spaces++) {
+    const word = text.slice(end + 1).split(" ", 1)[0]!;
+    // A new argument: the path ended before it.
+    if (word.startsWith("-") || word.startsWith("/")) break;
+    end += 1 + word.length;
+    if (isFile(text.slice(0, end))) return text.slice(0, end);
+  }
+  return first;
+}
+
 /** The tool a command line runs: `node …/bin/tsc -p x` is `tsc`, `swift build` is `swift-build`. */
 export function toolName(command: string): string {
-  const words = command.trim().split(/\s+/);
-  let name = base(words[0] ?? "");
+  const line = command.trim();
+  const program = leadingPath(line);
+  const rest = line.slice(program.length);
+  const words = rest.split(/\s+/).filter(Boolean);
+  let name = base(program);
   if (RUNTIMES.has(name)) {
-    const script = words.slice(1).find((w) => !w.startsWith("-") && w !== "run" && w !== "x");
-    if (script) name = base(script).replace(/\.(?:c|m)?js$/, "");
+    const script = words.find((w) => !w.startsWith("-") && w !== "run" && w !== "x");
+    if (script) name = base(leadingPath(rest.slice(rest.indexOf(script)))).replace(/\.(?:c|m)?js$/, "");
   }
   if ((name === "swift" || name === "go" || name === "vite") && words.includes("build")) return `${name}-build`;
   return name;
