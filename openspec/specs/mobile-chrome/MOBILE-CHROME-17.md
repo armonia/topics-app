@@ -1,7 +1,7 @@
 ### Requirement: MOBILE-CHROME-17 — Dentro una chat la fila in basso non c'è
 
-Sotto i 768px, con una chat davanti e la colonna chiusa, la fila in basso (`MobileChromeBar`) NON SHALL esserci (30/12,
-Attilio: «da mobile inutile mostrare la bottom bar in chat»). «Chat» è ogni pannello con il campo di scrittura di una
+Sotto i 768px, con una chat davanti e la colonna chiusa, la fila in basso (`MobileChromeBar`) NON SHALL esserci (30/12):
+lì si legge e si scrive, e la fila toglie spazio a entrambi. «Chat» è ogni pannello con il campo di scrittura di una
 chat, anche dentro un progetto. Il campo SHALL stare subito sopra la fascia dell'indicatore (`--sab`) e il trascritto
 SHALL guadagnare l'altezza della fila. Con la colonna aperta, e in ogni altra schermata, la fila SHALL esserci.
 
