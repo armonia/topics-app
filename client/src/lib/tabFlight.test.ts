@@ -16,7 +16,7 @@ describe('the flight of a window back to its tab', () => {
   });
 
   test('the tab shows when the picture starts to fade, and is whole before it is gone', () => {
-    const shell = readFileSync(join(import.meta.dir, '../../../desktop-tauri/src-tauri/src/window_flight.rs'), 'utf8');
+    const shell = readFileSync(join(import.meta.dir, '../../../desktop-tauri/src-tauri/src/window_flight_picture.rs'), 'utf8');
     expect(Number(shell.match(/FADE_FROM: f64 = ([\d.]+)/)?.[1])).toBe(TAB_SHOWS_AT);
     expect(MOTION.slow * TAB_SHOWS_AT + MOTION.fast).toBeLessThan(MOTION.slow);
   });
