@@ -322,7 +322,9 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
     if (!deviceId || !pathname.startsWith("/api/nodes/runs") || !isNodeDevice(db, deviceId)) return null;
     const refuse = (reason: string) => json({ error: reason, code: "node_run_scope" }, 403);
     if (!mayDriveNodeRuns(db, deviceId)) return refuse("only the primary holding this node's channel drives its runs");
-    const runId = ["bundle", "media", "answers"].map((part) => matchRoute(pathname, `/api/nodes/runs/:id/${part}`)?.id).find(Boolean) ?? matchRoute(pathname, "/api/nodes/runs/:id")?.id;
+    // Written in full, one by one: the lists of the routes are read from these lines.
+    const runId = (matchRoute(pathname, "/api/nodes/runs/:id/bundle") ?? matchRoute(pathname, "/api/nodes/runs/:id/media")
+      ?? matchRoute(pathname, "/api/nodes/runs/:id/answers") ?? matchRoute(pathname, "/api/nodes/runs/:id"))?.id;
     if (!runId || !db.query("SELECT 1 FROM tasks WHERE id = ?").get(runId)) return null;
     return ownsNodeRun(db, runId, deviceId, RUN_KEY_PREFIX) ? null : refuse("not a run this credential created");
   }
