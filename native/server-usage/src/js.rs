@@ -1,17 +1,8 @@
 //! What JavaScript does to numbers, strings and dates, where an answer shows it.
 
-use serde_json::Value;
 
 /// A number as `JSON.stringify` writes it: no `.0` on whole values, `null` for NaN and infinities.
-pub fn num(x: f64) -> Value {
-    if !x.is_finite() {
-        Value::Null
-    } else if x.fract() == 0.0 && x.abs() < 9.007_199_254_740_992e15 {
-        Value::from(x as i64)
-    } else {
-        Value::from(x)
-    }
-}
+pub use topics_server_js::json_number as num;
 
 /// `Math.round`: halves go up, also below zero.
 pub fn round(x: f64) -> f64 {
@@ -90,6 +81,7 @@ pub fn param(query: &str, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     #[test]
     fn numbers_read_and_write_as_javascript_does() {

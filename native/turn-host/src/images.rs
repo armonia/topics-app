@@ -168,13 +168,7 @@ pub fn shape_of(b: &[u8]) -> Option<Shape> {
 }
 
 /// A number the way JavaScript prints it: no trailing `.0`.
-fn num(v: f64) -> String {
-    if v.fract() == 0.0 {
-        format!("{}", v as i64)
-    } else {
-        v.to_string()
-    }
-}
+use topics_server_js::number_text as num;
 
 /// `imageCaption`: what `read_file` writes beside an image.
 pub fn caption(path: &str, shape: &Shape) -> String {

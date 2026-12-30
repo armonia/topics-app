@@ -44,13 +44,7 @@ pub(crate) use topics_server_js::to_number as js_number;
 pub(crate) use topics_server_js::truthy_opt as truthy;
 
 /// A number as a JSON value: integers stay integers, `NaN` is `null`.
-pub(crate) fn number_value(n: f64) -> Value {
-    if n.is_finite() && n.fract() == 0.0 && n.abs() < 9.0e15 {
-        Value::from(n as i64)
-    } else {
-        serde_json::Number::from_f64(n).map(Value::Number).unwrap_or(Value::Null)
-    }
-}
+pub(crate) use topics_server_js::json_number as number_value;
 
 /// The first `units` UTF-16 units of `text` (`slice(0, units)`).
 pub(crate) fn slice_utf16(text: &str, units: usize) -> String {

@@ -58,11 +58,7 @@ fn next_order(svc: &TaskService, project_id: &str) -> Result<Sql> {
 
 /// A JavaScript number as Bun binds it.
 fn number(n: f64) -> Sql {
-    if n.fract() == 0.0 && n.abs() < 9.0e15 {
-        Sql::Integer(n as i64)
-    } else {
-        Sql::Real(n)
-    }
+    topics_server_js::whole(n).map_or(Sql::Real(n), Sql::Integer)
 }
 
 fn board_dispatch_machine_id(svc: &TaskService, project_id: &str) -> Option<String> {

@@ -6,47 +6,7 @@ use rusqlite::types::Value;
 pub use topics_server_js::iso_checked as iso_from_millis;
 
 /// `Number.prototype.toString` for a double.
-pub(crate) fn number_to_string(n: f64) -> String {
-    if n.is_nan() {
-        return "NaN".into();
-    }
-    if n == 0.0 {
-        return "0".into();
-    }
-    if n < 0.0 {
-        return format!("-{}", number_to_string(-n));
-    }
-    if n.is_infinite() {
-        return "Infinity".into();
-    }
-    // Rust prints the shortest digits that round-trip, as JavaScript does.
-    let sci = format!("{n:e}");
-    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let k = digits.len() as i32;
-    let point = exp.parse::<i32>().unwrap_or(0) + 1;
-    if k <= point && point <= 21 {
-        format!("{digits}{}", "0".repeat((point - k) as usize))
-    } else if 0 < point && point <= 21 {
-        format!(
-            "{}.{}",
-            &digits[..point as usize],
-            &digits[point as usize..]
-        )
-    } else if -6 < point && point <= 0 {
-        format!("0.{}{digits}", "0".repeat((-point) as usize))
-    } else {
-        let e = point - 1;
-        let sign = if e < 0 { '-' } else { '+' };
-        let dot = if k > 1 { "." } else { "" };
-        format!(
-            "{}{dot}{}e{sign}{}",
-            &digits[..1],
-            &digits[1..],
-            e.unsigned_abs()
-        )
-    }
-}
+pub(crate) use topics_server_js::number_text as number_to_string;
 
 /// `String(x)` on a value as `bun:sqlite` hands it over.
 pub(crate) fn to_string(v: &Value) -> String {

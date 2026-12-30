@@ -92,11 +92,7 @@ pub enum SqlValue {
 impl SqlValue {
     /// Binds a JavaScript number the way `bun:sqlite` does.
     fn number(x: f64) -> Self {
-        if x.fract() == 0.0 && x.abs() < 9.0e15 {
-            Self::Int(x as i64)
-        } else {
-            Self::Real(x)
-        }
+        topics_server_js::whole(x).map_or(Self::Real(x), Self::Int)
     }
 
     fn as_number(&self) -> f64 {

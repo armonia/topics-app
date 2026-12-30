@@ -15,13 +15,7 @@ pub fn value(v: rusqlite::types::ValueRef<'_>) -> Value {
 }
 
 /// `10.0` is printed `10`.
-pub fn number(f: f64) -> Value {
-    if f.fract() == 0.0 && f.abs() < 9_007_199_254_740_992.0 {
-        Value::from(f as i64)
-    } else {
-        Value::from(f)
-    }
-}
+pub use topics_server_js::json_number as number;
 
 pub use topics_server_js::truthy;
 

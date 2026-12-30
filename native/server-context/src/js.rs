@@ -2,7 +2,6 @@
 
 use std::cmp::Ordering;
 
-use serde_json::Value;
 
 /// `String.prototype.length`.
 pub fn len(text: &str) -> usize {
@@ -22,15 +21,7 @@ pub fn head(text: &str, units: usize) -> &str {
 }
 
 /// A number as `JSON.stringify` writes it: no `.0` on a whole one.
-pub fn num(n: f64) -> Value {
-    if !n.is_finite() {
-        Value::Null
-    } else if n.fract() == 0.0 && n.abs() < 9e15 {
-        Value::from(n as i64)
-    } else {
-        Value::from(n)
-    }
-}
+pub use topics_server_js::json_number as num;
 
 /// `Math.round`.
 pub use topics_server_js::round;

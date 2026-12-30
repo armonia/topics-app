@@ -87,11 +87,7 @@ fn next_position(db: &Connection, table: &str, column: &str, id: &str) -> Result
 
 /// A JS number bound as Bun binds it: integral values as integers.
 fn number(n: f64) -> Sql {
-    if n.fract() == 0.0 && n.abs() < 9e15 {
-        Sql::Integer(n as i64)
-    } else {
-        Sql::Real(n)
-    }
+    topics_server_js::whole(n).map_or(Sql::Real(n), Sql::Integer)
 }
 
 pub fn create_area(db: &Connection, input: &Value) -> Result<Value, PlanError> {

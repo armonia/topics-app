@@ -87,13 +87,7 @@ fn send_frames(socket: &Socket, frames: &[String]) {
 }
 
 /// A number as `JSON.stringify` writes it: no `.0` on an integer.
-fn js_number(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9e15 {
-        json!(n as i64)
-    } else {
-        json!(n)
-    }
-}
+use topics_server_js::json_number as js_number;
 
 fn is_web(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();

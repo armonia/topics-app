@@ -21,33 +21,7 @@ pub fn origin(tls: bool, host: &str) -> Option<String> {
 }
 
 /// `String(number)` of JavaScript.
-pub fn number(n: f64) -> String {
-    if !n.is_finite() {
-        return if n.is_nan() { "NaN".into() } else if n > 0.0 { "Infinity".into() } else { "-Infinity".into() };
-    }
-    if n == 0.0 {
-        return "0".into();
-    }
-    // `{:e}` gives the shortest digits that round-trip: what ECMA-262 asks for.
-    let sci = format!("{:e}", n.abs());
-    let (mantissa, exponent) = sci.split_once('e').unwrap_or((sci.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let k = digits.len() as i32;
-    let point = exponent.parse::<i32>().unwrap_or(0) + 1;
-    let body = if k <= point && point <= 21 {
-        format!("{digits}{}", "0".repeat((point - k) as usize))
-    } else if 0 < point && point <= 21 {
-        format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
-    } else if -6 < point && point <= 0 {
-        format!("0.{}{digits}", "0".repeat(-point as usize))
-    } else {
-        let e = point - 1;
-        let sign = if e < 0 { "-" } else { "+" };
-        let tail = if k == 1 { String::new() } else { format!(".{}", &digits[1..]) };
-        format!("{}{tail}e{sign}{}", &digits[..1], e.abs())
-    };
-    if n < 0.0 { format!("-{body}") } else { body }
-}
+pub use topics_server_js::number_text as number;
 
 /// Is this key an array index, which JavaScript lists before every other key?
 fn index_key(key: &str) -> Option<u32> {
