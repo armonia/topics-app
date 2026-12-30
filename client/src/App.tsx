@@ -731,9 +731,8 @@ function App() {
   // its active pane can be a terminal, which has no spacer to give. The others
   // stay as they were, with the band reserved by the root.
   const bandOwned = isMobile && !!focusedPanelId && (BAND_OWNER_PANES.has(focusedPanelId) || !!topics[focusedPanelId]);
-  // A CHAT HAS NO ROW OF BUTTONS (MOBILE-CHROME-17): its field takes that place.
-  // With the drawer open the row is there again, for the list; the chat behind
-  // keeps the room it has, so its field never has two positions.
+  // A chat has no row of buttons (MOBILE-CHROME-17). With the drawer open the row is
+  // back, for the list: the chat behind keeps its room, and its field one position.
   const chatInFront = useChatInFront(focusedPanelId ?? visiblePanels[0]) && isMobile;
   const footHeight = chatInFront ? MOBILE_CHAT_FOOT_HEIGHT : MOBILE_FOOT_HEIGHT;
   const handleMobileBoardToggle = useCallback(() => {
