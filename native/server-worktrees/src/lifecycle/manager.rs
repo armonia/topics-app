@@ -606,6 +606,11 @@ impl WorktreeManager {
             ));
         }
         let archive = read_worktree_project_config(repo).archive;
+        // Asked here too: a folder held only after its script ran would see it run again next time.
+        if let Some(why) = archive.as_ref().and_then(|_| held_now()) {
+            self.log(&format!("{path} stays: {why}"));
+            return Ok(false);
+        }
         let ran = run_worktree_command(folder, archive.as_ref(), self.port_for_path(path)?).map_err(WorktreeError::Other)?;
         if matches!(ran.status, SetupStatus::Failed | SetupStatus::TimedOut) {
             self.log(&format!("archive script {{ worktree: {}, status: {:?}, output: {} }}", row.id, ran.status, ran.output.join(" | ")));
