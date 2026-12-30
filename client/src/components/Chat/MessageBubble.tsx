@@ -1,7 +1,7 @@
 import { memo, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useT, useLocale } from '../../hooks/useT';
 import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, Clock, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
-import { formatTimestamp, isEmojiOnly } from './messageText';
+import { formatTimestamp, isSymbolsOnly } from './messageText';
 import { ReasoningOriginalButton } from './ReasoningOriginalButton';
 import { PreviousVersions, PreviousVersionsButton } from './PreviousVersions';
 import type { CoalescedMessage } from './coalesceToolRun';
@@ -204,7 +204,7 @@ export const MessageBubble = memo(function MessageBubble({
   const replaced = (msg as CoalescedMessage).replaced;
   const grouped = !replaced && idx > 0 && prev && prev.role === msg.role && msg.timestamp && prev.timestamp && (new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime() < 120000);
   const dateSep = getDateSeparator(msg.timestamp, prev?.timestamp, tr, locale);
-  const emojiMsg = isEmojiOnly(msg.content);
+  const emojiMsg = isSymbolsOnly(msg.content);
   const { isTouch, hasHover } = useMobile();
 
   // Long-press state for touch devices
@@ -531,7 +531,7 @@ export const MessageBubble = memo(function MessageBubble({
               )}
             </div>
           )}
-          {isEmojiOnly(msg.content) ? (
+          {isSymbolsOnly(msg.content) ? (
             <div className="text-display-md leading-none py-0.5">
               {msg.content.trim()}
             </div>
