@@ -75,18 +75,8 @@ impl<'a> Thread<'a> {
         Self { db, ports }
     }
 
-    /// `db.transaction`: nests like the one of `bun:sqlite`.
+    /// `db.transaction`: nests like the one of `bun:sqlite`, and takes the write lock at once.
     pub(crate) fn transaction<T>(&self, work: impl FnOnce() -> Result<T, ThreadError>) -> Result<T, ThreadError> {
-        self.db.execute_batch("SAVEPOINT thread_tx")?;
-        match work() {
-            Ok(value) => {
-                self.db.execute_batch("RELEASE thread_tx")?;
-                Ok(value)
-            }
-            Err(error) => {
-                self.db.execute_batch("ROLLBACK TO thread_tx; RELEASE thread_tx")?;
-                Err(error)
-            }
-        }
+        topics_server_core::write_transaction(self.db, work)
     }
 }
