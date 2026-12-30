@@ -103,6 +103,11 @@ stessa media e varianze diverse non sono la stessa cosa.
 - **GIVEN** varianze diverse
 - **THEN** SHALL essere dichiarate
 
+#### Scenario: un braccio di Terminal-Bench corso da solo
+- **GIVEN** una cartella di risultati con il solo braccio jcode o Codex
+- **THEN** l'aggregato SHALL riportare quel braccio sugli stessi compiti, senza
+  inventare gli altri, e dichiarare i compiti mancanti
+
 ### Requirement: DOCTOR-01 — Per OGNI controllo, un caso che scatta E uno che NON scatta
 
 Per OGNI controllo del sorvegliante SHALL esistere un caso che fa scattare il
