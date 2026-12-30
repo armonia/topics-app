@@ -53,7 +53,7 @@
  *
  * @covers UI-READ-01 CONTRAST-01 A11Y-01 GATE-14
  * The browser group also measures the tab's sheet opened by the right click
- * and its Tab level (TABSHEET-01), on both viewports.
+ * and its «This tab» level (TABSHEET-01), on both viewports.
  */
 import { openSettingsFromMenu } from "./helpers/user-menu";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
@@ -778,9 +778,9 @@ function groups(vp: Viewport) {
       await tab.click({ button: "right" });
       await expect(page.getByTestId("tab-sheet")).toBeVisible({ timeout: 5_000 });
       await recorder.measure("tab sheet", '[data-testid="tab-sheet"]');
-      await page.getByTestId("tab-sheet-level-tab").click();
-      await expect(page.getByTestId("tab-sheet-level-tab-menu")).toBeVisible({ timeout: 5_000 });
-      await recorder.measure("tab sheet, Tab level", '[data-testid="tab-sheet-level-tab-menu"]');
+      await page.getByTestId("tab-sheet-level-this-tab").click();
+      await expect(page.getByTestId("tab-sheet-level-this-tab-menu")).toBeVisible({ timeout: 5_000 });
+      await recorder.measure("tab sheet, This tab level", '[data-testid="tab-sheet-level-this-tab-menu"]');
     });
     recorder.assertClean();
   });

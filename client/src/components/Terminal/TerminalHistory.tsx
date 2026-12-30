@@ -15,7 +15,7 @@ export function TerminalHistory({ term, host, ready }: { term: RefObject<{ term:
     const draw = () => {
       const rows = host.current?.querySelector<HTMLElement>('.xterm-rows');
       const rowPx = (rows?.offsetHeight ?? 0) / t.rows;
-      // A hidden pane, or a phone: nothing above to draw in.
+      // A hidden pane: nothing above to draw in.
       if (!rows || rowPx < 1 || el.offsetHeight === 0) return;
       // The cells of the grid, to the pixel: xterm spaces its letters to fit them.
       el.style.lineHeight = `${rowPx}px`;
@@ -34,7 +34,7 @@ export function TerminalHistory({ term, host, ready }: { term: RefObject<{ term:
       ref={strip}
       data-testid="terminal-history"
       aria-hidden="true"
-      className="terminal-history pointer-events-none absolute flex flex-col justify-end overflow-hidden whitespace-pre text-prose max-md:hidden"
+      className="terminal-history pointer-events-none absolute flex flex-col justify-end overflow-hidden whitespace-pre text-prose"
       style={{ fontFamily: TERMINAL_FONT_FAMILY, '--terminal-pad': `${TERMINAL_PADDING_PX}px` } as CSSProperties}
     />
   );

@@ -1,7 +1,8 @@
 ### Requirement: CHAT-FIELD-02 — Il campo della chat è una riga sola
 
 Sotto la card del campo NON SHALL esserci un'altra riga. L'anello del contesto SHALL stare
-dentro la card, prima del microfono, col numero solo vicino al limite. In cima al «+» SHALL
+dentro la card, prima del microfono, col numero solo vicino al limite. Sotto i 768 px la card
+è una riga solo da vuota e senza cursore: altrimenti vale CHAT-FIELD-03. In cima al «+» SHALL
 esserci il modello con il valore in uso, la modalità veloce e, se la chat si scosta dai permessi
 soliti, i permessi con il ritorno al solito; in quel caso il «+» è acceso.
 

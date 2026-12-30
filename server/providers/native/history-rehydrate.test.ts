@@ -515,3 +515,14 @@ test("a user row of only U+001D yields no blank text block", () => {
   const blank = JSON.stringify(out).includes("\\u001d");
   expect(blank).toBe(false);
 });
+
+test("a resume on the person's own row does not read it twice: the cut answers behind it are not history", () => {
+  const thread = [
+    { role: "user", content: "first" },
+    { role: "assistant", content: "done" },
+    { role: "user", content: "do it" },
+    { role: "assistant", content: "" },
+    { role: "assistant", content: "Try sending it again.", blocks: [{ kind: "error" }, { kind: "ripreso", attempt: 1 }] },
+  ];
+  expect(historyFromPersistedThread(thread, 1).map((m) => m.content)).toEqual(["first", "done"]);
+});

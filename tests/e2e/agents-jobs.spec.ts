@@ -41,6 +41,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { attentionUpdated } from "./helpers/attention";
@@ -340,7 +341,7 @@ test.describe("agents and jobs", () => {
       const withTopics = socketOn(testInfo.project.name);
       const open = async (p: Page) => {
         await p.goto("/");
-        await expect(p.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+        await showPhoneBar(p);
       };
       if (withTopics) await stageTopics(page, { working: topicIds[0]!, waiting: topicIds[1]! }, open);
       else await open(page);

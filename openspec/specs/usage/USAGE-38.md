@@ -33,3 +33,12 @@ The Processes view, the panel of a card at work and a chat's context panel SHALL
 - **THEN** its usage SHALL have no processor line, and «Memory» SHALL be there only while the tree has no memory column, with the same figure as the card's row
 - **WHEN** the tree has no branch for that card
 - **THEN** both lines SHALL be there, named «Topics services included»
+
+#### Scenario: The first look has its CPU at the second reading
+- **GIVEN** a server nobody has asked for the tree yet, whose first answer has no CPU
+- **WHEN** the view opens
+- **THEN** it SHALL say that it is reading and ask again about every second until an answer has its CPU, and the server SHALL answer from a new table instead of the one it keeps for its other readers
+
+#### Scenario: The tree could not be read
+- **WHEN** the server answers 500
+- **THEN** the view SHALL say so with «Retry», and SHALL NOT say that nothing weighs

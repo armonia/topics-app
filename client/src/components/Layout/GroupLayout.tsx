@@ -1325,7 +1325,7 @@ export function GroupLayout({
   if (rows.length === 0) {
     const emptyAvailableTypes = availableTypesForGroup('chat', '');
     return (
-      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${tabsBeside ? 'mt-chrome-bar' : ''}`}>
+      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${chromeless ? 'mt-chrome-bar' : ''}`}>
         <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${cardVar(true).className}`} style={cardVar(true).style}>
         {/* Match the populated branch's chrome row (h-10) so the empty
             project tab bar aligns with the sidebar header. */}
@@ -1767,6 +1767,7 @@ export function GroupLayout({
 
     if (flatPanes.length === 0) {
       return (
+        <div className={`flex-1 flex flex-col min-h-0 min-w-0 ${chromeless ? 'mt-chrome-bar' : ''}`}>
         <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${cardVar(true).className}`} style={cardVar(true).style}>
           <div className={barraSub(true)}>
             {leadingSlot && <LeadingSlot node={leadingSlot} />}
@@ -1786,6 +1787,7 @@ export function GroupLayout({
           </div>
           {belowSlot && <LeadingSlot node={belowSlot} />}
         </div>
+        </div>
       );
     }
 
@@ -1798,7 +1800,8 @@ export function GroupLayout({
     }
 
     return (
-      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${cardVar(true).className}`} style={cardVar(true).style}>
+      // Without a bar of its own the panes are under the window's, and its height is the one they inherit.
+      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${chromeless ? '' : cardVar(true).className}`} style={chromeless ? undefined : cardVar(true).style}>
         {/* No bar of its own when `chromeless` (the phone since 08/12): the
             panes are rows of the column and the window's commands sit on the
             title row, so a strip of tabs with a "+" here was the desktop's
@@ -1852,7 +1855,7 @@ export function GroupLayout({
         )}
         {belowSlot && <LeadingSlot node={belowSlot} />}
         {/* Stessa cosa nella vista piatta: vedi CHROME_BAR_CONSUMED. */}
-        <div className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${belowSlot || chromeless ? CHROME_BAR_CONSUMED : ''}`}>
+        <div className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${belowSlot ? CHROME_BAR_CONSUMED : ''}`}>
           {/* Shell order again, for the same reason as the grouped branch. */}
           {paneShellOrder(
             flatPanes.filter((p) => isResidentPane(p) || p.id === activePaneId),

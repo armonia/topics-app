@@ -439,6 +439,17 @@ describe("the passes at boot", () => {
     expect(said).toHaveLength(4);
   });
 
+  test("a card with a commit left on its branch stays open and hears which", () => {
+    const { rs, cards: [half], said, run } = boot("sweepUnpushedLands", {
+      pushMains: () => ({ pushed: [["/w/a", 1]] }),
+      judge: ([, cards]) => cards.map(([id]: [string]) => (id === half ? "a11fee0000aa" : null)),
+    });
+    rs.db.run("UPDATE tasks SET landing_state = 'unpushed' WHERE id = ?", [half!]);
+    run();
+    expect(row(rs.db, half!)).toMatchObject({ status: "review", landing_state: "unlanded" });
+    expect(said.filter((s) => s.length === 2)).toEqual([[half, "La card non si chiude: sul ramo c'è anche il commit a11fee0000, che non è su main. Consegnala di nuovo, oppure approvala come superata."]]);
+  });
+
   test("only cards with a branch, a known checkout and something left to close are asked to GitHub", () => {
     let asked: Json[] = [];
     const { rs, cards, said, run } = boot("sweepMergedPullRequests", { settleMerged: (c) => { asked = c; return [cards[0]]; } });

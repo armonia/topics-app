@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { LAYOUT_MOBILE_WIDTH } from "../../../client/src/hooks/useMobile";
 import { openPhoneHomeTools } from "./phone-home-tools";
+import { pressUserCard } from "./user-card";
 
 /**
  * THE ONE DOOR OF THE CHROME, opened through the gesture a person makes.
@@ -50,7 +51,7 @@ export async function openProfileMenu(page: Page): Promise<void> {
     }
   }
   await expect(trigger).toBeVisible({ timeout: 15_000 });
-  await trigger.click();
+  await pressUserCard(trigger);
   await expect(rows).toBeVisible({ timeout: 15_000 });
 }
 

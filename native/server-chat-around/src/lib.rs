@@ -35,6 +35,7 @@ pub mod relocate_pane;
 pub mod browser_bridge;
 pub mod outbound;
 pub mod autoname;
+pub mod chat_name;
 pub mod person_key;
 pub mod live_work;
 pub mod subagent_processes;

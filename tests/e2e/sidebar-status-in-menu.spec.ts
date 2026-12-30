@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -76,7 +77,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     await goToApp(page);
     const card = page.getByTestId("identity-me-profile");
     await expect(card).toBeVisible({ timeout: 15_000 });
-    await card.click();
+    await pressUserCard(card);
 
     // ONE MENU, and the state is IN IT, as ROWS. Asked for on 31/08: the stats
     // had to look like the dropdowns above them, one fact per row.
@@ -127,7 +128,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    to 79.8px) because the dot was unmounted with the menu open. The
     //    card spans the column and keeps its size either way.
     const before = (await card.boundingBox())!;
-    await card.click();
+    await pressUserCard(card);
     await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
     const after = (await card.boundingBox())!;
     expect(Math.round(after.width), `width ${before.width} -> ${after.width}`).toBe(Math.round(before.width));
@@ -165,7 +166,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    popover opens from a row inside that menu. Neither may leave the
     //    viewport: a panel against the ceiling or past the floor is the
     //    defect measured on 31/08 (a 226px panel landing at y=2).
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     // The menu is its own chunk (`profileMenuLazy.ts`): a human's hover warms
     // it before the click, Playwright's click hovers for zero milliseconds, so
     // on this path the menu mounts a frame later. `rect` reads the DOM in one
@@ -230,7 +231,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     // each row spans the menu's width and starts where the others start, which
     // is what "one per row" means when you look at it.
     await goToApp(page);
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
 
     const rows = await page.evaluate(() => {

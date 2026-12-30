@@ -94,6 +94,7 @@ impl ConsumptionDeps for Flat {
 /// Two tables 10 s apart on a 4-core machine, around now so that real jobs fall inside.
 struct Rig<'a> {
     tables: Mutex<Vec<TreeTable>>,
+    asked: Mutex<Vec<Option<i64>>>,
     flat: SessionConsumptionService,
     project_of_pid: &'a dyn Fn(i64) -> Option<String>,
     supervised: Option<&'a SupervisedPids>,
@@ -114,7 +115,7 @@ impl<'a> Rig<'a> {
             rows: procs.iter().map(|(pid, ppid, cpu_seconds, command)| TreeRow { pid: *pid, ppid: *ppid, cpu_seconds: *cpu_seconds, mem_kb: 1024.0, command: (*command).into() }).collect(),
         };
         let tables = vec![table(now + 1_000, after, (2000.0, 4000.0), 1), table(now - 9_000, before, (0.0, 0.0), 0)];
-        Rig { tables: Mutex::new(tables), flat: SessionConsumptionService::default(), project_of_pid: &|_| None, supervised: None, queued_cards: Vec::new() }
+        Rig { tables: Mutex::new(tables), asked: Mutex::default(), flat: SessionConsumptionService::default(), project_of_pid: &|_| None, supervised: None, queued_cards: Vec::new() }
     }
 
     /// The second reading: the first has no window.
@@ -126,7 +127,8 @@ impl<'a> Rig<'a> {
 }
 
 impl ConsumptionTreeDeps for Rig<'_> {
-    fn table(&self) -> Option<TreeTable> {
+    fn table(&self, max_age_ms: Option<i64>) -> Option<TreeTable> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).push(max_age_ms);
         self.tables.lock().unwrap_or_else(PoisonError::into_inner).pop()
     }
     fn compute(&self, table: &ConsumptionTable, ran_keys: &[String]) -> ConsumptionReading {
@@ -185,6 +187,17 @@ fn a_chats_finished_command_is_billed_to_that_chat() {
     // 8 core-seconds in 10 s on 4 cores.
     assert_eq!(find_branch(&root, &format!("{CHAT}:finished")).and_then(|n| n.cpu_pct), Some(20.0));
     assert_eq!(find_branch(&root, "service").and_then(|n| n.cpu_pct).unwrap_or(0.0), 0.0);
+}
+
+#[test]
+fn an_answer_with_no_cpu_asks_for_a_new_table_and_one_with_it_does_not() {
+    let _register = clean_register();
+    let rig = Rig::new(&[server()], &[server()], None);
+    let service = ConsumptionTreeService::default();
+    assert_eq!(service.read(&rig, None).window_s, None);
+    assert_eq!(service.read(&rig, None).window_s, Some(10.0));
+    service.read(&rig, None);
+    assert_eq!(*rig.asked.lock().unwrap_or_else(PoisonError::into_inner), [None, Some(1_000), None]);
 }
 
 #[test]
