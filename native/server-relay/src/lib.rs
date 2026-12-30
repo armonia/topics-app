@@ -10,6 +10,7 @@
 pub mod client;
 pub mod config;
 pub mod crypto;
+mod dial;
 pub mod http;
 pub mod identity;
 pub mod js;
