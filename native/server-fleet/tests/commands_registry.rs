@@ -194,3 +194,24 @@ mod processes {
         assert!(!process_group_alive(started.pid));
     }
 }
+
+
+/// @covers CMDRUN-08
+#[test]
+fn a_dropped_run_is_recalled_with_its_outcome_and_its_log() {
+    let f = fixture("recall");
+    let mut build = row("build", Some(meta("s", "t")));
+    build.project_path = "/mine".into();
+    build.exit_code = Some(3);
+    f.commands.insert_running(build);
+    f.commands.add_to_recent("build");
+    for i in 0..11 {
+        let id = format!("other{i}");
+        f.commands.insert_running(row(&id, None));
+        f.commands.add_to_recent(&id);
+    }
+    assert!(f.commands.row("build").is_none());
+    let recalled = f.commands.recalled_row("build").expect("remembered");
+    assert_eq!((recalled.project_path.as_str(), recalled.exit_code), ("/mine", Some(3)));
+    assert_eq!(recalled.output, ["[log no longer on disk: only the outcome is known]"]);
+}
