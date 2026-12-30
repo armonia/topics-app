@@ -278,7 +278,7 @@ test.describe("La riga di chrome subordinata", () => {
     }
   });
 
-  test("SUB-3b: sul telefono il compositore sta sulla fila in basso, non sopra la fascia dell'home indicator", async ({ page, request }) => {
+  test("SUB-3b: sul telefono il compositore sta appena sopra la fascia dell'home indicator, senza il posto della fila in basso", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-02" });
     // 09/12: the bar already covers the home indicator, so paying the band
     // again in the composer's margin left 34 of dead space under the input.
@@ -301,8 +301,9 @@ test.describe("La riga di chrome subordinata", () => {
         const forms = Array.from(document.querySelectorAll('[data-testid="chat-message-input"]'))
           .filter((e) => e.checkVisibility() && e.getBoundingClientRect().height > 0)
           .map((e) => e.closest("form")!.getBoundingClientRect().bottom);
-        // No bottom row in a chat (MOBILE-CHROME-17): what is left under the field is the indicator's band alone.
-        if (forms.length === 0 || document.querySelector('[data-testid="mobile-chrome-bar"]')) return Number.NaN;
+        // A chat keeps no room for the bottom row, which is over the list only (MOBILE-CHROME-17):
+        // what is left under the field is the indicator's band alone.
+        if (forms.length === 0) return Number.NaN;
         return Math.round(innerHeight - Math.max(...forms));
       }), { timeout: 15_000 }).toBe(34);
     } finally {
