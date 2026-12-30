@@ -97,22 +97,23 @@ async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${TAG}-${name}.png` });
 }
 
-test("MOBILE-SCREEN-01 — chat: il trascritto arriva al vetro, il composer sta sopra i tasti", async ({ page }) => {
+test("MOBILE-SCREEN-01 — chat: il trascritto arriva al vetro, il composer sta in fondo e i tasti non ci sono", async ({ page }) => {
   await open(page);
   await page.getByText(/Schermate sotto la chrome/).first().tap();
   await expect(page.getByTestId("chat-message-list")).toBeVisible({ timeout: 15_000 });
   await waitForLayoutSettled(page);
   const vh = page.viewportSize()!.height;
-  const bar = await barTop(page);
+  // In a chat the row of buttons is off (MOBILE-CHROME-17).
+  await expect(page.locator(BAR)).toHaveCount(0);
   const ta = (await rect(page, "textarea"))!;
   const list = (await rect(page, '[data-testid="chat-message-list"]'))!;
   const area = (await rect(page, '[data-testid="chat-input-area"]'))!;
-  console.log("CHAT", JSON.stringify({ vh, bar, ta, list, area }));
+  console.log("CHAT", JSON.stringify({ vh, ta, list, area }));
   await shot(page, "chat");
-  // The transcript runs down to the glass, under the buttons, like every list…
+  // The transcript runs down to the glass, like every list…
   expect(list.bottom).toBeGreaterThanOrEqual(vh - 1);
-  // …and the composer (and so the textarea) is whole above the row.
-  expect(ta.bottom).toBeLessThanOrEqual(bar);
+  // …and the composer (and so the textarea) is whole at the foot of the screen.
+  expect(ta.bottom).toBeLessThanOrEqual(vh);
   // At the end the last message sits above the textarea's top edge.
   const atEnd = await scrollToEnd(page, '[data-testid="chat-message-list"]', "[data-index]");
   console.log("CHAT-FONDO", JSON.stringify(atEnd));
