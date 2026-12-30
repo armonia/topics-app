@@ -422,7 +422,7 @@ export const ROW_INSET = 6;
  *
  * On a phone it is the safe area and one {@link COLUMN_GAP}: the home has no
  * top row (MOBILE-CHROME-07), so at rest the first row sits one step under the
- * status bar and the rows that scroll fade under it.
+ * status bar and the rows that scroll pass behind it.
  */
 export const SIDEBAR_SCROLL_TOP_PROPERTY = '--sidebar-scroll-top';
 /**
@@ -466,6 +466,8 @@ export const aboveChatNotice = (foot: number | string): string => `calc(${typeof
 export const CHAT_ROW_RISE_PROPERTY = '--chat-row-rise';
 /** As `aboveChatNotice`, and over the work row: for what floats at the foot of the transcript. The transcript's own foot does not count it, so the row comes and goes without moving the text. */
 export const aboveChatRow = (foot: number): string => aboveChatNotice(`${foot}px + var(${CHAT_ROW_RISE_PROPERTY}, 0px)`);
+/** The notices' room alone: the foot of a chat, which has no row of buttons (MOBILE-CHROME-16). */
+export const MOBILE_CHAT_FOOT_HEIGHT = `var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px))`;
 /** The buttons' row plus the notices, for every screen but a chat. */
 export const MOBILE_FOOT_HEIGHT = `calc(var(--mobile-chrome-h, 0px) + var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px)))`;
 /**
@@ -1035,6 +1037,14 @@ export const CHROME_BAR = 'pane-chrome-bar chrome-glass flex items-center h-11 m
 export const CHROME_BAR_H = 40;
 export const CHROME_BAR_PHONE_H = 44;
 export const CHROME_BAR_H_VAR = { '--chrome-bar-h': 'var(--chrome-row-h)' } as CSSProperties;
+/**
+ * The phone's title row (MOBILE-CHROME-15): the same 44 plus the status bar,
+ * which the bar takes in. The cell starts at the top of the glass, so what
+ * scrolls goes on behind the clock under the one veil the bar has. The height
+ * and the variable go together, as everywhere else in this family.
+ */
+export const CHROME_BAR_PHONE = 'pane-chrome-bar chrome-glass flex items-center h-(--chrome-bar-h) pt-(--sat) flex-shrink-0 overflow-hidden min-w-0';
+export const CHROME_BAR_PHONE_STYLE = { '--chrome-bar-h': 'calc(var(--chrome-row-h) + var(--sat, 0px))' } as CSSProperties;
 /**
  * The same row with the tabs at the side ({@link CHROME_ROW_SIDE_PX}): 46. Only
  * the title row of a desktop cell wears it, a branch that never renders below

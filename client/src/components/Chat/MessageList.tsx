@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, forwardRef, createContext, useContext, type ComponentProps, type MutableRefObject, type ReactNode } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, forwardRef, createContext, useContext, type ComponentProps, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Topic, ChatMessage, WSMessage, CompactionMarker } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
@@ -58,7 +58,7 @@ import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRow
 import type { LiveFloor } from './transcriptDisclosure';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
 import { useSteadyTail, useTurnTail } from './useSteadyTail';
-import { aboveChatNotice } from '../../lib/selectionStyles';
+import { BAND_OWN_PROPERTY, aboveChatNotice } from '../../lib/selectionStyles';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
 import { conversationViewKey } from '../../state/composerHandoff';
 import { useHiddenTurnReturn } from './useHiddenTurnReturn';
@@ -87,26 +87,20 @@ import { DropFilesOverlay } from './DropFilesOverlay';
  * (`ro.observe(lista)`, più sotto) usa per trovare questo elemento.
  */
 /**
- * LA FASCIA DIETRO L'INPUT NON È UN POSTO DOVE VA IL TESTO.
+ * THE TEXT ENDS BEHIND THE FIELD, and is never seen again below it.
  *
- * Il composer galleggia sopra il trascritto (`absolute bottom-0` in ChatPane) e
- * il trascritto ci passa sotto: è il punto dell'overlay. Il difetto era cosa
- * succedeva AL BORDO — la scatola opaca del composer tagliava di netto la riga
- * che gli scorreva dietro, e restava lì una mezza riga illeggibile: né presente
- * né assente.
- *
- * Qui il testo non viene tagliato: si SPEGNE. Una maschera sullo scroller porta
- * l'inchiostro a zero PRIMA del bordo superiore del composer, così la fascia
- * dietro l'input non contiene mai pittura — non è una tinta stesa sopra (che
- * dovrebbe indovinare il colore del vetro che ha dietro, e sbaglierebbe), è
- * l'alfa del contenuto stesso.
- *
- * La rampa vale ESATTAMENTE il varco che il Footer già riserva: da fermo, sotto
- * l'ultima riga, quei 24px sono vuoti per costruzione — quindi da fermo la
- * maschera non sbiadisce nulla, e si vede solo quando scorri. Allungarla
- * significherebbe scolorire l'ultima risposta di una chat ferma.
+ * The composer floats over the transcript and has a ground of its own, so the
+ * rows go behind it whole and nothing fades (30/12). What it does not cover is
+ * the strip under it, its margin and on a phone the home indicator's band:
+ * there the same rows would come out again as slices of text. So the list is
+ * cut on a line the field hides, one corner's radius above its lower edge.
  */
-const INK_FADE_RAMP_PX = CHAT_BOTTOM_GUTTER_PX;
+const BEHIND_FIELD_PX = 16;
+const LIST_STYLE: CSSProperties = {
+  height: '100%',
+  clipPath: `inset(0 0 calc(var(${BAND_OWN_PROPERTY}, 0px) + max(var(--composer-gap), var(--sab) - var(--mobile-chrome-h, 0px)) + ${BEHIND_FIELD_PX}px))`,
+};
+const LIST_STYLE_NO_FIELD: CSSProperties = { height: '100%' };
 
 const ChatList = forwardRef<HTMLDivElement, ComponentProps<'div'>>(
   function ChatList({ className, ...props }, ref) {
@@ -252,8 +246,6 @@ interface MessageListProps {
   footerStrips?: ReactNode;
 }
 
-const JUMP_BUTTON_BAND_PX = 48;
-
 export function MessageList({
   isMobile,
   topic,
@@ -390,26 +382,8 @@ export function MessageList({
   }, []);
   const isCompact = settings.messageDensity === 'compact';
 
-  /**
-   * Lo stile dello SCROLLER, maschera compresa (vedi `INK_FADE_RAMP_PX`).
-   *
-   * La maschera sta sullo scroller e non sul contenuto perché il suo riquadro
-   * di riferimento è la scatola dell'elemento, non il contenuto: resta ferma in
-   * fondo alla viewport mentre i messaggi ci scorrono dentro. Sul contenitore
-   * esterno non si può: lì dentro vive anche il bottone «torna in fondo», che
-   * si spegnerebbe con lui.
-   *
-   * Niente maschera quando la fascia non esiste (composer al centro, altezza
-   * non ancora misurata): un `undefined` lascia lo scroller esattamente com'era.
-   */
-  const scrollerStyle = useMemo(() => {
-    // While the jump-to-bottom button is up, its row (button + margins) is part
-    // of the band: no readable text runs under it (CHAT-USAB-16).
-    const band = Math.round(inputAreaHeight) + (isScrolledUp ? JUMP_BUTTON_BAND_PX + (_currentStreaming ? LIVE_TURN_DOCK_CLEARANCE_PX : 0) : 0);
-    if (composerCentered || band <= 0) return { height: '100%' };
-    const mask = `linear-gradient(to bottom, #000 0, #000 calc(100% - ${band + INK_FADE_RAMP_PX}px), transparent calc(100% - ${band}px))`;
-    return { height: '100%', maskImage: mask, WebkitMaskImage: mask };
-  }, [inputAreaHeight, composerCentered, isScrolledUp, _currentStreaming]);
+  // A centred composer (an empty chat, or one on its way down) hides no line: no cut.
+  const scrollerStyle = composerCentered ? LIST_STYLE_NO_FIELD : LIST_STYLE;
 
   // What the Footer draws (`ChatFooterContext`). None of it changes per
   // streaming token: the queue comes from `useChatQueue`, which keeps the same

@@ -67,7 +67,7 @@ export function paneCellBg(type: PaneType): string {
  * same variable is read by the chat gutter. One number, two readers - if the
  * chrome row changes height, they move together.
  *
- * A PROJECT UNDER THE TITLE ROW has no bar of its own (tabs at the side), so
+ * A PROJECT UNDER THE TITLE ROW has no bar of its own (tabs at the side, or a phone), so
  * its panes are the ones under the window's: the cell hands them the whole
  * height and the project gives the inset out itself, to its column and to each
  * inner cell. Holding it here kept every chat of a project out from under the
