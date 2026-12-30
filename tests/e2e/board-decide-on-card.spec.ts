@@ -237,6 +237,22 @@ test("the keys answer the card that has the focus, and show on it alone", async 
       await expect(said(page, key)).toContainText("parte tra");
       await card(page, key).getByTestId("review-undo").click();
     }
+
+    // The ignored Enter says which key does it, and words written by hand leave with a plain one.
+    await card(page, "disk").evaluate((el) => (el as HTMLElement).focus());
+    await expect(async () => {
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("app-tooltip")).toHaveText(/^(⌘|Ctrl\+)Invio per confermare$/, { timeout: 200 });
+    }).toPass({ timeout: 10_000 });
+    await expect(said(page, "disk")).toHaveCount(0);
+    await answer(page, "disk", "Altro").click();
+    const words = card(page, "disk").getByTestId("review-reply-field");
+    await words.press("Enter");
+    await expect(said(page, "disk"), "an empty field sends nothing").toHaveCount(0);
+    await words.fill("Solo i giochi del 2019");
+    await words.press("Enter");
+    await expect(said(page, "disk")).toBeVisible();
+    await expect.poll(() => scene.words("disk"), { timeout: 15_000 }).toEqual(["Solo i giochi del 2019"]);
     await pageNeverOpened(page);
   } finally { await context.close(); }
 });

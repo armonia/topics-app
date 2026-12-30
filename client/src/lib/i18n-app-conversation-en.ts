@@ -454,6 +454,8 @@ const APP_CONVERSATION_EN = {
   'ask.next': 'Next',
   'ask.send': 'Send',
   'ask.sending': 'Sending…',
+  'ask.enterKey': 'Enter',
+  'ask.modEnterConfirms': '{key} to confirm',
   'ask.submitFailed': 'Submission failed',
   'ask.jsonPlaceholder': 'JSON value (or plain text)…',
   'askClass.title': "Why this is your call",
