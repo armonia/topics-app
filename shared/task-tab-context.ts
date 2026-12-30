@@ -67,6 +67,16 @@ export function taskTabContextIdOf(contextId: string): string {
     : contextId;
 }
 
+/**
+ * True for a page only an agent's tool opens: the tab of a task that carries its
+ * topic or a name, that tab's twin, and the page of a terminal's agent. A tab the
+ * person opened in a card carries a number. An `a…` never has a dash, so the
+ * whole id of a task (`task-<uuid>`) is not taken for one.
+ */
+export function isAgentContextId(contextId: string): boolean {
+  return /^(?:task-[^-]+-(?:a[^-]+|n.+)$|term-)/.test(taskTabContextIdOf(contextId));
+}
+
 /** True per un contextId posseduto da un task (la tab o il suo gemello). */
 export function isTaskContextId(contextId: string): boolean {
   return typeof contextId === "string" && contextId.startsWith("task-");

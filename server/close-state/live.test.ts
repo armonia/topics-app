@@ -88,7 +88,7 @@ test("a turn in line under the machine's ceiling is work: the chat is closable o
   let open = ["topic:other"];
   const ceiling = createTurnCeiling(
     { activeSessions: () => open, loadPerCore: () => null, setTimer: () => 1, clearTimer: () => {}, onQueued: (key, queued) => broadcastToAll(queuedTurnFrame(key, queued)) },
-    { ...turnCeilingDefaults(12, {}), maxActive: 1 },
+    { ...turnCeilingDefaults(12, {}), maxActive: 1, mostActive: 1 },
   );
   setSharedTurnCeiling(ceiling);
   const phases: (string | undefined)[] = [];

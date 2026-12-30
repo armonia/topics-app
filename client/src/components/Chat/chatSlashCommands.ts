@@ -17,6 +17,7 @@ import { cliRefusedCommand, isClearCommand, topicsHomeCommand } from './cliRefus
 import type { ComposerControls } from './ChatInput';
 import type { useConfirm } from '../../hooks/useConfirm';
 import type { useGoal } from '@/hooks/useGoal';
+import { notePersonPage } from '../../state/pageAudio';
 import '../../lib/i18n-surface-words';
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -459,6 +460,8 @@ export function useSlashCommandHandler(params: SlashCommandParams) {
       // event (the task drawer): only the command typed in the composer is an
       // explicit request to LOOK, so only it opens the topic's window expanded.
       // See the handler in `usePaneOrdering` (effect 8b).
+      // The page is the person's from here on, also where an agent had one.
+      notePersonPage(topic.id);
       window.dispatchEvent(new CustomEvent('browser:open-and-navigate', {
         detail: { topicId: topic.id, url: normalized, source: 'slash-command' },
       }));

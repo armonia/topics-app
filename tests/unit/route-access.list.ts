@@ -463,6 +463,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   // server/routes/static-files.ts
   "ANY /": "owner",
   "ANY /index.html": "owner",
+  // server/routes/tasks-board-feedback.ts
+  "POST /api/boards/:projectId/tasks/:taskId/comments": "owner",
+  "POST /api/boards/:projectId/tasks/:taskId/review": "owner",
   // server/routes/tasks-board-settings.ts
   "PATCH /api/boards/:projectId/settings": "owner",
   "PUT /api/boards/:projectId/reconciler": "owner",
@@ -475,7 +478,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/boards/:projectId/intake/suggest": "owner",
   "POST /api/boards/:projectId/scheduled-cards": "owner",
   "POST /api/boards/:projectId/tasks": "owner",
-  "POST /api/boards/:projectId/tasks/:taskId/comments": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/deploy": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/land": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/merge": "owner",
@@ -483,7 +485,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/boards/:projectId/tasks/:taskId/preview": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/restore": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/retitle": "owner",
-  "POST /api/boards/:projectId/tasks/:taskId/review": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/start-anyway": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/stop": "owner",
   // server/routes/tasks-checks-delivery.ts

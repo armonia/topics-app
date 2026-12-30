@@ -1,0 +1,66 @@
+/**
+ * English words: first run.
+ *
+ * A fragment spread into `i18n-en.ts`, so the catalogue stays under its size
+ * ceiling. A new key of this area goes here, in both languages.
+ */
+import type { Dict } from './i18n-types';
+
+const FIRST_RUN_EN = {
+  'ai.api.billing': 'API usage is billed by the provider. ChatGPT and Claude subscriptions are separate and do not include this usage.',
+  'ai.api.chat': 'Chat through an API, with no CLI to install. Agents that work on files need a compatible runtime.',
+  'ai.api.key': 'API key',
+  'ai.api.replaceKey': 'Replace API key',
+  'ai.api.connect': 'Verify and connect',
+  'ai.api.connecting': 'Verifying…',
+  'ai.api.storage': 'The key is verified and saved on the Topics server for this installation. Verification reads the model catalog without generating a response.',
+  'ai.api.saved': 'Key verified and saved.',
+  'ai.api.nextTurn': 'Applies from the next turn.',
+  'ai.api.keyRejected': 'API key rejected. Check the key and provider permissions.',
+  'ai.api.saveError': 'Could not save the key.',
+  'firstRun.intro.kicker': 'Welcome',
+  'firstRun.intro.title': 'One workspace for the agents you already run',
+  'firstRun.intro.lead': 'Editor, diffs, terminal, browser and a task board, one topic at a time. Setup takes a minute and you can come back to it from the user menu.',
+  'firstRun.intro.topics': 'One topic per thing',
+  'firstRun.intro.topicsBody': 'Chat, files, Git, terminal and browser switch together when you change subject.',
+  'firstRun.intro.browser': 'A browser that is part of the tool',
+  'firstRun.intro.browserBody': 'It runs inside the topic and an agent can drive it. You watch the real page, not a video of it.',
+  'firstRun.intro.keys': 'Your agents, your keys',
+  'firstRun.intro.keysBody': 'It drives the CLIs you already pay for. No account, no proxy: prompts go straight to the vendor.',
+  'firstRun.intro.versus': 'Most tools give you one project per window and a terminal that forgets. Here sessions survive a restart, with their whole scrollback.',
+  'firstRun.intro.start': 'Set up',
+  'firstRun.summary': '{n} agent CLIs found on this machine',
+  'firstRun.title': 'Your first time in Topics',
+  'firstRun.subtitle': 'Four things to get started. You can skip this and return from Settings.',
+  'firstRun.identity': 'Who you are',
+  'firstRun.name': 'Your name',
+  'firstRun.saveName': 'Save name',
+  'firstRun.machine': 'What is on this machine',
+  'firstRun.found': 'Found',
+  'firstRun.missing': 'Not found',
+  'firstRun.installCommand': 'Copy this command to install it',
+  'firstRun.responds': 'What Topics uses to respond',
+  'firstRun.provider': 'Provider: {provider}',
+  'firstRun.providerNotReady': '{provider} is not ready. Status: {status}.',
+  'firstRun.noProvider': 'No default provider',
+  'firstRun.providerNextStep': 'Install or configure the provider, then set it as default.',
+  'firstRun.requirementMissing': 'Missing: {requirement}',
+  'firstRun.status.ready': 'ready',
+  'firstRun.status.loading': 'loading',
+  'firstRun.status.error': 'error',
+  'firstRun.status.unavailable': 'unavailable',
+  'firstRun.status.missing': 'missing',
+  'firstRun.model': 'Declared model: {model}',
+  'firstRun.keyPresent': 'The required key is already available.',
+  'firstRun.keyMissing': 'Add an API key to use this provider.',
+  'firstRun.remote': 'Away from home',
+  'firstRun.remoteHint': 'Topics works without an account. Link one to reach it from another device.',
+  'firstRun.account': 'Open Account',
+  'firstRun.done': 'Done',
+  'firstRun.skip': 'Skip',
+  'firstRun.reopen': 'First setup',
+  'firstRun.nameError': 'We could not save the name.',
+  'firstRun.loadError': 'We could not read this machine’s status.',
+} satisfies Dict;
+
+export default FIRST_RUN_EN;
