@@ -148,7 +148,9 @@ test.describe("un resoconto riscritto, dal vivo", () => {
     await expect(newReport).toBeVisible({ timeout: 45_000 });
     await expect(hookLines(page)).toBeVisible();
     await expect(oldWords(page)).toBeVisible();
+    const rowBox = () => bubble(page, ONLY_NEW).evaluate((el) => { const r = el.getBoundingClientRect(); return `${Math.round(r.height)}px high, ends at ${Math.round(r.bottom)}`; });
     const before = await topY(newReport);
+    const rowBefore = await rowBox();
     fake!.release("rewrite");
 
     // Finished: one report, no line of the hook, the work of the first reply still there.
@@ -161,7 +163,7 @@ test.describe("un resoconto riscritto, dal vivo", () => {
     // the finished turn takes its own line, so the tolerance is one line.
     const after = await topY(newReport);
     testInfo.annotations.push({ type: "new-report-top", description: `${Math.round(before)} -> ${Math.round(after)}` });
-    console.log(`new report top: ${Math.round(before)} -> ${Math.round(after)} (${testInfo.project.name})`);
+    console.log(`new report top: ${Math.round(before)} -> ${Math.round(after)} (${testInfo.project.name}); its row was ${rowBefore}, is ${await rowBox()}`);
     expect(Math.abs(after - before)).toBeLessThanOrEqual(32);
 
     // Behind the menu: open, the old words and the hook's line; closed again.
