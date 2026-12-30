@@ -224,11 +224,8 @@ impl HostPorts for DispatcherHost {
         agents.into_iter().find(|a| a.id == agent_id).map(|a| a.workspace)
     }
 
-    // Worktrees.
-
     fn read_card_pr(&self, project_path: &str, pr: i64) -> Option<PortFuture<PortResult<Option<Value>>>> {
-        let read = crate::wire::tasks_api::host::read_card_pr(self.app.clone(), project_path.to_string(), pr);
-        Some(Box::pin(async move { read.await.map_err(PortError::new) }))
+        Some(crate::wire::tasks_api::host::read_card_pr(self.app.clone(), project_path.to_string(), pr))
     }
 
     fn create_worktree(&self, project_store_id: &str, opts: Value) -> Option<PortFuture<PortResult<String>>> {
@@ -242,8 +239,7 @@ impl HostPorts for DispatcherHost {
         }))
     }
 
-    /// Always: without the manager the creation refuses, naming it, instead of
-    /// the park note that would blame the project.
+    /// Always: without the manager the creation refuses and names it, not the project.
     fn has_worktrees(&self) -> bool {
         true
     }

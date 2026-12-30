@@ -24,7 +24,6 @@ import type { WorkHoldReason } from "../../shared/work-measure";
 import type { CardReads } from "./answer-reads";
 
 interface SessionActivity { name: string; input?: unknown; since: number }
-
 /** What the dispatcher needs from the outside world — all injected. */
 export interface DispatcherDeps extends CardReads, PrGateDeps {
   /** False on a server that is not the primary: tick, resume, reconcile and the todo go-ahead act only on mirror cards (`node-run:`). */
