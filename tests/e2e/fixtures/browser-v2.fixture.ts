@@ -415,6 +415,12 @@ export class BrowserProcessPageV2 extends BrowserProcessPage {
     this.wsRouteRef.send(JSON.stringify({ type: 'dom_event', event }));
   }
 
+  /** The server's word that an agent started or finished acting on the page. */
+  sendAgentActive(active: boolean): void {
+    if (!this.wsRouteRef) throw new Error('mockBrowserWs() must be called first');
+    this.wsRouteRef.send(JSON.stringify({ type: 'agent_active', active }));
+  }
+
   /** Send a synthetic engine broadcast over the active WS route. */
   sendEngine(engine: 'native' | 'chromium', extensions?: number): void {
     if (!this.wsRouteRef) throw new Error('mockBrowserWs() must be called first');

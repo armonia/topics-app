@@ -10,6 +10,7 @@ import { attachViewerChannel, pushViewerCount } from '../lib/viewerCountBus';
 import { mapCoordinates } from './browserCoords';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 import { appendStreamConsole, tallyConsole } from '../components/Browser/streamConsole';
+import { noteAgentActing } from '../state/pageAudio';
 import { applyContextInfo, applyNavMessage, startNavigation, type RemoteNavFields } from './remoteNavState';
 import { apiFetch } from '../lib/shell/net';
 import { boxUnderKeyboard } from '../lib/browserFit';
@@ -880,6 +881,8 @@ export function useRemoteBrowser(contextId: string, isVisible = true, urlHint?: 
             }
             break;
           case 'agent_active':
+            // Where the page goes meanwhile is the agent's doing (state/pageAudio).
+            noteAgentActing(contextId, msg.active);
             // Phase 30 BROWSER-CHAT-04 — agent lock state surfaced to RemoteBrowserPanel
             // for the "🤖 agent is controlling…" overlay. Retain the action label
             // across the idle linger: overwrite only on the active=true edge.
