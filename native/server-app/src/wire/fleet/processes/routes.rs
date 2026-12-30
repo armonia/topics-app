@@ -716,7 +716,7 @@ async fn script_end(state: State, id: String) -> Response {
     blocking(move || {
         state.commands().load_registry();
         let end = state.commands().row(&id).map(|row| Commands::end_of_row(&row)).or_else(|| state.commands().forgotten_end(&id));
-        end.map_or_else(|| failed(404, "Process not found"), Reply::json)
+        end.map_or_else(|| failed(404, "Process not found"), |end| Reply::json(ForgottenEnd { owner: None, ..end }))
     })
     .await
 }
@@ -764,7 +764,8 @@ async fn session_output(state: State, session: String, id: String, query: Option
             Err(refusal) => return refusal,
         };
         state.commands().load_registry();
-        let Some(row) = mine(state.commands().row(&id), &project) else { return failed(404, "Process not found in this project") };
+        let row = state.commands().row(&id).or_else(|| state.commands().recalled_row(&id));
+        let Some(row) = mine(row, &project) else { return failed(404, "Process not found in this project") };
         // Bun settles the wake here when a turn of the session is live; which
         // turns are live is the chat's knowledge, so the wake stays owed.
         Reply::json(output_payload(&row, offset))
@@ -798,7 +799,8 @@ async fn session_wait(state: State, session: String, id: String, query: Option<S
         let project = lookup.session_cwd(&key)?;
         lookup.commands().load_registry();
         // An agent's only handle on its own shell is the shell id.
-        let row = lookup.commands().row(&id).or_else(|| lookup.commands().row(&shell_process_key(&key, &id)));
+        let (commands, shell_key) = (lookup.commands(), shell_process_key(&key, &id));
+        let row = commands.row(&id).or_else(|| commands.row(&shell_key)).or_else(|| commands.recalled_row(&id)).or_else(|| commands.recalled_row(&shell_key));
         let row = mine(row, &project).ok_or_else(|| failed(404, "Process not found in this project"))?;
         let label = lookup.topic(&key).and_then(|t| t.name).filter(|n| !n.is_empty()).unwrap_or_else(|| key.clone());
         Ok::<_, Response>((row, label))

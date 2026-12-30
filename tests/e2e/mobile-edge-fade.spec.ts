@@ -127,12 +127,12 @@ test("MOBILE-CHROME-15: at 375px the title starts after the column button, and t
       const toggle = (await page.locator('#main-content [data-testid="sidebar-reopen"]:visible').boundingBox())!;
       expect((await title.boundingBox())!.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
       // Fully transparent for the whole height of the header: no row is read through it.
-      const gone = await page.locator(".chat-under-chrome:visible").first().evaluate((el) => {
+      // Read until it settles: the scroller of the opening is replaced by the chat's.
+      await expect.poll(() => page.locator(".chat-under-chrome:visible").first().evaluate((el) => {
         const bar = document.querySelector(".pane-chrome-bar")!.getBoundingClientRect();
         const start = parseFloat(getComputedStyle(el).getPropertyValue("--chrome-bar-h")) || 0;
         return el.getBoundingClientRect().top + start - bar.bottom;
-      });
-      expect(gone).toBeGreaterThanOrEqual(0);
+      })).toBeGreaterThanOrEqual(0);
     }
   } finally {
     await deleteTopic(request, short);

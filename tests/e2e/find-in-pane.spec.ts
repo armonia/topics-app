@@ -1,3 +1,4 @@
+import { showMarkdownPreview } from "./helpers/file-commands";
 import { expect, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { test } from "./fixtures/chat.fixture";
@@ -481,13 +482,7 @@ test.describe("Cerca nella pane: file, board, dashboard", () => {
     await openProject(page, request);
     await openFile(page, "guida.md");
     const pane = page.locator('[data-testid="file-pane"]').filter({ visible: true }).first();
-    // The file's commands are on the bar that carries its name, or in its sheet where three tabs leave no room (CHROME-UNDER-04).
-    const sheet = page.getByTestId("file-commands-open");
-    const preview = page.getByRole("button", { name: /preview|anteprima/i }).filter({ visible: true }).first();
-    await expect(sheet.or(page.getByTestId("file-bar-commands")).filter({ visible: true }).first()).toBeVisible();
-    if (await sheet.isVisible()) await sheet.click();
-    await preview.click();
-    await page.keyboard.press("Escape");
+    await showMarkdownPreview(page);
     await expect(pane.locator(".prose h1")).toHaveText("Installazione", { timeout: 10_000 });
     await pane.locator(".prose").first().click();
     await page.keyboard.press("Meta+f");
