@@ -16,10 +16,12 @@
  * false from `onDead`); this pins the same reading on the streaming pane.
  *
  * @covers BROWSER-CHAT-04
+ * @covers MEDIA-07
  */
 import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import * as React from 'react';
 import { mount } from '../test/reactHarness';
+import { __resetPageAudio, isPageMuted, noteAgentPage, notePagePlace, togglePageAudio } from '../state/pageAudio';
 
 // Same reason as the sibling benches on this hook: `bun test` does not resolve
 // the `@/` alias, and the real module is taken first so that a whole-module
@@ -142,3 +144,21 @@ test('the server restarting mid-turn ends the agent state, it does not freeze it
   expect(pane?.agentActive, 'the tab would keep drawing the robot over a dead link').toBe(false);
   expect(pane?.agentAction).toBe(null);
 });
+
+// The end of the agent's command never arrives in either case: the page the person
+// walks to a minute later is theirs, and the sound they turned on stays on.
+for (const [how, lose] of [
+  ['the server goes away', (socket: FakeSocket) => { socket.die(); }],
+  ['the pane is closed', () => { mounted.pop()?.unmount(); }],
+] as const) {
+  test(`${how} mid-command: the sound the person turned on is not the agent's to turn off`, () => {
+    __resetPageAudio();
+    noteAgentPage('ctx-agent', 'https://one.test/');
+    const socket = openPane();
+    socket.deliver({ type: 'agent_active', active: true, action: 'Clicking' });
+    togglePageAudio('ctx-agent');
+    lose(socket);
+    notePagePlace('ctx-agent', 'https://two.test/', Date.now() + 60_000);
+    expect(isPageMuted('ctx-agent')).toBe(false);
+  });
+}

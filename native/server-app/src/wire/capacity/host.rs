@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use topics_server_capacity::api::{pressure_off, shared_available_mem_gb, HeavyPressure};
+use topics_server_capacity::api::{machine_simulator_watch, pressure_off, shared_available_mem_gb, HeavyPressure};
 use topics_server_capacity::ports::{CapacityMachine, CardMemWeight, CheckRun, FleetReading, HeavySlotMachine, PortError, ProjectLoad};
 use topics_server_core::{js, Recent};
 use topics_server_fleet::machine::{cpu, host};
@@ -165,5 +165,26 @@ impl HeavySlotMachine for Host {
     fn alive(&self, pid: i64) -> bool {
         use topics_server_machine::heavy_slot::Machine;
         topics_server_machine::pressure::System::default().alive(pid)
+    }
+
+    fn is_simulator_boot(&self, label: &str) -> bool {
+        machine_simulator_watch().is_some_and(|watch| watch.is_boot(label))
+    }
+
+    fn simulator_start(&self, id: &str, label: &str, placeless: bool) {
+        if let Some(watch) = machine_simulator_watch() {
+            watch.start(id, label, placeless);
+            watch.run();
+        }
+    }
+
+    fn simulator_ended(&self, id: &str) {
+        if let Some(watch) = machine_simulator_watch() {
+            watch.ended(id);
+        }
+    }
+
+    fn simulator_booting(&self, id: &str) -> bool {
+        machine_simulator_watch().is_some_and(|watch| watch.booting(id))
     }
 }
