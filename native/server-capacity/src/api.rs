@@ -1,6 +1,7 @@
 //! Public types and functions of the crate.
 
 pub use crate::queues::heavy_command::{heavy_label, is_heavy_command};
+pub use crate::queues::simulator_boot::machine_simulator_watch;
 pub use crate::queues::heavy_slot::{
     admits, Admission, HeavyPressure, HeavySlotAnswer, HeavySlotBroker, HeavySlotConfig, HeavySlotStatus, Lease, Waiter,
     heavy_slots_for, HEAVY_SLOT_DEFAULTS,

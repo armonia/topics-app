@@ -386,6 +386,30 @@ pub struct LaunchPatterns {
     pub launched: [String; 3],
     /// A reply to a person: it never waits in the line.
     pub sends_a_reply: String,
+    /// `simctl boot`, or `bootstatus -b` which boots too.
+    pub boots_simulator: String,
+}
+
+/// The device a boot command names, or `*` when it cannot be read from the
+/// text (a variable, `all`). Only asked about a command that does boot one.
+pub fn booted_device(command: &str) -> String {
+    let named = command.match_indices("simctl").find_map(|(at, word)| {
+        let after = &command[at + word.len()..];
+        let verb = after.trim_start().strip_prefix("boot").filter(|_| after.starts_with(char::is_whitespace))?;
+        let verb = verb.strip_prefix("status").unwrap_or(verb);
+        let rest = verb.trim_start();
+        if rest.len() == verb.len() {
+            return None;
+        }
+        if let Some(quote) = rest.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+            return rest[1..].split_once(quote).map(|(name, _)| name);
+        }
+        rest.split(|c: char| c.is_whitespace() || ";&|()<>'\"`".contains(c)).next().filter(|name| !name.is_empty())
+    });
+    match named {
+        Some(name) if !name.is_empty() && name != "all" && !name.contains(['$', '`']) => name.to_string(),
+        _ => "*".to_string(),
+    }
 }
 
 pub fn launch_patterns() -> LaunchPatterns {
@@ -422,5 +446,6 @@ pub fn launch_patterns() -> LaunchPatterns {
             format!(r"{at}{path}spec-flow\s"),
         ],
         sends_a_reply: format!(r"{at}{path}jc\s+(s|send|send-to){end}"),
+        boots_simulator: format!(r"{at}({path}xcrun\s+((--sdk|--toolchain)\s+{arg}\s+|{opt}\s+)*)?{path}simctl\s+(boot{end}|bootstatus\s[^;&|\n]*\s-b{end})"),
     }
 }
