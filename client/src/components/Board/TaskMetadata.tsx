@@ -15,7 +15,7 @@ import { TaskAgents, TaskWeight } from './TaskUsage';
 import { SectionHeader } from './sectionAccordion';
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
 import { machineLabel } from '../../state/machinesStore';
-import { PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER } from './constants';
+import { PRIORITY_DOT, priorityLabel, PRIORITY_ORDER } from './constants';
 import type { RefObject, Dispatch, SetStateAction } from 'react';
 import type { Machine } from '../../types';
 import type { SubtaskWork } from '../../lib/board';
@@ -166,7 +166,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
               }`}
             >
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_DOT[task.priority] ?? PRIORITY_DOT[2]}`} />
-              {priorityAwaitingAgent(task) ? tr('board.task.priorityAuto') : PRIORITY_LABEL[task.priority] ?? 'Media'}
+              {priorityAwaitingAgent(task) ? tr('board.task.priorityAuto') : priorityLabel(tr, task.priority) ?? tr('task.priority.medium')}
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-faint" />
             </button>
             <Menu open={prioMenuOpen} anchorRef={prioBtnRef} onClose={() => setPrioMenuOpen(false)} role="listbox">
@@ -179,7 +179,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
                   className={`${POPOVER_ITEM} disabled:opacity-40`}
                 >
                   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_DOT[p]}`} />
-                  <span className="min-w-0 flex-1">{PRIORITY_LABEL[p]}</span>
+                  <span className="min-w-0 flex-1">{priorityLabel(tr, p)}</span>
                   {p === task?.priority && !(task && priorityAwaitingAgent(task)) && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
                 </button>
               ))}
