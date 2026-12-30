@@ -2,90 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "questions-badge.spec.ts",
-      "title": "every chip of a lit row reads on its fill, light at 375",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByRole('treeitem', { name: 'Rifinire la landing', exact: true })\nExpected: \"needs-you\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Rifinire la landing', exact: true })",
-      "sha": "93068a51f81d812d3f4dfd6bcf77f956c793d7da",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51861089091",
-      "shard": "7",
-      "at": "2026-12-25T23:26:56.091Z"
-    },
-    {
-      "file": "sidebar-work-line.spec.ts",
-      "title": "a line comes and no row grows, no name moves (1440)",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
-      "sha": "93068a51f81d812d3f4dfd6bcf77f956c793d7da",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51861089091",
-      "shard": "3",
-      "at": "2026-12-25T23:26:31.068Z"
-    },
-    {
-      "file": "window-chrome-inset.spec.ts",
-      "title": "the content's top bar never crosses the lights while the sidebar slides",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: reopen: a frame was dropped at the end (gap 50ms), and the final step 6.0 is larger than the one before it 5.4: that is a snap, not an ease; frames: 76.0@0ms 76.0@17ms 76.0@33ms 110.0@50ms 120.7@67ms 143.5@83ms 172.1@100ms 217.2@133ms 250.6@183ms 256.0@200ms 262.0@250ms 262.0@283ms 262.0@317ms 262.0@350ms 262.0@367ms 262.0@383ms 262.0@400ms 262.0@417ms 262.0@433ms 262.0@450ms 262.0@467ms 262.0@483ms 262.0@500ms 262.0@517ms 262.0@533ms 262.0@550ms 262.0@567ms 262.0@583ms 262.0@600ms 262.0@617ms 262.0@633ms 262.0@650ms 262.0@667ms 262.0@683ms 262.0@700ms 262.0@717ms 262.0@733ms 262.0@750m…",
-      "sha": "93068a51f81d812d3f4dfd6bcf77f956c793d7da",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51861089091",
-      "shard": "3",
-      "at": "2026-12-25T23:26:31.068Z"
-    },
-    {
-      "file": "queued-answer.spec.ts",
-      "title": "an answer reads the same waiting, corrected, sent and reloaded at 1280",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\n- Expected  - 3\n+ Received  + 1\n\n- The export now takes about four minutes on the largest workspace because every attachment is read again: should I keep the «full» export as it is, add a faster one without attachments, or replace it with a nightly job?\n- risposta:\n- the faster one\n+ The export now takes about four minutes on the largest workspace because every attachment is read again: should I keep the «full» export as it is, add a faster one without attachments, or replace it with a nightly job?risposta:the faster one\n  and keep …",
-      "sha": "93068a51f81d812d3f4dfd6bcf77f956c793d7da",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51861089091",
-      "shard": "5",
-      "at": "2026-12-25T23:26:14.510Z"
-    },
-    {
-      "file": "sidebar-one-motion.spec.ts",
-      "title": "the thumb is taken and dragged, the rail pages, and no card loses a click",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('.edge-strip')\nExpected: \"\"\nReceived: serializes to the same string\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('.edge-strip')\n    24 × locator resolved to <div class=\"edge-strip group fixed z-50 cursor-col-resize\">…</div>\n       - unexpected value \"null\"",
-      "sha": "93068a51f81d812d3f4dfd6bcf77f956c793d7da",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51861089091",
-      "shard": "5",
-      "at": "2026-12-25T23:26:14.510Z"
-    },
-    {
-      "file": "sidebar-one-motion.spec.ts",
-      "title": "what sits on the header and the foot stays readable with rows under them",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: dark, scrolled 30\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 6\n\n- Array []\n+ Array [\n+   \"Chiudi la colonna (Ctrl+B): 2.90\",\n+   \"Da guardare: 2.90\",\n+   \"Search, open the command palette: 2.63\",\n+   \"New (Ctrl+N): 2.89\",\n+ ]",
-      "sha": "93068a51f81d812d3f4dfd6bcf77f956c793d7da",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51861089091",
-      "shard": "5",
-      "at": "2026-12-25T23:26:14.510Z"
-    },
-    {
-      "file": "ask-user-question.spec.ts",
-      "title": "tre domande insieme si rispondono A STEP, una alla volta",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
-      "sha": "93068a51f81d812d3f4dfd6bcf77f956c793d7da",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51861089091",
-      "shard": "6",
-      "at": "2026-12-25T23:25:44.916Z"
-    },
-    {
       "file": "browser-process.spec.ts",
       "title": "BROWSER-05: the address typed in the tab's dropdown navigates",
       "project": "chromium",
@@ -24000,6 +23916,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52745172683",
       "shard": "5",
       "at": "2026-12-30T12:29:34.100Z"
+    },
+    {
+      "file": "chat-command-never-empty.spec.ts",
+      "title": "a command says what is happening at every step, at 3440",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "f266afbfa27be7c1e4f922097bc6550777bc3b53",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52752591554",
+      "shard": "2",
+      "at": "2026-12-30T13:17:55.111Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-01 telefono: la barra in alto non scorre in verticale",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-board')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('kanban-board')",
+      "sha": "f266afbfa27be7c1e4f922097bc6550777bc3b53",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52752591554",
+      "shard": "8",
+      "at": "2026-12-30T13:14:00.567Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-03: la colonna riempie l'altezza con due card, e scorre solo quando le card sforano",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and stable\n      …",
+      "sha": "f266afbfa27be7c1e4f922097bc6550777bc3b53",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52752591554",
+      "shard": "8",
+      "at": "2026-12-30T13:14:00.567Z"
+    },
+    {
+      "file": "topic-browser-window.spec.ts",
+      "title": "TOPIC-BROWSER-01p: in un'area troppo stretta la finestra non si aggancia, e la sua barra resta raggiungibile",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('tab-sheet-level-session')",
+      "sha": "f266afbfa27be7c1e4f922097bc6550777bc3b53",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52752591554",
+      "shard": "3",
+      "at": "2026-12-30T13:17:56.521Z"
+    },
+    {
+      "file": "live-terminals.spec.ts",
+      "title": "LIVETERM-04: on the phone the branch is in the Topics menu, one tap away",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('live-terminals')",
+      "sha": "f266afbfa27be7c1e4f922097bc6550777bc3b53",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52752591554",
+      "shard": "1",
+      "at": "2026-12-30T13:08:57.623Z"
+    },
+    {
+      "file": "chat-file-hover.spec.ts",
+      "title": "the card at four widths, light",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Test timeout of 30000ms exceeded",
+      "sha": "f266afbfa27be7c1e4f922097bc6550777bc3b53",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52752591554",
+      "shard": "5",
+      "at": "2026-12-30T13:16:46.722Z"
+    },
+    {
+      "file": "chat-strips-in-transcript.spec.ts",
+      "title": "a command's row opens its live log under itself, as the row's own content: the log scrolls back to its first line, a second click shuts it and gives the view back, one log open at a time, the alarm clock is a sign",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.evaluate: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('subagents-strip').locator('[data-testid=\"live-command-row\"]').filter({ hasText: 'CMDWATCH-JOB' }).getByRole('button').first()",
+      "sha": "f266afbfa27be7c1e4f922097bc6550777bc3b53",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52752591554",
+      "shard": "5",
+      "at": "2026-12-30T13:16:46.722Z"
     }
   ]
 }
