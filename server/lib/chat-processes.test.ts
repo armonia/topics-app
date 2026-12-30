@@ -108,7 +108,8 @@ describe.skipIf(process.platform === "win32")("the processes a chat leaves runni
   }, 30_000);
 
   test("a reused pid is not the chat's", async () => {
-    const pid = await leave("topic:reused");
+    // It names no chat: only the stale row could tie it to this one.
+    const pid = await leave("topic:reused", "env -u TOPICS_SESSION_KEY");
     getDatabase().run("UPDATE chat_processes SET started = 'another' WHERE pid = ?", [pid]);
     expect((await bash("topic:reused", `kill ${pid}`)).content).toContain("refused");
     archive("topic:reused");
@@ -137,5 +138,37 @@ describe.skipIf(process.platform === "win32")("the processes a chat leaves runni
     archive("topic:archived");
     expect(await gone(pid)).toBe(true);
     expect(alive(service)).toBe(true);
+  }, 30_000);
+
+  // The shell of a CLI such as Claude Code: it names the chat and records nothing.
+  test("archiving the chat stops a server whose parent died, though nothing recorded it", async () => {
+    const serve = "Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('ok') })";
+    const start = async (sessionKey: string, env: Record<string, string> = {}) => {
+      // The parent stays alive until it is killed: the server is orphaned by its death, not by a shell ending.
+      const parent = Bun.spawn(["/bin/sh", "-c", `"$BUN" -e "$SERVE" >/dev/null 2>&1 & echo $!; wait`], {
+        stdout: "pipe",
+        env: { ...process.env, ...env, TOPICS_SESSION_KEY: sessionKey, BUN: process.execPath, SERVE: serve },
+      });
+      spawned.push(parent.pid);
+      const { value } = await parent.stdout.getReader().read();
+      const pid = Number(new TextDecoder().decode(value).trim());
+      expect(pid).toBeGreaterThan(1);
+      spawned.push(pid);
+      return { parent, pid };
+    };
+    const orphan = async (sessionKey: string, env?: Record<string, string>) => {
+      const started = await start(sessionKey, env);
+      started.parent.kill("SIGKILL");
+      await started.parent.exited;
+      return started.pid;
+    };
+    const lost = await orphan("topic:cli");
+    const kept = await orphan("topic:cli", { TOPICS_KEEP: "1" });
+    const another = await orphan("topic:cli-other");
+    const parented = (await start("topic:cli")).pid;
+    expect(alive(lost)).toBe(true);
+    archive("topic:cli");
+    expect(await gone(lost)).toBe(true);
+    expect([kept, another, parented].map(alive)).toEqual([true, true, true]);
   }, 30_000);
 });
