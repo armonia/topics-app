@@ -84,8 +84,9 @@ export function useVoiceGesture({ isRecording, start, send, cancel, notify }: {
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    // The caret stays in the field, and no selection or loupe starts.
-    e.preventDefault();
+    // The caret stays in the field, and no selection or loupe starts. Not on
+    // Stop: WebKit drops the click of a prevented touch, and Stop acts on it.
+    if (gestureRef.current.phase !== 'latched' && !live.current.isRecording) e.preventDefault();
     dispatch({ type: 'down', pointerId: e.pointerId, x: e.clientX, y: e.clientY, at: Date.now() });
     if (gestureRef.current.phase !== 'pressed') return;
     // Listened on the window, and added here and not in an effect: a release
