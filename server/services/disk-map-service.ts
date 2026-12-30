@@ -61,10 +61,13 @@ interface Saved {
   disks: VolumeNow[];
   /** When the last round began, by itself or asked: the next one is a day later. */
   startedAt: string | null;
+  /** True on disk while a round runs: still true at start-up, a restart cut it. */
+  underWay?: boolean;
   measuredAt: string | null;
 }
 
-/** How long a round rests between two slices of its walk, and between two looks at a hot computer. */
+/** How long a round rests between two slices of its walk, and between two slices on a hot computer.
+ *  Slower and never still: some computers are hot all day, and a round that waited never ended there. */
 const BREATH_MS = 500;
 const HOT_WAIT_MS = 30_000;
 /** How long `state()` waits for a fresh reading of the disks before it answers with the last one. */
@@ -168,7 +171,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
     const read = JSON.parse(readFileSync(file, "utf8")) as Partial<Saved>;
     saved = {
       roots: read.roots ?? {}, folders: read.folders ?? {}, volumes: read.volumes ?? {}, growth: read.growth ?? [],
-      disks: read.disks ?? [], startedAt: read.startedAt ?? null, measuredAt: read.measuredAt ?? null,
+      disks: read.disks ?? [], startedAt: (!read.underWay && read.startedAt) || null, measuredAt: read.measuredAt ?? null,
     };
   } catch { /* first run, or an unreadable file: everything is measured again */ }
   let busy = false;
@@ -236,11 +239,11 @@ export function createDiskMapService(deps: DiskMapDeps) {
     saved.growth = growth();
   }
 
-  /** Between two pieces of a round: waits while the computer is hot. False when the round was stopped. */
+  /** Between two pieces of a round: a longer rest while the computer is hot. False when the round was stopped. */
   async function goOn(): Promise<boolean> {
     const rest = (ms: number) => Promise.race([sleep(ms), new Promise<void>((done) => { wake = done; })]);
     if (!stopping) await rest(BREATH_MS);
-    while (!stopping && hot()) {
+    if (!stopping && hot()) {
       paused = true;
       await rest(HOT_WAIT_MS);
     }
@@ -255,6 +258,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
     stopping = false;
     try {
       saved.startedAt = new Date(now()).toISOString();
+      saved.underWay = true;
       save();
       await readDisks();
       const roots = deps.roots();
@@ -301,6 +305,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
       await remember(now());
     } finally {
       // A stopped or failed round keeps what it had read.
+      saved.underWay = false;
       save();
       busy = false;
       paused = false;
