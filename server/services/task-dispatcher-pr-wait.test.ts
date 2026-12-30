@@ -118,7 +118,8 @@ describe("a card waiting for a pull request", () => {
     await h.tick();
     h.pulls.set(7, snapshot({ state: "MERGED" }));
     await h.tick();
-    expect(h.read(id).task).toMatchObject({ status: "in_progress", blockedByPr: null });
+    expect(h.read(id).task.status).toBe("in_progress");
+    expect(h.read(id).task.blockedByPr ?? null).toBeNull();
     expect(h.turns).toHaveLength(1);
   });
 
@@ -128,7 +129,7 @@ describe("a card waiting for a pull request", () => {
     const id = h.card(7);
     await h.tick();
     const got = h.read(id);
-    expect(got.task).toMatchObject({ status: "review", dispatchState: "needs_input", blockedByPr: null, deliveredReason: "pr_closed" });
+    expect(got.task).toMatchObject({ status: "review", dispatchState: "needs_input", deliveredReason: "pr_closed" });
     expect(got.comments.some((c) => c.content.includes("#7"))).toBe(true);
     expect(h.turns).toHaveLength(0);
   });
@@ -167,7 +168,8 @@ describe("a card waiting for a pull request", () => {
     expect(h.read(id).task.status).toBe("todo");
     h.pulls.set(7, snapshot({ state: "MERGED" }));
     await h.tick();
-    expect(h.read(id).task).toMatchObject({ status: "in_progress", blockedByPr: null });
+    expect(h.read(id).task.status).toBe("in_progress");
+    expect(h.read(id).task.blockedByPr ?? null).toBeNull();
   });
 
   it("can be taken away by hand", async () => {

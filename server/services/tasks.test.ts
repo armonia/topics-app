@@ -2402,7 +2402,7 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          in_progress_at = ?, archived = 0, assigned_topic_id = 'top-1', claude_task_id = 'ct-1',
          dispatch_attempts = 2, dispatch_state = 'working', dispatch_error = 'un errore',
          output_url = 'https://example.invalid/x', plan_first = 1, agent_ms = 1234,
-         agent_tokens = 5678, model = 'claude-opus-5', blocked_by_task_id = ?,
+         agent_tokens = 5678, model = 'claude-opus-5', blocked_by_task_id = ?, blocked_by_pr = 7,
          reuse_blocker_context = 1, priority_auto = 0, agent_cache_read_tokens = 90,
          preview_image = '/tmp/x.png', dispatch_deferred_until = ?, delivery_branch = 'topics/x',
          delivery_commit = 'abc1234', landing_state = 'landed', landing_checked_at = ?,
