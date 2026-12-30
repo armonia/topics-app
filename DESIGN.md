@@ -148,7 +148,9 @@ dal Mac.
 | Pulsante raggiunto con Tab | preme quel pulsante | risposta principale | |
 | Domanda | sceglie l'evidenziata | sceglie l'evidenziata e invia | frecce spostano, 1-9 scelgono |
 | Scelta multipla | niente | invia | Spazio o 1-9 segnano |
-| Soldi, pubblico, persone, irreversibile, piano, permesso | niente | risponde | frecce e 1-9 evidenziano |
+| Soldi, pubblico, persone, irreversibile, piano, permesso | niente, e dice «⌘Invio per confermare» | risponde | frecce e 1-9 evidenziano |
+| Risposta scritta a mano, campo di una riga | invia, anche per un consenso | invia | Invia compare nel campo, a destra |
+| Risposta scritta a mano, campo di più righe | va a capo | invia | |
 | Campo della chat con del testo | invia il messaggio | come prima | tutti i tasti sono suoi |
 | Campo della chat vuoto, con una domanda | sceglie l'evidenziata | risponde | Freccia giù entra nella domanda |
 
