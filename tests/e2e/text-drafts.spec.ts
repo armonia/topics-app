@@ -53,6 +53,7 @@ test.describe("Draft of the free answer to an open question", () => {
 
   test("survives a reload and a change of chat, stays on a failed send, leaves on a confirmed one", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "OPENQ-13" });
+    test.slow(); // three loads and two changes of chat: about 20 seconds on a free machine
     // The first send is refused; the second is stored, which closes the question.
     let calls = 0;
     await page.route(/\/api\/chat$/, async (route) => {

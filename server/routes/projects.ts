@@ -554,6 +554,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
           name, slug, path, color, icon,
           orgId: installationOrgId(ctx.db as never),
           ownerPersonId: actingPersonId(ctx.db as never, ctx.requestIdentity?.(req)?.deviceId ?? null),
+          listed: true,
         });
         emit("project:new", project);
         return json(project, 201);

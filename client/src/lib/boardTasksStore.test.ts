@@ -140,6 +140,17 @@ describe('patchBoardTask', () => {
     expect(getBoardTasks()[0].workSince).toBe('2026-12-23T10:50:00.000Z');
   });
 
+  test('a question the agent withdrew leaves the card, and so does an answer it has read', () => {
+    const asked = { status: 'in_progress', openQuestions: [{ id: 'q1', question: 'Which name?' }], waitOnPerson: { kind: 'answer' } };
+    setBoardTasks([task('a', asked as unknown as Partial<BoardTask>)]);
+    applyBoardFrame(updated(task('a', { status: 'in_progress', owedAnswers: [{ id: 'q1' }] } as unknown as Partial<BoardTask>)));
+    expect(getBoardTasks()[0].openQuestions).toBeUndefined();
+    expect(getBoardTasks()[0].waitOnPerson).toBeUndefined();
+    expect(getBoardTasks()[0].owedAnswers).toHaveLength(1);
+    applyBoardFrame(updated(task('a', { status: 'in_progress' })));
+    expect(getBoardTasks()[0].owedAnswers).toBeUndefined();
+  });
+
   test('the optimistic patch is visible to EVERY reader of the store', () => {
     setBoardTasks([task('a'), task('b')]);
     patchBoardTask('b', { status: 'done' });

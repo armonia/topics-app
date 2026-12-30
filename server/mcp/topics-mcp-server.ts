@@ -126,13 +126,12 @@ export type { ParsedArgs } from "./topics-http";
 // that is sent to a tool it does not have cannot read the chat it was shown.
 const DISPATCH_EXCLUDED_TOOLS = new Set([
   // A dispatched agent works a card in its own topic, which carries no goal:
-  // the two schemas would be paid on every call for a tool it can never use.
+  // the schemas would be paid on every call for a tool it can never use.
   "get_goal",
   "close_goal",
   "set_goal",
   "update_goal_steps",
-  "ask_open_question",
-  "withdraw_open_question",
+  // `ask_open_question` stays: its question is drawn on the card (KANBAN-ASK-WORKING-01).
   // A card run has its own closing flow (review), and its topic shows no close state.
   "declare_close_state",
   "list_agents",

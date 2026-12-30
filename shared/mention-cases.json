@@ -1,5 +1,11 @@
 [
   {
+    "name": "a file on a Windows drive",
+    "text": "apri [@app.ts](/mention/file/C%3A/work/app.ts)",
+    "plain": "apri @app.ts",
+    "note": "<mentions>\nWhat the message above cites with @. Citing a thing sends it nothing. Use the tools named below only if you have them.\n- file \"app.ts\" (path: C:/work/app.ts): read it with your file tools.\n</mentions>"
+  },
+  {
     "name": "nothing cited",
     "text": "scrivi a a@b.com e leggi [qui](/tab/chat/x)",
     "plain": "scrivi a a@b.com e leggi [qui](/tab/chat/x)",

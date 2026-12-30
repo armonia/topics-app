@@ -193,14 +193,14 @@ test.describe("in the app on this computer", () => {
     const file = page.getByTestId("home-file").filter({ visible: true });
     await file.locator(".cm-content").click();
     await page.keyboard.type("Half a thought. ");
-    await expect(file.getByTestId("home-file-unsaved")).toBeVisible();
+    await expect(page.getByTestId("home-file-unsaved")).toBeVisible();
     await page.reload();
     await expect(file.locator(".cm-content")).toContainText("Half a thought.", { timeout: 15_000 });
     await expect(file.getByTestId("unsaved-notice")).toHaveAttribute("data-kind", "restored");
     expect(readFileSync(path, "utf8")).toBe(before);
     await file.getByTestId("unsaved-notice").getByRole("button", { name: /^(discard|scarta)$/i }).click();
     await expect(file.locator(".cm-content")).not.toContainText("Half a thought.");
-    await expect(file.getByTestId("home-file-unsaved")).toHaveCount(0);
+    await expect(page.getByTestId("home-file-unsaved")).toHaveCount(0);
   });
 
   for (const name of [".env", "innocent.txt"]) {

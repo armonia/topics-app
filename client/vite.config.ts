@@ -215,7 +215,10 @@ export default defineConfig({
             { name: 'react-vendor', priority: 4, test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: 'markdown', priority: 3, test: /[\\/]node_modules[\\/](react-markdown|remark-gfm)[\\/]/ },
             { name: 'editor', priority: 2, test: /[\\/]node_modules[\\/]@codemirror[\\/](view|state|language|commands|theme-one-dark)[\\/]/ },
-            { name: 'icons', priority: 1, test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
+            // Two groups for the icons: the ones the shell draws travel with it, the
+            // ones only a lazy pane draws come with the first pane that needs one.
+            { name: 'icons', priority: 1, tags: ['$initial'], test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
+            { name: 'icons-panes', priority: 0, test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
             // Everything else the entry loads statically, in one chunk. Without
             // this Rolldown emits one chunk per combination of lazy importers
             // and `index.html` preloads over a hundred files.

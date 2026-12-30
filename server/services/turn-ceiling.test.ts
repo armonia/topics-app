@@ -162,4 +162,36 @@ describe("a busy night", () => {
     full.pass(19 * 60_000);
     expect(full.state.started).toEqual(["old"]);
   });
+
+  test("the overdue ones start one at a time on a full machine", () => {
+    const { ceiling, state, pass } = busyNight();
+    state.heat.cpuPct = 100;
+    for (let n = 0; n < 6; n++) { void ceiling.admit(`s${n}`); state.now++; }
+    state.now += 20 * 60_000;
+    ceiling.pump();
+    expect(state.started).toEqual(["s0"]);
+    pass(18_000);
+    expect(state.started).toEqual(["s0"]);
+    pass(2_000);
+    expect(state.started).toEqual(["s0", "s1"]);
+  });
+});
+
+/**
+ * A mark left behind came back after a restart as a wait long overdue, and went ahead of everybody.
+ *
+ * @covers TURN-CEILING-07
+ */
+test("a chat that leaves the line because it works leaves no mark", () => {
+  const active = ["other"];
+  const marks = new Map<string, number>();
+  const ceiling = createTurnCeiling(
+    { now: () => 0, activeSessions: () => active, loadPerCore: () => null, setTimer: () => 1, clearTimer: () => {}, lineMarks: { all: () => [...marks], put: (sk, since) => { marks.set(sk, since); }, delete: (sk) => { marks.delete(sk); } } },
+    { ...turnCeilingDefaults(12, {}), maxActive: 1, mostActive: 1 },
+  );
+  void ceiling.admit("written-in");
+  expect([...marks.keys()]).toEqual(["written-in"]);
+  active.push("written-in");
+  ceiling.pump();
+  expect([...marks.keys()]).toEqual([]);
 });

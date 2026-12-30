@@ -16,6 +16,7 @@ import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { openAddMenuItem } from './helpers/add-menu';
 import { projectRow } from './helpers/project-row';
+import { drawWholeReviewCards } from './helpers/whole-review-card';
 import { testServerEnv } from './helpers/test-server';
 import { projectIdForPath } from '../../shared/board';
 import { videoIfAllowed } from "./helpers/recording";
@@ -188,8 +189,10 @@ test('the board card of that delivery shows the change line only', async ({ page
   test.info().annotations.push({ type: 'spec', description: 'KANBAN-161' });
   const id = await seed(request);
   // The sidebar path to the board needs a desktop width: open there, then narrow to the phone.
+  // In its column a card that asks is its question and its answers: the change line is on the whole card (KANBAN-REVIEW-CARD-01).
+  await drawWholeReviewCards(page, projectId);
   await openBoard(page);
-  const card = page.getByTestId('kanban-column-review').locator(`[data-task-card="${id}"]`);
+  const card = page.getByTestId('kanban-column-merged').locator(`[data-task-card="${id}"]`);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(card.getByText(CHANGE)).toBeVisible({ timeout: 15_000 });

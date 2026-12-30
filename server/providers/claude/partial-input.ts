@@ -13,7 +13,7 @@ import type { StreamHandler } from "../types";
 import type { PersistentProcess } from "./persistent-process";
 import { isSubAgentToolName } from "./sidechain-tracker";
 import { decodePartialStreamEvent, parseToolInputBuffer } from "./events";
-import { PARTIAL_ARGS_EMIT_MS, extractPrimaryToolArg } from "../partial-tool-input";
+import { extractPartialToolArgs, partialArgsEvery, partialArgsLength, samePartialArgs } from "../partial-tool-input";
 import { detectUserInputRequest } from "../ask-user-detector";
 import { isSpawnedChildSession } from "../../lib/subagent-tool-policy";
 
@@ -77,14 +77,14 @@ export function handlePartialStreamEvent(pp: PersistentProcess, event: unknown, 
     // blank running row for the whole (possibly 4-min) input generation.
     if (handler && !pp.replaySilent && !pp.settledToolCalls?.has(entry.id) && !pp.argsFinalized?.has(entry.id)) {
       const now = Date.now();
-      if (!entry.lastEmitAt || now - entry.lastEmitAt >= PARTIAL_ARGS_EMIT_MS) {
+      if (!entry.lastEmitAt || now - entry.lastEmitAt >= partialArgsEvery(partialArgsLength(entry.emitted))) {
         entry.lastEmitAt = now;
         handler.onToolActivity?.(entry.id);
-        // Open values count: the command is written into the row as it arrives.
-        const primary = extractPrimaryToolArg(entry.buf, { open: true });
-        if (primary && primary.value !== entry.emittedPrimary) {
-          entry.emittedPrimary = primary.value;
-          handler.onToolArgsUpdate?.(entry.id, { [primary.key]: primary.value }, { partial: true });
+        // Open values count: the command, or the file, is written into the row as it arrives.
+        const args = extractPartialToolArgs(entry.name, entry.buf);
+        if (args && !samePartialArgs(entry.emitted, args)) {
+          entry.emitted = args;
+          handler.onToolArgsUpdate?.(entry.id, args, { partial: true });
         }
       }
     }

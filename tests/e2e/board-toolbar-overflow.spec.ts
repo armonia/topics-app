@@ -1,9 +1,8 @@
 /**
- * board-toolbar-overflow.spec.ts - the board's bar and what runs past its edge.
+ * board-toolbar-overflow.spec.ts - the board's commands never run past an edge.
  *
- * On a phone the bar was a strip three screens long with a hidden scrollbar (audit, 2026-07-20): an arrow was
- * added to say so. Now the strip is gone there: the bar is the search and one button (KANBAN-PHONE-SHEET-01), nothing
- * overflows and there is no arrow. The arrow stays for a wide bar that does not fit; a desktop never shows it.
+ * They stand on the title bar (CHROME-UNDER-04). The row does not scroll
+ * sideways at any width: what does not fit is behind one button.
  */
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
@@ -39,16 +38,16 @@ async function openProjectBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
 
-async function toolbarMetrics(page: Page) {
-  const toolbar = page.getByTestId("kanban-board").locator("div.overflow-x-auto").first();
-  return toolbar.evaluate((el) => ({
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    scrollLeft: el.scrollLeft,
+/** The buttons and fields of the bar that end past the window, and whether the row could scroll. */
+async function pastTheEdge(page: Page) {
+  return page.locator(".pane-chrome-bar").first().evaluate((bar) => ({
+    cut: Array.from(bar.querySelectorAll("button, input")).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.right > innerWidth + 1).length,
+    scrolls: Array.from(bar.querySelectorAll('[data-testid="title-page-commands"], [data-testid="title-page-commands"] *'))
+      .filter((el) => el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)).length,
   }));
 }
 
-test.describe("Kanban board toolbar — mobile overflow affordance", () => {
+test.describe("Kanban board commands: nothing past the edge", () => {
   test.describe.configure({ timeout: 60_000 });
 
   test.beforeAll(async ({ request }) => {
@@ -69,74 +68,30 @@ test.describe("Kanban board toolbar — mobile overflow affordance", () => {
     await seedProjectPane(page.request, PROJECT_PATH);
   });
 
-  test("TOOLBAR-OVERFLOW-01: at 390px nothing overflows, so there is no arrow to say it does", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "KANBAN-47" });
-    test.info().annotations.push({ type: "spec", description: "KANBAN-PHONE-SHEET-01" });
+  for (const width of [390, 834, 1280]) {
+    test(`TOOLBAR-OVERFLOW-01: at ${width}px no command is past the edge and the row does not scroll`, async ({ page }) => {
+      test.info().annotations.push({ type: "spec", description: "KANBAN-47" });
+      test.info().annotations.push({ type: "spec", description: "KANBAN-PHONE-SHEET-01" });
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto("/");
+      await openProjectBoard(page);
+      await page.setViewportSize({ width, height: 844 });
+      await expect(page.getByTestId("board-filters-open")).toBeVisible();
+      await expect.poll(() => pastTheEdge(page)).toEqual({ cut: 0, scrolls: 0 });
+    });
+  }
+
+  // One scroll bar, and it is there. From 768 px it is the ::-webkit-scrollbar
+  // one, the only that can start below the still head of the column; with the
+  // standard property set too, both engines would drop it.
+  test("COLUMN-SCROLLBAR-01: la colonna tiene UNA sola barra, e si vede", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/");
     await openProjectBoard(page);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByTestId("board-filters-open")).toBeVisible();
-    const metrics = await toolbarMetrics(page);
-    expect(metrics.scrollWidth - metrics.clientWidth, "the bar is the search and one button").toBeLessThanOrEqual(1);
-    await expect(page.getByTestId("toolbar-overflow-affordance")).toHaveCount(0);
-  });
-
-  test("TOOLBAR-OVERFLOW-02: desktop never renders the affordance (1280px)", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto("/");
-    await openProjectBoard(page);
-
-    const affordance = page.getByTestId("toolbar-overflow-affordance");
-    if ((await affordance.count()) > 0) {
-      await expect(affordance, "sm:hidden deve nascondere l'affordance su desktop anche se presente nel DOM").toBeHidden();
-    }
-  });
-
-  // Regression: the column scroll body showed TWO overlapping scrollbars on
-  // hover — the app's standard thin bar AND the legacy ::-webkit-scrollbar,
-  // both drawn by dual-render engines (macOS "show while scrolling").
-  // `scrollbar-standard` keeps the standard bar as the single indicator and
-  // zeroes the webkit one. Measured on the DOM, not by eye:
-  //   - scrollbar-width stays `thin` (an indicator survives — NOT `none`, which
-  //     would leave the column with no scroll cue at all).
-  //   - the ::-webkit-scrollbar computed width is 0 (no second bar).
-  test("COLUMN-SCROLLBAR-01: la colonna tiene UNA sola barra (standard thin, webkit azzerata)", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto("/");
-    await openProjectBoard(page);
-
     const body = page.getByTestId("kanban-board").locator('[data-testid^="kanban-column-body-"]').first();
     await expect(body).toBeVisible({ timeout: 10000 });
-    const m = await body.evaluate((el) => ({
-      width: getComputedStyle(el).scrollbarWidth,
-      webkit: getComputedStyle(el, "::-webkit-scrollbar").width,
-    }));
-    expect(m.width, "l'indicatore standard deve sopravvivere (non 'none')").toBe("thin");
-    expect(m.webkit, "la barra webkit legacy deve essere azzerata").toBe("0px");
-  });
-
-  // THE LINE UNDER THE BAR, measured instead of eyeballed (card f1150efa).
-  //
-  // The toolbar overflows by construction (it is the premise of
-  // TOOLBAR-OVERFLOW-01 above), so a HORIZONTAL scrollbar exists, and it sits
-  // exactly under the bar's bottom edge. That is why the element declares
-  // `scrollbar-width: none`. The declaration is a Tailwind utility, i.e. it is
-  // LAYERED, and as long as the `index.css` defaults sat outside every `@layer`
-  // they beat it: declared `none`, computed `thin`. On WebKit (the Tauri shell)
-  // that scrollbar is really painted, because there the standard property wins
-  // over the `::-webkit-scrollbar` pseudo that would hide it.
-  //
-  // What is measured is the COMPUTED value, not the class: the class was already
-  // there while the defect was there.
-  test("TOOLBAR-SCROLLBAR-01: la barra non riserva nessuna barra di scorrimento", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto("/");
-    await openProjectBoard(page);
-
-    const toolbar = page.getByTestId("board-toolbar");
-    await expect(toolbar).toBeVisible({ timeout: 10000 });
-    const computed = await toolbar.evaluate((el) => getComputedStyle(el).scrollbarWidth);
-    expect(computed, "dichiarata `none` sull'elemento: il valore calcolato deve dire lo stesso").toBe("none");
+    const m = await body.evaluate((el) => ({ width: getComputedStyle(el).scrollbarWidth, webkit: parseFloat(getComputedStyle(el, "::-webkit-scrollbar").width) }));
+    expect(m.width, "la proprieta' standard spegnerebbe l'altra").toBe("auto");
+    expect(m.webkit, "la barra della colonna esiste").toBeGreaterThan(0);
   });
 });

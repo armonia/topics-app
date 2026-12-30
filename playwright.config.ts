@@ -706,10 +706,20 @@ export default defineConfig({
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
         "**/board-answer-draft.spec.ts",
+        // A card answered in place: its keys, its focus and the pictures over the board, on the engine that ships.
+        "**/board-decide-on-card.spec.ts",
+        // The glass of the board's field and a line that wraps its figures: both are the shell's engine to draw.
+        "**/board-composer-ground.spec.ts",
+        "**/board-card-measure.spec.ts",
+        "**/board-ask-while-working.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.
         // An open command says what is happening, and the title row with no «+».
         "**/chat-command-never-empty.spec.ts",
+        // What is being written, fetched or checked grows on screen: no scroll anchoring here, so what moves shows.
+        "**/chat-file-being-written.spec.ts",
+        "**/chat-call-progress.spec.ts",
+        "**/board-checks-live.spec.ts",
         "**/title-no-plus.spec.ts",
         "**/chat-plain-reasoning-and-questions.spec.ts",
         // The page a chat points at, from a phone: the phone is Safari.
@@ -866,7 +876,11 @@ export default defineConfig({
         "**/goal-send-and-rate.spec.ts",
         // A chat's work in its panel or behind one row, and the one-row field: layout, read where it ships.
         "**/chat-work-layout.spec.ts",
+        // How wide the same words are in the preview and in the row: the engine wraps them.
+        "**/chat-opening-width.spec.ts",
         "**/composer-one-row.spec.ts",
+        // Whether the words of an empty field wrap is the engine's to say.
+        "**/composer-placeholder-one-line.spec.ts",
         // The goal bar starts closed, agent goal included, and opens on click.
         "**/chat-goal.spec.ts",
         // The tab sheet grows out of its tab: the seam, the shared fill and the
@@ -877,6 +891,7 @@ export default defineConfig({
         "**/window-title.spec.ts",
         // What passes under the title bar, and the scroll bar inset there: the desktop shell is WebKit.
         "**/top-bar-inline.spec.ts",
+        "**/bar-everywhere.spec.ts",
         "**/drag-preview.spec.ts",
         "**/swap-freeze-ice.spec.ts",
         "**/split-dnd-matrix.spec.ts",
@@ -1017,6 +1032,8 @@ export default defineConfig({
         // the engine that ships (CHAT-FIELD-01, OPENQ-07).
         "**/composer-field-height.spec.ts",
         "**/queued-answer.spec.ts",
+        // The keys and the focus of a question are the engine's own (ASK-16).
+        "**/answer-keys.spec.ts",
         // The person's own messages: the jump writes the scroll by hand, and the
         // two engines settle it differently (CHAT-MYPROMPTS-01).
         "**/chat-my-messages.spec.ts",

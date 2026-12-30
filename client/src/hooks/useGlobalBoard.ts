@@ -110,10 +110,8 @@ function getGlobalBoardSummary(): GlobalBoard {
   summaryShape = shape;
   let activeCount = 0;
   for (const task of tasks) if (task.status !== 'done') activeCount++;
-  // Stesso ordinamento della board vera, così la fascia non racconta un ordine
-  // diverso da quello che si vede aprendola. Scope `cross-project`: qui i task
-  // vengono da board diverse e `kanbanOrder` non si confronta fra sequenze
-  // indipendenti (vedi `lib/boardOrder`).
+  // Sorted as the board itself, so the strip tells the order one finds on opening it. `cross-project`: these
+  // cards come from several boards, and `kanbanOrder` compares nothing between them (`lib/boardOrder`).
   summary = { activeCount, byStatus: groupByStatus(tasks, 'cross-project') };
   return summary;
 }

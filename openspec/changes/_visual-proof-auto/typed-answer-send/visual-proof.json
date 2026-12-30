@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Chat/SendIconButton.tsx",
+    "widths": {
+      "375": "phone-light.jpg",
+      "768": "phone-dark.jpg",
+      "1440": "wide-light.jpg",
+      "3440": "wide-dark.jpg"
+    },
+    "reference": "The answer typed in the field of an open question, before (left) and after (right), in WebKit at 390 and 1440 px, light and dark. The button is the Send of the chat's own field, moved into a component of its own: same size, same corner, same colours. In the question it shows only when there is text, inside the field, and the field does not grow. Its size does not follow the window, so 768 and 3440 repeat the two themes."
+  }
+]

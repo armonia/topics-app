@@ -5,6 +5,7 @@
 //! other parts of the server: [`ports`].
 
 pub mod api;
+mod asked_at_work;
 pub mod bounce_rounds;
 pub mod fake;
 #[doc(hidden)]

@@ -84,7 +84,8 @@ impl Bench {
         );
         bench.sql(&format!("INSERT INTO worktrees VALUES ('w', '{}', 'work', 'branch', NULL)", text(&bench.wt)));
         let shot = bench.evidence.join("after.png");
-        bench.sql(&format!("INSERT INTO task_comments VALUES ('m', 't', 'see {}', '[\"{0}\"]')", text(&shot)));
+        // Encoded as JSON: the backslashes of a Windows path are escapes there.
+        bench.sql(&format!("INSERT INTO task_comments VALUES ('m', 't', 'see {}', '{}')", text(&shot), json!([text(&shot)])));
         bench
     }
 
@@ -132,7 +133,7 @@ impl Bench {
 
     fn closer(&self, host: &Arc<ScriptedHost>) -> Arc<CardCloser> {
         let ports: StandIn = serde_json::from_value(json!({})).expect("ports");
-        let waits = CloseWaits { attempts: vec![Duration::from_millis(20); 2], land_wait: Duration::from_millis(20), max_land_waits: 50 };
+        let waits = CloseWaits { attempts: vec![Duration::from_millis(20); 2], land_wait: Duration::from_millis(20), max_land_waits: 50, unanswered_wait: Duration::from_millis(20), max_unanswered_waits: 50 };
         CardCloser::new(host.clone(), Arc::new(ports), Db::new(Some(self.base.join("topics.db")), [SOLE_WRITER.to_string()]), self.base.join("data"), waits)
     }
 
@@ -252,12 +253,30 @@ fn a_doubt_keeps_both_folders_and_the_card_says_why() {
         ("nessun Cestino su questo sistema", |_| json!({ "trash": null })),
     ];
     for (reason, prepare) in cases {
+        // Windows cannot say where a process works: these two answers are Unix ones.
+        // What holds a folder there is `a_process_working_in_the_checkout_keeps_it`.
+        if cfg!(windows) && (reason.starts_with("processo nella") || reason.starts_with("processi")) { // allow-italian: text of the card
+            continue;
+        }
         let b = Bench::new();
         let more = prepare(&b);
         let note = b.close(b.host(more));
         assert!(note.contains("Pulizia alla chiusura") && note.contains(reason), "{reason}: {note}");
         b.intact();
     }
+}
+
+/// The Windows guard: a folder somebody works in cannot be renamed, so it stays.
+#[cfg(windows)]
+#[test]
+fn a_process_working_in_the_checkout_keeps_it() {
+    let b = Bench::new();
+    let mut busy = Command::new("ping").args(["-n", "120", "127.0.0.1"]).current_dir(&b.wt).stdout(std::process::Stdio::null()).spawn().expect("ping runs");
+    let note = b.close(b.host(json!({})));
+    let _ = busy.kill();
+    let _ = busy.wait();
+    assert!(note.contains("un processo o un file aperto"), "{note}"); // allow-italian: text of the card
+    b.intact();
 }
 
 #[test]
@@ -436,4 +455,29 @@ fn an_archived_chat_loses_its_folder_at_the_next_round_and_an_open_one_keeps_it(
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!folder("gone").exists() && folder("open").exists());
+}
+
+/// @covers WORKTREE-22
+#[test]
+fn a_dispatcher_that_does_not_answer_is_not_a_turn_and_is_asked_again() {
+    let b = Bench::new();
+    git(&b.repo, &["merge", "-q", "--no-ff", "--no-edit", "work"]);
+    git(&b.repo, &["push", "-q", "origin", "main", ":work"]);
+    let host = b.host(json!({}));
+    // Silent for more questions than the closer has attempts.
+    host.silent.store(5, Ordering::SeqCst);
+    assert_eq!(b.close(host), "");
+    assert!(!b.wt.exists() && !b.evidence.exists());
+}
+
+/// @covers WORKTREE-22
+#[test]
+fn a_card_whose_dispatcher_never_answers_says_that_and_nothing_more() {
+    let b = Bench::new();
+    let host = b.host(json!({}));
+    host.silent.store(u32::MAX, Ordering::SeqCst);
+    let note = b.close(host);
+    assert!(note.contains("il dispatcher non ha risposto"), "{note}");
+    assert!(!note.contains("ancora in corso"), "{note}");
+    b.intact();
 }

@@ -33,6 +33,7 @@ use super::ports::{self, is_cloud_base_url, not_wired};
 use super::services::{Machines, Pairing};
 use super::{agents, routes_delegated, routes_primary};
 use crate::wire::chat_around::person::Person;
+use crate::wire::tasks::Board;
 
 pub type St = Extension<Arc<Machines>>;
 
@@ -617,9 +618,11 @@ async fn agents_by_machine(m: &Arc<Machines>, local_id: Option<String>, machines
     let machines: Vec<(String, bool)> = machines.iter().map(|row| (text(&row.id).to_string(), !text(&row.base_url).is_empty())).collect();
     let (open_chats, asked) = agents::live_chats(m.app.upgrade().as_deref());
     let memory = m.clone();
+    let board = m.app.upgrade().and_then(|app| app.services.find::<Board>());
     let read = m.db.read(move |db| {
         let parked_chats = memory.overview.parked.chats(db, &asked);
-        let input = agents::Input { machines, local_id, open_chats, parked_chats, now: js::now_ms(), owner_names: None };
+        let review_waits = board.map(|b| b.review_waits(db)).unwrap_or_default();
+        let input = agents::Input { machines, local_id, open_chats, parked_chats, now: js::now_ms(), owner_names: None, review_waits };
         agents::read_machine_agents(db, &input)
     });
     read.await.unwrap_or_else(|error| {

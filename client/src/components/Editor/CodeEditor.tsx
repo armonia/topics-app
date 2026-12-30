@@ -5,6 +5,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { syntaxHighlighting, defaultHighlightStyle, bracketMatching, foldGutter, indentOnInput } from '@codemirror/language';
 import { search, highlightSelectionMatches } from '@codemirror/search';
 import { createCodeMirrorFinder, findMarks, searchKeysWithoutPanel } from '../../lib/cmFind';
+import { codeMirrorUnderBar } from '../../lib/codeMirrorUnderBar';
 import { ownEchoes } from '../../lib/ownEchoes';
 import { registerFinder } from '../../state/findRegistry';
 import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
@@ -246,6 +247,7 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
       indentOnInput(),
       history(),
       search(),
+      codeMirrorUnderBar,
       findMarks,
       highlightSelectionMatches(),
       autocompletion(),
@@ -403,7 +405,7 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
   return (
     <div
       ref={containerRef}
-      className="h-full w-full overflow-auto [&_.cm-editor]:h-full [&_.cm-editor]:outline-none [&_.cm-scroller]:overflow-auto"
+      className="h-full w-full overflow-hidden [&_.cm-editor]:h-full [&_.cm-editor]:outline-none [&_.cm-scroller]:overflow-auto"
     />
   );
 }

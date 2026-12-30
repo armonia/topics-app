@@ -347,7 +347,7 @@ async fn the_cleanup_of_a_closed_card_does_not_wait_for_a_busy_dispatcher() {
     tokio::task::spawn_blocking(move || taken.recv_timeout(Duration::from_secs(20))).await.unwrap().expect("the dispatcher took the job");
 
     let neighbours = host::Neighbours::new(&app);
-    let waits = wt::CloseWaits { attempts: vec![Duration::ZERO], ..wt::CloseWaits::default() };
+    let waits = wt::CloseWaits { attempts: vec![Duration::ZERO], max_unanswered_waits: 0, ..wt::CloseWaits::default() };
     let collector = Arc::new(collector::Collector(neighbours.clone()));
     // The removal asks in the queue of its project, where a sub-agent may be behind it.
     let remove = || {
@@ -368,7 +368,7 @@ async fn the_cleanup_of_a_closed_card_does_not_wait_for_a_busy_dispatcher() {
     let removed = removal.await.unwrap();
     let _ = go_on.send(());
     assert_eq!(busy.await, Some(true), "the cleanup waited for the dispatcher; it said {:?}", said());
-    assert!(said().is_some_and(|note| note.contains("un turno dell'agente è ancora in corso")), "{:?}", said());
+    assert!(said().is_some_and(|note| note.contains("il dispatcher non ha risposto")), "{:?}", said());
     let tree = at.0.join("root/demo/tree");
     assert_eq!(removed, Ok(false));
     assert!(tree.join(".git").exists(), "the folder went without an answer");

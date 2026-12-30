@@ -4,13 +4,13 @@
 use std::collections::HashMap;
 
 use serde_json::{json, Value};
+use topics_server_core::review_place::CARD_CAP_NOTE_PREFIX;
 
 use super::{text, CardService};
 use crate::api::{Actor, AddCommentArgs, Result, Task, UpdateArgs, UpdateTaskPatch};
 use crate::ports::CardPorts;
 
 pub const DEFAULT_CARD_ATTEMPT_CAP: i64 = 8;
-pub const CARD_CAP_NOTE_PREFIX: &str = "Tetto della card:"; // allow-italian: user-facing board comment
 
 /// `Number(raw)` of a setting.
 fn number(raw: &str) -> f64 {

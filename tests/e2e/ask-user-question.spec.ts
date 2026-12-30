@@ -254,8 +254,8 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
     const toolCallId = "toolu_ask_reco";
     const question = "Quale runtime?";
     const options = [
-      { label: "Bun (Recommended)", description: "Quello che usiamo" },
       { label: "Node", description: "Il più diffuso" },
+      { label: "Bun (Recommended)", description: "Quello che usiamo" },
     ];
     await seedAsk(request, toolCallId, question, options);
     const bridge = registerBridgeAsk(request, [{ class: "decision", question, header: "Runtime", options }]);
@@ -270,6 +270,9 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
     // Il chip c'è, UNO solo, e sta sull'opzione giusta.
     await expect(form.getByTestId("ask-recommended")).toHaveCount(1);
     await expect(form.getByTestId("ask-recommended")).toHaveText("consigliato");
+    // Offered second, drawn first, and green like on the board's card (`lib/recommendedAnswer.ts`).
+    await expect(form.locator('input[type="radio"]').first()).toHaveValue("Bun (Recommended)");
+    expect(await form.getByTestId("ask-recommended").getAttribute("class")).toContain("bg-emerald");
     // Il titolo non ripete la parola.
     await expect(form.getByText("Bun", { exact: true })).toBeVisible();
     await expect(form.getByText("(Recommended)")).toHaveCount(0);

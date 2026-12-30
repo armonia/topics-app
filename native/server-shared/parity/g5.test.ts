@@ -306,7 +306,9 @@ describe("red bounce", () => {
         humanAsk: r.pick([null, "", "  ", "?"]), failedCheck: r.pick([null, "realign", "unit-ci"]),
       };
       const turnLive = r.next() % 4 === 0;
-      await same(driver, "red.verdict", [card, comments, turnLive, fake], () => red.redBounceVerdict(card, comments, { turnLive }));
+      for (const uncapped of [false, true]) {
+        await same(driver, "red.verdict", [card, comments, turnLive, fake, uncapped], () => red.redBounceVerdict(card, comments, { turnLive, uncapped }));
+      }
     }
   });
 

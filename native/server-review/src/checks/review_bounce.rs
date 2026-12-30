@@ -1,26 +1,17 @@
 //! `server/services/tasks/review-bounce.ts`: a card that keeps going back from
 //! review to work goes to a person.
 
+pub use topics_server_core::land_stops::is_held_by_bounce_cap;
+use topics_server_core::land_stops::{is_bounce_ask_line as is_ask_line, BOUNCE_ASK_MARKER as ASK_MARKER};
 use topics_server_core::rusqlite::Connection;
 
 use super::text::trim;
 use crate::ports::checks::{BounceDesk, CountedRound};
 
 const MAX_REVIEW_BOUNCES: usize = 3;
-/// Start of the question; the counter that follows it changes.
-const ASK_MARKER: &str = " \u{2014} Questa card è già tornata in lavoro";
 /// Restarts the count: only the moves after the latest one are counted.
 const RESET_NOTE: &str = "Tetto ai rimbalzi azzerato: una persona ha deciso sulla card.";
 const RESET_LIKE: &str = "Tetto ai rimbalzi azzerato%";
-
-fn is_ask_line(line: &str) -> bool {
-    line.starts_with("aspetta: ") && line.contains(ASK_MARKER)
-}
-
-/// Is the card waiting for a person because the cap refused a send back?
-pub fn is_held_by_bounce_cap(description: Option<&str>) -> bool {
-    description.unwrap_or("").split('\n').any(is_ask_line)
-}
 
 #[derive(Debug, Clone, Default)]
 pub struct BounceMove<'a> {

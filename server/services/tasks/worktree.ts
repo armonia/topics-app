@@ -1,3 +1,4 @@
+import { moveQuestionsToTopic } from "../card-questions";
 import { sessionChangedNote } from "../../../shared/person-copy";
 import type { Database } from "bun:sqlite";
 import { markSystemChat } from "../../lib/wake-adoption";
@@ -57,6 +58,8 @@ taskForTopic(topicId) {
 bindTopic(this: TaskService, { taskId, topicId, freshSession, ownChat }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
+      // What it asked under the old chat is still asked, and its new agent reads it.
+      moveQuestionsToTopic(db, taskId, topicId);
       // UNA SESSIONE NUOVA E' UN TENTATIVO NUOVO, e il budget riparte da zero.
       //
       // `dispatch_attempts` conta i turni di UN tentativo — e' il freno contro

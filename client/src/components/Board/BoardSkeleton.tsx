@@ -26,22 +26,8 @@ const TITLE_WIDTHS = [78, 62, 86, 70, 54];
 export function BoardSkeleton({ layout }: { layout?: BoardLayout }) {
   const view = layout ?? readBoardLayout();
   return (
-    <div data-testid="board-skeleton" aria-hidden="true" className={BOARD_FRAME}>
-      {/* The toolbar row: same padding as `board-toolbar`, and its controls are
-          as tall as `TOOLBAR_CONTROL_H` (24 px with a mouse, 44 under a finger),
-          so the strip is 36 or 52 px like the real one and the columns do not
-          jump down when the board replaces it on a phone. */}
-      <div className="flex shrink-0 items-center gap-1 px-2 py-1.5 coarse:py-1">
-        <div className={`h-6 w-60 max-md:w-auto max-md:grow coarse:h-11 ${BAR} animate-pulse`} />
-        <div className={`h-6 w-24 max-md:w-11 coarse:h-11 ${BAR} animate-pulse`} />
-      </div>
-      {/* The origin-filter row: same padding as the real one, and as tall as its
-          tallest control, the «my work | all» toggle: 28 px with a mouse (24 px
-          buttons in a 2 px inset), 44 under a finger, so the columns do not jump.
-          A phone has no such row: its filters are in the sheet. */}
-      <div className="flex shrink-0 items-center gap-1 px-2 py-1 max-md:hidden">
-        <div className={`h-7 w-64 coarse:h-11 ${BAR} animate-pulse`} />
-      </div>
+    <div data-testid="board-skeleton" aria-hidden="true" className={`h-full ${BOARD_FRAME}`}>
+      {/* No toolbar here: the board's commands are on the title's bar. */}
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           <div className={view === 'list' ? COLUMNS_ROW_LIST : COLUMNS_ROW_GRID}>
@@ -51,8 +37,8 @@ export function BoardSkeleton({ layout }: { layout?: BoardLayout }) {
                 data-testid={`board-skeleton-column-${status}`}
                 className={`${COLUMN_FRAME} ${columnWidthClass(view, status === 'review', status === 'review')} ${view === 'list' ? '' : 'shrink-0'}`}
               >
-                {/* Header: `px-3 py-2` around a 16 px line, as in `Column`. */}
-                <div className="flex items-center justify-between px-3 py-2">
+                {/* Header: 36 px, as in `Column`. */}
+                <div className="flex h-9 shrink-0 items-center justify-between px-3">
                   <div className={`h-4 w-24 ${BAR} animate-pulse`} />
                   <div className={`h-4 w-5 ${BAR} animate-pulse`} />
                 </div>
