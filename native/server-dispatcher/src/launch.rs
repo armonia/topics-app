@@ -103,6 +103,12 @@ pub fn start_error_text(message: &str) -> String {
     }
 }
 
+/// The worktree was given up while it waited behind a stuck creation: nothing of
+/// this card ever ran (`NEVER_STARTED` in the worktree manager).
+fn is_creation_never_started(message: &str) -> bool {
+    message.contains("never started: the line of creations is stuck")
+}
+
 /// `resolveBranchBaseRef`'s refusal: the branch a run must start from is not on origin.
 pub fn is_base_branch_missing(message: &str) -> bool {
     Regex::new(r"base branch '[^']*' is not on origin").is_ok_and(|re| re.is_match(message))
@@ -727,6 +733,11 @@ impl Engine {
             }
             return Ok(());
         }
+        if setup.attempt_id.is_none() && is_creation_never_started(&err.message) {
+            let reason = format!("La cartella di lavoro è rimasta in fila dietro una creazione bloccata: rimesso in coda, il tentativo non conta. Motivo: {}", start_error_text(&err.message)); // allow-italian: requeue reason
+            self.release_and_emit(json!({ "taskId": task_id, "requeue": true, "rollbackAttempt": true, "reason": reason }), true)?;
+            return Ok(());
+        }
         if let Some(attempt) = setup.attempt_id.as_deref().filter(|_| self.ports.has_attempts()) {
             let _ = self.ports.attempt_finish(attempt, json!({ "state": "failed", "error": err.message }));
         }
@@ -847,6 +858,23 @@ mod engine_tests {
             assert_eq!(fake.attempts()[0]["state"], "failed");
             assert_eq!(fake.attempts()[1]["idx"], 2);
             running.abort();
+        });
+    }
+
+    /// @covers WORKTREE-24
+    #[test]
+    fn a_creation_that_never_started_charges_no_attempt_and_parks_no_card() {
+        let fake = Fake::new();
+        fake.add_card("c1", "p", json!({}));
+        let stuck = json!({ "message": "Worktree w never started: the line of creations is stuck" });
+        fake.state().script = json!({ "createWorktree": [stuck.clone(), stuck.clone(), stuck] });
+        with_engine(fake, |engine, fake| async move {
+            for _ in 0..3 {
+                fake.claim(json!({ "taskId": "c1", "cap": 3, "maxAttempts": 2 })).expect("claim");
+                engine.launch("c1", settings(), project()).await;
+                let card = fake.card("c1");
+                assert_eq!((&card["status"], &card["dispatchAttempts"]), (&json!("todo"), &json!(0)), "{card}");
+            }
         });
     }
 }

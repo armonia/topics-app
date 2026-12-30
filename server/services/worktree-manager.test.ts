@@ -299,6 +299,83 @@ describe("worktree-manager.del(): la cartella prima della riga", () => {
   }, 20_000);
 });
 
+/** The creations of a project stand in one line: waiting there is not a failure. @covers WORKTREE-24 */
+describe("worktree-manager: the line of creations", () => {
+  let root: string, repo: string, orig: string | undefined;
+  const rows = new Map<string, Worktree>();
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "wt-line-"));
+    repo = repoForStore = join(root, "repo");
+    git(root, "init", "--quiet", "repo");
+    git(repo, "config", "user.email", "t@t.t");
+    git(repo, "config", "user.name", "t");
+    git(repo, "symbolic-ref", "HEAD", "refs/heads/main");
+    writeFileSync(join(repo, "README.md"), "base\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "base");
+    rows.clear();
+    orig = process.env.TOPICS_WORKTREES_DIR;
+    process.env.TOPICS_WORKTREES_DIR = join(root, "worktrees");
+  });
+  afterEach(() => {
+    if (orig === undefined) delete process.env.TOPICS_WORKTREES_DIR; else process.env.TOPICS_WORKTREES_DIR = orig;
+    try { rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ }
+  });
+
+  /** `git worktree add` runs this hook, so it stands for a slow or stuck creation. */
+  function slowCheckouts(seconds: number): void {
+    writeFileSync(join(repo, ".git", "hooks", "post-checkout"), `#!/bin/sh\nsleep ${seconds}\n`);
+    chmodSync(join(repo, ".git", "hooks", "post-checkout"), 0o755);
+  }
+
+  function manager() {
+    return createWorktreeManager(fakeCtx(), {
+      projectStore: fakeProjectStore(),
+      worktreeStore: {
+        get: (id: string) => rows.get(id) ?? null,
+        list: () => [...rows.values()],
+        listNamesForProject: () => new Set(),
+        create: (input: Parameters<WorktreeStore["create"]>[0]) => {
+          const row = { id: `w-${input.name}`, status: "pending", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isPushed: false, branchRenamed: false, ...input } as Worktree;
+          rows.set(row.id, row);
+          return row;
+        },
+        update: (id: string, patch: Partial<Worktree>) => {
+          const row = { ...rows.get(id)!, ...patch };
+          rows.set(id, row);
+          return row;
+        },
+      } as unknown as WorktreeStore,
+    });
+  }
+
+  const asked = (name: string) => ({ projectId: "proj-1", name, mode: "branch" as const, baseRef: "main" });
+
+  test.skipIf(process.platform === "win32")("a creation waiting in line does not run out of time", async () => {
+    slowCheckouts(0.5);
+    const m = manager();
+    const made = [];
+    for (let n = 0; n < 8; n++) made.push(await m.create(asked(`card-${n}`)));
+    const ended = await Promise.all(made.map((row) => m.awaitMaterialisation(row.id, 2_000)));
+    expect(ended.map((row) => row.status)).toEqual(Array(8).fill("ready"));
+  }, 30_000);
+
+  test.skipIf(process.platform === "win32")("a stuck creation still fails, and the one behind it is given up without a folder", async () => {
+    slowCheckouts(5);
+    const m = manager();
+    const stuck = await m.create(asked("stuck"));
+    const behind = await m.create(asked("behind"));
+    const [first, second] = await Promise.allSettled([stuck, behind].map((row) => m.awaitMaterialisation(row.id, 1_000)));
+    expect(String((first as PromiseRejectedResult).reason)).toContain("did not materialise within 1000ms");
+    expect(String((second as PromiseRejectedResult).reason)).toContain("never started");
+    expect((await m.awaitMaterialisation(stuck.id, 30_000)).status).toBe("ready");
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(existsSync(behind.absPath)).toBe(false);
+    expect(rows.get(behind.id)!.status).toBe("error");
+  }, 30_000);
+});
+
 /**
  * THE USER'S HOOK IS ASKED BEFORE THE ROW EXISTS.  @covers HOOKS-02
  *
