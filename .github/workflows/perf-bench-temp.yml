@@ -1,0 +1,73 @@
+# TEMPORARY: A/B measurement of the video option. Removed before the pull request.
+name: perf bench (temporary)
+on:
+  push:
+    branches: [perf/lighter-browser-tests]
+permissions:
+  contents: read
+concurrency:
+  group: perf-bench-temp
+  cancel-in-progress: true
+jobs:
+  bench:
+    name: pair ${{ matrix.pair }} (${{ matrix.order }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { pair: 1, order: "A B" }
+          - { pair: 2, order: "B A" }
+          - { pair: 3, order: "A B" }
+          - { pair: 4, order: "B A" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: npm rebuild node-pty
+      - run: bun run scripts/fix-node-pty-exec-bit.ts
+      - run: bun install --frozen-lockfile
+        working-directory: client
+      - id: runner-image
+        run: echo "id=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/apt-playwright
+            ~/.cache/ms-playwright
+          key: playwright-v2-${{ runner.arch }}-${{ steps.runner-image.outputs.id }}-chromium-webkit-${{ hashFiles('bun.lock') }}
+          restore-keys: playwright-v2-${{ runner.arch }}-${{ steps.runner-image.outputs.id }}-chromium-webkit-
+      - name: Build client, and install Playwright browsers meanwhile
+        run: |
+          bun run build:client > "$RUNNER_TEMP/build-client.log" 2>&1 &
+          build_pid=$!
+          bash scripts/playwright-install.sh chromium webkit
+          wait "$build_pid" || { cat "$RUNNER_TEMP/build-client.log"; exit 1; }
+      - uses: ./.github/actions/prepare-turn-host
+      - name: Run the pair
+        env:
+          E2E_TIER: pr
+          ORDER: ${{ matrix.order }}
+        run: |
+          bin="$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)"
+          export CHROMIUM_PATH="$bin"
+          echo "runner $(nproc) vCPU, $(lscpu | awk -F: '/Model name/{print $2}' | xargs)"
+          bun run .github/perf-bench/sample.ts
+          for v in $ORDER; do bash .github/perf-bench/run.sh "$v"; done
+          grep -h . bench/*/summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-pair-${{ matrix.pair }}
+          path: |
+            bench/
+            plan/
+          retention-days: 1
