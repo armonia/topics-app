@@ -5,8 +5,17 @@
  * wait moves to that one. Closed with nothing to follow, or not found: the wait ends and a queued card asks a
  * person, so no card waits for something that will never happen. A read that fails changes nothing.
  */
+import type { PrReader } from "../pr-waits/service";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import type { PrSnapshot } from "../pr-waits/service";
+
+/** What the dispatcher needs to read a card's pull request. */
+export interface PrGateDeps {
+  /** One look at a pull request. Absent ⇒ the wait is never checked. */
+  readPr?: PrReader;
+  /** `owner/name` on GitHub of a project checkout, or null when it has none. */
+  prRepo?: (projectPath: string) => Promise<string | null>;
+}
 
 export function createPrGate(ctx: DispatcherCtx) {
   async function check(projectId: string): Promise<void> {

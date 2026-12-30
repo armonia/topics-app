@@ -1,4 +1,5 @@
 /** Dispatcher contract: the injected dependencies and the public surface, split out of task-dispatcher.ts (types only). */
+import type { PrGateDeps } from "./task-dispatcher-pr-gate";
 import type { RepoRefusal } from "../providers/claude-cloud/repo-refusals";
 import type { DispatchCapacity } from "../../shared/board-contract";
 import { type Task, type TaskService } from "./tasks";
@@ -25,7 +26,7 @@ import type { CardReads } from "./answer-reads";
 interface SessionActivity { name: string; input?: unknown; since: number }
 
 /** What the dispatcher needs from the outside world — all injected. */
-export interface DispatcherDeps extends CardReads {
+export interface DispatcherDeps extends CardReads, PrGateDeps {
   /** False on a server that is not the primary: tick, resume, reconcile and the todo go-ahead act only on mirror cards (`node-run:`). */
   isActive?: () => boolean;
   svc: TaskService;
@@ -39,10 +40,6 @@ export interface DispatcherDeps extends CardReads {
    * is registered in the ProjectStore) the store UUID needed for worktrees.
    * Returns null when the board can't be mapped back to a project on disk.
    */
-  /** One look at a pull request of a card that waits for it. Absent ⇒ the wait is never checked. */
-  readPr?: import("../pr-waits/service").PrReader;
-  /** `owner/name` on GitHub of a project checkout, or null when it has none. */
-  prRepo?: (projectPath: string) => Promise<string | null>;
   resolveProject: (projectId: string) => { path: string; projectStoreId: string | null } | null;
   /**
    * The "generale" catch-all workspace path (a project-less task's dispatch

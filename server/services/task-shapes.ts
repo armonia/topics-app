@@ -14,6 +14,7 @@
  *
  * `tasks.ts` re-exports all four, so every existing import keeps working.
  */
+import type { PrWaitField } from "./tasks/pr-blocker";
 import type { CardWorkFields } from "../../shared/work-measure";
 import type { AutoMergeIntent, CardOwnership } from "../../shared/step-owners";
 import type { WaitOnPerson } from "../../shared/waits-on-person";
@@ -33,7 +34,7 @@ import type {
   DispatchMemoryQueueCard,
 } from "../../shared/board";
 
-export interface Task extends CardWorkFields, CardAsks {
+export interface Task extends CardWorkFields, CardAsks, PrWaitField {
   id: string;
   projectId: string;
   text: string;
@@ -475,9 +476,6 @@ export interface Task extends CardWorkFields, CardAsks {
   reopenedActor: "human" | "agent" | "system" | null;
   /** Dispatch in the BLOCKER agent's conversation instead of a fresh topic. */
   reuseBlockerContext: boolean;
-  /** The pull request (by number, in the project's repository) this card waits to see merged. */
-  /** Present only while the card waits for a pull request: a list pays no bytes for it otherwise. */
-  blockedByPr?: number | null;
   /** Direct-children counters (filled by list/get for board badges). */
   subtaskCount: number;
   subtaskDoneCount: number;
@@ -524,7 +522,7 @@ export interface Task extends CardWorkFields, CardAsks {
   archived: boolean;
 }
 
-export interface CreateTaskInput {
+export interface CreateTaskInput extends PrWaitField {
   projectId: string;
   text: string;
   description?: string | null;
@@ -566,8 +564,6 @@ export interface CreateTaskInput {
   blockedByTaskId?: string | null;
   /** Reuse the blocker agent's conversation at dispatch. */
   reuseBlockerContext?: boolean;
-  /** Wait for this pull request to be merged before dispatching. */
-  blockedByPr?: number | null;
   /**
    * PROVENANCE: the topic that created the task (migration 093). Only the
    * session surface writes it, from the topic resolved server-side - an agent
@@ -607,7 +603,7 @@ export interface CreateTaskInput {
   autoMergeIntent?: AutoMergeIntent;
 }
 
-export interface UpdateTaskPatch {
+export interface UpdateTaskPatch extends PrWaitField {
   text?: string;
   description?: string | null;
   status?: TaskStatus;
@@ -674,8 +670,6 @@ export interface UpdateTaskPatch {
   channelTopicId?: string | null;
   /** Dependency; null clears. Validated: exists, not self, no cycle. */
   blockedByTaskId?: string | null;
-  /** Pull request to wait for; null clears. */
-  blockedByPr?: number | null;
   reuseBlockerContext?: boolean;
   /** Toggle "plan first" after creation (agent delivers a plan to approve before implementing). */
   planFirst?: boolean;
