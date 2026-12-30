@@ -47,3 +47,19 @@ export function fieldTarget(text: string, current: string): string {
   } catch { /* no page yet: the text stands alone */ }
   return toNavigableUrl(typed);
 }
+
+/**
+ * A page already seen, or open, goes before the web search when a word of its name or of its address begins with what
+ * is typed: it is the one Enter opens. Anything looser keeps the search first, or Enter would open a stranger's page.
+ */
+export function seenPagesFirst<Row extends { kind: string; name?: string; url?: string }>(rows: readonly Row[], typed: string): Row[] {
+  const text = typed.trim().toLowerCase();
+  const begins = (words: string | undefined): boolean => {
+    const all = (words ?? '').toLowerCase();
+    for (let at = all.indexOf(text); at >= 0; at = all.indexOf(text, at + 1)) if (at === 0 || !/[\p{L}\p{N}]/u.test(all[at - 1]!)) return true;
+    return false;
+  };
+  const known = (row: Row): boolean => row.kind !== 'web' && (begins(row.name) || begins(row.url));
+  if (!text || rows[0]?.kind !== 'web' || !rows.some(known)) return [...rows];
+  return [...rows.filter(known), ...rows.filter((row) => row.kind === 'web'), ...rows.filter((row) => row.kind !== 'web' && !known(row))];
+}
