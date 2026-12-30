@@ -311,6 +311,12 @@ export const OPEN_QUESTION_OPENINGS: readonly string[] = [
 ];
 
 /**
+ * The note of a card kept while dispatch is off, as a slot. "Said once" lives in
+ * memory (`heldOffNoted`), so every restart wrote one again (98 rows on 61 cards).
+ */
+export const DISPATCH_OFF_NOTE = "Dispatch spento: tengo la sessione e il worktree di questa card, riparte da sola (stessa sessione) quando riaccendi il dispatch."; // allow-italian: note a person reads
+
+/**
  * La stessa lista, ma cominciando dall'elemento `cursor`-esimo.
  *
  * Serve a far girare l'ordine dei board a ogni reconcile. Il tetto dei posti è

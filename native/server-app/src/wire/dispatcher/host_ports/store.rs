@@ -180,7 +180,7 @@ impl TaskStore for DispatcherHost {
         needed(&args, "taskId")?;
         self.noted(move |svc| {
             let text = |key: &str| opt(&args, key);
-            svc.claim_interruption(text("taskId").unwrap_or(""), text("note").unwrap_or(""), text("by"), text("slot"))
+            svc.claim_interruption(text("taskId").unwrap_or(""), text("note").unwrap_or(""), text("by"), args.get("slot"))
         })
     }
 
