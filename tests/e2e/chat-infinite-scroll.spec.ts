@@ -721,8 +721,6 @@ test.describe("Infinite scroll della chat", () => {
       await withQuotaShare(page);
       // Open at desktop width (the pane tab does not exist in the phone layout), then narrow the viewport.
       await openOnTail(page, request);
-      // On a phone the field with the caret in it is a row taller, and gives it back at the first tap elsewhere (CHAT-FIELD-03).
-      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await page.setViewportSize({ width, height });
       // The narrow layout may remount the chat: find the scroller again and ride to its tail.
       const list = page.locator(SCROLLER).first();
@@ -738,6 +736,8 @@ test.describe("Infinite scroll della chat", () => {
         return !!b && b.y >= 0 && b.y + b.height <= height;
       }).toBe(true);
       await page.mouse.move(2, 2);
+      // On a phone the field with the caret in it is a row taller, and gives it back at the first tap elsewhere (CHAT-FIELD-03).
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       const extras = row.getByTestId("message-meta-extras");
       await expect(row.getByTestId("message-time")).toBeVisible();
       await expect(row.getByTestId("message-duration")).toHaveText(/^5[.,]3 s$/);

@@ -41,7 +41,6 @@ use topics_server_shared::server::quiet_mode::is_quiet_mode;
 use topics_server_system_around::integrations::release_deploy::MainRelease;
 
 use super::release::request_release;
-use topics_server_shared::shared::workflow;
 use topics_server_tasks::pure::{board_base, board_contract};
 use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, TaskService, UpdateArgs};
 use topics_server_worktrees::api as trees;
