@@ -15,9 +15,9 @@ concurrency:
 
 permissions:
   contents: write
-  # `issues` per la segnalazione del job `esito`, che apre o commenta una issue
-  # quando la nightly e' rossa. NIENTE `pull-requests`: nessun job qui ne apre
-  # piu' una, e l'organizzazione lo vieta comunque a GitHub Actions.
+  # `issues` solo per chiudere le vecchie segnalazioni con label e2e-nightly.
+  # NIENTE `pull-requests`: nessun job qui ne apre piu' una, e l'organizzazione
+  # lo vieta comunque a GitHub Actions.
   issues: write
 
 jobs:
@@ -144,6 +144,11 @@ jobs:
           # packages.microsoft.com answered 403 on 27/11 and failed apt-get update; Playwright's deps come from Ubuntu's archive only.
           sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -0 -r sudo rm -f
           npx playwright install --with-deps chromium webkit
+
+      # The native turns run in the Rust turn host: without it every turn fails in the chat with
+      # "the turn host binary is missing", and most chat specs go red for no defect of the product.
+      - name: Prepare the Rust turn host
+        uses: ./.github/actions/prepare-turn-host
 
       - name: Resolve Chromium path (Linux)
         id: chromium
@@ -333,55 +338,33 @@ jobs:
           bash scripts/ci-state-file.sh put e2e-durations.json scripts/e2e-durations.json "e2e durations from the nightly of $(date -u +%F)"
 
   # Un gate che fallisce in silenzio non e' un gate. Questa nightly e' stata ROSSA per OTTO
-  # notti di fila (09/08 -> 16/08, tutte `failure`) senza che nessuno lo sapesse: nessuno
-  # apre la tab Actions di un workflow schedulato che non gli parla. Nel frattempo dentro
-  # c'erano rossi veri — CROSS-04 virtual scroll, CROSS-06 theme toggle, FILE-17 git commit,
-  # terminal-session-resume AC-1 — non capricci di CI.
+  # notti di fila (09/08 -> 16/08, tutte `failure`) senza che nessuno lo sapesse, e poi dal 17/11
+  # al 30/12 con la segnalazione in una issue che accumulava un commento a notte.
   #
-  # L'esito si valuta UNA volta sola, dopo tutti e quattro gli shard: valutarlo dentro la
-  # matrix aprirebbe quattro segnalazioni gemelle per lo stesso rosso.
+  # NIENTE PIU' ISSUE: l'esito va in `nightly-red.json` sul ramo `ci-state`, e la board (che guarda
+  # gia' la CI di main, server/services/main-ci-watch.ts) apre UNA CARD per ogni file rosso
+  # (server/services/e2e-nightly-cards.ts). Una card aperta ha qualcuno che la lavora, un commento no.
+  #
+  # L'esito si valuta UNA volta sola, dopo tutti e quattro gli shard.
   esito:
     name: esito nightly + segnalazione
     runs-on: ubuntu-latest
     needs: e2e-full
-    # A manual run on a card's branch proves that branch: it opens no issue for main.
+    # A manual run on a card's branch proves that branch: it writes no outcome for main.
     if: always() && github.ref == 'refs/heads/main'
     permissions:
-      contents: read
+      actions: read
+      contents: write
       issues: write
     steps:
-      # Senza checkout e bun lo step «Estrai i nomi» non trovava né lo script né il
-      # runtime, il `2>/dev/null || echo` lo nascondeva, e dal primo giorno la issue
-      # #538 diceva «elenco non disponibile» a ogni notte (misurato il 16/11 su cinque run).
-      - name: Checkout (serve scripts/e2e-failed-titles.ts)
-        if: needs.e2e-full.result != 'success'
-        uses: actions/checkout@v5
-        with:
-          sparse-checkout: |
-            scripts/e2e-failed-titles.ts
-            .bun-version
-          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v5
 
       - name: Setup Bun
-        if: needs.e2e-full.result != 'success'
         uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
 
-      # `always()` sopra + questa condizione: si segnala su qualunque esito non verde,
-      # `cancelled` incluso — una nightly cancellata a meta' non e' una nightly passata.
-      # I NOMI DEI ROSSI, non il link a un run da aprire.
-      #
-      # La segnalazione funzionava e nessuno la leggeva: la issue #31 e' rimasta
-      # aperta dal 01/09 e ha accumulato DICIOTTO commenti identici, uno per
-      # notte, ognuno dei quali diceva «apri il run e guarda i job per shard».
-      # Diciotto inviti a fare un lavoro, e nessuno che dicesse QUALE test cade
-      # - che poi era sempre lo stesso, `bench-streaming.spec.ts`, scoperto solo
-      # il 19/09 da un censimento fatto a mano.
-      #
-      # I `results.json` degli shard sono gia' caricati come artifact per le
-      # durate: qui si scaricano e si legge chi e' rosso. Costa uno step e
-      # trasforma un invito in una risposta.
+      # I `results.json` degli shard sono gia' caricati come artifact per le durate.
       - name: Scarica i results.json degli shard
         if: needs.e2e-full.result != 'success'
         uses: actions/download-artifact@v4
@@ -390,52 +373,18 @@ jobs:
           path: nightly-results
         continue-on-error: true
 
-      - name: Estrai i nomi dei test rossi
-        if: needs.e2e-full.result != 'success'
-        id: rossi
-        continue-on-error: true
-        run: |
-          # `|| true` ovunque: questo step INFORMA, e un suo guasto non deve
-          # impedire alla issue di essere aperta. Meglio una segnalazione senza
-          # elenco che nessuna segnalazione.
-          {
-            echo "elenco<<FINE"
-            bun run scripts/e2e-failed-titles.ts nightly-results 2>/dev/null || echo "(elenco non disponibile: vedi il run)"
-            echo "FINE"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Segnala la nightly rossa (apri/aggiorna issue)
-        if: needs.e2e-full.result != 'success'
-        uses: actions/github-script@v7
+      # A cancelled run has no verdict: it writes nothing and the last one stands.
+      - name: Pubblica l'esito sul ramo ci-state (la board apre le card da qui)
+        if: needs.e2e-full.result != 'cancelled'
         env:
-          # Via env e non interpolato nello script: `${{ }}` viene sostituito PRIMA che il
-          # JS esista, quindi un valore col carattere sbagliato romperebbe la sintassi.
+          GH_TOKEN: ${{ github.token }}
           NIGHTLY_RESULT: ${{ needs.e2e-full.result }}
-          NIGHTLY_FAILED: ${{ steps.rossi.outputs.elenco }}
-        with:
-          script: |
-            const title = "E2E nightly rossa";
-            const falliti = (process.env.NIGHTLY_FAILED || "").trim();
-            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const body = [
-              `La E2E nightly (suite completa, 4 shard) è fallita sul run [${context.runId}](${run}) — commit ${context.sha.slice(0, 7)}, esito \`${process.env.NIGHTLY_RESULT}\`.`,
-              "",
-              falliti ? `**Rossi di stanotte:**\n\n\`\`\`\n${falliti}\n\`\`\`` : "Quali scenari sono rossi si legge aprendo il run e guardando i job per shard.",
-              "",
-              "Il report HTML dei soli falliti è negli artifact `playwright-report-nightly-shard-N` (3 giorni di retention).",
-              "",
-              "Questa suite copre ciò che il gate della PR esclude di proposito (`E2E_TIER=pr` con `grepInvert: /@nightly/`): crescita di heap/DOM/listener sulla sessione lunga, frame time del drag in kanban, latenza AI, sincronizzazione fra due finestre. Un rosso qui è coperto da nessun altro gate.",
-              "",
-              "_Issue aperta e richiusa automaticamente dal workflow: si chiude da sola alla prima nightly verde._",
-            ].join("\n");
-            const { data: open } = await github.rest.issues.listForRepo({
-              ...context.repo, state: "open", labels: "e2e-nightly",
-            });
-            if (open.length) {
-              await github.rest.issues.createComment({ ...context.repo, issue_number: open[0].number, body });
-            } else {
-              await github.rest.issues.create({ ...context.repo, title, body, labels: ["e2e-nightly"] });
-            }
+        run: |
+          mkdir -p nightly-results
+          NIGHTLY_STARTED_AT="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -q .run_started_at)"
+          export NIGHTLY_STARTED_AT
+          bun run scripts/e2e-failed-titles.ts nightly-results --json nightly-red.json
+          bash scripts/ci-state-file.sh put nightly-red.json nightly-red.json "outcome of the e2e nightly of $(date -u +%F)"
 
       # E POI FALLISCE, che è l'altra metà del mestiere.
       #
@@ -454,7 +403,7 @@ jobs:
         env:
           NIGHTLY_RESULT: ${{ needs.e2e-full.result }}
         run: |
-          echo "::error title=E2E nightly non verde::Gli shard hanno chiuso '${NIGHTLY_RESULT}'. La segnalazione è nell'issue con label e2e-nightly."
+          echo "::error title=E2E nightly non verde::Gli shard hanno chiuso '${NIGHTLY_RESULT}'. I rossi sono in nightly-red.json sul ramo ci-state: la board apre una card per file."
           exit 1
 
       - name: Chiudi la segnalazione se la nightly è tornata verde
