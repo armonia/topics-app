@@ -302,9 +302,6 @@ describe("worktree-manager.del(): la cartella prima della riga", () => {
 /** The creations of a project stand in one line: waiting there is not a failure. @covers WORKTREE-24 */
 describe("worktree-manager: the line of creations", () => {
   let root: string, repo: string, orig: string | undefined;
-  /** The preload of the tests points every hook at nowhere: here one has to run. */
-  const hooksVar = Object.keys(process.env).find((k) => k.startsWith("GIT_CONFIG_KEY_") && process.env[k] === "core.hooksPath")?.replace("KEY", "VALUE");
-  const noHooks = hooksVar && process.env[hooksVar];
   const rows = new Map<string, Worktree>();
 
   beforeEach(() => {
@@ -314,24 +311,25 @@ describe("worktree-manager: the line of creations", () => {
     git(repo, "config", "user.email", "t@t.t");
     git(repo, "config", "user.name", "t");
     git(repo, "symbolic-ref", "HEAD", "refs/heads/main");
+    writeFileSync(join(repo, ".gitattributes"), "README.md filter=slow\n");
     writeFileSync(join(repo, "README.md"), "base\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "base");
     rows.clear();
     orig = process.env.TOPICS_WORKTREES_DIR;
     process.env.TOPICS_WORKTREES_DIR = join(root, "worktrees");
-    if (hooksVar) process.env[hooksVar] = join(repo, ".git", "hooks");
   });
   afterEach(() => {
-    if (hooksVar) process.env[hooksVar] = noHooks;
     if (orig === undefined) delete process.env.TOPICS_WORKTREES_DIR; else process.env.TOPICS_WORKTREES_DIR = orig;
     try { rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ }
   });
 
-  /** `git worktree add` runs this hook, so it stands for a slow or stuck creation. */
+  /**
+   * `git worktree add` writes README.md through this filter, so it stands for a slow or stuck creation. Not a hook:
+   * the preload of the tests points hooks at nowhere, and an env changed at run time does not reach Bun's children.
+   */
   function slowCheckouts(seconds: number): void {
-    writeFileSync(join(repo, ".git", "hooks", "post-checkout"), `#!/bin/sh\nsleep ${seconds}\n`);
-    chmodSync(join(repo, ".git", "hooks", "post-checkout"), 0o755);
+    git(repo, "config", "filter.slow.smudge", `sleep ${seconds}; cat`);
   }
 
   function manager() {
