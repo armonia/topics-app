@@ -16,6 +16,7 @@ use topics_server_chat::ports::QuotaBrake;
 use topics_server_chat::turn::turn_gate::{project_id_of_topic, turn_gate, GateScope, TurnOrigin};
 use topics_server_core::rusqlite::types::Value as Sql;
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
+use topics_server_core::write_transaction;
 use topics_server_fleet::machine::store::MachineStore;
 use topics_server_landing::history::publish_delivery_branch::published_by_origin;
 use topics_server_landing::ports::history::NodeMirrors;
@@ -28,6 +29,7 @@ use topics_server_review::api::ci::repo_from_remote;
 use topics_server_shared::server::provider_hold::ProviderHolds;
 use topics_server_shared::server::wake_adoption::{launching_chat_can_wake, CanWakeDeps, WakeLaunch, WakeTopic};
 use topics_server_tasks::ports::{CardPorts, RunPorts};
+use topics_server_tasks::side::cards::origin_notice::last_row;
 use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_tasks::side::cards::pull_request::Ran;
 use topics_server_tasks::side::runs::attempts;
@@ -149,7 +151,18 @@ impl Workspace for Folders {
 }
 
 /// The row of `insert_chat_message` on `INSERT_MESSAGE`: what it does not name is NULL.
+/// Its place is read again here: the row may have waited for its turn to be written.
 fn insert_message(db: &Connection, row: &Value) -> rusqlite::Result<()> {
+    write_transaction(db, || {
+        let (max, parent) = last_row(db, row["session_key"].as_str().unwrap_or_default())?;
+        let mut row = row.clone();
+        row["sort_order"] = max.saturating_add(1).into();
+        row["parent_id"] = parent.into();
+        insert_row(db, &row)
+    })
+}
+
+fn insert_row(db: &Connection, row: &Value) -> rusqlite::Result<()> {
     let mut statement = db.prepare(INSERT_MESSAGE)?;
     for (column, value) in row.as_object().into_iter().flatten() {
         let Some(at) = statement.parameter_index(&format!("${column}"))? else { continue };

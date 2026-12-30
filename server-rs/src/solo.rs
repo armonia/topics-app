@@ -14,11 +14,13 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_core::dirs;
-use topics_server_db::{unknown_migrations, Database, MigrationSource, OpenOptions, SystemEnv};
+use topics_server_db::{database_file_path, unknown_migrations, Database, MigrationSource, OpenOptions, SystemEnv};
 use topics_server_fleet::primary::markers::{read_retired, RetiredPhase};
 
 use crate::config::Config;
 use crate::Error;
+
+mod first_start_copy;
 
 pub fn enabled() -> bool {
     std::env::var("TOPICS_RUST_SOLO").is_ok_and(|v| v == "1")
@@ -168,6 +170,10 @@ pub fn refuse_newer_checkout(root: &Path) -> Result<(), Error> {
 pub fn open_database(config: &Config) -> Result<PathBuf, Error> {
     let retired = read_retired(&dirs::app_data_dir()).is_some_and(|fence| fence.phase == RetiredPhase::SetAside);
     let options = OpenOptions { data_dir: dirs::data_dir(&config.root), migrations: MigrationSource::default(), retired, fenced: false };
+    // Inside the desktop app (`TOPICS_EMBEDDED`) the database was Bun's so far.
+    if std::env::var("TOPICS_EMBEDDED").is_ok_and(|v| v == "1") {
+        first_start_copy::keep(&database_file_path(&options.data_dir, retired)).map_err(|e| format!("copy of the database before the first start: {e}"))?;
+    }
     let database = Database::open(&options, &SystemEnv).map_err(|e| format!("database: {e}"))?;
     let path = database.opened().path.clone();
     database.close(&SystemEnv).map_err(|e| format!("database: {e}"))?;

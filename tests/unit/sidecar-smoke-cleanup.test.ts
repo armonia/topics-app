@@ -70,6 +70,7 @@ exec sleep 30`);
       REAL_PATH: process.env.PATH ?? "",
       TMPDIR: join(dir, "tmp"),
       SMOKE_BIN: binary,
+      TOPICS_SERVER_PROGRAM: "bun",
       SESSIONS_CODE: opts.sessionsCode ?? "503",
       BUSY_TIMES: String(opts.busyTimes),
       RM_CALLS: join(dir, "rm-calls"),

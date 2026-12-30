@@ -41,6 +41,10 @@ Var TopicsSkippedSidecar
 !define TOPICS_SIDECAR_2 "pty-bridge.exe"
 !define TOPICS_SIDECAR_3 "webrtc-bridge.exe"
 !define TOPICS_SIDECAR_4 "turn-host.exe"
+; Shipped only when the app carries the Rust server: closed like the others,
+; but their absence is not a failed install.
+!define TOPICS_OPTIONAL_SIDECAR_1 "topics-ai-bridge.exe"
+!define TOPICS_OPTIONAL_SIDECAR_2 "topics-server-rust.exe"
 
 ; Close one sidecar and wait, up to 5 s, for its file to become writable again.
 ; The wait is not paranoia: the process dies asynchronously and its image handle
@@ -89,6 +93,8 @@ Var TopicsSkippedSidecar
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro TopicsCloseSidecar "${TOPICS_OPTIONAL_SIDECAR_1}"
+  !insertmacro TopicsCloseSidecar "${TOPICS_OPTIONAL_SIDECAR_2}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_1}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_2}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_3}"
@@ -101,6 +107,12 @@ Var TopicsSkippedSidecar
   !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_2}"
   !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_3}"
   !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_4}"
+  ${If} ${FileExists} "$INSTDIR\${TOPICS_OPTIONAL_SIDECAR_1}"
+    !insertmacro TopicsVerifySidecar "${TOPICS_OPTIONAL_SIDECAR_1}"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\${TOPICS_OPTIONAL_SIDECAR_2}"
+    !insertmacro TopicsVerifySidecar "${TOPICS_OPTIONAL_SIDECAR_2}"
+  ${EndIf}
   ${If} $TopicsSkippedSidecar != ""
     ; 5 is ERROR_ACCESS_DENIED, which is what actually happened.
     SetErrorLevel 5
@@ -113,6 +125,8 @@ Var TopicsSkippedSidecar
 ; appends /UPDATE to the stored UninstallString), and Delete on a locked file
 ; fails just as silently as File does.
 !macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro TopicsCloseSidecar "${TOPICS_OPTIONAL_SIDECAR_1}"
+  !insertmacro TopicsCloseSidecar "${TOPICS_OPTIONAL_SIDECAR_2}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_1}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_2}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_3}"

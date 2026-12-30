@@ -13,6 +13,10 @@ cargo build --release --manifest-path native/server-relay/Cargo.toml
 bun test ./native/server-relay/parity.test.ts
 ```
 
+The dialer opens one address at a time, each under a ceiling, and keeps one that
+did not open at the end of the list for ten minutes (RELAY-E2E-17). The Bun client
+has no such cure.
+
 ## What the host gives
 
 | Bun imports | here |

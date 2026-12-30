@@ -5,7 +5,7 @@
  * @covers SYSTEM-DISK-11
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { catalogClosed, catalogRoots, catalogSkipped } from "../lib/disk-map-catalog";
@@ -367,7 +367,7 @@ describe("a round on a real Mac", () => {
     expect(map.due()).toBe(true);
   });
 
-  test("waits between two pieces while the computer is hot", async () => {
+  test("rests longer between two pieces on a hot computer, and still ends", async () => {
     let hot = false;
     const waits: number[] = [];
     const seen: boolean[] = [];
@@ -375,16 +375,25 @@ describe("a round on a real Mac", () => {
       hot: () => hot,
       sleep: async (ms) => {
         waits.push(ms);
-        // Hot at the second breath, cool again after two long waits.
+        // Hot from the second breath to the end.
         if (waits.length === 2) hot = true;
         if (ms > 1000) seen.push((await map.state()).paused);
-        if (seen.length === 2) hot = false;
       },
     });
     await map.measure();
-    expect(seen).toEqual([true, true]);
+    expect(seen).toEqual([true, true, true, true]);
     expect(calls).toEqual(["read /big", "read /big", "read /big", "weigh /big", "read /next", "weigh /next"]);
     expect(await map.state()).toMatchObject({ paused: false, measuring: false });
+  });
+
+  test("a round cut by a restart is due again at once", async () => {
+    const dataDir = fresh();
+    const { map } = inPieces({ dataDir });
+    await map.measure();
+    expect(inPieces({ dataDir }).map.due()).toBe(false);
+    const file = join(dataDir, "disk-map.json");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), underWay: true, measuredAt: null }));
+    expect(inPieces({ dataDir }).map.due()).toBe(true);
   });
 
   test("a stopped round ends at the next piece, also while it waits, and is not a whole measure", async () => {

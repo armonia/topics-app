@@ -18,7 +18,27 @@ mod sidecar_fingerprint {
 /// hooks and the Tauri config drift apart.
 const SIDECARS: &[&str] = &["topics-server", "pty-bridge", "webrtc-bridge", "turn-host"];
 
+/// Shipped only with the Rust server, by `tauri.rust-server.conf.json`, beside
+/// the Bun one it falls back to: the server, and the daemon of the Claude Code
+/// chats, which the Bun server has inside itself.
+const RUST_SERVER_SIDECARS: &[&str] = &["topics-server-rust", "topics-ai-bridge"];
+
+/// Which server the app starts first, `bun` or `rust`: the same choice
+/// `scripts/build-server-sidecar.sh` makes, so the shell starts what was built.
+fn emit_server_program() {
+    println!("cargo:rerun-if-env-changed=TOPICS_SERVER_PROGRAM");
+    println!("cargo:rerun-if-changed=server-program");
+    let program = std::env::var("TOPICS_SERVER_PROGRAM")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| std::fs::read_to_string("server-program").expect("server-program"));
+    let program = program.trim();
+    assert!(matches!(program, "bun" | "rust"), "server program must be `bun` or `rust`, not `{program}`");
+    println!("cargo:rustc-env=TOPICS_SERVER_PROGRAM={program}");
+}
+
 fn main() {
+    emit_server_program();
     emit_sidecar_fingerprints();
     build_person_key_helper();
     tauri_build::build()
@@ -48,7 +68,7 @@ fn emit_sidecar_fingerprints() {
     }
     let ext = ".exe";
     let mut entries: Vec<(String, String)> = Vec::new();
-    for name in SIDECARS {
+    for name in SIDECARS.iter().chain(RUST_SERVER_SIDECARS) {
         let path = std::path::PathBuf::from(format!("binaries/{name}-{target}{ext}"));
         println!("cargo:rerun-if-changed={}", path.display());
         let Ok(meta) = std::fs::metadata(&path) else {

@@ -43,11 +43,12 @@ pub trait LineDialer: Send + Sync {
 
 /// The relay's WebSocket client, the one this crate can reach. It adds its own
 /// proof header, empty here.
-pub struct Gemini;
+#[derive(Default)]
+pub struct Gemini(WebSocketDialer);
 
 impl LineDialer for Gemini {
     fn dial(&self, url: String) -> Thread {
-        WebSocketDialer.dial(url, String::new())
+        self.0.clone().dial(url, String::new())
     }
 }
 
