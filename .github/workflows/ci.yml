@@ -598,6 +598,26 @@ jobs:
           QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
         run: scripts/e2e-shadow-commit.sh e2e-shadow
 
+      # HOW LONG EACH SPEC TAKES IN THE QUEUE, for the plan of the next groups (GATE-46). The nightly runs
+      # more tests per file: one spec weighed 1548 s there and 397 s here, and held a whole piece alone.
+      # Only a run whose shards all ended: a stopped shard has no report, or half of one.
+      - name: Download the e2e reports (durations)
+        id: reports
+        if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.e2e.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: specflow-e2e-report-*
+          path: e2e-reports
+      - name: Record what each spec took in the queue
+        if: ${{ !cancelled() && steps.reports.outcome == 'success' }}
+        run: |
+          files=()
+          while IFS= read -r -d '' f; do files+=("$f"); done < <(find e2e-reports -name 'report-*.json' -print0)
+          if [ "${#files[@]}" -eq 0 ]; then echo "no e2e report in this run"; exit 0; fi
+          bash scripts/ci-state-file.sh get e2e-durations-queue.json scripts/e2e-durations-queue.json
+          bun run scripts/e2e-record-durations.ts --out scripts/e2e-durations-queue.json --smooth "${files[@]}"
+          bash scripts/ci-state-file.sh put e2e-durations-queue.json scripts/e2e-durations-queue.json "e2e durations of the merge queue (run ${{ github.run_id }})"
+
   # THE CAP HURTS: more than 10 entries, or one older than 14 days, and main is red. A card alone
   # gets ignored; a red main is what makes somebody repair the hidden reds.
   quarantine-cap:
@@ -2365,6 +2385,8 @@ jobs:
             fi
           fi
           bash scripts/ci-state-file.sh get e2e-durations.json scripts/e2e-durations.json
+          # What the same tier cost in the last merge groups: it wins over the nightly, which runs more tests per file.
+          bash scripts/ci-state-file.sh get e2e-durations-queue.json scripts/e2e-durations-queue.json
           if bun run scripts/e2e-plan-shards.ts 16 --out plan "${only[@]}"; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
             if [ "${#only[@]}" -gt 0 ]; then
@@ -3668,7 +3690,12 @@ jobs:
             desktop-tauri/src-tauri
             desktop-tauri/pty-bridge
             native
-          key: ${{ matrix.os }}
+          # READ ONLY (GATE-45). This job runs in the merge queue and never on main, and an entry saved
+          # by a merge group is readable by that group alone: every group compiled from zero and spent
+          # 2-4 more minutes saving 900 MB nobody could read. ci-cache-warm.yml writes the entry on main,
+          # with this same shared-key and these same workspaces (scripts/rust-cache.test.ts).
+          shared-key: tauri-${{ matrix.os }}
+          save-if: "false"
 
       - name: Build native addon
         shell: bash

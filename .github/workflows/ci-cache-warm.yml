@@ -1,6 +1,6 @@
 name: Warm the shared CI caches
 
-# THE PLAYWRIGHT SET EVERY REF CAN READ. A cache entry is readable by the ref that saved it and by
+# THE CACHES EVERY REF CAN READ: the Playwright set (first job) and the compiled crates of the desktop shell (second). A cache entry is readable by the ref that saved it and by
 # refs whose base it is: one saved on main is read by every pull request and merge group, one saved
 # by a pull request by nobody else. CI's e2e and gates jobs only restore
 # (.github/actions/playwright-browsers, ci.yml e2e); this workflow writes the entries they read:
@@ -48,3 +48,55 @@ jobs:
         with:
           browsers: ${{ matrix.browsers }}
           save: 'true'
+
+  # THE COMPILED CRATES OF THE DESKTOP SHELL (GATE-45). The `tauri` job of ci.yml runs in the merge queue and
+  # never on main, and an entry saved by a merge group is readable by that group alone: measured on 30/12/2026,
+  # every group compiled the shell from zero on the Mac (22-37 minutes, the last job to end in 6 groups of 10).
+  # Here the same commands build the same three target folders, and ci.yml only reads them.
+  #
+  # `lookup-only`: when the entry is there, the job asks and ends, without downloading 900 MB. The key holds the
+  # Rust version and the lockfiles, so it is written again only when one of them changes or GitHub evicts it.
+  # Linux is left out: that leg is never the last to end, and it needs the webview packages first.
+  tauri:
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    # The Intel pool, as in ci.yml: another architecture is another key.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      # Same shared-key and same workspaces as the `tauri` job of ci.yml (scripts/rust-cache.test.ts).
+      - name: Rust build cache
+        id: cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            desktop-tauri/src-tauri
+            desktop-tauri/pty-bridge
+            native
+          shared-key: tauri-${{ matrix.os }}
+          lookup-only: "true"
+
+      - name: Build what the tauri job of ci.yml builds
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/build-native-addon.sh
+          cargo test --release --locked --no-run --manifest-path native/disk/Cargo.toml
+          # tauri-build wants the client folder and the sidecars to exist: the paths, not the contents.
+          mkdir -p public desktop-tauri/src-tauri/binaries
+          triple="$(rustc -vV | sed -n 's/host: //p')"
+          ext=""
+          case "$triple" in *windows*) ext=".exe" ;; esac
+          for s in topics-server pty-bridge webrtc-bridge turn-host; do
+            touch "desktop-tauri/src-tauri/binaries/$s-$triple$ext"
+          done
+          (cd desktop-tauri/src-tauri && cargo check && cargo test --lib --no-run)
+          (cd desktop-tauri/pty-bridge && cargo test --no-run && cargo build --release)
