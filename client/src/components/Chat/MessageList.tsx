@@ -1315,6 +1315,9 @@ export function MessageList({
     openedAtRef.current = performance.now();
     setListSettled(false);
   }, [viewKey]);
+  // A chat that waited for its messages is still opening when they come, however late:
+  // past the arm window the loading rows went and left 200 ms of nothing (CHAT-OPENWAIT-01).
+  useEffect(() => (waitingForFirstRows ? () => { openedAtRef.current = performance.now(); } : undefined), [waitingForFirstRows]);
   /** Which rows play the entrance: only messages that arrived after the list
    *  settled (see `messageEntrance.ts`). Noted during render, before the rows
    *  of this render are drawn. */
