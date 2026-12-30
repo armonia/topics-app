@@ -42,8 +42,6 @@ const BROWSER_TAB_EN: Dict = {
   'browser.tab.consoleErrors': '{n} console errors on this page',
   'browser.tab.downloadsCue': '{n} downloads in this tab',
   'browser.tab.downloads': 'Downloads',
-  'browser.tab.zoom': 'Page zoom',
-  'browser.tab.device': 'Device',
   'browser.tab.session.shared': 'Session: shared',
   'browser.tab.session.native': 'Native: Mac',
   'browser.tab.hostWatchingOne': 'Viewed by 1 device',
