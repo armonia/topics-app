@@ -10,8 +10,7 @@ use super::{js_string, js_trim, match_route, one_param, set, text_of, truthy, An
 use crate::ports::CommandPorts;
 use crate::session_status::session_status;
 
-/// `EFFORT_TIERS` (`shared/effort.ts`).
-const EFFORT_TIERS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+use topics_server_shared::shared::effort::EFFORT_TIERS;
 const COORDINATOR: &str = "orchestrator_topic_invariant";
 
 /// `JSON.stringify(value, null, 2)`.

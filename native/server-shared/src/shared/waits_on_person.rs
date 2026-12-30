@@ -10,7 +10,7 @@ use super::workflow::awaits_human;
 use crate::ports::BoardQuestions;
 
 /// `PARKED_WAITED_OUT` of `shared/board-base.ts` (card of the board).
-const PARKED_WAITED_OUT: &str = "waited_out";
+pub const PARKED_WAITED_OUT: &str = "waited_out";
 
 pub const REVIEW_STALE_INTERVALS: f64 = 2.0;
 

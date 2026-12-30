@@ -112,8 +112,7 @@ pub(crate) mod text {
 /// A tool call moves only when this much text would leave it (UTF-16 units).
 pub const MIN_MOVED_CHARS: usize = 1024;
 
-/// The fields of `detail` the history wire blanks (`STRIP_FIELDS`).
-const STRIP_FIELDS: [&str; 3] = ["output", "content", "result"];
+use topics_server_shared::shared::lean_tool_call::STRIP_FIELDS;
 
 /// `MOVED_OUTPUT_MARK` of `shared/message-blob.ts`.
 const MOVED_OUTPUT_MARK: &str = "\"movedOutput\":";

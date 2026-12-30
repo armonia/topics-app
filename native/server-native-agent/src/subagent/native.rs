@@ -31,10 +31,7 @@ pub const ENDED_CHILD_SWEEP_MS: u64 = 60 * 60_000;
 pub const SUBAGENT_WAIT_DEADLINE_MS: u64 = 6 * 60 * 60 * 1000;
 const SPEND_WATCH_MS: u64 = 15_000;
 const WAIT_POLL_MS: u64 = 5_000;
-/// Waits between tries of a write refused as busy (`sqlite-busy.ts`).
-const BUSY_RETRY_DELAYS_MS: [u64; 21] = [
-    1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000,
-];
+use topics_server_shared::server::sqlite_busy::BUSY_RETRY_DELAYS_MS;
 const ENGINE_REMOVED: &str = "the Topics engine was removed";
 
 /// The timings a host may change; `None` is the default.

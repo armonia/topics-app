@@ -10,7 +10,7 @@ use topics_server_core::js::iso_time;
 use super::js;
 use crate::ports::{NewWorktree, TopicsPorts};
 
-const SKIP_DIRS: [&str; 4] = ["node_modules", "memory", "backups", "test-results"];
+use topics_server_shared::services::project_path_resolver::SKIP_DIRS;
 const PROJECT_MARKERS: [&str; 14] = [
     ".git", "package.json", "CLAUDE.md", "Cargo.toml", "go.mod", "pyproject.toml", "Makefile", "README.md",
     "tsconfig.json", "requirements.txt", "Dockerfile", "index.html", "server.ts", "server.py",

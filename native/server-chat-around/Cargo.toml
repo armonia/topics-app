@@ -10,6 +10,7 @@ description = "What surrounds a chat turn in the Topics server: questions to the
 # clock and the collaborators of `src/ports.rs`.
 
 [dependencies]
+topics-server-shared = { path = "../server-shared" }
 # What JavaScript does to text, numbers, dates and values, written once.
 topics-server-js = { path = "../server-js" }
 # Re-exported for the wiring, which builds the header map of the signer rules.

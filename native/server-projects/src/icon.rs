@@ -32,11 +32,8 @@ fn app_data_dir(env: &Env) -> PathBuf {
     std::env::var_os("APP_DATA_DIR").filter(|v| !v.is_empty()).map_or_else(|| env.topics_home.clone(), PathBuf::from)
 }
 
-const SKIP_DIRS: [&str; 4] = ["node_modules", "memory", "backups", "test-results"];
-const PROJECT_MARKERS: [&str; 15] = [
-    ".git", "package.json", "CLAUDE.md", "Cargo.toml", "go.mod", "pyproject.toml", "Makefile", "README.md",
-    "tsconfig.json", "requirements.txt", "Dockerfile", "index.html", "server.ts", "server.py", "server.js",
-];
+use topics_server_shared::services::project_path_resolver::SKIP_DIRS;
+use topics_server_shared::services::project_path_resolver::PROJECT_MARKERS;
 
 impl Sources<'_> {
     fn column(&self, sql: &str) -> Result<Vec<Value>, ()> {

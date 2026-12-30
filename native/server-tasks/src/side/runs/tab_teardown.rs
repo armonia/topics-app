@@ -12,8 +12,8 @@ use super::text;
 use crate::api::Result;
 use crate::ports::RunPorts;
 
-pub const TASK_TABS_PREFIX: &str = "task-browser-tabs:";
-pub const TASK_LAYOUT_PREFIX: &str = "task-browser-layout:";
+pub use topics_server_shared::server::tab_resolver::TASK_TABS_PREFIX;
+pub use topics_server_shared::server::tab_resolver::TASK_LAYOUT_PREFIX;
 
 pub fn task_browser_keys(task_id: &str) -> [String; 2] {
     [format!("{TASK_TABS_PREFIX}{task_id}"), format!("{TASK_LAYOUT_PREFIX}{task_id}")]

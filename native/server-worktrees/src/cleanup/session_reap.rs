@@ -25,8 +25,7 @@ const NO_WAIT: IdlePolicy = IdlePolicy { remove_after_days: f64::NEG_INFINITY, s
 pub const SESSION_REAP_INTERVAL: Duration = Duration::from_secs(30 * 60);
 /// `SUBAGENT_RESUME_WINDOW_MS` of `subagent-store.ts`: until then it can be resumed.
 pub const RESUME_WINDOW_MS: i64 = DAY_MS;
-/// `PERSON_ARCHIVE_REASONS` of `wake-adoption.ts`: a person closed the chat.
-pub const PERSON_ARCHIVE_REASONS: [&str; 3] = ["archive", "bulk-archive", "tab-close"];
+pub use topics_server_shared::server::wake_adoption::PERSON_ARCHIVE_REASONS;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SessionReapOutcome {

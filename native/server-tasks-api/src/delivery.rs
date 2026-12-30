@@ -22,10 +22,9 @@ pub const REISSUE_HEADER: &str = "x-topics-delivery-reissue";
 
 /// What the whole gate may take on top of the leg the client asked for.
 const ANSWER_MARGIN_MS: i64 = 2_000;
-/// `MAX_AUTO_BOUNCES` of `services/red-bounce.ts`.
-const MAX_AUTO_BOUNCES: i64 = 3;
-const RED_BOUNCE_NOTE: &str = "Rimandata da sola all'agente: i check sono rossi"; // allow-italian: note on the card
-const DELIVERY_REFUSED_NOTE: &str = "Consegna rifiutata in background"; // allow-italian: note on the card
+use topics_server_shared::services::red_bounce::MAX_AUTO_BOUNCES;
+use topics_server_shared::services::red_bounce::RED_BOUNCE_NOTE;
+use topics_server_shared::services::red_bounce::DELIVERY_REFUSED_NOTE;
 
 type Gated = Result<Option<Reply>, PortError>;
 
@@ -151,7 +150,7 @@ fn bounces(call: &Call, comments: &Value) -> Result<i64, PortError> {
 fn wakes_on_refusal(call: &Call, task_id: &str) -> bool {
     let answer = || -> Result<bool, PortError> {
         let Some(got) = call.get(task_id, None)? else { return Ok(false) };
-        Ok(can_wake(call, &got["task"], task_id)? && bounces(call, &got["comments"])? < MAX_AUTO_BOUNCES)
+        Ok(can_wake(call, &got["task"], task_id)? && bounces(call, &got["comments"])? < MAX_AUTO_BOUNCES as i64)
     };
     answer().unwrap_or(false)
 }
@@ -166,7 +165,7 @@ fn refuse(call: &Call, task_id: &str, status: u16, refusal: &Value) -> Result<()
     let Some(got) = call.get(task_id, None)? else { return Ok(()) };
     let wake = can_wake(call, &got["task"], task_id)?;
     let done = bounces(call, &got["comments"])?;
-    let exhausted = wake && done >= MAX_AUTO_BOUNCES;
+    let exhausted = wake && done >= MAX_AUTO_BOUNCES as i64;
     // The red of the checks is already on the thread, written by the round.
     let red = str_of(refusal, "code") == Some("review_needs_green_checks");
     let why = if red { "i check sono rossi, comando e log sono nei check della card." } else { &error }; // allow-italian: note on the card

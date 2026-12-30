@@ -9,7 +9,7 @@ use crate::api::{Result, TaskError};
 use crate::ports::{Completion, RunPorts};
 
 const CLAUDE_TASK_RUNTIMES: [&str; 2] = ["topics", "claude-code"];
-const EFFORT_TIERS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+use topics_server_shared::shared::effort::EFFORT_TIERS;
 
 fn claude_description(family: Option<&str>) -> &'static str {
     match family {

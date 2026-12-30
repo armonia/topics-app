@@ -7,6 +7,7 @@ license = "MIT"
 description = "Attention, notices, push, digests and mail of the Topics server, ported from Bun."
 
 [dependencies]
+topics-server-shared = { path = "../server-shared" }
 # What JavaScript does to text, numbers, dates and values, written once.
 topics-server-js = { path = "../server-js", features = ["local-time"] }
 # A question asked in process to the server's own routes.

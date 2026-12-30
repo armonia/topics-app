@@ -21,19 +21,7 @@ const FALLBACK_DEPTH: i64 = 6;
 const MAX_CHARS: usize = 120;
 use topics_server_shared::shared::prompt_number::CONTEXT_PREFIX;
 
-/// `MACHINE_ROW_KINDS` (`shared/prompt-number.ts`).
-const MACHINE_ROW_KINDS: [&str; 10] = [
-    "goal-nudge",
-    "hook-nudge",
-    "goal-stop",
-    "dispatched-envelope",
-    "machine-stop",
-    "background-notice",
-    "process-exit",
-    "subagent-result",
-    "scheduled-job",
-    "card-born",
-];
+use topics_server_shared::shared::prompt_number::MACHINE_ROW_KINDS;
 
 /// `MACHINE_ROW_SQL` over `column`. The `typeof` guard keeps the `LIKE`s off the
 /// compressed blobs, which never carry one of the marks.
