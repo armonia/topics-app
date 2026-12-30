@@ -21,7 +21,7 @@ import { StatusIcon } from './atoms';
 import { SessionPeek } from './SessionPeek';
 import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord, type TaskActionId } from './taskActionWords';
-import { PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER, type LiveUsage, type OpenTask } from './constants';
+import { PRIORITY_DOT, priorityLabel, PRIORITY_ORDER, type LiveUsage, type OpenTask } from './constants';
 import { taskCopyText } from './format';
 import '../../lib/i18n-card-words';
 
@@ -145,7 +145,7 @@ export function CardMenu({ task, live, archived = false, sessionState, menu, set
                 {TASK_STATUSES.map((s) => <span key={s} className="contents">{row(<StatusIcon status={s} />, STATUS_LABEL[s], () => moveTo(s), { checked: s === task.status, testId: `card-menu-move-${s}` })}</span>)}
               </SubmenuItem>
               <SubmenuItem label={tr('board.task.priority')} icon={Flag} testId="card-menu-priority" rowClassName={LEVEL_ROW}>
-                {PRIORITY_ORDER.map((p) => <span key={p} className="contents">{row(<span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_DOT[p]}`} />, PRIORITY_LABEL[p]!, () => { if (p !== task.priority) void patch({ priority: p }, tr('board.task.priority')); }, { checked: p === task.priority, testId: `card-menu-priority-${p}` })}</span>)}
+                {PRIORITY_ORDER.map((p) => <span key={p} className="contents">{row(<span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_DOT[p]}`} />, priorityLabel(tr, p)!, () => { if (p !== task.priority) void patch({ priority: p }, tr('board.task.priority')); }, { checked: p === task.priority, testId: `card-menu-priority-${p}` })}</span>)}
               </SubmenuItem>
               {task.status !== 'done' && row(<AlarmClock className={GLYPH} />, tr('board.task.snooze'), () => setSnoozeDraft({ x: menu.x, y: menu.y, value: defaultSnoozeValue() }), { title: tr('board.task.snoozeTitle') })}
               {task.status !== 'done' && task.wakeAt && row(<X className={GLYPH} />, tr('board.task.snoozeCancel'), () => void patch({ wakeAt: null }, tr('board.task.snooze')))}

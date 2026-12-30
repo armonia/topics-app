@@ -16,9 +16,6 @@ import { canLeaveStore } from '../../lib/projectPanes';
 import { clearPanelGridStorage } from './usePanelGridPersistence';
 import { generateUUID } from '../../utils/uuid';
 
-/** Label for the implicit default space (never stored in the registry). */
-export const DEFAULT_SPACE_LABEL = 'Principale';
-
 /** Live (non-deleted) spaces, ordered — the switcher's chip list after the
  *  default chip. The group of a torn-off window is not one of the user's. */
 export function liveSpacesOrdered(spaces: Record<string, SpaceMeta>): SpaceMeta[] {

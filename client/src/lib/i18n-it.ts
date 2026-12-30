@@ -786,6 +786,11 @@ const IT: Dict = {
   'task.lastUpdate': 'Ultimo aggiornamento: {when}',
   'task.priority.auto': "Priorità automatica: la valuta l'agent appena inquadra il task",
   'task.priority.change': 'Cambia la priorità del task (la coda serve prima le priorità alte)',
+  'task.priority.urgent': 'Urgente',
+  'task.priority.high': 'Alta',
+  'task.priority.medium': 'Media',
+  'task.priority.low': 'Bassa',
+  'task.priority.minimal': 'Minima',
   'task.close.invisible': 'Invisibile: non tocca client/src. Con la barra verde la può chiudere il conduttore.',
   'task.close.visible': 'Visibile: tocca una superficie che si vede. Resta in review finché non la guarda un umano.',
   'task.close.decision': 'Decisione: un piano, una ricerca, un documento. La decide un umano, sempre.',
@@ -1517,6 +1522,9 @@ const IT: Dict = {
   // screen reader hears «In attesa» and never how many (zero included).
   'sidebar.waitingDoorName': 'Chat ferme ad aspettarti: {n}',
   'sidebar.waitingDoorTitle': 'Vai alla prossima chat che ti aspetta',
+  'sidebar.profileDoor': 'Profilo',
+  'sidebar.openTaskList': 'Apri la lista dei task',
+  'sidebar.backToTabs': 'Torna alla lista delle tab',
   'sidebar.profileDoorTitle': 'Profilo e statistiche',
   'sidebar.profileDoorTitleNamed': '{nome}. Profilo e statistiche',
   // The pencil door (mobile-chrome-feedback A6): the tap opens a new chat at
