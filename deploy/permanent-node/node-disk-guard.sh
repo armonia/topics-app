@@ -238,6 +238,9 @@ open_under() {  # resolved folder
   done
   return 1
 }
+in_use() {  # folder, resolved folder: says why it must stay, nothing when it is free
+  if cargo_running "$1"; then echo "cargo or rustc is running"; elif open_under "$2"; then echo "a file inside is open"; fi
+}
 empty_shared() {  # folder
   local t=$1 real locks lock fd fds=() why="" before after mb
   # nothing but locks and tag: already emptied
@@ -251,12 +254,13 @@ empty_shared() {  # folder
     fds+=("$fd")
     flock -n "$fd" 2>/dev/null || why="cargo lock not taken"
   done <<<"$locks"
-  if [ -z "$why" ] && cargo_running "$t"; then why="cargo or rustc is running"; fi
-  if [ -z "$why" ] && open_under "$real"; then why="a file inside is open"; fi
+  [ -n "$why" ] || why=$(in_use "$t" "$real")
   if [ -z "$why" ]; then
     before=$(du -xsm "$t" 2>/dev/null | cut -f1)
     [[ $before =~ ^[0-9]+$ ]] || why="size not readable"
   fi
+  # Asked again: `du` on 15 GB takes long enough for a build to start, and the delete would take its files away.
+  [ -n "$why" ] || why=$(in_use "$t" "$real")
   if [ -n "$why" ]; then
     log "keeping cargo-shared $t: $why"
   else

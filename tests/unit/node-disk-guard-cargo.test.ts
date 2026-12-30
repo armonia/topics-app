@@ -19,6 +19,7 @@ test.skipIf(process.platform !== "linux")(
       encoding: "utf8",
     });
     expect(r.stdout).not.toMatch(/^FAIL/m);
+    expect(r.stdout).toMatch(/^ok {3}a cargo born while du measures keeps the folder$/m);
     expect(r.status).toBe(0);
   },
   240_000,
