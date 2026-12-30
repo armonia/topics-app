@@ -2,7 +2,7 @@
  * Node disk guard, cargo targets and the emergency on the shared cargo folders. The behaviour is proven by
  * `deploy/permanent-node/test-node-disk-guard-cargo.sh` (GNU tools, flock, /proc: Linux only); this file runs it
  * where it can.
- * @covers SYSTEM-DISK-12
+ * @covers SYSTEM-DISK-13
  */
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
