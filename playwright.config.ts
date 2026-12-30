@@ -819,6 +819,8 @@ export default defineConfig({
         // The phone list under the header and the button row: WebKit is what ships.
         "**/mobile-list-under-chrome.spec.ts",
         "**/mobile-screens-under-chrome.spec.ts",
+        "**/phone-chat-no-bar.spec.ts",
+        "**/mobile-edge-fade.spec.ts",
         "**/mobile-bottom-bar-geometry.spec.ts",
         // The board on a phone: the bar that does not scroll, the 44px search,
         // the columns that fill and the room under the last card (05/10).

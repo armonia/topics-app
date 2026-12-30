@@ -22,7 +22,7 @@
  *
  * On a phone it is the safe area and one {@link COLUMN_GAP}: the home has no
  * top row (MOBILE-CHROME-07), so at rest the first row sits one step under the
- * status bar and the rows that scroll fade under it.
+ * status bar and the rows that scroll pass behind it.
  */
 export const SIDEBAR_SCROLL_TOP_PROPERTY = '--sidebar-scroll-top';
 /**
@@ -66,6 +66,8 @@ export const aboveChatNotice = (foot: number | string): string => `calc(${typeof
 export const CHAT_ROW_RISE_PROPERTY = '--chat-row-rise';
 /** As `aboveChatNotice`, and over the work row: for what floats at the foot of the transcript. The transcript's own foot does not count it, so the row comes and goes without moving the text. */
 export const aboveChatRow = (foot: number): string => aboveChatNotice(`${foot}px + var(${CHAT_ROW_RISE_PROPERTY}, 0px)`);
+/** The notices' room alone: the foot of a chat, which has no row of buttons (MOBILE-CHROME-17). */
+export const MOBILE_CHAT_FOOT_HEIGHT = `var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px))`;
 /** The buttons' row plus the notices, for every screen but a chat. */
 export const MOBILE_FOOT_HEIGHT = `calc(var(--mobile-chrome-h, 0px) + var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px)))`;
 /**
