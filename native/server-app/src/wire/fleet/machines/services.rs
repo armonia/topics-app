@@ -108,9 +108,15 @@ fn secrets_dir(state_dir: &Path) -> PathBuf {
 
 /// `SERVER_VERSION`.
 pub(super) fn server_version(root: &Path) -> String {
-    let pinned = std::env::var("TOPICS_PINNED_APP_VERSION").unwrap_or_default().trim().to_string();
-    if !pinned.is_empty() {
-        return pinned;
+    version_from(root, |name| std::env::var(name).ok())
+}
+
+/// The desktop shell names its own version (`TOPICS_APP_VERSION`): an installed
+/// app has no `package.json` under its root.
+fn version_from(root: &Path, env: impl Fn(&str) -> Option<String>) -> String {
+    let told = ["TOPICS_PINNED_APP_VERSION", "TOPICS_APP_VERSION"].into_iter().filter_map(env).map(|v| v.trim().to_string()).find(|v| !v.is_empty());
+    if let Some(version) = told {
+        return version;
     }
     std::fs::read_to_string(root.join("package.json"))
         .ok()
@@ -343,4 +349,18 @@ pub fn install(app: &Arc<App>) {
 pub fn local_row(db: &Db) -> Option<String> {
     let host = topics_server_fleet::machine::host::hostname();
     db.read_blocking(move |c| c.query_row("SELECT id FROM machines WHERE hostname = ?", [&host], |r| r.get(0)).optional()).ok().flatten()
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    /// @covers RUSTSRV-13
+    #[test]
+    fn the_shell_names_the_version_of_an_installed_app() {
+        let nowhere = Path::new("no-such-root");
+        let shell = |name: &str| (name == "TOPICS_APP_VERSION").then(|| " 9.8.7 ".to_string());
+        assert_eq!(version_from(nowhere, shell), "9.8.7");
+        assert_eq!(version_from(nowhere, |_| None), "dev");
+    }
 }

@@ -18,5 +18,15 @@
    "3440": "rust-front-health-3440.jpg"
   },
   "reference": "Health keeps its layout; the only change is where the row's Open button is wired from. The shots show the row of a Rust front that is not running, taken by tests/e2e/system-page.spec.ts (RUSTSRV-03) with /api/system/agents-health faked."
+ },
+ {
+  "component": "client/src/components/System/ServerFallbackNotice.tsx",
+  "widths": {
+   "375": "server-fallback-375.jpg",
+   "768": "server-fallback-768.jpg",
+   "1440": "server-fallback-1440.jpg",
+   "3440": "server-fallback-3440.jpg"
+  },
+  "reference": "No earlier version: the notice the desktop shell raises when it went back to the previous server, on the SystemNotice primitive, line and open box. Taken by tests/e2e/server-fallback-notice.spec.ts (RUSTSRV-13) with the shell faked."
  }
 ]
