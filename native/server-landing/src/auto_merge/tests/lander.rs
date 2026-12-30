@@ -180,6 +180,9 @@ impl ThreadRules for Rules {
     fn held_by_bounce_cap(&self, _: Option<&str>) -> bool {
         self.0.now().held
     }
+    fn waits_on_owner(&self, description: Option<&str>) -> bool {
+        description.is_some_and(|d| d.contains("WAITS-OWNER"))
+    }
     fn closes_alone(&self, labels: &[String], state: Option<&str>) -> bool {
         labels.iter().any(|l| l == "invisibile") && state == Some("pass") // allow-italian: the label's own name
     }
@@ -324,6 +327,7 @@ fn every_protection_alone_keeps_the_card_in_review() {
         ("the bar measured another commit", |b| b.card.checks_commit = Some(OTHER.into())),
         ("a question for a person", |b| b.needs_person = true),
         ("held by the bounce cap", |b| b.held = true),
+        ("a waits line leaves it to a person", |b| b.card.description = Some("WAITS-OWNER".into())),
         ("the run ended on an error", |b| b.card.dispatch_error = Some("quota".into())),
         ("a person wrote last", |b| b.thread = vec![ThreadComment { author: Some("user".into()), ..ThreadComment::default() }]),
         ("the agent asks", |b| b.agent_asks = true),

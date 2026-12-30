@@ -124,8 +124,8 @@ ports! {
     fn answers_are_given(raw);
     /// `questionsAnswered(db, taskId, given)` (`services/card-questions.ts`): the questions, or `null` when one is no longer open.
     fn svc_questions_answered(task_id, given);
-    /// `recordAnswers(db, given, commentId)`.
-    fn svc_record_answers(task_id, given, comment_id);
+    /// `recordAnswers(db, given, commentId)`: the id its comment takes, or `null` when somebody answered first.
+    fn svc_record_answers(task_id, given);
     fn svc_propose_deploy(input);
     fn svc_finish_deploy(input);
     fn svc_assert_archivable(input);

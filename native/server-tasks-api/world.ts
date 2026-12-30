@@ -222,7 +222,10 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     svc_begin_deploy: (input) => svc.beginDeploy(input),
     answers_are_given: (raw) => readGivenAnswers(raw) !== null,
     svc_questions_answered: (id, given) => questionsAnswered(db, id, readGivenAnswers(given)!),
-    svc_record_answers: (_id, given, commentId) => recordAnswers(db, readGivenAnswers(given)!, commentId),
+    svc_record_answers: (_id, given) => {
+      const commentId = crypto.randomUUID();
+      return recordAnswers(db, readGivenAnswers(given)!, commentId) ? commentId : null;
+    },
 
     attempts_list: (id) => attempts.list(id),
     attempts_get: (id) => attempts.get(id),

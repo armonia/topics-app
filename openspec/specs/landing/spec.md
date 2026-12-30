@@ -694,7 +694,9 @@ Un rifiuto con commento di una persona SHALL togliere `land_intent`.
 
 Una consegna SHALL aspettare una persona solo se tocca interfaccia, sito
 pubblico, ciò che raggiunge persone, sicurezza e soldi, dipendenze o il giudice
-(`personPlace`); il resto SHALL atterrare da solo con la barra verde.
+(`personPlace`); il resto SHALL atterrare da solo con la barra verde. Una
+card la cui descrizione porta una riga «Aspetta:» col nome di una persona
+SHALL restare ferma: è la stessa riga che le fa dire «Tocca a te».
 
 #### Scenario: codice tecnico contro posto di una persona
 - **GIVEN** una consegna verde che tocca solo `server/lib/git-numstat.ts`

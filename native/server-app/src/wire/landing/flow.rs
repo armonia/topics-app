@@ -42,6 +42,7 @@ use topics_server_shared::server::quiet_mode::is_quiet_mode;
 use topics_server_system_around::integrations::release_deploy::MainRelease;
 
 use super::release::request_release;
+use topics_server_shared::shared::waits_on_person::waits_line;
 use topics_server_shared::shared::workflow;
 use topics_server_tasks::ports::QueryPorts;
 use topics_server_tasks::pure::{board_base, board_contract, board_questions, comment_author, task_labels::who_closes};
@@ -728,6 +729,10 @@ impl ThreadRules for Host {
     }
     fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
         is_held_by_bounce_cap(description)
+    }
+    /// Unreadable counts as waiting.
+    fn waits_on_owner(&self, description: Option<&str>) -> bool {
+        self.board().map_or(true, |board| waits_line(description, &board.owner_names()).is_some())
     }
     fn closes_alone(&self, labels: &[String], checks_state: Option<&str>) -> bool {
         who_closes(labels, checks_state) == "conductor"
