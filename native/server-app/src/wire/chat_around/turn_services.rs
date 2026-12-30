@@ -28,7 +28,6 @@ use topics_server_shared::services::app_settings::{get_app_settings, resolve_out
 use topics_server_system_around::housekeeping::saving;
 
 use crate::wire::chat::ports::Topics;
-use crate::wire::chat::route;
 use crate::App;
 
 /// Runs `work` on a connection of its own: these ports are synchronous.
@@ -258,12 +257,8 @@ impl SavingHoldHost for Holds {
     fn resend<'a>(&'a self, session_key: &'a str, body_json: &'a str) -> PortFuture<'a, Result<(), String>> {
         Box::pin(async move {
             let app = self.server.0.upgrade().ok_or("the server is closing")?;
-            let response = route::post(&app, "/api/chat", body_json.to_string()).await?;
-            if !response.status().is_success() {
-                return Err(format!("the chat route answered {} for {session_key}", response.status().as_u16()));
-            }
-            // The turn runs as long as somebody reads it.
-            route::drain(response.into_body()).await
+            // The same way as any held message: a busy chat takes it into its line.
+            crate::wire::turn_ceiling::held_sender(&app)(session_key.to_string(), body_json.to_string(), None).await
         })
     }
 

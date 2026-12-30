@@ -222,16 +222,20 @@ pub fn read_given_answers(raw: &Value) -> Option<Vec<GivenAnswer>> {
     (ids.len() == given.len() && given.iter().all(|g| !g.id.is_empty() && !g.answer.is_empty())).then_some(given)
 }
 
-/// Writes the answers down: from here on they are owed to the agent.
-pub fn record_answers(db: &Connection, given: &[GivenAnswer], comment_id: &str) -> Result<()> {
+/// Writes the answers down, all of them or none: from here on they are owed to the agent. False when one of them found its
+/// question closed: somebody answered first, from another device, and nothing is written.
+pub fn record_answers(db: &Connection, given: &[GivenAnswer], comment_id: &str) -> Result<bool> {
     let at = iso_time(now_ms());
     let write = db.unchecked_transaction()?;
     for GivenAnswer { id, answer, change } in given {
         let sql = "UPDATE open_questions SET status = 'answered', answer = ?, answer_comment_id = ?, closed_at = ?, delivered_at = NULL \
                    WHERE id = ? AND (status = 'open' OR (? AND status = 'answered'))";
-        write.execute(sql, params![answer, comment_id, at, id, change])?;
+        if write.execute(sql, params![answer, comment_id, at, id, change])? == 0 {
+            return Ok(false); // the transaction dropped here takes back what it wrote
+        }
     }
-    write.commit()
+    write.commit()?;
+    Ok(true)
 }
 
 /// The answers owed to a card's agent, or `None` when it has them all.

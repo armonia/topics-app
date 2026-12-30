@@ -144,7 +144,7 @@ pub(crate) fn add_comment(svc: &TaskService, args: &AddCommentArgs) -> Result<Ta
     for opening in &openings {
         run(svc.db, "DELETE FROM task_comments WHERE task_id = ? AND author = ? AND kind = ? AND content LIKE ?", &[&task_id, &author, &kind, &format!("{opening}%")])?;
     }
-    let id = svc.ports.uuid();
+    let id = args.id.clone().unwrap_or_else(|| svc.ports.uuid());
     let ts = svc.ports.now();
     let origin = args.origin.clone().or_else(|| matches!(author.as_str(), "system" | "dispatcher" | "verifier").then(|| "system".into()));
     let columns = columns(svc.db, "task_comments");

@@ -38,6 +38,7 @@ import {
   getBrowserTombstones,
   getTerminalTombstones,
   getViewTombstones,
+  viewTombstoneSubject,
   viewTombstoneKey,
   getBrowserContextFromPaneId,
   isArchivedChatBrowserPane,
@@ -465,7 +466,7 @@ export function useProjectChatSync(
             return !!sid && terminalTombstones.has(sid);
           }
           if (!STABLE_MULTI_TYPES.has(p.type)) {
-            return viewTombstones.has(viewTombstoneKey(projectPath, p.type));
+            return viewTombstones.has(viewTombstoneKey(projectPath, viewTombstoneSubject(p)));
           }
           return false;
         };

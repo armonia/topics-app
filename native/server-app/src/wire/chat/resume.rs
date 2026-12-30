@@ -274,6 +274,7 @@ impl Resume {
             // The messages the last run left in line, only where a resume is allowed.
             if Host(me.clone()).may_resume().is_none() {
                 let _runtime = me.handle.enter();
+                crate::wire::chat_api::turn::send_stored_line(&me.app);
                 crate::wire::turn_ceiling::restore_held(&me.app);
             }
         });

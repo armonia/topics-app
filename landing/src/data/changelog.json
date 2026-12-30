@@ -1,5 +1,42 @@
 [
   {
+    "version": "2.5.191",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a file opened from the phone shows in the Mac's pane instead of \"device not paired\" (#6673)",
+          "scope": "browser"
+        }
+      ],
+      "perf": [
+        {
+          "text": "the merge queue stops compiling from zero, ends when it is already red, and splits its tests by its own times (#6672)",
+          "scope": "ci"
+        },
+        {
+          "text": "stop filming the first attempt of every test (#6680)",
+          "scope": "e2e"
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.190",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "archiving a card with two quotes no longer fails (#6626)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.189",
     "date": "2026-12-30",
     "sections": {

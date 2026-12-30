@@ -109,10 +109,13 @@ export function backgroundNoticeSentence(tr: ReturnType<typeof useT>, notice: Ba
  * message it hid the cut turn under it, so neither «Retry» nor the interrupted
  * turn's banner came (second review of 25/09). A machine's stop line that
  * carries one is that stop's row, and IS the last word: it answers the envelope.
+ * A message steered into a turn is passed over too.
  */
 export function lastConversationMessage<M extends { blocks?: ContentBlock[] | null }>(messages: readonly M[]): M | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const blocks = messages[i].blocks;
+    // A steered row was read by the turn above it (CHAT-QUEUE-08): it waits for no answer of its own.
+    if (blocks?.some((b) => b.kind === 'steered')) continue;
     if (!backgroundNoticeOf(blocks) || machineStopOf(blocks)) return messages[i];
   }
   return undefined;

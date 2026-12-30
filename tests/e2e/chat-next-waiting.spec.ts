@@ -27,6 +27,7 @@
  */
 import { mkdirSync, realpathSync } from "fs";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { openPhoneColumn } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, cleanupFileProject, removeTmpDir, seedFileProject } from "./helpers/file-project";
@@ -251,6 +252,8 @@ test.describe("the «Chat ferme» door, on the phone", () => {
       await expect(focusedRow(page)).toHaveAttribute("aria-label", c.name);
 
       for (const expected of [queue[0], queue[1]]) {
+        // In a chat the door is behind the column (MOBILE-CHROME-17).
+        await openPhoneColumn(page);
         await door(page).tap();
         const name = [a, b].find((s) => s.id === expected)!.name;
         await expect(focusedRow(page)).toHaveAttribute("aria-label", name);

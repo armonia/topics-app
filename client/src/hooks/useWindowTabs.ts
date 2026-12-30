@@ -25,9 +25,10 @@ import { currentWindowLabel, tauriInvoke } from '../lib/shell/tauri';
 import { spaceWindowId } from '../lib/windowRole';
 import {
   GO_TO_PANE_EVENT, SHOW_PANE_EVENT, canMoveTabs, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, savedWindows, showPaneInWindow, splitSaved, windowHolding,
-  type ProjectRequest, type SavedFrame, type ShowPaneDetail,
+  type GoToPaneDetail, type ProjectRequest, type SavedFrame, type ShowPaneDetail,
 } from '../lib/windowTabs';
 import { landFlight } from '../lib/tabFlight';
+import { focusProjectPane } from '../lib/projectTabRequests';
 import { useRefMirror } from './useRefMirror';
 import { useT } from './useT';
 import { projectRootOf } from '../state/projectRoots';
@@ -263,6 +264,12 @@ export function useWindowTabs(args: WindowTabsArgs) {
     };
   }, [isDetached, holderOf, latest, tearOff, projectOf, canLandOn]);
 
+  /** The project comes forward, opened if it was closed, with that tab in front. */
+  const showInProject = useCallback((projectPath: string, paneId: string) => {
+    latest.current.openProject(projectPath);
+    focusProjectPane(projectPath, paneId);
+  }, [latest]);
+
   // ── Asked by another window, through the shell ────────────────────────────
   // Tabs handed to this window before it has read the chats: taken for loose
   // ones, a project's chat would lose its project and be drawn twice.
@@ -279,6 +286,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
       const s = usePaneStore.getState();
       const asks = pane && 'inProject' in pane ? pane : null;
       if ((adopt || asks) && !read) { early.current.push({ paneId, adopt, pane }); return; }
+      if (asks?.showPane) { showInProject(asks.inProject, asks.showPane); return; }
       if (asks) { latest.current.addInProject(asks.inProject, asks.type, asks.subType); return; }
       if (adopt) {
         // Answered once the tab is drawn.
@@ -307,18 +315,25 @@ export function useWindowTabs(args: WindowTabsArgs) {
       }
       showHere(paneId);
     };
+    window.addEventListener(SHOW_PANE_EVENT, onShow);
+    return () => window.removeEventListener(SHOW_PANE_EVENT, onShow);
+  }, [latest, openHome, showInProject]);
+
+  // A row clicked here, in the app as in a browser.
+  useEffect(() => {
     const onGo = (e: Event) => {
-      const { paneId } = (e as CustomEvent<ShowPaneDetail>).detail;
+      const { paneId, inProject } = (e as CustomEvent<GoToPaneDetail>).detail;
+      if (inProject) {
+        const show = () => showInProject(inProject, paneId);
+        if (!goElsewhere(createPaneId('project', inProject), show, { inProject, type: 'file', showPane: paneId })) show();
+        return;
+      }
       const here = () => latest.current.showHere(paneId);
       if (!goElsewhere(paneId, here)) here();
     };
-    window.addEventListener(SHOW_PANE_EVENT, onShow);
     window.addEventListener(GO_TO_PANE_EVENT, onGo);
-    return () => {
-      window.removeEventListener(SHOW_PANE_EVENT, onShow);
-      window.removeEventListener(GO_TO_PANE_EVENT, onGo);
-    };
-  }, [latest, openHome, goElsewhere]);
+    return () => window.removeEventListener(GO_TO_PANE_EVENT, onGo);
+  }, [latest, goElsewhere, showInProject]);
 
   // ── A file opened from a torn-off window ──────────────────────────────────
   // The project's window answers these two events, and here there is none: the

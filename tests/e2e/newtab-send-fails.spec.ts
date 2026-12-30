@@ -14,6 +14,7 @@ import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore, rese
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { hermetic } from "./fixtures/hermetic";
 import { mkdirSync } from "node:fs";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 
@@ -197,7 +198,7 @@ test.describe("inside a project", () => {
   test("the new tab stays, with the text and the picture; the text survives a reload", async ({ page }) => {
     const asked = await refuseChats(page, "500");
     await goToApp(page);
-    await page.locator(`[data-pane-id="project:${encodeURIComponent(dir)}"]`).first().click();
+    await bringTabForward(page.locator(`[data-pane-id="project:${encodeURIComponent(dir)}"]`).first());
     const field = await openBlank(page);
     await field.fill(TEXT);
     await pasteImage(page);

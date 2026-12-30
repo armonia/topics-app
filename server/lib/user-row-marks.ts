@@ -95,7 +95,7 @@ function subagentCards(raw: unknown): SubagentResultCard[] {
  * outside that carries one of these would write a row signed by a sub-agent, a
  * card or a job that never spoke, so the route drops them from it.
  */
-const SERVER_FIELDS = ["goalNudge", "hookNudge", "toolBudgetResume", "processExit", "subagentResults", "subagentResultsShown", "cardOutcome", "scheduledJob"] as const;
+const SERVER_FIELDS = ["resumeRow", "goalNudge", "hookNudge", "toolBudgetResume", "processExit", "subagentResults", "subagentResultsShown", "cardOutcome", "scheduledJob"] as const;
 
 export function dropServerFields(body: Record<string, unknown>): void {
   for (const field of SERVER_FIELDS) delete body[field];

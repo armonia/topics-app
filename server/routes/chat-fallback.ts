@@ -18,6 +18,7 @@ export async function runHttpFallback(turn: ChatTurnScope): Promise<Response | u
     // Provider doesn't support streamHTTP — use complete() as fallback
     const result = await turn.topicProvider.complete(finalMessages, { userFacing: true, purpose: "chat-reply", sessionKey });
     clearTimeout(timeoutId);
+    turn.batch?.confirm();
     if (turn.carry) deps.answerRelay?.heard(turn.carry);
     const content = result.content;
     const storedFallback = appendLocalMessage(sessionKey, "assistant", content);
@@ -28,6 +29,7 @@ export async function runHttpFallback(turn: ChatTurnScope): Promise<Response | u
     return new Response(ssePayload, { status: 200, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
   }
   clearTimeout(timeoutId);
+  if (resp.ok) turn.batch?.confirm();
   if (resp.ok && turn.carry) deps.answerRelay?.heard(turn.carry);
 
   if (!resp.ok) {

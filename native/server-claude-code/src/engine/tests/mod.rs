@@ -7,5 +7,6 @@ mod abort;
 mod broker;
 mod clocks;
 mod history;
+mod steer;
 mod stream;
 mod woken;

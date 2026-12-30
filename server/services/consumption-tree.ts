@@ -33,7 +33,8 @@ export interface TreeTable {
 
 export interface ConsumptionTreeDeps {
   consumption: Pick<SessionConsumptionService, "compute">;
-  table: () => Promise<TreeTable | null>;
+  /** `maxAgeMs`: how old the table may be; without it, as old as its source keeps one. */
+  table: (maxAgeMs?: number) => Promise<TreeTable | null>;
   memoryUsedMB: () => Promise<number | null>;
   startedAt: (pid: number) => number | null;
   quota: () => Readonly<Record<string, number>>;
@@ -54,7 +55,9 @@ export function createConsumptionTree(deps: ConsumptionTreeDeps) {
   const reapedBy = createReapedByPid((pid) => childSeconds?.get(pid) ?? null);
 
   async function compute(): Promise<ConsumptionTreeAnswer> {
-    const t = await deps.table();
+    // The last answer had no CPU: the table shared with the other readers is the same one for seconds, and would
+    // give the same answer. A new one is read as soon as the window is wide enough.
+    const t = await deps.table(last?.windowS === null ? MIN_WINDOW_MS : undefined);
     if (!t) return { at: Date.now(), windowS: null, root: null, overPct: null };
     if (last && prev && t.at - prev.at < MIN_WINDOW_MS) return last;
     const base = prev && t.at - prev.at <= MAX_WINDOW_MS ? prev : null;
