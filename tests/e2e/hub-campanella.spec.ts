@@ -78,6 +78,8 @@ test.describe("the bell, hub side", () => {
       await expect(rows.first()).toContainText("Passare studio-x al piano Launch");
       const before = Number(await decide.getAttribute("data-count"));
 
+      // «Fatto» comes out with the pointer on the row (HUBBR-06). allow-italian: the button under test
+      await rows.first().hover();
       await rows.first().getByTestId("bell-done").click();
       await expect(decide).toHaveAttribute("data-count", String(before - 1));
       await expect(decide).not.toContainText("Passare studio-x al piano Launch");
