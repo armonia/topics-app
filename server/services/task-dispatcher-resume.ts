@@ -4,6 +4,7 @@
  * The resume and continue-nudge prompts, the held-resume gate, the resume turn
  * itself and the reattach of a turn that survived a restart.
  */
+import { answersKey } from "../../shared/open-questions";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
 import { ACCEPTANCE_BAR_RULE, PREVIEW_RULE, REAL_DATA_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
 import { type ResourceFloorKind } from "./dispatch-capacity";
@@ -13,11 +14,11 @@ import { runWithDelegatedDeadline } from "./task-dispatcher-delegated";
 import { isMirrorCard, userClockLine, WAITING_MEMORY, RESUME_SLOT_RETRY_MS, HELD_RESUME_REFRESH_MS, HELD_WORKTREE_REREAD_MS, holdKey, RESUME_WAIT_OPENINGS, CHIP_QUEUED, CHIP_WORKING } from "./task-dispatcher-support";
 import { cloudPaceReleaseMs } from "./task-dispatcher-remote-node";
 import { warnIfBusy } from "../lib/sqlite-busy";
-import { onProjectResumed, type TurnOrigin } from "./turn-gate";
+import { onProjectResumed, PERSON, type TurnOrigin } from "./turn-gate";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
 export function createResume(ctx: DispatcherCtx) {
-  const { attemptCap, beginDelegated, clock, delegatedPolicy, deps, heldWritten, inFlight, log, noCheckExemptions, recordDelegated, slotWaits, waitingForSlot, shared } = ctx.core;
+  const { attemptCap, beginDelegated, carriedAnswers, clock, delegatedPolicy, deps, heldWritten, inFlight, log, noCheckExemptions, recordDelegated, retryWaits, slotWaits, waitingForSlot, shared } = ctx.core;
 
   /** Cards whose pending resume carries a person's message: the pause never holds it. */
   const personWrote = new Set<string>();
@@ -169,6 +170,30 @@ export function createResume(ctx: DispatcherCtx) {
   type ResumeOpts = { continuation?: boolean; commentIds?: string[]; origin?: TurnOrigin };
   function resumeInBackground(taskId: string, humanMessage: string, opts?: ResumeOpts): Promise<void> {
     return resume(taskId, humanMessage, opts).catch(warnIfBusy(`resume of task ${taskId}`, (msg, err) => log(msg, err)));
+  }
+
+  /**
+   * The answers given on the card go to its agent (`services/card-answers.ts`). They live on their rows, so nothing is
+   * buffered here: a turn at work is left alone and its end picks them up (`onTurnEnd`), a card on a node is the lane's.
+   */
+  async function deliverAnswers(taskId: string): Promise<void> {
+    const slot = inFlight.get(taskId);
+    if (slot?.node) return ctx.runs.remote.sendAnswers(taskId);
+    if (slot || slotWaits.has(taskId) || retryWaits.has(taskId)) return;
+    const owed = deps.svc.owedAnswers(taskId);
+    if (owed) await resume(taskId, owed.text, { commentIds: owed.commentIds, origin: PERSON });
+  }
+
+  /** The words a turn starts with, and every answer still owed to the agent: whatever starts it, none is left behind. */
+  function withOwedAnswers(taskId: string, message: string, opts?: ResumeOpts): { message: string; opts?: ResumeOpts } {
+    const owed = deps.svc.owedAnswers(taskId);
+    if (!owed) { carriedAnswers.delete(taskId); return { message, opts }; }
+    carriedAnswers.set(taskId, answersKey(owed.answers));
+    if (message.includes(owed.text)) return { message, opts };
+    return {
+      message: [message.trim(), owed.text].filter(Boolean).join("\n\n"),
+      opts: { ...opts, continuation: false, commentIds: [...new Set([...(opts?.commentIds ?? []), ...owed.commentIds])] },
+    };
   }
 
   async function resume(taskId: string, humanMessage: string, opts?: ResumeOpts): Promise<void> {
@@ -438,9 +463,10 @@ export function createResume(ctx: DispatcherCtx) {
       // chat quattro volte in novanta secondi (topic:7d043b7e, 19/08). Un
       // resume UMANO non passa di qui: quello lo ha scritto una persona, e non
       // si riassume la voce di chi guarda.
-      const content = opts?.continuation
+      const said = withOwedAnswers(taskId, humanMessage, opts);
+      const content = said.opts?.continuation
         ? claimNudge(t.id, buildContinueNudge(t, attemptCap(t)))
-        : buildResume(t, humanMessage);
+        : buildResume(t, said.message);
       // Resume (human answer) or continuation (post-timeout nudge): the session
       // already carries the full envelope from kickoff — re-injecting CLAUDE.md
       // & co. only compounds cache write/read. Lean = role prompt + cwd only.
@@ -456,7 +482,7 @@ export function createResume(ctx: DispatcherCtx) {
             timeoutMs: Math.max(1, timeoutMin) * 60_000,
             idleMs: Math.max(1, idleMin) * 60_000,
             contextMode: "lean",
-            ...(opts?.continuation ? {} : { dispatchedFor: opts?.commentIds ?? [] }),
+            ...(said.opts?.continuation ? {} : { dispatchedFor: said.opts?.commentIds ?? [] }),
           }),
         })) || undefined;
       }
@@ -564,5 +590,5 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.runs.endRun(taskId, runId);
     }
   }
-  return { reattachTask, resume, resumeInBackground, buildResume, dispose: () => { offResumed(); personWrote.clear(); } };
+  return { deliverAnswers, reattachTask, resume, withOwedAnswers, resumeInBackground, buildResume, dispose: () => { offResumed(); personWrote.clear(); } };
 }

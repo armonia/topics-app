@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::params;
 
 use super::card_work_dirs::card_work_dirs;
-use super::report_checks::{check_report, git_questions, BoardLinks, RepoProbe};
+use super::report_checks::{check_report, git_questions, unpublished_refusal, BoardLinks, RepoProbe};
 use super::report_probe::{probe_for_root, SearchContext};
 use super::{full, rows, str_of, RecordError, Records};
 use crate::ports::{BoardWrite, NewComment, ReportRoots, Runner, TaskBoard};
@@ -47,6 +47,22 @@ pub struct LateNote {
     context: SearchContext,
     reports: Vec<String>,
     board: BoardLinks,
+}
+
+/// The check of a delivery still to be made: like [`LateNote`], it takes no
+/// connection while git and GitHub answer.
+pub struct UnpublishedQuestion {
+    root: String,
+    context: SearchContext,
+    reports: Vec<String>,
+}
+
+impl UnpublishedQuestion {
+    /// Why the delivery goes back to its author; `None` when in doubt.
+    pub fn refusal(&self, runner: &dyn Runner) -> Option<String> {
+        let answers = probe_for_root(Path::new(&self.root)).prepare(runner, &self.reports, &self.context);
+        unpublished_refusal(&self.reports, &answers, Some(&self.context.known_ids))
+    }
 }
 
 /// Where a cited commit is looked for: the card's own checkout, then the folders
@@ -122,10 +138,20 @@ impl Records<'_> {
         self.annotate(task, project.filter(|p| !p.is_empty()), generations, roots).unwrap_or_default()
     }
 
-    fn annotate(&self, task: &str, project: Option<&str>, generations: &DeliveryGenerations, roots: &dyn ReportRoots) -> Result<Option<LateNote>, RecordError> {
-        // The note of the previous delivery goes with it, even when this one is clean.
-        self.write(BoardWrite::DropNotes { task_id: task, prefix: DELIVERY_CLAIM_SLOT })?;
-        let generation = generations.next(task);
+    /// What to ask git before a card enters review: whether a commit cited by
+    /// `summary` (not in the thread yet) or by this turn sits on a branch never
+    /// published. `None`: nothing cites a commit, or the board did not answer.
+    pub fn unpublished_question(&self, task: &str, project: Option<&str>, summary: Option<&str>, roots: &dyn ReportRoots) -> Option<UnpublishedQuestion> {
+        let project = project.filter(|p| !p.is_empty());
+        let mut reports: Vec<String> = summary.filter(|s| !s.is_empty()).map(str::to_string).into_iter().collect();
+        reports.extend(self.turn_reports(task).ok()?);
+        let (root, context) = self.search_scope(task, project, roots).ok()?;
+        let cites_commits = reports.iter().any(|report| !git_questions(report, Some(&context.known_ids)).shas.is_empty());
+        cites_commits.then_some(UnpublishedQuestion { root, context, reports })
+    }
+
+    /// What the agent said in this turn, newest first.
+    fn turn_reports(&self, task: &str) -> Result<Vec<String>, RecordError> {
         let since = self.last_turn_start(task)?;
         let sql = format!(
             "SELECT content FROM task_comments
@@ -136,11 +162,11 @@ impl Records<'_> {
             self.rules.agent_author_sql()
         );
         let said = rows(self.db, &sql, params![task, since, since])?;
-        if said.is_empty() {
-            return Ok(None);
-        }
-        let reports: Vec<String> = said.iter().map(|r| str_of(r, "content").unwrap_or("").to_string()).collect();
+        Ok(said.iter().map(|r| str_of(r, "content").unwrap_or("").to_string()).collect())
+    }
 
+    /// Where the claims of a card are looked up: the checkout asked, and what else to search.
+    fn search_scope(&self, task: &str, project: Option<&str>, roots: &dyn ReportRoots) -> Result<(String, SearchContext), RecordError> {
         let row = self.row(task)?;
         let own_root = roots.root_for(task, project, row.as_ref().and_then(|r| str_of(r, "assigned_topic_id"))).filter(|r| !r.is_empty());
         let description = row.as_ref().and_then(|r| str_of(r, "description")).unwrap_or("");
@@ -151,21 +177,34 @@ impl Records<'_> {
         for sql in ["SELECT id FROM tasks", "SELECT id FROM topics"] {
             known_ids.extend(rows(self.db, sql, []).unwrap_or_default().iter().filter_map(|r| str_of(r, "id")).map(bare));
         }
+        let root = own_root.unwrap_or_else(|| roots.server_root());
+        Ok((root, SearchContext { known_roots, home: None, known_ids }))
+    }
+
+    fn annotate(&self, task: &str, project: Option<&str>, generations: &DeliveryGenerations, roots: &dyn ReportRoots) -> Result<Option<LateNote>, RecordError> {
+        // The note of the previous delivery goes with it, even when this one is clean.
+        self.write(BoardWrite::DropNotes { task_id: task, prefix: DELIVERY_CLAIM_SLOT })?;
+        let generation = generations.next(task);
+        let reports = self.turn_reports(task)?;
+        if reports.is_empty() {
+            return Ok(None);
+        }
+        let (root, context) = self.search_scope(task, project, roots)?;
         let links = rows(self.db, "SELECT id, blocked_by_task_id AS b FROM tasks", []).unwrap_or_default();
         let board = BoardLinks {
             self_id: bare(task),
             blocked_by: links.iter().filter_map(|r| Some((bare(str_of(r, "id")?), full(r, "b").map(bare)))).collect(),
         };
         let asks_git = reports.iter().any(|report| {
-            let q = git_questions(report, Some(&known_ids));
+            let q = git_questions(report, Some(&context.known_ids));
             !q.shas.is_empty() || q.cites_files || !q.symbols.is_empty()
         });
         let late = LateNote {
             task: task.to_string(),
             project: project.map(str::to_string),
             generation,
-            root: own_root.unwrap_or_else(|| roots.server_root()),
-            context: SearchContext { known_roots, home: None, known_ids },
+            root,
+            context,
             reports,
             board,
         };

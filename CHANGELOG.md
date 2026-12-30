@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.190 — 2026-12-30
+
+### Sotto il cofano
+- Fourth group: fourteen reviewed pieces of work, one round of checks (#6618)
+
 ## 2.5.189 — 2026-12-30
 
 ### Novità

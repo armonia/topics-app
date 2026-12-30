@@ -1730,7 +1730,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2709,7 +2709,7 @@
             },
             "project_path": {
               "type": "string",
-              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project."
+              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project. With 'under' (its present parent, for a chat still at work) it keeps that parent and shows in the project too, if the project is registered."
             },
             "detach": {
               "type": "boolean",
@@ -4760,7 +4760,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -5739,7 +5739,7 @@
             },
             "project_path": {
               "type": "string",
-              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project."
+              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project. With 'under' (its present parent, for a chat still at work) it keeps that parent and shows in the project too, if the project is registered."
             },
             "detach": {
               "type": "boolean",
@@ -6997,6 +6997,99 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question",
+            "class"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -7502,7 +7595,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9481,6 +9574,99 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question",
+            "class"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -9986,7 +10172,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12003,6 +12189,99 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question",
+            "class"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -12508,7 +12787,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14403,6 +14682,99 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question",
+            "class"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -14908,7 +15280,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -16535,6 +16907,7 @@
     ],
     "dispatch": [
       "approval_prompt",
+      "ask_open_question",
       "ask_user_question",
       "big_card",
       "browser_act",
@@ -16592,10 +16965,12 @@
       "wait_for_local",
       "wait_for_mail",
       "wait_for_pr",
-      "wait_for_process"
+      "wait_for_process",
+      "withdraw_open_question"
     ],
     "codex-dispatch": [
       "approval_prompt",
+      "ask_open_question",
       "ask_user_question",
       "big_card",
       "browser_act",
@@ -16652,7 +17027,8 @@
       "wait_for_local",
       "wait_for_mail",
       "wait_for_pr",
-      "wait_for_process"
+      "wait_for_process",
+      "withdraw_open_question"
     ],
     "global-orchestrator": [
       "comment_global_task",

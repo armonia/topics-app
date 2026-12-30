@@ -76,7 +76,8 @@ pub(crate) fn refuse_foreign_node_run(db: &Connection, pathname: &str, device: O
     if !may_drive_node_runs(db, device)? {
         return Ok(Some(coded(403, "only the primary holding this node's channel drives its runs", "node_run_scope")));
     }
-    let run = match_one(pathname, "/api/nodes/runs/:id/bundle").or_else(|| match_one(pathname, "/api/nodes/runs/:id"));
+    let parts = ["/bundle", "/media", "/answers", ""];
+    let run = parts.iter().find_map(|part| match_one(pathname, &format!("/api/nodes/runs/:id{part}")));
     let Some(run) = run.filter(|r| !r.is_empty()) else { return Ok(None) };
     let known = db.query_row("SELECT 1 FROM tasks WHERE id = ?", [&run], |_| Ok(())).optional()?.is_some();
     if !known || owns_node_run(db, &run, device)? {

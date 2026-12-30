@@ -1,6 +1,7 @@
 //! `update`: the one door a person, an agent and the system write a card through.
 
 use serde_json::{json, Value};
+use topics_server_core::card_questions::{card_answer_lines, owed_answers_message};
 use topics_server_core::js;
 use topics_server_core::rusqlite::types::Value as Sql;
 use topics_server_core::rusqlite::{params_from_iter, ToSql};
@@ -330,6 +331,8 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
             }
             if root {
                 if let Some((missing, list)) = svc.ports.unanswered_feedback(svc.db, task_id, &summary) {
+                    let owed = owed_answers_message(svc.db, task_id).map(|o| o.answers).unwrap_or_default();
+                    let list = [vec![list], card_answer_lines(&owed)].concat().join("\n");
                     return Err(TaskError::new(
                         "review_unanswered_feedback",
                         format!("Mancano le risposte a {missing} feedback della persona. Nel `summary` una riga per tag, `[f:xxxxxx] sì|no: prova`:\n{list}"),

@@ -3,11 +3,12 @@
 Sulla riga di un progetto il nome SHALL leggersi intero finché c'è spazio da
 cedergli. La quota del progetto NON SHALL stare sulla riga: si legge nel suggerimento
 del nome e nel menu. I segni del progetto (in pausa, ciò che dice il programma
-esterno, lo spillo) SHALL cedere al nome, ciascuno intero o assente, mai tagliato.
+esterno, lo spillo, «aperto in un'altra finestra») SHALL cedere al nome, ciascuno intero o assente, mai tagliato.
 SHALL restare sempre la prima pillola dei conti e il segno dello stato (LAYOUT-47); l'orario esce prima del nome. Decide il
 CSS, senza misure in JavaScript, e al passaggio del puntatore il nome e le pillole NON SHALL
 spostarsi; né SHALL spostarsi quando uno stato arriva o viene letto: il nome tiene
-sempre la larghezza di quando è acceso. I nomi letti ad alta voce della riga SHALL essere nella lingua dell'app.
+sempre la larghezza di quando è acceso. Fra l'ultima lettera e il primo segno dopo il nome SHALL restare
+almeno 6 px, anche quando il nome è tagliato dai puntini. I nomi letti ad alta voce della riga SHALL essere nella lingua dell'app.
 
 In coda a ogni riga SHALL esserci il segno del suo stato e poi il tempo, a filo
 destro (LAYOUT-47). Un'età SHALL scriversi con lo spazio («5 min»,

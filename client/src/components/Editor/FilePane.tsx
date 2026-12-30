@@ -1,24 +1,25 @@
 import { useT } from '../../hooks/useT';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import { flushSync } from 'react-dom';
 import { GitBranch } from 'lucide-react';
 import { filesApi, gitApi } from '../../lib/api';
-import { openFile, openLeft, saveFile, saveOver, throwAway, typed, type FileNotice, type FileSource, type OpenedFile } from '../../lib/fileEdits';
+import { copyOf, openCopy, openFile, openLeft, saveFile, saveOver, throwAway, typed, type FileNotice, type FileSource, type OpenedFile } from '../../lib/fileEdits';
 import { hasUnsavedText } from '../../lib/unsavedText';
 import { HunkActions } from '../Git/HunkActions';
 import { fetchHunks, type HunkSeed } from '../Git/hunkSeed';
 import { basename } from '../../lib/path-utils';
-import { BreadcrumbNav } from './BreadcrumbNav';
+import { FileCommands } from './FileCommands';
 import { getMediaType, isHtmlFile, MediaViewer, HtmlPreview } from './fileMedia';
 import { createPaneId } from '../../state/pane/adapters';
 import { FindBar } from '../Shared/FindBar';
 import { useFindPaneId } from '../../state/findRegistry';
 import { Spinner, SpinnerFallback } from '../Shared/Spinner';
 import { EditorSkeleton } from '../Layout/PaneSkeletons';
-import { readFileContentCache } from '../../lib/fileContentCache';
 import { lazyWarm, warm } from '../../lib/lazyWarm';
 import { loadCodeEditor } from '../../state/pane/panePreload';
 import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
 import { useUnsavedText } from '../../hooks/useUnsavedText';
+import { useRefMirror } from '../../hooks/useRefMirror';
 import '../../lib/i18n-code-words';
 
 // `lazyWarm` and not `lazy`: this pane arrives warm at boot (`panePreload`
@@ -75,6 +76,7 @@ interface FilePaneProps {
 
 export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }: FilePaneProps) {
   const tr = useT();
+  const trRef = useRefMirror(tr);
   // ⌘F: the pane's id from its host (`PaneKeepAlive`), or the file's own.
   const findPaneId = useFindPaneId() ?? createPaneId('file', filePath);
   // THE SEED: the text of this file as it was the last time it was open, read
@@ -82,9 +84,9 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   // an empty pane. The fetch below leaves anyway and replaces it; what the seed
   // removes is the flash between the two (a spinner is centred, text is not, so
   // on a reload the swap was also a layout shift).
-  const [content, setContent] = useState(() => readFileContentCache(filePath) ?? '');
+  const [content, setContent] = useState(() => copyOf(filePath) ?? '');
   // What was typed here and not saved (WINDOW-08). `opened` is the file as it was
-  // read: `null` until then, and nothing can be typed.
+  // read, or its copy while it is being read: `null` until then, and nothing can be typed.
   const unsaved = useUnsavedText();
   const [opened, setOpened] = useState<FileSource | null>(null);
   const openedRef = useRef<FileSource | null>(null);
@@ -92,6 +94,9 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   const noticeRef = useRef<FileNotice | null>(null);
   const contentRef = useRef('');
   const [readTick, setReadTick] = useState(0);
+  /** The file is being read. A save asked for meanwhile waits: only the reading says what it goes over. */
+  const readingRef = useRef(false);
+  const saveAskedRef = useRef(false);
   const showOpened = useCallback((next: OpenedFile | null) => {
     openedRef.current = next?.source ?? null;
     noticeRef.current = next?.notice ?? null;
@@ -106,14 +111,14 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   // non e' piu' quello vero, e va riletto.
   const [diffTick, setDiffTick] = useState(0);
   // A pane with a cached copy in hand is not loading: it has something to draw.
-  const [loading, setLoading] = useState(() => readFileContentCache(filePath) === null);
+  const [loading, setLoading] = useState(() => copyOf(filePath) === null);
   // THE PATH WHOSE CONTENT IS ON SCREEN, which during a switch is not yet
   // `filePath`. Switching to another file used to unmount the breadcrumb and
   // the editor for a centred spinner and mount them back 60-400 ms later, a
   // blink on every file of a review (fluidity audit panes:F9). Now the previous
   // file stays up, read-only, with a small spinner in the breadcrumb, and the
   // next one replaces it in one commit. `null` = nothing drawn yet.
-  const [shownPath, setShownPath] = useState<string | null>(() => (readFileContentCache(filePath) === null ? null : filePath));
+  const [shownPath, setShownPath] = useState<string | null>(() => (copyOf(filePath) === null ? null : filePath));
   const shownPathRef = useRef(shownPath);
   useEffect(() => { shownPathRef.current = shownPath; }, [shownPath]);
 
@@ -202,6 +207,26 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     return () => obs.disconnect();
   }, []);
 
+  const write = useCallback(async (source: FileSource, save: Promise<FileNotice | null>) => {
+    try {
+      const next = await save;
+      if (openedRef.current !== source) return;
+      noticeRef.current = next;
+      setNotice(next);
+      setSaveStatus('saved');
+      setTimeout(() => setSaveStatus('idle'), 2000);
+    } catch {
+      setSaveStatus('error');
+    }
+  }, []);
+  // Nothing is `opened` while another file is on its way: the editor still holds
+  // the previous one, and a save would write it under the new path.
+  const handleSave = useCallback((text: string) => {
+    if (readingRef.current) { saveAskedRef.current = true; return; }
+    const source = openedRef.current;
+    if (source) void write(source, saveFile(unsaved, source, text));
+  }, [unsaved, write]);
+
   // Load file content (skip for media files and HTML preview — both render via iframe)
   useEffect(() => {
     if (isMedia || (isHtml && htmlPreview)) {
@@ -216,13 +241,20 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     const land = (next: OpenedFile) => {
       // Gone meanwhile: what was taken up is for whoever opens the file next.
       if (cancelled) { unsaved.letGo(filePath); return; }
-      showOpened(next);
-      setLoading(false);
-      setShownPath(filePath);
+      // Text typed here meanwhile is what `next` holds: it was not found again.
+      const typedHere = openedRef.current?.openAs === filePath && next.notice?.kind === 'restored' && next.text === contentRef.current;
+      readingRef.current = false;
+      // At once: a key between this text and its drawing would go in the one it replaces.
+      flushSync(() => {
+        showOpened(typedHere ? { ...next, notice: noticeRef.current } : next);
+        setLoading(false);
+        setShownPath(filePath);
+      });
+      if (saveAskedRef.current) { saveAskedRef.current = false; handleSave(contentRef.current); }
     };
     const fail = (err: unknown) => {
       if (cancelled) return;
-      setError(errorMessage(err) || tr('editor.loadFileFailed'));
+      setError(errorMessage(err) || trRef.current('editor.loadFileFailed'));
       setLoading(false);
     };
     // Only when there is nothing to show: raising the curtain over a cached
@@ -230,9 +262,20 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     // when the pane switches to ANOTHER file, the seed has to be re-read here:
     // the initial state only runs on mount, so without this line switching tab
     // would keep the previous file's text on screen until the fetch answers.
-    const cached = readFileContentCache(filePath);
-    if (cached === null) setLoading(true);
-    else { setContent(cached); setLoading(false); setShownPath(filePath); }
+    // A file already open here is only read again: what is on screen may have been
+    // written in, and the copy would go over it.
+    readingRef.current = !diff;
+    saveAskedRef.current = false;
+    if (openedRef.current?.openAs !== filePath) {
+      const copy = copyOf(filePath);
+      if (copy === null) setLoading(true);
+      else {
+        if (diff) setContent(copy);
+        else showOpened(openCopy(filePath, copy));
+        setLoading(false);
+        setShownPath(filePath);
+      }
+    }
     setError(null);
 
     // HTML source view: fetch via /preview/ (no 100KB limit, unlike /api/files/content)
@@ -260,14 +303,14 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         setShownPath(filePath);
       }).catch((err: unknown) => {
         if (cancelled) return;
-        setError(errorMessage(err) || tr('editor.loadDiffFailed'));
+        setError(errorMessage(err) || trRef.current('editor.loadDiffFailed'));
         setLoading(false);
       });
     } else {
       openFile(unsaved, filePath).then(land).catch(fail);
     }
     return () => { cancelled = true; };
-  }, [filePath, diff, diffProjectPath, isMedia, isHtml, htmlPreview, diffTick, readTick, unsaved, showOpened, tr]);
+  }, [filePath, diff, diffProjectPath, isMedia, isHtml, htmlPreview, diffTick, readTick, unsaved, showOpened, handleSave, trRef]);
 
   // Another file in this pane: the text of this one is for whoever opens it next.
   useEffect(() => () => {
@@ -304,32 +347,13 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     }
   }, [onPin, opened, unsaved]);
 
-  const write = useCallback(async (source: FileSource, save: Promise<FileNotice | null>) => {
-    try {
-      const next = await save;
-      if (openedRef.current !== source) return;
-      noticeRef.current = next;
-      setNotice(next);
-      setSaveStatus('saved');
-      setTimeout(() => setSaveStatus('idle'), 2000);
-    } catch {
-      setSaveStatus('error');
-    }
-  }, []);
-  // Nothing is `opened` while another file is on its way: the editor still holds
-  // the previous one, and a save would write it under the new path.
-  const handleSave = useCallback((text: string) => {
-    if (opened) void write(opened, saveFile(unsaved, opened, text));
-  }, [opened, unsaved, write]);
-
   // Nothing on screen yet: the breadcrumb is already known (it is the path),
   // and the editor area waits as an editor, not as a ring in an empty pane.
   if (loading && shownPath === null) {
     return (
-      <div className="flex flex-col h-full" data-testid="file-pane-loading">
-        <BreadcrumbNav filePath={filePath} projectPath={projectPath} openFile={handleBreadcrumbOpen} />
-        {diff && <DiffModeStrip />}
-        <div className="flex-1 overflow-hidden">
+      <div className="under-chrome flex flex-1 flex-col min-h-0" data-testid="file-pane-loading">
+        <FileCommands filePath={filePath} projectPath={projectPath} openFile={handleBreadcrumbOpen} />
+        <div className="flex-1 overflow-hidden pt-(--chat-gutter)">
           <EditorSkeleton />
         </div>
       </div>
@@ -354,8 +378,8 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   // the bar flashed with the loading skeleton and vanished at the 413.
   if (error) {
     return (
-      <div className="flex flex-col h-full">
-        <BreadcrumbNav filePath={filePath} projectPath={projectPath} openFile={handleBreadcrumbOpen} />
+      <div className="under-chrome flex flex-1 flex-col min-h-0">
+        <FileCommands filePath={filePath} projectPath={projectPath} openFile={handleBreadcrumbOpen} />
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-prose">
           <p className="text-red-500">{error}</p>
           <button
@@ -370,11 +394,12 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   }
 
   return (
-    <div className="flex flex-col h-full" data-testid="file-pane">
+    <div className="under-chrome flex flex-1 flex-col min-h-0" data-testid="file-pane">
       {/* Breadcrumb path bar */}
-      <BreadcrumbNav filePath={displayPath} projectPath={projectPath} openFile={handleBreadcrumbOpen} actions={
+      <FileCommands filePath={displayPath} projectPath={projectPath} openFile={handleBreadcrumbOpen} actions={
         <>
           {switching && <Spinner size="xs" className="mr-1" />}
+          {diff && <DiffSides />}
           {!shownIsMedia && !mdPreview && !(shownIsHtml && htmlPreview) && <span className="text-mini text-app-text-muted tabular-nums">{tr('editor.cursor', { line: cursorPos.line, col: cursorPos.col })}</span>}
           {!shownIsMedia && !(shownIsHtml && htmlPreview) && <WrapBtn active={wordWrap} onClick={toggleWrap} />}
           {shownIsMd && <PreviewBtn previewing={mdPreview} onClick={togglePreview} />}
@@ -383,8 +408,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         </>
       } />
 
-      {diff && <DiffModeStrip />}
-
+      <div className="under-chrome-strips peer flex shrink-0 flex-col has-data-[comparing=true]:min-h-0 has-data-[comparing=true]:flex-1">
       {opened && notice && (
         <Suspense fallback={null}>
           <UnsavedNotice
@@ -392,7 +416,10 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
             text={content}
             filename={shownName}
             darkMode={darkMode}
-            onSave={() => { void write(opened, saveOver(unsaved, opened, notice, contentRef.current)); }}
+            onSave={() => {
+              if (notice.kind === 'conflict') void write(opened, saveOver(unsaved, opened, notice, contentRef.current));
+              else handleSave(contentRef.current);
+            }}
             onThrowAway={() => showOpened({ source: opened, text: throwAway(unsaved, opened, notice), notice: null })}
           />
         </Suspense>
@@ -402,25 +429,11 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
           Markdown preview below registers the engine; media and the HTML
           preview register none and ⌘F falls back to the project search. */}
       <FindBar paneId={findPaneId} />
-
-      {/* I blocchi, con le loro azioni. Stanno anche QUI e non solo nel
-          pannello Git perche' dalla sidebar il diff si apre proprio come questa
-          tab: se ci fossero solo la', lo staging per blocco sarebbe una cosa
-          che esiste e che non si incontra mai. */}
-      {diff && diffProjectPath && (
-        <HunkActions
-          projectPath={diffProjectPath}
-          file={displayRel}
-          reloadKey={diffTick}
-          onApplied={() => setDiffTick(t => t + 1)}
-          seed={hunkSeed}
-        />
-      )}
-
+      </div>
       {/* Content area */}
-      <div className="flex-1 overflow-hidden peer-data-[comparing=true]/unsaved:hidden">
+      <div className="flex-1 overflow-hidden peer-has-data-[comparing=true]:hidden">
         {shownIsMedia ? (
-          <MediaViewer filePath={displayPath} mediaType={shownMediaType} filename={shownName} />
+          <div className="h-full pt-(--chat-gutter)"><MediaViewer filePath={displayPath} mediaType={shownMediaType} filename={shownName} /></div>
         ) : diff ? (
           <Suspense fallback={<EditorSkeleton />}>
             <DiffViewer
@@ -429,6 +442,17 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
               filename={shownName}
               darkMode={darkMode}
               findPaneId={findPaneId}
+              // The blocks with their actions, here too and not only in the Git
+              // pane: from the sidebar a diff opens as this tab. They scroll with it.
+              lead={diffProjectPath && (
+                <HunkActions
+                  projectPath={diffProjectPath}
+                  file={displayRel}
+                  reloadKey={diffTick}
+                  onApplied={() => setDiffTick(t => t + 1)}
+                  seed={hunkSeed}
+                />
+              )}
             />
           </Suspense>
         ) : mdPreview && shownIsMd ? (
@@ -436,7 +460,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
             <MarkdownPreview content={content} baseDir={shownMdBaseDir} findPaneId={findPaneId} />
           </Suspense>
         ) : htmlPreview && shownIsHtml ? (
-          <HtmlPreview filePath={displayPath} filename={shownName} />
+          <div className="h-full pt-(--chat-gutter)"><HtmlPreview filePath={displayPath} filename={shownName} /></div>
         ) : (
           <Suspense fallback={<EditorSkeleton />}>
             <CodeEditor
@@ -457,16 +481,13 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   );
 }
 
-/** The "Original (HEAD) | Modified (Working)" strip over a diff. */
-function DiffModeStrip() {
+/** Which two versions a diff compares, beside its path. */
+function DiffSides() {
   const tr = useT();
   return (
-    <div className="flex items-center gap-2 px-3 py-1 border-b border-app-border bg-elevated flex-shrink-0 text-mini text-app-text-muted">
-      <GitBranch size={12} className="text-amber-500 flex-shrink-0" />
-      <span>{tr('editor.original')}</span>
-      <span>|</span>
-      <span>{tr('editor.modified')}</span>
-    </div>
+    <span data-testid="file-diff-sides" className="flex items-center gap-1.5 whitespace-nowrap text-mini text-app-text-muted">
+      <GitBranch size={12} className="flex-shrink-0 text-amber-500" aria-hidden="true" />
+      {tr('editor.original')} | {tr('editor.modified')}
+    </span>
   );
 }
-

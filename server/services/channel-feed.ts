@@ -21,7 +21,8 @@ const LOGGED_MS = 5 * 60_000;
 const SERVICE_NAME = "Sistema"; // allow-italian: the channel service's wire value
 
 export interface ChannelFacts { service: string; last: number; state: "working" | "failed" | null; arrivals: number[] }
-export interface ChannelHealth { ok: boolean; text: string }
+/** `lost`: the links the service says are down, empty for none. Absent when it did not answer. */
+export interface ChannelHealth { ok: boolean; text: string; lost?: string }
 
 const base = (channel: string) => channel.split(":")[0]!;
 const columnsOf = (db: Database, table: string) => new Set((db.query(`SELECT name FROM pragma_table_info('${table}')`).all() as { name: string }[]).map((c) => c.name));
@@ -85,10 +86,10 @@ export function feedSignature(path: string): string {
 
 const SERVICES = ["discord", "whatsapp", "telegram", "slack"];
 
-/** The service says in words what is wrong: it is about the services it names, or about all of them. */
+/** A dropped link, or no answer at all: about the services it names, or about all of them. Any other notice leaves the line up. */
 export function channelIsDown(service: string, health: ChannelHealth | null): boolean {
-  if (!health || health.ok) return false;
-  const words = health.text.toLowerCase();
+  if (!health || health.ok || health.lost === "") return false;
+  const words = (health.lost ?? health.text).toLowerCase();
   const named = SERVICES.filter((name) => words.includes(name));
   return named.length === 0 || named.includes(service);
 }

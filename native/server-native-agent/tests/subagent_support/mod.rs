@@ -271,6 +271,9 @@ pub struct World {
     pub dormant: Vec<(String, Option<String>)>,
     pub deleted_rows: Vec<String>,
     pub handler: bool,
+    /// An archived chat whose checkout is gone: whoever brings it back waits on this.
+    pub restore_waits: Option<std::sync::mpsc::Receiver<()>>,
+    pub restoring: bool,
 }
 
 pub struct Fake {
@@ -315,6 +318,19 @@ impl Fake {
             &[&row.id, &session_key, &now, &cents],
         );
         lock(&self.world).messages.entry(session_key.into()).or_default().extend([user, row]);
+    }
+}
+
+impl Fake {
+    fn bring_back(&self) {
+        let waits = {
+            let mut world = lock(&self.world);
+            world.restoring |= world.restore_waits.is_some();
+            world.restore_waits.take()
+        };
+        if let Some(waits) = waits {
+            let _ = waits.recv();
+        }
     }
 }
 
@@ -388,6 +404,15 @@ impl NativeHost for Fake {
     }
     fn background_work(&self, session_key: &str) -> bool {
         lock(&self.world).background.contains(session_key)
+    }
+    /// As the server's reopen: a folder nobody brought back yet is waited for here.
+    fn reopen(&self, _topic: &Topic) -> Option<Result<(), HostError>> {
+        self.bring_back();
+        None
+    }
+    fn restore_folder(&self, _topic: &Topic) -> Result<(), HostError> {
+        self.bring_back();
+        Ok(())
     }
     fn stop_orphan_servers(&self, session_key: &str) {
         lock(&self.world).orphans_stopped.push(session_key.into());

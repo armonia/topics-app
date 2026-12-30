@@ -2,6 +2,8 @@ import { asksSightOk } from "../visual-ok-gate";
 import { recordedActor } from "../../../shared/comment-author";
 import { readThreadMedia, runZoneCheck } from "../visual-zone-check";
 import { collectFeedback, formatFeedbackList, unansweredFeedback } from "../delivery-feedback";
+import { owedAnswersMessage } from "../card-questions";
+import { cardAnswerLines } from "../../../shared/open-questions";
 import type { Database } from "bun:sqlite";
 import { isAbsolute } from "node:path";
 import type { ServiceOpts, TaskService } from "../tasks";
@@ -455,7 +457,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
             if (missingFeedback.length) {
               throw new TaskServiceError(
                 "review_unanswered_feedback",
-                `Mancano le risposte a ${missingFeedback.length} feedback della persona. Nel \`summary\` una riga per tag, \`[f:xxxxxx] sì|no: prova\`:\n${formatFeedbackList(missingFeedback)}`, // allow-italian: reviewer-facing refusal
+                `Mancano le risposte a ${missingFeedback.length} feedback della persona. Nel \`summary\` una riga per tag, \`[f:xxxxxx] sì|no: prova\`:\n${[formatFeedbackList(missingFeedback), ...cardAnswerLines(owedAnswersMessage(db, taskId)?.answers)].join("\n")}`, // allow-italian: reviewer-facing refusal
               );
             }
           }

@@ -9,7 +9,12 @@
  *   cargo build --release --manifest-path native/server-attention/Cargo.toml
  *   bun test ./native/server-attention/parity/attention.test.ts
  */
+<<<<<<< HEAD
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+=======
+import type { OpenQuestion } from "../../../shared/open-questions";
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+>>>>>>> origin/main
 import { Database } from "bun:sqlite";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,6 +50,7 @@ async function ask(op: string, input: unknown): Promise<Json> {
   return answer.ok;
 }
 
+<<<<<<< HEAD
 const cases = recordedCases(import.meta.path);
 /** A short hash of a value, whatever the order of its keys: the loops keep one per answer. */
 const sorted = (v: Json): Json =>
@@ -55,6 +61,143 @@ const digest = (v: unknown) => new Bun.CryptoHasher("sha256").update(JSON.string
 /** Holds one answer of Rust to the hash of what Bun answered. */
 const held = (key: string, got: unknown) =>
   expect(digest(got), `${key}: ${JSON.stringify(got)?.slice(0, 2000)}`).toBe(cases.take(key));
+=======
+// ── The store script, on Bun ──
+
+async function bunScript(script: Json, dbPath: string | null): Promise<Json> {
+  const db = dbPath ? new Database(dbPath) : null;
+  let now = START;
+  const seed = script.seed ?? {};
+  let unread: [string, number][] = [];
+  const engaged = new Set<string>();
+  world.log = [];
+  world.recorded = new Set();
+  world.sources = script.sources ?? {};
+  const log = (...entry: Json[]) => world.log.push(plain(entry));
+  const configure = () => store.configureAttentionStore({
+    db: () => db,
+    broadcast: (f: Json) => log("frame", f),
+    now: () => now,
+    unreadOf: (t: string) => unread.find(([k]) => k === t)?.[1] ?? 0,
+    unreadTopics: () => new Set(unread.filter(([, n]) => n > 0).map(([k]) => k)),
+    resetUnread: (t: string) => { log("resetUnread", t); unread = unread.filter(([k]) => k !== t); },
+    recordRow: (input: Json) => {
+      log("record", input);
+      const key = input.dedupeKey ?? "";
+      if (world.recorded.has(key)) return null;
+      world.recorded.add(key);
+      return { id: key, title: input.title };
+    },
+    markRowsSeen: (subject: string, before?: string | null) => { log("markSeen", subject, before ?? null); return 0; },
+    sendPush: (p: Json) => log("push", p),
+    describe: (s: string) => plain(seed.described?.[s] ?? null),
+    graceMs: 40,
+    engageDwellMs: 40,
+    isServerTask: (s: string, id: string) => (seed.servers ?? []).some(([a, b]: string[]) => a === s && b === id),
+    isSubagent: (s: string) => (seed.subagents ?? []).includes(s),
+    engageSubagent: (s: string) => { log("engage", s); engaged.add(s); },
+    subagentEngaged: (s: string) => engaged.has(s),
+  }, { fresh: true });
+  store.resetAttentionStore();
+  configure();
+  wire.configureAttentionWire({
+    subjectForSessionKey: (k: string) => world.sources.sessions?.[k] ?? null,
+    cardForSession: (k: string) => world.sources.cards?.[k] ?? null,
+  });
+  wire.wireHumanHolds();
+  const ends = tracker.createTranscriptEnds();
+  // The module keeps the open cycles across scripts: a prefix per script keeps them apart.
+  const cycleKey = (k: string) => k;
+  let reads = 0;
+  external.configureExternalWaits({ read: () => { reads += 1; return new Map(); }, changed: () => {} });
+  const reader = () => boot.attentionBootReader({
+    db,
+    getTopicById: (id: string) => world.sources.topics?.[id] ?? null,
+    cliHasWork: (k: string) => listed("busy", k),
+    commandOwesWake: (k: string) => listed("commands", k),
+    subagentOwesWake: (k: string) => listed("subagents", k),
+    dispatchedSubjects: () => world.sources.dispatched ?? [],
+    decode: () => null,
+  });
+
+  const one = async (step: Json): Promise<unknown> => {
+    const s = step.subject;
+    switch (step.op) {
+      case "turnStarted": return store.turnStarted(s, { ...(step.dispatched != null ? { dispatched: step.dispatched } : {}), ...(step.archived != null ? { archived: step.archived } : {}) });
+      case "turnEnded": return store.turnEnded(s, step.end);
+      case "background": return store.setBackgroundTasks(s, step.tasks);
+      case "finish": return store.finishBackgroundTasks(s, step.ids, { late: !!step.late });
+      case "changes": return store.applyTaskChanges(s, step.changes);
+      case "hook": return tracker.hookTasks(s, step.payload, now);
+      case "openHold": return store.openHold(s, step.source, step.hold);
+      case "closeHold": return store.closeHold(s, step.source);
+      case "setCard": return store.setCard(s, step.card ?? null);
+      case "setClosed": return store.setClosed(s, step.flags);
+      case "processEnded": return store.processEnded(s, step.end);
+      case "seen": return store.markAttentionSeen(step.items, { guest: !!step.guest });
+      case "unread": return store.noteUnreadChanged(step.topicId);
+      case "setUnread": unread = [...unread.filter(([k]) => k !== step.topicId), [step.topicId, step.n]]; return null;
+      case "focus": return store.setSocketFocus(step.socket, step.focus, { guest: !!step.guest });
+      case "forget": return store.forgetSocket(step.socket);
+      case "age": return store.ageFinishedSubjects(step.hours, now);
+      case "get": return store.getAttention(s);
+      case "init": return store.attentionInitFrame();
+      case "lit": return [store.litSubjectCount(), store.pushBadgeCount()];
+      case "list": return store.listAttentionSnapshots();
+      case "externalSubjects": return store.subjectsWithExternalWaits();
+      case "counting": return store.countingTasks(s);
+      case "history": return store.recordHistoryRow(step.input);
+      case "subjectNotice": return owner.recordSubjectNotice({ subject: s, title: step.title, body: step.body, dedupeKey: step.dedupeKey, lights: step.lights });
+      case "systemNotice": return system.recordSystemNotice({ key: step.key, cycle: step.cycle, title: step.title, body: step.body });
+      case "openCycle": return system.openSystemCycle(cycleKey(step.key), { title: step.title, body: step.body }, now);
+      case "closeCycle": return system.closeSystemCycle(cycleKey(step.key), { title: step.title, body: step.body }, now);
+      case "humanHold": world.hold!(step.event); return null;
+      case "plan": return wire.planApprovalOpened(step.sessionKey, step.toolCallId, step.text);
+      case "chatBackground": return wire.chatBackgroundChanged(step.sessionKey, step.tasks);
+      case "pane": return wire.paneTombstoned(step.paneId);
+      case "terminalClosed": return wire.terminalClosed(step.id);
+      case "terminalActivity": return terminal.terminalActivity(step.id, step.session, step.busy, { getSession: () => (step.lastHookAt != null ? { lastHookAt: step.lastHookAt } : null) });
+      case "terminalExited": return terminal.terminalExited(step.id, step.byPerson);
+      case "sync": return tracker.syncAttention(s, step.prev, step.next, step.event ?? null, step.terminal, now);
+      case "transcriptTurn": return tracker.transcriptTurnStarted(s, step.prev);
+      case "read": return ends.read(s, step.line, now + (step.ago ?? 0), !!step.late);
+      case "expire": return ends.expire(s, step.state, now);
+      case "emptied": return ends.emptied(s, now);
+      case "woke": return ends.woke(s);
+      case "parked": return ends.parked(s);
+      case "drained": return ends.drained(s, now);
+      case "tick": await sleep(90); return null;
+      case "cardMethod": {
+        const service = cardSync.withCardAttention(db, { [step.method]: () => step.result, cardsByIds: (ids: string[]) => ids.map((id) => taskGet(id).task) } as never, () => false);
+        (service as Json)[step.method](step.arg);
+        return null;
+      }
+      case "externalRead": return Object.fromEntries(external.readExternalWaits(db, new Date(now), { isChecksRunning: (id: string) => listed("checking", id) }));
+      case "externalFrame": { const before = reads; external.noteExternalWaitFrame(step.message); await sleep(260); return reads > before; }
+      case "restart": store.resetAttentionStore(); configure(); store.recomposeAttentionOnBoot(reader()); return null;
+      case "reconcile": store.recomposeAttentionOnBoot(reader()); return null;
+      case "sources": world.sources = step.sources; return null;
+      default: throw new Error(`unknown step ${step.op}`);
+    }
+  };
+
+  const trace: Json[] = [];
+  for (const step of script.steps) {
+    now += step.advance ?? 1000;
+    // Some of the TypeScript reads `Date.now()` instead of the store's clock.
+    const clock = spyOn(Date, "now").mockImplementation(() => now);
+    let result: Json;
+    try { result = plain(await one(structuredClone(step))); } finally { clock.mockRestore(); }
+    trace.push({ result, effects: world.log });
+    world.log = [];
+  }
+  const table = db ? db.query("SELECT * FROM subject_attention ORDER BY subject").all() : [];
+  store.resetAttentionStore();
+  external.configureExternalWaits(null);
+  db?.close();
+  return { trace, table };
+}
+>>>>>>> origin/main
 
 let serial = 0;
 /** A copy of the migrated database, filled by the case. */
@@ -252,13 +395,21 @@ describe("the store, Rust against Bun", () => {
   }, 30_000);
 
   test("the card sync reads the row back, its descendants and a failing service", async () => {
+<<<<<<< HEAD
     await parity("card sync", {
       sources: { waits: { c1: "review", c2: "parked", c3: "review", c5: "waits" }, broken: ["c4"] },
+=======
+    await parity({
+      sources: { waits: { c1: "review", c2: "parked", c3: "review", c5: "waits", c6: "review", c7: "review", c8: "review" }, broken: ["c4"] },
+>>>>>>> origin/main
       steps: [
         { op: "cardMethod", method: "update", arg: { taskId: "c1" }, result: null },
         { op: "cardMethod", method: "claim", arg: null, result: [{ id: "c2", status: "backlog" }, { intoTaskId: "c4" }] },
         { op: "cardMethod", method: "archive", arg: { taskIds: ["c1"] }, result: { task: { id: "c3", status: "x" }, children: [{ id: "c5", status: "todo" }] } },
         { op: "cardMethod", method: "update", arg: { taskId: "gone" }, result: null },
+        { op: "cardMethod", method: "addComment", arg: { taskId: "c6" }, result: { id: "m1", taskId: "c6" } },
+        { op: "cardMethod", method: "clearChecksCommit", arg: "c7", result: null },
+        { op: "cardMethod", method: "clearStaleChecksRuns", arg: null, result: ["c8", "c4"] },
         { op: "init" },
       ],
     }, (db) => {
@@ -267,6 +418,7 @@ describe("the store, Rust against Bun", () => {
       insert(db, "tasks", { id: "c3", project_id: "p1", text: "", status: "review", updated_at: "2026-01-03T00:00:00.000Z", archived: 0, parent_task_id: "c2" });
       insert(db, "tasks", { id: "c4", project_id: "p1", text: "four", status: "review", updated_at: "u", archived: 0 });
       insert(db, "tasks", { id: "c5", project_id: "p1", text: "five", status: "todo", updated_at: "u", archived: 0 });
+      for (const id of ["c6", "c7", "c8"]) insert(db, "tasks", { id, project_id: "p1", text: id, status: "review", updated_at: "u", archived: 0 });
     });
   });
 
@@ -402,11 +554,17 @@ describe("the pure pieces, Rust against Bun", () => {
       held("externalPure", await ask("externalPure", { card, job, now: START, tasks: a, external: b }));
 
       const ids = () => r.pick(["1", "2", "3"]);
-      const cards = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), text: "card", waitOnPerson: r.pick([null, { reason: "review" }, { reason: "parked" }, { reason: "machine" }]), humanAskClass: r.pick([undefined, "money"]), since: iso() }));
+      const asks = (id: string, question: string, taskId?: string) => plain({ id, topicId: "t", taskId, question, class: r.pick([undefined, "visual"]), options: r.pick([[], [{ label: "A" }, { label: "B", recommended: true }]]), createdAt: "2026-12-29T10:00:00.000Z" }) as OpenQuestion;
+      const questions = r.pick([[], [asks("q3", "From a chat?"), asks("q4", "Of a card?", "9")]]);
+      const cards = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), text: "card", waitOnPerson: r.pick([null, { reason: "question", detail: "Ask one?" }, { reason: "question", detail: "Stopped on this?" }, { reason: "review" }, { reason: "parked" }, { reason: "machine" }]), humanAskClass: r.pick([undefined, "money"]), since: iso(), openQuestions: r.pick([undefined, [asks("q1", "Ask one?")], [asks("q1", "Ask one?"), asks("q2", "Ask two?")]]) }));
       const entries = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), tipo: r.pick([...WAITING_KINDS, "other"]), title: "entry", link: null, at: r.pick([1, 2]), due: r.maybe(r.pick([5, 9])), taskId: r.maybe(ids()), recommended: r.maybe("yes") }));
       const snapshots = Array.from({ length: Math.floor(r.next() * 3) }, () => ({ subject: r.pick(["topic:1", "terminal:2", "task:1"]), state: r.pick(["needs-you", "working"]), detail: r.pick([null, "d"]), since: iso() ?? "" }));
       const names: Record<string, string> = { "topic:1": "One" };
+<<<<<<< HEAD
       held("needsYou", await ask("needsYou", { cards, entries, snapshots, names }));
+=======
+      expect(await ask("needsYou", { cards, entries, snapshots, questions, names })).toEqual(plain(needsYou.collectNeedsYou({ cards, entries, questions, snapshots: snapshots as never, nameOf: (s: string) => names[s] ?? null })));
+>>>>>>> origin/main
     }
   }, 60_000);
 });

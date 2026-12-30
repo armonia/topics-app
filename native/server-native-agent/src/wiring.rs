@@ -10,7 +10,7 @@ use base64::Engine as _;
 use serde_json::{Map, Value};
 
 use crate::access::{base_url, Access};
-use crate::api::{AbortSignal, AgentMessage, AutonomyLevel, ToolContext, ToolResult, ToolSpec};
+use crate::api::{AbortSignal, AgentMessage, AutonomyLevel, OnOutput, ToolContext, ToolResult, ToolSpec};
 use crate::guard::{self, ToolDecision, TurnScope};
 use crate::engine::deps::{AgentDeps, AuthError, ImageNotes, NormalizedImage};
 use crate::mcp::{is_mcp_tool, McpFleet};
@@ -198,9 +198,9 @@ impl AgentDeps for Wiring {
         is_mcp_tool(name)
     }
 
-    async fn execute_mcp_tool(&self, name: &str, input: &Map<String, Value>) -> ToolResult {
+    async fn execute_mcp_tool(&self, name: &str, input: &Map<String, Value>, on_output: Option<&OnOutput>) -> ToolResult {
         match self.fleet {
-            Some(fleet) => fleet.execute(name, input).await,
+            Some(fleet) => fleet.execute(name, input, on_output).await,
             None => ToolResult::error(format!("unknown MCP tool: {name}")),
         }
     }

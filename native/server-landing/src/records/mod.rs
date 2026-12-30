@@ -19,7 +19,7 @@ pub mod sheet;
 pub mod text;
 
 pub use card_work_dirs::card_work_dirs;
-pub use claims::{DeliveryGenerations, LateNote};
+pub use claims::{DeliveryGenerations, LateNote, UnpublishedQuestion};
 pub use delivery::SystemDelivery;
 pub use land::{MergeOutcome, ReviewDecision};
 

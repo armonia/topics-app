@@ -162,8 +162,8 @@ test.describe("La board sul telefono", () => {
     expect(m.input.h, "e l'<input> lo riempie: e' lui che riceve il tocco").toBeGreaterThanOrEqual(44);
     expect(m.field.w, `sul telefono il campo prende la riga: ${m.field.w} su ${m.vw}`).toBeGreaterThanOrEqual(Math.round(m.vw * 0.75));
     const short = m.controls.filter((c) => c.h < 44);
-    // The search and the button of the sheet: the rest is measured there (board-review-cures).
-    expect(m.controls.length).toBe(2);
+    // The bar has the button of the sheet alone, the search is the row below: the rest is measured there (board-review-cures).
+    expect(m.controls.length).toBe(1);
     expect(short, `controlli della barra sotto i 44px col dito: ${JSON.stringify(short)}`).toEqual([]);
   });
 

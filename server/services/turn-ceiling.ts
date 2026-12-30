@@ -22,8 +22,8 @@
  *
  * PROGRESS IS GUARANTEED: with nothing open the head of the line starts whatever
  * the load says (an outside load must not stall everything), and a waiter older
- * than `maxWaitMs` starts with the next group (a parent blocked on its own
- * child must not deadlock the line). That age is counted from the first time
+ * than `maxWaitMs` starts whatever is full (a parent blocked on its own child
+ * must not deadlock the line), still one every `pauseMs` on a busy machine. That age is counted from the first time
  * the session got in line, across restarts (`lineMarks`): releases are often,
  * and a wait that began again at each one might never end.
  *
@@ -46,7 +46,7 @@ export interface TurnCeilingConfig {
   waveSize: number;
   /** Length of a group's window. */
   waveMs: number;
-  /** A waiter older than this starts with the next group, over the ceiling or not. */
+  /** A waiter older than this starts over the ceiling or not, after the pause. */
   maxWaitMs: number;
   /** An admission not yet visible among the open turns holds its place this long. */
   reservationMs: number;
@@ -222,10 +222,18 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
     // A chat already working (a person wrote in it) waits for nothing, wherever it stands: looked at
     // only at the head of the line, it said it was waiting while it worked.
     const working = takenPlaces();
-    for (let at = line.length - 1; at >= 0; at--) if (working.has(line[at]!.sessionKey)) leave(at);
+    for (let at = line.length - 1; at >= 0; at--) {
+      const { sessionKey } = line[at]!;
+      if (!working.has(sessionKey)) continue;
+      // A mark left behind comes back after a restart as a wait long overdue.
+      marks((m) => m.delete(sessionKey));
+      leave(at);
+    }
     while (line.length > 0) {
       const overdue = now() - line[0]!.since >= config.maxWaitMs;
-      if (!waveRoom() || (!overdue && full() != null)) break;
+      // Over a full machine too, but one at a time: a long line all overdue would otherwise come back a group at a time.
+      const paused = lastStart != null && now() - lastStart < config.pauseMs;
+      if (!waveRoom() || (full() != null && (!overdue || paused))) break;
       // Overdue comes before a person waiting, or a line of those would hold it for ever.
       const next = overdue ? 0 : Math.max(0, line.findIndex((w) => w.person));
       grant(line[next]!.sessionKey);

@@ -22,6 +22,7 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectIdForPath } from "../../shared/board";
+import { fetchWhole } from "./helpers/whole-answer";
 
 hermetic(test);
 
@@ -86,7 +87,7 @@ test.describe("the column with twenty pieces of work", () => {
   async function open(page: Page, request: APIRequestContext, o: { working: boolean; clocks?: boolean; openedBy?: string; minutes?: Record<number, number> }): Promise<Locator> {
     await page.unroute(/\/api\/all-boards\/tasks(\?|$)/);
     await page.route(/\/api\/all-boards\/tasks(\?|$)/, async (route) => {
-      const body = (await (await route.fetch()).json()) as { tasks: Array<Record<string, unknown>> };
+      const body = (await (await fetchWhole(route)).json()) as { tasks: Array<Record<string, unknown>> };
       const model = body.tasks.find((t) => t.id === cardId);
       const now = Date.now();
       const cards = o.working && model ? WORKS.map((w, i) => ({

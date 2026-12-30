@@ -61,6 +61,8 @@ import {
 import { createAppStatements, type DbRow } from "./app-context/app-statements";
 import { createMessageThreadReads } from "./app-context/message-thread-reads";
 import { listOpenQuestions } from "./services/open-questions";
+import { openCardOfTopic } from "./services/card-questions";
+import { createTaskService } from "./services/tasks";
 import { createMessageThreadWrites } from "./app-context/message-thread-writes";
 import { createMessageBranches } from "./app-context/message-branches";
 import { createStreamRegistry } from "./app-context/stream-registry";
@@ -1111,7 +1113,13 @@ export function createAppContext(baseDir: string): AppContext {
     saveLocalMessages, appendLocalMessage, appendImportedMessages, createPartialMessage, reuseOrCreatePartialForReattach, reuseHeadstoneOrCreate, updateLastMessage, appendToLastMessage, finalizeLastMessage, addToolCallToLastMessage, updateToolCallResult, updateToolCallFields,
   } = createMessageThreadWrites({
     db, stmts, parseBlocksCol, rowToMessage, metaParams, writeMessage, loadActiveThread,
-    onQuestionsAnswered: (topicId) => broadcastToAll({ type: "open-questions:updated", topicId, questions: listOpenQuestions(db, topicId) }),
+    onQuestionsAnswered: (topicId) => {
+      broadcastToAll({ type: "open-questions:updated", topicId, questions: listOpenQuestions(db, topicId) });
+      // The card of this chat says its answer has arrived.
+      const cardId = openCardOfTopic(db, topicId);
+      const task = cardId ? createTaskService(db).questionsChanged(cardId) : null;
+      if (task) broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+    },
   });
 
 

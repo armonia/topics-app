@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 
-use crate::api::{AbortSignal, AgentMessage, AutonomyLevel, ToolContext, ToolResult, ToolSpec};
+use crate::api::{AbortSignal, AgentMessage, AutonomyLevel, OnOutput, ToolContext, ToolResult, ToolSpec};
 use crate::guard::{ToolDecision, TurnScope};
 
 /// `TOOL_SEARCH_NAME` of `tool-deferral.ts`.
@@ -79,7 +79,8 @@ pub trait AgentDeps: Send + Sync {
 
     // MCP
     fn is_mcp_tool(&self, name: &str) -> bool;
-    async fn execute_mcp_tool(&self, name: &str, input: &Map<String, Value>) -> ToolResult;
+    /// `executeMcpTool`; `on_output` is told what the server says of the call while it runs.
+    async fn execute_mcp_tool(&self, name: &str, input: &Map<String, Value>, on_output: Option<&OnOutput>) -> ToolResult;
 
     // guards
     /// The scope of one turn (scratch folder, deletable folders); the loop fills
@@ -166,7 +167,7 @@ mod tests {
         fn is_mcp_tool(&self, _: &str) -> bool {
             false
         }
-        async fn execute_mcp_tool(&self, _: &str, _: &Map<String, Value>) -> ToolResult {
+        async fn execute_mcp_tool(&self, _: &str, _: &Map<String, Value>, _: Option<&OnOutput>) -> ToolResult {
             ToolResult::default()
         }
     }

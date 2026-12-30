@@ -204,6 +204,19 @@
   margin-block: -0.15em;
 }
 
+/* The title bar's height as room above a box that starts below it: the columns
+ * that do not pass under (the project's rail, a split's groups). */
+@utility mt-chrome-bar {
+  margin-top: var(--chrome-bar-h, 0px);
+}
+
+/* The page folded its fixed column on top: what scrolls below has no bar over
+ * it, so it gives no room back. `--chat-gutter` is registered and starts at 0:
+ * whoever reads it needs no fallback. */
+@utility chat-gutter-none {
+  --chat-gutter: 0px;
+}
+
 /* THE CONSUMPTION TREE (`ConsumptionTree.tsx`): name, state, time, CPU, memory, quota. Narrower, a column leaves:
  * the bars first (under 40rem of the LIST, not of the window), then time and quota, and on a phone the state goes
  * under the name and the memory leaves too. */
@@ -238,19 +251,6 @@
 /* Measured, and nobody to give it to: hatched, never a plain bar. */
 @utility consumption-unknown {
   background-image: repeating-linear-gradient(-45deg, currentColor 0 3px, transparent 3px 6px);
-}
-
-/* The title bar's height as room above a box that starts below it: the columns
- * that do not pass under (the project's rail, a split's groups). */
-@utility mt-chrome-bar {
-  margin-top: var(--chrome-bar-h, 0px);
-}
-
-/* The page folded its fixed column on top: what scrolls below has no bar over
- * it, so it gives no room back. `--chat-gutter` is registered and starts at 0:
- * whoever reads it needs no fallback. */
-@utility chat-gutter-none {
-  --chat-gutter: 0px;
 }
 
 /* THE WORK METER (`WorkMeter.tsx`). The road past the estimate, in the ink of the line. */
@@ -454,6 +454,8 @@
   /* The width of the user card from which it draws the frame-rate curve
      (UserBarFigures): the 256 column has 228 inside, the 248 one 220. */
   --container-userbar-curve: 224px;
+  /* A bar with room for the names of the board's views beside their icons. */
+  --container-wide-bar: 112rem;
 }
 
 /* The motion durations as Tailwind utilities: `duration-instant`, `-fast`,
@@ -782,6 +784,7 @@
  * Pure neutral darks read "warm/muddy" on most displays; a faint cool cast gives
  * the premium near-black look (Linear/Vercel/Raycast) and kills the brownish feel. */
 .dark {
+  --primary-ink-chrome: var(--primary-dark);
   /* Il gemello della dichiarazione su `:root`: barre di scorrimento, controlli
    * nativi, tela dietro la pagina e caret passano al tema scuro. Vedi il perché,
    * coi numeri, accanto a `color-scheme: light` sopra. */
@@ -1873,6 +1876,16 @@ html, body {
 code, pre, kbd, samp, .font-mono, .xterm {
   font-variant-ligatures: none;
   font-feature-settings: "calt" 0;
+}
+
+/* A log in its own tab is the page, not a block of code in it: the page's ground
+ * and ink, like the terminal beside it, or its commands on the bar would stand
+ * over the dark box of a code block in the light theme. */
+.under-chrome > pre.under-chrome-scroll:not(.tool-card-code) {
+  background: transparent;
+  color: inherit;
+  margin: 0;
+  border-radius: 0;
 }
 
 pre:not(.tool-card-code) {
@@ -4618,6 +4631,78 @@ html.native-frost:not(.dark) .chrome-glass {
     flex: none;
     height: var(--chat-gutter, 0px);
   }
+  /* Notices and the find field between the bar and the text: they start below
+   * the bar, and while one is there it has spent the room of what follows. */
+  .under-chrome-strips { padding-top: var(--chat-gutter, 0px); }
+  .under-chrome-strips:empty { display: none; }
+  .under-chrome-strips:not(:empty) ~ * { --chat-gutter: 0px; }
+  /* The same viewers inside a chat are boxes of a message: the bar's room is the chat's, not theirs. */
+  .chat-under-chrome .under-chrome-scroll { --chat-gutter: 0px; }
+  /* A STILL HEAD OVER ROWS THAT PASS (the names of a table's columns, the head
+   * of a board's column): it stands below the bar, what scrolls goes behind it
+   * and on behind the bar. The scroller starts at the top of the pane and gives
+   * back the bar and the head together. */
+  .under-chrome-headed { --head-h: 2rem; --headed-gutter: calc(var(--chat-gutter, 0px) + var(--head-h)); }
+  .under-chrome-headed > .under-chrome-head {
+    position: relative;
+    z-index: 2;
+    height: var(--head-h);
+    margin-top: var(--chat-gutter, 0px);
+    background-color: color-mix(in srgb, var(--bg-surface) 82%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+  }
+  .under-chrome-headed > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
+  /* The board. Its row of columns and its lists start at the top of the pane
+   * and give the bar back as padding; a column's cards go behind its own head
+   * (the same one the row above describes), through the row's padding, and on
+   * behind the bar. A panel beside them stays still, below the bar. */
+  .under-chrome-pad { padding-top: calc(var(--chat-gutter, 0px) + 0.75rem); }
+  .under-chrome-pad::before { display: none !important; }
+  /* A list with a head that sticks: the room is a block, not padding. The
+   * padding of a scroller moves the point where a head sticks, and the bar
+   * would be counted twice. 0.5rem of it is the list's own gap. */
+  .under-chrome-scroll.under-chrome-pad { padding-top: 0; }
+  .under-chrome-scroll.under-chrome-pad::before { display: block !important; height: calc(var(--chat-gutter, 0px) + 0.25rem); }
+  .under-chrome-column { --head-h: 2.25rem; --headed-gutter: calc(var(--chat-gutter, 0px) + 0.75rem + 1px + var(--head-h)); }
+  .under-chrome-column > .under-chrome-column-head {
+    position: relative;
+    z-index: 2;
+    border-radius: 7px 7px 0 0;
+    /* Closer than the bar's veil, and with no saturation: a full green button
+     * going by must not tint the column's name. */
+    background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #000) 99%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(40%);
+    backdrop-filter: blur(14px) saturate(40%);
+  }
+  .dark .under-chrome-column > .under-chrome-column-head { background-color: color-mix(in srgb, color-mix(in srgb, var(--bg-surface) 95%, #fff) 99%, transparent); }
+  .under-chrome-column > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
+  .under-chrome-aside { margin-top: var(--chat-gutter, 0px); }
+  .under-chrome-aside > *, .under-chrome-clear { --chat-gutter: 0px; }
+  /* A terminal's history: from the top of the pane to the first row of the grid. */
+  .terminal-history {
+    top: calc(-1 * var(--chrome-bar-h, 0px));
+    height: calc(var(--chrome-bar-h, 0px) + var(--terminal-pad));
+    inset-inline: var(--terminal-pad);
+  }
+  /* An editor gives the room inside its own text: CodeMirror reads this padding
+   * for its line numbers and its clicks, and stops a jump at the same line
+   * (`codeMirrorUnderBar`). Its scroller is a row, so no block goes in it. */
+  .cm-scroller.under-chrome-scroll::before { display: none; }
+  .cm-scroller.under-chrome-scroll > .cm-content { padding-top: calc(var(--chat-gutter, 0px) + 8px) !important; }
+  /* At rest the ground of the line numbers starts with line one: behind the
+   * bar it would cut the title in two. It moves with the text, so scrolled it
+   * goes behind like the rest. */
+  .cm-scroller.under-chrome-scroll > .cm-gutters { clip-path: inset(var(--chat-gutter, 0px) 0 0); }
+  /* The two sides of a diff fill what is left under the bar and its list of
+   * blocks, or a short one would always scroll. */
+  .cm-mergeView.under-chrome-scroll { display: flex; flex-direction: column; }
+  .cm-mergeView.under-chrome-scroll::before { flex: none; }
+  .cm-mergeView.under-chrome-scroll > .cm-mergeViewEditors { flex: 1 0 auto; }
+  /* The line between two columns that both go under the bar starts below it: at rest it would cut the title. */
+  .rule-below-bar { border-image: linear-gradient(transparent var(--chat-gutter, 0px), var(--border) 0) 1; }
+  /* Whatever a row lifts over its neighbours stays below the still head. */
+  .under-chrome-headed > .under-chrome-scroll, .under-chrome-column > .under-chrome-scroll { isolation: isolate; }
   .under-chrome-scroll::-webkit-scrollbar-track { margin-top: var(--chat-gutter, 0px); }
   .tauri-mac .under-chrome-scroll::-webkit-scrollbar-thumb { background-color: rgb(148 163 184 / 0.32); }
 }
@@ -4651,7 +4736,7 @@ html.native-frost:not(.dark) .chrome-glass {
   transition: opacity 120ms ease;
 }
 [data-content-under]:has(> .pane-chrome-bar .tab-as-title)::after { opacity: 1; }
-[data-content-under='app']:has(> .pane-chrome-bar .tab-as-title)::after { background-color: color-mix(in srgb, var(--bg-app) 78%, transparent); }
+[data-content-under='app']:has(> .pane-chrome-bar .tab-as-title)::after { background-color: color-mix(in srgb, var(--bg) 78%, transparent); }
 /* Against the chat's line it ends with the bar: faded, it would leave half letters in between. */
 [data-line-under]:has(> .pane-chrome-bar .tab-as-title)::after {
   height: var(--chrome-bar-h);
@@ -4663,6 +4748,28 @@ html.native-frost:not(.dark) .chrome-glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+/* The strip of tabs has no veil: each tab is a card of its own. The page's
+ * commands beside them get one too, while something passes behind. */
+[data-command-row='strip'] .strip-commands { border-radius: 8px; transition: background-color 120ms ease; }
+[data-content-under] > .pane-chrome-bar [data-command-row='strip'] .strip-commands:not(:empty) {
+  background-color: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+}
+
+/* BETWEEN TWO TABS NOTHING IS READ. The gap is a slit of six pixels: what goes
+ * by shows there as one digit cut out of its line, and looks like a mistake.
+ * While something is behind, each tab fills the gap beside it with the ground
+ * of the page. A shadow, because it is painted outside the tab only (a layer
+ * under it would change the tab's own glass) and takes no room. The rest of
+ * the bar, past the last tab, stays clear. */
+[data-content-under] > .pane-chrome-bar [data-command-row='strip'] [data-tab-list] > [role='tab']:not(:focus-visible) {
+  --gap-veil: color-mix(in srgb, var(--bg-surface) 96%, transparent);
+  box-shadow: calc(var(--spacing) * -1.5) 0 0 var(--gap-veil), calc(var(--spacing) * 1.5) 0 0 var(--gap-veil);
+}
+[data-content-under='app'] > .pane-chrome-bar [data-command-row='strip'] [data-tab-list] > [role='tab']:not(:focus-visible) { --gap-veil: color-mix(in srgb, var(--bg) 96%, transparent); }
+[data-content-under] > .pane-chrome-bar [data-command-row='strip'] [data-tab-list] > [role='tab']:last-child:not(:focus-visible) { box-shadow: calc(var(--spacing) * -1.5) 0 0 var(--gap-veil); }
 
 /* THE FLOAT HAS TO REACH THE PIXELS, and a negative margin alone does not take
  * it there. `.chat-under-chrome:first-child` rises by the height of the bar,
@@ -4805,14 +4912,19 @@ html.native-frost:not(.dark) .chrome-glass {
  * is the class hook (board composer); the chat composer — ChatInput.tsx paints
  * `bg-surface` inline and is under concurrent WIP — is matched by selector,
  * same approach as ChatPanel in the frosted-tier block below. Web keeps the
- * opaque fallback. */
+ * opaque fallback.
+ *
+ * The board's field floats over the CARDS, not over the frost: as glass, their
+ * words were read through its own. There its ground is almost full. */
 .input-glass { background-color: var(--bg-surface); }
-html.native-frost.dark .input-glass,
+html.native-frost .input-glass {
+  background-color: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  @apply backdrop-blur-xl backdrop-saturate-150;
+}
 html.native-frost.dark [role="region"][aria-label$=" panel"] form.bg-surface {
   background-color: hsl(0 0% 100% / 0.035);
   @apply backdrop-blur-xl backdrop-saturate-150;
 }
-html.native-frost:not(.dark) .input-glass,
 html.native-frost:not(.dark) [role="region"][aria-label$=" panel"] form.bg-surface {
   background-color: hsl(0 0% 100% / 0.35);
   @apply backdrop-blur-xl backdrop-saturate-150;

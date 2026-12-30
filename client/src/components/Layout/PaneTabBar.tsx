@@ -1204,6 +1204,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         ref={scrollContainerRef}
         // La riserva sta sul wrapper, così il viewport scrollabile si ferma
         // prima dei comandi assoluti; qui resta solo lo spazio verticale.
+        data-tab-list=""
         className={`flex items-center ${TAB_GAP_CLASS} min-w-0 min-h-7 overflow-x-auto scrollbar-topbar`}
         style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x', paddingTop: 1, paddingBottom: 1 }}
         onDragOver={(e) => {
@@ -1526,6 +1527,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // topic). Otherwise React unmounts/remounts on first message
             // submission and the tab visibly flashes.
             data-pane-id={pane.id}
+            // What the page's commands leave to this tab (`PaneCommands`): the rest of a long name comes after them.
+            data-rest-width={asTitle ? undefined : Math.min(naturalTabs[paneIdx]!.naturalPx, pane.type === 'browser' ? TAB_W_BROWSER : tabWidthOf(pane.type))}
             data-active={isSelected ? 'true' : 'false'}
             // The pane in front of the person: active in a focused group of a
             // focused surface (`isFullyActive`), the one a click inside moves.

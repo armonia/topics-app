@@ -5,12 +5,13 @@
  * @covers HUBBR-07
  */
 import { describe, expect, test } from 'bun:test';
-import { NO_HUB, bellLayout, bellSum, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub } from './bellGroups';
+import { NO_HUB, bellLayout, bellSum, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub, questionsOfCards, questionsOfLiveChats } from './bellGroups';
 import { bellTimeLabel } from './bellTime';
 import { accountNotes } from './proxyEvents';
 import { accountEvents, contradictions, diaryForHistory, type WaitingItem } from './hubSystem';
 import { automationWaitsOf } from './hubGates';
 import { inboxModel, markAllSeenItems, type InboxItem } from './inboxModel';
+import type { CardReviewPlace } from '../../../shared/review-place-field';
 import type { HubLiveState } from '../state/hubLive';
 
 const HOUR = 3_600_000;
@@ -51,23 +52,30 @@ const layout = (input: Partial<Input> = {}) => bellLayout({ model: { waiting: []
 const keys = (entries: readonly BellEntry[]) => entries.map((e) => e.key);
 const all = (l: ReturnType<typeof layout>) => [...l.top, ...l.groups.flatMap((g) => g.entries)];
 const DAY = 24 * HOUR;
+/** The server's answer for a card: the person's when its question is one a person owns. */
+const placeFor = (askClass: string | undefined): CardReviewPlace => askClass && !['technical', 'system'].includes(askClass)
+  ? { section: 'you', reason: { key: 'board.review.ask.question', vars: {} }, lands: true }
+  : { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true };
 const card = (id: string, humanAskClass: string | undefined, extra: Partial<BellCard> = {}): BellCard => ({
-  id, text: id, status: 'review', archived: false, humanAsk: humanAskClass ? `ask ${id}` : undefined, humanAskClass, reviewAt: new Date(NOW - DAY).toISOString(), assignedTopicId: `chat-${id}`, ...extra,
+  reviewPlace: placeFor(humanAskClass), id, text: id, status: 'review', archived: false, humanAsk: humanAskClass ? `ask ${id}` : undefined, humanAskClass, reviewAt: new Date(NOW - DAY).toISOString(), assignedTopicId: `chat-${id}`, ...extra,
 });
 const openQ = (id: string, topicId: string, question: string): BellOpenQuestion => ({
   question: { id, topicId, question, options: [], createdAt: new Date(NOW - HOUR).toISOString() }, chatName: topicId, sessionKey: topicId,
 });
 
 describe('HUBBR-06: the rule of the bell', () => {
-  test('a card in review counts by the class of its question; the rest is listed under «Other»', () => {
+  test('a card in review counts when the server says it waits on the person, ranked by the class of its question; the rest is listed under «Other»', () => {
     const l = layout({ cards: [
       card('m', 'money'), card('pe', 'people'), card('pu', 'public'), card('i', 'irreversible'), card('v', 'visual'),
       card('d', 'decision'), card('t', 'technical'), card('s', 'system'), card('none', undefined),
+      // No question at all, and nobody coming for it: the field alone makes it the person's.
+      card('left', undefined, { reviewPlace: placeFor('decision') }),
       card('gone', 'money', { archived: true }), card('todo', 'money', { status: 'todo' }),
     ] });
     expect(keys(l.top)).toEqual(['card:m', 'card:pe', 'card:pu', 'card:i', 'card:v']);
-    expect(l.total).toBe(5);
-    expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d']], ['cards', ['card:t', 'card:s', 'card:none']]]);
+    expect(l.groups.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d', 'card:left']]]);
+    expect(l.total).toBe(7);
+    expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['cards', ['card:t', 'card:s', 'card:none']]]);
   });
 
   test('five on top: a deadline within 48 hours, then a stopped turn, money, a chat question, the hub; the rest in groups that add up', () => {
@@ -89,6 +97,23 @@ describe('HUBBR-06: the rule of the bell', () => {
     expect(l.total).toBe(201);
     expect(l.top.length + bellSum(l.groups)).toBe(201);
     expect(new Set(keys(all(l))).size).toBe(201);
+  });
+
+  test('a card that asks while it works is one row per question, answered from the bell; its approval does not add one', () => {
+    const asks = (id: string, question: string) => ({ id, topicId: 'chat-a', taskId: 'a', question, class: 'visual' as const, options: [], createdAt: '2026-12-29T10:00:00Z' });
+    const two = [asks('q1', 'Warm or cool?'), asks('q2', 'Which size?')];
+    const working = { ...card('a', undefined), projectId: 'p', text: 'The palette', status: 'in_progress', waitOnPerson: { reason: 'question' as const, detail: 'Warm or cool?' }, reviewPlace: undefined, openQuestions: two };
+    // The attention row of the card says the same question again: it is not one more thing.
+    const row: InboxItem = { ...topicsItem('task:a', NOW), kind: 'card', id: 'a', detail: 'Warm or cool?' };
+    const bell = (one: typeof working, waiting: InboxItem[] = [row]) => layout({ cards: [one], openQuestions: questionsOfCards([one as never]), model: { waiting, finished: [] } });
+    expect(keys(all(bell(working)))).toEqual(['open-question:q1', 'open-question:q2']);
+    expect(bell(working).top[0]).toMatchObject({ card: { id: 'a', projectId: 'p' }, chatName: 'The palette' });
+    const delivered = { ...working, status: 'review', reviewPlace: { section: 'you' as const, lands: false, reason: { key: 'board.review.ask.question', vars: { question: 'Warm or cool?' } } } };
+    expect(bell(delivered as never, []).total).toBe(2);
+    // Stopped on another question meanwhile: that is one more thing to answer.
+    expect(bell(working, [{ ...row, detail: 'Delete it?' }]).total).toBe(3);
+    // The chat's own list has the card's questions too, and leaves them to the card.
+    expect(questionsOfLiveChats(two, { 'chat-a': { name: 'A', sessionKey: 'topic:chat-a' } as never })).toEqual([]);
   });
 
   test('one question said by two sources counts once; two different ones count twice', () => {

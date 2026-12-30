@@ -335,7 +335,8 @@ export function CommentBody({ content, questionActions, historicalQuestion = fal
   // `whitespace-pre`, i.e. horizontal scroll. `questionToProse` is a no-op on
   // everything else. See `shared/question-prose.ts`.
   if (!q) return <div className={`mt-0.5 text-app-text ${COMPACT_MD_CLS}`}><ChatMarkdown components={{}}>{questionToProse(content)}</ChatMarkdown></div>;
-  const outside = content.replace(/```question[\s\S]*?```/, '').trim();
+  // A second question of the same ask has no buttons here: it is read as prose.
+  const outside = questionToProse(content.replace(/```question[\s\S]*?```/, '').trim());
   const options = q.options.length > 0 ? (
     <ul className="mt-1 space-y-0.5">
       {q.options.map((opt, i) => (

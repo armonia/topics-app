@@ -71,7 +71,7 @@ import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectIdForPath } from "../../shared/board";
 import { auditSurface, componentFilesFor, type SurfaceAudit } from "./helpers/usability-audit";
-import { openBoardSheet } from "./helpers/board-sheet";
+import { openBoardSettings } from "./helpers/board-sheet";
 import { noticeBar, noticeDetail, noticePanel, openNotices } from "./helpers/system-notice";
 import { clickModel, openChatWork } from "./helpers/chat-work";
 
@@ -514,9 +514,9 @@ function groups(vp: Viewport) {
       // The phone's bell sits at the head of the Profile pane (MOBILE-CHROME-07).
       const bell = isPhone(vp) ? (await openPhoneHomeTools(page)).getByTestId("inbox-button") : page.getByTestId("inbox-button").first();
       await bell.click();
-      const row = page.getByTestId("inbox-row").or(page.getByTestId("inbox-empty")).first();
+      const row = page.locator("[data-inbox-row]").or(page.getByTestId("inbox-empty")).first();
       await expect(row).toBeVisible({ timeout: 10_000 });
-      await recorder.measure("inbox popover", await markScope(page, '[data-testid="inbox-row"], [data-testid="inbox-empty"]', "inbox"));
+      await recorder.measure("inbox popover", await markScope(page, '[data-inbox-row], [data-testid="inbox-empty"]', "inbox"));
       await page.keyboard.press("Escape");
       await expect(page.locator('[data-usability-scope="inbox"]')).toHaveCount(0);
     });
@@ -713,8 +713,7 @@ function groups(vp: Viewport) {
       await page.keyboard.press("Escape");
     });
     await recorder.step("board settings popover", async () => {
-      await openBoardSheet(page);
-      await page.getByTitle("Impostazioni avvio automatico").click();
+      await openBoardSettings(page);
       await expect(page.getByTestId("dispatch-chart").locator("svg text").filter({ hasText: /^14,\d GB$/ })).toBeVisible({ timeout: 15_000 });
       await recorder.measure("board settings popover", '[data-testid="board-settings-menu"]');
       await page.keyboard.press("Escape");

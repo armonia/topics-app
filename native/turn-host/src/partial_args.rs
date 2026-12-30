@@ -1,10 +1,11 @@
 //! The one argument worth showing on a tool row while the model still writes the
 //! call: the command, the file, the address. Port of `partial-tool-input.ts` as
 //! the server's loop uses it (`open: true`), with the pace of both signs a call
-//! being written gives: its argument so far, and that it is alive.
+//! being written gives: its argument so far, and that it is alive. A call that
+//! writes a file also shows the end of its text (CHAT-TOOL-19).
 
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -40,6 +41,67 @@ fn primary(raw: &str) -> Option<(&'static str, String)> {
     })
 }
 
+/// `PARTIAL_BODY_CHARS`: how much of a file being written travels at each look.
+const BODY_CHARS: usize = 2_000;
+
+/// The end of a file's text, whole lines of it, and how many lines are above (`partialBody`).
+fn tail_of(text: &str) -> (&str, usize) {
+    let mut units = 0;
+    let mut cut = text.len();
+    for (at, c) in text.char_indices().rev() {
+        units += c.len_utf16();
+        if units > BODY_CHARS {
+            break;
+        }
+        cut = at;
+    }
+    if cut == 0 {
+        return (text, 0);
+    }
+    if let Some(line) = text[cut..].find('\n').filter(|line| cut + line + 1 < text.len()) {
+        cut += line + 1;
+    }
+    (&text[cut..], text[..cut].matches('\n').count())
+}
+
+/// The value of the string that opens `rest`, up to its last whole character.
+fn open_string(rest: &str) -> Option<String> {
+    let end = rest.match_indices('"').map(|(at, _)| at).find(|at| !escaped(rest, *at)).unwrap_or(rest.len());
+    let raw = &rest[..end];
+    // An escape cut in two (`\`, `\u12`) waits for the rest of it.
+    let text = (0..=5usize.min(raw.len()))
+        .filter(|cut| raw.is_char_boundary(raw.len() - cut))
+        .find_map(|cut| crate::json_text::parse(&format!("\"{}\"", &raw[..raw.len() - cut])).ok()?.as_str().map(str::to_string))?;
+    // Half an emoji waits for its other half.
+    Some(text.strip_suffix('\u{fffd}').map(str::to_string).unwrap_or(text))
+}
+
+/// `extractPartialToolArgs`: the primary field and, for a tool that writes a
+/// file, the end of the text being written with `lines_above`, which says the
+/// text is a piece and not the file.
+fn partial_args(name: &str, raw: &str) -> Option<Map<String, Value>> {
+    static BODY: OnceLock<[Regex; 2]> = OnceLock::new();
+    let [write, edit] = BODY.get_or_init(|| ["content", "old|new"].map(|keys| Regex::new(&format!(r#""({keys})"\s*:\s*""#)).unwrap()));
+    let mut args = Map::new();
+    if let Some((key, value)) = primary(raw) {
+        args.insert(key.into(), value.into());
+    }
+    let body = match name {
+        "write_file" => Some(write),
+        "edit_file" => Some(edit),
+        _ => None,
+    };
+    // The last one is the one being written. A key inside a text cannot match: its quotes are escaped.
+    if let Some(found) = body.and_then(|body| body.captures_iter(raw).last()) {
+        if let Some(text) = open_string(&raw[found.get(0)?.end()..]).filter(|t| !t.is_empty()) {
+            let (tail, above) = tail_of(&text);
+            args.insert(found[1].to_string(), tail.into());
+            args.insert("lines_above".into(), above.into());
+        }
+    }
+    (!args.is_empty()).then_some(args)
+}
+
 /// Is the backslash at `at` itself escaped by the ones before it?
 fn escaped(s: &str, at: usize) -> bool {
     s[..at].bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1
@@ -49,7 +111,7 @@ fn escaped(s: &str, at: usize) -> bool {
 struct Written {
     alive_at: Option<Instant>,
     looked_at: Option<Instant>,
-    shown: Option<String>,
+    shown: Option<Map<String, Value>>,
 }
 
 /// The calls of one round while the model writes them.
@@ -57,8 +119,8 @@ struct Written {
 pub struct BeingWritten(HashMap<String, Written>);
 
 impl BeingWritten {
-    /// What the journal says when a fragment of call `id` lands at `now`; `raw` is its input so far.
-    pub fn fragment(&mut self, id: &str, raw: &str, now: Instant) -> Vec<Value> {
+    /// What the journal says when a fragment of call `id` to `name` lands at `now`; `raw` is its input so far.
+    pub fn fragment(&mut self, id: &str, name: &str, raw: &str, now: Instant) -> Vec<Value> {
         let due = |last: Option<Instant>, every: Duration| last.is_none_or(|t| now - t >= every);
         let call = self.0.entry(id.to_string()).or_default();
         let mut out = Vec::new();
@@ -66,12 +128,12 @@ impl BeingWritten {
             call.alive_at = Some(now);
             out.push(json!({"e":"tool_activity","id":id}));
         }
-        let shown = call.shown.as_ref().map_or(0, String::len);
+        let shown: usize = call.shown.iter().flat_map(Map::values).filter_map(Value::as_str).map(str::len).sum();
         if due(call.looked_at, ARGS_EVERY.max(Duration::from_millis((shown / ARGS_CHARS_PER_MS) as u64))) {
             call.looked_at = Some(now);
-            if let Some((key, value)) = primary(raw).filter(|(_, v)| call.shown.as_ref() != Some(v)) {
-                out.push(json!({"e":"tool_args","id":id,"args":{key:value.as_str()},"partial":true}));
-                call.shown = Some(value);
+            if let Some(args) = partial_args(name, raw).filter(|args| call.shown.as_ref() != Some(args)) {
+                out.push(json!({"e":"tool_args","id":id,"args":args,"partial":true}));
+                call.shown = Some(args);
             }
         }
         out
@@ -96,20 +158,38 @@ mod tests {
     }
 
     #[test]
+    fn a_file_shows_the_end_of_its_text() {
+        let got = |name: &str, raw: &str| Value::from(partial_args(name, raw));
+        assert_eq!(got("write_file", r#"{"path":"a.ts","content":"one\ntw\"#), json!({"path":"a.ts","content":"one\ntw","lines_above":0}));
+        assert_eq!(got("write_file", r#"{"path":"a.ts","content":""#), json!({"path":"a.ts"}));
+        // The name comes with the text when the model writes the text first.
+        assert_eq!(got("write_file", r#"{"content":"x \ud83c"#), json!({"content":"x ","lines_above":0}));
+        // Of an edit, the side being written; a key quoted inside a text is text.
+        assert_eq!(got("edit_file", r#"{"path":"a","old":"x","new":"say \"old\": \"y"#), json!({"path":"a","new":"say \"old\": \"y","lines_above":0}));
+        // Any other tool shows its primary field alone.
+        assert_eq!(got("comment", r#"{"path":"a","content":"x"#), json!({"path":"a"}));
+        let long: String = (0..400).map(|n| format!("line {n}\\n")).collect();
+        let shown = got("write_file", &format!(r#"{{"path":"a","content":"{long}"#));
+        let tail = shown["content"].as_str().unwrap();
+        assert!(tail.len() <= BODY_CHARS && tail.starts_with("line ") && tail.ends_with("line 399\n"));
+        assert_eq!(shown["lines_above"].as_u64().unwrap() as usize + tail.lines().count(), 400);
+    }
+
+    #[test]
     fn a_fragment_right_after_another_says_nothing_new() {
         let mut calls = BeingWritten::default();
         // The clock is the test's own: a slow machine does not move it.
         let start = Instant::now();
         let after = |wait: Duration| start + wait;
         let tick = Duration::from_millis(1);
-        assert_eq!(calls.fragment("t", r#"{"command":"a"#, start).len(), 2);
-        assert!(calls.fragment("t", r#"{"command":"ab"#, start).is_empty());
-        assert!(calls.fragment("t", r#"{"command":"ab"#, after(ARGS_EVERY - tick)).is_empty());
-        assert_eq!(calls.fragment("other", r#"{"#, start), vec![json!({"e":"tool_activity","id":"other"})]);
+        assert_eq!(calls.fragment("t", "bash", r#"{"command":"a"#, start).len(), 2);
+        assert!(calls.fragment("t", "bash", r#"{"command":"ab"#, start).is_empty());
+        assert!(calls.fragment("t", "bash", r#"{"command":"ab"#, after(ARGS_EVERY - tick)).is_empty());
+        assert_eq!(calls.fragment("other", "bash", r#"{"#, start), vec![json!({"e":"tool_activity","id":"other"})]);
         // Each sign comes back at its own pace.
         let args = json!({"e":"tool_args","id":"t","args":{"command":"ab"},"partial":true});
-        assert_eq!(calls.fragment("t", r#"{"command":"ab"#, after(ARGS_EVERY)), vec![args]);
-        assert!(calls.fragment("t", r#"{"command":"ab"#, after(ACTIVITY_EVERY - tick)).is_empty());
-        assert_eq!(calls.fragment("t", r#"{"command":"ab"#, after(ACTIVITY_EVERY)), vec![json!({"e":"tool_activity","id":"t"})]);
+        assert_eq!(calls.fragment("t", "bash", r#"{"command":"ab"#, after(ARGS_EVERY)), vec![args]);
+        assert!(calls.fragment("t", "bash", r#"{"command":"ab"#, after(ACTIVITY_EVERY - tick)).is_empty());
+        assert_eq!(calls.fragment("t", "bash", r#"{"command":"ab"#, after(ACTIVITY_EVERY)), vec![json!({"e":"tool_activity","id":"t"})]);
     }
 }

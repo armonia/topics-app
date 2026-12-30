@@ -8,7 +8,8 @@
 import { describe, expect, test } from "bun:test";
 import { E2E_CI_CHECK } from "../../shared/board";
 import { createNodeDeliveryMeter, type NodeDeliveryCheckout } from "./node-delivery-meter";
-import { createAutoLander, type AutoLandCard } from "./auto-land";
+import type { AutoLandCard } from "../../shared/land-stops";
+import { createAutoLander } from "./auto-land";
 import type { ChecksLeg } from "./checks-gate";
 
 const TASK = "card-pc";

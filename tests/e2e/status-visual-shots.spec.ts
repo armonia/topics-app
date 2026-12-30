@@ -35,6 +35,7 @@ import { attentionUpdated } from "./helpers/attention";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
+import { chooseOnBoard } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -147,7 +148,8 @@ test.describe("Status colours on the Board, the plan and the Agents pane", () =>
       const board = page.getByTestId("kanban-board");
       const asking = page.locator(`[data-task-card="${needsInputTask}"]`);
       await expect(asking).toBeVisible({ timeout: 15_000 });
-      await expect(asking.locator('[data-testid="dispatch-chip"][data-state="needs_input"]')).toBeVisible();
+      // A card that waits for a person is its question and its answers: no chip beside them.
+      await expect(asking.getByTestId("review-ask")).toBeVisible();
       await expect(page.locator(`[data-task-card="${workingTask}"]`)).toBeVisible();
       // :visible, because the composer's hidden status menu holds glyphs too and comes first in the DOM.
       for (const status of ["backlog", "todo", "in_progress", "review"]) {
@@ -157,7 +159,7 @@ test.describe("Status colours on the Board, the plan and the Agents pane", () =>
 
       // ── Plan ─────────────────────────────────────────────────────────────
       // The cards view (the old plan), reached from the single view selector.
-      await page.getByTestId("board-view-plan").click();
+      await chooseOnBoard(page, "board-view-plan");
       const plan = page.getByTestId("kanban-board");
       await expect(page.getByTestId("board-cards-grid").first()).toBeVisible({ timeout: 15_000 });
       await expect(plan.locator(`[data-task-card="${needsInputTask}"]`)).toBeVisible();

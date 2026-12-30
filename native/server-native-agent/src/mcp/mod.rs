@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 use serde_json::{Map, Value};
 
 use crate::access::Env;
-use crate::api::{ToolResult, ToolSpec};
+use crate::api::{OnOutput, ToolResult, ToolSpec};
 use crate::ports::{McpChildEnv, McpInheritance};
 
 pub use client::{connect_mcp_server, McpConnection, McpError, McpToolDescriptor};
@@ -37,9 +37,9 @@ pub fn mcp_tool_specs() -> Vec<ToolSpec> {
     installed().map(McpFleet::tool_specs).unwrap_or_default()
 }
 
-pub async fn execute_mcp_tool(name: &str, input: &Map<String, Value>) -> ToolResult {
+pub async fn execute_mcp_tool(name: &str, input: &Map<String, Value>, on_output: Option<&OnOutput>) -> ToolResult {
     match installed() {
-        Some(fleet) => fleet.execute(name, input).await,
+        Some(fleet) => fleet.execute(name, input, on_output).await,
         None => ToolResult::error(format!("unknown MCP tool: {name}")),
     }
 }

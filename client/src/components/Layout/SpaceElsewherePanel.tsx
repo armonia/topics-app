@@ -17,7 +17,7 @@ import { useT } from '../../hooks/useT';
 import { usePaneStore } from '../../state/pane/store';
 import { closeSpaceWindow, focusSpaceWindow } from '../../lib/popOutSpace';
 import { DEFAULT_SPACE_ID } from '../../state/pane/types';
-import { DEFAULT_SPACE_LABEL, firstOtherLiveSpace } from './spaceHelpers';
+import { firstOtherLiveSpace } from './spaceHelpers';
 
 interface Props {
   spaceId: string;
@@ -29,7 +29,7 @@ export function SpaceElsewherePanel({ spaceId, windowLabel }: Props) {
   const tr = useT();
   const dispatch = usePaneStore((s) => s.dispatch);
   const name = usePaneStore((s) =>
-    spaceId === DEFAULT_SPACE_ID ? DEFAULT_SPACE_LABEL : (s.spaces[spaceId]?.name || 'Gruppo'),
+    spaceId === DEFAULT_SPACE_ID ? tr('tab.group.main') : (s.spaces[spaceId]?.name || tr('tab.group.fallback')),
   );
 
   return (

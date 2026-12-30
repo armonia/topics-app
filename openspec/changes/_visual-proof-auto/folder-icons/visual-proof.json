@@ -1,0 +1,72 @@
+[
+  {
+    "component": "client/src/components/Sidebar/FolderIconChoices.tsx",
+    "widths": {
+      "375": "dialog-375.jpg",
+      "768": "dialog-768.jpg",
+      "1440": "dialog-1440.jpg",
+      "3440": "dialog-3440.jpg"
+    },
+    "reference": "The colour dots of the same dialog: one ring on the picked one, the same gaps, a finger-sized box on touch."
+  },
+  {
+    "component": "client/src/components/Sidebar/FolderDialogHost.tsx",
+    "widths": {
+      "375": "dialog-375.jpg",
+      "768": "dialog-768.jpg",
+      "1440": "dialog-1440.jpg",
+      "3440": "dialog-3440.jpg"
+    },
+    "reference": "The same dialog, a grid of signs in place of the free text field."
+  },
+  {
+    "component": "client/src/components/Sidebar/FolderGlyph.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "The 14px glyph of the other rows, in the same slot and in the colour of the folder."
+  },
+  {
+    "component": "client/src/components/Sidebar/SidebarFolders.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "The folder rows as they were, each with its own sign."
+  },
+  {
+    "component": "client/src/components/Sidebar/MoveToFolderEntries.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "The same sign as the column, at 13px in the menu."
+  },
+  {
+    "component": "client/src/components/Sidebar/PinnedTile.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "The tile of a folder, its sign in place of the plain folder."
+  },
+  {
+    "component": "client/src/components/Shared/ProjectFavicon.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "The same icon box; a black drawing turns white on the dark theme only."
+  }
+]

@@ -2,7 +2,7 @@
  * board-tablet-bar.spec.ts - the board's bar between a phone and a desktop, with eight projects and the sidebar open.
  *
  * Its controls need about 1050px and a tablet leaves it 578 to 944: they ran past the edge (310px at 834) and the search
- * was cut to a few letters. Each case prints what it measured and takes its picture BEFORE it judges, so the same file run on the old
+ * was cut to a few letters. They stand on the title's bar, which folds what has no room (CHROME-UNDER-04). Each case prints what it measured and takes its picture BEFORE it judges, so the same file run on the old
  * bar gives the «before».
  *
  * @covers KANBAN-TABLET-BAR-01, KANBAN-SEARCH-ROOM-01
@@ -19,6 +19,8 @@ hermetic(test);
 test.describe.configure({ timeout: 120_000 });
 
 const SHOTS = "test-results/board-tablet";
+/** The app as it comes: the name alone on the bar. A strip of tabs takes its own room from the commands. */
+const TABS_AT_THE_SIDE = { "app-settings": JSON.stringify({ tabsPosition: "side" }) };
 const SIZES = [{ width: 834, height: 1194 }, { width: 1024, height: 768 }, { width: 1200, height: 800 }];
 
 let scene: BoardScene;
@@ -63,7 +65,7 @@ for (const pointer of ["finger", "mouse"] as const) {
       test(`at ${size.width} the bar fits, the hint is whole, and one tap shows the rest`, async ({ page }) => {
         test.info().annotations.push({ type: "spec", description: "KANBAN-TABLET-BAR-01" });
         await page.setViewportSize(size);
-        await openSceneBoard(page, "all");
+        await openSceneBoard(page, "all", TABS_AT_THE_SIDE);
         await expect(page.getByTestId("filter-token-input")).toBeVisible();
         await expect(page.locator("[data-task-card]").first()).toBeVisible();
         const m = await room(page);
@@ -79,11 +81,12 @@ for (const pointer of ["finger", "mouse"] as const) {
         await openBoardSheet(page);
         const sheet = page.getByTestId("board-filters-sheet");
         await page.screenshot({ path: `${SHOTS}/${pointer}-${size.width}-sheet.png`, animations: "disabled" });
-        for (const id of ["board-preset-mine", "board-channel-filter", "board-needs-me", "board-hide-in-progress", "board-density", "board-group-by", "board-done-toggle", "delivery-badge"]) {
+        for (const id of ["board-channel-filter", "board-needs-me", "board-hide-in-progress", "board-density", "board-group-by", "board-done-toggle", "delivery-badge"]) {
           await expect(sheet.getByTestId(id), id).toBeVisible();
         }
         const cut = await sheet.getByTestId("board-group-by").evaluate((el) => Math.max(...[el, ...el.querySelectorAll("span")].filter((n) => getComputedStyle(n).display !== "inline").map((n) => n.scrollWidth - n.clientWidth)));
         expect(cut, "«Raggruppa per» is whole").toBeLessThanOrEqual(1);
+        await expect(bar(page).getByTestId("board-preset-mine"), "«For you» stays on the bar").toBeVisible();
         // Each of the two has one place, in the bar or in the sheet.
         await expect(page.getByTestId("board-view-selector")).toHaveCount(1);
         await expect(page.getByTestId("filter-project-chip")).toHaveCount(1);
@@ -106,21 +109,22 @@ for (const pointer of ["finger", "mouse"] as const) {
 test("a menu of the sheet opens and closes on its own, and tokens stay inside the field", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "KANBAN-TABLET-BAR-01" });
   await page.setViewportSize(SIZES[0]!);
-  await openSceneBoard(page, "forYou");
-  await expect(page.getByTestId("board-filters-count"), "«For you» is a filter, and nothing else says it is on").toHaveText("1");
+  await openSceneBoard(page, "forYou", TABS_AT_THE_SIDE);
+  await expect(bar(page).getByTestId("board-preset-mine"), "the bar itself says that «For you» is on").toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("board-filters-count")).toHaveCount(0);
+  await bar(page).getByTestId("board-preset-all").click();
   await openBoardSheet(page);
   const sheet = page.getByTestId("board-filters-sheet");
-  await sheet.getByTestId("board-preset-all").click();
   await sheet.getByTestId("filter-project-chip").click();
   await page.getByRole("option", { name: /^agenda/ }).click();
   await page.keyboard.press("Escape");
   await expect(sheet, "Escape closed the list, not the sheet that holds it").toBeVisible();
-  await sheet.getByTitle("Impostazioni avvio automatico").click();
+  await closeBoardSheet(page);
+  await page.getByTitle("Impostazioni avvio automatico").click();
   const settings = page.getByTestId("board-settings-menu");
   await expect(settings).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
-  await closeBoardSheet(page);
   await expect(page.getByTestId("board-filters-count")).toHaveText("1");
 
   const input = page.getByTestId("filter-token-input");
@@ -132,8 +136,24 @@ test("a menu of the sheet opens and closes on its own, and tokens stay inside th
   await expect(page.getByTestId("filter-token-field").getByRole("button")).toHaveCount(3);
   await page.screenshot({ path: `${SHOTS}/tokens-834.png`, animations: "disabled" });
   expect((await room(page)).over, "three tokens do not push the bar").toBeLessThanOrEqual(0);
-  await openBoardSheet(page);
-  await sheet.getByTestId("filter-reset").click();
-  await closeBoardSheet(page);
+  await page.getByTestId("filter-reset").click();
   await expect(page.getByTestId("board-filters-count")).toHaveCount(0);
+});
+
+test("with the tabs in a strip the commands never cut a tab's name, at any width", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
+  await openSceneBoard(page, "all");
+  const seen: { width: number; tab: number; cut: number; over: number }[] = [];
+  for (let width = 834; width <= 1794; width += 40) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
+    seen.push({ width, ...await page.locator('[data-tab-list] > [role="tab"][data-active="true"]').evaluate((tab) => {
+      const name = tab.querySelector<HTMLElement>('[data-testid="pane-tab-label"]')!;
+      const row = document.querySelector<HTMLElement>('[data-testid="board-toolbar"]')!;
+      return { tab: Math.round(tab.getBoundingClientRect().width), cut: name.scrollWidth - name.clientWidth, over: Math.max(0, Math.round(row.getBoundingClientRect().right - innerWidth)) };
+    }) });
+  }
+  console.log(`strip-name ${JSON.stringify(seen)}`);
+  expect(seen.filter((s) => s.cut > 0 || s.tab < 190), "widths where the tab is cut").toEqual([]);
+  expect(seen.filter((s) => s.over > 0), "widths where the bar runs past the edge").toEqual([]);
 });

@@ -211,8 +211,9 @@ impl Ownership {
 }
 
 /// `readOwnership` over `(card id, project id)`, in a fixed number of queries:
-/// only the cards somebody chose something about.
-pub fn read_ownership(db: &Connection, cards: &[(String, String)], auto_merge_boards: &HashSet<String>) -> rusqlite::Result<HashMap<String, Value>> {
+/// every card asked for, and whether somebody chose something about it (the
+/// payload carries only those).
+pub fn read_ownership(db: &Connection, cards: &[(String, String)], auto_merge_boards: &HashSet<String>) -> rusqlite::Result<HashMap<String, (Value, bool)>> {
     if cards.is_empty() || !has_tables(db)? {
         return Ok(HashMap::new());
     }
@@ -281,10 +282,10 @@ pub fn read_ownership(db: &Connection, cards: &[(String, String)], auto_merge_bo
         }
     }
     out.into_iter()
-        .filter(|(_, o)| o.chosen())
         .map(|(id, o)| {
+            let chosen = o.chosen();
             let value = serde_json::to_value(o).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
-            Ok((id.to_string(), value))
+            Ok((id.to_string(), (value, chosen)))
         })
         .collect()
 }

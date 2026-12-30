@@ -459,14 +459,20 @@ const UPSERT_COLUMNS: [&str; 26] = [
 /// four relation tables, in one transaction. The caller then tells
 /// [`super::paths::KnownDirs::topic_saved`] the topic's project path.
 pub fn save_single_topic(db: &Connection, topic: &Value) -> rusqlite::Result<()> {
+    let transaction = db.unchecked_transaction()?;
+    write_single_topic(&transaction, topic)?;
+    transaction.commit()
+}
+
+/// The writes of [`save_single_topic`], for a caller whose own transaction carries more than the topic.
+pub fn write_single_topic(transaction: &Connection, topic: &Value) -> rusqlite::Result<()> {
     let get = |name: &str| topic.get(name).cloned().unwrap_or(Value::Null);
     let or_null = |name: &str| Some(get(name)).filter(truthy).unwrap_or(Value::Null);
     let flag = |name: &str| Value::from(i64::from(truthy(&get(name))));
-    let transaction = db.unchecked_transaction()?;
 
     let mut prompt = get("systemPrompt");
     if prompt.is_null() && truthy(&get("hasSystemPrompt")) {
-        prompt = stored_prompt(&transaction, &get("id"))?.unwrap_or(Value::Null);
+        prompt = stored_prompt(transaction, &get("id"))?.unwrap_or(Value::Null);
     }
     let routing = match get("topicsRouting") {
         Value::Null => Value::Null,
@@ -509,7 +515,7 @@ pub fn save_single_topic(db: &Connection, topic: &Value) -> rusqlite::Result<()>
             transaction.execute(&format!("INSERT OR IGNORE INTO {table} ({owner}, {column}) VALUES (?, ?)"), [&id, &sql_of(value)])?;
         }
     }
-    transaction.commit()
+    Ok(())
 }
 
 /// The repair `createAppContext` runs once at boot: a parent that is gone.

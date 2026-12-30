@@ -65,7 +65,9 @@ for (const width of [375, 768, 1440, 3440]) {
 
       // Running, silent.
       call({ startedAt: Date.now() - 40_000 });
-      await expect(status).toHaveText(/^Sta girando da 4\d s, non ha ancora scritto niente$/);
+      // For how long is on the row, at its right, and only there.
+      await expect(status).toHaveText("Non ha ancora scritto niente");
+      await expect(row.getByTestId("tool-elapsed")).toHaveText(/^4\d s$/);
       await shot("silent");
 
       // In the line of heavy commands.

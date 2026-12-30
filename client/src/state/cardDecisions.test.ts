@@ -1,0 +1,88 @@
+/** @covers KANBAN-REVIEW-DECIDE-01 */
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import type { BoardTask } from '../lib/board';
+import { HOLD_MS, LEFT_MS, SETTLE_MS, __decisions, __resetDecisions, cancelHeld, changeDecision, decide, dropDecision, giveUpChanged, orderOf, withDecisions } from './cardDecisions';
+
+const card = (id: string, over: Partial<BoardTask> = {}) => ({ id, text: id, status: 'review', archived: false, deliveryCommit: 'abc', ...over }) as BoardTask;
+const phase = (id: string) => __decisions().get(id)?.phase;
+const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+let sent: string[] = [];
+const choose = (task: BoardTask, hold: boolean, ok = true) => decide({
+  task, question: 'q', said: 'Sì', next: '', hold, changeable: !hold, send: async () => { sent.push(task.id); return ok; },
+});
+
+describe('what was just decided', () => {
+  beforeEach(() => { jest.useFakeTimers(); sent = []; __resetDecisions(); });
+  afterEach(() => { __resetDecisions(); jest.useRealTimers(); });
+
+  test('an answer leaves at once, and the card keeps its place until the time is over', async () => {
+    choose(card('a'), false);
+    await settle();
+    expect([sent, phase('a')]).toEqual([['a'], 'sent']);
+    // The server already has it at work: the row drawn is still the one that was answered.
+    expect(withDecisions([card('a', { status: 'in_progress' }), card('b')], __decisions(), new Map()).map((t) => t.status)).toEqual(['review', 'review']);
+    // Approved and gone from the list: still drawn.
+    expect(withDecisions([card('b')], __decisions(), new Map()).map((t) => t.id)).toEqual(['b', 'a']);
+    jest.advanceTimersByTime(SETTLE_MS);
+    expect(phase('a')).toBeUndefined();
+  });
+
+  test('while a decision is in sight the cards keep the order they had, and a new one waits at the foot', () => {
+    const at = (id: string, updatedAt: string) => card(id, { updatedAt });
+    const was = orderOf([at('a', '3'), at('b', '2'), at('c', '1')]);
+    choose(card('a'), true);
+    const now = [at('a', '3'), at('b', '2'), at('c', '9'), at('new', '8')];
+    expect(withDecisions(now, __decisions(), was).slice(1).map((t) => [t.id, t.updatedAt])).toEqual([['b', '2'], ['c', '1'], ['new', '1']]);
+    dropDecision('a');
+    expect(withDecisions(now, __decisions(), was)).toBe(now);
+  });
+
+  test('what cannot be undone leaves after the pause, once, and «Undo» stops it', async () => {
+    choose(card('a'), true);
+    choose(card('b'), true);
+    choose(card('a'), true);
+    jest.advanceTimersByTime(HOLD_MS - 1);
+    expect(sent).toEqual([]);
+    dropDecision('b');
+    jest.advanceTimersByTime(1);
+    await settle();
+    expect(sent).toEqual(['a']);
+    expect(phase('b')).toBeUndefined();
+    // It cannot be changed any more: the card says it has left, and goes.
+    expect(phase('a')).toBe('sent');
+    jest.advanceTimersByTime(LEFT_MS);
+    expect(phase('a')).toBeUndefined();
+  });
+
+  test('closing the board in the pause means nothing leaves', () => {
+    choose(card('a'), true);
+    cancelHeld();
+    jest.advanceTimersByTime(HOLD_MS * 2);
+    expect([sent, phase('a')]).toEqual([[], undefined]);
+  });
+
+  test('a card that changed under the choice, or is gone, gives it up; one that did not keeps it', () => {
+    for (const id of ['same', 'moved', 'gone']) choose(card(id), true);
+    const live = new Map([card('same'), card('moved', { deliveryCommit: 'def' })].map((t) => [t.id, t]));
+    expect(giveUpChanged(live).sort()).toEqual(['gone', 'moved']);
+    expect(phase('same')).toBe('held');
+  });
+
+  test('a refused answer gives the card back at once', async () => {
+    choose(card('a'), false, false);
+    await settle();
+    expect(phase('a')).toBeUndefined();
+  });
+
+  test('«Change» keeps the card until another answer is given', async () => {
+    choose(card('a'), false);
+    await settle();
+    changeDecision('a');
+    jest.advanceTimersByTime(SETTLE_MS * 3);
+    expect(phase('a')).toBe('changing');
+    choose(card('a'), false);
+    await settle();
+    expect([sent, phase('a')]).toEqual([['a', 'a'], 'sent']);
+  });
+});

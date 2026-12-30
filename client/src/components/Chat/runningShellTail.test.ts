@@ -76,10 +76,11 @@ describe('a command with nothing to show says what is happening', () => {
 
   // @covers CHAT-TOOL-13
   test('running and silent: in words from the first frame, with or without a start time', () => {
-    expect(words({}).html).toContain('Sta girando, non ha ancora scritto niente');
+    expect(words({}).html).toContain('>Non ha ancora scritto niente<');
+    expect(words({ startedAt: 1 }).html).not.toContain('Sta girando');
     expect(words({ startedAt: 1 }).phase).toBe('silent');
     // Of an engine that may hold the output back to the end, only what is known.
-    expect(words({ name: 'Bash' }).html).toContain('l&#x27;uscita non è ancora arrivata');
+    expect(words({ name: 'Bash' }).html).toContain('L&#x27;uscita non è ancora arrivata');
     expect(words({ status: 'pending' }).phase).toBe('queued');
   });
 

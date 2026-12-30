@@ -34,7 +34,7 @@ export interface FrameScope {
 export type FrameEffect = 'none' | 'plain' | 'moved' | 'read';
 
 /** The server sends these only while they are true: missing from a whole card, they are over. */
-const WHILE_TRUE = ['workSince', 'workHeld'] as const;
+const WHILE_TRUE = ['workSince', 'workHeld', 'openQuestions', 'owedAnswers', 'waitOnPerson'] as const;
 
 export function isTaskFrame(type: string | undefined): boolean {
   return type === 'task:created' || type === 'task:updated' || type === 'task:deleted';

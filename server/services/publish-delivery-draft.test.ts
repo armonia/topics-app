@@ -1,4 +1,4 @@
-/** @covers KANBAN-115 */
+/** @covers KANBAN-115, KANBAN-163 */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { OpenPullRequest } from "./ci-evidence";
 import { fakePort } from "./ci-evidence.testkit";

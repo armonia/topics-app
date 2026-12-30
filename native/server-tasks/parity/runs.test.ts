@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askImagePath } from "../../../shared/ask-images";
+import { answersText } from "../../../shared/board";
 import { migratedDatabase } from "../../chat-schema";
 import { recordedCases } from "../../recorded";
 import { startRust, twins } from "./harness";
@@ -223,6 +224,20 @@ test("a question asked inside a card goes to its thread, one at a time", async (
   await route(C, q("Pictures?", { header: "h", class: "money", images: ["/tmp/a.png", " "], options: [{ label: "One", image: "b.png" }, { label: "Two", image: "/tmp/a.png" }] }));
   await both("answer", { taskId: "q1", text: "  One  " });
   await both("answer", { taskId: "q1", text: "again" });
+  // Two questions in one ask: a block each, one row, and every answer under its own key.
+  const two = [
+    { question: "What time?\nIn the evening?", options: [{ label: "At 18", description: "the  night\nbefore ```", recommended: true, image: "b.png" }, { label: "At 9 (Recommended)", description: "same day" }, "Never"] },
+    { question: "New ones too?", class: "people", images: ["/tmp/a.png"], options: ["Yes", { label: "No", recommended: false }] },
+  ];
+  const said = (first: string, second: string) => answersText([{ question: "What time?", answer: first }, { question: "New ones too?", answer: second }]);
+  await route(C, two);
+  await route(C, two);
+  const both18 = said("At 18 (the night before) (consigliata)", "Only\n\nsome"); // allow-italian: the word the thread prints
+  await both("answer", { taskId: "q1", text: both18 });
+  await route(C, two);
+  await both("answer", { taskId: "q1", text: "as you like" });
+  await route(C, two.slice(0, 1));
+  await both("answer", { taskId: "q1", text: "At 9 (same day) (consigliata)" }); // allow-italian: the word the thread prints
   await route(A, q("Closed?", { class: "visual" }));
   await both("close", { askId: `c-${n}`, line: endedLine });
   await route(A, q("Empty answer?"));

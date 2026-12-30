@@ -7,6 +7,11 @@
 import type { Dict } from './i18n-types';
 
 const APP_BOARD_EN = {
+  'task.priority.urgent': 'Urgent',
+  'task.priority.high': 'High',
+  'task.priority.medium': 'Medium',
+  'task.priority.low': 'Low',
+  'task.priority.minimal': 'Minimal',
   // The row, the card's quota and the palette entry of «Account e quote»;
   // the view's own strings come with its chunk (`i18n-accounts-en.ts`).
   'accounts.open': 'Accounts and quotas',
