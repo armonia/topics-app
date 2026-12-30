@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { ClaudeAccount } from './accountQuotas';
-import { foldRows, forecastQuota, percentsOf, quotaAnswer, readQuotaUse, speedOf, weeksOf, withWeek, type QuotaUseDay, type QuotaUseRow } from './quotaUse';
+import { foldedLeft, foldRows, forecastQuota, percentsOf, quotaAnswer, readQuotaUse, speedOf, weeksOf, withWeek, type QuotaUseDay, type QuotaUseRow } from './quotaUse';
 
 const H = 3_600_000;
 const NOW = Date.parse('2026-12-24T12:40:00Z');
@@ -21,6 +21,15 @@ describe('does it last until it renews?', () => {
   test('the account in use ends today, the next one carries the rest', () => {
     const a = quotaAnswer([account('b', 31, 120), account('a', 92, 44, inUse)], pace, NOW);
     expect(a).toMatchObject({ kind: 'lasts', first: { label: 'a', endsAtMs: NOW + 8 * H, next: 'b' } });
+  });
+  test('several end one after the other: the one that reaches its renewal is named', () => {
+    // As it was on 30/12: three end within hours, the fourth reaches its renewal.
+    const four = [account('a', 98, 120, { ...inUse }), account('b', 95, 100, { priority: 3 }), account('c', 94, 90, { priority: 2 }), account('d', 41, 40, { priority: 1 }), account('e', 100, 60)];
+    const a = quotaAnswer(four, pace, NOW);
+    expect(a).toMatchObject({ kind: 'lasts', first: { label: 'a', endsAtMs: NOW + 2 * H, next: 'b', holds: 'd' } });
+    expect(a.kind === 'lasts' && [...a.forecast.endsAt.keys()].sort()).toEqual(['a', 'b', 'c', 'e']);
+    // The next one is the one that holds: one name.
+    expect(quotaAnswer([account('b', 31, 120), account('a', 92, 44, inUse)], pace, NOW)).toMatchObject({ first: { next: 'b', holds: 'b' } });
   });
   test('it lasts when the renewal comes first', () => {
     expect(quotaAnswer([account('a', 42, 44, inUse)], pace, NOW)).toMatchObject({ kind: 'lasts', first: { endsAtMs: null } });
@@ -67,6 +76,13 @@ describe('the week of an account', () => {
   test('an account at rest has its whole week, and no renewal to promise', () => {
     expect(withWeek([account('a', null, null, { dormant: true })], [], NOW)[0]!.week).toEqual({ pct: 0, resetsAtMs: null });
   });
+});
+
+test('the folded accounts: the least left, never «at least 0%»', () => {
+  expect(foldedLeft([64, 20, null])).toEqual({ least: 36 });
+  expect(foldedLeft([100, 100, 41, 88, null])).toEqual({ some: 2 });
+  expect(foldedLeft([100, 100])).toBeNull();
+  expect(foldedLeft([null])).toBeNull();
 });
 
 test('the total in half weeks', () => {

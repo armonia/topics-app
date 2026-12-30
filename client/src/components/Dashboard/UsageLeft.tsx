@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { CircleCheck, CircleHelp, TriangleAlert } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { weekElapsedPct, type ClaudeAccount, type MeteredProvider } from '../../lib/accountQuotas';
-import { tanksOf, type QuotaAnswer } from '../../lib/quotaUse';
+import { foldedLeft, tanksOf, type QuotaAnswer } from '../../lib/quotaUse';
 import type { ReadSource } from '../../lib/readState';
 import { SUCCESS_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import type { QuotaUsePace } from '../../../../shared/quota-use';
@@ -43,11 +43,13 @@ function said(answer: QuotaAnswer, pace: QuotaUsePace | null, switches: boolean,
       body: [back, others.length ? tr(others.length > 1 ? 'quotaUse.left.others' : 'quotaUse.left.other', { names: others.join(tr('quotaUse.and')) }) : ''].filter(Boolean).join(' '),
     };
   }
-  const { label, endsAtMs, resetsAtMs, next } = answer.first;
+  const { label, endsAtMs, resetsAtMs, next, holds } = answer.first;
   const name = label;
   if (endsAtMs !== null && next !== null) {
     const when = endsAtMs <= now ? null : soonText(endsAtMs, now, locale, tr);
-    const then = tr(switches ? 'quotaUse.left.then' : 'quotaUse.left.thenYou', { next });
+    const then = holds !== null && holds !== next
+      ? tr(switches ? 'quotaUse.left.thenHolds' : 'quotaUse.left.thenYouHolds', { holds })
+      : tr(switches ? 'quotaUse.left.then' : 'quotaUse.left.thenYou', { next });
     return { sign: 'ok', title: tr('quotaUse.left.lasts'), body: when ? tr('quotaUse.left.firstEnds', { name, when, then }) : tr('quotaUse.left.firstGone', { name, then }) };
   }
   return { sign: 'ok', title: tr('quotaUse.left.lasts'), body: resetsAtMs === null ? '' : tr('quotaUse.left.spare', { name, when: dayClock(resetsAtMs, locale) }) };
@@ -74,6 +76,7 @@ export function UsageLeft({ accounts, metered, answer, pace, switches, source, n
   const { sign, title, body } = said(answer, pace, switches, spare.map((m) => tr(`quotaUse.provider.${m.provider}`)), now, locale, tr);
   const order = tanksOf(accounts).map((t) => t.label);
   const next = answer.kind === 'lasts' ? answer.first.next : order[1] ?? null;
+  const holds = answer.kind === 'lasts' ? answer.first.holds : null;
   const stateNote = (a: ClaudeAccount) => a.active ? tr('quotaUse.account.inUse') : a.state === 'off' || a.state === 'expired' ? tr(`quotaUse.account.${a.state}`)
     : a.label === next ? tr('quotaUse.account.next') : a.week === null ? tr('quotaUse.account.unread') : '';
   // With several accounts in turn, one ending before its renewal is the plan working: amber is for the end that is near, or for all of them.
@@ -82,7 +85,7 @@ export function UsageLeft({ accounts, metered, answer, pace, switches, source, n
     key: a.name, name: a.label, note: stateNote(a), week: a.week?.pct ?? null, elapsed: weekElapsedPct(a.week?.resetsAtMs ?? null, now), fiveH: a.fiveH?.pct ?? null,
     endsAtMs: endsAt.get(a.label) ?? null, soon: endsSoon(endsAt.get(a.label)), lasts: answer.kind !== 'unknown' && order.includes(a.label), resetsAtMs: a.week?.resetsAtMs ?? null, plan: a.plan,
   });
-  const counts = (a: ClaudeAccount) => a.active || a.label === next || (answer.kind === 'ends' && order.includes(a.label));
+  const counts = (a: ClaudeAccount) => a.active || a.label === next || a.label === holds || (answer.kind === 'ends' && order.includes(a.label));
   const shown = [...accounts].filter(counts).sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label)).map(line);
   const others = [
     ...accounts.filter((a) => !counts(a)).map(line),
@@ -92,7 +95,7 @@ export function UsageLeft({ accounts, metered, answer, pace, switches, source, n
   ];
   const Sign = sign === 'ok' ? CircleCheck : sign === 'warn' ? TriangleAlert : CircleHelp;
   const row = (l: Line) => <AccountRow key={l.key} line={l} open={open.has(l.key)} onToggle={() => toggle(l.key)} now={now} locale={locale} tr={tr} />;
-  const least = others.reduce<number | null>((m, l) => (l.week === null ? m : Math.min(m ?? 100, 100 - l.week)), null);
+  const rest = foldedLeft(others.map((l) => l.week));
   const restOpen = open.has('others');
   return (
     <section data-testid="usage-left" data-answer={answer.kind} data-read="ok" className={`${CARD} overflow-hidden`}>
@@ -119,7 +122,7 @@ export function UsageLeft({ accounts, metered, answer, pace, switches, source, n
             <Name open={restOpen} quiet>{tr(others.length === 1 ? 'quotaUse.otherAccount' : 'quotaUse.otherAccounts', { n: others.length })}</Name>
             <span className={WIDE} />
             <span className={NOT_PHONE} />
-            <span className={`whitespace-nowrap text-right ${QUIET}`}>{least !== null && tr('quotaUse.atLeast', { pct: `${least}%` })}</span>
+            <span className={`whitespace-nowrap text-right ${QUIET}`}>{rest && ('least' in rest ? tr('quotaUse.atLeast', { pct: `${rest.least}%` }) : tr('quotaUse.someLeft', { n: rest.some }))}</span>
             <span className={WIDE} /><span className={NOT_PHONE} /><span className={WIDE} />
           </OpenRow>
           {restOpen && others.map(row)}

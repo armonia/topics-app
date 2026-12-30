@@ -186,7 +186,9 @@ function findOpenQuestion(db: Database, topicId: string, id: string): OpenQuesti
 export function closeQuestionsAnsweredBy(db: Database, sessionKey: string, content: string): string | null {
   const topic = db.prepare("SELECT id FROM topics WHERE session_key = ?").get(sessionKey) as { id: string } | null;
   if (!topic) return null;
-  const answered = listOpenQuestions(db, topic.id).filter((q) => answersOpenQuestion(content, q));
+  // The board is asked only when these words answer something: a message is stored whatever state the board is in.
+  const words = db.prepare("SELECT id, question FROM open_questions WHERE topic_id = ? AND status = 'open'").all(topic.id) as { id: string; question: string }[];
+  const answered = words.some((q) => answersOpenQuestion(content, q)) ? listOpenQuestions(db, topic.id).filter((q) => answersOpenQuestion(content, q)) : [];
   for (const q of answered) closeOpenQuestion(db, topic.id, q.id, "answered");
   return markAnswersDelivered(db, topic.id, content) || answered.length > 0 ? topic.id : null;
 }
