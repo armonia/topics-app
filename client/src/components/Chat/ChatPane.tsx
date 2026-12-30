@@ -1321,7 +1321,6 @@ function ChatPaneComponent({
             />
           </div>
         )}
-        {/* A ground under what may be translucent: the transcript passes behind it. */}
         <div className="foot-ground flow-root">
         {pendingPlan && (
           <PlanApprovalBar
@@ -1371,15 +1370,11 @@ function ChatPaneComponent({
           if (c.startsWith('/') && (await handleSlashCommand(c))) return true;
           return sendMessage(topic.sessionKey, c, options);
         }} othersTyping={othersTyping} othersTypingText={othersTypingText} mentions={mentions} setMentions={setMentions} fastMode={fastMode} onToggleFastMode={toggleFastMode} editingMessage={editingMessage} onCancelEdit={handleCancelEdit} onExportConversation={currentMessages.length > 0 ? handleExportConversation : undefined} providerOverride={providerOverride} onProviderOverrideChange={handleProviderOverrideChange} onProviderOnlyChange={handleProviderOnlyChange} topicsRouting={topicsRouting} onTopicsRoutingChange={handleTopicsRoutingChange} effort={effort} onEffortChange={handleEffortChange} defaultProviderLabel={defaultProviderLabel} pinnedModel={pinnedModel} onUpdateTopic={onUpdateTopic} onMessage={onWSMessage} controlsRef={composerControlsRef} />
-        {/* The phone's button row, when this chat owns its band (`bandOwned` in
-            App): a box at the foot of the block and not a padding, because the
-            block's height is read from `contentRect`, which leaves padding out.
-            Counted there, the band reaches every reader of that height at once:
-            the transcript's trailing spacer (so it scrolls down to the glass
-            and its last message still ends above the composer), the centred
-            composer of an empty chat and the jump-to-bottom
-            button. 0px off the phone, in a project window and with the
-            keyboard open (the row is gone, and so is its height). */}
+        {/* The room this chat owns at the foot of a phone (`bandOwned` in App): a box at
+            the foot of the block and not a padding, because the block's height is read
+            from `contentRect`, which leaves padding out. Counted there, it reaches every
+            reader of that height at once: the transcript's trailing spacer, the centred
+            composer and the jump-to-bottom button. */}
         <div aria-hidden="true" data-testid="chat-band-spacer" style={{ height: `var(${BAND_OWN_PROPERTY}, 0px)` }} />
       </div>
     </div>

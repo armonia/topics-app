@@ -1313,7 +1313,7 @@ export function StandaloneChatGroup({
 
 /**
  * The phone's way back to the list. In a chat the bottom row is off
- * (MOBILE-CHROME-16) and with it the numbers of who waits: this button carries
+ * (MOBILE-CHROME-17) and with it the numbers of who waits: this button carries
  * the bell's own, in its name too. Everywhere else the row says it, and a
  * second copy up here would be the same fact twice.
  */

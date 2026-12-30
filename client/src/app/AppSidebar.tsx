@@ -37,7 +37,7 @@ interface AppSidebarProps {
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
   handleQuickCreateTopic: () => unknown;
   boardInFront: boolean;
-  /** Phone: the screen behind the drawer is a chat, which has no row of buttons (MOBILE-CHROME-16). */
+  /** Phone: the screen behind the drawer is a chat, which has no row of buttons (MOBILE-CHROME-17). */
   chatInFront: boolean;
   handleMobileBoardToggle: () => void;
   waitingCount: number;
