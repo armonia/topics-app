@@ -39,6 +39,7 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync, realpathSync } from "fs"
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { hermetic } from "./fixtures/hermetic";
 import { openSheetLevel } from "./helpers/tab-sheet";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 
@@ -77,9 +78,7 @@ test.describe("In-project split (card c2984ce2)", () => {
   /** Open the project by clicking its project pane (by exact path id). */
   async function openProjectPane(page: import("@playwright/test").Page, path: string) {
     const pane = page.locator(`[data-pane-id="${paneId(path)}"]`).first();
-    await expect(pane).toBeVisible({ timeout: 10000 });
-    // A click on the tab already in front writes in it (TABSHEET-01), over the inner tabs.
-    if ((await pane.getAttribute("data-active")) !== "true") await pane.click();
+    await bringTabForward(pane);
     await expect(projectWindow(page)).toBeVisible({ timeout: 10000 });
   }
 

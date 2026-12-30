@@ -420,7 +420,7 @@ test.describe("Sidebar folders", () => {
   }
 
   for (const [where, size] of [["a desktop", { width: 1440, height: 900 }], ["a phone", { width: 375, height: 812 }]] as const) {
-    test(`TOPIC-FOLDER-03n: a chat between two projects is drawn as their sibling, at both levels, on ${where}`, async ({ page, request }) => {
+    test(`TOPIC-FOLDER-03o: a chat between two projects is drawn as their sibling, at both levels, on ${where}`, async ({ page, request }) => {
       const [one, two, three] = KEPT;
       const chats = [await createTopic(request, `own-sibling-${STAMP}`), await createTopic(request, `own-sibling-in-${STAMP}`)];
       try {
