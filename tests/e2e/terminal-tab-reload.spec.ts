@@ -190,7 +190,7 @@ test.describe.serial("Terminal tab reload", () => {
     // Right-click → "Rinomina" is present for terminal tabs. Disambiguate via
     // its unique title (the sidebar chat rename uses the English "Rename").
     await tab.click({ button: "right" });
-    // The rename row lives in the Tab level of the tab's sheet (TABSHEET-03).
+    // The rename row lives in the «This tab» level of the tab's sheet (TABSHEET-03).
     const rinomina = await revealInTabSheet(page, "tab-sheet-rename");
     await expect(rinomina, "terminal tab menu must offer Rinomina").toBeVisible({
       timeout: 3_000,

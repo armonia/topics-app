@@ -888,6 +888,8 @@ export default defineConfig({
         "**/tab-sheet.spec.ts",
         // The address edited on its tab: a field drawn over the text it replaces, to the half pixel.
         "**/tab-address-field.spec.ts",
+        // The menu of each kind of tab, and the path edited on it: focus and placement on the engine that ships.
+        "**/tab-kind-menus.spec.ts",
         // The title sizes itself to its content inside nested flex boxes and a
         // container query: the engine of the desktop shell has the last word.
         "**/window-title.spec.ts",

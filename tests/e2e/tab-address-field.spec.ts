@@ -76,6 +76,8 @@ test.describe("tabs on top: the field is over the row", () => {
     await seedRow(request, panes, active);
     await goToApp(page);
     const tab = page.locator(`[role="tab"][data-pane-id="${active}"]`);
+    // A device with no memory opens on the first tab: another one is chosen, as a person does.
+    if (active !== panes[0]!.id) await tab.click({ timeout: 20_000 });
     await expect(tab).toHaveAttribute("data-active", "true", { timeout: 20_000 });
     await expect(page.locator(`[data-browser-pane="${active.slice("browser:".length)}"]`).first()).toBeVisible({ timeout: 30_000 });
     return tab;
@@ -170,6 +172,30 @@ test.describe("tabs on top: the field is over the row", () => {
     }, [from, to]);
     expect(await copy(0, URL_SHORT.length)).toEqual({ ours: true, text: URL_FULL });
     expect((await copy(0, 7)).ours, "a part is copied by the browser as it is").toBe(false);
+  });
+
+  test("TABSHEET-01k: a page slow to answer does not take the caret from the address being written", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "TABSHEET-01" });
+    // A pane waits 700 ms for its page, then offers a field of its own. That wait
+    // is held until the address is open, as on a machine that starts slowly.
+    await page.addInitScript(() => {
+      const wait = window.setTimeout.bind(window);
+      const held: Array<() => void> = [];
+      window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) =>
+        (ms === 700 ? (held.push(fn), 0) : wait(fn, ms, ...rest))) as typeof window.setTimeout;
+      (window as unknown as { __graceOver: () => void }).__graceOver = () => { for (const fn of held.splice(0)) fn(); };
+    });
+    // Private: the server's browser refuses it, so nothing else fills the pane.
+    const front = browserPane("front", "Magazzino", "http://192.168.1.50/scaffali");
+    const tab = await row(page, request, [front, OTHER], front.id);
+    await tab.getByTestId("pane-tab-label").click();
+    await expect(addressInput(page)).toBeFocused();
+    await expect(page.getByTestId("browser-new-tab-input"), "still waiting").toHaveCount(0);
+    await page.evaluate(() => (window as unknown as { __graceOver: () => void }).__graceOver());
+    await expect(page.getByTestId("browser-new-tab-input")).toBeVisible({ timeout: 20_000 });
+    await expect(addressInput(page), "the caret stays where the person writes").toBeFocused();
+    await page.keyboard.type("negozio.test");
+    await expect(addressInput(page)).toHaveValue("negozio.test");
   });
 
   test("TABSHEET-01g: a drag is not a click, and a double click on the address is not a rename", async ({ page, request }) => {
