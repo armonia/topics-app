@@ -336,6 +336,7 @@ fn create_card(call: &mut Call, board: &Board, project_id: &str) -> Routed {
             ("topicsRouting", Some(json!(flag(&body, "topicsRouting")))),
             ("blockedByTaskId", text_of("blockedByTaskId")),
             ("blockedByTaskIds", body.get("blockedByTaskIds").filter(|v| v.is_array()).cloned()),
+            ("blockedByPr", body.get("blockedByPr").filter(|v| v.is_number()).cloned()),
             ("reuseBlockerContext", Some(json!(get("reuseBlockerContext") == &json!(true)))),
             ("machineId", machine),
             ("stayLocal", Some(json!(get("stayLocal") == &json!(true)))),
@@ -790,7 +791,8 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
         // Reject re-kicks the SAME agent. A node's card goes back to todo instead.
         let sent_back = !approve && str_of(&task, "status") == Some("in_progress");
         let dispatching = call.has("dispatcher")?;
-        if dispatching && sent_back && truthy(&task["assignedTopicId"]) && !truthy(&call.ports.is_node_card(task.clone())?) {
+        // Nor is a card that waits for a pull request: resuming it starts the very round the wait exists to stop.
+        if dispatching && sent_back && truthy(&task["assignedTopicId"]) && !truthy(&task["blockedByPr"]) && !truthy(&call.ports.is_node_card(task.clone())?) {
             let person = call.constant("PERSON")?;
             let opts = match &reject_comment {
                 Some(id) => json!({ "commentIds": [id], "origin": person }),
@@ -1124,7 +1126,7 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
             if let Some(card) = task.as_ref().filter(|_| dispatching && !is_step) {
                 if str_of(card, "status") == Some("review") && !truthy(&call.ports.is_landed_work(card.clone())?) && !truthy(&card["archived"]) {
                     let id = field(card, "id");
-                    if truthy(&call.ports.is_node_card(card.clone())?) || (!truthy(&card["assignedTopicId"]) && has_pending_delivery(call, &id)) {
+                    if truthy(&call.ports.is_node_card(card.clone())?) || truthy(&card["blockedByPr"]) || (!truthy(&card["assignedTopicId"]) && has_pending_delivery(call, &id)) {
                         let rejected = call.ports.svc_review_decision(json!({ "taskId": id, "by": board.signer, "decision": "reject", "projectId": project_id, "origin": board.origin }))?;
                         call.task_updated(project_id, rejected.clone())?;
                         if str_of(&rejected, "status") == Some("in_progress") && requeue_unbound_reject(call, board, &id, project_id)?.1 {

@@ -503,6 +503,9 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         sets.raw("overflow_skip_machine", &part("machineId"));
         sets.raw("overflow_skip_until", &part("until"));
     }
+    if let Some(Some(pr)) = patch.blocked_by_pr {
+        sets.int("blocked_by_pr", super::assert_pr_number(pr)?);
+    }
     // A single id replaces the whole list, as it always did.
     let blockers: Option<Vec<String>> = match (&patch.blocked_by_task_ids, &patch.blocked_by_task_id) {
         (Some(list), _) => Some(deps::clean_list(list)),
@@ -707,6 +710,11 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
     if let Some(list) = &blockers {
         deps::set_extra_blockers(svc, task_id, list)?;
     }
+    // Taking the wait away goes through its own door: it also frees the chip and the window.
+    if patch.blocked_by_pr == Some(None) {
+        super::clear_pr_blocker(svc, task_id, &svc.ports.now())?;
+    }
+    super::paint_pr_wait(svc, task_id)?;
     if to == Some("todo") {
         deps::assign_agent_in_todo(svc, task_id)?;
     }
