@@ -80,8 +80,11 @@ describe("server program of the desktop app", () => {
   it("says the same words and the same number in the shell and in the Rust server", () => {
     const shell = read("desktop-tauri/src-tauri/src/server_fallback.rs");
     const boot = read("server-rs/src/boot.rs");
-    const code = /const LOCK_HELD: i32 = (\d+);/;
-    expect(shell.match(code)?.[1]).toBe(boot.match(code)?.[1] as string);
+    for (const name of ["LOCK_HELD", "RESTART_ASKED"]) {
+      const code = new RegExp(`const ${name}: i32 = (\\d+);`);
+      expect(shell.match(code)?.[1]).toBeDefined();
+      expect(shell.match(code)?.[1]).toBe(boot.match(code)?.[1] as string);
+    }
     const line = shell.match(/DATABASE_READY: &str = "([^"]+)";/)?.[1] as string;
     expect(boot).toContain(`println!("${line}");`);
   });
