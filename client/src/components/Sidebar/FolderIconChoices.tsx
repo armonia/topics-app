@@ -3,6 +3,7 @@ import { useT } from '../../hooks/useT';
 import { useProjectIcon } from '../Shared/projectIconStore';
 import { FOLDER_GLYPHS, glyphIcon, projectIcon } from '../../lib/folderIcon';
 import type { FolderLogo } from '../../lib/folderDialog';
+import { PressArea } from '../../ui/primitives/Bare';
 import { FolderGlyph } from './FolderGlyph';
 
 interface Choice { icon: string | null; label: string }
@@ -29,8 +30,7 @@ function LogoOption({ logo, ...picking }: Picking & { logo: FolderLogo }) {
 function Option({ icon, label, value, color, onChange }: Picking & Choice) {
   const picked = value === icon;
   return (
-    <button
-      type="button"
+    <PressArea
       role="radio"
       aria-checked={picked}
       aria-label={label}
@@ -39,6 +39,6 @@ function Option({ icon, label, value, color, onChange }: Picking & Choice) {
       className={`flex h-8 w-8 coarse:h-11 coarse:w-11 items-center justify-center rounded-md ${picked ? 'bg-app-hover ring-2 ring-primary' : 'hover:bg-app-hover'}`}
     >
       <FolderGlyph icon={icon} color={color} size={16} />
-    </button>
+    </PressArea>
   );
 }
