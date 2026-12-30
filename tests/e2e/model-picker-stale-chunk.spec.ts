@@ -8,6 +8,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { openNotices } from "./helpers/system-notice";
 import { clickModel, modelDoor } from "./helpers/chat-work";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 // The app's service worker has a fetch handler. Once it controls the page (from
@@ -178,7 +179,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     await goToApp(page);
     // The system menu warms the panel as soon as it mounts, i.e. when the
     // card's menu opens.
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
     await expect.poll(() => hits).toBeGreaterThan(0);
     await expect.poll(() => logged.some((line) => line.includes("failed to evaluate"))).toBe(true);

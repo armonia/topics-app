@@ -35,6 +35,7 @@ import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { presenceSummary, type PresenceCounts } from "../../shared/presence-phrase";
 import { attentionUpdated } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -42,7 +43,7 @@ hermetic(test);
 async function openProfileMenu(page: Page): Promise<Locator> {
   const card = page.getByTestId("identity-me-profile");
   await expect(card).toBeVisible({ timeout: 20_000 });
-  await card.click();
+  await pressUserCard(card);
   const menu = page.getByTestId("profile-menu");
   await expect(menu).toBeVisible({ timeout: 10_000 });
   // The account block used to be a lazy chunk that landed after the panel
@@ -97,7 +98,7 @@ test.describe("il menu utente si apre intero", () => {
         if (menu && !menu.querySelector('[data-testid="account-identity"]')) w.__menuWithoutHeader += 1;
       }).observe(document.body, { childList: true, subtree: true });
     });
-    await card.click();
+    await pressUserCard(card);
     await expect(page.getByTestId("profile-menu").getByTestId("account-identity")).toBeVisible({ timeout: 10_000 });
     const without = await page.evaluate(() => (window as unknown as { __menuWithoutHeader: number }).__menuWithoutHeader);
     expect(without, "batches of DOM changes in which the menu stood without its header").toBe(0);
