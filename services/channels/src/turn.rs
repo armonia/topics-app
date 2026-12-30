@@ -559,8 +559,16 @@ fn note_estimate(db: &Db, turn: Option<i64>, channel: &str, chat: &str, text: &s
 /// 18/12, thread di un cliente: il «Sì» alla domanda di Attilio è finito nel messaggio delle 01:40, lui ha scritto «?»
 /// alle 01:57 e «non mi hai confermato» alle 02:12. Con un messaggio unito dopo, la risposta parte come messaggio nuovo.
 fn joined_after_progress(db: &Db, r: &TurnRow, since: Option<i64>) -> bool {
-    since.is_some_and(|since| taken_steers(db, r).iter().any(|(created, _)| *created >= since))
+    let Some(since) = since else { return false };
+    // `taken_rows`, not `taken_steers`: a message back in the queue must not hide one taken after it
+    let taken = taken_rows(db, r);
+    let c = db.lock().unwrap();
+    taken.iter().any(|q| c.query_row("SELECT created >= ?2 FROM turns WHERE id = ?1", (q.id, since), |x| x.get(0)).unwrap_or(false))
 }
+
+/// How old the first progress message may be for the final answer to be written over it. An edit notifies nobody: past
+/// this, whoever waits has stopped looking and would believe there is no answer.
+const PROGRESS_EDIT_MS: i64 = 60_000;
 
 /// Il turno è un messaggio del proprietario in una chat vera: senza quota aspetta e riparte da solo.
 fn holdable(r: &TurnRow) -> bool {
@@ -3021,7 +3029,7 @@ impl TurnQueue {
             self.busy.lock().unwrap().insert(r.key.clone(), (std::time::Instant::now(), None));
         }
         let (mut progress, mut shown, mut asked): (Option<String>, String, Option<String>) = (None, String::new(), None);
-        // when the turn first showed a progress message (same clock as `turns.created`): see `joined_after_progress`
+        // when the turn first showed a progress message (same clock as `turns.created`): see `joined_after_progress` and `PROGRESS_EDIT_MS`
         let mut progress_since: Option<i64> = None;
         let mut typed = std::time::Instant::now() - Duration::from_secs(60);
         // Scoped: the engine future borrows the row, and the follow handling below mutates it.
@@ -3298,7 +3306,11 @@ impl TurnQueue {
             if joined {
                 note(&self.db, "risposta_dopo_messaggio_unito", &format!("turno:{}", r.id));
             }
-            let fits = final_edits_progress(stream && deliver && !failed && !joined, &ours, &r.channel, &text, final_text.as_deref());
+            let late = stream && deliver && !failed && progress_since.is_some_and(|since| self.now() - since > PROGRESS_EDIT_MS);
+            if late {
+                note(&self.db, "risposta_dopo_attesa", &format!("turno:{}", r.id));
+            }
+            let fits = final_edits_progress(stream && deliver && !failed && !joined && !late,&ours, &r.channel, &text, final_text.as_deref());
             let edited = match final_text.as_deref() {
                 Some(t) if fits => shown == t || self.outbox.progress(&r.channel, &r.chat, thread.as_deref(), Some(h), t).await.is_some(),
                 _ => false,
@@ -4641,6 +4653,27 @@ mod merge_tests {
         assert_ne!(mergeable(&Meta { mcp: crm("https://a.example/mcp"), ..guest(Some("sonnet")) }), mergeable(&Meta { mcp: crm("https://b.example/mcp"), ..guest(Some("sonnet")) }));
         // anche le cartelle: un turno con una cartella in più non si unisce a uno senza
         assert_ne!(mergeable(&base), mergeable(&Meta { paths: vec!["~/Projects/x".into()], ..guest(Some("sonnet")) }), "cartelle diverse sono due turni");
+    }
+
+    #[test]
+    fn a_taken_message_is_seen_behind_one_that_went_back_to_the_queue() {
+        let db = crate::store::open(":memory:").unwrap();
+        let insert = |id: i64, status: &str, error: Option<&str>| {
+            db.lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO turns (id, key, channel, chat, chat_type, text, status, error, created) VALUES (?1, 'k', 'discord', 'c', 'dm', 't', ?2, ?3, ?1)",
+                    (id, status, error),
+                )
+                .unwrap();
+        };
+        insert(1, "running", None);
+        insert(2, "pending", None);
+        insert(3, "unito", Some("steer:1:preso"));
+        let r = TurnRow { id: 1, key: "k".into(), channel: "discord".into(), chat: "c".into(), thread: None, chat_type: "dm".into(), text: "t".into(), meta: Meta::default() };
+        assert!(joined_after_progress(&db, &r, Some(3)));
+        // taken before the progress message was in the chat: the edit stays below it
+        assert!(!joined_after_progress(&db, &r, Some(4)));
     }
 
     #[test]
