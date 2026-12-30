@@ -38,8 +38,10 @@ export interface Written { x: number; middle: number; size: number }
 export const written = (el: Locator): Promise<Written> => el.evaluate((node) => {
   const e = node as HTMLElement;
   const r = e.getBoundingClientRect();
-  const scale = e.offsetHeight > 0 ? r.height / e.offsetHeight : 1;
-  return { x: r.left, middle: r.top + r.height / 2, size: Number.parseFloat(getComputedStyle(e).fontSize) * scale };
+  // From the transform, not from height over `offsetHeight`: that one is rounded to a whole pixel.
+  const { transform, fontSize } = getComputedStyle(e);
+  const scale = transform === "none" ? 1 : new DOMMatrix(transform).a;
+  return { x: r.left, middle: r.top + r.height / 2, size: Number.parseFloat(fontSize) * scale };
 });
 
 /** The field's text stands where `before` stood, at the same size. */

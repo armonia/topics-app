@@ -147,7 +147,7 @@ function overlaps(a: { x: number; y: number; width: number; height: number }, b:
 async function splitTabRight(page: Page, tab: Locator): Promise<void> {
   await expect(tab).toBeVisible({ timeout: 15000 });
   await tab.click({ button: "right" });
-  // The split commands are in the Layout level of the tab's sheet.
+  // The split commands are in the «This tab» level of the tab's sheet.
   const item = (await findRowInTabSheet(page, "Dividi a destra")) ?? page.getByText("Dividi a destra", { exact: true });
   await expect(item).toBeVisible({ timeout: 5000 });
   await item.click();

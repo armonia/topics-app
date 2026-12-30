@@ -18,6 +18,7 @@ import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { appOnThisComputer, clearHome, forgetKey, seedHome } from "./helpers/home-files";
 import { E2E_BASE } from "./helpers/test-server";
+import { carryTerminals } from "./helpers/carry-terminals";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -71,23 +72,6 @@ test.beforeEach(({ page }) => page.addInitScript(() => {
   } catch { /* about:blank has none */ }
 }));
 
-/**
- * Playwright's WebKit refuses the compression the server offers on its sockets
- * («Sec-WebSocket-Extensions header is invalid»): no terminal ever attaches
- * there. The messages of a terminal go through the runner, untouched.
- */
-async function carryTerminals(page: Page): Promise<void> {
-  await page.routeWebSocket(/\/ws\/terminal\//, (inPage) => {
-    const server = new WebSocket(inPage.url());
-    server.binaryType = "arraybuffer";
-    const early: (string | Uint8Array<ArrayBuffer>)[] = [];
-    inPage.onMessage((said) => { const m = typeof said === "string" ? said : new Uint8Array(said); if (server.readyState === WebSocket.OPEN) server.send(m); else early.push(m); });
-    server.onopen = () => { for (const m of early.splice(0)) server.send(m); };
-    server.onmessage = (e: MessageEvent<string | ArrayBuffer>) => inPage.send(typeof e.data === "string" ? e.data : Buffer.from(e.data));
-    server.onclose = () => { void inPage.close(); };
-    inPage.onClose(() => server.close());
-  });
-}
 test.beforeEach(async ({ page, browserName }) => { if (browserName === "webkit") await carryTerminals(page); });
 
 const seed = (request: APIRequestContext, panes: SeededPane[]) => seedPaneStore(request, () => ({

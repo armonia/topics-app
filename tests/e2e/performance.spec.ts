@@ -356,7 +356,7 @@ test.describe('PERF-01 — Layout Stability & Visual Quality', () => {
     const cls = await measureCLS(page, async () => {
       await tab.click({ button: 'right' });
       // The split is a row of the tab's sheet (TABSHEET-01), on its first level
-      // or in its Layout level.
+      // or in its «This tab» level.
       const splitOption = (await findRowInTabSheet(page, 'Dividi a destra')) ?? page.getByText('Dividi a destra', { exact: true });
       await expect(splitOption).toBeVisible({ timeout: 5_000 });
       await splitOption.click();
