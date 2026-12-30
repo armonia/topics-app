@@ -4260,7 +4260,8 @@ dei comandi, con il fuoco sulla prima voce, senza nessun campo dell'indirizzo e
 senza suggerimenti. Dal campo i tre puntini SHALL restare visibili e portare ai
 comandi.
 
-**Il campo È la tab.** L'indirizzo si modifica dov'è scritto. Sullo schermo SHALL
+**Il campo È la tab.** L'indirizzo si modifica dov'è scritto, e intorno alle parole NON SHALL esserci nessun riquadro:
+è l'unico campo della sua superficie. Sul telefono la riga SHALL tenere il colore della testata. Sullo schermo SHALL
 esserci un campo solo. Il testo nel campo SHALL avere la stessa x, la stessa y e lo
 stesso corpo dell'indirizzo che la tab mostrava; dove la tab non lo mostra, SHALL
 partire da dove partiva il nome. Il nome, quando c'è posto, SHALL restare accanto
@@ -4278,8 +4279,9 @@ del suo indirizzo comincia così: è quella che Invio apre. Una somiglianza più
 larga SHALL restare sotto la ricerca.
 
 **La larghezza.** Mentre si modifica, la tab SHALL allargarsi verso destra SOPRA le
-vicine, che NON SHALL muoversi né cambiare larghezza, fino a 640 px o al posto che
-c'è. Quando a destra ce n'è meno di 420, SHALL crescere verso sinistra: è l'unico
+vicine, che NON SHALL muoversi né cambiare larghezza, fino a circa 640 px o al posto
+che c'è. Nessuna vicina SHALL restare tagliata a metà: il campo si ferma prima di lei, se
+tiene almeno 420, oppure la copre intera. Quando a destra ce n'è meno di 420, SHALL crescere verso sinistra: è l'unico
 caso in cui il testo si sposta, insieme alla sua tab. NON SHALL mai coprire la
 colonna né uscire dalla finestra.
 
@@ -4328,7 +4330,7 @@ Alla chiusura il fuoco SHALL tornare sulla tab.
 #### Scenario: la tab si allarga e le vicine stanno ferme
 - **GIVEN** dodici tab in una barra larga, la prima attiva
 - **WHEN** l'utente fa clic su di lei
-- **THEN** la tab è larga 640 px dallo stesso bordo sinistro
+- **THEN** la tab è larga almeno 420 px dallo stesso bordo sinistro e finisce sul bordo di una tab
 - **AND** ogni altra tab ha la stessa x e la stessa larghezza di prima
 - **WHEN** l'utente preme Esc
 - **THEN** la tab è larga come prima, il suo testo è quello di prima e il fuoco è sulla tab
