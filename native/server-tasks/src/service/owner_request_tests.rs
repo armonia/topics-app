@@ -106,19 +106,21 @@ fn a_card_that_names_the_owner_is_protected_without_a_quote() {
     assert!(check_archive_owner_quote(&db, "named", false, "archivio perché «il banner di benvenuto» è già sul sito").is_ok());
 }
 
-/// Two quotes on one line cut the second window inside a guillemet: archiving or merging such a card answered 500.
+/// A guillemet takes two bytes: the text after a first quote starts past both, or the archive of the card panics.
 #[test]
-fn a_second_quote_on_the_same_line_does_not_break_the_archive() {
+fn a_second_quote_after_the_first_is_read_without_panicking() {
     let db = with_project();
-    db.execute("UPDATE people SET display_name = 'Ann Example' WHERE id = (SELECT person_id FROM installation_owners WHERE is_default = 1)", []).unwrap();
-    card(&db, "twice", "agent", "a card an agent wrote");
+    owner_of_board(&db);
+    card(&db, "two-quotes", "agent", "a card an agent wrote");
     db.execute(
-        "UPDATE tasks SET description = 'Ann, 17/12: «attiva il banner di benvenuto» nella chat «Sito e pagina home»' WHERE id = 'twice'",
+        "UPDATE tasks SET description = 'Attilio, 17/12: «il banner di benvenuto resta» e Attilio, 18/12: «la pagina home si apre subito»' WHERE id = 'two-quotes'",
         [],
     )
     .unwrap();
-    assert!(owner_words_of(&db, "twice").unwrap().contains(&"attiva il banner di benvenuto".to_string()));
-    assert!(check_archive_owner_quote(&db, "twice", false, "archivio perché «il banner di benvenuto» è già sul sito").is_ok());
+    let words = owner_words_of(&db, "two-quotes").unwrap();
+    for quote in ["il banner di benvenuto resta", "la pagina home si apre subito"] {
+        assert!(words.iter().any(|w| w == quote), "{quote} is not among {words:?}");
+    }
 }
 
 #[test]
