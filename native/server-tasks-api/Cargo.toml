@@ -7,6 +7,7 @@ license = "MIT"
 description = "The task and board routes of the Topics server (voice tasks-routes), with every neighbour behind a trait."
 
 [dependencies]
+topics-server-shared = { path = "../server-shared" }
 # What JavaScript does to text, numbers, dates and values, written once.
 topics-server-js = { path = "../server-js" }
 # Database reads and the number and time formats of JavaScript.

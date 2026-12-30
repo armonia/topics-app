@@ -170,7 +170,7 @@ fn topic_is_node_run(env: &Env, topic: &str) -> Answer {
     Ok(json!(found.is_some()))
 }
 
-const ASK_CLASSES: [&str; 8] = ["visual", "money", "public", "people", "irreversible", "decision", "technical", "system"];
+use topics_server_shared::shared::ask_class::ASK_CLASSES;
 
 /// `parseReservedAskClasses`: a JSON list or words separated by commas.
 fn reserved_ask_classes(env: &Env) -> Answer {

@@ -39,8 +39,7 @@ use crate::App;
 
 /// `MAX_SEEN_ITEMS` of `server/routes/attention.ts`.
 const MAX_SEEN_ITEMS: usize = 500;
-/// `WAITING_KINDS` of `shared/waiting-kind.ts`.
-const WAITING_KINDS: [&str; 4] = ["decisione", "spesa", "pubblico", "vista"]; // allow-italian: the hub's wire values
+use topics_server_shared::shared::waiting_kind::WAITING_KINDS;
 /// `HUB_DEFAULT_URL` of `server/routes/hub.ts`.
 const HUB_DEFAULT_URL: &str = "http://127.0.0.1:3360";
 const AGING_EVERY: Duration = Duration::from_secs(10 * 60);

@@ -19,8 +19,7 @@ use crate::wire::tasks::Board;
 use crate::wire::tasks_api::{checks_refusal, queue_gate};
 use crate::App;
 
-/// `UNASSIGNED_PROJECT_ID`: the board of the cards without a project.
-const UNASSIGNED: &str = "_none";
+use topics_server_shared::server::mention_facts::UNASSIGNED;
 
 /// `resolveSession(sessionKey)?.projectId` of `routes/tasks.ts`.
 struct SessionBoards {

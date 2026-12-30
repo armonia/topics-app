@@ -7,20 +7,7 @@ const COMPRESS_THRESHOLD: usize = 512;
 /// Larger than any row ever stored; a blob claiming more is refused.
 const MAX_DECODED: u64 = 512 * 1024 * 1024;
 
-/// `MACHINE_ROW_KINDS` of `shared/prompt-number.ts`: the marks the SQL readers
-/// find with `LIKE`, so a row carrying one stays plain text.
-const MACHINE_ROW_KINDS: [&str; 10] = [
-    "goal-nudge",
-    "hook-nudge",
-    "goal-stop",
-    "dispatched-envelope",
-    "machine-stop",
-    "background-notice",
-    "process-exit",
-    "subagent-result",
-    "scheduled-job",
-    "card-born",
-];
+use topics_server_shared::shared::prompt_number::MACHINE_ROW_KINDS;
 
 /// The two marks a message between sessions carries: its sender and receiver push
 /// the row past the threshold, and a steered row packed into a blob slips past the

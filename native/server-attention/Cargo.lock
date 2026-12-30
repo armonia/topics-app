@@ -3468,6 +3468,7 @@ dependencies = [
  "topics-server-core",
  "topics-server-js",
  "topics-server-metering",
+ "topics-server-shared",
  "tower",
  "url",
 ]

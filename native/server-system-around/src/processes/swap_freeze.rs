@@ -24,7 +24,7 @@ pub use rules::{one_line, pick_victim, thaw_reason, ThawInput};
 pub use topics_server_shared::shared::swap_freeze::FREEZE_MIN_GB;
 pub use topics_server_shared::shared::swap_freeze::FREEZE_MIN_CORES;
 pub use topics_server_shared::shared::swap_freeze::FREEZE_MAX_MS;
-pub const FREEZES_PER_TREE: i64 = 2;
+pub use topics_server_shared::shared::swap_freeze::FREEZES_PER_TREE;
 pub use topics_server_shared::shared::swap_freeze::NO_EFFECT_RATIO;
 pub use topics_server_shared::shared::swap_freeze::NO_EFFECT_FROM_MS;
 pub use topics_server_shared::shared::swap_freeze::NO_EFFECT_TO_MS;

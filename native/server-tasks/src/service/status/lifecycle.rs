@@ -13,8 +13,7 @@ use crate::pure::js_text;
 use crate::service::core::*;
 use crate::service::{comments, mapping};
 
-/// `AGENT_WAIT_WINDOW_MINUTES` of `shared/agent-wait-cap.ts`.
-const AGENT_WAIT_WINDOW_MINUTES: [i64; 4] = [15, 60, 360, 1440];
+use topics_server_shared::shared::agent_wait_cap::AGENT_WAIT_WINDOW_MINUTES;
 const AGENT_WAIT_STREAK_CAP: i64 = AGENT_WAIT_WINDOW_MINUTES.len() as i64 + 1;
 
 fn flag(args: &Value, key: &str) -> bool {
@@ -362,7 +361,7 @@ fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&s
         if machine {
             asked
         } else {
-            asked.max(window)
+            asked.max(window.into())
         }
     });
     // `waitNote` of `shared/person-copy.ts`.

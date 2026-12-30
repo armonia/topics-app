@@ -11,7 +11,7 @@ use super::*;
 use crate::remote_node_empty::return_empty_node_run_to_todo;
 use crate::support::utf16_prefix;
 
-const NO_BRANCH_REQUEUE_NOTE: &str = "Ramo non consegnato dal nodo"; // allow-italian: board comment text
+use topics_server_shared::shared::person_copy::NO_BRANCH_REQUEUE_NOTE;
 
 /// What `plantBranch` answered.
 #[derive(Debug, Clone, Default)]
@@ -257,7 +257,7 @@ impl RemoteNodeLane {
             }
         }
         let bounced = self.ports.node_pre_review_bounces(&self.comments(task_id));
-        if let Some(red) = red.as_deref().filter(|_| bounced < MAX_AUTO_BOUNCES) {
+        if let Some(red) = red.as_deref().filter(|_| bounced < MAX_AUTO_BOUNCES as i64) {
             let sent_back = self.host.release_and_emit(&requeue_args(task_id)).and_then(|_| {
                 let content = self.ports.node_pre_review_red_message(bounced + 1, red);
                 self.host.add_comment(&json!({ "taskId": task_id, "author": "system", "content": content }))

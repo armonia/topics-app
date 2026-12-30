@@ -4086,6 +4086,7 @@ dependencies = [
  "topics-server-core",
  "topics-server-js",
  "topics-server-metering",
+ "topics-server-shared",
  "tower",
  "url",
 ]
@@ -4202,6 +4203,7 @@ dependencies = [
  "topics-gate",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
  "unicode-normalization",
  "uuid",
  "zstd 0.13.6",
@@ -4777,6 +4779,7 @@ dependencies = [
  "tokio",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
 ]
 
 [[package]]
@@ -4848,6 +4851,7 @@ dependencies = [
  "topics-server-core",
  "topics-server-files",
  "topics-server-js",
+ "topics-server-shared",
  "zstd 0.13.6",
 ]
 

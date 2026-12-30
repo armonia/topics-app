@@ -37,7 +37,7 @@ pub fn one(db: &Connection, request: &Request, id: &str) -> Answer {
 }
 
 const DEFAULT_KEYS: [&str; 5] = ["provider", "model", "effort", "fast", "subagentModel"];
-const SUBAGENT_MODELS: [&str; 5] = ["inherit", "sonnet", "opus", "fable", "haiku"];
+use topics_server_shared::shared::subagent_models::SUBAGENT_MODELS;
 
 /// The five columns of one layer, `fast` as a boolean.
 fn layer(row: &rusqlite::Row<'_>) -> rusqlite::Result<[Value; 5]> {

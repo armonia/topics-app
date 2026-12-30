@@ -14,6 +14,7 @@ name = "driver_worktrees"
 path = "src/bin/driver.rs"
 
 [dependencies]
+topics-server-shared = { path = "../server-shared" }
 # What JavaScript does to text, numbers, dates and values, written once.
 topics-server-js = { path = "../server-js" }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }

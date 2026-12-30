@@ -19,7 +19,7 @@ use topics_server_worktrees::lifecycle as worktrees;
 const CLAUDE_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 const CODEX_EFFORTS: &[&str] = &["none", "minimal", "low", "medium", "high", "xhigh", "ultra"];
 const UNITS: &[&str] = &["pct", "points", "currency"];
-const ASK_CLASSES: &[&str] = &["visual", "money", "public", "people", "irreversible", "decision", "technical", "system"];
+use topics_server_shared::shared::ask_class::ASK_CLASSES;
 use topics_server_shared::server::autonomy_mode::DEFAULT_PERMISSION_MODE;
 
 /// What the validation reads of this computer.

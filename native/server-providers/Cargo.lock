@@ -3723,6 +3723,7 @@ dependencies = [
  "topics-gate",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
  "unicode-normalization",
  "uuid",
  "zstd",

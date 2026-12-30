@@ -29,7 +29,7 @@ const TITLE_CACHE: usize = 256;
 
 const CODEX_EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "ultra"];
 const MUSE_EFFORTS: [&str; 8] = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
-const EFFORT_TIERS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+use topics_server_shared::shared::effort::EFFORT_TIERS;
 
 /// The job quota of the metering area, when it is installed.
 pub type QuotaSource = Arc<dyn Fn() -> Option<Arc<JobQuota>> + Send + Sync>;

@@ -255,8 +255,8 @@ pub fn projects_inside_worktrees<'a>(projects: &'a [CanonicalProjectRow], deps: 
 
 // ── Which folders are projects ───────────────────────────────────────────────
 
-const SKIP_DIRS: [&str; 4] = ["node_modules", "memory", "backups", "test-results"];
-const PROJECT_MARKERS: [&str; 15] = [
+pub const SKIP_DIRS: [&str; 4] = ["node_modules", "memory", "backups", "test-results"];
+pub const PROJECT_MARKERS: [&str; 15] = [
     ".git", "package.json", "CLAUDE.md", "Cargo.toml", "go.mod", "pyproject.toml", "Makefile", "README.md", "tsconfig.json",
     "requirements.txt", "Dockerfile", "index.html", "server.ts", "server.py", "server.js",
 ];

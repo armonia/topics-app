@@ -176,8 +176,7 @@ pub const CHIP_DELIVERED: &str = "delivered";
 pub const CHIP_FAILED: &str = "failed";
 pub const CHIP_BLOCKED: &str = "blocked";
 pub const CHIP_WAITING: &str = "waiting";
-/// `PARKED_WAITED_OUT` of the board contract.
-pub const PARKED_WAITED_OUT: &str = "waited_out";
+pub use topics_server_shared::shared::waits_on_person::PARKED_WAITED_OUT;
 
 /// Why a dependent parks on a blocker's session with another routing.
 pub fn reused_session_route_reason(conflict: &str) -> Option<&'static str> {

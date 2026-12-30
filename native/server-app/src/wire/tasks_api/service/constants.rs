@@ -9,8 +9,7 @@ use topics_server_tasks::pure::board_base::TASK_STATUSES;
 use topics_server_tasks::side::cards::workflow::{STAGE_CI, WORKFLOW_COLUMNS};
 use topics_server_tasks::side::runs::ask_routing::DEAD_QUESTION_LINE;
 
-/// `ASK_CLASSES` of `shared/ask-class.ts`.
-pub(super) const ASK_CLASSES: [&str; 8] = ["visual", "money", "public", "people", "irreversible", "decision", "technical", "system"];
+pub(super) use topics_server_shared::shared::ask_class::ASK_CLASSES;
 
 /// `WORKFLOW_COLUMNS` with the labels of `STATUS_COLUMN_LABEL` (`shared/workflow.ts`).
 fn columns() -> Vec<Value> {
