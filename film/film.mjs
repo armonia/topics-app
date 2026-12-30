@@ -266,8 +266,8 @@ async function quickLook() {
     select file "Bozza della pagina.png" of w
   end tell`]));
   await sleep(2500);
-  const film = record('quicklook', 7);
-  await sleep(2500);
+  const film = record('quicklook', 11);
+  await sleep(6000);
   say('open', tool('key', 49));
   await sleep(1500);
   say('close', tool('key', 49));
