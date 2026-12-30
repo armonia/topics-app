@@ -294,6 +294,10 @@ export const diffFocusPath = (focus: string | null | undefined): string | null =
  */
 export const CHIP_STACK = '@max-[41rem]:min-w-0 @max-[41rem]:max-w-24 @max-[41rem]:flex-1 @max-[41rem]:shrink @max-[41rem]:flex-col @max-[41rem]:justify-center @max-[41rem]:gap-0.5 @max-[41rem]:px-0.5';
 export const CHIP_CHEVRON = 'h-3 w-3 shrink-0 text-app-text-muted @max-[41rem]:hidden';
+/** The two ways a chip says itself: the phrase beside the glyph, or the short word under it. */
+export const CHIP_PHRASE = 'truncate @max-[41rem]:hidden';
+export const CHIP_WORD = 'hidden w-full truncate text-center text-mini leading-none @max-[41rem]:block';
+export const CHIP_DOT = 'h-1.5 w-1.5 shrink-0 rounded-full @max-[41rem]:my-0.75';
 
 /**
  * Da quanti caratteri in su il riassunto di una card in review si RIPIEGA.

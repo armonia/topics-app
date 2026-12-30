@@ -8,7 +8,7 @@ import { ZoomableImage } from '../Shared/ImageLightbox';
 import { boardApi, boardDrafts, AUTO_PROJECT_ID, STATUS_LABEL, UNASSIGNED_PROJECT_ID, type BoardProjectRef, type BoardSettings, type LinkProposal, type TaskStatus } from '../../lib/board';
 import { addBoardProject, loadBoardProjects, projectNameFromId, useBoardProjects, useNewProjectDir } from '../../lib/boardProjectsStore';
 import { writeCursor, markActiveComposer, restoreCursor } from '../../lib/composerCursor';
-import { CHIP_CHEVRON, CHIP_STACK, COMPOSER_CURSOR_KEY, PRIORITY_DOT, priorityLabel, PRIORITY_ORDER } from './constants';
+import { CHIP_CHEVRON, CHIP_DOT, CHIP_PHRASE, CHIP_STACK, CHIP_WORD, COMPOSER_CURSOR_KEY, PRIORITY_DOT, priorityLabel, PRIORITY_ORDER } from './constants';
 import { autoGrow } from './format';
 import { useTaskModelTrigger } from '../../hooks/useTaskModelTrigger';
 import { StatusIcon } from './atoms';
@@ -49,8 +49,8 @@ type BirthStatus = Extract<TaskStatus, 'todo' | 'backlog'>;
 /** What a chip says: its value on a wide row; on a narrow one the value if somebody chose it, or else the name of the choice. */
 function ChipWord({ long, short }: { long: string; short: string }) {
   return <>
-    <span className="truncate @max-[41rem]:hidden">{long}</span>
-    <span className="hidden w-full truncate text-center text-mini leading-none @max-[41rem]:block">{short}</span>
+    <span className={CHIP_PHRASE}>{long}</span>
+    <span className={CHIP_WORD}>{short}</span>
   </>;
 }
 
@@ -768,7 +768,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               title={prio !== null ? tr('board.composer.priorityNamedTitle', { label: priorityLabel(tr, prio)! }) : tr('board.composer.priorityAutoTitle')}
               className={`flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 ${CHIP_STACK}`}
             >
-              <span className={`h-1.5 w-1.5 shrink-0 rounded-full @max-[41rem]:my-0.75 ${prio !== null ? PRIORITY_DOT[prio] : 'border border-app-text-faint'}`} />
+              <span className={`${CHIP_DOT} ${prio !== null ? PRIORITY_DOT[prio] : 'border border-app-text-faint'}`} />
               <ChipWord long={prio !== null ? priorityLabel(tr, prio)! : tr('board.composer.priorityAutoChip')} short={prio !== null ? priorityLabel(tr, prio)! : tr('board.task.priority')} />
               <ChevronDown className={CHIP_CHEVRON} />
             </button>
