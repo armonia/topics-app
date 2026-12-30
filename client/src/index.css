@@ -3779,6 +3779,18 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
   }
 }
 
+/* The rows of a loading chat, once it is late (`LateRows.tsx`, which sets the
+   delay). `visibility` too: what is not seen yet is not there for a reader either. */
+.late-rows {
+  animation: lateRows var(--motion-fast) var(--ease-standard) backwards;
+}
+@keyframes lateRows {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 /* Staggered message appear */
 @keyframes messageSlideIn {
   from {
@@ -4086,8 +4098,15 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
    readable when it comes back, not pinned at opacity 0. */
 /* A question born while the window is away must be there when it is looked at. */
 .anims-paused .deck-enter,
+.anims-paused .late-rows,
 .anims-paused .stream-fade {
   animation: none !important;
+}
+/* Switched off, the loading rows would show at once: the flash they are kept back
+   for. A window that is not in use does without them, and their wait starts when
+   it is looked at. */
+.anims-paused .late-rows {
+  visibility: hidden;
 }
 
 /* `scrollbar-auto-hide` — desktop polish: scrollbars only paint on hover/focus */

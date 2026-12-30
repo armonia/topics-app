@@ -12,7 +12,7 @@ pub(crate) fn call(svc: &TaskService, name: &str, args: &Value) -> Answer {
             .and_then(|a| svc.add_comment(&a))
             .and_then(to_value),
         "recheckRecentDeliveries" => svc.recheck_recent_deliveries(s("sinceIso")).and_then(to_value),
-        "claimInterruption" => svc.claim_interruption(s("taskId"), s("note"), o("by"), o("slot")).and_then(to_value),
+        "claimInterruption" => svc.claim_interruption(s("taskId"), s("note"), o("by"), args.get("slot")).and_then(to_value),
         "pendingReopen" => svc.pending_reopen(s("taskId")).and_then(to_value),
         "claimNudge" => svc.claim_nudge(s("taskId"), s("text")).and_then(to_value),
         "markInterrupted" => {

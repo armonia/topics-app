@@ -106,6 +106,23 @@ fn a_card_that_names_the_owner_is_protected_without_a_quote() {
     assert!(check_archive_owner_quote(&db, "named", false, "archivio perché «il banner di benvenuto» è già sul sito").is_ok());
 }
 
+/// A guillemet takes two bytes: the text after a first quote starts past both, or the archive of the card panics.
+#[test]
+fn a_second_quote_after_the_first_is_read_without_panicking() {
+    let db = with_project();
+    owner_of_board(&db);
+    card(&db, "two-quotes", "agent", "a card an agent wrote");
+    db.execute(
+        "UPDATE tasks SET description = 'Attilio, 17/12: «il banner di benvenuto resta» e Attilio, 18/12: «la pagina home si apre subito»' WHERE id = 'two-quotes'",
+        [],
+    )
+    .unwrap();
+    let words = owner_words_of(&db, "two-quotes").unwrap();
+    for quote in ["il banner di benvenuto resta", "la pagina home si apre subito"] {
+        assert!(words.iter().any(|w| w == quote), "{quote} is not among {words:?}");
+    }
+}
+
 #[test]
 fn a_name_that_is_not_the_owners_does_not_protect_the_card() {
     let db = with_project();

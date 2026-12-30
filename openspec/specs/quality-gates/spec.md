@@ -1537,6 +1537,13 @@ come rosso vero quando almeno un altro job rosso non ha mai avuto un runner.
 #### Scenario: un gruppo della merge queue affamato
 - **THEN** nessun rilancio
 
+Vale anche per il rilascio dell'app (`Auto-bump`): senza un Mac la versione resta in bozza e nessuno la riceve. Lì
+il giro successivo è sempre più nuovo e non pubblica niente, quindi NON SHALL contare come superamento. Un rilascio
+più nuovo già partito sì: ripubblicare il vecchio lo renderebbe l'ultimo per tutti.
+
+#### Scenario: il Mac del rilascio non arriva mai
+- **THEN** il rilascio SHALL essere rilanciato, se nessun rilascio più nuovo è partito
+
 Un job annullato con l'annotazione «exceeded the maximum execution time» SHALL contare come affamato quando
 l'unico passo annullato o fallito è `actions/checkout`: non ha giudicato niente. Una scadenza in un altro passo e
 un annullamento a mano restano rossi. Il 26/12 `unit-scope` (301 s) e `changes` (605 s) restarono fermi sul

@@ -1005,6 +1005,7 @@ describe("lifecycle hooks", () => {
       { config: [{ event: "post-tool", cmd: "echo '{\"hookSpecificOutput\":{\"additionalContext\":\"one\"}}'" }, { event: "post-tool", cmd: "echo bad >&2; exit 1" },
           { event: "post-tool", cmd: "echo '{\"hookSpecificOutput\":{\"additionalContext\":\"two\"}}'" }], events: [["post-tool", {}]] },
       { config: [{ event: "turn-end", cmd: "echo plain" }, { event: "turn-end", cmd: "echo '{\"decision\":\"block\",\"reason\":\"again\"}'" }, { event: "turn-end", cmd: "exit 1" }], events: [["turn-end", { stop_hook_active: true }]] },
+      { config: [{ event: "turn-end", cmd: "echo '{\"decision\":\"block\",\"reason\":\"when\"}'" }, { event: "turn-end", cmd: "echo '{\"decision\":\"block\",\"reason\":\"card\"}'", endOfWork: true }, { event: "turn-end", cmd: "echo red >&2; exit 1" }], events: [["turn-end", {}]] },
       { config: [{ event: "task-deliver", cmd: "cat >&2; exit 1" }], events: [["task-deliver", { session_id: "s", cwd: ROOT, n: 1.0 }]] },
       { config: [{ event: "task-deliver", cmd: "exit 1" }], events: [["task-deliver", { cwd: "/no/such/dir" }]] },
       { config: [{ event: "task-deliver", cmd: "sleep 5", timeoutMs: 300 }], events: [["task-deliver", {}]] },

@@ -11,8 +11,8 @@ import { testTmpDir } from "../../tests/integration/helpers";
 import { beginAsk, endAsk } from "../lib/ask-user-bridge";
 import { awaitingPersonSince } from "../lib/awaiting-person";
 import { createTurnLedger } from "../lib/turn-ledger";
-import { createTurnCeiling, turnCeilingDefaults } from "../services/turn-ceiling";
-import { heatReading, heldTurnFile, openTurnSessions, PERSON_WAITS_MS, personWaits } from "./turn-ceiling-wiring";
+import { createTurnCeiling, setSharedTurnCeiling, sharedTurnCeiling, turnCeilingDefaults } from "../services/turn-ceiling";
+import { heatReading, heldTurnFile, openTurnSessions, PERSON_WAITS_MS, personWaits, wireTurnCeiling } from "./turn-ceiling-wiring";
 
 const ROOT = testTmpDir("turn-ceiling-wiring");
 afterAll(() => { rmSync(ROOT, { recursive: true, force: true }); });
@@ -73,6 +73,30 @@ describe("what the line reads of the server", () => {
     expect(read({})).toEqual({ cpuPct: 70, busy: true, atLimit: null });
     expect(read({ memoryPressure: true }).atLimit).toContain("memory");
     expect(read({ thermal: 2 }).atLimit).toContain("hot");
+  });
+});
+
+describe("the cost of counting the places", () => {
+  // @covers TURN-CEILING-09
+  test("twenty turns asking at once read each open chat once", () => {
+    let reads = 0;
+    const db = { query: () => ({ get: () => { reads += 1; return null; } }) } as unknown as Database;
+    const saved = { off: process.env.TOPICS_MAX_ACTIVE_TURNS, e2e: process.env.TOPICS_E2E, data: process.env.DATA_DIR };
+    process.env.DATA_DIR = ROOT;
+    delete process.env.TOPICS_MAX_ACTIVE_TURNS;
+    delete process.env.TOPICS_E2E;
+    wireTurnCeiling({ activeStreams: new Map([["topic:a", true], ["topic:b", true]]), turnLedger: createTurnLedger(), broadcast: () => {}, db });
+    try {
+      for (let i = 0; i < 20; i++) sharedTurnCeiling()!.tryAdmit(`topic:waiting-${i}`);
+      expect(reads).toBe(2);
+    } finally {
+      sharedTurnCeiling()!.stop();
+      setSharedTurnCeiling(null);
+      if (saved.off != null) process.env.TOPICS_MAX_ACTIVE_TURNS = saved.off;
+      if (saved.e2e != null) process.env.TOPICS_E2E = saved.e2e;
+      if (saved.data != null) process.env.DATA_DIR = saved.data;
+      else delete process.env.DATA_DIR;
+    }
   });
 });
 

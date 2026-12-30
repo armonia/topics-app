@@ -24,6 +24,7 @@
  * @covers KANBAN-75
  * @covers KANBAN-91
  * @covers THREAD-08
+ * @covers THREAD-09
  */
 import { describe, it, expect, setSystemTime, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -397,6 +398,21 @@ describe("a held card across restarts", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]).not.toContain("Server ripartito");
     expect(h.task("asking").status).toBe("in_progress");
+  });
+
+  it("three boots 35 minutes apart with the switch off leave one note", async () => {
+    const h = harness();
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+    heldCard(h.db, "off");
+    h.db.run("UPDATE tasks SET dispatch_state = 'working' WHERE id = 'off'");
+    const t0 = Date.now();
+    let d = h.dispatcher;
+    for (let boot = 0; boot < 3; boot++) {
+      setSystemTime(new Date(t0 + boot * 35 * 60_000));
+      if (boot > 0) d = h.restart();
+      await d.reconcile({ reason: "boot" });
+    }
+    expect(h.serviceNotes("off").filter((c) => c.startsWith("Dispatch spento"))).toHaveLength(1);
   });
 
   it("the disk floor across boots, with other figures each time: one note, the current one (memory writes none, KANBAN-97)", async () => {

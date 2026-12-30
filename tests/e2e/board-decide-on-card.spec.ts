@@ -138,6 +138,7 @@ for (const size of SIZES) {
       await field.fill("Il prezzo del secondo va a capo");
       const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/tasks/${scene.ids.prices}/review`));
       // With a keyboard the words leave with Enter, with a finger from the button.
+      await expect(card(page, "prices").getByTestId("card-reply-send"), "the words are in the card").toBeEnabled();
       if (size.touch) await card(page, "prices").getByTestId("card-reply-send").click();
       else await field.press("Enter");
       expect((await sent).postDataJSON()).toEqual({ decision: "reject", comment: "Il prezzo del secondo va a capo" });

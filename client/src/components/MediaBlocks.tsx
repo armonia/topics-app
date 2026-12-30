@@ -312,7 +312,8 @@ function MediaVideo({ path, gone }: { path: string; gone: null | undefined }) {
   if (turned || size?.[0] === 0) return <MediaAudio path={path} />;
   return (
     <span data-testid="media-video" className="block my-1">
-      <span className="block max-w-full rounded-lg overflow-hidden bg-app-hover dark:bg-elevated" style={clipBoxStyle(size)}>
+      {/* The player is out of the flow: in it a percentage height is solved again at every nested flex box above, and WebKit hangs on the board. */}
+      <span className="relative block max-w-full rounded-lg overflow-hidden bg-app-hover dark:bg-elevated" style={clipBoxStyle(size)}>
         <ClipPlayer
           src={getMediaUrl(path)}
           name={getFileName(path)}

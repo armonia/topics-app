@@ -6,7 +6,7 @@
  * @covers CHAT-NTOOL-11
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
@@ -108,7 +108,8 @@ describe.skipIf(process.platform === "win32")("the processes a chat leaves runni
   }, 30_000);
 
   test("a reused pid is not the chat's", async () => {
-    const pid = await leave("topic:reused");
+    // It names no chat: only the stale row could tie it to this one.
+    const pid = await leave("topic:reused", "env -u TOPICS_SESSION_KEY");
     getDatabase().run("UPDATE chat_processes SET started = 'another' WHERE pid = ?", [pid]);
     expect((await bash("topic:reused", `kill ${pid}`)).content).toContain("refused");
     archive("topic:reused");
@@ -137,5 +138,59 @@ describe.skipIf(process.platform === "win32")("the processes a chat leaves runni
     archive("topic:archived");
     expect(await gone(pid)).toBe(true);
     expect(alive(service)).toBe(true);
+  }, 30_000);
+
+  // The shell of a CLI such as Claude Code: it names the chat and records nothing.
+  test("archiving the chat stops a server whose parent died, though nothing recorded it", async () => {
+    const serve = "Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('ok') })";
+    // A checkout outside the temporary folders: this repository itself.
+    const db = getDatabase();
+    db.run("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'p', 'p', ?, '', '')", [elsewhere]);
+    db.run("INSERT INTO worktrees (id, project_id, name, mode, abs_path, created_at, updated_at) VALUES ('w', 'p', 'w', 'branch', ?, '', '')", [root]);
+    db.run("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at, worktree_id) VALUES ('wt', 'wt', 'wt', 'topic:wt', '', '', 'w')");
+
+    const start = async (sessionKey: string, { env = {}, cwd = workspace, command = `"$BUN" -e "$SERVE"` } = {}) => {
+      // The parent stays alive until it is killed: the server is orphaned by its death, not by a shell ending.
+      const parent = Bun.spawn(["/bin/bash", "-c", `${command} >/dev/null 2>&1 & echo $!; wait`], {
+        cwd,
+        stdout: "pipe",
+        env: { ...process.env, ...env, TOPICS_SESSION_KEY: sessionKey, BUN: process.execPath, SERVE: serve },
+      });
+      spawned.push(parent.pid);
+      const { value } = await parent.stdout.getReader().read();
+      const pid = Number(new TextDecoder().decode(value).trim());
+      expect(pid).toBeGreaterThan(1);
+      spawned.push(pid);
+      return { parent, pid };
+    };
+    const orphan = async (sessionKey: string, options?: Parameters<typeof start>[1]) => {
+      const started = await start(sessionKey, options);
+      started.parent.kill("SIGKILL");
+      await started.parent.exited;
+      return started.pid;
+    };
+    const lost = await orphan("topic:cli");
+    const kept = await orphan("topic:cli", { env: { TOPICS_KEEP: "1" } });
+    const another = await orphan("topic:cli-other");
+    const parented = (await start("topic:cli")).pid;
+    // Outside a temporary folder, its configuration decides.
+    const config = join(workspace, "server.js");
+    writeFileSync(config, serve);
+    const configured = await orphan("topic:cli", { cwd: "/", command: `"$BUN" '${config}'` });
+    // Not test servers: started elsewhere, a shared daemon, an installed app.
+    const unrelated = await orphan("topic:cli", { cwd: "/" });
+    const daemon = await orphan("topic:cli", { command: "exec -a shared-daemon sleep 300" });
+    const app = await orphan("topic:cli", { command: "exec -a /Applications/Demo.app/Contents/MacOS/demo sleep 300" });
+    // `exec -a` names the process once it has run.
+    await Bun.sleep(200);
+    expect(alive(lost)).toBe(true);
+    archive("topic:cli");
+    expect(await gone(lost)).toBe(true);
+    expect(await gone(configured)).toBe(true);
+    expect([kept, another, parented, unrelated, daemon, app].map(alive)).toEqual([true, true, true, true, true, true]);
+
+    const inWorktree = await orphan("topic:wt", { cwd: root });
+    archive("topic:wt");
+    expect(await gone(inWorktree)).toBe(true);
   }, 30_000);
 });
