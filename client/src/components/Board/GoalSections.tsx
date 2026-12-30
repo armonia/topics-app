@@ -134,11 +134,12 @@ export function GoalEvidenceSection({ evidence, onOpenTask }: { evidence: GoalDo
         {shown.map((t) => (
           <li key={t.id} className="min-w-0">
             <RowButton onClick={() => onOpenTask(t.id)} data-task-id={t.id} className="group block">
+              {/* Out of flow: in the flow a percentage height is solved again at every nested flex box above, and WebKit hangs. */}
               <span className="relative block aspect-[16/10] overflow-hidden rounded-sm border border-app-border bg-app-inset">
                 {isVideoPath(t.previewImage) ? <>
-                  <video src={getMediaUrl(t.previewImage)} preload="metadata" muted playsInline aria-hidden="true" className="h-full w-full object-cover object-top" />
+                  <video src={getMediaUrl(t.previewImage)} preload="metadata" muted playsInline aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-top" />
                   <span className="absolute inset-0 flex items-center justify-center"><Play className="h-5 w-5 rounded-full bg-black/60 p-1 text-white" aria-hidden="true" /></span>
-                </> : <img src={getMediaUrl(t.previewImage)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover object-top" />}
+                </> : <img src={getMediaUrl(t.previewImage)} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover object-top" />}
               </span>
               <span className="mt-1 line-clamp-2 break-words text-compact leading-4 text-app-text group-hover:text-app-text-heading">{t.text}</span>
             </RowButton>
