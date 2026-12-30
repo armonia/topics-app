@@ -38,7 +38,7 @@ export function probeForRoot(root: string): RepoProbe {
   return built;
 }
 
-/** A probe whose off-main questions go through `run`: how a test answers for origin and GitHub. Never cached. */
+/** @knipignore used by the tests, outside the production graph. A probe whose off-main questions go through `run`: how a test answers for origin and GitHub. Never cached. */
 export function probeWithRunner(root: string, run: GitCall): RepoProbe {
   return buildProbe(root, run);
 }
