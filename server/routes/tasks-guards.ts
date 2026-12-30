@@ -641,6 +641,15 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       }
     }
 
+    // Work cited on a branch that is on no origin and in no pull request: no
+    // reviewer can read it, so it goes back before a review is spent on it.
+    const unpublishedOrLate = await withinDeadline(
+      svc.unpublishedDelivery(taskId, projectId, typeof body.summary === "string" ? body.summary : null),
+      opts?.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS,
+    );
+    if (unpublishedOrLate === "timeout") console.warn(`[review-gate] unpublished-branch check exceeded the ceiling for ${taskId}: delivery goes on`);
+    else if (unpublishedOrLate) return json({ error: unpublishedOrLate, code: "review_needs_published_branch" }, 409);
+
     if (opts?.taskPublishBranch) {
       // Fail closed: a push that times out or throws is a card that is NOT in review, with the reason on it.
       const publishStep = opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS;

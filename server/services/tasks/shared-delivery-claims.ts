@@ -5,7 +5,7 @@
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts } from "../tasks";
 import { statusEventEnters } from "../../../shared/board";
-import { type RepoProbe, checkReport as checkDeliveryReport, gitQuestions } from "../deliveryReportChecks";
+import { type RepoProbe, checkReport as checkDeliveryReport, gitQuestions, unpublishedRefusal } from "../deliveryReportChecks";
 import { agentAuthorSql } from "../../../shared/comment-author";
 import { probeForRoot, repoProbe } from "../deliveryReportProbe";
 import { cardWorkDirs } from "../card-work-dirs";
@@ -97,41 +97,10 @@ export function createSharedDeliveryClaims(db: Database, opts: ServiceOpts, { ge
       const generation = (deliveryGeneration.get(taskId) ?? 0) + 1;
       deliveryGeneration.set(taskId, generation);
 
-      const turnStart = lastTurnStart(taskId);
-      // 'delivery' belongs here, and is in fact the FIRST thing to check: it is
-      // the declared report, the one the reviewer reads. Leaving it out would
-      // have made this check blind to exactly the sentence it exists for.
-      const rows = db.prepare(
-        `SELECT content FROM task_comments
-          WHERE task_id = ? AND ${agentAuthorSql()}
-            AND COALESCE(kind, 'comment') IN ('comment', 'delivery')
-            AND (? IS NULL OR created_at >= ?)
-          ORDER BY created_at DESC LIMIT 3`,
-      ).all(taskId, turnStart, turnStart) as Array<{ content: string }>;
-      if (rows.length === 0) return;
+      const reports = turnReports(taskId);
+      if (reports.length === 0) return;
 
-      let probe: RepoProbe = repoProbe;
-      let knownRoots: string[] = [];
-      try {
-        const row = getTaskRow(taskId);
-        const root = opts.repoRootFor?.({ taskId, projectId, assignedTopicId: (row?.assigned_topic_id as string | null) ?? null }) ?? null;
-        if (root) probe = (opts.probeFor ?? probeForRoot)(root);
-        try { knownRoots = opts.listRepoRoots?.() ?? []; } catch { /* best-effort */ }
-        if (knownRoots.length === 0) {
-          try { knownRoots = opts.listProjectDirs?.() ?? []; } catch { /* best-effort */ }
-        }
-        // Ahead of the others: the probe caps how many repositories it asks.
-        knownRoots = [...cardWorkDirs(row?.description as string | null | undefined), ...knownRoots];
-        if (root) knownRoots.unshift(root);
-      } catch { /* the server's own checkout, as before */ }
-      const reports = rows.map((r) => r.content ?? "");
-      // Card and topic ids are not commits: see `extractClaims`.
-      const knownIds = new Set<string>();
-      for (const table of ["tasks", "topics"]) {
-        try {
-          for (const r of db.prepare(`SELECT id FROM ${table}`).all() as { id: string }[]) knownIds.add(String(r.id).replace(/-/g, "").toLowerCase());
-        } catch { /* a table that is missing: the other one is enough */ }
-      }
+      const { probe, knownRoots, knownIds } = searchScope(taskId, projectId);
       const blockedBy = new Map<string, string | null>();
       try {
         for (const r of db.prepare(`SELECT id, blocked_by_task_id AS b FROM tasks`).all() as { id: string; b: string | null }[]) {
@@ -187,6 +156,69 @@ export function createSharedDeliveryClaims(db: Database, opts: ServiceOpts, { ge
       trackDeliveryNote(probe.prepare(reports, { knownRoots, knownIds }).then(late, () => {}));
     } catch {
       // See the docblock: a missing note is not a delivery failure.
+    }
+  }
+
+
+/** What the agent said in this turn, newest first. */
+  function turnReports(taskId: string): string[] {
+    const turnStart = lastTurnStart(taskId);
+    // 'delivery' belongs here, and is in fact the FIRST thing to check: it is
+    // the declared report, the one the reviewer reads. Leaving it out would
+    // have made this check blind to exactly the sentence it exists for.
+    const rows = db.prepare(
+      `SELECT content FROM task_comments
+        WHERE task_id = ? AND ${agentAuthorSql()}
+          AND COALESCE(kind, 'comment') IN ('comment', 'delivery')
+          AND (? IS NULL OR created_at >= ?)
+        ORDER BY created_at DESC LIMIT 3`,
+    ).all(taskId, turnStart, turnStart) as Array<{ content: string }>;
+    return rows.map((r) => r.content ?? "");
+  }
+
+
+/** Where the claims of a card are looked up. */
+  function searchScope(taskId: string, projectId: string | undefined) {
+    let probe: RepoProbe = repoProbe;
+    let knownRoots: string[] = [];
+    try {
+      const row = getTaskRow(taskId);
+      const root = opts.repoRootFor?.({ taskId, projectId, assignedTopicId: (row?.assigned_topic_id as string | null) ?? null }) ?? null;
+      if (root) probe = (opts.probeFor ?? probeForRoot)(root);
+      try { knownRoots = opts.listRepoRoots?.() ?? []; } catch { /* best-effort */ }
+      if (knownRoots.length === 0) {
+        try { knownRoots = opts.listProjectDirs?.() ?? []; } catch { /* best-effort */ }
+      }
+      // Ahead of the others: the probe caps how many repositories it asks.
+      knownRoots = [...cardWorkDirs(row?.description as string | null | undefined), ...knownRoots];
+      if (root) knownRoots.unshift(root);
+    } catch { /* the server's own checkout, as before */ }
+    // Card and topic ids are not commits: see `extractClaims`.
+    const knownIds = new Set<string>();
+    for (const table of ["tasks", "topics"]) {
+      try {
+        for (const r of db.prepare(`SELECT id FROM ${table}`).all() as { id: string }[]) knownIds.add(String(r.id).replace(/-/g, "").toLowerCase());
+      } catch { /* a table that is missing: the other one is enough */ }
+    }
+    return { probe, knownRoots, knownIds };
+  }
+
+
+/**
+   * The reason a delivery goes back to its author: a commit it cites sits on a
+   * branch never published. Asked BEFORE the card reaches review, with the
+   * summary that is not in the thread yet. Any doubt or error answers `null`.
+   */
+  async function unpublishedDelivery(taskId: string, projectId: string | undefined, summary: string | null): Promise<string | null> {
+    try {
+      const reports = [...(summary ? [summary] : []), ...turnReports(taskId)];
+      const { probe, knownRoots, knownIds } = searchScope(taskId, projectId);
+      if (!reports.some((r) => gitQuestions(r, knownIds).shas.length > 0)) return null;
+      const answers = probe.prepare ? await probe.prepare(reports, { knownRoots, knownIds }) : probe;
+      return unpublishedRefusal(reports, answers, knownIds);
+    } catch (err) {
+      console.warn(`[review-gate] unpublished-branch check failed for ${taskId}: delivery goes on`, err);
+      return null;
     }
   }
 
@@ -285,6 +317,7 @@ function hasFreshAgentComment(taskId: string): boolean {
     lastTurnStart,
     markReopened,
     settleReviewApproval,
+    unpublishedDelivery,
   };
 }
 
