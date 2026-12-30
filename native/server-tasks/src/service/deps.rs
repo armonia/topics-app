@@ -228,6 +228,9 @@ impl<'a> Look<'a> {
         if let Some(detail) = self.pull_request_wait(row) {
             return Ok(Some(json!({ "kind": "proposal", "detail": detail })));
         }
+        if let Some(pr) = int(row, "blocked_by_pr").filter(|pr| *pr > 0) {
+            return Ok(Some(json!({ "kind": "proposal", "detail": format!("#{pr}") })));
+        }
         let chip = text(row, "dispatch_state");
         if status == "in_progress" && chip_is_working(row) {
             return Ok(None);

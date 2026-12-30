@@ -6,6 +6,11 @@ A card SHALL be able to name a pull request of its project's repository (`blocke
 - **GIVEN** a `todo` card that names an open pull request
 - **THEN** it SHALL NOT start and SHALL show the pull request it waits for
 
+#### Scenario: a named wait is not a still card
+- **GIVEN** a `todo` card held for an open pull request
+- **WHEN** the check of still cards runs
+- **THEN** it SHALL leave the card where it is, with no note on its thread
+
 #### Scenario: merged
 - **WHEN** that pull request is merged
 - **THEN** the card SHALL start at the next pass
