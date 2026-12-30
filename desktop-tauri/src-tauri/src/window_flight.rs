@@ -626,6 +626,12 @@ pub(crate) mod picture {
         CGPathRelease(path);
         let _: () = msg_send![frame, setMasksToBounds: true];
         let _: () = msg_send![frame, setCornerRadius: CORNER];
+        // The light edge the system draws around a dark window: without it a dark picture
+        // is lost on the dark window it flies over. On a light one it is not seen.
+        let edge: id = msg_send![class!(NSColor), colorWithWhite: 1.0f64, alpha: 0.28f64];
+        let edge: *mut CgColor = msg_send![edge, CGColor];
+        let _: () = msg_send![frame, setBorderColor: edge];
+        let _: () = msg_send![frame, setBorderWidth: 1.0f64];
         let _: () = msg_send![image, setContents: photo.cast::<objc2::runtime::AnyObject>()];
         let _: () = msg_send![host, addSublayer: shade];
         let _: () = msg_send![shade, addSublayer: frame];
