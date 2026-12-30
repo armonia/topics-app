@@ -124,6 +124,9 @@ impl ProjectWatchHost for TreeHost {
     fn invalidate_git_cache(&self, path: &str) -> u64 {
         self.watchers.upgrade().map_or(0, |w| w.invalidate(Path::new(path)))
     }
+    fn git_ignores(&self, path: &str, changed: &[std::path::PathBuf]) -> bool {
+        topics_server_files::all_ignored(Path::new(path), changed)
+    }
     // The library's status cache is short-lived with or without a watcher.
     fn set_git_status_watcher(&self, _path: &str, _active: bool) {}
     fn refresh_git_status(&self, path: &str, generation: u64) {
