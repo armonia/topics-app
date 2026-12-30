@@ -9,7 +9,7 @@ import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { tryHostname } from './path-utils';
 import { NEW_TAB_LABEL } from './browserTabLabel';
 import { getProjectLabel } from './projectLabel';
-import { agentTerminalIds, agentTopicIds, holdsProjectRow, isAgentSpace } from './agentSessions';
+import { agentTerminalIds, agentTopicIds, holdsProjectRow, isAgentPath } from './agentSessions';
 import { getRegisteredProjects } from '../state/archivedProjects';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 import { topicBySessionKey, topicList } from './topicList';
@@ -305,7 +305,7 @@ interface SidebarTopicIndex {
  *  `standalone` = ungrouped despite having a projectPath (catch-all agent
  *  session), and an agent's home folder is not a project. */
 function groupKeyOf(t: Topic): string | null {
-  return t.projectPath && !t.standalone && !isAgentSpace(t.projectPath) ? t.projectPath : null;
+  return t.projectPath && !t.standalone && !isAgentPath(t.projectPath) ? t.projectPath : null;
 }
 
 interface SidebarTopicView {
@@ -315,7 +315,7 @@ interface SidebarTopicView {
   liveTopics: Record<string, Topic>;
   index: SidebarTopicIndex;
   roots: ProjectRootContext;
-  /** The registered folders this view was built with (`isAgentSpace` reads them). */
+  /** The registered folders this view was built with (`isAgentPath` reads them). */
   registered: ReadonlySet<string>;
   /** Topic id -> the worktree folder name of a topic moved under its project. */
   folderByTopic: Map<string, string>;
@@ -478,7 +478,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // Every source of a project row goes through here: a worktree never is one.
   const addProject = (path: string): string | null => {
     const root = rootOf(path);
-    if (isAgentSpace(root)) return null;
+    if (isAgentPath(root)) return null;
     projectPaths.add(root);
     if (root !== path) {
       const folders = foldersByProject.get(root);
