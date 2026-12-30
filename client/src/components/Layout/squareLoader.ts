@@ -523,7 +523,7 @@ export function createLoaderClock(env: ClockEnv) {
   const stats: ClockStats = { frames: 0, draws: 0, paints: 0 };
   let id = 0;
   /** Set while the clock sleeps between two steps. */
-  let unsleep: (() => void) | null = null;
+  let stopSleep: (() => void) | null = null;
   /** When the capped bodies last stepped: they share one slot, or bodies out of phase would keep every frame busy. */
   let slot = -Infinity;
   let onSlot = false;
@@ -567,11 +567,11 @@ export function createLoaderClock(env: ClockEnv) {
   const next = (ms: number): void => {
     const wait = slot + SMALL_FRAME_MS - WAKE_EARLY_MS - ms;
     if (everyFrame || !env.later) id = env.raf(loop);
-    else unsleep = env.later(doze, Math.max(0, wait));
+    else stopSleep = env.later(doze, Math.max(0, wait));
   };
 
   const doze = (time: number): void => {
-    unsleep = null;
+    stopSleep = null;
     if (id || clients.size === 0 || env.hidden()) return;
     // Long past it (the computer slept) there is one step to take, not a night of them.
     const at = Math.max(slot + SMALL_FRAME_MS, time);
@@ -602,14 +602,14 @@ export function createLoaderClock(env: ClockEnv) {
   /** Drops the pending frame or timer. */
   const rest = (): void => {
     if (id) { env.cancel(id); id = 0; }
-    unsleep?.();
-    unsleep = null;
+    stopSleep?.();
+    stopSleep = null;
   };
 
   const wake = (): void => {
     if (id || clients.size === 0 || env.hidden()) return;
     // A body added while the clock sleeps starts on the next frame, and the time goes on.
-    if (unsleep) rest();
+    if (stopSleep) rest();
     else now.t = 0;
     id = env.raf(loop);
   };
