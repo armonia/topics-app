@@ -547,3 +547,8 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   col mouse e 40 col dito: le due righe di testo di chi chiede o ha una novità stanno dentro la stessa (LAYOUT-47).
 - 29/12 «mettiamo anche colori autosuggeriti magari dal sistema» → una cartella nuova parte già con un colore, quello che
   le sue vicine usano meno; ambra e rosso, che sono stati, non si propongono mai ma si possono scegliere (TOPIC-FOLDER-03).
+- 30/12 «da mobile inutile mostrare la bottom bar in chat» → dentro una chat il telefono non ha la fila in basso: il
+  campo prende il suo posto e il numero di chi aspetta sta sul pulsante che apre la colonna (MOBILE-CHROME-17).
+- 30/12 «vedo ancora la chat che va sotto l'header, c'è una sfumatura che va tolta da ovunque» → niente sfuma sotto una
+  testata o sopra un piede: il contenuto passa dietro un vetro che finisce netto, arriva fino all'orologio e c'è solo
+  mentre qualcosa gli passa dietro. Sfuma solo ciò che dice «c'è altro», di lato o in fondo a un menu (MOBILE-CHROME-15).

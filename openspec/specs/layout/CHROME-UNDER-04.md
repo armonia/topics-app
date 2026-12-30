@@ -9,7 +9,8 @@ Un'intestazione che serve mentre si scorre (di una colonna della board, della ta
 SHALL restare ferma sotto la barra, sopra ciò che passa. Trascinare una card in cima a una
 colonna scorsa SHALL riportare su la colonna.
 
-Sul telefono la ricerca della board SHALL restare una riga sua (`KANBAN-MOBILE-02`). Uno
+Sul telefono la ricerca della board SHALL restare una riga sua (`KANBAN-MOBILE-02`), ferma sotto
+il titolo, e le card SHALL passarle dietro. Uno
 stato che la pagina deve dire («Frenato», «Non salvato») SHALL restare sulla barra quando i
 comandi vanno nel pulsante.
 
