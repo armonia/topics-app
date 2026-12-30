@@ -703,6 +703,8 @@ export default defineConfig({
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
       testMatch: [
+        // A report written again: the new one must not move under the reader (no scroll anchoring here).
+        "**/chat-rewritten-report.spec.ts",
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.

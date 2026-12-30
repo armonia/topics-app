@@ -16,6 +16,7 @@ import { partitionMarkers } from './partitionMarkers';
 import { loadSettings, SETTINGS_CHANGED_EVENT } from '../../lib/settings';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MessageBubble } from './MessageBubble';
+import { collapseRewrites } from './rewrittenReport';
 import { LiveTurnDock } from './LiveTurnDock';
 import { LIVE_TURN_DOCK_CLEARANCE_PX } from './liveTurnRow';
 import { clampScrollOffset } from '../../state/pane/adapters';
@@ -491,9 +492,13 @@ export function MessageList({
    * paga una volta. Vedi `coalesceToolRun.ts`.
    */
   const { items: settledItems, carrierById } = useMemo(() => {
-    const runs = coalesceToolRuns(visibleMessages);
+    // A report a hook made the agent write again is drawn once (CHAT-REWRITE-01).
+    const once = collapseRewrites(visibleMessages);
+    const runs = coalesceToolRuns(once.messages as ChatMessage[]);
     // Messages with one session, one after the other, are one item too.
-    return groupSessionRuns(runs.items, runs.carrierById);
+    const grouped = groupSessionRuns(runs.items, runs.carrierById);
+    if (!once.carrierById.size) return grouped;
+    return { items: grouped.items, carrierById: new Map([...grouped.carrierById, ...once.carrierById]) };
   }, [visibleMessages]);
 
   /**
@@ -2554,6 +2559,7 @@ export function MessageList({
               <CompactionHoistContext.Provider value={hoistOwnSummary}>
               <div
                 data-row-body
+                data-row-key={msg.id}
                 className={
                   (isMobile ? 'px-2' : 'pl-4 pr-[var(--chat-gutter-end,--spacing(4))]') +
                   (msg.id === jumpHighlightId ? ' chat-msg-jump-highlight' : '')
