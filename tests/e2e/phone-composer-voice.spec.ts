@@ -15,9 +15,10 @@ import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { recordChat } from "./helpers/newtab-field";
+import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
-test.use({ video: "on" });
+test.use({ video: VIDEO_ON });
 
 const NAME = "Campo del telefono " + Date.now();
 const SPOKEN = "Parole dette a voce";
