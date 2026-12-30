@@ -205,11 +205,6 @@ jobs:
             native/turn-host/target
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      # Function names for a profile of the running server, kept apart: the program carries none.
-      # Red when they are not of this very build.
-      - name: Set the symbols aside
-        run: bash scripts/ops/ci-server-symbols.sh server-rs/target/aarch64-apple-darwin/release/topics-server-rs symbols
-
       - uses: actions/upload-artifact@v4
         with:
           name: topics-server-rs-macOS-arm64
@@ -220,9 +215,19 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # Function names for a profile of the running server, kept apart: the program carries none.
+      # A failed step here, when they are not of this very build, and never a release that stops:
+      # the program is already uploaded.
+      - name: Set the symbols aside
+        id: symbols
+        continue-on-error: true
+        run: bash scripts/ops/ci-server-symbols.sh server-rs/target/aarch64-apple-darwin/release/topics-server-rs symbols
+
       # Fetched by hand when a profile is read, never by the app. Kept the longest GitHub allows:
       # an installed program outlives its own artifact.
       - uses: actions/upload-artifact@v4
+        if: steps.symbols.outcome == 'success'
+        continue-on-error: true
         with:
           name: topics-server-rs-symbols-macOS-arm64
           path: symbols
@@ -269,8 +274,17 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path server-rs/Cargo.toml
           mkdir -p bin && cp server-rs/target/release/topics-server-rs bin/
-          bash scripts/ops/ci-server-symbols.sh bin/topics-server-rs symbols
           strip --strip-all server-rs/target/release/topics-askpass
+
+      # It strips the program too, so it runs before the upload. When it fails the next step does it.
+      - name: Set the symbols aside
+        id: symbols
+        continue-on-error: true
+        run: bash scripts/ops/ci-server-symbols.sh bin/topics-server-rs symbols
+
+      - name: Strip the program its symbols step left whole
+        if: steps.symbols.outcome == 'failure'
+        run: strip --strip-all bin/topics-server-rs
 
       # A contract file runs native turns, and a Rust server has no other place for them.
       - name: Build the turn host
@@ -284,7 +298,8 @@ jobs:
           retention-days: 7
 
       - uses: actions/upload-artifact@v4
-        if: matrix.part == 'without-bun'
+        if: matrix.part == 'without-bun' && steps.symbols.outcome == 'success'
+        continue-on-error: true
         with:
           name: topics-server-rs-symbols-Linux
           path: symbols
