@@ -90,6 +90,8 @@ export interface TaskService {
    * Counts in SQL: `get` loads every comment of the thread, and this is asked every few seconds per live turn.
    */
   framingMark(taskId: string): { text: string; priorityAuto: boolean; marks: number } | null;
+  /** Why this delivery cannot enter review yet (a commit on a never-published branch); null when in doubt. */
+  unpublishedDelivery(taskId: string, projectId: string | undefined, summary: string | null): Promise<string | null>;
   list(input: ListTasksInput): Task[];
   /** How many `done` rows `list` would return without its `doneLimit`. */
   countDone(input: ListTasksInput): number;

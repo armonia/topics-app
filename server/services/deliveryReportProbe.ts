@@ -14,9 +14,9 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { commitOutsideMain } from "./branch-outside-main";
+import { commitOutsideMain, type GitCall } from "./branch-outside-main";
 import { spawnCapped } from "./ci-evidence";
-import { extractClaims, gitQuestions, type RepoProbe, type RepoSearchContext } from "./deliveryReportChecks";
+import { extractClaims, gitQuestions, type OffMain, type RepoProbe, type RepoSearchContext } from "./deliveryReportChecks";
 import { carriedByMain } from "./reconciler-topics-carried";
 
 const SERVER_ROOT = join(import.meta.dir, "..", "..");
@@ -36,6 +36,11 @@ export function probeForRoot(root: string): RepoProbe {
   const built = buildProbe(root);
   probes.set(root, built);
   return built;
+}
+
+/** A probe whose off-main questions go through `run`: how a test answers for origin and GitHub. Never cached. */
+export function probeWithRunner(root: string, run: GitCall): RepoProbe {
+  return buildProbe(root, run);
 }
 
 /** How long a git answer stays fresh: enough to check one report, short enough
@@ -186,7 +191,7 @@ function displayRoot(root: string, home: string): string {
  * asked in `prepare` only, asynchronously, and the checks read the answers it
  * returned, never git and never a cache that can expire under them.
  */
-function buildProbe(ROOT: string): RepoProbe {
+function buildProbe(ROOT: string, run: GitCall = spawnCapped): RepoProbe {
 const MIGRATIONS = join(ROOT, "server", "db", "migrations");
 
 const discoveredRoots = new Map<string, number>();
@@ -255,6 +260,32 @@ const symbolInHistory = (name: string) =>
     return r !== null && "out" in r ? r.out.trim().length > 0 : null;
   }).then((answer) => answer ?? true);
 
+/**
+ * Is the branch holding `sha` one nobody else can see? `true` only when every
+ * question was answered: origin lists none of the holding branches and none has
+ * a pull request. A silent origin, a silent GitHub, a commit on no branch or a
+ * copy on another remote all answer `false`: nothing is blocked on a doubt.
+ */
+async function neverPublished(run: GitCall, root: string, sha: string): Promise<boolean> {
+  const refs = await run(["git", "for-each-ref", `--contains=${sha}`, "--format=%(refname)", "refs/heads", "refs/remotes"], root);
+  if (refs.code !== 0) return false;
+  const names = new Set<string>();
+  for (const ref of refs.out.split("\n").map((x) => x.trim()).filter(Boolean)) {
+    if (ref.startsWith("refs/heads/")) names.add(ref.slice("refs/heads/".length));
+    else if (ref.startsWith("refs/remotes/origin/")) names.add(ref.slice("refs/remotes/origin/".length));
+    else return false;
+  }
+  names.delete("HEAD");
+  if (names.size === 0) return false;
+  const remote = await run(["git", "ls-remote", "--heads", "origin", ...[...names].map((n) => `refs/heads/${n}`)], root);
+  if (remote.code !== 0 || remote.out.trim()) return false;
+  for (const name of names) {
+    const pulls = await run(["gh", "pr", "list", "--head", name, "--state", "all", "--json", "number", "--limit", "1"], root);
+    if (pulls.code !== 0 || pulls.out.trim() !== "[]") return false;
+  }
+  return true;
+}
+
 /** Refs that stand for "main" in a repository, the first that resolve. */
 const DEFAULT_REFS = ["origin/HEAD", "main", "master", "origin/main", "origin/master"];
 
@@ -267,7 +298,7 @@ const DEFAULT_REFS = ["origin/HEAD", "main", "master", "origin/main", "origin/ma
  * already uses: `carriedByMain` (main holds what it brings) and
  * `commitOutsideMain` (a merged pull request of its branch holds it).
  */
-async function offDefaultBranch(root: string, sha: string): Promise<readonly string[] | null> {
+async function offDefaultBranch(run: GitCall, root: string, sha: string): Promise<readonly string[] | null> {
   const mains: string[] = [];
   for (const ref of DEFAULT_REFS) {
     const exists = await git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], GIT_LOOKUP_TIMEOUT_MS, root);
@@ -288,9 +319,9 @@ async function offDefaultBranch(root: string, sha: string): Promise<readonly str
   const names = [...new Set((branches.length ? branches : [""]).map((x) => x.replace(/^origin\//, "")))];
   for (const main of mains) {
     for (const branch of names) {
-      if (await carriedByMain(spawnCapped, root, sha, branch, main)) return null;
+      if (await carriedByMain(run, root, sha, branch, main)) return null;
       if (!branch) continue;
-      const outside = await commitOutsideMain(spawnCapped, root, branch, sha, main);
+      const outside = await commitOutsideMain(run, root, branch, sha, main);
       // `undefined` = cannot tell. Another tip of the branch being outside says nothing about `sha`.
       if (outside !== sha) return null;
     }
@@ -352,7 +383,7 @@ function answering(
   files: readonly string[] | null,
   shaLocations: ReadonlyMap<string, readonly string[]> = new Map(),
   shaUnverifiableLocations: ReadonlyMap<string, readonly string[]> = new Map(),
-  shaOffMain: ReadonlyMap<string, { repo: string; branches: readonly string[] }> = new Map(),
+  shaOffMain: ReadonlyMap<string, OffMain> = new Map(),
   ignored: ReadonlySet<string> = new Set(),
   home: string = homedir(),
 ): RepoProbe {
@@ -401,7 +432,7 @@ return {
     const shas = new Map<string, boolean>();
     const shaLocations = new Map<string, readonly string[]>();
     const shaUnverifiableLocations = new Map<string, readonly string[]>();
-    const shaOffMain = new Map<string, { repo: string; branches: readonly string[] }>();
+    const shaOffMain = new Map<string, OffMain>();
     const symbols = new Map<string, boolean>();
     let files: string[] | null = null;
     const ignored = new Set<string>();
@@ -610,8 +641,11 @@ return {
       // its objects, so a commit of the card's own answers yes here.
       const other = foundIn.find((root) => root !== cardGitRoot);
       if (found && inCardRepo === false && other) {
-        const branches = await offDefaultBranch(other, sha);
-        if (branches) shaOffMain.set(sha, { repo: displayRoot(other, home), branches });
+        const branches = await offDefaultBranch(run, other, sha);
+        if (branches) {
+          const unpublished = await neverPublished(run, other, sha);
+          shaOffMain.set(sha, { repo: displayRoot(other, home), branches, ...(unpublished ? { unpublished } : {}) });
+        }
       }
     };
 
