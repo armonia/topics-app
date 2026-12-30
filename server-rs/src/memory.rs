@@ -13,6 +13,49 @@ pub const CONFIG: &[u8] = b"narenas:4,dirty_decay_ms:1000,muzzy_decay_ms:0\0";
 #[cfg(not(target_env = "msvc"))]
 const EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// The first report once the server has settled, then one an hour, in rounds of [`EVERY`].
+#[cfg(not(target_env = "msvc"))]
+const FIRST_REPORT: u64 = 600;
+#[cfg(not(target_env = "msvc"))]
+const REPORT_EVERY: u64 = 3600;
+
+/// What the memory is made of: what SQLite holds, what the program holds, and
+/// what the allocator keeps from the system, the first two included. It tells on
+/// a real machine, with real data, who to look at.
+#[cfg(not(target_env = "msvc"))]
+pub fn report() -> Option<String> {
+    let mut epoch: u64 = 1;
+    let mut size = std::mem::size_of::<u64>();
+    // SAFETY: the name ends with a zero; the control reads and writes one `u64`.
+    let answer = unsafe {
+        let value = std::ptr::from_mut(&mut epoch).cast();
+        tikv_jemalloc_sys::mallctl(c"epoch".as_ptr(), value, &mut size, value, size)
+    };
+    if answer != 0 {
+        return None;
+    }
+    // SAFETY: SQLite reads one of its own counters.
+    let sqlite = unsafe { topics_server_core::rusqlite::ffi::sqlite3_memory_used() };
+    let megabytes = |bytes: usize| bytes / (1024 * 1024);
+    Some(format!(
+        "[memory] SQLite {} MB, in use {} MB, resident {} MB",
+        megabytes(usize::try_from(sqlite).unwrap_or(0)),
+        megabytes(statistic(c"stats.allocated")?),
+        megabytes(statistic(c"stats.resident")?),
+    ))
+}
+
+#[cfg(not(target_env = "msvc"))]
+fn statistic(name: &std::ffi::CStr) -> Option<usize> {
+    let mut value: usize = 0;
+    let mut size = std::mem::size_of::<usize>();
+    // SAFETY: the name ends with a zero, and these controls write one `size_t`.
+    let answer = unsafe {
+        tikv_jemalloc_sys::mallctl(name.as_ptr(), std::ptr::from_mut(&mut value).cast(), &mut size, std::ptr::null_mut(), 0)
+    };
+    (answer == 0).then_some(value)
+}
+
 /// Returns the pages left unused for longer than the age of [`CONFIG`]. Without
 /// it an arena gives back only while somebody allocates from it.
 #[cfg(not(target_env = "msvc"))]
@@ -41,10 +84,17 @@ pub fn start() {
     if !configured() {
         eprintln!("[memory] the allocator runs with its defaults: more memory stays with the server");
     }
-    let run = || loop {
-        std::thread::sleep(EVERY);
-        if !give_back() {
-            return eprintln!("[memory] unused pages cannot be given back: they stay with the server");
+    let run = || {
+        for round in 1u64.. {
+            std::thread::sleep(EVERY);
+            if !give_back() {
+                return eprintln!("[memory] unused pages cannot be given back: they stay with the server");
+            }
+            if round == FIRST_REPORT || round % REPORT_EVERY == 0 {
+                if let Some(line) = report() {
+                    eprintln!("{line}");
+                }
+            }
         }
     };
     if let Err(error) = std::thread::Builder::new().name("memory".into()).spawn(run) {

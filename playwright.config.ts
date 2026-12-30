@@ -1045,6 +1045,8 @@ export default defineConfig({
         // the engine that ships (CHAT-FIELD-01, OPENQ-07).
         "**/composer-field-height.spec.ts",
         "**/queued-answer.spec.ts",
+        // The keys and the focus of a question are the engine's own (ASK-16).
+        "**/answer-keys.spec.ts",
         // The person's own messages: the jump writes the scroll by hand, and the
         // two engines settle it differently (CHAT-MYPROMPTS-01).
         "**/chat-my-messages.spec.ts",

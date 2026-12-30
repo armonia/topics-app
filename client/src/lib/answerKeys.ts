@@ -73,7 +73,7 @@ interface QuestionState {
   /** The free answer is empty, so the arrows may leave it. */
   fieldEmpty: boolean;
   multi: boolean;
-  /** Money, public, people, irreversible, a plan, a permission: never a plain Enter. */
+  /** Money, public, people, irreversible, a plan, a permission: no option on a plain Enter. */
   consent: boolean;
   /** An option answers by itself; otherwise it is marked and a button sends. */
   leaves: boolean;
@@ -86,10 +86,11 @@ interface QuestionState {
 /**
  * `move` highlights, `pick` chooses the option as a click does, `answer`
  * chooses it and sends, `send` sends what is already chosen or written.
+ * `refuse` stops an Enter on an option that takes Cmd+Enter, and says so.
  */
 export type QuestionAct =
   | { do: 'pass' | 'swallow' | 'send' }
-  | { do: 'move' | 'pick' | 'answer'; at: number };
+  | { do: 'move' | 'pick' | 'answer' | 'refuse'; at: number };
 
 const PASS: QuestionAct = { do: 'pass' };
 const SWALLOW: QuestionAct = { do: 'swallow' };
@@ -123,7 +124,9 @@ export function questionKey(press: KeyPress, s: QuestionState): QuestionAct {
   if (press.key !== 'Enter') return PASS;
   if (!press.mod && s.focus === 'text') return PASS;
   // Words in the field were typed after the question appeared: that Enter is no reflex.
-  const reflex = s.openForMs < REFLEX_MS && !(writing && !s.fieldEmpty);
+  // Under a consent they may be a draft found there, so the plain one still waits.
+  const written = writing && !s.fieldEmpty;
+  const reflex = s.openForMs < REFLEX_MS && !(written && (press.mod || !s.consent));
   if (press.repeat || reflex || s.busy) return SWALLOW;
   const onOption = s.at !== null && s.at !== s.fieldAt && !writing ? s.at : null;
   if (press.mod) {
@@ -131,7 +134,8 @@ export function questionKey(press: KeyPress, s: QuestionState): QuestionAct {
     return s.canSend ? { do: 'send' } : SWALLOW;
   }
   if (s.focus === 'button') return PASS;
-  if (s.consent) return SWALLOW;
+  // The guard is against a yes by reflex on a ready option: a sentence written by hand is none.
+  if (s.consent && !written) return onOption !== null && (!s.multi || s.canSend) ? { do: 'refuse', at: onOption } : SWALLOW;
   if (s.focus === 'line' || s.focus === 'send') return PASS;
   if (s.multi) return SWALLOW;
   if (onOption === null) {
@@ -142,7 +146,7 @@ export function questionKey(press: KeyPress, s: QuestionState): QuestionAct {
   return !s.leaves && onOption === s.picked && s.canSend ? { do: 'send' } : { do: 'pick', at: onOption };
 }
 
-/** The classes a plain Enter never answers. */
+/** The classes whose options a plain Enter never gives. */
 const CONSENT_CLASSES: ReadonlySet<string> = new Set(['money', 'public', 'people', 'irreversible']);
 export const isConsentClass = (askClass: string | null | undefined): boolean => !!askClass && CONSENT_CLASSES.has(askClass);
 
