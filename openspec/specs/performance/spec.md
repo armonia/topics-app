@@ -1784,7 +1784,7 @@ coda è dipinta e intera, e diventa autorevole quando arriva la risposta.
 - **GIVEN** una chat di 220 messaggi letta fino in fondo, con la copia locale scritta
 - **AND** la richiesta della prima pagina trattenuta per 1,5 s
 - **WHEN** la persona ricarica
-- **THEN** la pane non è mai vuota: scheletro o righe dal suo primo frame
+- **THEN** la pane mostra le righe appena ci sono; lo scheletro solo se tardano oltre la soglia di CHAT-OPENWAIT-01
 - **AND** le righe compaiono entro 30 frame (misurati 14-16; prima 75), prima che il server risponda
 - **AND** nessuna riga si sposta, né all'arrivo della risposta
 
