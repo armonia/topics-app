@@ -13,10 +13,9 @@ use serde_json::{json, Value};
 use topics_server_core::Caller;
 use topics_server_prompt::service::PromptService;
 use topics_server_prompt::thread::Author;
-use topics_server_providers::registry::ports::{ProviderFactory, ProviderHolds, RegistrySettings};
-use topics_server_providers::registry::{ProviderConfig, Registry};
 use topics_server_providers::{Capability, ChatMessage, CompletionOptions, CompletionResult, Handler, Provider, ProviderError, SendOptions, SendOutcome};
 
+use crate::wire::chat_api::test_provider::only_provider;
 use crate::App;
 
 /// Answers every completion with the same name, once `open` lets it.
@@ -48,40 +47,10 @@ impl Provider for Namer {
     }
 }
 
-struct Makes(Arc<Namer>);
-
-impl ProviderFactory for Makes {
-    fn create(&self, _: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
-        Ok(self.0.clone())
-    }
-    fn update(&self, _: &Arc<dyn Provider>, _: &ProviderConfig) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl RegistrySettings for Makes {
-    fn ai_provider(&self) -> Option<String> {
-        None
-    }
-    fn agent_runtime(&self) -> String {
-        "cli".into()
-    }
-}
-
-impl ProviderHolds for Makes {
-    fn is_held(&self, _: &str) -> bool {
-        false
-    }
-}
-
 fn server(name: &str) -> (Arc<App>, Arc<Namer>) {
     let app = crate::wire::nodes::test_app(name);
     let namer = Arc::new(Namer { asked: AtomicUsize::new(0), open: tokio::sync::Semaphore::new(0), said: Mutex::new("<chat-name>Trip to the lake</chat-name>".into()) });
-    let makes = Arc::new(Makes(namer.clone()));
-    let registry = Registry::new(makes.clone(), makes.clone(), makes);
-    registry.register(&ProviderConfig::new("openai")).expect("fake");
-    registry.set_default("fake").expect("default");
-    app.services.swap(Arc::new(registry));
+    only_provider(&app, namer.clone());
     (app, namer)
 }
 

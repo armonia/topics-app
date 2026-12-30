@@ -4,7 +4,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::Value;
-use topics_server_shared::shared::chat_name::{is_js_space, own_words, said_by_the_person, SECOND_LOOK_AT};
+use topics_server_db::own_words;
+use topics_server_shared::shared::chat_name::{is_js_space, said_by_the_person, SECOND_LOOK_AT};
+use topics_server_shared::shared::mention::plain_mentions;
 use topics_server_tasks::side::runs::title::clean_title_unless;
 
 use crate::command_routing::utf16_head;
@@ -30,7 +32,7 @@ fn talk(messages: &[Value], readable: impl Fn(&str) -> String) -> String {
     let said: Vec<(bool, String)> = messages
         .iter()
         .filter_map(|m| {
-            let text = readable(&own_words(m["content"].as_str().unwrap_or_default()));
+            let text = readable(&own_words(&plain_mentions(m["content"].as_str().unwrap_or_default())));
             let text = CODE_BLOCK.as_ref().map_or_else(|| text.clone(), |re| re.replace_all(&text, "").into_owned());
             let text = text.trim_matches(is_js_space);
             (!text.is_empty()).then(|| (m["role"] == "user", text.to_string()))
