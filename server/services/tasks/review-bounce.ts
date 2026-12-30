@@ -3,13 +3,12 @@ import { readWorkflowRules } from "../board-workflow";
 import { resolveOwnerNames } from "../app-settings";
 import { recordedActor } from "../../../shared/comment-author";
 import type { TaskService } from "../tasks";
+import { BOUNCE_ASK_MARKER as ASK_MARKER, isHeldByBounceCap } from "../../../shared/land-stops";
 import { bounceKeyOf, isReconcilerOn, priorBounces, recordBounce, resetBounces, roundVerdict, switchCardModel } from "../bounce-rounds";
 
 /** Sends back from review to work a card may take before the next one goes to a person. */
 const MAX_REVIEW_BOUNCES = 3;
 
-/** Start of the question line; deduplication and cleanup key on it, never on the counter. */
-const ASK_MARKER = " — Questa card è già tornata in lavoro"; // allow-italian: matches the parked-wait text; allow-emdash: separator of the aspetta line
 /** Service note that restarts the count: bounces are counted only after the latest one. */
 const BOUNCE_RESET_NOTE = "Tetto ai rimbalzi azzerato: una persona ha deciso sulla card."; // allow-italian: thread note a person reads
 const RESET_LIKE = "Tetto ai rimbalzi azzerato%";
@@ -23,8 +22,7 @@ const isPersonAuthor = (author: string | null | undefined): boolean => {
 
 const isAskLine = (l: string) => l.startsWith("aspetta: ") && l.includes(ASK_MARKER);
 
-/** Is the card waiting for a person because the cap refused a send back? Nothing may bounce or land it until one moves it. */
-export const isHeldByBounceCap = (description: string | null | undefined): boolean => (description ?? "").split("\n").some(isAskLine);
+export { isHeldByBounceCap };
 
 /**
  * A CARD THAT BOUNCES review → in_progress TOO MANY TIMES GOES TO A PERSON. Card 468346c5 came back to review 23 times

@@ -179,6 +179,26 @@ pub struct ForgottenEnd {
     pub started_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completed_at: Option<String>,
+    /// What the agent routes need to answer for this run without its row
+    /// (CMDRUN-08). Not part of `GET /api/scripts/:id/end`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<ForgottenOwner>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ForgottenOwner {
+    pub project_path: String,
+    pub script_name: String,
+    /// A person's or a job's run stays hidden from the agent once forgotten too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// Only when the time cap stopped it: the cap, in minutes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cap_stop_minutes: Option<u64>,
+    /// `CommandMeta.follow.path`: the log on disk does not carry that file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follows: Option<String>,
 }
 
 /// How a scheduled command ended, as the engine reads it (R11, R13).

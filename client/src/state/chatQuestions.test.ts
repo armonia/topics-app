@@ -44,6 +44,17 @@ describe('questionsByChat', () => {
   });
 });
 
+/** @covers KANBAN-ASK-WORKING-01 */
+test('a question asked on a card while its agent goes on is one, not one more for the card it lights', () => {
+  const pinned = { question: { topicId: 'worker', taskId: 'k', question: 'Warm or cool?' } };
+  const cards = [{ id: 'k', assignedTopicId: 'worker' }];
+  const lit = new Map([waits('task:k', { detail: 'Warm or cool?' })]);
+  expect(questionsByChat([pinned], lit, live, cards).get('worker')).toEqual({ open: 1, blocking: 0 });
+  // The same card stopped on something else has both.
+  const stopped = new Map([waits('task:k', { detail: 'May I delete it?' })]);
+  expect(questionsByChat([pinned], stopped, live, cards).get('worker')).toEqual({ open: 1, blocking: 1 });
+});
+
 describe('a project out of sight', () => {
   const topics = { a: topic('a'), b: topic('b'), old: topic('old', { archived: true }), other: topic('other', { projectPath: '/q' }), solo: topic('solo', { projectPath: null as never }) };
 

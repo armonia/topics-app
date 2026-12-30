@@ -1289,6 +1289,14 @@
    "reopenedBy": "null",
    "reuseBlockerContext": "boolean",
    "reviewAt": "string",
+   "reviewPlace": {
+    "lands": "boolean",
+    "reason": {
+     "key": "string",
+     "vars": {}
+    },
+    "section": "string"
+   },
    "status": "string",
    "stayLocal": "boolean",
    "subtaskCount": "number",

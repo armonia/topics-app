@@ -186,7 +186,7 @@ test.describe("with the hub", () => {
     await expect(who).toHaveAttribute("data-read", "reading", { timeout: 20_000 });
     await expect(section).not.toContainText("Nessuno, negli ultimi 7 giorni");
     await expect(section.getByTestId("usage-left")).toHaveAttribute("data-read", "reading");
-    await expect(section.getByTestId("hub-usage-freshness")).toHaveText("Lettura in corso");
+    await expect(page.getByTestId("hub-usage-freshness")).toHaveText("Lettura in corso");
     // The room is taken already: nothing jumps when the numbers land.
     const room = async () => (await section.getByTestId("usage-left").boundingBox())!.height;
     const before = await room();

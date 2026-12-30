@@ -43,7 +43,7 @@ export function ProjectRowTail({ signals, name, askingNames, ringingWords, openC
   }
   return (
     <>
-      <RowCounts segments={segments} name={name} lead={38} />
+      <RowCounts segments={segments} name={name} lead={46} />
       <RowEnd
         state={state}
         count={state === 'needs-you' ? Math.max(asks, ringing) : state === 'working' ? 1 : ringing}

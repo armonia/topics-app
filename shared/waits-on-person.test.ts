@@ -117,3 +117,12 @@ describe("a review and the scheduled reviewer", () => {
     expect(waitOnPerson({ status: "in_progress", reviewIntervalMinutes: 60, human_ask: "Va bene?" }, [], { now: NOW })?.reason).toBe("human_ask");
   });
 });
+
+/** @covers KANBAN-REVIEW-PLACE-01 */
+describe("a technical question", () => {
+  test("is never quoted to a person: the card waits for its review, or for nobody", () => {
+    const card = { status: "review", human_ask: "Which parser?", human_ask_class: "technical" };
+    expect(waitOnPerson(card, [])).toEqual({ reason: "review" });
+    expect(waitOnPerson({ ...card, reviewAt: at(1), reviewIntervalMinutes: 60 }, [], { now: NOW })).toBeNull();
+  });
+});

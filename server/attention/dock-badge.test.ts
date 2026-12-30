@@ -1,14 +1,24 @@
 /** @covers HOLD-31 */
 import { describe, expect, test } from "bun:test";
+import type { NeedsYouRow } from "../../shared/needs-you";
 import { badgeCount } from "./dock-badge";
 import { pushBadgeCount, setBadgeSource } from "./store";
 
+const NOW = Date.parse("2026-12-29T12:00:00Z");
+const row = (key: string, over: Partial<NeedsYouRow> = {}): NeedsYouRow => ({
+  key, source: "card", title: key, reason: "review", class: null, due: null, since: NOW - 60_000, link: null, taskId: null, ...over,
+});
+
 describe("badgeCount", () => {
-  test("lit, the default, is the lit subjects", () => {
-    expect(badgeCount("lit", { lit: 9, needsYou: 2 })).toBe(9);
+  const rows = [
+    row("task:a"), row("question:q1", { reason: "question" }), row("question:q2", { reason: "question" }),
+    row("task:parked", { reason: "parked" }), row("entry:old", { source: "entry", reason: "decision", since: NOW - 8 * 86_400_000 }),
+  ];
+  test("lit, the default, is what the bell counts: a park and a stale entry are not in it", () => {
+    expect(badgeCount("lit", rows, NOW)).toBe(3);
   });
-  test("needs-you is the rows of the list", () => {
-    expect(badgeCount("needs-you", { lit: 9, needsYou: 2 })).toBe(2);
+  test("needs-you is every row of the list", () => {
+    expect(badgeCount("needs-you", rows, NOW)).toBe(5);
   });
 });
 

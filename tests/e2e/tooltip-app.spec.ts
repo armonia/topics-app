@@ -16,7 +16,7 @@
 import { test, expect } from '@playwright/test';
 import { hermetic } from './fixtures/hermetic';
 import { openProfileMenu } from './helpers/open-perf-panel';
-import { goToApp, openTestChat } from './helpers';
+import { goToApp } from './helpers';
 
 hermetic(test);
 
@@ -255,11 +255,9 @@ test.describe('il tooltip e\' quello dell\'app, non quello del sistema', () => {
   test('un controllo DISABILITATO non ha piu\' il tooltip di sistema', async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "TOOLTIP-01" });
     await goToApp(page);
-    // The send button of the composer with nothing typed: disabled by its own
-    // rule, and carrying a `title`. A chat has to be open for a composer to
-    // exist at all, which is why this case needs the chat and the others do not.
-    await openTestChat(page);
-    const offButton = page.locator('[data-composer-action]:disabled[title], [data-composer-action]:disabled[data-tip]').first();
+    // «Forward» on a fresh load: nothing to go forward to, so it is off by its
+    // own rule while carrying a `title`.
+    const offButton = page.locator('[data-testid="nav-forward"]:disabled').first();
     await expect(offButton).toBeVisible({ timeout: 20_000 });
 
     await expect

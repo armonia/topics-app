@@ -384,6 +384,7 @@ fn a_restart_mid_run_takes_the_run_back_without_a_second_launch() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "review checks run through /bin/sh: on Windows they are not measured, as in Bun")]
 fn a_green_delivery_enters_review_with_its_checks_measured_on_the_delivered_commit() {
     let node = FakeNode::start(Mode::Works);
     let world = World::new(&[("pc", &node)]);
@@ -398,6 +399,7 @@ fn a_green_delivery_enters_review_with_its_checks_measured_on_the_delivered_comm
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "review checks run through /bin/sh: on Windows they are not measured, as in Bun")]
 fn a_red_delivery_goes_back_to_its_agent_before_review() {
     let node = FakeNode::start(Mode::Works);
     let world = World::new(&[("pc", &node)]);

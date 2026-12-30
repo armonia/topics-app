@@ -2,6 +2,7 @@
 //! without stopping its turn. Writes `open_questions`.
 
 use serde_json::{json, Map, Value};
+use topics_server_core::card_questions::{mark_answers_delivered, CARD_STILL_OPEN};
 use topics_server_core::rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension, Result, Row};
 use topics_server_shared::shared::ask_class::{parse_person_ask_class, AskClass};
 
@@ -11,7 +12,7 @@ use crate::ports::AskImages;
 const MAX_OPTIONS: usize = 6;
 const MAX_QUESTION_UNITS: usize = 600;
 const SHORT_ID_CHARS: usize = 8;
-const COLUMNS: &str = "id, topic_id, question, options_json, created_at";
+const COLUMNS: &str = "id, topic_id, question, options_json, created_at, task_id";
 
 /// Why the question is the person's, its pictures and its options.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -64,6 +65,9 @@ fn map_row(images: &dyn AskImages, row: &Row) -> Result<Value> {
     let mut out = Map::new();
     out.insert("id".into(), text(0)?.into());
     out.insert("topicId".into(), text(1)?.into());
+    if let Some(task) = row.get::<_, Option<String>>(5)?.filter(|t| !t.is_empty()) {
+        out.insert("taskId".into(), task.into());
+    }
     out.insert("question".into(), text(2)?.into());
     if let Some(class) = body.class {
         out.insert("class".into(), class.into());
@@ -117,7 +121,7 @@ use topics_server_js::string as js_string;
 
 fn open_rows(db: &Connection, images: &dyn AskImages, topic_id: Option<&str>) -> Result<Vec<Value>> {
     let filter = if topic_id.is_some() { "topic_id = ?1 AND " } else { "" };
-    let sql = format!("SELECT {COLUMNS} FROM open_questions WHERE {filter}status = 'open' ORDER BY created_at ASC, rowid ASC");
+    let sql = format!("SELECT {COLUMNS} FROM open_questions WHERE {filter}status = 'open' AND {CARD_STILL_OPEN} ORDER BY created_at ASC, rowid ASC");
     let mut statement = db.prepare(&sql)?;
     let map = |row: &Row| map_row(images, row);
     let rows = match topic_id {
@@ -188,7 +192,9 @@ pub fn open_questions_context_content(questions: &[Value], now_ms: i64) -> Optio
 
 /// The same sentence asked twice while open is one question; asked again with
 /// pictures, the pictures are added.
-pub fn ask_open_question(db: &Connection, images: &dyn AskImages, topic_id: &str, question: &str, body: &QuestionBody) -> Result<Value> {
+///
+/// `task_id`: the card whose agent asks.
+pub fn ask_card_question(db: &Connection, images: &dyn AskImages, topic_id: &str, task_id: Option<&str>, question: &str, body: &QuestionBody) -> Result<Value> {
     let question = js_prefix(js_trim(question), MAX_QUESTION_UNITS);
     let read = |id: &str| db.query_row(&format!("SELECT {COLUMNS} FROM open_questions WHERE id = ?"), [id], |row| map_row(images, row));
     let same = list_open_questions(db, images, topic_id)?.into_iter().find(|q| q["question"] == question.as_str());
@@ -203,15 +209,20 @@ pub fn ask_open_question(db: &Connection, images: &dyn AskImages, topic_id: &str
         } else {
             QuestionBody { class: body.class, ..stored }
         };
-        db.execute("UPDATE open_questions SET options_json = ? WHERE id = ?", params![encode_body(&body), id])?;
+        db.execute("UPDATE open_questions SET options_json = ?, task_id = COALESCE(?, task_id) WHERE id = ?", params![encode_body(&body), task_id, id])?;
         return read(id);
     }
     let id = uuid();
     db.execute(
-        "INSERT INTO open_questions (id, topic_id, question, options_json, status, created_at) VALUES (?, ?, ?, ?, 'open', ?)",
-        params![id, topic_id, question, encode_body(body), now_iso()],
+        "INSERT INTO open_questions (id, topic_id, task_id, question, options_json, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)",
+        params![id, topic_id, task_id, question, encode_body(body), now_iso()],
     )?;
     read(&id)
+}
+
+/// A question of a chat that works for no card.
+pub fn ask_open_question(db: &Connection, images: &dyn AskImages, topic_id: &str, question: &str, body: &QuestionBody) -> Result<Value> {
+    ask_card_question(db, images, topic_id, None, question, body)
 }
 
 /// Closes an open question of this topic, by whole or short id (when only one matches).
@@ -228,7 +239,8 @@ pub fn close_open_question(db: &Connection, images: &dyn AskImages, topic_id: &s
     Ok(Some(open))
 }
 
-/// Closes the questions a stored user message answers; the topic when any closed.
+/// Closes the questions a stored user message answers, and marks the answers given on a card that it carries; the topic
+/// when any changed.
 pub fn close_questions_answered_by(db: &Connection, images: &dyn AskImages, session_key: &str, content: &str) -> Result<Option<String>> {
     let topic: Option<String> = db.query_row("SELECT id FROM topics WHERE session_key = ?", [session_key], |r| r.get(0)).optional()?;
     let Some(topic) = topic else { return Ok(None) };
@@ -240,5 +252,6 @@ pub fn close_questions_answered_by(db: &Connection, images: &dyn AskImages, sess
             closed = true;
         }
     }
-    Ok(closed.then_some(topic))
+    let received = mark_answers_delivered(db, &topic, content)?;
+    Ok((closed || received).then_some(topic))
 }

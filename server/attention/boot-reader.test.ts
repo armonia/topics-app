@@ -22,7 +22,7 @@ import { attentionInitFrame, configureAttentionStore, getAttention, markAttentio
 import type { AppContext, Topic } from "../types";
 import type { Database } from "bun:sqlite";
 import { freshDb } from "../routes/tasks-test-support";
-import { PLAN_HIERARCHY_DDL } from "../db/test-schema";
+import { OPEN_QUESTIONS_DDL, PLAN_HIERARCHY_DDL } from "../db/test-schema";
 import { createTaskService } from "../services/tasks";
 import { toFeedTask } from "../../shared/board-feed";
 import { TRAY_LIT_REASONS, trayBoardGroups, type TrayGroup } from "../../shared/tray-board";
@@ -184,6 +184,7 @@ describe("review parity: Kanban, tab, tray, attention and Plan count the same ca
   function parityDb(): Database {
     const db = freshDb();
     db.run(PLAN_HIERARCHY_DDL);
+    db.run(OPEN_QUESTIONS_DDL);
     const now = new Date().toISOString();
     const insert = db.query(`INSERT INTO tasks (id, project_id, text, status, stage, parent_task_id, archived, created_at, updated_at)
                              VALUES (?,?,?,?,?,?,?,?,?)`);
@@ -247,6 +248,7 @@ describe("boot read follows the same waitOnPerson as the live card-sync", () => 
   test("a failed or blocked park and a review held by the reviewer stay dark; a waited-out park lights", () => {
     const db = freshDb();
     db.run(PLAN_HIERARCHY_DDL);
+    db.run(OPEN_QUESTIONS_DDL);
     const now = new Date().toISOString();
     const insertCard = db.query("INSERT INTO tasks (id, project_id, text, status, dispatch_state, dispatch_error, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)");
     insertCard.run("pf", "pr", "failed park", "backlog", "failed", "no worktree", now, now);

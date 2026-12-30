@@ -10,7 +10,7 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_review::evidence::api::SharedPreviews;
 use topics_server_review::ports::evidence::{DeliverySheetData, ImageShape, MediaPaths, TaskCards};
 use topics_server_shared::services::app_settings::{read_app_settings, resolve_owner_names};
-use topics_server_tasks::ports::QueryPorts;
+use topics_server_tasks::ports::{QueryPorts, ReviewedCard};
 use topics_server_tasks::pure::board_base::{is_agent_working, read_task_weight, status_event_enters};
 use topics_server_tasks::pure::comment_author::agent_author_sql;
 
@@ -110,6 +110,26 @@ impl QueryPorts for Board {
 
     fn waits_line_ask(&self, description: Option<&str>, owner_names: &[String]) -> Option<String> {
         thread::waits_line(description, owner_names).filter(|l| !l.is_empty())
+    }
+
+    fn session_live(&self, session_key: &str) -> bool {
+        self.turn_streams(session_key)
+    }
+
+    fn checks_queued(&self, card: &ReviewedCard) -> bool {
+        self.measure_is_queued(card)
+    }
+
+    fn land_fell(&self, card: &ReviewedCard) -> bool {
+        self.offered_land_fell(card)
+    }
+
+    fn main_red(&self, project_id: &str) -> bool {
+        self.main_was_red(project_id)
+    }
+
+    fn delegated_sight(&self, got: &Value) -> bool {
+        self.sight_was_given(got)
     }
 
     fn channel_place_of(&self, topic_name: &str) -> Option<Value> {

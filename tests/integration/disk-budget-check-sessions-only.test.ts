@@ -67,3 +67,38 @@ describe("disk-budget-check: transcript compression", () => {
     expect(report.folders.map((f: { name: string }) => f.name)).toContain("db-backups");
   });
 });
+
+describe("disk-budget-check: exit code", () => {
+  function fixture(name: string): { home: string; run: () => ReturnType<typeof Bun.spawnSync> } {
+    const home = join(root, name, "home");
+    const data = join(root, name, "data");
+    mkdirSync(data, { recursive: true });
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(data, "topics.db"), "x".repeat(4096));
+    const env = { PATH: process.env.PATH ?? "", HOME: home, USERPROFILE: home, APP_DATA_DIR: home, TOPICS_HOME: home, DATA_DIR: data };
+    return { home, run: () => Bun.spawnSync([process.execPath, "scripts/disk-budget-check.ts"], { cwd: REPO, env }) };
+  }
+
+  test("over budget exits 90, the code of a verdict already printed", () => {
+    const { home, run } = fixture("over");
+    mkdirSync(join(home, "media"));
+    writeFileSync(join(home, "media", "big.bin"), "x".repeat(256 * 1024));
+
+    const result = run();
+
+    expect(result.stdout?.toString()).toContain("OVER BUDGET");
+    expect(result.exitCode).toBe(90);
+  });
+
+  test("a crash before the verdict exits non-zero and not 90", () => {
+    const { home, run } = fixture("crash");
+    // A file where the backups folder should be: listing it throws.
+    writeFileSync(join(home, "db-backups"), "x");
+
+    const result = run();
+
+    expect(result.stderr?.toString()).toContain("ENOTDIR");
+    expect(result.exitCode).not.toBe(0);
+    expect(result.exitCode).not.toBe(90);
+  });
+});

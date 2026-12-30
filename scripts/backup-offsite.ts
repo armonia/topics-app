@@ -24,7 +24,8 @@
  * (`topics-<sun|mon|tue|wed|thu|fri|sat>.db.zst`): seven days of history, each
  * night replacing its own weekday. The upload goes to `<slot>.part` and takes
  * the slot only after its read-back matched, so a failed night leaves the copy
- * of the week before untouched.
+ * of the week before untouched. A `.part` that was not verified is removed,
+ * and `offsite.lock` keeps two runs from writing it at once.
  *
  *   ~/.topics/backup-offsite.json   {"dest":"backup@host.example.test:E:/topics-backups","wake":"optional wake command"}
  */
@@ -266,15 +267,67 @@ function destHost(dest: string): string | null {
  * Where it cannot, the old copy steps aside to `<slot>.old` and leaves only
  * once the new one is in place; the batch stops before touching anything if
  * `part` is not there, and before removing `.old` if the second rename fails.
+ * Once the new copy has the slot, how the removal of `.old` ends does not
+ * matter: a line that drops there must not turn a good copy into a failed one.
  */
 function renameIntoSlot(run: HostBatch, target: string, part: string, slot: string): ReturnType<HostBatch> {
   const [from, to, old] = [part, slot, `${slot}.old`].map((p) => `"${batchPath(p)}"`);
+  const done = (renamed: ReturnType<HostBatch>): ReturnType<HostBatch> => {
+    if (renamed.status === 0) run(target, [`-rm ${old}`]);
+    return renamed;
+  };
   const direct = run(target, [`rename ${from} ${to}`]);
-  if (direct.status === 0) return run(target, [`-rm ${old}`]);
-  if (direct.timedOut || DROPPED.test(direct.stderr)) return direct;
+  if (direct.status === 0 || direct.timedOut || DROPPED.test(direct.stderr)) return done(direct);
   // A night that stopped half way left the day's old copy under `.old` alone: it takes the day's name back first.
   if (run(target, [`ls ${to}`]).status !== 0) run(target, [`rename ${old} ${to}`]);
-  return run(target, [`ls ${from}`, `-rm ${old}`, `-rename ${to} ${old}`, `rename ${from} ${to}`, `-rm ${old}`]);
+  return done(run(target, [`ls ${from}`, `-rm ${old}`, `-rename ${to} ${old}`, `rename ${from} ${to}`]));
+}
+
+/**
+ * Removes `part`, only while the slot or its `.old` holds a whole copy:
+ * without either, `part` may be the only one. Best effort, a host that does
+ * not answer keeps it.
+ */
+function discardPart(run: HostBatch, target: string, part: string, slot: string): void {
+  for (const whole of [slot, `${slot}.old`]) {
+    // The batch stops at a failing `ls`, so the removal runs only if `whole` is there.
+    if (run(target, [`ls "${batchPath(whole)}"`, `-rm "${batchPath(part)}"`]).status === 0) return;
+  }
+}
+
+/** Held for the whole copy, next to the receipt: two runs would write the same `.part`. */
+const LOCK_FILE = "offsite.lock";
+
+/** No copy lasts this long: an older lock is a leftover, whatever process has its pid now. */
+const LOCK_STALE_MS = 12 * 3_600_000;
+
+/** True while the run that wrote `path` may still be copying. */
+function lockHeld(path: string): boolean {
+  try {
+    if (Date.now() - statSync(path).mtimeMs > LOCK_STALE_MS) return false;
+    const pid = Number(readFileSync(path, "utf8"));
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: the process is there, it just belongs to someone else.
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Takes the lock and returns how to release it; throws while another run holds it. */
+function takeLock(backupsDir: string): () => void {
+  const path = join(backupsDir, LOCK_FILE);
+  const create = (): void => writeFileSync(path, String(process.pid), { flag: "wx" });
+  try {
+    create();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    if (lockHeld(path)) throw new Error(`off-disk copy already running (lock ${path}): this run copies nothing`);
+    rmSync(path, { force: true });
+    create();
+  }
+  return () => rmSync(path, { force: true });
 }
 
 /**
@@ -303,9 +356,14 @@ export function copyOffsite(
     throw new Error("off-disk destination is this machine");
   }
   try {
-    const receipt = sendAndReadBack(backupsDir, name, cfg, now, transfer, ssh, limits, remoteSize, runBatch);
-    rmSync(join(backupsDir, FAILURE_FILE), { force: true });
-    return receipt;
+    const release = takeLock(backupsDir);
+    try {
+      const receipt = sendAndReadBack(backupsDir, name, cfg, now, transfer, ssh, limits, remoteSize, runBatch);
+      rmSync(join(backupsDir, FAILURE_FILE), { force: true });
+      return receipt;
+    } finally {
+      release();
+    }
   } catch (err) {
     const failure = { name, at: now.toISOString(), cause: (err as Error).message };
     writeFileSync(join(backupsDir, FAILURE_FILE), `${JSON.stringify(failure, null, 2)}\n`);
@@ -366,16 +424,27 @@ function sendAndReadBack(
   const remotePath = remote.slice(target.length + 1);
   const partPath = `${remotePath}.part`;
   const partSize = (): number | null => remoteSize(target, partPath);
-  send("copy", () => transfer([...SCP_OPTS, localFile, part], timeoutMs), timeoutMs, partSize);
-
-  // Read it back before believing it: an upload nobody re-read is a guess.
+  const discard = (): void => discardPart(runBatch, target, partPath, remotePath);
   const scratchDir = mkdtempSync(join(tmpdir(), "topics-offsite-"));
   try {
     const scratchFile = join(scratchDir, slot);
-    const readBytes = (): number => (existsSync(scratchFile) ? statSync(scratchFile).size : 0);
-    send("read-back", () => transfer([...SCP_OPTS, part, scratchFile], timeoutMs), timeoutMs, readBytes);
     const sha256 = sha256File(localFile);
-    if (sha256File(scratchFile) !== sha256) throw new Error("off-disk copy differs after read-back");
+    try {
+      // Every try starts without a `.part`, so the bytes counted after a drop are its own.
+      const upload = (): ReturnType<Transfer> => {
+        discard();
+        return transfer([...SCP_OPTS, localFile, part], timeoutMs);
+      };
+      send("copy", upload, timeoutMs, partSize);
+      // Read it back before believing it: an upload nobody re-read is a guess.
+      const readBytes = (): number => (existsSync(scratchFile) ? statSync(scratchFile).size : 0);
+      send("read-back", () => transfer([...SCP_OPTS, part, scratchFile], timeoutMs), timeoutMs, readBytes);
+      if (sha256File(scratchFile) !== sha256) throw new Error("off-disk copy differs after read-back");
+    } catch (err) {
+      // An unverified `.part` is only weight on the host. After a failed rename it is kept: it was verified.
+      discard();
+      throw err;
+    }
     // From here the slot changes under the receipt that may vouch for it: that receipt goes first.
     rmSync(join(backupsDir, RECEIPT_FILE), { force: true });
     send("rename", () => renameIntoSlot(runBatch, target, partPath, remotePath), RENAME_MS, partSize);

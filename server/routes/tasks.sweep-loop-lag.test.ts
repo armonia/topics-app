@@ -50,7 +50,8 @@ describe("the auto-land sweep leaves the event loop free", () => {
     }
   }
 
-  beforeEach(() => { db = freshDb(); countCommentRows(db); svc = createTaskService(db); sweep = null; });
+  // The index every real database has (001-initial.sql): without it each comment written walks all 10,000.
+  beforeEach(() => { db = freshDb(); db.run("CREATE INDEX idx_task_comments_task ON task_comments(task_id)"); countCommentRows(db); svc = createTaskService(db); sweep = null; });
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
 
   /** Comment rows `work` loads: in all, and in the heaviest stretch the loop could not run anything else. */

@@ -21,7 +21,7 @@ describe('taskWaitsOnPerson', () => {
     expect(taskWaitsOnPerson(cardOf('c', 'p', { status: 'review', humanAsk: 'Ti piace?', waitOnPerson: { reason: 'human_ask' } }))).toBe(true);
     expect(taskWaitsOnPerson(cardOf('d', 'p', { status: 'backlog', descriptionPreview: 'Piano.\naspetta: Dora', waitOnPerson: { reason: 'waits' } }))).toBe(true);
     expect(taskWaitsOnPerson(cardOf('e', 'p', { status: 'backlog', dispatchState: 'waited_out', waitOnPerson: { reason: 'parked' } }))).toBe(true);
-    expect(taskWaitsOnPerson(cardOf('f', 'p', { status: 'review', stage: 'ci' }))).toBe(false);
+    expect(taskWaitsOnPerson(cardOf('f', 'p', { status: 'review', stage: 'ci', reviewPlace: { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true } }))).toBe(false);
     expect(taskWaitsOnPerson(cardOf('g', 'p', { status: 'done', awaitingAnswer: true }))).toBe(false);
     expect(taskWaitsOnPerson(cardOf('h', 'p', { status: 'todo' }))).toBe(false);
   });

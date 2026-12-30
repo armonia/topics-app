@@ -11,8 +11,11 @@
  */
 import type { Database } from "bun:sqlite";
 import { setCard } from "./store";
+import { keptStatement } from "../db/kept-statement";
 import { taskSubject } from "../../shared/attention";
 import { isThreadSpeech, PARKED_WAITED_OUT, pendingQuestion } from "../../shared/board";
+import { cardWaitsOnPerson } from "../../shared/review-place-field";
+import { threadRowOf, type ThreadRow } from "../services/tasks/review-facts";
 import type { TaskService } from "../services/tasks";
 
 /**
@@ -26,7 +29,14 @@ const CARD_MOVING_METHODS: ReadonlyArray<keyof TaskService> = [
   "create", "update", "reviewDecision", "merge", "archive", "restore", "moveToProject", "claim", "release", "overflowToMachine",
   "deferForWait", "deliverToReviewBySystem", "askParkedChildren", "sweepParkedChildren", "waitedOutIfCapped",
   "sweepWaitedOut", "sweepUnresolvedProjectParked", "resolveParkedChildren", "setDispatchState", "settleLanded", "bindTopic",
+  // What a review card says of itself also turns on its checks, its thread, its labels and its place in the merge queue.
+  "recordChecks", "clearChecksCommit", "clearStaleChecksRuns", "addComment", "setLabels", "setLandIntent",
+  // A question asked while the agent works, its answer, its withdrawal.
+  "questionsChanged", "mirrorQuestions",
 ];
+
+/** The last word is almost always among the newest few; a longer tail of quiet lines costs one more read. */
+const THREAD_PAGE = 20;
 
 export function withCardAttention(db: Database, service: TaskService, commentAsksHuman: (content: string | null | undefined) => boolean): TaskService {
   // Prepared on first use: a service built on a stand-in database (route tests)
@@ -51,6 +61,24 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
     return readSqlCache;
   };
   /**
+   * The end of the thread, newest first, down to the first loud word that is not a delivery: `pendingQuestion` and
+   * the last word both stop there. `addComment` passes through here, and the whole thread cost 20 ms at 500 rows.
+   */
+  function threadEnd(taskId: string): ThreadRow[] {
+    const end: ThreadRow[] = [];
+    const newest = keptStatement(db, "SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?");
+    for (let from = 0; ; from += THREAD_PAGE) {
+      const page = newest.all(taskId, THREAD_PAGE, from) as Record<string, unknown>[];
+      for (const raw of page) {
+        const row = threadRowOf(raw);
+        if (!isThreadSpeech(row)) continue;
+        end.push(row);
+        if (!row.quiet && row.kind !== "delivery") return end.reverse();
+      }
+      if (page.length < THREAD_PAGE) return end.reverse();
+    }
+  }
+  /**
    * The words of the card's announce (PUSH-04): its title and project, and for
    * a review its pending question, whose options become the buttons, and
    * whether the agent's last word ASKS (`commentAsksHuman`), which picks the
@@ -61,27 +89,39 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
     let isAsk: boolean | null = null;
     if (review) {
       try {
-        const comments = service.get(taskId)?.comments ?? [];
-        question = pendingQuestion(comments);
-        const speech = comments.filter(isThreadSpeech);
+        const speech = threadEnd(taskId);
+        question = pendingQuestion(speech);
         isAsk = commentAsksHuman(speech[speech.length - 1]?.content);
       } catch { question = null; isAsk = null; }
     }
     const parkState = row.dispatch_state === "blocked" ? "blocked" : row.dispatch_state === PARKED_WAITED_OUT ? "waited_out" : "failed";
     return { name: row.text || null, projectId: row.project_id, question, isAsk, parkState };
   }
+  function asksNow(taskId: string): boolean {
+    try { return !!keptStatement(db, "SELECT 1 FROM open_questions WHERE task_id = ? AND status = 'open' LIMIT 1").get(taskId); }
+    catch { return false; } // a reduced schema has no questions
+  }
   function sync(taskId: string): void {
     try {
-      const row = db.query(cardSql()).get(taskId) as { text: string | null; project_id: string; status: string; dispatch_state: string | null; dispatch_error: string | null; archived: number; review_at: string | null; updated_at: string; stage?: string | null } | null;
+      const row = keptStatement(db, cardSql()).get(taskId) as { text: string | null; project_id: string; status: string; dispatch_state: string | null; dispatch_error: string | null; archived: number; review_at: string | null; updated_at: string; stage?: string | null } | null;
       const subject = taskSubject(taskId);
       if (!row || row.archived) { setCard(subject, null); return; }
-      // WHO WAITS FOR A PERSON IS NOT DECIDED HERE: `waitOnPerson` (shared/waits-on-person.ts) says it,
+      // WHO WAITS FOR A PERSON IS NOT DECIDED HERE: the card's own field says it (`cardWaitsOnPerson`),
       // computed by the service over the whole card. A review a scheduled reviewer still holds, and a park
       // whose cause is a machine, are not announced.
-      const waits = service.get(taskId)?.task.waitOnPerson ?? null;
+      // Only a review, a park and a card that asks while it works can wait: any other card is not read at all.
+      const asks = asksNow(taskId);
+      const task = row.status === "review" || row.status === "backlog" || asks ? service.cardsByIds([taskId])[0] : undefined;
+      const waits = task && cardWaitsOnPerson(task);
       if (row.status === "review" && waits) { setCard(subject, { status: "review", since: row.review_at ?? row.updated_at, words: words(taskId, row, true) }); return; }
-      if (row.status === "backlog" && waits?.reason === "parked") {
+      if (row.status === "backlog" && task?.waitOnPerson?.reason === "parked") {
         setCard(subject, { status: "parked", since: row.updated_at, detail: row.dispatch_error, words: words(taskId, row, false) });
+        return;
+      }
+      const question = task?.openQuestions?.[0];
+      if (question) {
+        // The first question gives the date and the words: a second one is the same card still asking.
+        setCard(subject, { status: "question", since: question.createdAt, detail: question.question, words: words(taskId, row, false) });
         return;
       }
       setCard(subject, null);
@@ -109,6 +149,8 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
       const ids = new Set<string>();
       idsOf(args[0], ids);
       idsOf(result, ids);
+      if ((name === "clearChecksCommit" || name === "questionsChanged") && typeof args[0] === "string") ids.add(args[0]);
+      if (name === "clearStaleChecksRuns") for (const id of result as string[]) ids.add(id);
       // Archiving a parent archives its descendants: every card in it leaves
       // its wait. A new session of a parent (`bindTopic`) puts the steps of
       // the old one back in todo, out of review and out of their park.

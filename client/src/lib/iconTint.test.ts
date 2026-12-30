@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  pickSectorPalette, contrastRatio, fromHex, pickDominantColor, relativeLuminance, toHex, type RGB,
+  pickSectorPalette, contrastRatio, fromHex, pickDominantColor, pickSoleInk, relativeLuminance, toHex, type RGB,
 } from './iconTint';
 
 /** Costruisce un blocco RGBA da una lista di pixel `[r,g,b,a]`. */
@@ -160,5 +160,23 @@ describe('pickSectorPalette — il colore va dove sta', () => {
     const size = 16;
     const data = paint(size, (x) => (x < 8 ? [40, 90, 220, 255] : [220, 40, 40, 255]));
     expect(pickSectorPalette(data, size, 8)).toEqual(pickSectorPalette(data, size, 8));
+  });
+});
+
+describe('pickSoleInk: the drawing a theme would swallow', () => {
+  type Px = [number, number, number, number];
+  const none: Px = [0, 0, 0, 0];
+  const on = (ink: Px, share = 40) => pixels(...Array<Px>(share).fill(ink), ...Array<Px>(100 - share).fill(none));
+
+  test('black or white alone on nothing', () => {
+    expect(pickSoleInk(on([0, 0, 0, 255]))).toBe('dark');
+    expect(pickSoleInk(on([250, 250, 250, 255]))).toBe('light');
+  });
+
+  test('a colour, two inks or a ground of its own are left as they are', () => {
+    expect(pickSoleInk(on([20, 110, 220, 255]))).toBeNull();
+    expect(pickSoleInk(pixels(...Array<Px>(20).fill([0, 0, 0, 255]), ...Array<Px>(20).fill([255, 255, 255, 255]), ...Array<Px>(60).fill(none)))).toBeNull();
+    expect(pickSoleInk(on([0, 0, 0, 255], 100))).toBeNull();
+    expect(pickSoleInk(pixels(none, none))).toBeNull();
   });
 });

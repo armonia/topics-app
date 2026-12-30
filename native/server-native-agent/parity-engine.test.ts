@@ -37,7 +37,7 @@ import { normalizeImage, pathFromImageCaption } from "../../server/providers/nat
 import { decide } from "../../server/providers/native/permissions";
 import { applyPromptCache } from "../../server/providers/prompt-cache";
 import { detectUserInputRequest } from "../../server/providers/ask-user-detector";
-import { extractPrimaryToolArg, PARTIAL_ARGS_EMIT_MS } from "../../server/providers/partial-tool-input";
+import { extractPartialToolArgs, PARTIAL_ARGS_EMIT_MS } from "../../server/providers/partial-tool-input";
 import { modelMaxOutputTokens, thinkingConfigFor } from "../../server/lib/native-parity";
 import { redactDeep, redactSecrets } from "../../server/lib/secret-redaction";
 import { liftApiDownHold, providerHold } from "../../server/lib/provider-hold";
@@ -75,7 +75,7 @@ const outside: Outside = {
   toolCallResultText: (tc) => toolCallResultText(tc),
   isCreditExhausted: (s, b) => isCreditExhausted(s, b),
   detectUserInputRequest: (name, input) => detectUserInputRequest({ name, input }),
-  extractPrimaryToolArg: (buf) => extractPrimaryToolArg(buf, { open: true }),
+  extractPartialToolArgs: (name, buf) => extractPartialToolArgs(name, buf),
   partialArgsEmitMs: () => PARTIAL_ARGS_EMIT_MS,
   providerHeld: () => providerHold() != null,
   liftApiDownHold: () => liftApiDownHold(),

@@ -12,6 +12,7 @@ pub mod guard;
 pub mod mcp;
 pub mod mcp_host;
 pub mod ports;
+pub mod running_note;
 pub mod session;
 pub mod shell;
 pub mod subagent;

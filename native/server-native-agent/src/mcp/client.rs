@@ -53,6 +53,47 @@ fn failed(text: impl Into<String>) -> McpError {
     McpError::Failed(text.into())
 }
 
+/// Where the progress of one call goes.
+pub type Notices = mpsc::UnboundedSender<Value>;
+
+/// The calls that asked for progress, by the token they carry.
+#[derive(Default)]
+struct Asked {
+    next: AtomicU64,
+    by_token: Mutex<HashMap<String, Notices>>,
+}
+
+impl Asked {
+    /// The params of a `tools/call`: a server reports only to who asks, with the token the call carries.
+    fn params(&self, name: &str, args: &Map<String, Value>, progress: Option<Notices>) -> (Value, Option<String>) {
+        let mut params = json!({ "name": name, "arguments": args });
+        let token = progress.map(|to| {
+            let token = format!("topics-{}", self.next.fetch_add(1, Ordering::SeqCst) + 1);
+            params["_meta"] = json!({ "progressToken": token });
+            lock(&self.by_token).insert(token.clone(), to);
+            token
+        });
+        (params, token)
+    }
+
+    fn forget(&self, token: Option<String>) {
+        if let Some(token) = token {
+            lock(&self.by_token).remove(&token);
+        }
+    }
+
+    /// A message with no id: the progress of a call goes to who made it, the rest to nobody.
+    fn noticed(&self, message: &Value) {
+        if message.get("method").and_then(Value::as_str) != Some("notifications/progress") {
+            return;
+        }
+        let params = &message["params"];
+        if let Some(to) = params["progressToken"].as_str().and_then(|token| lock(&self.by_token).get(token).cloned()) {
+            let _ = to.send(params.clone());
+        }
+    }
+}
+
 #[async_trait]
 pub trait McpConnection: Send + Sync {
     /// `"http"` or `"stdio"`.
@@ -63,7 +104,8 @@ pub trait McpConnection: Send + Sync {
     async fn list_tools(&self) -> Result<Vec<McpToolDescriptor>, McpError>;
     /// Names of the prompts; empty when the server offers none or fails.
     async fn list_prompts(&self) -> Vec<String>;
-    async fn call_tool(&self, name: &str, args: &Map<String, Value>) -> Result<McpToolCallResult, McpError>;
+    /// `progress` gets the `params` of every `notifications/progress` of this call; absent, the server is asked for none.
+    async fn call_tool(&self, name: &str, args: &Map<String, Value>, progress: Option<Notices>) -> Result<McpToolCallResult, McpError>;
     fn close(&self);
 }
 
@@ -171,7 +213,7 @@ fn initialize_params() -> Value {
 // ---- HTTP (Streamable HTTP) ------------------------------------------------
 
 /// The answer with our id out of an SSE body; reading stops there.
-async fn read_sse(res: reqwest::Response, id: u64) -> Result<Value, McpError> {
+async fn read_sse(res: reqwest::Response, id: u64, asked: &Asked) -> Result<Value, McpError> {
     let mut stream = res.bytes_stream();
     let mut buffer: Vec<u8> = Vec::new();
     let mut held_cr = false;
@@ -199,6 +241,9 @@ async fn read_sse(res: reqwest::Response, id: u64) -> Result<Value, McpError> {
                 let Ok(message) = serde_json::from_str::<Value>(payload) else { continue };
                 if message.get("id").and_then(Value::as_f64) == Some(id as f64) {
                     return Ok(message);
+                }
+                if message.get("id").is_none() {
+                    asked.noticed(&message);
                 }
             }
         }
@@ -236,6 +281,7 @@ struct Http {
     client: reqwest::Client,
     next_id: AtomicU64,
     session: Mutex<Session>,
+    asked: Asked,
 }
 
 impl Http {
@@ -310,7 +356,7 @@ impl Http {
         }
         let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("");
         let answer = if content_type.contains("text/event-stream") {
-            read_sse(res, id).await?
+            read_sse(res, id, &self.asked).await?
         } else {
             res.json::<Value>().await.map_err(|e| failed(e.without_url().to_string()))?
         };
@@ -419,9 +465,11 @@ impl McpConnection for HttpConnection {
         self.0.send("prompts/list", json!({}), CONNECT_TIMEOUT).await.map(|r| prompts_of(&r)).unwrap_or_default()
     }
 
-    async fn call_tool(&self, name: &str, args: &Map<String, Value>) -> Result<McpToolCallResult, McpError> {
-        let params = json!({ "name": name, "arguments": args });
-        Ok(call_result(&self.0.send("tools/call", params, CALL_TIMEOUT).await?))
+    async fn call_tool(&self, name: &str, args: &Map<String, Value>, progress: Option<Notices>) -> Result<McpToolCallResult, McpError> {
+        let (params, token) = self.0.asked.params(name, args, progress);
+        let answer = self.0.send("tools/call", params, CALL_TIMEOUT).await;
+        self.0.asked.forget(token);
+        Ok(call_result(&answer?))
     }
 
     /// Nothing is held between calls.
@@ -437,6 +485,7 @@ struct Stdio {
     lines: mpsc::UnboundedSender<String>,
     /// `None` once the server is gone.
     waiters: Waiters,
+    asked: Arc<Asked>,
     pid: Option<u32>,
     gone: Arc<AtomicBool>,
     handshake: Mutex<Handshake>,
@@ -448,10 +497,10 @@ fn die(waiters: &Waiters, why: &str) {
     }
 }
 
-fn on_line(waiters: &Waiters, line: &str) {
+fn on_line(waiters: &Waiters, asked: &Asked, line: &str) {
     // Servers that print noise to stdout are common.
     let Ok(message) = serde_json::from_str::<Value>(line.trim()) else { return };
-    let Some(id) = message.get("id").and_then(Value::as_u64) else { return };
+    let Some(id) = message.get("id").and_then(Value::as_u64) else { return asked.noticed(&message) };
     let Some(waiter) = lock(waiters).as_mut().and_then(|w| w.remove(&id)) else { return };
     let answer = match message.get("error").filter(|e| truthy(Some(e))) {
         Some(error) => Err(rpc_failure(error, &format!("id {id}"))),
@@ -474,6 +523,7 @@ impl Stdio {
         let mut child = spawn.spawn().map_err(|e| failed(format!("MCP server failed to start: {e}")))?;
         let waiters: Waiters = Arc::new(Mutex::new(Some(HashMap::new())));
         let gone = Arc::new(AtomicBool::new(false));
+        let asked = Arc::new(Asked::default());
         let (lines, mut outgoing) = mpsc::unbounded_channel::<String>();
         if let Some(mut stdin) = child.stdin.take() {
             tokio::spawn(async move {
@@ -492,13 +542,13 @@ impl Stdio {
             });
         }
         let reader = child.stdout.take().map(|stdout| {
-            let waiters = waiters.clone();
+            let (waiters, asked) = (waiters.clone(), asked.clone());
             tokio::spawn(async move {
                 let mut stdout = BufReader::new(stdout);
                 let mut line = Vec::new();
                 while matches!(stdout.read_until(b'\n', &mut line).await, Ok(n) if n > 0) {
                     if line.ends_with(b"\n") {
-                        on_line(&waiters, &String::from_utf8_lossy(&line));
+                        on_line(&waiters, &asked, &String::from_utf8_lossy(&line));
                     }
                     line.clear();
                 }
@@ -516,7 +566,7 @@ impl Stdio {
             let code = status.ok().and_then(|s| s.code()).map_or_else(|| "null".to_string(), |c| c.to_string());
             die(&dead, &format!("MCP server exited (code {code})"));
         });
-        Ok(Self { next_id: AtomicU64::new(1), lines, waiters, pid, gone, handshake: Mutex::default() })
+        Ok(Self { next_id: AtomicU64::new(1), lines, waiters, asked, pid, gone, handshake: Mutex::default() })
     }
 
     async fn send(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpError> {
@@ -590,9 +640,11 @@ impl McpConnection for Stdio {
         self.send("prompts/list", json!({}), CONNECT_TIMEOUT).await.map(|r| prompts_of(&r)).unwrap_or_default()
     }
 
-    async fn call_tool(&self, name: &str, args: &Map<String, Value>) -> Result<McpToolCallResult, McpError> {
-        let params = json!({ "name": name, "arguments": args });
-        Ok(call_result(&self.send("tools/call", params, CALL_TIMEOUT).await?))
+    async fn call_tool(&self, name: &str, args: &Map<String, Value>, progress: Option<Notices>) -> Result<McpToolCallResult, McpError> {
+        let (params, token) = self.asked.params(name, args, progress);
+        let answer = self.send("tools/call", params, CALL_TIMEOUT).await;
+        self.asked.forget(token);
+        Ok(call_result(&answer?))
     }
 
     fn close(&self) {
@@ -628,6 +680,7 @@ pub async fn connect_mcp_server(
                 client: crate::access::auth::http_client(url),
                 next_id: AtomicU64::new(1),
                 session: Mutex::default(),
+                asked: Asked::default(),
             });
             http.connect().await?;
             Ok(Arc::new(HttpConnection(http)))

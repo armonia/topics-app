@@ -15,9 +15,11 @@ import { isDeliverySheetPath } from "../../shared/media-kind";
 import { FREE_PROVIDER_ERRORS, MAX_EMPTY_REVIEW_ROUNDS, EMPTY_REVIEW_NOTE, EMPTY_REVIEW_AVOIDED, emptyReviewRounds, CHIP_NEEDS_INPUT, CHIP_DELIVERED, CHIP_FAILED, CHIP_WAITING, RECOVERABLE_DISPATCH_STATES, parkedEdgeEvent } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { clockHM } from "../lib/device-time-zone";
+import { answersKey } from "../../shared/open-questions";
+import { owedAtTurnEnd } from "./answer-reads";
 
 export function createTurnEnd(ctx: DispatcherCtx) {
-  const { attemptCap, backoffMs, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
+  const { attemptCap, backoffMs, carriedAnswers, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
 
   /**
    * Did the agent leave a summary comment for THIS turn — one made after the
@@ -188,7 +190,16 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     // (chip "serve te"): there it reopens, and it says so out loud. Otherwise
     // the delivery stands and the message waits in the thread for the person
     // who is about to open it anyway.
-    const queued = pendingResume.get(taskId) ?? [];
+    // The answers given on the card meanwhile come from their rows, not from memory: a restart keeps them. The ones
+    // this very turn started with are not sent again at once (its error path has its own pace).
+    // One its agent read on the card during the turn is delivered already (`answer-reads.ts`).
+    const chat = cur.assignedTopicId ? "topic:" + cur.assignedTopicId.slice(0, 8) : null;
+    const owed = owedAtTurnEnd(deps.svc, taskId, turnEnd, chat && deps.getTaskReads ? () => deps.getTaskReads!(chat) : null, (known, card) => {
+      log(`${taskId}: ${known.length} answer(s) read on the card during the turn, not sent again`);
+      if (card) ctx.queue.emit(card);
+    });
+    const answers = owed && carriedAnswers.get(taskId) !== answersKey(owed.answers) ? [{ text: owed.text, at: Date.now(), commentIds: owed.commentIds }] : [];
+    const queued = [...(pendingResume.get(taskId) ?? []), ...answers];
     pendingResume.delete(taskId);
     // Taken mid-turn (the take cut it): the card stays as it is, with its topic and worktree.
     if (cur.status === "in_progress" && deps.svc.agentBarred(taskId)) {
@@ -197,7 +208,7 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     }
     if (queued.length && cur.assignedTopicId) {
       if (cur.status === "review") {
-        const answering = reviewChipFor(taskId) === CHIP_NEEDS_INPUT;
+        const answering = answers.length > 0 || reviewChipFor(taskId) === CHIP_NEEDS_INPUT;
         let reopened: Task | null = null;
         if (answering) {
           try { reopened = deps.svc.reviewDecision({ taskId, by: "system", decision: "reject" }); }

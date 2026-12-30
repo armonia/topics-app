@@ -2,9 +2,8 @@
  * board-labels.spec.ts — le etichette che DECIDONO, dal vivo.
  *
  * Due stati, e per questo è una clip e non uno screenshot:
- *  1. tre card in review con le loro etichette addosso — e su quella `invisibile`
- *     con la barra verde il chip che dice «la chiude il conduttore»;
- *  2. il filtro `visibile` acceso: la colonna Review si screma e resta esattamente
+ *  1. le card con le loro etichette addosso (in review stanno nella scheda: KANBAN-REVIEW-CARD-01);
+ *  2. il filtro `visibile` acceso: la colonna si screma e resta esattamente
  *     la lista che un umano deve guardare.
  *
  * L'11/08/2026 quella lista Attilio se l'era fatta a mano, aprendo 29 diff.
@@ -101,10 +100,10 @@ test.describe("Etichette · chi chiude la card, e il filtro che la trova", () =>
   test("le etichette si vedono sulle card, e il filtro lascia solo le visibili", async ({ page, request }) => {
 
     test.info().annotations.push({ type: "spec", description: "KANBAN-38" });
-    const visibile = await createTask(request, { text: VISIBILE, status: "review" });
-    const invisibile = await createTask(request, { text: INVISIBILE, status: "review" });
-    const altra = await createTask(request, { text: ALTRA, status: "review" });
-    const piano = await createTask(request, { text: PIANO, status: "review" });
+    const visibile = await createTask(request, { text: VISIBILE, status: "backlog" });
+    const invisibile = await createTask(request, { text: INVISIBILE, status: "backlog" });
+    const altra = await createTask(request, { text: ALTRA, status: "backlog" });
+    const piano = await createTask(request, { text: PIANO, status: "backlog" });
     await setLabels(request, visibile.id, ["visibile", "bugfix"]);
     await setLabels(request, invisibile.id, ["invisibile", "chore"]);
     await setLabels(request, altra.id, ["invisibile", "misura"]);
@@ -114,7 +113,7 @@ test.describe("Etichette · chi chiude la card, e il filtro che la trova", () =>
     await page.goto("/");
     await openProjectBoard(page);
 
-    // 1° stato: quattro card in review, ognuna con le sue etichette addosso.
+    // 1° stato: quattro card, ognuna con le sue etichette addosso.
     await expect(page.locator("[data-task-card]")).toHaveCount(4);
     const cardVis = page.locator(`[data-task-card="${visibile.id}"]`);
     const cardInv = page.locator(`[data-task-card="${invisibile.id}"]`);

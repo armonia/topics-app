@@ -62,6 +62,45 @@ describe("what the attention store announces for a card", () => {
     expect(stateOf(id).state).toBe("needs-you");
   });
 
+  it("announces a review the moment a comment turns it into a question", () => {
+    reviewerOn();
+    const { id, svc } = card("review", { review_at: new Date().toISOString() });
+    expect(stateOf(id).state).not.toBe("needs-you");
+    svc.addComment({ taskId: id, author: "agent:abcdef12", content: "Which colour?", questionOptions: ["Red", "Blue"] });
+    expect(stateOf(id).state).toBe("needs-you");
+  });
+
+  it("writing a comment never loads the thread", () => {
+    const { id, svc } = card("review", { review_at: new Date().toISOString() });
+    for (let i = 0; i < 50; i++) svc.addComment({ taskId: id, author: "agent:abcdef12", content: `step ${i}` });
+    let whole = 0;
+    const get = svc.get;
+    svc.get = (...args) => { whole++; return get(...args); };
+    svc.addComment({ taskId: id, author: "agent:abcdef12", content: "one more step" });
+    expect(whole).toBe(0);
+    expect(stateOf(id).state).toBe("needs-you");
+  });
+
+  it("leaves no read open: an open one locks every later write of the server out", () => {
+    const { id, svc } = card("review", { review_at: new Date().toISOString() });
+    for (const content of ["first", "second", "third"]) svc.addComment({ taskId: id, author: "agent:abcdef12", content });
+    // SQLite refuses to vacuum while a statement is still in progress.
+    expect(() => db.run("VACUUM")).not.toThrow();
+  });
+
+  it("finds the question behind a tail of service lines longer than one read", () => {
+    const pushed: unknown[] = [];
+    configureAttentionStore({ db: () => null, broadcast: () => {}, recordRow: () => null, sendPush: (push) => { pushed.push(push); }, graceMs: 60_000 });
+    const svc = createTaskService(db, {});
+    const { id } = svc.create({ projectId: PID, text: "una card" });
+    svc.addComment({ taskId: id, author: "agent:abcdef12", content: "Which colour?", questionOptions: ["Red", "Blue"] });
+    for (let i = 0; i < 45; i++) svc.addComment({ taskId: id, author: "system", content: `line ${i}` });
+    db.query("UPDATE task_comments SET kind = 'service' WHERE task_id = ? AND author = 'system'").run(id);
+    db.query("UPDATE tasks SET status = 'review', review_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+    svc.update({ taskId: id, actor: "human", by: "test", projectId: PID, patch: { text: "una card (letta)" } });
+    expect(JSON.stringify(pushed)).toContain("answer:Blue");
+  });
+
   it("does not announce a card parked for a machine or setup cause", () => {
     const failed = card("backlog", { dispatch_state: "failed", dispatch_error: "CLI exited 1" });
     const blocked = card("backlog", { dispatch_state: "blocked", dispatch_error: "no worktree" });

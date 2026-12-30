@@ -778,8 +778,9 @@ async fn round(q: &Value) -> Value {
             runs.iter().for_each(|r| r.thawed());
         });
     }
-    let events = host.events.clone();
+    let (events, stepped) = (host.events.clone(), host.events.clone());
     let opts = RoundOpts {
+        on_step: Some(Arc::new(move |i, state| lock(&stepped).push(json!({ "step": [i, state] })))),
         cwd: PathBuf::from(q["cwd"].as_str().unwrap_or(".")),
         timeout_ms: q["timeoutMs"].as_i64(),
         signal: Some(abort),

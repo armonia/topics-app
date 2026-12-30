@@ -34,6 +34,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { waitOnPerson } from "../../shared/waits-on-person";
+import { reviewWaits } from "./tasks/review-waits";
 import { readWorkflowRules } from "./board-workflow";
 import { resolveOwnerNames } from "./app-settings";
 import type { MachineAgentItem, MachineAgentState, MachineAgents } from "../../shared/machine-overview";
@@ -51,6 +52,7 @@ export const NO_PROJECT = "Senza progetto";
 const STATE_ORDER: MachineAgentState[] = ["waiting", "working", "chat", "stuck", "review", "queued"];
 
 interface TaskRow {
+  id: string;
   text: string;
   status: string;
   project_id: string;
@@ -160,7 +162,7 @@ export function readMachineAgents(input: MachineAgentsInput): Map<string, Machin
   };
 
   const rows = db.prepare(
-    `SELECT t.text, t.status, t.project_id, t.machine_id, t.dispatch_state, t.dispatch_error,
+    `SELECT t.id, t.text, t.status, t.project_id, t.machine_id, t.dispatch_state, t.dispatch_error,
             t.human_ask, t.human_ask_class, t.stage, t.delivery_commit, t.ai_review_person_commit, t.ai_review_reminded_at,
             CASE WHEN t.description LIKE '%aspetta:%' THEN t.description END AS description_waits,
             t.in_progress_at, t.review_at, t.updated_at, t.created_by_topic_id, t.assigned_topic_id
@@ -172,18 +174,19 @@ export function readMachineAgents(input: MachineAgentsInput): Map<string, Machin
   const cardSessions = new Set<string>();
   for (const r of rows) if (r.assigned_topic_id) cardSessions.add(topicSessionKey(r.assigned_topic_id));
 
+  const waitOf = reviewWaits(db);
   for (const r of rows) {
     const machine = where(r.machine_id);
     const project = r.project_id ? projectLabel(r.project_id, nameByBoard) : NO_PROJECT;
     const title = shortTitle(r.text, "Card senza titolo");
     // The ONE rule of «waits for a person» (shared/waits-on-person.ts): a question, an ask or a waits line is a
     // person's ask; a review nobody asked anything on is just a review.
-    const waits = waitOnPerson({
+    const waits = waitOf(r.id, () => waitOnPerson({
       status: r.status, stage: r.stage, description: r.description_waits, human_ask: r.human_ask, human_ask_class: r.human_ask_class,
       dispatch_state: r.dispatch_state, dispatch_error: r.dispatch_error, reviewAt: r.review_at, lastPassAt: r.ai_review_reminded_at,
       reviewIntervalMinutes: r.status === "review" ? reviewMinutesOf(r.project_id) : 0,
       reviewVerdictPerson: !!r.ai_review_person_commit && r.ai_review_person_commit === r.delivery_commit,
-    }, [], { ownerNames, now });
+    }, [], { ownerNames, now }));
     const asks = (waits !== null && waits.reason !== "review" && waits.reason !== "parked") || r.dispatch_state === "needs_input";
     const item = (state: MachineAgentState, sinceIso: string | null, listed = true): MachineAgentItem | null =>
       listed ? { title, project, state, since: ms(sinceIso) ?? ms(r.updated_at) } : null;

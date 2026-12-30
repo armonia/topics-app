@@ -546,3 +546,44 @@ async fn the_sentence_of_a_currency_ceiling_never_speaks_of_money() {
     r.fake.store.exec("UPDATE messages SET usage_prompt_tokens = 0", &[]);
     assert_eq!(said(), format!("{head}{tail}"));
 }
+
+/// @covers WORKTREE-20
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_coming_back_holds_no_other_sub_agent() {
+    for by_tool in [false, true] {
+        let (_dir, r) = setup(Timings::default());
+        add_child(&r, "slow", "topic:slow", "topic:parent-chat", "stopped");
+        add_child(&r, "other", "topic:other", "topic:parent-chat", "running");
+        let (release, waits) = std::sync::mpsc::channel::<()>();
+        {
+            let topic = json!({ "id": "slow", "sessionKey": "topic:slow", "archived": true });
+            let mut world = lock(&r.fake.world);
+            world.topics.insert("topic:slow".into(), topic.as_object().unwrap().clone());
+            world.restore_waits = Some(waits);
+        }
+        let row = r.fake.store.by_session_key("topic:slow").unwrap();
+        let (subagents, handle) = (r.subagents.clone(), tokio::runtime::Handle::current());
+        // Both roads that reopen a child: a person's message, and `send_to_agent`.
+        let slow = tokio::task::spawn_blocking(move || {
+            if by_tool {
+                handle.block_on(subagents.send_to_native_child(&row, "go on", None)).map(|_| ()).map_err(|e| e.1)
+            } else {
+                subagents.on_turn_start("topic:slow", "u1", true, None).map_err(|e| e.message)
+            }
+        });
+        for _ in 0..500 {
+            if lock(&r.fake.world).restoring {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(lock(&r.fake.world).restoring, "the folder is being brought back (by_tool: {by_tool})");
+        let (done, other) = std::sync::mpsc::channel();
+        let subagents = r.subagents.clone();
+        tokio::task::spawn_blocking(move || done.send(subagents.on_turn_start("topic:other", "u2", false, None).is_ok()));
+        let free = other.recv_timeout(Duration::from_secs(5));
+        release.send(()).unwrap();
+        slow.await.unwrap().unwrap();
+        assert_eq!(free, Ok(true), "another child waited for the folder (by_tool: {by_tool})");
+    }
+}

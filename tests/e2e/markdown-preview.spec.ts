@@ -1,3 +1,4 @@
+import { showMarkdownPreview } from "./helpers/file-commands";
 import { expect } from "@playwright/test";
 import { writeFileSync } from "fs";
 import { test } from "./fixtures/file-explorer.fixture";
@@ -101,7 +102,7 @@ test.describe("Markdown preview", () => {
       });
     }, ESCAPED_MARKER);
 
-    await filePane.getByRole("button", { name: /^(Preview|Anteprima) Markdown$/ }).click();
+    await showMarkdownPreview(page);
 
     // The rendered form: a real <details> element and a real <img>, not text.
     const details = filePane.locator("details");

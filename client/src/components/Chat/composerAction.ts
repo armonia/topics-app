@@ -78,3 +78,16 @@ export function decideComposerAction(input: ComposerActionInput): ComposerAction
   if (input.hasContent) return { kind: "send" };
   return input.backgroundWork ? { kind: "stop" } : { kind: "disabled" };
 }
+
+/**
+ * Voice or text, never both: the microphone holds the place of Send while the
+ * field is empty and leaves it at the first character. A recording goes out as
+ * its own message, so beside a half-written one it would only mislead; adding
+ * to the text by voice is dictation, in the «+».
+ *
+ * An open turn shows Stop alone. Work left in the background does not close
+ * the microphone: the person can still talk, so the two stand side by side.
+ */
+export function offersVoice(input: ComposerActionInput): boolean {
+  return !input.hasContent && !input.busy;
+}

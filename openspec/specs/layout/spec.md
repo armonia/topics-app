@@ -3608,6 +3608,12 @@ nell'`aria-label` di ogni tab.
 - **THEN** le tab non attive sono quadrati con un'icona o un'iniziale, la attiva
   è larga almeno 96 px col nome visibile, e la barra non scorre
 
+#### Scenario: un nome lungo con mezza barra vuota
+
+- **GIVEN** una barra larga con una sola tab, dal nome più lungo di 150 px
+- **WHEN** la barra si disegna
+- **THEN** il nome si legge intero dal primo fotogramma, fino al tetto di 320 px
+
 ### Requirement: TAB-ANTEPRIMA-01 — Aprire una chat in un progetto riusa la tab provvisoria, e le chat degli agenti non aprono tab
 
 Una chat aperta in anteprima dentro una finestra di progetto (clic dalla barra

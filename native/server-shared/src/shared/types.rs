@@ -1676,6 +1676,8 @@ pub struct Project {
     pub owner_person_id: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub incognito: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listed: Option<bool>,
     #[serde(rename = "parentId", default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<Option<String>>,
     #[serde(rename = "mergeMode", default, skip_serializing_if = "Option::is_none")]

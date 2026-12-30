@@ -20,7 +20,7 @@ pub use crate::commands::shells::{read_commands, shell_banner, shell_process_key
 pub use crate::commands::state::{AgentRun, CardRun, Status};
 pub use crate::commands::text::{augment_env, augment_path, is_command_cut, is_command_in_reply, read_file_end, real_home, strip_ansi, wrap_pty, FileTail};
 pub use crate::commands::process::{command_argv, command_group_argv, confine_command_cwd, ended_while_away, has_command_shell, job_argv, read_exit_code, Platform, WatchdogCap, WATCHDOG_TERM_HANDLER, WATCHDOG_TICK_SEC};
-pub use crate::commands::state::{CommandMeta, Commands, Follow, ForgottenEnd, JobCommandEnd, JobRef, ScriptProcess, ShellMeta, StdoutFile, MAX_FORGOTTEN, MAX_LOG_FILE_BYTES, MAX_OUTPUT_BYTES, MAX_RECENT, SAVE_STATE_COALESCE_MS, SCRIPTS_CACHE_TTL};
+pub use crate::commands::state::{CommandMeta, Commands, Follow, ForgottenEnd, ForgottenOwner, JobCommandEnd, JobRef, ScriptProcess, ShellMeta, StdoutFile, MAX_FORGOTTEN, MAX_LOG_FILE_BYTES, MAX_OUTPUT_BYTES, MAX_RECENT, SAVE_STATE_COALESCE_MS, SCRIPTS_CACHE_TTL};
 pub use crate::commands::{public_row, CommandWakeState, JobCommandSpec, StartCommand, StartError, Started};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

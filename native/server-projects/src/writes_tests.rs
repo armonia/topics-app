@@ -33,7 +33,7 @@ fn world(name: &str) -> World {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch(
         "CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL, color TEXT, icon TEXT,
-            archived INTEGER NOT NULL DEFAULT 0, org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT,
+            archived INTEGER NOT NULL DEFAULT 0, org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, listed INTEGER NOT NULL DEFAULT 0, parent_id TEXT,
             merge_mode TEXT, publish_mode TEXT, permission_policy TEXT, permission_rules TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
             session_default_provider TEXT, session_default_model TEXT, session_default_effort TEXT, session_default_fast INTEGER,
             session_default_subagent_model TEXT);
@@ -79,6 +79,8 @@ impl World {
     fn project(&self, name: &str, path: &str) -> String {
         let made = self.ask("POST", "/api/projects", json!({ "name": name, "path": path }));
         assert_eq!(made.reply.status, 201, "{:?}", made.reply.body);
+        // Made on purpose: its row is in the sidebar before anyone opens it (PROJECT-LISTED-01).
+        assert_eq!(made.reply.body["listed"], true);
         made.reply.body["id"].as_str().unwrap().to_owned()
     }
 }

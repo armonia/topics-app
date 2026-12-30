@@ -471,7 +471,8 @@ impl Engine {
         let branch = carried.as_ref().and_then(|c| c.carried_branch.clone()).filter(|b| !b.is_empty());
         let conflict = carried.as_ref().and_then(|c| c.merge_conflict.clone()).unwrap_or_default();
         let conflict_note = branch.as_deref().filter(|_| !conflict.is_empty()).map(|b| carry::merge_conflict_note(b, &base_branch, &conflict));
-        let mut kickoff = self.build_kickoff(&task);
+        // Answered while the card had no agent: the new one starts with the answer.
+        let (mut kickoff, _) = self.with_owed_answers(task.id(), &self.build_kickoff(&task), Default::default());
         if let Some(branch) = &branch {
             let uncommitted = carried.as_ref().and_then(|c| c.uncommitted.clone()).unwrap_or_default();
             kickoff = carry::carry_over_kickoff_note(branch, &uncommitted) + &kickoff;

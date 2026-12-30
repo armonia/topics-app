@@ -1,5 +1,6 @@
 /**
- * The Enter that sends a message, pressed twice, answers no question.
+ * The Enter that sends a message, pressed twice, answers no question; and under
+ * a consent an Enter sends what is written in a field, never an option.
  *
  * No DOM in unit tests: the question is a box with one option, as far as the hook reads it.
  *
@@ -10,17 +11,19 @@ import { mount, type Harness } from '../test/reactHarness';
 import { REFLEX_MS } from '../lib/answerKeys';
 import { answerFromComposer, useAnswerKeys } from './useAnswerKeys';
 
-const pane = {} as Element;
+const pane = { querySelector: () => null } as unknown as Element;
 const option = { getBoundingClientRect: () => ({ top: 10, height: 20, bottom: 30 }), parentElement: null, focus() {} };
+let onRoot: (e: KeyboardEvent) => void;
 const root = {
   closest: () => pane, getClientRects: () => [{}], querySelector: () => null, querySelectorAll: () => [option],
-  addEventListener() {}, removeEventListener() {}, hasAttribute: () => true, focus() {},
+  addEventListener: (type: string, fn: (e: KeyboardEvent) => void) => { if (type === 'keydown') onRoot = fn; },
+  removeEventListener() {}, hasAttribute: () => true, focus() {},
 } as unknown as HTMLElement;
 const field = { closest: () => pane } as unknown as HTMLElement;
 
 const answered: number[] = [];
-function Question() {
-  useAnswerKeys({ current: root }, { id: 'q', recommended: 0, leaves: true, onPick: (at) => { answered.push(at); } });
+function Question({ consent = false }: { consent?: boolean }) {
+  useAnswerKeys({ current: root }, { id: 'q', recommended: 0, leaves: true, consent, onPick: (at) => { answered.push(at); } });
   return null;
 }
 
@@ -41,8 +44,10 @@ beforeEach(() => {
   harness = mount(<Question />);
   now += 5_000;
 });
-afterEach(() => {
+afterEach(async () => {
   harness.unmount();
+  // The focus is handed on in a microtask, which still reads the page.
+  await Promise.resolve();
   clock.mockRestore();
   Object.assign(globalThis, real);
 });
@@ -59,4 +64,31 @@ test('an Enter meant for the question answers it', () => {
   now += REFLEX_MS;
   expect(answerFromComposer(enter(), field, true)).toBe(true);
   expect(answered).toEqual([0]);
+});
+
+/** A plain Enter on `target` inside a question that takes a consent. True: the question stopped it. */
+function enterOn(target: object): boolean {
+  harness.unmount();
+  harness = mount(<Question consent />);
+  now += 5_000;
+  let stopped = false;
+  onRoot({ ...enter(), target: { closest: () => null, hasAttribute: () => false, ...target }, preventDefault() { stopped = true; } } as unknown as KeyboardEvent);
+  return stopped;
+}
+
+test('consent: the Enter of a written field reaches the field, whichever field it is; an empty one is stopped', () => {
+  // This root has no free answer of its own (`querySelector` gives null), like a card of the board with its reply field.
+  expect(enterOn({ tagName: 'INPUT', type: 'text', value: 'only the old ones' })).toBe(false);
+  expect(enterOn({ tagName: 'INPUT', type: 'text', value: '' })).toBe(true);
+  expect(answered).toEqual([]);
+});
+
+test('consent: an Enter on the highlighted option answers nothing and says the key that does', () => {
+  const said: { anchor: unknown; text: string }[] = [];
+  Object.assign(globalThis.document, { dispatchEvent: (e: CustomEvent) => { said.push(e.detail); return true; } });
+  expect(enterOn({ tagName: 'BUTTON', hasAttribute: (n: string) => n === 'data-answer-option' })).toBe(true);
+  expect(answered).toEqual([]);
+  expect(said).toHaveLength(1);
+  expect(said[0]!.anchor).toBe(option);
+  expect(said[0]!.text).toMatch(/(⌘|Ctrl\+)Invio per confermare/);
 });

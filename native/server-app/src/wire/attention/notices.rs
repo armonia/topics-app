@@ -287,7 +287,9 @@ impl topics_server_attention::ports::TurnWords for Words {
 struct Notices {
     db: Arc<Mutex<Connection>>,
     /// The number the badge says when it counts what waits on the person.
+    /// What the push badge counts, by `dockCount` mode: every row that waits, and the ones the bell counts. Negative: not read yet.
     needs_you: AtomicI64,
+    on_bell: AtomicI64,
     /// Every card of the feed, by id, as last read.
     cards: Arc<Mutex<HashMap<String, CardLookup>>>,
     /// Every area's routes, for the in-process reads.
@@ -313,7 +315,8 @@ pub fn install(app: &Arc<App>) {
 
     let notices = Arc::new(Notices {
         db: Arc::new(Mutex::new(own_db)),
-        needs_you: AtomicI64::new(0),
+        needs_you: AtomicI64::new(-1),
+        on_bell: AtomicI64::new(-1),
         cards: Default::default(),
         routes: OnceLock::new(),
         alerts: Register(Mutex::new(alerts_db)),
@@ -371,6 +374,7 @@ struct FeedCard {
     text: Value,
     status: Value,
     wait_on_person: Value,
+    open_questions: Value,
     human_ask_class: Value,
     review_at: Value,
     updated_at: Value,
@@ -423,6 +427,17 @@ pub(crate) async fn refresh_waiting_cards(app: &Arc<App>) {
     }
 }
 
+/// The questions of the chats still here: an archived chat asks nobody.
+fn chat_questions(db: &Connection) -> Vec<Value> {
+    use topics_server_chat::api::open_questions::list_all_open_questions;
+    let live = |topic: &str| db.query_row("SELECT 1 FROM topics WHERE id = ? AND archived = 0", [topic], |_| Ok(())).optional().ok().flatten().is_some();
+    let all = list_all_open_questions(db, &crate::wire::chat_around::AskPictures).unwrap_or_else(|error| {
+        eprintln!("[attention] open questions not read: {error}");
+        Vec::new()
+    });
+    all.into_iter().filter(|q| q["taskId"].is_null() && q["topicId"].as_str().is_some_and(live)).collect()
+}
+
 fn needs_you_rows(app: &App, tasks: &[FeedCard]) -> Vec<Value> {
     let notices = app.services.get::<Notices>();
     let cards: Vec<Value> = ["review", "backlog", "todo", "in_progress"]
@@ -430,7 +445,7 @@ fn needs_you_rows(app: &App, tasks: &[FeedCard]) -> Vec<Value> {
         .flat_map(|status| tasks.iter().filter(move |t| t.status == *status && !t.wait_on_person.is_null()))
         .map(|t| {
             let since = if t.review_at.is_null() { &t.updated_at } else { &t.review_at };
-            json!({ "id": t.id, "text": t.text, "waitOnPerson": t.wait_on_person, "humanAskClass": t.human_ask_class, "since": since })
+            json!({ "id": t.id, "text": t.text, "waitOnPerson": t.wait_on_person, "openQuestions": t.open_questions, "humanAskClass": t.human_ask_class, "since": since })
         })
         .collect();
     let entries = {
@@ -441,11 +456,14 @@ fn needs_you_rows(app: &App, tasks: &[FeedCard]) -> Vec<Value> {
         waiting.list()
     };
     let snapshots = locked(&app.services.get::<Mutex<AttentionStore>>()).list_snapshots();
-    let rows = collect_needs_you(&cards, &entries, &snapshots, &|subject| {
+    let questions = chat_questions(&locked(&notices.db));
+    let rows = collect_needs_you(&cards, &entries, &snapshots, &questions, &|subject| {
         let id = topic_id_of_subject(subject)?;
         locked(&notices.db).query_row("SELECT name FROM topics WHERE id = ?", [id], |r| r.get::<_, Option<String>>(0)).optional().ok().flatten().flatten()
     });
-    notices.needs_you.store(rows.len() as i64, Ordering::Relaxed);
+    for (mode, count) in [("needs-you", &notices.needs_you), ("lit", &notices.on_bell)] {
+        count.store(badge_count(mode, &rows, js::now_ms()), Ordering::Relaxed);
+    }
     rows
 }
 
@@ -576,12 +594,10 @@ pub fn start(app: &Arc<App>) {
     };
     let badge = notices.clone();
     locked(&store).set_badge_source(Some(Box::new(move || {
-        // The lit count is the store's own; asked from inside it, the store answers it itself.
         let settings = read_settings(&locked(&badge.db));
-        match resolve_dock_count(&settings) {
-            "needs-you" => Ok(badge_count("needs-you", 0, badge.needs_you.load(Ordering::Relaxed))),
-            _ => Err("lit".into()),
-        }
+        let count = if resolve_dock_count(&settings) == "needs-you" { &badge.needs_you } else { &badge.on_bell };
+        // Before the first read of the cards the store answers with its own lit subjects.
+        Some(count.load(Ordering::Relaxed)).filter(|n| *n >= 0).ok_or_else(|| "not read yet".into())
     })));
     // Turn facts left by other areas fire their deadlines here.
     tokio::spawn({

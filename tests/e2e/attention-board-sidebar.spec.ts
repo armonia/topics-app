@@ -26,7 +26,6 @@ import { postHook, recordAttentionFrames, runChatTurn, sessionKeyOf, setAwake, s
 import { E2E_BASE } from "./helpers/test-server";
 import { projectIdForPath } from "../../shared/board";
 import { taskSubject, topicSubject } from "../../shared/attention";
-import { openOther } from "./helpers/bell-panel";
 
 hermetic(test);
 
@@ -152,11 +151,10 @@ test.describe("a wait in the middle of a turn, a card in review, a chat read els
       taskId = ((await created.json()) as { id: string }).id;
       await expect.poll(() => frames.rows().get(taskSubject(taskId))?.reason ?? null, { timeout: 15_000 }).toBe("review");
       await expect(boardTab.getByTestId("tab-board-count-review"), "the board tab does not count the card in review").toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
-      // A card in review that asks no question is not in the bell's number: «Other» lists it.
+      // The bell says the same number: nobody else is coming for this card, so it is the person's.
+      await expect(count(page)).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
       await page.getByTestId("inbox-button").click();
-      await openOther(page, "cards");
-      await expect(page.getByTestId("inbox-panel").getByTestId("bell-group-cards").getByTestId("bell-row")).toHaveCount(1);
-      await expect(count(page)).toHaveCount(0);
+      await expect(page.getByTestId("inbox-panel").getByTestId("inbox-waiting").getByTestId("bell-row")).toHaveCount(1);
       await page.keyboard.press("Escape");
 
       // A parked card in the same project: the tab says 2, as the inbox (ATTN-16), not the review column's 1.
@@ -167,7 +165,8 @@ test.describe("a wait in the middle of a turn, a card in review, a chat read els
       expect(parked.ok(), await parked.text()).toBe(true);
       await expect.poll(() => frames.rows().get(taskSubject(parkedId))?.reason ?? null, { timeout: 15_000 }).toBe("parked");
       await expect(boardTab.getByTestId("tab-board-count-review"), "the board tab does not count the parked card").toHaveAttribute("data-notification-count", "2", { timeout: 10_000 });
-      await expect(count(page)).toHaveCount(0);
+      // Parked is not a number of the bell (HUBBR-06): it still says the card in review alone.
+      await expect(count(page)).toHaveAttribute("data-notification-count", "1");
       // Put back in the queue: one left.
       const backInQueue = await request.patch(`${E2E_BASE}/api/boards/${projectId}/tasks/${parkedId}`, { data: { status: "todo" } });
       expect(backInQueue.ok(), await backInQueue.text()).toBe(true);

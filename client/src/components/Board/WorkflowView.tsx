@@ -9,7 +9,8 @@ import '../../lib/i18n-board-words';
 import { CheckCircle2, ChevronDown, ChevronRight, GitMerge, Inbox, ListTodo, Settings2, UserRound, Bot } from 'lucide-react';
 import { useMemo } from 'react';
 import { useT } from '../../hooks/useT';
-import { columnOfTask, type BoardTask } from '../../lib/board';
+import type { BoardTask } from '../../lib/board';
+import { columnOfCard } from '../../lib/reviewPlace';
 import type { WorkflowColumn, WorkflowRules } from '../../../../shared/workflow';
 
 const STEP_KEYS = ['backlog', 'todo', 'in_progress', 'review', 'ci', 'done'] as const;
@@ -31,7 +32,7 @@ export function WorkflowView({ columns, tasks, rules, onOpenKanban, onOpenSettin
   const counts = useMemo(() => {
     const out = new Map<string, number>();
     for (const t of tasks) {
-      const col = columnOfTask(columns, t);
+      const col = columnOfCard(columns, t);
       if (col) out.set(col.id, (out.get(col.id) ?? 0) + 1);
     }
     return out;
@@ -40,7 +41,7 @@ export function WorkflowView({ columns, tasks, rules, onOpenKanban, onOpenSettin
   const ciNote = rules?.ciPhase === 'off' ? tr('board.workflow.ciOff') : rules?.ciPhase === 'after' ? tr('board.workflow.ciAfter') : null;
 
   return (
-    <section data-testid="workflow-view" aria-label={tr('board.view.workflow')} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 @container">
+    <section data-testid="workflow-view" aria-label={tr('board.view.workflow')} className="under-chrome-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 @container">
       <div className="mx-auto max-w-2xl @5xl:max-w-none">
         <p className="mb-3 text-compact leading-snug text-app-text-secondary">{tr(rules ? 'board.workflow.intro' : 'board.workflow.introAll')}</p>
         <ol className="flex flex-col items-stretch gap-1 @5xl:flex-row">

@@ -32,7 +32,7 @@ import { TokenPill } from '../Shared/TokenPill';
 import { buildFilterRows, type FilterGroup, type FilterOption } from './filterRows';
 import {
   filterFieldClass, filterInputClass, filterMenuCaptionClass, filterTokenPillClass,
-  PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER, type BoardFieldFilters,
+  PRIORITY_DOT, priorityLabel, PRIORITY_ORDER, type BoardFieldFilters,
 } from './constants';
 import '../../lib/i18n-card-words';
 
@@ -102,7 +102,7 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
         : l === 'decisione' ? tr('board.filter.labelDecisionTitle') // allow-italian: the label vocabulary IS the data, compared by value
           : tr('board.filter.labelInvisibleTitle');
     return [
-      ...PRIORITY_ORDER.map((p) => ({ group: 'priority' as const, value: p, label: PRIORITY_LABEL[p]! })),
+      ...PRIORITY_ORDER.map((p) => ({ group: 'priority' as const, value: p, label: priorityLabel(tr, p)! })),
       ...CLOSER_LABELS.map((l) => ({ group: 'closer' as const, value: l, label: l, title: closerTitle(l) })),
       ...KIND_LABELS.map((l) => ({ group: 'kind' as const, value: l, label: l })),
       ...assignees.map((a) => ({ group: 'assignee' as const, value: a, label: a })),
@@ -154,7 +154,7 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
   };
 
   const pills = [
-    ...value.priority.map((p) => ({ key: `priority-${p}`, icon: <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_DOT[p]}`} />, label: PRIORITY_LABEL[p]!, remove: () => onChange({ ...value, priority: value.priority.filter((x) => x !== p) }) })),
+    ...value.priority.map((p) => ({ key: `priority-${p}`, icon: <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_DOT[p]}`} />, label: priorityLabel(tr, p)!, remove: () => onChange({ ...value, priority: value.priority.filter((x) => x !== p) }) })),
     ...value.labels.map((l) => ({ key: `label-${l}`, icon: <Tag className="h-2.5 w-2.5 shrink-0" />, label: l as string, remove: () => onChange({ ...value, labels: value.labels.filter((x) => x !== l) }) })),
     ...value.assignedTo.map((a) => ({ key: `assignee-${a}`, icon: undefined, label: `@${a}`, remove: () => onChange({ ...value, assignedTo: value.assignedTo.filter((x) => x !== a) }) })),
     ...value.person.map((p) => ({ key: `person-${p}`, icon: <User className="h-2.5 w-2.5 shrink-0" />, label: p, remove: () => onChange({ ...value, person: value.person.filter((x) => x !== p) }) })),

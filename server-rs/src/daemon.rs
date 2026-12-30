@@ -30,7 +30,7 @@ use topics_server_shared::services::daemon_state::{self, DaemonState};
 use topics_server_system_around::housekeeping::bundle::{bundle_breakage_reason, BundleProbe};
 use topics_server_worktrees::cleanup::GcRunner;
 
-use crate::boot::Stop;
+use crate::boot::{ask_end, End, Stop};
 use crate::channel::{Caller, Via};
 
 #[derive(Clone)]
@@ -114,7 +114,7 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
             // The reply first, then the same end a signal brings.
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(50)).await;
-                stop.send_replace(true);
+                ask_end(&stop, End::Stop);
             });
             reply(StatusCode::ACCEPTED, json!({ "ok": true }))
         }
@@ -169,7 +169,7 @@ async fn restart_when_idle(control: &Control) -> Response<Body> {
     let (app, waiting, stop) = (control.app.clone(), control.waiting.clone(), control.stop.clone());
     tokio::spawn(async move {
         if restart::wait_until_idle(app, &waiting).await.is_some() {
-            stop.send_replace(true);
+            ask_end(&stop, End::Restart);
         }
     });
     reply(StatusCode::ACCEPTED, body)
@@ -190,7 +190,7 @@ async fn primary_reclaim(control: &Control) -> Response<Body> {
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 eprintln!("[primary] taken back at epoch {epoch}: stopping now, for the supervisor to start again");
-                stop.send_replace(true);
+                ask_end(&stop, End::Restart);
             });
             reply(StatusCode::OK, json!({ "ok": true, "epoch": epoch }))
         }

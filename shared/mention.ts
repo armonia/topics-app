@@ -72,7 +72,10 @@ export function parseMentionHref(href: string, name = ""): MentionRef | null {
   if (!MENTION_KINDS.includes(kind) || isTabLink !== (door === "tab")) return null;
   if (kind === "project" || kind === "file" || kind === "folder") {
     const root = /(?:^|&)in=([^&]*)/.exec(query)?.[1];
-    return { kind, id: `/${decodePath(rest)}`, name, ...(root ? { projectPath: decodeSegment(root) } : {}) };
+    // A drive letter is its own root, the rest get the slash back.
+    const decoded = decodePath(rest);
+    const full = /^[A-Za-z]:/.test(decoded) ? decoded : `/${decoded}`;
+    return { kind, id: full, name, ...(root ? { projectPath: decodeSegment(root) } : {}) };
   }
   return { kind, id: decodeSegment(rest), name };
 }

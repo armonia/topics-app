@@ -69,7 +69,7 @@ impl ci::Rounds for ReviewHost {
     fn verdict(&self, card: &Value, comments: &[Value], turn_live: bool) -> ci::BounceVerdict {
         let stay = ci::BounceVerdict { bounce: false, round: 0, exhausted: false };
         let Ok(card) = serde_json::from_value::<red_bounce::RedBounceCard>(card.clone()) else { return stay };
-        match red_bounce::red_bounce_verdict(&SharedPorts, &card, &thread(comments), turn_live) {
+        match red_bounce::red_bounce_verdict(&SharedPorts, &card, &thread(comments), turn_live, false) {
             red_bounce::RedBounceVerdict::Bounce { round, .. } => ci::BounceVerdict { bounce: true, round: round as i64, exhausted: false },
             red_bounce::RedBounceVerdict::Stay { exhausted, .. } => ci::BounceVerdict { exhausted, ..stay },
         }

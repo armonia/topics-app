@@ -59,7 +59,8 @@ pub async fn execute_topics_tool(bridge: &Bridge, name: &str, input: &Value) -> 
 
 struct Held {
     lines: mpsc::Receiver<Bytes>,
-    bridge: Arc<Bridge>,
+    /// Stopped when the caller goes; a call that is not a Topics tool runs to its end.
+    bridge: Option<Arc<Bridge>>,
 }
 
 impl futures_core::Stream for Held {
@@ -73,13 +74,31 @@ impl futures_core::Stream for Held {
 /// The caller closing the request stops the tool.
 impl Drop for Held {
     fn drop(&mut self) {
-        self.bridge.stop();
+        if let Some(bridge) = &self.bridge {
+            bridge.stop();
+        }
     }
 }
 
 /// A JSON answer that may take minutes: one space every `ping` until `run` is done.
 fn held_every(ping: Duration, bridge: Arc<Bridge>, run: impl Future<Output = Value> + Send + 'static) -> Response {
     let (send, lines) = mpsc::channel::<Bytes>(2);
+    held(ping, Held { lines, bridge: Some(bridge) }, send, run)
+}
+
+/// The same answer for a call that says how it goes: each text is a line of its
+/// own before the value, `{"progress": text}`. Only for a caller that asked.
+pub fn call_with_progress<F: Future<Output = Value> + Send + 'static>(run: impl FnOnce(Arc<dyn Fn(&str) + Send + Sync>) -> F) -> Response {
+    let (send, lines) = mpsc::channel::<Bytes>(8);
+    let told = send.clone();
+    // A full channel is a caller that is not reading: the next text replaces this one.
+    let say = Arc::new(move |text: &str| {
+        let _ = told.try_send(Bytes::from(js::stringify(&json!({ "progress": text })) + "\n"));
+    });
+    held(PING, Held { lines, bridge: None }, send, run(say))
+}
+
+fn held(ping: Duration, body: Held, send: mpsc::Sender<Bytes>, run: impl Future<Output = Value> + Send + 'static) -> Response {
     tokio::spawn(async move {
         tokio::pin!(run);
         let mut clock = tokio::time::interval_at(tokio::time::Instant::now() + ping, ping);
@@ -96,7 +115,7 @@ fn held_every(ping: Duration, bridge: Arc<Bridge>, run: impl Future<Output = Val
             }
         }
     });
-    let mut response = Response::new(Body::from_stream(Held { lines, bridge }));
+    let mut response = Response::new(Body::from_stream(body));
     response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
     response
 }

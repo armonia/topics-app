@@ -33,11 +33,17 @@ export function withHeldLine(tail: string, line: string | undefined): string {
   return tail === "" || tail.endsWith("\n") ? tail + line : `${tail}\n${line}`;
 }
 
-const HELD = /(?:^|\n)\[topics: (queued|frozen) since (\d+)\]$/;
+/** How much of a page has arrived so far, on the same line of the same tail (CHAT-TOOL-20). */
+export function receivedLine(bytes: number): string {
+  return `[topics: received ${bytes}]`;
+}
 
-/** The tail without its held line, and what that line said. */
-export function splitHeldLine(tail: string): { output: string; held?: HeldCommand } {
+const HELD = /(?:^|\n)\[topics: (?:(queued|frozen) since|(received)) (\d+)\]$/;
+
+/** The tail without its last line from Topics, and what that line said. */
+export function splitHeldLine(tail: string): { output: string; held?: HeldCommand; received?: number } {
   const m = HELD.exec(tail);
   if (!m) return { output: tail };
-  return { output: tail.slice(0, m.index), held: { state: m[1] as HeldState, since: Number(m[2]) } };
+  if (m[2]) return { output: tail.slice(0, m.index), received: Number(m[3]) };
+  return { output: tail.slice(0, m.index), held: { state: m[1] as HeldState, since: Number(m[3]) } };
 }

@@ -120,7 +120,9 @@ describe('ProcessLogPane Stop failure', () => {
     scriptsApi.output = (async () => ({ output: 'running...', pending: '', offset: 1, done: false, status: 'running' })) as typeof scriptsApi.output;
     scriptsApi.list = (async () => ({ scripts: [] })) as unknown as typeof scriptsApi.list;
     scriptsApi.stop = (async () => { throw new Error('process not found'); }) as typeof scriptsApi.stop;
-    const h = mount(createElement(ProcessLogPane, { processId: 'p-stop-fail', scriptName: 'dev' }));
+    // `onClose`: inside a chat the commands are in the box; in its own tab they
+    // are on the title bar (`PaneCommands`), which this harness has not.
+    const h = mount(createElement(ProcessLogPane, { processId: 'p-stop-fail', scriptName: 'dev', onClose: () => {} }));
     try {
       await flush();
       h.rerender();
