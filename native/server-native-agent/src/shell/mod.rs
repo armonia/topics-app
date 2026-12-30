@@ -114,7 +114,7 @@ pub fn slice(src: &[u16], a: usize, b: usize) -> &[u16] {
 
 /// `\s` and `String.prototype.trim` of JavaScript.
 pub fn js_space(c: u16) -> bool {
-    matches!(c, 9..=13 | 32 | 0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000 | 0xfeff)
+    char::from_u32(u32::from(c)).is_some_and(topics_server_js::is_space)
 }
 
 pub(crate) fn trim(s: &[u16]) -> &[u16] {

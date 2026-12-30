@@ -269,7 +269,7 @@ pub(super) async fn preview(app: Arc<App>, id: String, query: Option<String>) ->
         Ok(topic) => topic,
         Err(response) => return response,
     };
-    let requested = param(&query, "provider").map(|p| js_trim(&p)).filter(|p| !p.is_empty()).or(topic.provider);
+    let requested = param(&query, "provider").map(|p| js_trim(&p).to_string()).filter(|p| !p.is_empty()).or(topic.provider);
     let mut name = requested.clone().unwrap_or_else(|| "(default)".into());
     let found = match provider(&app, requested.as_deref()) {
         Ok(Some(found)) => Some(found),
@@ -291,9 +291,7 @@ pub(super) async fn preview(app: Arc<App>, id: String, query: Option<String>) ->
     }
 }
 
-fn js_trim(text: &str) -> String {
-    text.trim_matches(topics_server_js::is_space).to_string()
-}
+use topics_server_js::js_trim;
 
 pub(super) async fn snapshots(app: Arc<App>, id: String) -> Response {
     match guarded(&app, &id, "snapshots are").await {
