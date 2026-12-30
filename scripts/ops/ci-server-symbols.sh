@@ -56,8 +56,10 @@ esac
 
 # The repository is public and so are its artifacts: only the folders of the CI runner.
 # A path opens its string: `src/home/mod.rs` is a source file, not a home folder.
-homes=$(cat "${dwarf[@]}" | tr '\0' '\n' | LC_ALL=C grep -aoE '^/(Users|home)/[^/]+' | sort -u |
-  grep -vxE '/(Users|home)/runner' || true)
+# `|| true` on each grep alone: a `tr` that fails must fail the step, not pass the check.
+homes=$(cat "${dwarf[@]}" | LC_ALL=C tr '\0' '\n' |
+  { LC_ALL=C grep -aoE '^/(Users|home)/[^/]+' || true; } | sort -u |
+  { grep -vxE '/(Users|home)/runner' || true; })
 [ -z "$homes" ] || fail "the symbols name the folder of a person: $homes"
 
 echo "symbols of $name: $of_binary"
