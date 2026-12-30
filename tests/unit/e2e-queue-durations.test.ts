@@ -7,8 +7,8 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadDurations, planShards } from "./e2e-plan-shards";
-import { collect, mergeDurations } from "./e2e-record-durations";
+import { loadDurations, planShards } from "../../scripts/e2e-plan-shards";
+import { collect, mergeDurations } from "../../scripts/e2e-record-durations";
 
 const dir = mkdtempSync(join(tmpdir(), "queue-durations-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -34,8 +34,8 @@ describe("durations of the queue", () => {
 
   it("an overweighted file no longer holds a piece alone", () => {
     const files = ["a.spec.ts", ...Array.from({ length: 12 }, (_, i) => `f${i}.spec.ts`)];
-    const rest = Object.fromEntries(files.slice(1).map((f) => [f, 100]));
-    const real = { ...rest, "a.spec.ts": 200 };
+    const rest: Record<string, number> = Object.fromEntries(files.slice(1).map((f) => [f, 100]));
+    const real: Record<string, number> = { ...rest, "a.spec.ts": 200 };
     const slowest = (w: Record<string, number>) => Math.max(...planShards(files, w, 2).map((b) => b.files.reduce((s, f) => s + real[f]!, 0)));
     expect(slowest({ ...rest, "a.spec.ts": 1500 })).toBe(1200);
     expect(slowest(real)).toBe(700);
@@ -56,7 +56,7 @@ describe("durations of the queue", () => {
   it("the command writes where --out says", () => {
     const report = file("report-1.json", { suites: [{ file: "a.spec.ts", specs: [{ tests: [{ results: [{ duration: 2000 }] }] }] }] });
     const out = join(dir, "out.json");
-    const run = Bun.spawnSync([process.execPath, "scripts/e2e-record-durations.ts", "--out", out, "--smooth", report], { cwd: join(import.meta.dir, "..") });
+    const run = Bun.spawnSync([process.execPath, "scripts/e2e-record-durations.ts", "--out", out, "--smooth", report], { cwd: join(import.meta.dir, "../..") });
     expect(run.exitCode).toBe(0);
     expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({ "a.spec.ts": 2 });
   });

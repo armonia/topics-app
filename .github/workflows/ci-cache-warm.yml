@@ -71,7 +71,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      # Same shared-key and same workspaces as the `tauri` job of ci.yml (scripts/rust-cache.test.ts).
+      # Same shared-key and same workspaces as the `tauri` job of ci.yml (tests/unit/rust-cache.test.ts).
       - name: Rust build cache
         id: cache
         uses: Swatinem/rust-cache@v2

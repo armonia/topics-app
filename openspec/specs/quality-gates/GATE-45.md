@@ -15,4 +15,4 @@ Linux resta fuori: non e' mai l'ultimo a finire.
 
 #### Scenario: le due chiavi non coincidono piu'
 - **GIVEN** `shared-key`, `workspaces` o Mac diversi fra i due file, o un comando di compilazione in uno solo
-- **THEN** `scripts/rust-cache.test.ts` SHALL diventare rosso
+- **THEN** `tests/unit/rust-cache.test.ts` SHALL diventare rosso
