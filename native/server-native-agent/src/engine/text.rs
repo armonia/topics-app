@@ -42,24 +42,6 @@ pub fn byte_at(s: &str, n: usize) -> usize {
     head_units(s, n).len()
 }
 
-/// `String.prototype.trim`.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+pub use topics_server_js::js_trim as trim;
 
-/// `String(value)` for what a JSON value can be; `None` is `undefined`.
-pub fn string_of(value: Option<&Value>) -> String {
-    match value {
-        None => "undefined".into(),
-        Some(Value::Null) => "null".into(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Number(n)) => js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|v| if v.is_null() { String::new() } else { string_of(Some(v)) })
-            .collect::<Vec<_>>()
-            .join(","),
-        Some(Value::Object(_)) => "[object Object]".into(),
-    }
-}
+pub use topics_server_js::string_or_undefined as string_of;

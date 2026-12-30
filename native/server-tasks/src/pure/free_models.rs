@@ -1,8 +1,4 @@
 //! `shared/free-models.ts`, what the routing rules read.
+//! The one of `server-shared`.
 
-pub const FREE_RUNTIME: &str = "jcode";
-pub const FREE_AUTO_SELECTION: &str = "free:auto";
-
-pub fn is_free_model_id(model: &str) -> bool {
-    model.starts_with("free-")
-}
+pub use topics_server_shared::shared::free_models::{is_free_model_id, FREE_AUTO_SELECTION, FREE_RUNTIME};

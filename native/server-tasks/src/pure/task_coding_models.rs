@@ -127,15 +127,7 @@ fn entries(snapshot: Option<&ProvidersSnapshot>) -> &[ProviderEntry] {
     snapshot.map_or(&[], |s| &s.providers)
 }
 
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
 pub fn task_execution_options(snapshot: Option<&ProvidersSnapshot>) -> Vec<TaskExecutionOption> {
     entries(snapshot)
@@ -148,7 +140,7 @@ pub fn task_execution_options(snapshot: Option<&ProvidersSnapshot>) -> Vec<TaskE
             models: e
                 .models
                 .iter()
-                .filter(|m| e.name == "codex" || e.name == "muse" || m.starts_with("claude-") || (e.name == FREE_RUNTIME && is_free_model_id(m)))
+                .filter(|m| e.name == "codex" || e.name == "muse" || m.starts_with("claude-") || (e.name == FREE_RUNTIME && is_free_model_id(Some(m))))
                 .cloned()
                 .collect(),
             supports_automatic: e.name != "jcode",
@@ -199,7 +191,7 @@ pub fn is_topics_model_served(model: Option<&str>, native_models: Option<&[Strin
     let lower = trim(model).to_ascii_lowercase();
     let alias = lower.strip_suffix("[1m]").unwrap_or(&lower);
     if matches!(alias, "opus" | "sonnet" | "haiku" | "fable") {
-        return served.iter().any(|id| parse_claude_model_id(id).is_some_and(|p| p.family == alias));
+        return served.iter().any(|id| parse_claude_model_id(id).is_some_and(|p| p.family.as_str() == alias));
     }
     served.iter().any(|m| m == native_model_id(model))
 }

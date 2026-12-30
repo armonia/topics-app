@@ -198,14 +198,7 @@ fn uptime_ms() -> Option<f64> {
 /// `Date.parse` for the ISO forms: a date alone is UTC, a time without a zone
 /// is local. Anything else is NaN.
 pub fn date_parse(text: &str) -> f64 {
-    if let Ok(at) = text.parse::<jiff::Timestamp>() {
-        return at.as_millisecond() as f64;
-    }
-    let zone = if text.len() == 10 { jiff::tz::TimeZone::UTC } else { jiff::tz::TimeZone::system() };
-    text.parse::<jiff::civil::DateTime>()
-        .ok()
-        .and_then(|civil| civil.to_zoned(zone).ok())
-        .map_or(f64::NAN, |z| z.timestamp().as_millisecond() as f64)
+    topics_server_js::parse_iso_day(text).and_then(|date| date.instant_or(topics_server_js::local_instant)).map_or(f64::NAN, |ms| ms as f64)
 }
 
 /// Allowance for clock skew around the boot instant.

@@ -1,20 +1,11 @@
 //! What JavaScript does with strings, numbers and dates, where Rust differs.
 
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone};
 use serde_json::Value;
 
-/// `String.prototype.trim`.
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
-pub fn trim_end(text: &str) -> &str {
-    text.trim_end_matches(is_space)
-}
+pub use topics_server_js::trim_end;
 
-fn is_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
 
 /// `text.slice(0, n)`: `n` counts UTF-16 units.
 pub fn cut(text: &str, n: usize) -> String {
@@ -32,64 +23,17 @@ pub fn compare(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// `Math.round`.
 pub fn round(n: f64) -> i64 {
-    (n + 0.5).floor() as i64
+    topics_server_js::round(n) as i64
 }
 
-/// `Number(text)`; `NaN` for what is not a number.
-pub fn number(text: &str) -> f64 {
-    let text = trim(text);
-    if text.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
-        if let Some(digits) = text.strip_prefix(prefix) {
-            return if digits.starts_with(['+', '-']) { f64::NAN } else { u64::from_str_radix(digits, radix).map_or(f64::NAN, |n| n as f64) };
-        }
-    }
-    match text {
-        "Infinity" | "+Infinity" => f64::INFINITY,
-        "-Infinity" => f64::NEG_INFINITY,
-        _ if text.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')) => text.parse().unwrap_or(f64::NAN),
-        _ => f64::NAN,
-    }
-}
+pub use topics_server_js::string_to_number as number;
 
-/// `Number(value)` of a JSON value, `undefined` (absent) included as `NaN`.
-pub fn number_of(value: Option<&Value>) -> f64 {
-    match value {
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-        Some(Value::String(s)) => number(s),
-        Some(Value::Null) => 0.0,
-        Some(Value::Bool(b)) => f64::from(u8::from(*b)),
-        _ => f64::NAN,
-    }
-}
+pub use topics_server_js::to_number as number_of;
 
 /// `Date.parse` of the ISO forms (and of SQLite's, with a space); without an
 /// offset a date is UTC and a time is local, as the standard wants.
 pub fn date_parse(text: &str) -> Option<i64> {
-    if let Ok(at) = DateTime::parse_from_rfc3339(text) {
-        return Some(at.timestamp_millis());
-    }
-    for (format, date_only) in [("%Y-%m-%d", true), ("%Y-%m", true)] {
-        let full = if format == "%Y-%m" { format!("{text}-01") } else { text.to_string() };
-        if date_only && text.len() <= 10 {
-            if let Ok(day) = NaiveDate::parse_from_str(&full, "%Y-%m-%d") {
-                return Some(day.and_time(chrono::NaiveTime::MIN).and_utc().timestamp_millis());
-            }
-        }
-    }
-    for format in ["%Y-%m-%dT%H:%M%:z", "%Y-%m-%d %H:%M:%S%.f%:z"] {
-        if let Ok(at) = DateTime::parse_from_str(&text.replace('Z', "+00:00"), format) {
-            return Some(at.timestamp_millis());
-        }
-    }
-    for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"] {
-        if let Ok(at) = NaiveDateTime::parse_from_str(text, format) {
-            return Local.from_local_datetime(&at).earliest().map(|t| t.timestamp_millis());
-        }
-    }
-    None
+    topics_server_js::parse_iso(text)?.instant_or(topics_server_js::local_instant)
 }
 
 /// `n.toFixed(3)`: a tie goes up, where Rust rounds it to even.

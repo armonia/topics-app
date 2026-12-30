@@ -46,10 +46,7 @@ pub fn env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// `String.prototype.trim`.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+pub use topics_server_js::js_trim as trim;
 
 /// A variable that is there and not empty.
 pub fn filled_env(name: &str) -> Option<String> {

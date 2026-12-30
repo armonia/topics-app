@@ -22,7 +22,6 @@ use crate::sse::Round;
 use crate::hooks;
 use crate::tools;
 use serde_json::{json, Value};
-use std::time::{SystemTime, UNIX_EPOCH};
 use std::future::Future;
 use std::path::Path;
 use tokio::sync::{mpsc, watch};
@@ -31,7 +30,7 @@ pub const IDENTITY: &str = "You are Claude Code, Anthropic's official CLI for Cl
 const NO_CREDENTIAL: &str = "nessuna credenziale Claude: fai `claude` → /login una volta, poi riprova";
 
 pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    topics_server_js::now_ms() as u64
 }
 
 /// A line of the pipe to a turn, after the spec.

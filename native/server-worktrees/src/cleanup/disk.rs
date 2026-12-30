@@ -71,42 +71,8 @@ pub fn topics_home(env: Env) -> PathBuf {
 /// Milliseconds of an ISO date, or of one with an offset. `None` for anything
 /// else, a local time without a zone included: Topics never writes one.
 pub fn parse_date(text: &str) -> Option<i64> {
-    let number = |part: &str, len: usize| -> Option<i64> {
-        (part.len() == len && part.bytes().all(|b| b.is_ascii_digit())).then(|| part.parse().ok())?
-    };
-    let (date, time) = text.split_once(['T', ' ']).map_or((text, None), |(d, t)| (d, Some(t)));
-    let mut parts = date.split('-');
-    let (year, month, day) = (number(parts.next()?, 4)?, number(parts.next()?, 2)?, number(parts.next()?, 2)?);
-    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-    let long = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    let length = *long.get(usize::try_from(month - 1).ok()?)?;
-    if parts.next().is_some() || !(1..=length).contains(&day) {
-        return None;
-    }
-    let shifted = if month <= 2 { year - 1 } else { year };
-    let era = shifted.div_euclid(400);
-    let yoe = shifted.rem_euclid(400);
-    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let midnight = (era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468) * DAY_MS;
-    let Some(time) = time else { return Some(midnight) };
-    let zone_at = time.find(['Z', '+', '-'])?;
-    let (clock, zone) = time.split_at(zone_at);
-    let offset = if zone == "Z" {
-        0
-    } else {
-        let (h, m) = zone[1..].split_once(':')?;
-        let minutes = number(h, 2)? * 60 + number(m, 2)?;
-        if zone.starts_with('-') { -minutes } else { minutes }
-    };
-    let (clock, fraction) = clock.split_once('.').unwrap_or((clock, "0"));
-    let mut hms = clock.split(':');
-    let (h, m) = (number(hms.next()?, 2)?, number(hms.next()?, 2)?);
-    let s = hms.next().map_or(Some(0), |s| number(s, 2))?;
-    if h > 24 || m > 59 || s > 59 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let milli: i64 = format!("{fraction:0<3}").get(..3)?.parse().ok()?;
-    Some(midnight + h * HOUR_MS + (m - offset) * 60_000 + s * 1000 + milli)
+    let date = topics_server_js::parse_iso_day(text).filter(|date| date.is_real_day())?;
+    date.instant_or(|_| None)
 }
 
 /// The exit code and trimmed output of a git question that takes no lock.

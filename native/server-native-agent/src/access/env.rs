@@ -39,36 +39,9 @@ impl Env {
     }
 }
 
-/// `Number(value)`; `None` is `undefined`.
-pub(crate) fn js_number(value: Option<&Value>) -> f64 {
-    match value {
-        None | Some(Value::Object(_)) | Some(Value::Array(_)) => f64::NAN,
-        Some(Value::Null) => 0.0,
-        Some(Value::Bool(b)) => f64::from(u8::from(*b)),
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-        Some(Value::String(s)) => {
-            let s = s.trim();
-            if s.is_empty() {
-                0.0
-            } else if s.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) {
-                s.parse().unwrap_or(f64::NAN)
-            } else {
-                f64::NAN
-            }
-        }
-    }
-}
+pub(crate) use topics_server_js::to_number as js_number;
 
-/// JavaScript truthiness of a JSON value.
-pub(crate) fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+pub(crate) use topics_server_js::truthy_opt as truthy;
 
 /// A number as a JSON value: integers stay integers, `NaN` is `null`.
 pub(crate) fn number_value(n: f64) -> Value {

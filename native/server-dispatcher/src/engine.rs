@@ -197,15 +197,7 @@ impl Engine {
 
 pub use crate::remote::is_node_session_key;
 
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
 type Job = Box<dyn FnOnce(Rc<Engine>) + Send>;
 

@@ -3688,6 +3688,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sha2 0.10.9",
+ "topics-server-js",
  "url",
 ]
 
@@ -3714,6 +3715,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "topics-server-core",
+ "topics-server-js",
  "topics-server-shared",
  "unicode-normalization",
  "url",
@@ -3745,6 +3747,7 @@ dependencies = [
  "topics-native",
  "topics-server-core",
  "topics-server-files",
+ "topics-server-js",
  "topics-server-shared",
  "unicode-normalization",
  "ureq",
@@ -3764,6 +3767,7 @@ dependencies = [
  "serde",
  "serde_json",
  "topics-server-core",
+ "topics-server-js",
  "topics-server-shared",
  "zstd",
 ]
@@ -3780,6 +3784,7 @@ dependencies = [
  "tokio",
  "topics-gate",
  "topics-server-core",
+ "topics-server-js",
  "unicode-normalization",
  "uuid",
  "zstd",
@@ -3802,6 +3807,7 @@ dependencies = [
  "tokio",
  "topics-server-chat",
  "topics-server-core",
+ "topics-server-js",
  "uuid",
 ]
 
@@ -3821,6 +3827,7 @@ dependencies = [
  "tokio",
  "topics-gate",
  "topics-server-files",
+ "topics-server-js",
 ]
 
 [[package]]
@@ -3834,7 +3841,17 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "topics-native",
+ "topics-server-js",
  "unicode-normalization",
+]
+
+[[package]]
+name = "topics-server-js"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "ryu-js",
+ "serde_json",
 ]
 
 [[package]]
@@ -3849,6 +3866,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "topics-server-agents",
+ "topics-server-js",
  "topics-server-prompt",
  "topics-server-shared",
  "ureq",
@@ -3870,6 +3888,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "topics-server-core",
+ "topics-server-js",
  "topics-server-prompt",
  "url",
 ]
@@ -3889,6 +3908,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "topics-server-core",
+ "topics-server-js",
  "topics-server-shared",
  "ureq",
 ]
@@ -3909,6 +3929,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
+ "topics-server-js",
  "topics-server-shared",
  "url",
 ]
@@ -3923,6 +3944,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "topics-server-core",
+ "topics-server-js",
  "unicode-normalization",
 ]
 
@@ -3946,6 +3968,7 @@ dependencies = [
  "topics-server-chat-around",
  "topics-server-claude-code",
  "topics-server-core",
+ "topics-server-js",
  "topics-server-machine",
  "topics-server-mcp",
  "topics-server-metering",
@@ -3970,6 +3993,7 @@ dependencies = [
  "tokio",
  "topics-server-agents-around",
  "topics-server-core",
+ "topics-server-js",
  "topics-server-providers",
  "url",
  "uuid",
@@ -4000,6 +4024,7 @@ dependencies = [
  "topics-gate",
  "topics-server-core",
  "topics-server-files",
+ "topics-server-js",
  "unicode-normalization",
  "unicode-segmentation",
  "url",
@@ -4014,6 +4039,7 @@ dependencies = [
  "serde",
  "serde_json",
  "topics-server-core",
+ "topics-server-js",
  "topics-server-shared",
  "unicode-normalization",
 ]

@@ -38,22 +38,7 @@ impl RouteRequest<'_> {
 
 /// `Number(text)` for a query value.
 fn js_number(text: Option<&str>) -> f64 {
-    let Some(text) = text else { return 0.0 };
-    let text = js_trim(text);
-    if text.is_empty() {
-        return 0.0;
-    }
-    let radix = |prefix: &str, radix: u32| text.strip_prefix(prefix).or_else(|| text.strip_prefix(&prefix.to_uppercase())).map(|d| u64::from_str_radix(d, radix).map_or(f64::NAN, |n| n as f64));
-    if let Some(n) = radix("0x", 16).or_else(|| radix("0o", 8)).or_else(|| radix("0b", 2)) {
-        return n;
-    }
-    if text.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) {
-        text.parse().unwrap_or(f64::NAN)
-    } else if matches!(text, "Infinity" | "+Infinity") {
-        f64::INFINITY
-    } else {
-        f64::NAN
-    }
+    text.map_or(0.0, topics_server_js::string_to_number)
 }
 
 /// `decodeURIComponent`, `None` when it would throw.

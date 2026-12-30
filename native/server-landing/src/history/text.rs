@@ -1,13 +1,8 @@
 //! Strings as JavaScript cuts and trims them.
 
-/// What `trim()` and `\s` take for white space.
-fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+use topics_server_js::is_space as is_js_space;
 
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `length`, in UTF-16 units.
 pub fn length(s: &str) -> usize {
@@ -70,72 +65,8 @@ pub fn filled(value: Option<&str>) -> Option<&str> {
 /// is local time in JavaScript: no writer of these columns leaves the zone out,
 /// so here it is "no date".
 pub fn parse_date(s: &str) -> Option<i64> {
-    fn number(s: Option<&str>) -> Option<i64> {
-        let s = s?;
-        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten()
-    }
-    if !s.is_ascii() {
-        return None;
-    }
-    let (year, month, day) = (number(s.get(..4))?, number(s.get(5..7))?, number(s.get(8..10))?);
-    if s.get(4..5) != Some("-") || s.get(7..8) != Some("-") {
-        return None;
-    }
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let last = match month {
-        2 => 28 + i64::from(leap),
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => return None,
-    };
-    if !(1..=last).contains(&day) {
-        return None;
-    }
-    // Days since 1970-01-01 (Howard Hinnant's algorithm).
-    let y = year - i64::from(month <= 2);
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
-    let rest = &s[10..];
-    if rest.is_empty() {
-        return Some(days * 86_400_000);
-    }
-    if !rest.starts_with(['T', 't', ' ']) || rest.get(3..4) != Some(":") {
-        return None;
-    }
-    let (hour, minute) = (number(rest.get(1..3))?, number(rest.get(4..6))?);
-    let mut rest = rest.get(6..)?;
-    let (mut second, mut milli) = (0, 0);
-    if let Some(after) = rest.strip_prefix(':') {
-        second = number(after.get(..2))?;
-        rest = after.get(2..)?;
-        if let Some(fraction) = rest.strip_prefix('.') {
-            let digits = fraction.bytes().take_while(u8::is_ascii_digit).count();
-            if digits == 0 {
-                return None;
-            }
-            milli = format!("{:0<3}", &fraction[..digits.min(3)]).parse().ok()?;
-            rest = &fraction[digits..];
-        }
-    }
-    let whole_day_end = hour == 24 && minute == 0 && second == 0 && milli == 0;
-    if (hour > 23 && !whole_day_end) || minute > 59 || second > 59 {
-        return None;
-    }
-    let offset = match rest.as_bytes().first()? {
-        b'Z' | b'z' if rest.len() == 1 => 0,
-        sign @ (b'+' | b'-') => {
-            let zone: String = rest[1..].chars().filter(|c| *c != ':').collect();
-            let (h, m) = (number(zone.get(..2))?, number(zone.get(2..))?);
-            if zone.len() != 4 || h > 23 || m > 59 {
-                return None;
-            }
-            (h * 60 + m) * if *sign == b'-' { -1 } else { 1 }
-        }
-        _ => return None,
-    };
-    Some(days * 86_400_000 + (hour * 60 + minute - offset) * 60_000 + second * 1000 + milli)
+    let date = topics_server_js::parse_iso_day(s).filter(|date| date.is_real_day())?;
+    date.instant_or(|_| None)
 }
 
 #[cfg(test)]

@@ -7,6 +7,8 @@ license = "MIT"
 description = "Claude Code driven by the server: launch, stream, resume, sub-agents, session state and the ai-bridge."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js", features = ["local-time"] }
 base64 = "0.22"
 indexmap = "2"
 # The wall clock of a named zone (`usage-limit.ts` uses `Intl`).

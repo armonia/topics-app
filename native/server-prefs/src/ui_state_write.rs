@@ -19,10 +19,7 @@ const PANE_PREFIX: &str = "project:";
 /// The app preferences that stay on the device that wrote them.
 const DEVICE_LOCAL_SETTINGS: [&str; 2] = ["sidebarWidth", "sidebarCollapsed"];
 
-/// What `value.length` is for the text that gets stored.
-pub fn js_length(text: &str) -> usize {
-    text.encode_utf16().count()
-}
+pub use topics_server_js::utf16_len as js_length;
 
 fn without_scroll(pane: &mut Value) {
     if let Some(map) = pane.as_object_mut() {

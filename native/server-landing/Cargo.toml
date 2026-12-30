@@ -7,6 +7,8 @@ license = "MIT"
 description = "Merging a delivery into main: queue, merge queue, verdicts and protections."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 # The local hour a person reads, and the times GitHub writes.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 bun-glob = { path = "bun-glob" }

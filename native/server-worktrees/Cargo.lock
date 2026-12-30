@@ -2423,6 +2423,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sha2 0.10.9",
+ "topics-server-js",
  "url",
 ]
 
@@ -2453,6 +2454,7 @@ dependencies = [
  "tokio",
  "topics-gate",
  "topics-server-files",
+ "topics-server-js",
 ]
 
 [[package]]
@@ -2466,7 +2468,16 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "topics-native",
+ "topics-server-js",
  "unicode-normalization",
+]
+
+[[package]]
+name = "topics-server-js"
+version = "0.1.0"
+dependencies = [
+ "ryu-js",
+ "serde_json",
 ]
 
 [[package]]
@@ -2484,6 +2495,7 @@ dependencies = [
  "tokio",
  "topics-server-core",
  "topics-server-files",
+ "topics-server-js",
  "zstd",
 ]
 

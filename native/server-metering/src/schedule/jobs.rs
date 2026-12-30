@@ -124,17 +124,7 @@ fn valid_job_id(id: &str) -> bool {
     id.len() <= 80 && id.chars().next().is_some_and(ok) && id.chars().all(|c| ok(c) || "._:-".contains(c))
 }
 
-/// `String(value)`.
-fn text_of(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Null => "null".into(),
-        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::Bool(b) => b.to_string(),
-        Value::Array(items) => items.iter().map(|v| if v.is_null() { String::new() } else { text_of(v) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
+use topics_server_js::string as text_of;
 
 fn is_nullish(value: Option<&Value>) -> bool {
     value.is_none_or(Value::is_null)

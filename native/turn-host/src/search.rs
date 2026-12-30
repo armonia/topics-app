@@ -180,10 +180,7 @@ pub struct GlobFound {
     pub skipped: Vec<String>,
 }
 
-/// JavaScript's string order (UTF-16 units), which is how the Bun walk sorts a folder.
-fn js_order(a: &str, b: &str) -> std::cmp::Ordering {
-    a.encode_utf16().cmp(b.encode_utf16())
-}
+use topics_server_js::utf16_cmp as js_order;
 
 struct Walk<'a> {
     home: &'a str,

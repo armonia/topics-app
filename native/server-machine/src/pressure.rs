@@ -5,13 +5,10 @@
 //! kernel here), CPU is the busy share between two readings of the tick counters
 //! (`server/lib/machine-cpu.ts`).
 
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::heavy_slot::{Machine, Pressure};
 
-pub fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
+pub use topics_server_js::now_ms;
 
 /// (busy, total) ticks since boot, over every core.
 type Ticks = (u64, u64);

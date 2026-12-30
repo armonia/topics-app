@@ -2,14 +2,8 @@
 
 use serde_json::{Map, Value};
 
-fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
 
-/// `String.prototype.trim`.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `s.length`: UTF-16 code units.
 pub fn len16(s: &str) -> usize {
@@ -49,44 +43,7 @@ pub fn entries(map: &Map<String, Value>) -> Vec<(&String, &Value)> {
 /// `Date.parse` for the ISO 8601 forms the CLI writes. A time with no zone is
 /// read as UTC (JavaScript reads it as local); other formats are not read.
 pub fn parse_iso(s: &str) -> Option<i64> {
-    let re = regex::Regex::new(
-        r"^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:[Tt ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?([Zz]|[+-][0-9]{2}:?[0-9]{2})?)?$",
-    )
-    .ok()?;
-    let c = re.captures(s)?;
-    let num = |i: usize| c.get(i).map_or(Some(0), |m| m.as_str().parse::<i64>().ok());
-    let (year, month, day, hour, minute, second) = (num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, num(6)?);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 24 || minute > 59 || second > 59 {
-        return None;
-    }
-    if hour == 24 && (minute != 0 || second != 0) {
-        return None;
-    }
-    let milli = c.get(7).map_or(0, |m| {
-        let mut digits: String = m.as_str().chars().take(3).collect();
-        while digits.len() < 3 {
-            digits.push('0');
-        }
-        digits.parse::<i64>().unwrap_or(0)
-    });
-    // Days since 1970-01-01 (Howard Hinnant's algorithm).
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    let offset = match c.get(8).map(|m| m.as_str()) {
-        Some(zone) if zone.len() > 1 => {
-            let sign = if zone.starts_with('-') { -1 } else { 1 };
-            let digits: String = zone.chars().filter(char::is_ascii_digit).collect();
-            let value: i64 = digits.parse().ok()?;
-            sign * (value / 100 * 60 + value % 100) * 60_000
-        }
-        _ => 0,
-    };
-    Some(days * 86_400_000 + hour * 3_600_000 + minute * 60_000 + second * 1000 + milli - offset)
+    topics_server_js::parse_iso_day(s).map(|date| date.utc_ms())
 }
 
 #[cfg(test)]

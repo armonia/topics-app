@@ -39,7 +39,7 @@ fn without_comments_and_quotes(value: &str) -> Option<String> {
 
 /// `^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+$`, with the spaces of JavaScript.
 fn is_address(value: &str) -> bool {
-    let clean = |part: &str| !part.is_empty() && part.chars().all(|c| !matches!(c, '@' | '<' | '>' | '(' | ')' | ',' | ';' | ':' | '"') && !(c.is_whitespace() && c != '\u{85}') && c != '\u{feff}');
+    let clean = |part: &str| !part.is_empty() && part.chars().all(|c| !matches!(c, '@' | '<' | '>' | '(' | ')' | ',' | ';' | ':' | '"') && !topics_server_js::is_space(c));
     value.split_once('@').is_some_and(|(local, domain)| clean(local) && clean(domain))
 }
 

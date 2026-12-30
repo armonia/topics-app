@@ -61,11 +61,7 @@ pub fn parse_cpu_time_seconds(v: &str) -> f64 {
     field(1) * 86400.0 + field(2) * 3600.0 + field(3) * 60.0 + field(4)
 }
 
-/// `parseFloat` over a run of digits and dots: the longest numeric prefix.
-fn parse_float(s: &str) -> f64 {
-    let end = s.match_indices('.').nth(1).map_or(s.len(), |(i, _)| i);
-    s[..end].parse().unwrap_or(f64::NAN)
-}
+use topics_server_js::parse_float;
 
 /// Parses `ps -axo pid=,ppid=,rss=,pcpu=,time=,command=`.
 pub fn parse_ps_rows(text: &str) -> Vec<PsRow> {

@@ -155,36 +155,10 @@ pub fn uuid() -> String {
     format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
 }
 
-/// `String.prototype.trim`.
-pub fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+pub use topics_server_js::js_trim;
 
-/// `String.prototype.slice(0, units)`: counted in UTF-16 units, never splitting a character.
-pub fn js_head(text: &str, units: usize) -> &str {
-    let mut used = 0;
-    for (at, c) in text.char_indices() {
-        used += c.len_utf16();
-        if used > units {
-            return &text[..at];
-        }
-    }
-    text
-}
+pub use topics_server_js::utf16_head as js_head;
 
-/// `String.prototype.length`.
-pub fn js_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
+pub use topics_server_js::utf16_len as js_len;
 
-/// `text.slice(-units)` for an output tail.
-pub fn js_tail(text: &str, units: usize) -> &str {
-    let mut used = 0;
-    for (at, c) in text.char_indices().rev() {
-        used += c.len_utf16();
-        if used > units {
-            return &text[at + c.len_utf8()..];
-        }
-    }
-    text
-}
+pub use topics_server_js::utf16_tail as js_tail;

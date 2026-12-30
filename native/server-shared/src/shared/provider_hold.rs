@@ -129,124 +129,17 @@ fn utc_instant_prefix(s: &str) -> Option<&str> {
 
 // ── JavaScript semantics shared by the modules of group g6 ────────────────
 
-/// What `\s` and `String.prototype.trim` call white space.
-pub(crate) fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+pub(crate) use topics_server_js::is_space as is_js_space;
 
-pub(crate) fn js_trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
+pub(crate) use topics_server_js::js_trim;
 
-/// JavaScript truthiness of a JSON value; absent is `undefined`.
-pub(crate) fn truthy(v: Option<&serde_json::Value>) -> bool {
-    use serde_json::Value;
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+pub(crate) use topics_server_js::truthy_opt as truthy;
 
-/// Days since 1970-01-01 of a civil date (`day` may overflow the month).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
-}
 
 /// `Date.parse` for the ISO forms (`YYYY[-MM[-DD]]`, then `T` or a space, the
 /// time and `Z` or an offset). `NaN` for anything else. A date-time without an
 /// offset is read as UTC (JavaScript reads it in the process's zone), and the
 /// free-form dates JavaScript also accepts are not.
 pub(crate) fn js_date_parse(s: &str) -> f64 {
-    parse_iso(s).unwrap_or(f64::NAN)
-}
-
-fn parse_iso(s: &str) -> Option<f64> {
-    fn number(b: &[u8], at: &mut usize, len: usize) -> Option<i64> {
-        let part = b.get(*at..*at + len)?;
-        if !part.iter().all(u8::is_ascii_digit) {
-            return None;
-        }
-        *at += len;
-        Some(part.iter().fold(0, |n, c| n * 10 + i64::from(c - b'0')))
-    }
-    let b = s.as_bytes();
-    let mut at = 0;
-    let year = match b.first() {
-        Some(&sign @ (b'+' | b'-')) => {
-            at = 1;
-            let y = number(b, &mut at, 6)?;
-            if sign == b'-' {
-                -y
-            } else {
-                y
-            }
-        }
-        _ => number(b, &mut at, 4)?,
-    };
-    let (mut month, mut day) = (1, 1);
-    if b.get(at) == Some(&b'-') {
-        at += 1;
-        month = number(b, &mut at, 2)?;
-        if b.get(at) == Some(&b'-') {
-            at += 1;
-            day = number(b, &mut at, 2)?;
-        }
-    }
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    let (mut h, mut m, mut sec, mut milli, mut offset) = (0, 0, 0, 0, 0);
-    if matches!(b.get(at), Some(b'T' | b't' | b' ')) {
-        at += 1;
-        h = number(b, &mut at, 2)?;
-        if b.get(at) != Some(&b':') {
-            return None;
-        }
-        at += 1;
-        m = number(b, &mut at, 2)?;
-        if b.get(at) == Some(&b':') {
-            at += 1;
-            sec = number(b, &mut at, 2)?;
-            if b.get(at) == Some(&b'.') {
-                at += 1;
-                let digits = b[at..].iter().take_while(|c| c.is_ascii_digit()).count();
-                if digits == 0 {
-                    return None;
-                }
-                for i in 0..3 {
-                    milli = milli * 10 + if i < digits { i64::from(b[at + i] - b'0') } else { 0 };
-                }
-                at += digits;
-            }
-        }
-        match b.get(at) {
-            Some(b'Z' | b'z') => at += 1,
-            Some(&sign @ (b'+' | b'-')) => {
-                at += 1;
-                let oh = number(b, &mut at, 2)?;
-                if b.get(at) == Some(&b':') {
-                    at += 1;
-                }
-                let om = number(b, &mut at, 2)?;
-                offset = (oh * 60 + om) * if sign == b'-' { -1 } else { 1 };
-            }
-            _ => {}
-        }
-        if h > 24 || m > 59 || sec > 59 || (h == 24 && (m, sec, milli) != (0, 0, 0)) {
-            return None;
-        }
-    }
-    if at != b.len() {
-        return None;
-    }
-    let ms = days_from_civil(year, month, day) * 86_400_000 + (h * 3600 + (m - offset) * 60 + sec) * 1000 + milli;
-    Some(ms as f64)
+    topics_server_js::parse_iso(s).map_or(f64::NAN, |date| date.utc_ms() as f64)
 }

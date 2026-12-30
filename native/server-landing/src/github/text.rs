@@ -8,17 +8,10 @@ pub fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a pattern of this crate")
 }
 
-fn is_space(c: char) -> bool {
-    c == '\u{FEFF}' || (c.is_whitespace() && c != '\u{85}')
-}
 
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
-pub fn trim_end(text: &str) -> &str {
-    text.trim_end_matches(is_space)
-}
+pub use topics_server_js::trim_end;
 
 /// `text.slice(0, max)`. A character cut in half is dropped.
 pub fn head(text: &str, max: usize) -> &str {

@@ -10,6 +10,8 @@ description = "Browser pane engine of the Topics server (slice S10): Chromium ov
 path = "src/lib.rs"
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 async-trait = "0.1"
 base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }

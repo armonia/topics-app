@@ -151,15 +151,11 @@ fn safe_write_path(workspace: &Path, raw: &str, home: &Path, roots_file: Option<
     })
 }
 
-/// Number of UTF-16 units, what JavaScript calls a string's length.
-fn js_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
+use topics_server_js::utf16_len as js_len;
 
 fn number(v: &Value) -> f64 {
     match v {
-        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
-        Value::String(s) => s.trim().parse().unwrap_or(f64::NAN),
+        Value::Number(_) | Value::String(_) => topics_server_js::to_number(Some(v)),
         _ => f64::NAN,
     }
 }
@@ -272,10 +268,7 @@ fn edit_file(input: &Value, workspace: &Path, home: &Path, roots_file: Option<&s
     }
 }
 
-/// `String.prototype.trim`: Unicode white space and line ends, plus the BOM, but not U+0085.
-fn js_trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+use topics_server_js::js_trim;
 
 /// The plan is the result: nothing is written or run. The list reaches the
 /// transcript as the call's input, where the client renders it; this only

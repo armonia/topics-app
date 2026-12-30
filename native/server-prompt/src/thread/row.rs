@@ -76,15 +76,7 @@ pub(crate) fn json_to_sql(value: &Value) -> SqlValue {
     }
 }
 
-pub(crate) fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+pub(crate) use topics_server_js::truthy_opt as truthy;
 
 /// `value || null`.
 pub(crate) fn or_null(value: Option<&Value>) -> SqlValue {

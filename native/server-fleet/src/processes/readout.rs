@@ -117,9 +117,7 @@ pub fn win_cpu_between(previous: &HashMap<u64, f64>, current: &mut [RawProc], se
     }
 }
 
-fn round(value: f64) -> f64 {
-    (value + 0.5).floor()
-}
+use topics_server_js::round;
 
 /// The processes by program, heaviest memory first: the top rows and the rest.
 pub fn group_procs(procs: &[RawProc]) -> (Vec<Value>, Value) {

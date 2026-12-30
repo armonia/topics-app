@@ -8,7 +8,7 @@ pub fn normalize_alternating(messages: &[ChatMessage]) -> Vec<ChatMessage> {
     for message in messages {
         let role = if message.role == ChatRole::Assistant { ChatRole::Assistant } else { ChatRole::User };
         // `String.prototype.trim` also strips the BOM.
-        if message.content.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}').is_empty() {
+        if message.content.trim_matches(topics_server_js::is_space).is_empty() {
             continue;
         }
         if out.is_empty() && role == ChatRole::Assistant {

@@ -124,7 +124,7 @@ pub fn is_own_address(b: &Mailbox, from: &str) -> bool {
 /// `^[^\s@]+@[^\s@]+\.[^\s@]+$`.
 pub fn is_whole_address(criterion: &str) -> bool {
     let t = trim(criterion);
-    if t.chars().any(|c| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}') {
+    if t.chars().any(topics_server_js::is_space) {
         return false;
     }
     let mut parts = t.split('@');

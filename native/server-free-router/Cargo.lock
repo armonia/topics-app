@@ -1155,6 +1155,15 @@ dependencies = [
  "ryu-js",
  "serde_json",
  "tokio",
+ "topics-server-js",
+]
+
+[[package]]
+name = "topics-server-js"
+version = "0.1.0"
+dependencies = [
+ "ryu-js",
+ "serde_json",
 ]
 
 [[package]]

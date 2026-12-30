@@ -4,82 +4,30 @@
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
+use topics_server_shared::shared::workflow as shared;
 
 use super::text;
 use crate::api::{Result, TaskError};
 
-pub const GLOBAL_WORKFLOW_SCOPE: &str = "*";
-pub const STAGE_CI: &str = "ci";
+// The parsers are those of `shared/workflow.ts`; the rows keep their wire forms.
 
-// The parsers below are `shared/workflow.ts`, which no card of the port owns.
-// TODO(core): move them next to the rest of shared/workflow.ts.
-
-#[derive(Debug, Clone, Serialize)]
-pub struct PersonPath {
-    pub pattern: String,
-    pub why: String,
-}
+pub use topics_server_shared::shared::workflow::{parse_person_paths, parse_reviewer_covers, PersonPath, GLOBAL_WORKFLOW_SCOPE, STAGE_CI};
 
 fn parse_ci_phase(v: &Value) -> Option<&'static str> {
-    match v {
-        Value::Bool(true) => Some("before"),
-        Value::Bool(false) => Some("off"),
-        _ => ["before", "after", "off"].into_iter().find(|m| v.as_str() == Some(m)),
-    }
+    shared::parse_ci_phase(v).map(|phase| match phase {
+        shared::CiPhaseMode::Before => "before",
+        shared::CiPhaseMode::After => "after",
+        shared::CiPhaseMode::Off => "off",
+    })
 }
 
 fn parse_scheduled_review_minutes(v: &Value) -> Option<i64> {
-    let n = v.as_f64()?;
-    if n.fract() != 0.0 {
-        return None;
-    }
-    (n == 0.0 || (10.0..=1440.0).contains(&n)).then_some(n as i64)
+    shared::parse_scheduled_review_minutes(v).map(|minutes| minutes as i64)
 }
 
 fn parse_reviewer_models(v: &Value) -> Option<Map<String, Value>> {
-    let object = v.as_object()?;
-    let mut out = Map::new();
-    for key in ["primary", "fallback"] {
-        match object.get(key) {
-            None | Some(Value::Null) => {}
-            Some(Value::String(m)) if m.is_empty() => {}
-            Some(Value::String(m)) if m.len() <= 80 && m.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b)) => {
-                out.insert(key.into(), m.clone().into());
-            }
-            _ => return None,
-        }
-    }
-    Some(out)
-}
-
-fn parse_reviewer_covers(v: &Value) -> Option<Vec<String>> {
-    let list = v.as_array().filter(|a| a.len() <= 20)?;
-    let mut out: Vec<String> = Vec::new();
-    for x in list {
-        let c = text::trim(x.as_str()?).to_lowercase();
-        let ok = c.len() <= 30 && c.starts_with(|f: char| f.is_ascii_lowercase()) && c.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
-        if !ok {
-            return None;
-        }
-        if !out.contains(&c) {
-            out.push(c);
-        }
-    }
-    Some(out)
-}
-
-fn parse_person_paths(v: &Value) -> Option<Vec<PersonPath>> {
-    let list = v.as_array().filter(|a| a.len() <= 200)?;
-    let mut out = Vec::new();
-    for x in list {
-        let pattern = text::trim(x["pattern"].as_str().unwrap_or_default());
-        let why = text::trim(x["why"].as_str().unwrap_or_default());
-        if pattern.is_empty() || text::len(pattern) > 300 || text::len(why) > 80 {
-            return None;
-        }
-        out.push(PersonPath { pattern: pattern.into(), why: if why.is_empty() { "this board".into() } else { why.into() } });
-    }
-    Some(out)
+    let models = shared::parse_reviewer_models(v)?;
+    serde_json::to_value(models).ok()?.as_object().cloned()
 }
 
 /// The choices of the placement triage, by the key they are stored and sent under.

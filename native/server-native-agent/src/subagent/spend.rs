@@ -66,14 +66,8 @@ pub fn process_env() -> Env {
     Arc::new(|name| std::env::var(name).ok())
 }
 
-fn is_js_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
 
-/// `String.prototype.trim`.
-pub(crate) fn js_trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
+pub(crate) use topics_server_js::js_trim;
 
 /// `Number(s)` for a non-blank string.
 fn js_number_of(s: &str) -> Option<f64> {
@@ -153,9 +147,7 @@ fn en_number(n: f64, min: usize, max: usize) -> String {
 }
 
 /// `Math.round`: ties go up.
-fn math_round(x: f64) -> f64 {
-    (x + 0.5).floor()
-}
+use topics_server_js::round as math_round;
 
 /// `quotaShare` of `shared/usage-amount.ts`.
 fn quota_share(pct: f64) -> String {

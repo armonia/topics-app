@@ -100,7 +100,7 @@ fn patterns() -> Option<&'static Patterns> {
             quoted: re(r#"«[^»]*»|“[^”]*”|"[^"\n]*""#)?,
             subject: re(r"(?i)^<ws>*(?:it|this|the (?:chat|session))\b")?,
             lead: re(r"^(?:[*_]|<ws>)*[:,;.]?(?:[*_]|<ws>)*")?,
-            pr_url: re(r"(?i)https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)[^)\]\t\n\x0B\x0C\r \u{A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}]*")?,
+            pr_url: re(r"(?i)https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)[^)\]<ws>]*")?,
             card_id: re(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")?,
             card_short: re(r"(?i)\b(?:card|task)<ws>+#?([0-9a-f]{8})\b")?,
             pr_number: re(r"(?i)\b(?:pr|pull request)<ws>*#?([0-9]+)\b|#([0-9]+)\b")?,

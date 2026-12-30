@@ -4,19 +4,8 @@
 
 use crate::ports::machine::Calendar;
 
-/// Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
-fn days(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
 fn month_length(year: i64, month: i64) -> i64 {
-    days(if month == 12 { year + 1 } else { year }, month % 12 + 1, 1) - days(year, month, 1)
+    topics_server_js::days_from_civil(if month == 12 { year + 1 } else { year }, month % 12 + 1, 1) - topics_server_js::days_from_civil(year, month, 1)
 }
 
 fn utc_ms(y: i64, mo: i64, d: i64, h: i64, mi: i64, s: i64, ms: i64) -> Option<i64> {
@@ -24,7 +13,7 @@ fn utc_ms(y: i64, mo: i64, d: i64, h: i64, mi: i64, s: i64, ms: i64) -> Option<i
     if !(1..=12).contains(&mo) || d < 1 || d > month_length(y, mo) || !hour_ok || mi > 59 || s > 59 {
         return None;
     }
-    Some(days(y, mo, d) * 86_400_000 + h * 3_600_000 + mi * 60_000 + s * 1000 + ms)
+    Some(topics_server_js::days_from_civil(y, mo, d) * 86_400_000 + h * 3_600_000 + mi * 60_000 + s * 1000 + ms)
 }
 
 fn offset_ms(zone: &str) -> Option<i64> {

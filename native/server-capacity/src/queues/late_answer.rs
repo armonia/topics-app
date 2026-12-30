@@ -30,9 +30,7 @@ pub struct LateAnswerLane<T, R> {
     dropped: u64,
 }
 
-fn utf16_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
+use topics_server_js::utf16_len;
 
 /// `message.turnEnd`, when there is one.
 fn turn_end(message: Option<&Value>) -> Option<TurnEnd> {

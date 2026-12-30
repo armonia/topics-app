@@ -164,7 +164,7 @@ impl Board {
     /// that needs git is written later, on a thread of its own.
     pub(super) fn claim_notes(&self, db: &Connection, task_id: &str, project_id: Option<&str>) -> Vec<Value> {
         let slot = Slot::default();
-        let rules = Rules(comment_author::agent_author_sql("author"));
+        let rules = Rules(comment_author::agent_author_sql(Some("author")));
         let now = || self.now();
         let roots = Roots(self.detached());
         let late = Records { db, board: &slot, rules: &rules, now: &now }.annotate_delivery_claims(task_id, project_id, &self.claims, &roots);

@@ -63,13 +63,8 @@ pub fn stringify_pretty(value: &Value) -> String {
     out
 }
 
-fn is_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
 
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `text.length`.
 pub fn length(text: &str) -> usize {
@@ -88,67 +83,13 @@ pub fn head(text: &str, max: usize) -> &str {
     text
 }
 
-pub fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+pub use topics_server_js::truthy_opt as truthy;
 
-/// `String(value)`; `None` is `undefined`.
-pub fn string(value: Option<&Value>) -> String {
-    match value {
-        None => "undefined".into(),
-        Some(Value::Null) => "null".into(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Number(n)) => number(n.as_f64().unwrap_or(f64::NAN)),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| if item.is_null() { String::new() } else { string(Some(item)) })
-            .collect::<Vec<_>>()
-            .join(","),
-        Some(Value::Object(_)) => "[object Object]".into(),
-    }
-}
+pub use topics_server_js::string_or_undefined as string;
 
-/// `Number(text)`.
-pub fn parse_number(text: &str) -> f64 {
-    let text = trim(text);
-    if text.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
-        if let Some(digits) = text.strip_prefix(prefix) {
-            return match u64::from_str_radix(digits, radix) {
-                Ok(n) if !digits.starts_with('+') => n as f64,
-                _ => f64::NAN,
-            };
-        }
-    }
-    match text {
-        "Infinity" | "+Infinity" => f64::INFINITY,
-        "-Infinity" => f64::NEG_INFINITY,
-        _ if text.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) => text.parse().unwrap_or(f64::NAN),
-        _ => f64::NAN,
-    }
-}
+pub use topics_server_js::string_to_number as parse_number;
 
-/// `Number(value)`; `None` is `undefined`.
-pub fn to_number(value: Option<&Value>) -> f64 {
-    match value {
-        None => f64::NAN,
-        Some(Value::Null) => 0.0,
-        Some(Value::Bool(b)) => f64::from(u8::from(*b)),
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-        Some(Value::String(s)) => parse_number(s),
-        Some(Value::Object(_)) => f64::NAN,
-        Some(array) => parse_number(&string(Some(array))),
-    }
-}
+pub use topics_server_js::to_number;
 
 /// A JSON number that prints as JavaScript would print `value`.
 pub fn value(value: f64) -> Value {

@@ -148,7 +148,7 @@ pub fn max_timeout_for(event: &str) -> f64 {
 fn clamp_timeout(ms: Option<f64>, event: &str) -> f64 {
     match ms {
         // `Math.round`: halves go up.
-        Some(ms) if ms.is_finite() && ms > 0.0 => (ms + 0.5).floor().min(max_timeout_for(event)),
+        Some(ms) if ms.is_finite() && ms > 0.0 => topics_server_js::round(ms).min(max_timeout_for(event)),
         _ => DEFAULT_HOOK_TIMEOUT_MS,
     }
 }

@@ -9,30 +9,7 @@ pub const DEFAULT_CONTEXT_CEILING_TOKENS: f64 = 300_000.0;
 /// How long a CLI `/compact` turn may take before we give up and nudge instead.
 pub const CLI_COMPACT_TIMEOUT_MS: u64 = 180_000;
 
-/// `Number(text)` of JavaScript.
-pub(crate) fn js_number(text: &str) -> f64 {
-    let t = jsx::trim(text);
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if let Some(digits) = t.strip_prefix(prefix).or_else(|| t.strip_prefix(&prefix.to_ascii_uppercase())) {
-            let mut n = 0.0;
-            for c in digits.chars() {
-                let Some(d) = c.to_digit(radix) else { return f64::NAN };
-                n = n * f64::from(radix) + f64::from(d);
-            }
-            return if digits.is_empty() { f64::NAN } else { n };
-        }
-    }
-    match t {
-        "Infinity" | "+Infinity" => f64::INFINITY,
-        "-Infinity" => f64::NEG_INFINITY,
-        // Rust also reads "inf" and "nan", which JavaScript does not.
-        _ if t.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')) => t.parse().unwrap_or(f64::NAN),
-        _ => f64::NAN,
-    }
-}
+pub(crate) use topics_server_js::string_to_number as js_number;
 
 /// `TOPICS_CONTEXT_CEILING_TOKENS` (pass its value): tokens, `0` switches the guard off.
 pub fn context_ceiling_tokens(raw: Option<&str>) -> f64 {

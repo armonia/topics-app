@@ -235,7 +235,7 @@ impl ResourceBlock {
 
 /// `clampInto` of `shared/worktree-settings.ts`.
 fn clamp(value: Option<f64>, min: i64, max: i64, fallback: f64) -> f64 {
-    value.filter(|v| v.is_finite()).map_or(fallback, |v| (v + 0.5).floor().clamp(min as f64, max as f64))
+    value.filter(|v| v.is_finite()).map_or(fallback, |v| topics_server_js::round(v).clamp(min as f64, max as f64))
 }
 
 /// A macOS memory reading for the admission gate, judged by the real verdict.

@@ -32,7 +32,7 @@ pub enum QueueRedVerdict {
 
 /// `Date.parse` of the times GitHub, the board and the learner write.
 fn millis(at: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(at).ok().map(|t| t.timestamp_millis())
+    topics_server_js::parse_iso_day(at)?.instant_or(|_| None)
 }
 
 fn items(v: &Value) -> &[Value] {

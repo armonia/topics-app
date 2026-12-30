@@ -3,40 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-/// `Number(text)` for a string: trimmed, empty is 0, `0x`/`0o`/`0b`, `Infinity`.
-pub fn js_number(text: &str) -> f64 {
-    let t = text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
-        if let Some(digits) = t.strip_prefix(prefix) {
-            if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
-                return f64::NAN;
-            }
-            return digits.chars().fold(0.0, |acc, c| acc * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0)));
-        }
-    }
-    let unsigned = t.strip_prefix(['+', '-']).unwrap_or(t);
-    if unsigned == "Infinity" {
-        return if t.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY };
-    }
-    // Rust also reads "inf" and "nan", which JavaScript does not.
-    if !unsigned.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')) {
-        return f64::NAN;
-    }
-    t.parse().unwrap_or(f64::NAN)
-}
+pub use topics_server_js::string_to_number as js_number;
 
-/// `Math.round`: halves go toward +infinity.
-pub fn js_round(n: f64) -> f64 {
-    (n + 0.5).floor()
-}
+pub use topics_server_js::round as js_round;
 
-/// `s.length`: UTF-16 code units.
-pub fn js_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
+pub use topics_server_js::utf16_len as js_len;
 
 /// The last `max` UTF-16 units of `s`. A surrogate pair cut in half is dropped
 /// whole (JavaScript keeps the lone half, which UTF-8 cannot hold).

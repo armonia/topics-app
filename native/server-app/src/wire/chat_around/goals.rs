@@ -42,9 +42,7 @@ impl AskImages for Images {
     }
 }
 
-fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
+use topics_server_js::now_ms as now;
 
 type Done = Result<Response, String>;
 

@@ -175,7 +175,7 @@ impl SlowSql {
         self.last.insert(sql.to_owned(), (end, 0));
         let rows = rows.map_or(String::new(), |n| format!(" rows={n}"));
         let skipped = if skipped > 0 { format!(" (+{skipped} slow in the last minute)") } else { String::new() };
-        let spaced = sql.split(|c: char| c.is_whitespace() || c == '\u{feff}').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+        let spaced = sql.split(topics_server_js::is_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
         let cut: Vec<u16> = spaced.encode_utf16().take(SQL_CHARS).collect();
         Some(format!("[DB-SLOW] {}ms {method}{rows}{skipped} {}", js_round(ms), String::from_utf16_lossy(&cut)))
     }

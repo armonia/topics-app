@@ -12,20 +12,7 @@ use crate::ports::CardPorts;
 pub const DEFAULT_CARD_ATTEMPT_CAP: i64 = 8;
 pub const CARD_CAP_NOTE_PREFIX: &str = "Tetto della card:"; // allow-italian: user-facing board comment
 
-/// `Number(raw)` of a setting.
-fn number(raw: &str) -> f64 {
-    let s = text::trim(raw);
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if let Some(digits) = s.strip_prefix(prefix).or_else(|| s.strip_prefix(&prefix.to_uppercase())) {
-            return u64::from_str_radix(digits, radix).map_or(f64::NAN, |n| n as f64);
-        }
-    }
-    let unsigned = s.strip_prefix(['+', '-']).unwrap_or(s);
-    if unsigned.starts_with(|c: char| c.is_alphabetic()) && unsigned != "Infinity" {
-        return f64::NAN;
-    }
-    s.parse().unwrap_or(f64::NAN)
-}
+use topics_server_js::string_to_number as number;
 
 fn setting<'a>(env: &'a HashMap<String, String>, name: &str) -> Option<&'a str> {
     env.get(name).map(String::as_str).filter(|raw| !text::trim(raw).is_empty())

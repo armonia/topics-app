@@ -12,7 +12,7 @@ use topics_server_shared::shared::model_maker::{engine_maker, model_maker};
 
 use super::history::{HourPoints, QuotaSample, HOUR_MS, QUOTA_RESET_MIN_DROP};
 use super::js::{self, column_f64, column_text, filled, num, opt_num};
-use super::model_pricing::CLAUDE_NEWEST_OPUS;
+use super::model_pricing::CLAUDE_NEWEST;
 use super::project_calls::{call_weight, CallTokens};
 
 /// A weight is a list price in micro-dollars.
@@ -195,7 +195,7 @@ fn spend_of(m: &Figures) -> Option<Spend> {
         cache_read: m.cache_read,
         cache_write1h: m.cache_creation_1h,
     };
-    Some(Spend { ts, weight: call_weight(m.model.as_deref(), &tokens, CLAUDE_NEWEST_OPUS) })
+    Some(Spend { ts, weight: call_weight(m.model.as_deref(), &tokens, CLAUDE_NEWEST.opus) })
 }
 
 fn window(db: &Connection, sql: &str, since_ms: f64, until_ms: f64) -> rusqlite::Result<Vec<(Figures, Option<String>)>> {

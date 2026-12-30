@@ -435,7 +435,7 @@ impl BoardRules for Rules {
 /// One call of [`Records`] reading from `readers`.
 pub(super) fn run_on<T>(board: &Arc<Board>, readers: &Db, ask: impl FnOnce(&Records) -> Result<T, RecordError>) -> Result<T, String> {
     let cards = Cards(board.clone());
-    let rules = Rules(comment_author::agent_author_sql("author"));
+    let rules = Rules(comment_author::agent_author_sql(Some("author")));
     let now = || board.now();
     readers.read_blocking(|db| Ok(ask(&Records { db, board: &cards, rules: &rules, now: &now }).map_err(|e| e.to_string()))).map_err(|e| e.to_string())?
 }

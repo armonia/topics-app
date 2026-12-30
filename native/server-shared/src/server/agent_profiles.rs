@@ -74,10 +74,7 @@ pub fn parse_front_matter(text: &str) -> Option<Vec<(String, String)>> {
     Some(out)
 }
 
-/// The order of `Array.prototype.sort` on strings: by UTF-16 code units.
-pub(crate) fn utf16_order(a: &str, b: &str) -> std::cmp::Ordering {
-    a.encode_utf16().cmp(b.encode_utf16())
-}
+pub(crate) use topics_server_js::utf16_cmp as utf16_order;
 
 /// The order of `localeCompare` for names: punctuation, digits, letters; then
 /// accents; lowercase before capitals.

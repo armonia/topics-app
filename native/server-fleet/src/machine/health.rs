@@ -73,10 +73,7 @@ pub fn build_history(samples: &[Sample], now_s: i64) -> MachineHistory {
     MachineHistory { step_s: STEP_S, from: first * STEP_S, cpu, mem }
 }
 
-/// `Math.round`.
-pub(crate) fn js_round(n: f64) -> f64 {
-    (n + 0.5).floor()
-}
+pub(crate) use topics_server_js::round as js_round;
 
 /// Samples of a machine from the usage hub's minute log.
 pub fn samples_from_minute_log(text: &str, since_s: i64) -> Vec<Sample> {

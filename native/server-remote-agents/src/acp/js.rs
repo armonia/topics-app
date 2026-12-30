@@ -123,22 +123,9 @@ pub fn stringify(value: &Value) -> String {
     }
 }
 
-/// `String(value)`.
-pub fn string(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Array(items) => {
-            items.iter().map(|v| if v.is_null() { String::new() } else { string(v) }).collect::<Vec<_>>().join(",")
-        }
-        Value::Object(_) => "[object Object]".to_owned(),
-        other => stringify(other),
-    }
-}
+pub use topics_server_js::string;
 
-/// `text.trim()`.
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `text.slice(0, units)`, counted in UTF-16 units. A pair is never cut.
 pub fn head(text: &str, units: usize) -> &str {

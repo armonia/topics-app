@@ -474,15 +474,7 @@ fn unknown_context(chosen: &str, live: &[String]) -> Result<Option<RouteAnswer>,
     fail(404, &format!("unknown contextId '{chosen}'. Live tabs: {listed}. Call browser_list_tabs for the current list."))
 }
 
-/// `String(value)`.
-fn js_string(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|i| if i.is_null() { String::new() } else { js_string(i) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-        other => topics_server_core::js::stringify(other),
-    }
-}
+use topics_server_js::string as js_string;
 
 #[cfg(test)]
 mod tests {

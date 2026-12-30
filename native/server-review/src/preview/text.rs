@@ -1,13 +1,8 @@
 //! Strings as JavaScript cuts them.
 
-/// The white space of `trim()` and of `\s`.
-pub fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+pub use topics_server_js::is_space as is_js_space;
 
-pub fn js_trim(text: &str) -> &str {
-    text.trim_matches(is_js_space)
-}
+pub use topics_server_js::js_trim;
 
 /// `text.slice(0, units)`: in UTF-16 units. A pair cut in half becomes U+FFFD, as
 /// Bun writes it out.

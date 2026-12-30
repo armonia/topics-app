@@ -189,7 +189,7 @@ impl SettingsRules for Rules {
         let d = &self.said["dials"][format!("{dial:?}")];
         let at = |k: &str| d[k].as_f64().unwrap_or(f64::NAN);
         match n {
-            Some(n) if n.is_finite() => (n + 0.5).floor().clamp(at("min"), at("max")),
+            Some(n) if n.is_finite() => topics_server_js::round(n).clamp(at("min"), at("max")),
             _ => at("default"),
         }
     }

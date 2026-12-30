@@ -9,23 +9,14 @@
 
 use regex::Regex;
 
-/// JavaScript's `\s`: WhiteSpace plus LineTerminator.
-pub fn is_js_space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}'
-    )
-}
+pub use topics_server_js::is_space as is_js_space;
 
 /// The characters JavaScript's `.` does not match.
 pub fn is_js_line_terminator(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
-/// `String.prototype.trim`.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `s.split(/\s+/)` without its empty pieces.
 pub fn words(s: &str) -> impl Iterator<Item = &str> {
@@ -38,13 +29,10 @@ pub fn is_blank_for_api(s: &str) -> bool {
     !VISIBLE.get_or_init(|| Regex::new(r"[^\p{White_Space}\p{Cc}\p{Cf}]").unwrap()).is_match(s)
 }
 
-/// `.length`: UTF-16 code units, which is what the server counts.
-pub fn js_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
+pub use topics_server_js::utf16_len as js_len;
 
 /// The members of JavaScript's `\s`, written to sit inside a class.
-const SPACE_MEMBERS: &str = r"\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
+use topics_server_js::SPACE as SPACE_MEMBERS;
 
 /// A JavaScript regex source (no `u` flag) as a `regex` crate pattern with the
 /// same meaning: `\s`, `\S`, `\w`, `\W`, `\d`, `\D`, `\b`, `\B` and `.` take

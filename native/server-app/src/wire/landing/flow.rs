@@ -742,7 +742,7 @@ impl ThreadRules for Host {
         board_questions::is_person_speech(comment.kind.as_deref(), comment.author.as_deref(), comment.quiet)
     }
     fn author_kind(&self, author: Option<&str>) -> String {
-        comment_author::comment_author_label(author).kind.to_string()
+        comment_author::comment_author_label(author).kind.as_str().to_string()
     }
 }
 

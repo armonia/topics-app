@@ -8,61 +8,19 @@ pub const MAX_TITLE: usize = 140;
 const MAX_LIST: usize = 8;
 
 /// The body of a regex class matching what JavaScript's `\s` matches.
-pub(crate) const JS_SPACE: &str = r"\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
+pub(crate) use topics_server_js::SPACE as JS_SPACE;
 
-pub(crate) fn is_js_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub(crate) use topics_server_js::is_space as is_js_space;
 
-/// `String.prototype.trim`.
-pub(crate) fn js_trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
+pub(crate) use topics_server_js::js_trim;
 
-/// `s.length`.
-pub(crate) fn utf16_len(s: &str) -> usize {
-    s.chars().map(char::len_utf16).sum()
-}
+pub(crate) use topics_server_js::utf16_len;
 
-/// `s.slice(0, n)`. A surrogate pair cut in half becomes U+FFFD, what the
-/// lone half turns into once written as UTF-8.
-pub(crate) fn utf16_head(s: &str, n: usize) -> String {
-    let mut used = 0;
-    for (at, c) in s.char_indices() {
-        if used + c.len_utf16() > n {
-            let mut head = s[..at].to_string();
-            if used < n {
-                head.push('\u{fffd}');
-            }
-            return head;
-        }
-        used += c.len_utf16();
-    }
-    s.to_string()
-}
+pub(crate) use topics_server_js::utf16_head_lossy as utf16_head;
 
-/// Is the value truthy.
-pub(crate) fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+pub(crate) use topics_server_js::truthy_opt as truthy;
 
-/// `String(v)` of a JSON value.
-pub(crate) fn js_string(v: &Value) -> String {
-    match v {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|i| if i.is_null() { String::new() } else { js_string(i) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
+pub(crate) use topics_server_js::string as js_string;
 
 /// `v[key]`, reading `undefined` on what has no such property.
 pub(crate) fn get<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {

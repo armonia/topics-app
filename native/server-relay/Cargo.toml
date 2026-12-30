@@ -10,6 +10,8 @@ license = "MIT"
 # (settings, database, clock) is a parameter or a trait here.
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 # For the one decision on how JSON numbers are read (`float_roundtrip`).
 base64 = "0.22"
 bytes = "1"

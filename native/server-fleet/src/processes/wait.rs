@@ -13,22 +13,7 @@ pub const WAIT_DEFAULT_TIMEOUT_MS: u64 = 120_000;
 pub const WAIT_MAX_TIMEOUT_MS: u64 = 240_000;
 pub const WAIT_POLL_MS: u64 = 250;
 
-/// `Number(text)` for what a timeout can look like.
-fn js_number(text: &str) -> f64 {
-    let t = text.trim_matches(super::js_space);
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if t.len() > 2 && t.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
-            return u64::from_str_radix(&t[2..], radix).map(|n| n as f64).unwrap_or(f64::NAN);
-        }
-    }
-    if t.chars().any(|c| !matches!(c, '0'..='9' | '.' | 'e' | 'E' | '+' | '-')) {
-        return if matches!(t, "Infinity" | "+Infinity") { f64::INFINITY } else { f64::NAN };
-    }
-    t.parse().unwrap_or(f64::NAN)
-}
+use topics_server_js::string_to_number as js_number;
 
 /// `clampWaitTimeout`.
 pub fn clamp_wait_timeout(raw: &Value) -> u64 {

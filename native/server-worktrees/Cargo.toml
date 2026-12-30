@@ -14,6 +14,8 @@ name = "driver_worktrees"
 path = "src/bin/driver.rs"
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 # The same SQLite as server-core.
 rusqlite = { version = "0.44", features = ["bundled"] }

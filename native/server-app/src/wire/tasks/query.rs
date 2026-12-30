@@ -204,7 +204,7 @@ impl QueryPorts for Board {
         let start = last_turn_start(db, task_id);
         let sql = format!(
             "SELECT COUNT(*) FROM task_comments WHERE task_id = ?1 AND {} AND kind IN ('comment', 'delivery') AND (?2 IS NULL OR created_at >= ?2)",
-            agent_author_sql("author")
+            agent_author_sql(Some("author"))
         );
         db.query_row(&sql, (task_id, start), |r| r.get::<_, i64>(0))
             .map_err(|e| eprintln!("[tasks] has_fresh_agent_comment: {e}"))

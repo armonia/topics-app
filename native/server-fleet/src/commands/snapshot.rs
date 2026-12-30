@@ -61,7 +61,7 @@ pub(crate) fn last_line_of(row: Option<&ScriptProcess>, strip: &dyn Fn(&str) -> 
         let last = units.len().saturating_sub(2);
         let from = units.iter().enumerate().take(last + 1).rfind(|(_, u)| **u == u16::from(b'\r')).map_or(0, |(i, _)| i + 1);
         let shown = strip(&String::from_utf16_lossy(&units[from..]));
-        let shown = shown.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        let shown = shown.trim_matches(topics_server_js::is_space);
         if shown.encode_utf16().count() > 200 {
             let head: Vec<u16> = shown.encode_utf16().take(199).collect();
             format!("{}…", String::from_utf16_lossy(&head))

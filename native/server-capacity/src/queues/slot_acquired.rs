@@ -33,10 +33,7 @@ pub fn slot_queued_again_line(label: &str, run: &str, pid: &str, group: &str) ->
 
 static RUN: LazyLock<Regex> = LazyLock::new(|| fixed(r"\[slot\] acquired [^\n]*?: [0-9]+ s in the queue[^\n]*? \(run ([0-9a-f]+)\)"));
 
-/// Offsets are UTF-16 units, as in JavaScript.
-fn utf16_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
+use topics_server_js::utf16_len;
 
 #[derive(Debug, PartialEq)]
 pub struct SlotRun {

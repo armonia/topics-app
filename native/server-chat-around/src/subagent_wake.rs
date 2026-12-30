@@ -24,7 +24,7 @@ pub fn is_urgent_result(result: &Value) -> bool {
         return true;
     }
     let text = result["text"].as_str().unwrap_or_default();
-    let text = text.trim_end_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let text = text.trim_end_matches(topics_server_js::is_space);
     text.trim_end_matches(['"', '\'', ')', ']']).ends_with('?')
 }
 
@@ -47,15 +47,7 @@ fn attr(value: Option<&Value>) -> String {
     neutralize_tags(&template(value)).replace('"', "'")
 }
 
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+use topics_server_js::truthy_opt as truthy;
 
 /// The text of the wake row: one envelope per result. `bodies` are the report
 /// bodies of `formatSubAgentExitBody`, in the same order.

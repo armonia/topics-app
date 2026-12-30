@@ -227,13 +227,7 @@ impl Runner for Spawn {
 /// `Date.parse` for the shapes a check writes: RFC 3339, a bare date, or a
 /// date and time without a zone (read as UTC).
 fn parse_date(text: &str) -> Option<i64> {
-    if let Ok(at) = chrono::DateTime::parse_from_rfc3339(text) {
-        return Some(at.timestamp_millis());
-    }
-    if let Ok(at) = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f") {
-        return Some(at.and_utc().timestamp_millis());
-    }
-    chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(0, 0, 0)).map(|d| d.and_utc().timestamp_millis())
+    topics_server_js::parse_iso_day(text).map(|date| date.utc_ms())
 }
 
 fn command(row: &Row, key: &str) -> Vec<String> {

@@ -22,7 +22,7 @@ pub fn card_text(mailbox: &str, sender: &str, provider_id: &str) -> (String, Str
     let mut flat = String::new();
     let mut space = false;
     for c in sender.chars() {
-        if (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}' {
+        if topics_server_js::is_space(c) {
             space = true;
             continue;
         }

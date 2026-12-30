@@ -33,27 +33,13 @@ pub struct StoppedSession {
 
 /// `Date.parse` of a transcript timestamp.
 fn parse_instant(text: &str) -> Option<f64> {
-    if let Ok(at) = chrono::DateTime::parse_from_rfc3339(text) {
-        return Some(at.timestamp_millis() as f64);
-    }
     // Without an offset JavaScript reads a date and time as local, a date alone as UTC.
-    if let Ok(at) = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f") {
-        return at.and_local_timezone(chrono::Local).earliest().map(|at| at.timestamp_millis() as f64);
-    }
-    let day = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()?;
-    Some(day.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis() as f64)
+    topics_server_js::parse_iso_day(text)?.instant_or(topics_server_js::local_instant).map(|at| at as f64)
 }
 
 /// `String(value ?? "")`.
 fn coerce(value: Option<&Value>) -> String {
-    match value {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Number(n)) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Some(Value::Array(items)) => items.iter().map(|v| coerce(Some(v))).collect::<Vec<_>>().join(","),
-        Some(Value::Object(_)) => "[object Object]".into(),
-    }
+    value.filter(|v| !v.is_null()).map_or_else(String::new, topics_server_js::string)
 }
 
 fn mentions_spend_limit(text: &str) -> bool {

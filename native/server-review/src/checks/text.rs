@@ -1,16 +1,10 @@
 //! Strings and numbers as JavaScript handles them.
 
 use serde_json::Value;
-use topics_server_core::js;
 
-/// The white space of `trim()` and `\s`.
-pub fn is_js_space(c: char) -> bool {
-    matches!(c, '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub use topics_server_js::is_space as is_js_space;
 
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 pub fn is_blank(s: &str) -> bool {
     trim(s).is_empty()
@@ -45,17 +39,7 @@ pub fn round(n: f64) -> i64 {
     (if n - floor >= 0.5 { floor + 1.0 } else { floor }) as i64
 }
 
-/// `String(value)` of something parsed from JSON.
-pub fn js_string(value: &Value) -> String {
-    match value {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|v| if v.is_null() { String::new() } else { js_string(v) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
+pub use topics_server_js::string as js_string;
 
 /// `JSON.parse`, or `None` where it would throw.
 pub fn parse_json(raw: &str) -> Option<Value> {

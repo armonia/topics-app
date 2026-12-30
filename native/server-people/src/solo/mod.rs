@@ -164,10 +164,7 @@ pub(crate) fn text<'a>(body: &'a Option<Value>, key: &str) -> Option<&'a str> {
     field(body, key).and_then(Value::as_str)
 }
 
-/// `String.prototype.trim`.
-pub(crate) fn trim(s: &str) -> &str {
-    s.trim_matches(crate::js::is_space)
-}
+pub(crate) use topics_server_js::js_trim as trim;
 
 /// `trim().slice(0, max)`.
 pub(crate) fn cut(s: &str, max: usize) -> String {

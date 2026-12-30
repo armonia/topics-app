@@ -2,6 +2,7 @@
 //! is also written by `server/usage/project-limit.ts`. Fail open: a reading that
 //! cannot be trusted never blocks.
 
+use topics_server_js::local_offset_ms;
 use serde_json::Value;
 use topics_server_core::js;
 use topics_server_core::rusqlite::{params, Connection};
@@ -76,26 +77,6 @@ pub fn is_paused_now(row: Option<&ProjectQuotaRow>, now_ms: i64) -> bool {
 pub fn project_is_paused(db: &Connection, project_id: Option<&str>, now_ms: i64) -> bool {
     let Some(id) = project_id.filter(|id| !id.is_empty()) else { return false };
     read_project_quota_row(db, id).is_ok_and(|row| is_paused_now(row.as_ref(), now_ms))
-}
-
-/// Milliseconds east of UTC of the local zone at this instant.
-#[cfg(unix)]
-fn local_offset_ms(ms: i64) -> Option<i64> {
-    let seconds = ms.div_euclid(1000) as libc::time_t;
-    // SAFETY: `tm` is plain data and `localtime_r` only writes to it.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let done = unsafe { libc::localtime_r(&seconds, &mut tm) };
-    // `c_long`: narrower on 32-bit targets.
-    #[allow(clippy::useless_conversion)]
-    let offset = || i64::from(tm.tm_gmtoff) * 1000;
-    (!done.is_null()).then(offset)
-}
-
-#[cfg(not(unix))]
-fn local_offset_ms(ms: i64) -> Option<i64> {
-    use chrono::{Offset, TimeZone};
-    let at = chrono::Local.timestamp_millis_opt(ms).single()?;
-    Some(i64::from(at.offset().fix().local_minus_utc()) * 1000)
 }
 
 /// `new Date(y, m, d + 1)` as JavaScript reads that wall clock: the earlier of

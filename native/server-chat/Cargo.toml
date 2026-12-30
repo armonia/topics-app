@@ -7,6 +7,8 @@ license = "MIT"
 description = "Turns, messages and resume of the chat: the `chat` files of the Rust port, with no transport."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 base64 = "0.22"
 # `blocks` and `tool_calls` are zstd blobs above 512 bytes (shared/message-blob.ts).
 zstd = { version = "0.13", default-features = false }

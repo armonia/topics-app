@@ -2,15 +2,9 @@
 
 use serde_json::Value;
 
-/// `\s` of a JavaScript regular expression.
-pub fn is_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+pub use topics_server_js::is_space;
 
-/// `String.prototype.trim`.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `String.prototype.slice(0, max)`: the length is in UTF-16 units. A pair cut in
 /// half is dropped, where JavaScript keeps a lone surrogate.
@@ -34,18 +28,9 @@ pub fn number(n: f64) -> Value {
 }
 
 /// `Math.round`.
-pub fn round(n: f64) -> f64 {
-    (n + 0.5).floor()
-}
+pub use topics_server_js::round;
 
-/// `Number.prototype.toFixed(1 | 2)`: a tie goes away from zero, where Rust picks the even digit.
-pub fn to_fixed(n: f64, digits: usize) -> String {
-    // The only exact ties are odd multiples of 1/4 (one digit) and of 1/8 (two).
-    let scaled = n * if digits == 1 { 4.0 } else { 8.0 };
-    let tie = scaled.fract() == 0.0 && (scaled % 2.0) != 0.0;
-    let n = if tie { n + n.signum() * 1e-9 * n.abs().max(1.0) } else { n };
-    format!("{n:.digits$}")
-}
+pub use topics_server_js::to_fixed;
 
 /// `decodeURIComponent`. `None` where JavaScript throws `URIError`: an escape
 /// that is not two hex digits, or bytes that are not UTF-8.
