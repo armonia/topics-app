@@ -6,12 +6,13 @@ import { isComposingKey } from '../../lib/isComposingKey';
 import { answerFromComposer } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2, Check, Cpu, ShieldCheck, Zap } from 'lucide-react';
+import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2, Check, Cpu, ShieldCheck, Zap } from 'lucide-react';
 import { RowButton } from '../../ui/primitives/Button';
 import { policyLabelKey, topicOverridesPolicy } from '../../lib/permissionPolicy';
 import { readableAnswers } from '../../../../shared/open-questions';
 import { decideComposerAction, offersVoice } from './composerAction';
 import type { ComposerFieldHeight } from './useComposerFieldHeight';
+import { SendIconButton } from './SendIconButton';
 import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA, ONE_LINE_PLACEHOLDER } from './composerStyles';
 import { offeredSlashCommands } from './slashCommands';
 import { engineRow } from './commandMap';
@@ -1852,39 +1853,17 @@ export function ChatInput({
                   }
 
                   const isQueue = action.kind === 'queue';
-                  // Ambra come la domanda a schermo: stesso colore, stessa cosa.
                   const isAnswer = action.kind === 'answer';
-                  const isDisabled = action.kind === 'disabled' || uploading;
 
                   return (
-                    <button
-                      type="submit"
-                      data-composer-action={action.kind}
-                      disabled={isDisabled && !uploading}
-                      className={`${COMPOSER_ICON_BUTTON} flex items-center justify-center rounded-lg transition-all ${
-                        uploading
-                          ? 'bg-primary text-white'
-                          : isAnswer
-                            ? 'bg-amber-500 text-white hover:bg-amber-600'
-                            : isQueue
-                              ? 'bg-orange-500 text-white hover:bg-orange-600'
-                              : action.kind === 'send'
-                                ? 'bg-primary text-white hover:bg-primary-hover'
-                                : 'bg-transparent text-app-placeholder'
-                      }`}
+                    <SendIconButton
+                      tone={action.kind === 'disabled' ? 'idle' : action.kind}
+                      action={action.kind}
+                      sending={uploading}
+                      disabled={action.kind === 'disabled' && !uploading}
                       title={isAnswer ? tr('chat.answerSend') : isQueue ? tr('chat.send.queueTitle') : tr('chat.send.sendTitle')}
-                      aria-label={isAnswer ? tr('chat.answer') : isQueue ? tr('chat.send.queue') : tr('chat.send.send')}
-                    >
-                      {uploading ? (
-                        /* `current`: il bottone porta già il suo colore
-                           (`text-white` sul pieno, il testo tenue quando è
-                           spento), e l'anello lo eredita invece di ricopiarsi
-                           un bianco che sul bottone spento era invisibile. */
-                        <Spinner size="sm" tone="current" />
-                      ) : (
-                        <Send size={14} />
-                      )}
-                    </button>
+                      label={isAnswer ? tr('chat.answer') : isQueue ? tr('chat.send.queue') : tr('chat.send.send')}
+                    />
                   );
                 })()}
               </div>
