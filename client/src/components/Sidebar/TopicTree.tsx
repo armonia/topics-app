@@ -50,6 +50,7 @@ import { TopicPageRows } from './TopicPagesNest';
 import { useTopicPages } from '../../state/topicBrowserPages';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { ProjectShell } from './ProjectShell';
+import { ProjectFileRow } from './ProjectFileRow';
 import { ScrollThumb } from './ScrollThumb';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
@@ -1529,6 +1530,7 @@ export function TopicTree({
       // A project inside a folder: its whole row, one step in.
       if (child.type === 'project') return renderProjectItem(child);
       if (child.type === 'utility') return renderUtilityItem(child);
+      if (child.type === 'file') return <ProjectFileRow key={child.id} item={child} depth={d} isInFront={isActiveInnerChild} />;
       return null;
     };
     const baseGroupId = `project:${pp}:base`;
