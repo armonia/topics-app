@@ -1321,6 +1321,8 @@ function ChatPaneComponent({
             />
           </div>
         )}
+        {/* A ground under what may be translucent: the transcript passes behind it. */}
+        <div className="foot-ground flow-root">
         {pendingPlan && (
           <PlanApprovalBar
             busy={planBusy}
@@ -1362,6 +1364,7 @@ function ChatPaneComponent({
         <UnsentStrip sessionKey={topic.sessionKey} />
         {commandAnswer && <CommandAnswerCard answer={commandAnswer} isMobile={isMobile} onDismiss={() => { if (commandAnswer.kind === 'running') compactWatchRef.current = null; setCommandAnswer(null); }} />}
         {sideQuestion.state && <SideQuestionPanel state={sideQuestion.state} onClose={sideQuestion.close} tr={tr} />}
+        </div>
         <ChatInput fieldHeight={composerField} onRunCommand={(text) => { void handleSendMessage(undefined, text); }} onPermissionPolicyChange={handlePermissionPolicyChange} isMobile={isMobile} isFocused={isFocused} topic={topic} currentMessages={currentMessages} currentStreaming={currentStreaming} stoppedByUser={currentStoppedByUser} message={message} setMessage={setMessage} pendingFiles={pendingFiles} pendingImages={pendingImages} setPendingImages={setPendingImages} uploading={isUploading} replyingTo={replyingTo} setReplyingTo={setReplyingTo} isRecording={isRecording} recordingTime={recordingTime} fileInputRef={fileInputRef} textareaRef={textareaRef} onSubmit={handleSendMessage} onStop={() => { void stopSession(topic.sessionKey); }} onKeyDown={handleKeyDown} onFileSelect={handleFileSelect} removePendingFile={removePendingFile} onPaste={handlePaste} startRecording={startRecording} stopRecording={stopRecording} formatRecordingTime={formatRecordingTime} isImageFile={isImageFile} chatError={chatError[topic.sessionKey] ?? null} sendMessageDirect={async (c: string, options?: SendMessageOptions) => {
           // Through the slash door: typed, from the button or from the ring, a
           // command does the same thing and shows its status and its outcome.
@@ -1373,8 +1376,8 @@ function ChatPaneComponent({
             block's height is read from `contentRect`, which leaves padding out.
             Counted there, the band reaches every reader of that height at once:
             the transcript's trailing spacer (so it scrolls down to the glass
-            and its last message still ends above the composer), the ink mask,
-            the centred composer of an empty chat and the jump-to-bottom
+            and its last message still ends above the composer), the centred
+            composer of an empty chat and the jump-to-bottom
             button. 0px off the phone, in a project window and with the
             keyboard open (the row is gone, and so is its height). */}
         <div aria-hidden="true" data-testid="chat-band-spacer" style={{ height: `var(${BAND_OWN_PROPERTY}, 0px)` }} />

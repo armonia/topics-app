@@ -101,10 +101,11 @@ export function MobileTransportBand({ keyboardVisible, drawerOpen }: {
       className="pointer-events-none fixed left-0 right-0 empty:hidden [&>*]:pointer-events-auto"
       style={{
         zIndex: 59,
-        // Over a chat, on top of its composer block (whose height counts the buttons' row when the chat owns it).
+        // Over a chat, on top of its composer block (whose height counts the notices' own room when the chat owns it).
+        // Never lower than the home indicator: in a chat no row of buttons keeps it off (MOBILE-CHROME-16).
         bottom: drawerOpen
           ? 'var(--mobile-chrome-h, 0px)'
-          : `calc(var(--mobile-chrome-h, 0px) + max(0px, var(${NOTICE_LIFT_PROPERTY}, 0px) - var(${BAND_OWN_PROPERTY}, 0px)))`,
+          : `max(var(--sab), var(--mobile-chrome-h, 0px) + max(0px, var(${NOTICE_LIFT_PROPERTY}, 0px) - var(${BAND_OWN_PROPERTY}, 0px)))`,
       }}
     >
       {/* The bottom bar's step from the glass edge (`PASSO` in MobileChromeBar). */}
