@@ -23,13 +23,22 @@ edition = "2021"
 strip = true
 EOF
 cat > src/main.rs <<'EOF'
+// A source path with `home/` in it is not a home folder.
+mod home;
+
 #[inline(never)]
 fn a_function_worth_naming(n: u64) -> u64 {
     std::hint::black_box(n * 3)
 }
 
 fn main() {
-    println!("{}", a_function_worth_naming(std::env::args().count() as u64));
+    println!("{}", a_function_worth_naming(home::count()));
+}
+EOF
+mkdir src/home
+cat > src/home/mod.rs <<'EOF'
+pub fn count() -> u64 {
+    std::env::args().count() as u64
 }
 EOF
 
