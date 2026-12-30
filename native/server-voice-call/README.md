@@ -1,7 +1,6 @@
 # native/server-voice-call
 
 `server/services/voice-call` of the Bun server, translated into a Rust library.
-It is not wired into any server yet: Bun keeps running its own code.
 
 No global state, nothing that plays a sound. The call has no transport and no
 runtime (`socket.rs`, the axum end of the channel's WebSocket, is the one file
@@ -31,9 +30,10 @@ that has both). The host brings the outside world:
     cargo build --release --manifest-path native/server-voice-call/Cargo.toml
     bun test ./native/server-voice-call/parity.test.ts
 
-`parity/tree.ts` copies the Bun module to a scratch folder, puts a recorder in
-front of `call.ts` and `bridge.ts`, runs the module's own tests (plus
-`parity/errors.ts` and `parity/fuzz.ts`) and the Rust driver replays each tape.
+The test replays on Rust what the Bun server answered before it was removed:
+the calls and bridge sessions of its own tests, failures and random calls, the
+Gemini session scripts and every plain function. Those answers are data in
+`parity.cases.json`.
 
 ## Where Rust differs
 

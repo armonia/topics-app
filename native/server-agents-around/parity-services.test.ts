@@ -1,36 +1,20 @@
 /**
  * @covers RUSTSRV-05
- * The services area of the crate against the TypeScript it translates, on the
- * same inputs. Build first: cargo build --release --bin driver_services.
+ * The services area of the crate against the answers recorded from the
+ * TypeScript it translates (`parity-services.cases.json`), on the same inputs.
+ * Build first: cargo build --release --bin driver_services.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { ipv4ToInt, ipv6Groups } from "../../server/lib/ipv6";
-import { checkEndpointUrl, fetchCheckedEndpoint, isForbiddenEndpointIpv4, isForbiddenEndpointIpv6 } from "../../server/lib/private-endpoint-url";
-import { domResourceToken, isViewerUnreachableHost, rewriteDomEventResources } from "../../server/lib/dom-resource-rewrite";
-import { htmlToMarkdown } from "../../server/lib/html-to-markdown";
-import { egressProxyEnv, interleaveFamilies, parseConnectTarget, startEgressProxy } from "../../server/lib/egress-proxy";
-import { createDomHostRegistry, parseHostFrame } from "../../server/lib/native-dom-host";
-import { isInterfaceRequest, knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../../server/lib/created-by";
-import { allWideRows } from "../../server/lib/wide-rows";
-import { readApiProviderKey, saveApiProviderKey } from "../../server/services/api-provider-credentials";
-import * as endpoints from "../../server/services/direct-endpoint-store";
 import { validateDirectEndpoint } from "../../shared/direct-endpoints";
-import { channelPlaceOf, readChannelPlaces, readChannelPlacesById } from "../../server/services/channel-place";
-import { loadFamilyRows } from "../../server/services/project-family-rows";
-import { listDelegatedSightApprovals, sightDelegationFor } from "../../server/services/sight-ok-delegation";
-import { probeUrl } from "../../server/services/url-probe-cache";
-import { createBilledFreeGateVerifier, freeGatePrompt, parseFreeGateAnswer, runFreeGate } from "../../server/services/free-gate";
 import { freeGateOutcome, isFreeTaskModel } from "../../shared/free-models";
-import { pushMainToOrigin } from "../../server/services/main-on-origin";
-import { workRefRefusal, workRefRefusalForBranch } from "../../server/services/work-ref-gate";
-import * as bridge from "../../server/services/mac-bridge";
+import { recordedCases } from "../recorded";
 
 const DRIVER = process.env.TOPICS_AGENTS_SERVICES_DRIVER ?? join(import.meta.dir, "target/release/driver_services");
 if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-agents-around/Cargo.toml`);
@@ -65,7 +49,12 @@ const dir = (name: string) => {
   return path;
 };
 const clean = <T>(v: T): T => JSON.parse(JSON.stringify(v ?? null));
-const same = async (fn: string, args: object, expected: unknown) => expect([args, await rust(fn, args)]).toEqual([args, clean(expected)]);
+const said = recordedCases(import.meta.path, { root });
+/** What an answer is filed under: the question, with the folders of this run taken out. */
+const question = (fn: string, args: unknown) => `${fn} ${Bun.hash(JSON.stringify(args ?? null).replaceAll(root, "{{root}}")).toString(36)}`;
+/** `keyed` replaces the arguments in the key where they hold something of this run. */
+const same = async (fn: string, args: object, keyed: object = args) =>
+  expect([args, await rust(fn, args)]).toEqual([args, said.take(question(fn, keyed))]);
 const errorOf = async (run: () => unknown) => {
   try {
     await run();
@@ -87,25 +76,20 @@ describe("addresses", () => {
     const four = ["1.2.3.4", "0.0.0.0", "255.255.255.255", "256.1.1.1", "01.1.1.1", "1..2.3", "1.2.3", " 1.2.3.4", "1e2.1.1.1", "+5.1.1.1", "169.254.1.1", "224.0.0.1", "240.0.0.1", "a.b.c.d", "1.2.3.-0"];
     const six = ["::", "::1", "[fe80::1]", "ff02::1", "::ffff:169.254.169.254", "::FFFF:7f00:1", "1:2:3:4:5:6:7:8", "1::2::3", "1:2", "::ffff:999.1.1.1", "fc00::1", "g::", "12345::", ""];
     for (const ip of [...four, ...soup(["1", "25", ".", "0", "x", " "], 300, 9)]) {
-      await same("ipv4ToInt", { ip }, ipv4ToInt(ip));
-      await same("forbidden4", { ip }, isForbiddenEndpointIpv4(ip));
+      await same("ipv4ToInt", { ip });
+      await same("forbidden4", { ip });
     }
     for (const ip of [...six, ...soup(["f", "fe80", ":", "::", "1.2.3.4", "0", "[", "]"], 300, 9)]) {
-      await same("ipv6Groups", { ip }, ipv6Groups(ip));
-      await same("forbidden6", { ip }, isForbiddenEndpointIpv6(ip));
+      await same("ipv6Groups", { ip });
+      await same("forbidden6", { ip });
     }
   });
 
   const names = { "lan.box": [["192.168.1.9", 4]], "meta.box": [["10.0.0.1", 4], ["169.254.169.254", 4]], "six.box": [["fe80::1", 6]], empty: [] as [string, number][], other: [["10.0.0.2", 4]] } as Record<string, (string | number)[][]>;
-  const resolver = async (host: string) => {
-    if (!(host in names)) throw new Error("ENOTFOUND");
-    return names[host]!.map((a) => ({ address: a[0] as string, family: a[1] as number }));
-  };
 
   test("endpoint urls", async () => {
     for (const url of ["http://lan.box/v1", "https://LAN.box:8443/v1?a=1#b", "http://meta.box", "http://six.box", "http://empty", "http://nowhere", "ftp://lan.box", "nope", "", "http://u@lan.box", "http://:p@lan.box", "http://127.1", "http://0x7f.0.0.1/", "http://169.254.169.254", "http://[::ffff:169.254.169.254]/", "http://[::1]:80", "http://0.0.0.0", "http://2130706433/", "http://bücher.example"]) {
-      const v = await checkEndpointUrl(url, resolver);
-      await same("checkEndpointUrl", { url, names }, v.ok ? { ok: true, url: v.url.toString() } : v);
+      await same("checkEndpointUrl", { url, names });
     }
   });
 
@@ -121,26 +105,14 @@ describe("addresses", () => {
       Array.from({ length: 7 }, () => [302, "again"] as [number, string]),
     ];
     for (const hops of cases) {
-      const seen: unknown[] = [];
-      let result: unknown;
-      const doFetch = async (url: string, init: RequestInit) => {
-        const hop = hops[seen.length]!;
-        seen.push([url, [...new Headers(init.headers).keys()].sort()]);
-        return new Response(null, { status: hop[0], headers: hop[1] ? { location: hop[1] } : {} });
-      };
-      try {
-        result = (await fetchCheckedEndpoint("http://lan.box/start", { headers: headers as [string, string][] }, resolver, doFetch as typeof fetch)).status;
-      } catch (e) {
-        result = (e as Error).message;
-      }
-      await same("fetchChecked", { url: "http://lan.box/start", names, headers, hops }, { result, seen });
+      await same("fetchChecked", { url: "http://lan.box/start", names, headers, hops });
     }
   });
 });
 
 test("dom resources", async () => {
   for (const host of ["localhost", "a.localhost", "x.LOCAL", "[::1]", "0.0.0.0", "127.9.9.9", "10.1.1.1", "172.15.0.1", "172.31.0.1", "192.168.0.1", "8.8.8.8", "example.com", "::ffff:127.0.0.1", ""]) {
-    await same("isUnreachable", { host }, isViewerUnreachableHost(host));
+    await same("isUnreachable", { host });
   }
   const urls = ["http://localhost:3535/a b.png", " http://10.0.0.1/x?y=1&z=2 ", "https://example.com/a", "file:///etc", "/relative", "data:image/png;base64,AA", "http://[::1]/", "http://mac.local/é"];
   const events = urls.flatMap((u) => [
@@ -159,8 +131,7 @@ test("dom resources", async () => {
     { type: 2 },
   ]);
   for (const event of events) {
-    const copy = structuredClone(event);
-    const out = JSON.stringify(rewriteDomEventResources("ctx 1", copy)).replaceAll(encodeURIComponent(domResourceToken("ctx 1")), "TOKEN");
+    const out = said.take<string>(question("rewrite", event));
     const got = await rust("rewrite", { ctx: "ctx 1", event });
     expect(JSON.parse(got)).toEqual(JSON.parse(out));
   }
@@ -181,8 +152,7 @@ test("html to markdown", async () => {
   const pieces = ["<p>", "</p>", "<li>", "</li>", "<pre>", "</pre>", "<h2>", "</h2>", "<a href='x'>", "</a>", "<script>", "</script>", "<!--", "-->", "-", " ", "\n", "\r", "\t", "\u00a0", "&amp;", "&lt;", "word", "<br>", "<", ">", "<div>", "</div>", "<title>", "</title>"];
   for (const html of [...pages, ...soup(pieces, 600, 25)]) {
     for (const base of ["https://base.example/dir/page", undefined]) {
-      const page = htmlToMarkdown(html, base);
-      await same("markdown", { html, base }, { title: page.title ?? null, markdown: page.markdown });
+      await same("markdown", { html, base });
     }
   }
 });
@@ -190,12 +160,12 @@ test("html to markdown", async () => {
 describe("egress proxy", () => {
   test("pure parts", async () => {
     for (const line of ["CONNECT a.example:443 HTTP/1.1", "CONNECT [::1]:443 HTTP/1.0", "CONNECT a:0 HTTP/1.1", "CONNECT a:65536 HTTP/1.1", "CONNECT a:123456 HTTP/1.1", "GET / HTTP/1.1", "CONNECT a_b:1 HTTP/1.1", "CONNECT a:1 HTTP/2", "connect a:1 HTTP/1.1", "CONNECT [x]:1 HTTP/1.1", "CONNECT :1 HTTP/1.1", "CONNECT a:+1 HTTP/1.1", ""]) {
-      await same("parseConnect", { line }, parseConnectTarget(line));
+      await same("parseConnect", { line });
     }
     const addrs = [{ address: "1", family: 4 }, { address: "2", family: 4 }, { address: "a", family: 6 }];
-    await same("interleave", { addrs }, interleaveFamilies(addrs));
+    await same("interleave", { addrs });
     for (const env of [{}, { HTTPS_PROXY: "x" }, { all_proxy: "x" }, { HTTPS_PROXY: "", no_proxy: "a" }, { NO_PROXY: "b", no_proxy: "c" }]) {
-      await same("egressEnv", { url: "http://p", env }, egressProxyEnv("http://p", env));
+      await same("egressEnv", { url: "http://p", env });
     }
   });
 
@@ -203,7 +173,6 @@ describe("egress proxy", () => {
     const echo = net.createServer((s) => s.once("data", (d) => s.end(d)));
     await new Promise<void>((done) => echo.listen(0, "127.0.0.1", done));
     const port = (echo.address() as net.AddressInfo).port;
-    const bun = await startEgressProxy();
     const talk = (proxy: string, request: (auth: string) => string) => new Promise<string>((done) => {
       const url = new URL(proxy);
       const socket = net.connect(Number(url.port), "127.0.0.1", () => socket.write(request(`Basic ${Buffer.from(`${url.username}:${url.password}`).toString("base64")}`)));
@@ -213,7 +182,7 @@ describe("egress proxy", () => {
       socket.on("error", () => done(got));
     });
     const rustUrl = await rust("startProxy");
-    for (const request of [
+    for (const [i, request] of [
       () => "GET / HTTP/1.1\r\n\r\n",
       () => `CONNECT 127.0.0.1:${port} HTTP/1.1\r\n\r\n`,
       () => `CONNECT 127.0.0.1:${port} HTTP/1.1\r\nProxy-Authorization: Basic eDp5\r\n\r\n`,
@@ -221,17 +190,16 @@ describe("egress proxy", () => {
       (auth: string) => `CONNECT 127.0.0.1:1 HTTP/1.1\r\nproxy-authorization:  ${auth} \r\n\r\n`,
       (auth: string) => `CONNECT 127.0.0.1:${port} HTTP/1.1\r\nProxy-Authorization: ${auth}\r\n\r\nping`,
       () => `CONNECT ${"a".repeat(9000)}`,
-    ]) {
-      expect(await talk(rustUrl, request)).toBe(await talk(bun.url, request));
+    ].entries()) {
+      expect(await talk(rustUrl, request)).toBe(said.take<string>(`proxy answer ${i}`));
     }
-    await bun.close();
     echo.close();
   });
 });
 
 test("dom host: frames and registry", async () => {
   for (const raw of [null, 1, "x", [], {}, { type: "native_dom_host" }, { type: "native_dom_host", used: true }, { type: "native_dom_host", used: 1 }, { type: "host_local_use", x: 1 }, { type: "host_dom_events", events: [] }, { type: "host_dom_events" }, { type: "host_dom_events_chunk", id: "a", index: 0, total: 2, data: "d" }, { type: "host_dom_events_chunk", id: "a", index: "0", total: 2, data: "d" }, { type: "host_page", url: "u", title: 2, canGoBack: false }, { type: "host_page" }]) {
-    await same("parseHostFrame", { raw }, parseHostFrame(raw));
+    await same("parseHostFrame", { raw });
   }
   const ev = (type: number, n = 0) => ({ type, data: { n, source: 0, adds: [], node: { type: 2, tagName: "img", attributes: { alt: "a" } } } });
   const steps: any[] = [
@@ -249,20 +217,7 @@ test("dom host: frames and registry", async () => {
     { op: "setWanted", ctx: "c", on: true }, { op: "setWanted", ctx: "c", on: false }, { op: "command", ctx: "c" },
     { op: "withdraw", ctx: "c", owner: 2 }, { op: "withdraw", ctx: "c", owner: 1 }, { op: "page", ctx: "c" },
   ];
-  const registry = createDomHostRegistry(3);
-  const sent: unknown[] = [];
-  const owners = [{}, {}, {}];
-  const out = steps.map((s) => {
-    const r = registry as any;
-    if (s.op === "declare") return r.declare(s.ctx, owners[s.owner], (cmd: unknown) => sent.push(cmd)) ?? null;
-    if (s.op === "command") return r.command(s.ctx, { type: "host_dom_snapshot" });
-    if (s.op === "setSharing" || s.op === "setWanted") return r[s.op](s.ctx, s.on) ?? null;
-    if (s.op === "ingest") return clean(r.ingest(s.ctx, owners[s.owner], structuredClone(s.events)));
-    if (s.op === "notePage") return r.notePage(s.ctx, owners[s.owner], s.page);
-    if (s.op === "withdraw" || s.op === "isHost") return r[s.op](s.ctx, owners[s.owner]);
-    return clean(r[s.op](s.ctx));
-  });
-  await same("registry", { max: 3, steps }, { out, sent });
+  await same("registry", { max: 3, steps });
 });
 
 test("created by", async () => {
@@ -270,15 +225,14 @@ test("created by", async () => {
   const bodies = [null, {}, { createdBy: "agent:x" }, { createdBy: "human" }, { createdBy: 3 }, { createdBy: "cron: x" }, { source: "  s  " }, { source: null, createdSource: "c" }, { source: 1, createdSource: "c" }, { source: "" }, { source: "é".repeat(200) }];
   for (const h of headers) {
     for (const body of bodies) {
-      const req = new Request("http://x", { headers: h });
-      await same("createdBy", { headers: h, body }, { by: resolveCreatedBy(req, body), ui: isInterfaceRequest(req), source: resolveCreatedSource(req, body as Record<string, unknown>) });
+      await same("createdBy", { headers: h, body });
     }
   }
   const path = join(dir("created"), "t.db");
-  for (const value of ["a", " a ", "b", "", 1, null]) await same("knownTopic", { db: path, value }, knownTopicId(new Database(path), value));
+  for (const value of ["a", " a ", "b", "", 1, null]) await same("knownTopic", { db: path, value });
   new Database(path).run("CREATE TABLE topics(id TEXT)");
   new Database(path).run("INSERT INTO topics VALUES ('a')");
-  for (const value of ["a", " a ", "b", "", 1, null]) await same("knownTopic", { db: path, value }, knownTopicId(new Database(path), value));
+  for (const value of ["a", " a ", "b", "", 1, null]) await same("knownTopic", { db: path, value });
 });
 
 test("wide rows", async () => {
@@ -288,7 +242,7 @@ test("wide rows", async () => {
   db.run("INSERT INTO t VALUES (1, 1.5, 'é', x'00ff', NULL), (-9, 2.0, '', x'', 3)");
   const wide = Array.from({ length: 70 }, (_, i) => `a AS c${i}`).join(", ");
   for (const sql of ["SELECT * FROM t", `SELECT ${wide} FROM t`, "SELECT a AS x, b AS x, c FROM t", "SELECT * FROM t WHERE 0"]) {
-    await same("wideRows", { db: path, sql }, allWideRows(db.query(sql), null));
+    await same("wideRows", { db: path, sql });
   }
   await expect(rust("wideRows", { db: path, sql: "SELECT z FROM t" })).rejects.toThrow("no such column");
 });
@@ -297,21 +251,21 @@ test("api provider credentials", async () => {
   const roots = { bun: dir("cred-bun"), rust: dir("cred-rust") };
   const env = { OPENAI_API_KEY: "  env-o ", ANTHROPIC_API_KEY: "  " };
   const both = async () => {
-    for (const name of ["openai", "claude"] as const) await same("readKey", { name, root: roots.rust, env }, readApiProviderKey(name, roots.bun, env) ?? null);
+    for (const name of ["openai", "claude"] as const) await same("readKey", { name, root: roots.rust, env });
   };
   const file = (r: string) => join(r, ".topics-secrets", "providers.json");
   await both();
   for (const [name, key] of [["claude", "c\"1\u2028"], ["openai", "o"], ["claude", "c2"]] as const) {
-    saveApiProviderKey(name, key, roots.bun);
     await rust("saveKey", { name, key, root: roots.rust });
-    expect(readFileSync(file(roots.rust), "utf8")).toBe(readFileSync(file(roots.bun), "utf8"));
-    expect(statSync(file(roots.rust)).mode & 0o777).toBe(statSync(file(roots.bun)).mode & 0o777);
+    const [text, mode] = said.take<[string, number]>(`saved key ${name} ${key}`);
+    expect(readFileSync(file(roots.rust), "utf8")).toBe(text);
+    expect(statSync(file(roots.rust)).mode & 0o777).toBe(mode);
     await both();
   }
   for (const damaged of ["[1]", "null", "{", '{"openai":""}', '{"openai":5,"claude":"c"}', '{"other":1,"openai":"k"}', '"x"']) {
-    for (const r of Object.values(roots)) writeFileSync(file(r), damaged);
+    writeFileSync(file(roots.rust), damaged);
     await both();
-    const failed = await errorOf(() => saveApiProviderKey("openai", "n", roots.bun));
+    const failed = said.take<string | null>(`saving over ${damaged}`);
     expect(await errorOf(() => rust("saveKey", { name: "openai", key: "n", root: roots.rust }))).toBe(failed);
   }
 });
@@ -333,20 +287,10 @@ test("direct endpoint store", async () => {
   const store = (root: string) => join(root, ".state", "direct-endpoints.json");
   const secrets = (root: string) => join(root, ".topics-secrets", "direct-endpoint-secrets.json");
   const step = async (op: string, args: { id?: string; token?: string; endpoint?: any } = {}) => {
-    const b = roots.bun;
-    const run: Record<string, () => unknown> = {
-      list: () => endpoints.listDirectEndpoints(b),
-      get: () => endpoints.getDirectEndpoint(args.id!, b),
-      save: () => endpoints.saveDirectEndpoint(args.endpoint, b),
-      delete: () => endpoints.deleteDirectEndpoint(args.id!, b),
-      readSecret: () => endpoints.readEndpointSecret(args.id!, b),
-      writeSecret: () => endpoints.writeEndpointSecret(args.id!, args.token!, b),
-      deleteSecret: () => endpoints.deleteEndpointSecret(args.id!, b),
-    };
-    await same("endpoints", { op, root: roots.rust, validation: validation(), ...args }, run[op]!());
-    for (const file of [store, secrets]) {
-      expect(existsSync(file(roots.rust))).toBe(existsSync(file(roots.bun)));
-      if (existsSync(file(roots.bun))) expect(readFileSync(file(roots.rust), "utf8")).toBe(readFileSync(file(roots.bun), "utf8"));
+    await same("endpoints", { op, root: roots.rust, validation: validation(), ...args });
+    for (const [which, file] of [store, secrets].entries()) {
+      const left = said.take<string | null>(`endpoint file ${which} after ${op}`);
+      expect(existsSync(file(roots.rust)) ? readFileSync(file(roots.rust), "utf8") : null).toBe(left);
     }
   };
   await step("list");
@@ -361,11 +305,11 @@ test("direct endpoint store", async () => {
   await step("delete", { id: "two" });
   await step("deleteSecret", { id: "absent" });
   for (const content of ["{", "{}", JSON.stringify(inputs)]) {
-    for (const r of Object.values(roots)) writeFileSync(store(r), content);
+    writeFileSync(store(roots.rust), content);
     await step("list");
   }
   for (const content of ["[]", "{", '{"a":" ","b":2,"c":"k"}']) {
-    for (const r of Object.values(roots)) writeFileSync(secrets(r), content);
+    writeFileSync(secrets(roots.rust), content);
     await step("readSecret", { id: "c" });
     await step("writeSecret", { id: "d", token: "v" });
   }
@@ -374,8 +318,8 @@ test("direct endpoint store", async () => {
 test("channel places", async () => {
   const path = join(dir("channels"), "c.sqlite");
   const check = async () => {
-    await same("places", { path }, [...readChannelPlaces(path)]);
-    await same("placesById", { path }, Object.entries(readChannelPlacesById(path)));
+    await same("places", { path });
+    await same("placesById", { path });
   };
   await check();
   const db = new Database(path);
@@ -391,7 +335,7 @@ test("channel places", async () => {
   db.run("CREATE TABLE threads(chat TEXT, thread TEXT, title TEXT)");
   db.run("INSERT INTO threads VALUES ('1','9','#Plans'), ('1','10',''), ('2','x','Family'), ('4','y',NULL)");
   await check();
-  for (const name of [" #General ", "plans", "family", "nobody", ""]) await same("placeOf", { name, path }, channelPlaceOf(name, path));
+  for (const name of [" #General ", "plans", "family", "nobody", ""]) await same("placeOf", { name, path });
   turn.run("5", null, JSON.stringify({ chat_title: 12 }));
   await check();
 });
@@ -399,23 +343,19 @@ test("channel places", async () => {
 test("project family rows and delegated sight", async () => {
   const path = join(dir("family"), "f.db");
   const db = new Database(path);
-  await same("family", { db: path }, loadFamilyRows(db));
+  await same("family", { db: path });
   db.run("CREATE TABLE projects(id TEXT, name TEXT, path TEXT, archived INTEGER, parent_id TEXT, merge_mode TEXT)");
   db.run("INSERT INTO projects VALUES ('a', NULL, '/a', 1, NULL, 'separa'), ('b', 'B', '/b', 0, 'a', 'junk'), ('c', '', '/c', NULL, '', NULL)");
-  await same("family", { db: path }, loadFamilyRows(db));
+  await same("family", { db: path });
   await expect(rust("sightList", { db: path, project: "p" })).rejects.toThrow("no such table");
   db.run("CREATE TABLE tasks(id TEXT, text TEXT, project_id TEXT)");
   db.run("CREATE TABLE task_comments(task_id TEXT, content TEXT, kind TEXT, created_at TEXT)");
   db.run("INSERT INTO tasks VALUES ('t', 'card', 'p')");
   db.run("INSERT INTO task_comments VALUES ('t', 'Ok a vista delegato: one', 'review-note', '1'), ('t', 'Ok a vista delegato: two', 'review-note', '2'), ('t', 'other', 'review-note', '3'), ('t', 'Ok a vista delegato', 'comment', '4')");
-  await same("sightList", { db: path, project: "p" }, listDelegatedSightApprovals(db, "p"));
+  await same("sightList", { db: path, project: "p" });
   const traces = [{ verdictId: "v1", reviewer: "agent:r", proofs: ["/m/a.png", "b.mp4", "/dir/"] }, { verdictId: "v1", reviewer: "agent:s", proofs: [] }, { verdictId: null, reviewer: "agent:r", proofs: ["x"] }];
   for (const enabled of [true, false]) {
-    const notes: string[] = [];
-    const svc = { getBoardSettings: () => ({ delegateSightOk: enabled }), get: () => ({ comments: notes.map((content) => ({ kind: "review-note", content })) }), addComment: (a: { content: string }) => notes.push(a.content) };
-    const delegation = sightDelegationFor(svc, "p", "t");
-    traces.forEach((d) => delegation.trace(d));
-    await same("sightTrace", { enabled, ok: false, traces }, { enabled, now: false, notes });
+    await same("sightTrace", { enabled, ok: false, traces });
   }
 });
 
@@ -429,19 +369,21 @@ test("url probe", async () => {
   } });
   for (const path of ["/ok", "/go", "/missing", "/post-only", "/bare", "/loop"]) {
     const url = `http://127.0.0.1:${server.port}${path}`;
-    await same("probe", { url, now: 1 }, (await probeUrl(url)).status);
+    await same("probe", { url, now: 1 }, { path });
   }
-  for (const url of ["http://127.0.0.1:1/", "not a url"]) await same("probe", { url, now: 1 }, (await probeUrl(url)).status);
+  for (const url of ["http://127.0.0.1:1/", "not a url"]) {
+    await same("probe", { url, now: 1 });
+  }
   server.stop(true);
 });
 
 describe("free gate", () => {
   test("prompt and answer", async () => {
     for (const [title, description, diff] of [["t", null, "d"], ["t", "", ""], ["t", "x".repeat(5000), "y".repeat(61_000)]] as const) {
-      await same("freePrompt", { title, description, diff }, freeGatePrompt(title, description, diff));
+      await same("freePrompt", { title, description, diff });
     }
     for (const text of ['{"approve": true, "reason": "ok"}', 'x {"approve":false} y', '{"approve":"true"}', '{"a":{"approve":true,"reason":7}}', '{"approve":true,}', 'no', '{"approve"} {"approve": true}', '{ "other": 1 } {"reason":"r","approve":true}']) {
-      await same("freeAnswer", { text }, parseFreeGateAnswer(text));
+      await same("freeAnswer", { text });
     }
   });
 
@@ -449,13 +391,7 @@ describe("free gate", () => {
     for (const model of ["free-auto", "sonnet"]) {
       for (const checksOk of [true, false]) {
         for (const prior of [0, 1]) {
-          const comments = Array.from({ length: prior }, () => ({ content: "**Cancello gratuiti: bocciata.** x" }));
-          const writes: unknown[] = [];
-          const result = await runFreeGate(
-            { task: { id: "t", text: "x", description: null, model }, comments, checksOk, cwd: "/" },
-            { verify: async () => null, addComment: (c) => writes.push(["comment", c]), setModel: (m) => writes.push(["model", m]) },
-          );
-          await same("freeRun", { free: isFreeTaskModel(model), checksOk, outcome: freeGateOutcome({ checksOk, verifier: null, priorRejections: prior }) }, { result, writes });
+          await same("freeRun", { free: isFreeTaskModel(model), checksOk, outcome: freeGateOutcome({ checksOk, verifier: null, priorRejections: prior }) }, { model, checksOk, prior });
         }
       }
     }
@@ -469,15 +405,7 @@ describe("free gate", () => {
       { diff: "d", answers: { "claude-code": { content: '{"approve":true}' }, codex: { content: '{"approve":false}' } }, held: ["claude-code"] },
     ];
     for (const c of cases) {
-      const asked: unknown[] = [];
-      const answers = c.answers as Record<string, { content?: string }>;
-      const verify = createBilledFreeGateVerifier({
-        getProvider: (name) => answers[name] && { connected: true, complete: async (m) => { asked.push([name, m[0]!.content]); const content = answers[name]!.content; if (content === undefined) throw new Error("boom"); return { content }; } },
-        isHeld: (p) => c.held.includes(p as never),
-        diff: async () => c.diff,
-      });
-      const verdict = await verify({ taskId: "t", cwd: "/", title: "T", description: null });
-      await same("billed", { ...c, title: "T" }, { verdict, asked });
+      await same("billed", { ...c, title: "T" });
     }
   });
 });
@@ -494,7 +422,6 @@ const commit = (repo: string, file: string, text: string) => {
 };
 
 test("push of main", async () => {
-  Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" });
   const make = (name: string) => {
     const base = dir(name);
     git(base, "init", "-q", "--bare", "origin.git");
@@ -503,16 +430,14 @@ test("push of main", async () => {
     commit(work, "a", "1");
     return { base, work };
   };
-  const sides = [make("push-bun"), make("push-rust")] as const;
-  const everywhere = (fn: (s: (typeof sides)[number]) => void) => sides.forEach(fn);
+  const side = make("push-rust");
+  const everywhere = (fn: (s: ReturnType<typeof make>) => void) => fn(side);
+  const scrub = (v: unknown, base: string) => JSON.stringify(v).replaceAll(base, "<base>").replace(/\b[0-9a-f]{7,40}\b/g, "<sha>");
+  let round = 0;
   const check = async (queue: "on" | "off" | "unknown" | "throw") => {
-    const bun = await pushMainToOrigin(sides[0].work, undefined, "main", async () => {
-      if (queue === "throw") throw new Error("no answer");
-      return queue;
-    });
-    const got = await rust("pushMain", { repo: sides[1].work, queue });
-    const scrub = (v: unknown, base: string) => JSON.stringify(v).replaceAll(base, "<base>").replace(/\b[0-9a-f]{7,40}\b/g, "<sha>");
-    expect(scrub(got, sides[1].base)).toBe(scrub(bun, sides[0].base));
+    const bun = said.take<string>(`push ${round++}, queue ${queue}`);
+    const got = await rust("pushMain", { repo: side.work, queue });
+    expect(scrub(got, side.base)).toBe(bun);
   };
   await check("off"); // no origin
   everywhere((s) => git(s.work, "remote", "add", "origin", join(s.base, "origin.git")));
@@ -547,8 +472,7 @@ test("work ref gate", async () => {
   commit(repo, "a", "1");
   const red = { code: 1, output: "  missing reference  " };
   const check = async (verdict: { code: number | null; output: string }) => {
-    const bun = await workRefRefusal(repo, { check: async () => ({ code: verdict.code, output: verdict.output.trim() }) });
-    await same("workRef", { dir: repo, ...verdict }, bun);
+    await same("workRef", { dir: repo, ...verdict });
   };
   await check(red);
   mkdirSync(join(repo, ".github/workflows"), { recursive: true });
@@ -558,17 +482,16 @@ test("work ref gate", async () => {
   git(repo, "commit", "-qm", "ci");
   git(repo, "branch", "delivered");
   for (const branch of ["delivered", "absent"]) {
-    await same("workRefBranch", { repo, branch, ...red }, await workRefRefusalForBranch(repo, branch, { check: async () => ({ code: 1, output: "missing reference" }) }));
+    await same("workRefBranch", { repo, branch, ...red });
   }
   const bare = dir("workref-none");
-  await same("workRef", { dir: bare, ...red }, await workRefRefusal(bare, { check: async () => red }));
+  await same("workRef", { dir: bare, ...red });
 });
 
 describe("mac bridge", () => {
   const home = dir("bridge/home");
   const secret = "0123456789abcdef0123456789abcdef"; // allow-secret: made-up hex fixture of the parity run
   const cfg = { home, secret, env: { TOPICS_MAC_BRIDGE: "1" }, extraRoots: [join(root, "bridge/repo") + "/"] };
-  const bun = bridge.bridgeConfig({ env: cfg.env, home, extraRoots: cfg.extraRoots, secret: Buffer.from(secret) });
   mkdirSync(join(home, "bin/sub"), { recursive: true });
   mkdirSync(join(home, "bin/data"), { recursive: true });
   mkdirSync(join(root, "bridge/repo/server"), { recursive: true });
@@ -585,23 +508,23 @@ describe("mac bridge", () => {
 
   test("paths", async () => {
     for (const path of ["/x/.ssh/id", "/x/.ENV", "/x/prod.env.local", "/x/Library/Keychains/a", "/x/My Credentials.txt", "/x/cookies.db", "/x/a.SQLite3-wal", "/x/a.tar.lz4", "/x/data/x", "/x/.claude/settings.local.json", "/x/ſecret", "/x/plain.ts", "/x/.git/config", "/x/id_ed25519.pub"]) {
-      await same("denied", { path }, bridge.isDenied(path));
+      await same("denied", { path });
     }
     const extra = [join(root, "bridge/repo/server")];
     for (const asked of ["", "a\u0000b", "~/bin/../x", "x\\..\\y", "bin/tool", "~/bin/tool", "~//bin/./tool", "~/bin", "~/bin/", "~/bin/sub", "~/outside", "~/bin/out", "~/bin/in", "~/bin/alias", "~/bin/nope", "~/bin/..odd", "~/bin/data", `${root}/bridge/repo/server/a.ts`, `${home}-other/bin/x`, "~", "/", "~/.claude/setup/x"]) {
-      await same("bridgePath", { cfg, asked, extra }, bridge.checkBridgePath(bun, asked, extra));
+      await same("bridgePath", { cfg, asked, extra });
     }
   });
 
   test("tokens", async () => {
     for (const [card, now, end] of [["card", 1000, undefined], ["a.b", 1000, 5000], ["é", 1_700_000_000_000, undefined], ["c", 1000.5, undefined]] as const) {
-      const token = bridge.issueCardToken(bun, card, now, end);
-      await same("issueToken", { cfg, card, now, end }, token);
+      const token = said.take<string>(question("the token of", { card, now, end }));
+      await same("issueToken", { cfg, card, now, end });
       const [b64, mac] = token.split(".");
       for (const t of [token, `${token}.extra`, `${b64}.${mac}x`, `${b64}x.${mac}`, b64!, `.${mac}`, "", "!!.??", Buffer.from("noDot").toString("base64url") + ".x"]) {
-        await same("cardOfToken", { token: t }, bridge.cardOfToken(t));
+        await same("cardOfToken", { token: t });
         for (const [asked, at, live] of [[card, now + 1, true], [card, now + 50_000_000, true], ["other", now, true], [card, now, false]] as const) {
-          await same("verifyToken", { cfg, token: t, card: asked, now: at, live }, bridge.verifyCardToken(bun, t, asked, at, () => live));
+          await same("verifyToken", { cfg, token: t, card: asked, now: at, live });
         }
       }
     }
@@ -616,37 +539,27 @@ describe("mac bridge", () => {
       "plain work",
     ];
     for (const text of texts) {
-      await same("cited", { cfg, text }, {
-        attachments: bridge.citedCardAttachments(text), paths: bridge.citedMacPaths(text),
-        covers: bridge.bridgeCovers(bun, { text }), requests: bridge.parseBridgeRequests(text),
-      });
+      await same("cited", { cfg, text });
     }
     for (const text of ["~/bin/tool ~/bin/big ~/bin/sub ~/bin/bytes ~/outside ~/bin/nope", "~/bin/big0 ~/bin/big1 ~/bin/big2 ~/bin/big3 ~/bin/big ~/bin/tool", "nothing"]) {
-      const audit: bridge.AuditLine[] = [];
-      const pack = bridge.buildPack(bun, { id: "c", text }, (a) => audit.push(a));
-      await same("pack", { cfg, text }, { pack, audit, notes: audit.map(bridge.auditNote), instructions: bridge.bridgeInstructions("TK") });
+      // The pack carries whole files: compared by the hash of its JSON, keys sorted.
+      const digest = (v: unknown) => Bun.hash(JSON.stringify(clean(v), (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x)).replaceAll(root, "{{root}}")).toString(36);
+      expect([text, digest(await rust("pack", { cfg, text }))]).toEqual([text, said.take<string>(`pack of ${text}`)]);
     }
   });
 
   test("the closed action", async () => {
     for (const host of ["localhost", "x.internal", "a.local", "[::1]", "::", "[fe80::1]", "fc00::1", "fdroid.org", "100.64.0.1", "100.128.0.1", "169.254.1.1", "172.20.1.1", "8.8.8.8", "example.com"]) {
-      await same("isPrivate", { host }, bridge.isPrivateHost(host));
+      await same("isPrivate", { host });
     }
     // A mapped loopback: Rust refuses it. Bun still takes it for public until its own fix lands, so it is not compared.
     expect(await rust("isPrivate", { host: "[::ffff:7f00:1]" })).toBe(true);
     const card = "card-1234-long";
-    const token = bridge.issueCardToken(bun, card, 0);
+    const token = said.take<string>("the token of the actions");
     const requests = ["https://a.it/x y", "http://a.it", "https://localhost/", "https://127.1/", "nope", "https://broken.it", "HTTPS://A.IT"]
       .map((url) => ({ token, url })).concat([{ token: "bad.token", url: "https://a.it" }], Array.from({ length: 16 }, () => ({ token, url: "https://a.it" })));
     const outDir = dir("bridge/out");
     const owns = [join(outDir, "card-123-5-1.png"), join(outDir, "absent"), "/etc/hosts", outDir];
-    const audit: unknown[] = [];
-    const actions = bridge.createBridgeActions({
-      cfg: bun, outDir, now: () => 5, audit: (a) => audit.push(a),
-      shoot: async (url, out) => { if (url.includes("broken")) throw new Error("no page"); writeFileSync(out, "png"); },
-    });
-    const out = [];
-    for (const r of requests) out.push(await actions.handle(card, { action: "screenshot", ...r }));
-    await same("actions", { cfg, card, outDir, requests, owns }, { out, audit, owns: owns.map((p) => actions.ownsMedia(p)) });
+    await same("actions", { cfg, card, outDir, requests, owns });
   });
 });

@@ -1,51 +1,29 @@
 /**
  * @covers RUSTSRV-05
- * The money area of the Rust crate against Bun's own code, on the same inputs:
- * every number equal to the last bit, so equal to the cent. The cases of the
- * Bun tests of these files are among the inputs, and the error cases too.
+ * The money area of the Rust crate against the answers recorded from the Bun
+ * server (`parity_money.cases.json`): every number equal to the last bit, so
+ * equal to the cent. The cases of the Bun tests of these files are among the
+ * inputs, and the error cases too.
  *
  *   cargo build --release --manifest-path native/server-metering/Cargo.toml
  *   bun test ./native/server-metering/parity_money.test.ts
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { startDriver } from "./driver";
-import { HOUR, assistant, foldersAt, line, sec, seeded, wire } from "./parity-kit";
+import { HOUR, assistant, foldersAt, sec, seeded, wire } from "./parity-kit";
 
 import { projectIdForPath } from "../../shared/board";
 import { modelPrice, ownModelPrice } from "../../shared/model-pricing";
 import { costTokens, contextTokens, partsFromMessage, partsFromTask } from "../../shared/token-cost";
 import { contextWindowFor as sharedWindow, windowCoveringMeasure, windowModelFor } from "../../shared/context-window";
 import { CONTEXT_CRITICAL_PERCENT, CONTEXT_CRITICAL_TOKENS, CONTEXT_WARN_PERCENT, CONTEXT_WARN_TOKENS, DEFAULT_CONTEXT_WINDOW } from "../../shared/context-thresholds";
-import { apiCallCostUsd, calculateCost, calculateCostWithCache, callsCostUsd } from "../../server/usage/pricing";
-import { accumulateTurnUsage, emptyTurnUsage, turnUsageParts, turnUsageWire } from "../../server/usage/turn-usage";
-import { publishDeclaredWindows, declaredWindowForModel } from "../../server/usage/declared-windows";
-import { classifyContext, windowForMeasure } from "../../server/usage/context-window";
-import { buildContextUpdate, contextTokensFromUsage, contextUpdateFromUsage } from "../../server/usage/usage-update";
-import { configureSideCallLedger, formatSideCallLog, recordSideCall, sideCallOf } from "../../server/usage/side-calls";
-import { appendUsageRecord, initUsageStore, isOrphanTmp, rebuildSummary } from "../../server/usage/store";
-import { computeCalls, peopleUsage, personDetail, pointsPerHour, requestTextOf, type QuotaHistorySample } from "../../server/usage/person-usage";
-import { claudeReadingOf, currentFiveHour, latestReadings } from "../../server/usage/quota-readings";
-import { accountsFromHistory } from "../../server/usage/account-weeks";
-import { sampleQuotaOnce } from "../../server/usage/quota-sampler";
-import { chooseCloudSeats, cloudHoldReason, cloudLaunchAccounts, cloudPace, cloudSeats, paceWaitReason } from "../../server/usage/cloud-pace";
-import { channelOnlyPeople } from "../../server/lib/person-identities";
-import { parseCloudQuota } from "../../server/services/cloud-quota";
-import { parseCloudWeeklyLimit } from "../../server/lib/cloud-weekly-limit";
-import { readTranscript } from "../../server/usage/transcript-calls";
-import { createTranscriptUsageReader } from "../../server/services/transcript-usage";
-import { createDispatchUsageReader } from "../../server/services/dispatch-usage";
-import { listTranscripts } from "../../server/usage/project-calls";
-import { projectQuota } from "../../server/usage/project-quota";
-import { buildFolderResolver } from "../../server/usage/project-folders";
-import { readProjectLimits, readProjectLimitSetting, resetLimitContextForTests, setProjectLimit } from "../../server/usage/project-limit";
-import { backfillCardActions, classifyCardRequest, readCardActions, recordCardRequest } from "../../server/usage/card-actions";
-import { budgetFolderForLaunch, budgetFolderForSession, isAgentHome, isCoordinatorFolder } from "../../server/usage/budget-attribution";
-import * as hub from "../../server/usage/hub-project-budget";
-import { createUsageCapture } from "../../server/routes/chat-usage";
+import { recordedCases } from "../recorded";
+
+type QuotaHistorySample = { t: number; s: Record<string, number>; r?: Record<string, number> };
 
 setDefaultTimeout(60_000);
 
@@ -57,10 +35,13 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+const roots: Record<string, string> = { root, home: homedir() };
+const cases = recordedCases(import.meta.path, roots);
+const was = cases.take;
 const rust = <T = any>(op: string, args: unknown) => driver.call<T>(`money.${op}`, args);
-const same = async (op: string, args: unknown, bun: unknown) => {
+const same = async (op: string, args: unknown, expected: unknown) => {
   const got = await rust(op, args);
-  expect(got, `${op} ${JSON.stringify(args).slice(0, 400)}`).toEqual(wire(bun));
+  expect(got, `${op} ${JSON.stringify(args).slice(0, 400)}`).toEqual(wire(expected));
 };
 
 const { rnd, pick, int } = seeded(7);
@@ -88,9 +69,9 @@ describe("prices", () => {
         model, fastMode: rnd() < 0.3, freshInputTokens: token(), outputTokens: token(), cacheReadTokens: token(),
         cacheCreationTokens: token(), cacheCreation1hTokens: token(),
       };
-      await same("cacheCost", args, calculateCostWithCache(args));
+      await same("cacheCost", args, was("cacheCost"));
       await same("cost", { model, input: args.freshInputTokens, output: args.outputTokens, fast: args.fastMode },
-        calculateCost(model, args.freshInputTokens, args.outputTokens, args.fastMode));
+        was("cost"));
     }
   });
 
@@ -104,10 +85,10 @@ describe("prices", () => {
         };
       });
       const model = pick(MODELS);
-      await same("callsCost", { calls, model }, callsCostUsd(calls, model));
+      await same("callsCost", { calls, model }, was("callsCost"));
       const call = { input: int(3000), output: int(3000), cacheRead: int(200_000), cacheWrite: int(9000), cacheWrite1h: int(9000), fastMode: rnd() < 0.2 };
       const m = rnd() < 0.1 ? null : pick(MODELS);
-      await same("apiCallCost", { model: m, call }, apiCallCostUsd(m, call));
+      await same("apiCallCost", { model: m, call }, was("apiCallCost"));
     }
   });
 
@@ -117,8 +98,7 @@ describe("prices", () => {
         inputTokens: rnd() < 0.1 ? "x" : int(90_000), outputTokens: int(900), cacheRead: int(80_000),
         cacheCreation: int(5_000), cacheCreation1h: rnd() < 0.3 ? 9_000 : int(100),
       }));
-      const total = calls.reduce((t, c) => accumulateTurnUsage(t, c as any), emptyTurnUsage());
-      await same("turn", { calls }, { total, parts: turnUsageParts(total), wire: turnUsageWire(total) });
+      await same("turn", { calls }, was("turn"));
       const parts = rnd() < 0.1 ? null : { billable: int(1000) - 100, cacheRead: int(1005) };
       const row = { usagePromptTokens: int(5000), usageCompletionTokens: int(100) - 10, cacheReadTokens: int(6000) - 100 };
       const task = { agentTokens: int(5000) - 100, agentCacheReadTokens: int(100) };
@@ -134,8 +114,7 @@ describe("context", () => {
       ["b", { other: 5 }, "qwen-200k"],
       ["a", null, "qwen-200k"],
     ] as const) {
-      publishDeclaredWindows(provider, windows as any);
-      await same("declare", { provider, windows, model }, declaredWindowForModel(model) ?? null);
+      await same("declare", { provider, windows, model }, was("declare"));
     }
   });
 
@@ -167,14 +146,7 @@ describe("context", () => {
         windows, covering, windowModel, defaultWindow: DEFAULT_CONTEXT_WINDOW,
         percentLevels: [CONTEXT_WARN_PERCENT, CONTEXT_CRITICAL_PERCENT], tokenLevels: [CONTEXT_WARN_TOKENS, CONTEXT_CRITICAL_TOKENS],
       };
-      const window = windowForMeasure(measure, current);
-      const usage = classifyContext(used, window);
-      await same("context", { table, measure, current, declared, cost, usageRow }, {
-        window, usage,
-        wire: contextUpdateFromUsage(usage, current, cost ?? undefined),
-        built: buildContextUpdate({ tokens: used, model: current, fallbackModel: model, windowTokens: declared, cost: cost ?? undefined }),
-        tokens: contextTokensFromUsage(usageRow as any),
-      });
+      await same("context", { table, measure, current, declared, cost, usageRow }, was("context"));
     }
   });
 });
@@ -187,15 +159,14 @@ const usageRecordsSchema = `
   CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', session_key TEXT NOT NULL, provider TEXT, project_path TEXT, model TEXT, icon TEXT);`;
 
 let dbs = 0;
-/** A database file built by `fill`, plus a copy for the other side. */
-function twin(schema: string, fill: (db: Database) => void = () => {}): { bun: Database; path: string } {
+/** A database file built by `fill`. */
+function twin(schema: string, fill: (db: Database) => void = () => {}): { path: string } {
   const path = join(root, `db-${++dbs}.sqlite`);
   const db = new Database(path);
   db.exec(schema);
   fill(db);
   db.close();
-  copyFileSync(path, `${path}.rust`);
-  return { bun: new Database(path), path: `${path}.rust` };
+  return { path };
 }
 const rows = (db: Database | string, sql: string) => {
   const d = typeof db === "string" ? new Database(db) : db;
@@ -220,8 +191,7 @@ describe("side calls", () => {
       { promptTokens: 100, completionTokens: 4, costUsd: 0.03125 },
       { promptTokens: 1234, completionTokens: 5, costUsd: 0.00005 },
     ];
-    const { bun, path } = twin(usageRecordsSchema, (db) => db.run("INSERT INTO topics (id, session_key) VALUES ('t1', 'sk1')"));
-    configureSideCallLedger(bun);
+    const { path } = twin(usageRecordsSchema, (db) => db.run("INSERT INTO topics (id, session_key) VALUES ('t1', 'sk1')"));
     const log = console.log;
     console.log = () => {};
     try {
@@ -233,17 +203,14 @@ describe("side calls", () => {
             result: { usage, ...("error" in extra ? { error: extra.error } : {}) },
             ...("thrown" in extra ? { thrown: extra.thrown } : {}),
           };
-          const call = sideCallOf({ ...args, thrown: "thrown" in extra ? new Error(extra.thrown) : undefined } as any);
-          await same("sideCall", { ...args, db: path }, { call, log: formatSideCallLog(call) });
-          recordSideCall(call);
+          await same("sideCall", { ...args, db: path }, was("side call"));
         }
       }
     } finally {
       console.log = log;
-      configureSideCallLedger(null);
     }
     const q = "SELECT timestamp, typeof(timestamp), session_key, topic_id, model, input_tokens, output_tokens, total_tokens, cost_usd, purpose, provider, cache_read_tokens, cache_creation_tokens, cache_creation_1h_tokens, duration_ms, measured, error FROM usage_records ORDER BY rowid";
-    expect(rows(path, q)).toEqual(rows(bun, q));
+    expect(rows(path, q)).toEqual(was("side call rows"));
   });
 });
 
@@ -251,38 +218,31 @@ describe("usage store", () => {
   test("orphan temp files", async () => {
     const now = 1_800_000_000_000;
     for (const name of ["a.json", "a.json.tmp.12.1", `a.json.tmp.77.${now}`, `a.json.tmp.12.${now - 60_000}`, "a.json.tmp.x.y", "a.json.tmp.12", "a.json.tmp.77"]) {
-      await same("orphan", { name, pid: 77, now }, isOrphanTmp(name, 77, now));
+      await same("orphan", { name, pid: 77, now }, was("orphan"));
     }
   });
 
   test("the day file and the summary are byte for byte the same", async () => {
-    const bunBase = join(root, "store-bun"), rustBase = join(root, "store-rust");
+    const rustBase = join(root, "store-rust");
     const records = Array.from({ length: 40 }, (_, i) => ({
-      timestamp: Date.now() - i * 40_000_000, sessionKey: `s${i % 3}`, ...(i % 4 ? { topicId: pick(["t1", "t2", "7", "3"]) } : {}),
+      timestamp: NOW - i * 40_000_000, sessionKey: `s${i % 3}`, ...(i % 4 ? { topicId: pick(["t1", "t2", "7", "3"]) } : {}),
       model: pick(["claude-opus-5-5", "gpt-4o", "3"]), inputTokens: int(1000), outputTokens: int(100), totalTokens: int(1100), costUsd: rnd() / 7,
     }));
-    for (const base of [bunBase, rustBase]) {
-      mkdirSync(join(base, "data", "usage"), { recursive: true });
-      writeFileSync(join(base, "data", "usage", "2026-01-01.json"), "{ torn");
-      writeFileSync(join(base, "data", "usage", "2026-01-02.json"), JSON.stringify([records[1], records[2]]));
-      writeFileSync(join(base, "data", "usage", "summary.json.tmp.1.5"), "old");
-    }
-    const quiet = [console.log, console.error] as const;
-    console.log = console.error = () => {};
-    try {
-      initUsageStore(bunBase);
-      for (const r of records) await appendUsageRecord(r);
-    } finally {
-      [console.log, console.error] = quiet;
-    }
+    mkdirSync(join(rustBase, "data", "usage"), { recursive: true });
+    writeFileSync(join(rustBase, "data", "usage", "2026-01-01.json"), "{ torn");
+    writeFileSync(join(rustBase, "data", "usage", "2026-01-02.json"), JSON.stringify([records[1], records[2]]));
+    writeFileSync(join(rustBase, "data", "usage", "summary.json.tmp.1.5"), "old");
     await rust("store", { dir: rustBase, append: records });
-    const dump = (base: string) => Object.fromEntries(readdirSync(join(base, "data", "usage")).sort().map((f) => [f, readFileSync(join(base, "data", "usage", f), "utf8")]));
-    expect(dump(rustBase)).toEqual(dump(bunBase));
-    console.error = () => {};
-    let rebuilt: unknown;
-    try { rebuilt = rebuildSummary(); } finally { console.error = quiet[1]; }
-    await same("store", { dir: rustBase, rebuild: true }, rebuilt);
-    expect(dump(rustBase)["summary.json"]).toBe(dump(bunBase)["summary.json"]);
+    // Records are appended to the file of the day they are written in: that date is the run's own.
+    const named = (text: string) => text.replaceAll(new Date().toISOString().slice(0, 10), "<today>");
+    const dump = (base: string) => Object.fromEntries(readdirSync(join(base, "data", "usage")).sort().map((f) => [named(f), named(readFileSync(join(base, "data", "usage", f), "utf8"))]));
+    expect(dump(rustBase)).toEqual(was("store files"));
+    const rebuilt = was("store rebuilt");
+    // The rebuild adds the day files in the order the directory lists them, which changes with today's name:
+    // its sums are held to twelve figures, not to the last bit.
+    const rounded = (text: string) => JSON.parse(named(text), (_, v) => (typeof v === "number" && !Number.isInteger(v) ? Number(v.toPrecision(12)) : v));
+    expect(rounded(JSON.stringify(await rust("store", { dir: rustBase, rebuild: true })))).toEqual(rounded(JSON.stringify(rebuilt)));
+    expect(rounded(dump(rustBase)["summary.json"]!)).toEqual(rounded(was("store summary")));
   });
 });
 
@@ -324,7 +284,7 @@ describe("quota history", () => {
     const samples: QuotaHistorySample[] = [55, 0, 56, 3].map((v, i) => ({ t: at + i * 60, s: { "claude|a@example.com|7d": v } }));
     // The last drop never climbs back: that one is the real reset.
     const { points } = await rust<{ points: Array<[number, number]> }>("history", { samples, since: 0, now: NOW });
-    expect(points).toEqual(wire([...pointsPerHour(samples, 0, NOW)]));
+    expect(points).toEqual(was("false zero"));
     expect(points.reduce((sum, [, p]) => sum + p, 0)).toBe(4);
   });
 
@@ -332,11 +292,7 @@ describe("quota history", () => {
     for (let i = 0; i < 80; i++) {
       const samples = randomHistory(NOW);
       const since = NOW - int(30) * HOUR;
-      await same("history", { samples, since, now: NOW }, {
-        points: [...pointsPerHour(samples, since, NOW)],
-        readings: latestReadings(samples),
-        weeks: accountsFromHistory(samples, NOW),
-      });
+      await same("history", { samples, since, now: NOW }, was("history"));
     }
   });
 
@@ -346,16 +302,13 @@ describe("quota history", () => {
       // Both caches of Bun are module state: a new file per case, and the clock moves past the minute.
       const now = NOW - int(2) * 600_000 + i * 61_000;
       const account = pick([null, "a@x", "b@x", "zz"]), rotating = rnd() < 0.5, label = pick([null, "a@x", "nope"]), name = pick(["b@x", "c@x"]);
-      await same("fiveHour", { file, now, account, rotating, label, name }, {
-        five: currentFiveHour(now, file, account, rotating),
-        claude: claudeReadingOf({ label, name }, now, file),
-      });
+      await same("fiveHour", { file, now, account, rotating, label, name }, was("five hour"));
     }
     await same("fiveHour", { file: join(root, "none"), now: NOW, name: "a" }, { five: null, claude: null });
   });
 
   test("the sampler writes the same lines", async () => {
-    const files = [join(root, "sample-bun", "history.jsonl"), join(root, "sample-rust", "history.jsonl")] as const;
+    const file = join(root, "sample-rust", "history.jsonl");
     const usage = { fiveHour: { utilization: 41.5, resetsAtMs: NOW + 3 * HOUR + 500 }, sevenDay: { utilization: 63, resetsAtMs: NOW + 90 * HOUR } };
     const steps = [
       { nowMs: NOW, email: " Me@X|y ", usage },
@@ -367,10 +320,9 @@ describe("quota history", () => {
       { nowMs: NOW + 1_503_000, email: "me@xy", usage: { fiveHour: usage.fiveHour } },
     ];
     for (const s of steps) {
-      const bun = await sampleQuotaOnce({ file: files[0], nowMs: s.nowMs, account: async () => s.email, read: async () => s.usage as any });
-      await same("sample", { file: files[1], now: s.nowMs, email: s.email, usage: s.usage }, bun);
+      await same("sample", { file, now: s.nowMs, email: s.email, usage: s.usage }, was("sample"));
     }
-    expect(readFileSync(files[1], "utf8")).toBe(readFileSync(files[0], "utf8"));
+    expect(readFileSync(file, "utf8")).toBe(was("sample file"));
   });
 });
 
@@ -392,17 +344,10 @@ describe("cloud", () => {
       }));
       const refused = Object.fromEntries(names.filter(() => rnd() < 0.15).map((n) => [n, NOW + HOUR]));
       const priority = pick([null, 0, 2, 3, 4]), client = rnd() < 0.1;
-      const pace = cloudPace(samples, NOW);
-      const seats = cloudSeats(accounts as any, (n) => load[n]!, (n) => refused[n] ?? null);
       const got = await rust("cloud", { samples, now: NOW, rows: accounts, load, refused, priority, client, zone: "UTC" });
-      const bunHold = cloudHoldReason(pace, seats, NOW);
       // The label of the next opening is in the device's zone: compared apart from it.
       const strip = (s: string | null) => s?.replace(/ entro [a-zì]{3} \d\d:\d\d\./, " entro X.") ?? null;
-      expect({ ...got, hold: strip(got.hold) }).toEqual(wire({
-        pace, seats, choice: chooseCloudSeats(pace, seats, NOW),
-        launch: cloudLaunchAccounts(pace, seats, priority, client, NOW),
-        hold: strip(bunHold), wait: paceWaitReason(pace),
-      }));
+      expect({ ...got, hold: strip(got.hold) }).toEqual(was("cloud"));
     }
   });
 
@@ -421,7 +366,7 @@ describe("cloud", () => {
 
   test("the quota verdict and the weekly-limit sentence", async () => {
     for (const stdout of ['{"ok":true}', '{"ok":false,"why":"x"}', '{"ok":1}', "nope", "", "null"]) {
-      await same("cloudQuota", { stdout }, parseCloudQuota(stdout));
+      await same("cloudQuota", { stdout }, was("cloud quota"));
     }
     const messages = [
       "You've hit your weekly limit · resets Nov 4, 4am (UTC)", "You've hit your monthly spend limit · x resets Nov 15, 9am (UTC)",
@@ -429,15 +374,14 @@ describe("cloud", () => {
       "You've hit your weekly limit · resets Nov 4, 4am (Europe/Rome)", "You've hit your weekly limit · resets Foo 4",
       "You've hit your weekly limit · resets December 31st, 12am", "You've hit your weekly limit · resets Nov 4, 2020", "all fine", "",
     ];
-    for (const message of messages) await same("weeklyLimit", { message, now: NOW }, parseCloudWeeklyLimit(message, NOW));
+    for (const message of messages) await same("weeklyLimit", { message, now: NOW }, was("weekly limit"));
   });
 });
 
 describe("transcripts", () => {
   test("calls and usage, read incrementally", async () => {
     const path = join(root, "t.jsonl");
-    const usageReader = createTranscriptUsageReader();
-    const check = async () => same("transcript", { path }, { calls: readTranscript(path), usage: usageReader.read(path) });
+    const check = async () => same("transcript", { path }, was("transcript"));
     await check();
     const u = (input: number) => ({ input_tokens: input, output_tokens: 7, cache_read_input_tokens: 120_000, cache_creation_input_tokens: 300, cache_creation: { ephemeral_1h_input_tokens: 200 } });
     writeFileSync(path, `${assistant("m1", u(10))}\n${assistant("m1", u(10))}\n{"type":"user","message":{"content":"usage"}}\nnot json "usage"\n`);
@@ -473,18 +417,16 @@ describe("transcripts", () => {
     writeFileSync(own, `${assistant("a", { input_tokens: 100, output_tokens: 1 })}\n`);
     writeFileSync(join(dir, "c1.jsonl"), `${assistant("b", { input_tokens: 1000, output_tokens: 2 }, { model: "claude-opus-5-5" })}\n`);
     writeFileSync(join(dir, "c2.jsonl"), `${assistant("c", { input_tokens: 7, output_tokens: 3 })}\n`);
-    const { bun, path } = twin(`CREATE TABLE claude_code_sessions (session_key TEXT PRIMARY KEY, jsonl_path TEXT);
+    const { path } = twin(`CREATE TABLE claude_code_sessions (session_key TEXT PRIMARY KEY, jsonl_path TEXT);
       CREATE TABLE terminal_sessions (id TEXT PRIMARY KEY, cwd TEXT, claude_session_id TEXT, parent_session_key TEXT);`, (db) => {
       db.run("INSERT INTO claude_code_sessions VALUES ('p', ?)", [own]);
       db.run("INSERT INTO terminal_sessions VALUES ('1','/w','c1','p'), ('2','/w','c2','p'), ('3','/w','gone','p'), ('4','/w','c1','other')");
     });
-    const transcripts = createTranscriptUsageReader();
-    const reader = createDispatchUsageReader({ db: bun, read: (p) => transcripts.read(p), transcriptPath: (_c, sid) => join(dir, `${sid}.jsonl`) });
     const args = { db: path, sessionKey: "p", transcriptDir: dir };
-    await same("dispatch", args, reader.read("p"));
+    await same("dispatch", args, was("dispatch"));
     rmSync(join(dir, "c1.jsonl"));
-    await same("dispatch", args, reader.read("p"));
-    await same("dispatch", { ...args, sessionKey: "nobody" }, reader.read("nobody"));
+    await same("dispatch", args, was("dispatch"));
+    await same("dispatch", { ...args, sessionKey: "nobody" }, was("dispatch nobody"));
   });
 
   test("the files of a projects root", async () => {
@@ -493,8 +435,7 @@ describe("transcripts", () => {
       mkdirSync(join(dir, file, ".."), { recursive: true });
       writeFileSync(join(dir, file), "");
     }
-    const bun = listTranscripts(dir).map(({ path, sessionId, nested }) => ({ path, sessionId, nested })).sort((a, b) => (a.path < b.path ? -1 : 1));
-    await same("listTranscripts", { root: dir }, bun);
+    await same("listTranscripts", { root: dir }, was("list transcripts"));
   });
 });
 
@@ -514,7 +455,7 @@ describe("people", () => {
     for (const content of [
       "", "  a \n\t b  ", '<messaggio da="x">one</messaggio> <messaggio da="y" id="1">two  words</messaggio> tail',
       "Richiesta del gruppo «Casa», fatta da Ann, riassunta dal bot: fai la spesa", "è".repeat(300), '<messaggio da="z">',
-    ]) await same("requestText", { content }, requestTextOf(content));
+    ]) await same("requestText", { content }, was("request text"));
   });
 
   test("who spent the quota, per person and per request", async () => {
@@ -524,7 +465,7 @@ describe("people", () => {
       const at = (h: number) => new Date(NOW - h * HOUR - int(HOUR)).toISOString();
       writeFileSync(join(dir, `csid${round}.jsonl`), Array.from({ length: 6 }, (_, i) =>
         assistant(`r${round}-${i}`, { input_tokens: int(5000), output_tokens: int(500), cache_read_input_tokens: int(90_000) }, { ts: at(int(20)) })).join("\n") + "\n");
-      const { bun, path } = twin(peopleSchema, (db) => {
+      const { path } = twin(peopleSchema, (db) => {
         db.run("INSERT INTO people (id, display_name) VALUES ('ann','Ann'), ('bob','Bob')");
         db.run("INSERT INTO person_identities VALUES ('ann'), ('bob')");
         db.run("INSERT INTO devices VALUES ('d','ann')");
@@ -545,13 +486,10 @@ describe("people", () => {
         }
       });
       const history = round === 5 ? join(root, "no-history") : writeHistory(`people-${round}.jsonl`, randomHistory(NOW));
-      const reader = (_cwd: string, sid: string) => readTranscript(join(dir, `${sid}.jsonl`)).map((c) => ({ ts: c.ts, usage: c.tokens }));
       const days = pick([1, 7, 0.5]);
-      const computed = computeCalls(bun, { days, now: NOW, historyFile: history, readTranscript: reader });
       const persons = ["ann", "bob", null, "nobody"];
-      await same("people", { db: path, days, now: NOW, history, transcriptDir: dir, persons, channelOnly: [...channelOnlyPeople(bun)] }, {
-        computed, people: peopleUsage(computed, bun), details: persons.map((p) => personDetail(computed, bun, p)),
-      });
+      const channelOnly = was<string[]>("channel only");
+      await same("people", { db: path, days, now: NOW, history, transcriptDir: dir, persons, channelOnly }, was("people"));
     }
   });
 });
@@ -568,7 +506,12 @@ const quotaSchema = `${peopleSchema}
   CREATE TABLE app_settings (id INTEGER PRIMARY KEY, quota_default_limit REAL, quota_default_unit TEXT);
   CREATE TABLE project_quota (project_id TEXT PRIMARY KEY, limit_24h_pct REAL, limit_none INTEGER NOT NULL DEFAULT 0, limit_unit TEXT, continued_until_pct REAL, paused_at TEXT, hold_until INTEGER, updated_at TEXT NOT NULL);`;
 
-const folders = () => foldersAt(join(root, `ws-${++dbs}`));
+const folders = () => {
+  const w = foldersAt(join(root, `ws-${++dbs}`));
+  // A project's id is a hash of its folder, which is born with the run.
+  for (const [name, path] of Object.entries(w.dirs)) roots[`id of ${name}`] = w.ids[path]!;
+  return w;
+};
 
 function seedProjects(db: Database, w: ReturnType<typeof folders>) {
   for (const [name, path] of [["alpha", w.dirs.alpha], ["beta", w.dirs.beta], ["agent", w.dirs.agent]] as const) {
@@ -581,11 +524,12 @@ function seedProjects(db: Database, w: ReturnType<typeof folders>) {
 describe("projects", () => {
   test("folders fold onto projects", async () => {
     const w = folders();
-    const { bun, path } = twin(quotaSchema, (db) => seedProjects(db, w));
+    const { path } = twin(quotaSchema, (db) => seedProjects(db, w));
     const asked = [w.dirs.alpha, `${w.dirs.alpha}/`, join(w.dirs.alpha, "src"), w.dirs.tree, w.dirs.gone, w.dirs.loose, `${w.dirs.outside}/`, homedir(), join(w.base, "trees", "nobody", "x")];
     for (const d of asked) w.ids[d.replace(/\/+$/, "")] = projectIdForPath(d.replace(/\/+$/, ""));
-    const resolver = buildFolderResolver(bun, w.worktreesRoot);
-    await same("folders", { db: path, home: homedir(), worktreesRoot: w.worktreesRoot, ids: w.ids, folders: asked }, asked.map((d) => resolver.resolve(d)));
+    // Ids of the folders asked beyond the named ones.
+    asked.forEach((d, i) => { if (!Object.values(roots).includes(w.ids[d.replace(/\/+$/, "")]!)) roots[`id of asked ${i}`] = w.ids[d.replace(/\/+$/, "")]!; });
+    await same("folders", { db: path, home: homedir(), worktreesRoot: w.worktreesRoot, ids: w.ids, folders: asked }, was("folders"));
   });
 
   test("the weekly quota per project, with its limits", async () => {
@@ -604,7 +548,7 @@ describe("projects", () => {
         utimesSync(path, NOW / 1000, NOW / 1000);
         return { path, sessionId: name, nested: name === "child" && rnd() < 0.5, mtimeMs: statSync(path).mtimeMs };
       });
-      const { bun, path } = twin(quotaSchema, (db) => {
+      const { path } = twin(quotaSchema, (db) => {
         seedProjects(db, w);
         const paths = [w.dirs.alpha, w.dirs.beta, w.dirs.tree, w.dirs.agent, w.dirs.loose, null];
         for (let t = 0; t < 6; t++) {
@@ -631,35 +575,29 @@ describe("projects", () => {
       });
       // Every folder a call can name, so the fake hands out Bun's ids.
       const history = round === 7 ? join(root, "no-history") : writeHistory(`quota-${round}.jsonl`, randomHistory(NOW));
-      resetLimitContextForTests();
-      const bunResult = projectQuota(bun, { now: NOW, historyFile: history, listTranscripts: () => files, worktreesRoot: w.worktreesRoot });
+      const bunResult = was("project quota");
       await same("projectQuota", { db: path, now: NOW, history, files, home: homedir(), worktreesRoot: w.worktreesRoot, ids: w.ids, newestOpus: "claude-opus-5-6" }, bunResult);
     }
   });
 
   test("a limit is stored and read the same", async () => {
     const w = folders();
-    const { bun, path } = twin(quotaSchema, (db) => seedProjects(db, w));
+    const { path } = twin(quotaSchema, (db) => seedProjects(db, w));
     const id = w.ids[w.dirs.alpha]!, agent = w.ids[w.dirs.agent]!;
     const steps: any[] = [
       { id }, { id: agent }, { id, set: 20 }, { id }, { id, set: 500, unit: "currency" }, { id }, { id, set: null }, { id },
       { id, set: 5, unit: "points" }, { id }, { id: agent, set: 10, unit: "pct" }, { id: agent },
     ];
-    resetLimitContextForTests();
-    const bunOut = steps.map((s) => {
-      if ("set" in s) return setProjectLimit(bun, s.id, s.set, s.unit ?? null).measureChanged;
-      const all = readProjectLimits(bun);
-      return { setting: readProjectLimitSetting(bun, s.id), limit: all.byProject.has(s.id) ? all.byProject.get(s.id) : null, unit: all.unitOf(s.id) };
-    });
+    const bunOut = was("limits");
     await same("limits", { db: path, ids: w.ids, steps }, bunOut);
     const q = "SELECT project_id, limit_24h_pct, limit_none, limit_unit, continued_until_pct FROM project_quota ORDER BY project_id";
-    expect(rows(path, q)).toEqual(rows(bun, q));
+    expect(rows(path, q)).toEqual(was("limit rows"));
   });
 });
 
 describe("card actions", () => {
   test("classified, recorded and backfilled alike, broken escapes included", async () => {
-    const { bun, path } = twin(`CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL);
+    const { path } = twin(`CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL);
       CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT);
       CREATE TABLE task_comments (task_id TEXT, created_at TEXT);
       CREATE TABLE card_actions (at INTEGER NOT NULL, task_id TEXT, project_id TEXT NOT NULL, kind TEXT NOT NULL, UNIQUE(at, task_id, kind));`, (db) => {
@@ -673,26 +611,19 @@ describe("card actions", () => {
       ["GET", "/api/all-boards/tasks/by-topic", 200, 7], ["DELETE", "/api/all-boards/tasks/bbbbbbbb-1/peek", 204, 8], ["GET", "/api/boards/p1", 200, 9],
       ["POST", "/api/boards/p1/tasks/bbbbbbbb", 500, 10], ["GET", "/api/other", 200, 11], ["POST", "/api/boards/%zz/tasks", 200, 12], ["PUT", "/api/boards/p1/tasks/nope", 200, 13],
     ];
-    const recorded = requests.map(([m, p, status, at]) => {
-      let ok = false, cls: unknown;
-      try { ok = recordCardRequest(bun, m, p, status, at); } catch { ok = false; }
-      try { cls = classifyCardRequest(m, p); } catch (e) { cls = (e as Error).message; }
-      return [ok, cls];
-    });
     const log = [
       "2026-11-26T10:00:00.000Z [HTTP] x GET /api/boards/p1/tasks/bbbbbbbb 200 3ms", "2026-11-26T10:00:01.000Z [HTTP] x GET /api/boards/p1/tasks/bbbbbbbb 404 3ms",
       "junk", "2000-01-01T10:00:00.000Z [HTTP] x POST /api/boards/p1/tasks 200 1ms",
     ];
     const since = NOW - 100 * HOUR;
-    const filled = backfillCardActions(bun, { logLines: log, sinceMs: since });
-    await same("cards", { db: path, requests, log, since }, { recorded, filled, actions: readCardActions(bun, 0) });
+    await same("cards", { db: path, requests, log, since }, was("cards"));
   });
 });
 
 describe("budgets", () => {
   test("whose week a turn spends", async () => {
     const home = "/home/u", agent = "/home/u/.topics/agents/j";
-    const { bun, path } = twin(`CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT);
+    const { path } = twin(`CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT);
       CREATE TABLE subagents (id TEXT, session_key TEXT, parent_session_key TEXT, cwd TEXT);
       CREATE TABLE topics (session_key TEXT, project_path TEXT);
       CREATE TABLE terminal_sessions (id TEXT, parent_session_key TEXT);`, (db) => {
@@ -705,10 +636,7 @@ describe("budgets", () => {
     process.env.TOPICS_COORDINATOR_FOLDERS = "/srv/coord/, /srv/other";
     const cases = Array.from({ length: 200 }, () => ({ sessionKey: pick(keys), fallback: pick(folders), launcher: pick(folders), target: pick(folders) }));
     // `boardTaskForSession` needs the board's own tables: without them it answers nothing on both sides.
-    const bunOut = cases.map((c) => [
-      budgetFolderForSession(bun, c.sessionKey, c.fallback), budgetFolderForLaunch(bun, c.sessionKey, c.launcher, c.target),
-      isCoordinatorFolder(c.launcher), isAgentHome(c.launcher),
-    ]);
+    const bunOut = was("budget");
     await same("budget", { db: path, cases, coordinators: process.env.TOPICS_COORDINATOR_FOLDERS }, bunOut);
     delete process.env.TOPICS_COORDINATOR_FOLDERS;
   });
@@ -719,46 +647,19 @@ describe("budgets", () => {
       live: { projects: [{ name: "alpha", claude: 7 }, { name: "low", claude: "3.5" }, { name: "solo", claude: 30, priority: "bassa" }, { name: 3, claude: 1 }, { name: "nan", claude: "x" }] },
       projects: { pool: { sinceMs: NOW - 20 * 86_400_000 } },
     };
-    const { bun, path } = twin(`CREATE TABLE hub_budget_overrides (project TEXT PRIMARY KEY, raised_pct REAL, raised_until INTEGER, pass_once INTEGER NOT NULL DEFAULT 0, pass_until INTEGER, updated_at TEXT NOT NULL);`);
-    const posts: unknown[] = [];
-    hub.configureHubProjectBudget({
-      base: () => "http://hub",
-      fetchImpl: (async (url: string, init?: RequestInit) => {
-        if (init?.method === "POST") { posts.push([url, init.body]); return new Response("{}"); }
-        const key = url.split("/").pop() as keyof typeof answers;
-        return key in answers ? Response.json(answers[key]) : new Response("", { status: 404 });
-      }) as unknown as typeof fetch,
-    });
-    await hub.refreshHubProjectBudget();
-    const t = Date.now(), until = t + 3_600_000;
+    const { path } = twin(`CREATE TABLE hub_budget_overrides (project TEXT PRIMARY KEY, raised_pct REAL, raised_until INTEGER, pass_once INTEGER NOT NULL DEFAULT 0, pass_until INTEGER, updated_at TEXT NOT NULL);`);
+    // Far ahead of any run: what is raised until then stays raised when the case is replayed.
+    const t = Date.parse("2100-01-05T12:00:00Z"), until = t + 3_600_000;
     const steps: any[] = [
       { do: "over", folder: "/srv/alpha" }, { do: "over", folder: "/srv/low" }, { do: "over", folder: "/x/solo/y" }, { do: "over", folder: "/none" }, { do: "over", folder: null },
       { do: "allow", name: "alpha", at: t }, { do: "pass", name: "alpha", at: t }, { do: "pass", name: "alpha", at: t }, { do: "allow", name: "alpha", at: t }, { do: "pass", name: "alpha", at: t + 7_200_000 },
       { do: "raise", name: "alpha", pct: 50, until }, { do: "over", folder: "/srv/alpha" }, { do: "stop", name: "alpha" }, { do: "over", folder: "/srv/alpha" }, { do: "pass", name: "ghost", at: t },
       { do: "token", folder: "x -srv-alpha y" }, { do: "token", folder: "low" }, { do: "weekEnd", at: t }, { do: "seed", name: "alpha" }, { do: "seed", name: "brand new" }, { do: "seed", name: "" },
     ];
-    const projects = hub.hubBudgetProjects();
-    const bunSteps: unknown[] = [];
-    for (const s of steps) {
-      if (s.do === "allow") bunSteps.push(hub.allowOnce(bun, s.name, s.at) ?? null);
-      else if (s.do === "raise") bunSteps.push(hub.raiseUntil(bun, s.name, s.pct, s.until) ?? null);
-      else if (s.do === "stop") bunSteps.push(hub.leaveStopped(bun, s.name) ?? null);
-      else if (s.do === "pass") bunSteps.push(hub.takePass(bun, s.name, s.at));
-      else if (s.do === "seed") bunSteps.push(await hub.seedChatProjectOnHub(s.name));
-      else if (s.do === "weekEnd") bunSteps.push(await hub.weekEndMs(s.at));
-      else if (s.do === "token") bunSteps.push(hub.isClientToken(s.folder));
-      else {
-        const over = hub.weeklyBudgetOverrun(s.folder, Date.now(), bun);
-        bunSteps.push({
-          project: hub.hubProjectOfFolder(s.folder), client: hub.isClientFolder(s.folder), over,
-          raise: over ? hub.suggestedRaisePct(over) : null, refusal: over ? hub.weeklyBudgetRefusal(over) : null,
-        });
-      }
-    }
-    await same("hub", { db: path, answers, steps }, { projects, steps: bunSteps, posts });
+    const bunOut = was("hub");
+    await same("hub", { db: path, answers, steps }, bunOut);
     const q = "SELECT project, raised_pct, raised_until, pass_once, pass_until FROM hub_budget_overrides ORDER BY project";
-    expect(rows(path, q)).toEqual(rows(bun, q));
-    hub.configureHubProjectBudget(null);
+    expect(rows(path, q)).toEqual(was("hub rows"));
   });
 });
 
@@ -775,14 +676,7 @@ describe("what a turn records", () => {
       const message = { usage, ...(rnd() < 0.4 ? { model: pick([...MODELS, 7]) } : {}), ...(rnd() < 0.3 ? { text: "hi" } : { content: pick(["c", [{ type: "text", text: "a" }, { type: "x" }, { type: "text", text: "b" }], 3]) }) };
       const liveCalls = rnd() < 0.2 ? [{ inputTokens: int(90_000), outputTokens: int(100), cacheRead: 0, cacheCreation: 0, cacheCreation1h: 0 }] : [];
       const liveModel = pick([null, "claude-opus-5-5", ""]), overrideModel = pick([null, "claude-haiku-5-5"]);
-      const turn: any = { liveCalls, liveModel, overrideModel, resetStreamTimer: () => {} };
-      createUsageCapture(turn);
-      turn.captureProviderUsage(wire(message));
-      const fields = ["usagePromptTokens", "usageCompletionTokens", "cacheReadTokens", "cacheCreationTokens", "cacheCreation1hTokens", "costCents", "usageModel"];
-      await same("turnCapture", { message, liveCalls, liveModel, overrideModel }, {
-        turn: Object.fromEntries(fields.filter((k) => turn[k] !== undefined).map((k) => [k, turn[k]])),
-        text: turn.extractFinalText(wire(message)),
-      });
+      await same("turnCapture", { message, liveCalls, liveModel, overrideModel }, was("turn capture"));
     }
   });
 });

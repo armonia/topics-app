@@ -11,9 +11,11 @@ bun test ./native/server-tasks/parity
 ```
 
 `TaskService::new(&connection, &ports)` runs inside `Db::read` or `Db::write`.
-Parity runs Bun's code and `src/bin/driver.rs` on two copies of one seeded
-database and compares answers, refusals and rows; the CI only compiles this
-crate and runs `cargo test`, not the parity.
+Parity runs `src/bin/driver.rs` on a seeded database of the real schema and
+holds answers, refusals and rows to what Bun answered (`parity/*.cases.json`;
+build `native/server-db` too). The dependency fields (`waitsOn`, `blockers`,
+`blocking`) are Rust's own and left out. The CI only compiles this crate and runs
+`cargo test`, not the parity.
 
 ## Files (73 ported, 6 not)
 
@@ -60,7 +62,7 @@ crate and runs `cargo test`, not the parity.
 | `server/services/task-title.ts` | `src/side/runs` |
 | `server/services/task-worktree.ts` | `src/side/cards` |
 | `server/services/tasks-service-types.ts` | `src/service` |
-| `server/services/tasks-test-db.ts` | left: the test bench (Bun's side of the parity uses it) |
+| `server/services/tasks-test-db.ts` | left: the test bench of the Bun server |
 | `server/services/tasks-wake.ts` | `src/side/cards` |
 | `server/services/tasks.ts` | `src/service` |
 | `server/services/tasks/comments.ts` | `src/service` |

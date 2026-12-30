@@ -300,8 +300,11 @@ fn cloud_machine(row: &OverflowMachineRow, input: &MachineInputs<'_>) -> Overflo
         kind: MachineKind::Cloud,
         online: input.cloud_enabled && row.status == "online" && !refused,
         refused,
-        // The measured number, unless the row declares a drain.
-        slots: if row.slots == Some(0.0) { row.slots } else { input.cloud_slots.or(row.slots) },
+        // `cloudSeatCount`: the row's number is a person's limit on the measured seats, 0 a drain.
+        slots: match (input.cloud_slots, row.slots) {
+            (Some(measured), Some(chosen)) => Some(measured.min(chosen)),
+            (measured, chosen) => measured.or(chosen),
+        },
         capabilities: Some(MachineCapabilities { os: Some("linux".into()), ..Default::default() }),
         ..Default::default()
     }

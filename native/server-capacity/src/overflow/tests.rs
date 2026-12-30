@@ -287,12 +287,13 @@ fn only_rows_with_an_address_become_machines() {
     assert!(!refused[0].online && refused[0].refused && refused[1].wakeable == Some(false));
     assert!(list(&MachineInputs { environment_ok: None, ..inputs(&cloud_url) })[0].online);
     assert!(!list(&MachineInputs { cloud_enabled: false, ..inputs(&cloud_url) })[0].online);
-    // The measured seats beat the declared ones, except a drain.
+    // The declared seats cap the measured ones; 0 is a drain.
     let cloud = |declared: Value, measured| {
         let row = serde_json::from_value(json!({ "id": "c", "name": "c", "baseUrl": "claude-cloud://", "status": "online", "slots": declared })).unwrap();
         rules().machines_from(&[row], &MachineInputs { cloud_slots: measured, ..inputs(&cloud_url) })[0].slots
     };
-    assert_eq!(cloud(json!(6), Some(20.0)), Some(20.0));
+    assert_eq!(cloud(json!(6), Some(20.0)), Some(6.0));
+    assert_eq!(cloud(json!(6), Some(4.0)), Some(4.0));
     assert_eq!(cloud(json!(6), None), Some(6.0));
     assert_eq!(cloud(json!(0), Some(20.0)), Some(0.0));
     assert_eq!(cloud(json!(6), Some(0.0)), Some(0.0));

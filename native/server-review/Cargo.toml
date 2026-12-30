@@ -30,6 +30,8 @@ topics-server-core = { path = "../server-core" }
 url = "2"
 
 [dev-dependencies]
+# The schema of the tests: the migrations baked into the crate.
+topics-server-db = { path = "../server-db" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
 
 [[bin]]

@@ -1,7 +1,8 @@
 /**
- * The `preview` group of the Rust server against the Bun files it was
- * translated from: both run on the same scripted host, and every call they make
- * to it (notes, processes, card, log lines) must be the same, in the same order.
+ * The `preview` group of the Rust server against what the Bun files it was
+ * translated from did on the same scripted host: every call made to it (notes,
+ * processes, card, log lines) must be the same, in the same order. Recorded in
+ * `preview.cases.json`, the traces as hashes.
  *
  *   cargo build --no-default-features --features preview   (in native/server-review)
  *   bun test ./native/server-review/parity/preview.test.ts
@@ -14,27 +15,21 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { changedFilesOfWorktree, isInterfaceFile, worktreeTouchesInterface } from "../../../server/services/chat-preview-diff";
-import { chatSourceId } from "../../../server/services/preview-chat";
-import { DEEP_LINK_MARKER, PREVIEW_CONTRACT_READY_MS, PREVIEW_ON_NODE_READY_MS, PREVIEW_SCRIPT_CANDIDATES, resolvePreviewCommand } from "../../../server/services/preview-command";
-import { defaultRun, parseDryRun } from "../../../server/services/preview-engine-install";
-import { isEvidencePage, isLocalUrl, isPlaceholderPage, namesNoPage, PREVIEW_NOTE_SLOT, previewPortRange, VISUAL_PROOF_NOTE_SLOT } from "../../../server/services/preview-manager";
-import { installArgv, runScriptArgv } from "../../../server/lib/project-scripts";
-import { previewTypeOf } from "../../../shared/preview-kind";
-import { NO_RELEVANT_PAGE, pickPreviewView } from "../../../shared/preview-view";
-import { runBrowser, runInstall, runManager, startDriver } from "./preview-driver";
-import { gitEnv } from "../../../tests/setup/bun-test-preload";
+import { startDriver } from "./preview-driver";
+import { recordedCases } from "../../recorded";
 
 let driver: ReturnType<typeof startDriver>;
 const root = realpathSync(mkdtempSync(join(tmpdir(), "preview-parity-")));
+const recorded = recordedCases(import.meta.path, { root, tmp: tmpdir() });
+/** A trace is kept as its hash, with this run's folder by name. */
+const hash = (value: unknown) => String(Bun.hash(JSON.stringify(value).replaceAll(root, "{{root}}").replaceAll(tmpdir(), "{{tmp}}")));
 beforeAll(() => { driver = startDriver(); });
 afterAll(() => { driver?.stop(); rmSync(root, { recursive: true, force: true }); });
 
-/** What JSON carries, `undefined` as `null`. */
-const plain = (value: unknown) => JSON.parse(JSON.stringify(value ?? null));
-
-async function same(ask: string, inputs: unknown[], bun: (input: any) => unknown): Promise<void> {
-  for (const input of inputs) expect({ input, out: await driver.ask(ask, input) }).toEqual({ input, out: plain(bun(input)) });
+async function same(ask: string, inputs: unknown[]): Promise<void> {
+  const want = recorded.take<unknown[]>(ask);
+  expect(want.length).toBe(inputs.length);
+  for (const [i, input] of inputs.entries()) expect({ input, out: await driver.ask(ask, input) }).toEqual({ input, out: want[i] });
 }
 
 function random(seed: number) {
@@ -71,11 +66,11 @@ function scenario(steps: unknown[], answers: Record<string, unknown[]> = {}, mor
 const bySize = (trace: unknown[]) => trace.map((e) => JSON.stringify(e)).sort();
 
 async function sameRun(setup: any): Promise<any[]> {
-  const [rust, bun] = [await driver.ask("manager", setup), await runManager(setup)];
+  const rust = await driver.ask("manager", setup);
   // Work started beside the run (the kill of an abort, two runs at once, the end
   // of a turn): the calls are the same, their interleaving is not promised.
-  if (setup.abortOn || setup.beside) expect({ setup, trace: bySize(rust) }).toEqual({ setup, trace: bySize(bun) });
-  else expect({ setup, trace: rust }).toEqual({ setup, trace: bun });
+  const got = setup.abortOn || setup.beside ? bySize(rust) : rust;
+  expect({ setup, trace: got, hash: hash(got) }).toEqual({ setup, trace: got, hash: recorded.take(`manager ${hash(setup)}`) });
   return rust;
 }
 const names = (trace: any[]) => trace.map((e) => e[0]);
@@ -85,10 +80,7 @@ const firstRun = (trace: any[]) => trace.slice(0, trace.findIndex((e) => e[0] ==
 
 describe("pure functions", () => {
   test("constants", async () => {
-    expect(await driver.ask("constants", null)).toEqual({
-      slot: PREVIEW_NOTE_SLOT, proofSlot: VISUAL_PROOF_NOTE_SLOT, none: NO_RELEVANT_PAGE, marker: DEEP_LINK_MARKER,
-      scripts: PREVIEW_SCRIPT_CANDIDATES, contract: PREVIEW_CONTRACT_READY_MS, node: PREVIEW_ON_NODE_READY_MS, chat: chatSourceId("x"),
-    });
+    expect(await driver.ask("constants", null)).toEqual(recorded.take("constants"));
   });
 
   test("the view of a diff", async () => {
@@ -101,14 +93,14 @@ describe("pure functions", () => {
     ];
     const r = random(7);
     const sets = Array.from({ length: 400 }, () => Array.from({ length: Math.floor(r.next() * 7) }, () => r.pick(files)));
-    await same("view", [...files.map((f) => [f]), ...sets], pickPreviewView);
+    await same("view", [...files.map((f) => [f]), ...sets]);
   });
 
   test("the kind of a file", async () => {
     await same("kind", [
       "a.png", "a.JPG", "x/y.jpeg", "a.gif", "a.webp", "a.avif", "a.bmp", "a.ico", "a.svg", "a.md", "a.MarkDown", "a.pdf", ".png", "x/.png", "png",
       "a.", "a.b/c", "a.tar.png", "", "/", "a.png/", "è.png", "è.PNG", "a.png?x", "a\\b.png",
-    ], previewTypeOf);
+    ]);
   });
 
   test("interface files", async () => {
@@ -116,7 +108,7 @@ describe("pure functions", () => {
       "a.tsx", "a.CSS", "client/src/a.ts", "client\\src\\a.ts", "web/a.json", "x/ui/logo.JPEG", "server/a.ts", "a.html", "docs/a.html", "e2e/a.tsx", "test/a.css",
       "a.test.tsx", "a.spec.js", "client/README.md", "", "  ", " a.vue ", "\ufeffa.vue", "public/a.ſvg", "landing/x.webp", "node_modules/x/a.css", "Client/a.TS", "a.tsx\n",
       "client/x.txt", "ui.ts", "tests.css", "xtests/a.css",
-    ], isInterfaceFile);
+    ]);
   });
 
   test("addresses", async () => {
@@ -124,7 +116,7 @@ describe("pure functions", () => {
       "http://localhost:3400/", "http://127.0.0.1:3400", "http://0.0.0.0:80", "http://foo.localhost/x", "https://demoapp.example.com/", "http://example.com", "not a url", "",
       "http://[::1]:3400/", "HTTP://LOCALHOST", "http://localhost.", "http://localhost/?", "http://localhost/#", "http://localhost/?a", "http://localhost/#a", "http://127.1/",
       "http://localhost/a/..", "mailto:a@localhost", "file:///", "http://user:p@localhost/", " http://localhost ", "localhost:3400", "http://notlocalhost", "http://.localhost/",
-    ], (u) => [isLocalUrl(u), namesNoPage(u)]);
+    ]);
   });
 
   test("placeholder pages", async () => {
@@ -132,12 +124,11 @@ describe("pure functions", () => {
       "", "  \n", "\ufeff", "\u0085", "Bundle NOT built yet", "run cd client && bun run build", "Cannot GET /x", "cannot find /", "cannot find it", "ERR_CONNECTION_REFUSED",
       "xERR_CONNECTION_REFUSED", "èERR_CONNECTION_REFUSED", "This site can't be reached", "this site can’t be reached", "thiſ site can't be reached", "<html>app</html>",
     ];
-    await same("page", [200, 399, 400, 503].flatMap((status) => bodies.map((body) => ({ status, body }))), (p) => [isEvidencePage(p), isPlaceholderPage(p.body)]);
+    await same("page", [200, 399, 400, 503].flatMap((status) => bodies.map((body) => ({ status, body }))));
   });
 
   test("the port pool", async () => {
-    await same("range", [null, "", "3000-3100", " 3000-3100 ", "3100-3000", "0-10", "1-65535", "1-65536", "a-b", "1-2-3", "-1-2", "5-5", "+5-9", "99999999999-999999999999", "03000-3001", "3000 - 3100"],
-      (v) => previewPortRange({ TOPICS_PREVIEW_PORTS: v ?? undefined }));
+    await same("range", [null, "", "3000-3100", " 3000-3100 ", "3100-3000", "0-10", "1-65535", "1-65536", "a-b", "1-2-3", "-1-2", "5-5", "+5-9", "99999999999-999999999999", "03000-3001", "3000 - 3100"]);
   });
 
   test("the dry run of the installer", async () => {
@@ -146,7 +137,7 @@ describe("pure functions", () => {
     await same("dryRun", [
       "", block("/c/webkit-1"), `${other}\n${block("/c/a b ")}`, `${block("/c")} \n\n${other}`, `${other}${block("/c")}`, block("/c").replaceAll("\n", "\r\n"), `\n\n  ${block("/x")}`,
       "WebKit\nInstall location: /x", "WebKit\nDownload url: https://a", "WebKitty\nInstall location: /x\nDownload url: u", block(""),
-    ], parseDryRun);
+    ]);
   });
 });
 
@@ -179,13 +170,10 @@ describe("the command of a worktree", () => {
       for (const [file, text] of Object.entries(c.files)) text === null ? mkdirSync(join(worktree, file)) : writeFileSync(join(worktree, file), text);
       for (const env of envs) {
         for (const runner of [null, "/opt/it's/devremote"]) {
-          const bun = resolvePreviewCommand(worktree, env, (bin) => (bin === "devremote" ? runner : null));
-          const rust = await driver.ask("command", {
-            worktree, env, which: { "devremote": runner }, install: installArgv(worktree), run: runScriptArgv(worktree, []), missing: !Bun.which(installArgv(worktree)[0]!),
-          });
-          const expected = bun && {
-            cmd: bun.cmd, prepare: bun.prepare ?? [], deepLinkFile: bun.deepLinkFile ?? null, readyTimeoutMs: bun.readyTimeoutMs ?? null, deepLinkPath: bun.deepLinkPath,
-          };
+          // What the crate is told about the package manager of the folder, and what Bun answered with it.
+          const tools = recorded.take<Record<string, unknown>>(`tools ${c.name}`);
+          const rust = await driver.ask("command", { worktree, env, which: { "devremote": runner }, ...tools });
+          const expected = recorded.take(`command ${c.name}`);
           expect({ env, runner, out: rust }).toEqual({ env, runner, out: expected });
         }
       }
@@ -255,8 +243,7 @@ describe("the delivery of a card", () => {
 
   test("a tail cut inside a surrogate pair reads the same once written out", async () => {
     const setup = scenario([["prepare", "t"]], { probe: [false], spawn: [{ pid: 11, diesAt: 1000, tail: `${"😀".repeat(250)}x` }] });
-    const [rust, bun] = [await driver.ask("manager", setup), await runManager(setup)];
-    expect(notes(rust)).toEqual(notes(bun).map((note) => note.toWellFormed()));
+    expect(notes(await driver.ask("manager", setup))).toEqual(recorded.take("surrogate notes"));
   });
 
   test("the proof: a reason, a failure, an error, own evidence", async () => {
@@ -344,7 +331,7 @@ describe("the preview of a chat", () => {
     const config = { ...CONFIG, chatIdleMs: 300 };
     const trace = await sameRun(scenario([["chat", "a"], ["wait", 180], ["turn", "a"], ["turn", "zz"], ["wait", 180], ["wait", 300]], {}, { config }));
     expect(trace.filter((e) => e[0] === "done").map((e) => e[3].length)).toEqual([1, 1, 1, 1, 1, 0]);
-    await sameRun(scenario([["chat", "a"], ["teardown", chatSourceId("a")], ["wait", 400]], {}, { config }));
+    await sameRun(scenario([["chat", "a"], ["teardown", recorded.take("chatSourceId a")], ["wait", 400]], {}, { config }));
   });
 
   test("the wiring of the routes, before and after the manager is born", async () => {
@@ -416,8 +403,8 @@ test("4000 random runs", async () => {
 describe("the capture browser", () => {
   const run = async (steps: unknown[], answers: Record<string, unknown[]> = {}, more: Record<string, unknown> = {}) => {
     const setup = { steps, answers, ...more };
-    const [rust, bun] = [await driver.ask("browser", setup), await runBrowser(setup)];
-    expect({ setup, trace: rust }).toEqual({ setup, trace: bun });
+    const rust = await driver.ask("browser", setup);
+    expect({ setup, trace: rust, hash: hash(rust) }).toEqual({ setup, trace: rust, hash: recorded.take(`browser ${hash(setup)}`) });
     return rust as any[];
   };
   const SHOT = ["shot", "http://localhost:3400/", "/o.png", 1440];
@@ -451,8 +438,8 @@ describe("the capture browser", () => {
   });
   test("two captures at once share the launch", async () => {
     const setup = { steps: [["both", SHOT, SHOT], ["close"]], answers: {} };
-    const [rust, bun] = [await driver.ask("browser", setup), await runBrowser(setup)];
-    expect(bySize(rust)).toEqual(bySize(bun));
+    const rust = await driver.ask("browser", setup);
+    expect(hash(bySize(rust))).toBe(recorded.take("two captures"));
     expect(names(rust).filter((n) => n === "launch").length).toBe(1);
   });
 });
@@ -473,30 +460,25 @@ describe("the installer", () => {
     test(name, async () => {
       // `out` and `timedOut` are always there in Bun.
       const setup = { playwright: ["npx", "-y", "playwright@1"], answers: { run: run.map((r) => ({ out: "", timedOut: false, ...(r as object) })) } };
-      const left: unknown[] = [];
-      const traces: any[][] = [];
-      for (const side of [(s: unknown) => driver.ask("install", s), runInstall]) {
-        rmSync(join(root, "engine"), { recursive: true, force: true });
-        mkdirSync(join(dir, "__dirlock"), { recursive: true });
-        writeFileSync(join(dir, "old"), "");
-        traces.push(settle(await side(setup)));
-        left.push(["__dirlock", "old", "INSTALLATION_COMPLETE"].map((f) => existsSync(join(dir, f))));
-      }
-      expect(traces[0]).toEqual(traces[1]!);
-      expect(left[0]).toEqual(left[1]);
-      expect(traces[0]!.at(-1)[1]).toBe(code);
+      rmSync(join(root, "engine"), { recursive: true, force: true });
+      mkdirSync(join(dir, "__dirlock"), { recursive: true });
+      writeFileSync(join(dir, "old"), "");
+      const trace: any[] = settle(await driver.ask("install", setup));
+      const left = ["__dirlock", "old", "INSTALLATION_COMPLETE"].map((f) => existsSync(join(dir, f)));
+      expect({ trace, hash: hash(trace), left }).toEqual({ trace, ...recorded.take<{ hash: string; left: boolean[] }>(`install ${name}`) });
+      expect(trace.at(-1)![1]).toBe(code);
     });
   }
   test("a folder that cannot be written is an error", async () => {
     writeFileSync(join(root, "file"), "");
     const out = `WebKit 1\nInstall location: ${join(root, "file", "x")}\nDownload url: https://a\n`;
     const setup = { playwright: ["npx"], answers: { run: [{ code: 1, out: "" }, { code: 0, out }, { code: 0, out: "" }] } };
-    expect(settle(await driver.ask("install", setup))).toEqual(settle(await runInstall(setup)));
+    expect(hash(settle(await driver.ask("install", setup)))).toBe(recorded.take("install unwritable"));
   });
 
   test.skipIf(process.platform === "win32")("real processes with a deadline", async () => {
     for (const argv of [["echo", "hi"], ["sh", "-c", "seq 1 50000"], ["sh", "-c", "echo x; echo e >&2; exit 3"], ["no-such-tool-here"], ["sh", "-c", "kill -9 $$"], ["sh", "-c", "sleep 5 & sleep 5"], ["sh", "-c", "echo x; sleep 1 & exit 0"]]) {
-      expect({ argv, out: await driver.ask("bounded", { argv, timeoutMs: 400 }) }).toEqual({ argv, out: plain(await defaultRun(argv, 400)) });
+      expect({ argv, out: await driver.ask("bounded", { argv, timeoutMs: 400 }) }).toEqual({ argv, out: recorded.take(`bounded ${argv.join(" ")}`) });
     }
   }, 20_000);
 });
@@ -505,13 +487,13 @@ test("the files a worktree changed", async () => {
   const repo = join(root, "repo");
   mkdirSync(join(repo, "client"), { recursive: true });
   const git = (...args: string[]) => {
-    const done = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { env: gitEnv(), cwd: repo });
+    const done = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { env: { ...process.env }, cwd: repo });
     if (done.exitCode !== 0) throw new Error(done.stderr.toString());
   };
   const check = async (cwd = repo, mainRef = "main") => {
-    const bun = [await changedFilesOfWorktree(cwd, mainRef), await worktreeTouchesInterface(cwd, mainRef)];
-    expect(await driver.ask("changed", { cwd, mainRef })).toEqual(bun);
-    return bun[0] as string[];
+    const want = recorded.take<unknown[]>(`changed ${cwd.slice(root.length)} ${mainRef}`);
+    expect(await driver.ask("changed", { cwd, mainRef })).toEqual(want);
+    return want[0] as string[];
   };
   git("init", "-q", "-b", "main");
   writeFileSync(join(repo, "a.ts"), "1");

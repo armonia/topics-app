@@ -1,8 +1,8 @@
 /**
- * The Rust `cloud` module against the real Bun modules it translates: every
- * operation goes to both (`cloud-driver.ts` runs Bun, `cloud_driver.rs` Rust),
- * each with a home, a git origin and a fake API of its own. Answers, chat events
- * and HTTP requests (method, path, headers, body) must be the same, in order.
+ * The Rust `cloud` module against what the Bun modules it translates did: every
+ * operation goes to `cloud_driver.rs`, with a home, a git origin and a fake API
+ * of its own. Answers, chat events and HTTP requests (method, path, headers,
+ * body) must be the ones in `cloud.cases.json`, in order.
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -11,8 +11,8 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
-import { newestClaudeId } from "../../../server/providers/native/model-catalog";
-import recorded from "../../../server/providers/claude-cloud/fixtures/ping-two-turns.json";
+import { recordedCases } from "../../recorded";
+import recorded from "./ping-two-turns.json";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -68,8 +68,8 @@ class Side {
   private child!: ChildProcess;
   private waiting: Array<(line: string) => void> = [];
 
-  constructor(readonly name: "bun" | "rust", base: string) {
-    this.root = join(base, name);
+  constructor(base: string) {
+    this.root = join(base, "rust");
     this.home = join(this.root, "home");
     this.origin = join(this.root, "origin.git");
     this.checkout = join(this.root, "checkout");
@@ -102,14 +102,13 @@ class Side {
       GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(this.home, ".gitconfig"), GIT_SSH_COMMAND: `"${process.execPath.replaceAll("\\", "/")}" "${join(this.root, "ssh.js").replaceAll("\\", "/")}"`,
       TOPICS_GITHUB_RATE: "1000", TOPICS_GITHUB_BURST: "1000", TOPICS_DATA_DIR: join(this.root, "state"),
       PARITY_API: `http://127.0.0.1:${port}`,
-      PARITY_MODELS: JSON.stringify({ opus: newestClaudeId("opus"), sonnet: newestClaudeId("sonnet"), haiku: newestClaudeId("haiku") }),
+      PARITY_MODELS: JSON.stringify(bunSaid("models")),
     };
     writeFileSync(join(this.home, ".gitconfig"), "[safe]\n\tdirectory = *\n");
     // What git runs instead of ssh: the «GitHub» of the chats is the local origin.
     writeFileSync(join(this.root, "ssh.js"), `const r = Bun.spawnSync(["git", "upload-pack", ${JSON.stringify(this.origin)}], { stdin: "inherit", stdout: "inherit", stderr: "inherit" }); process.exit(r.exitCode);`);
-    const command = this.name === "rust" ? [RUST] : [process.execPath, join(import.meta.dir, "cloud-driver.ts")];
-    this.child = spawn(command[0]!, command.slice(1), { cwd: this.root, env: env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "inherit"] });
-    this.child.on("exit", (code) => { for (const w of this.waiting.splice(0)) w(JSON.stringify({ gone: `${this.name} driver exited ${code}` })); });
+    this.child = spawn(RUST, [], { cwd: this.root, env: env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "inherit"] });
+    this.child.on("exit", (code) => { for (const w of this.waiting.splice(0)) w(JSON.stringify({ gone: `the driver exited ${code}` })); });
     const ready = new Promise<string>((done) => this.waiting.push(done));
     createInterface({ input: this.child.stdout! }).on("line", (line) => this.waiting.shift()?.(line));
     expect(await ready).toBe("ready");
@@ -145,10 +144,14 @@ class Side {
   }
 }
 
+const cases = recordedCases(join(import.meta.dir, "cloud.ts"));
+/** What Bun said, in the order the run asks: a key names what it was asked for. */
+const bunSaid = <T>(key: string): T => cases.take<T>(key.length <= 120 ? key : `${key.slice(0, 40)} #${Bun.hash(key).toString(36)}`);
+
 let base: string;
-let bun: Side;
 let rust: Side;
-const sides = () => [bun, rust];
+/** The sides a fixture is laid down on: one, now that Bun's answers are data. */
+const sides = () => [rust];
 const of = <T>(v: T | ((s: Side) => T), s: Side): T => (typeof v === "function" ? (v as (s: Side) => T)(s) : v);
 
 /** A new fake API for both sides. */
@@ -156,11 +159,12 @@ function reset(rules: () => Rules = () => () => undefined, pages?: () => Any[][]
   for (const s of sides()) s.api = new Fake(rules(), pages?.());
 }
 
-/** The same operation on both: the answers must be equal. Returns them as they are. */
+/** An operation, held to Bun's answer to the same one. Returns the answer. */
 async function both(op: string, args: Any | ((s: Side) => Any) = {}): Promise<[Any, Any]> {
-  const [b, r] = await Promise.all(sides().map((s) => s.ask(op, of(args, s))));
-  expect(rust.normal(r), `${op} ${JSON.stringify(of(args, rust)).slice(0, 300)}`).toEqual(bun.normal(b));
-  return [b, r];
+  const r = await rust.ask(op, of(args, rust));
+  const asked = JSON.stringify(rust.normal(of(args, rust)) ?? null);
+  expect(rust.normal(r), `${op} ${asked.slice(0, 300)}`).toEqual(bunSaid(`${op} ${asked}`));
+  return [r, r];
 }
 
 /** Every request in order, a poll repeated in a row counted once: how many fit depends on the clock. */
@@ -169,9 +173,9 @@ function requests(s: Side, unordered: boolean): string[] {
   return unordered ? all.sort() : all.filter((r, i) => r !== all[i - 1]);
 }
 function sameRequests(unordered = false): string[] {
-  const [b, r] = sides().map((s) => requests(s, unordered)) as [string[], string[]];
-  expect(r).toEqual(b);
-  return b;
+  const got = requests(rust, unordered);
+  expect(got).toEqual(bunSaid("requests"));
+  return got;
 }
 
 const ident = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: WINDOWS ? "NUL" : "/dev/null" };
@@ -220,8 +224,7 @@ describe("claude cloud, Rust against Bun", () => {
     // On Windows the real `ssh -G` answers: a shim there does not give its output back to Bun.
     if (!WINDOWS) script("ssh", `case "$3" in github.com-work) echo "user git"; echo "hostname github.com";; broken) exit 255;; *) echo "hostname $3";; esac`, "");
     script("claude", `cp "$CLAUDE_CONFIG_DIR/next.json" "$CLAUDE_CONFIG_DIR/.credentials.json"`, `copy /Y "%CLAUDE_CONFIG_DIR%\\next.json" "%CLAUDE_CONFIG_DIR%\\.credentials.json" >NUL`);
-    bun = new Side("bun", base);
-    rust = new Side("rust", base);
+    rust = new Side(base);
     for (const s of sides()) {
       sh(["init", "--bare", "-q", "-b", "main", s.origin]);
       sh(["clone", "-q", s.origin, s.checkout]);
@@ -231,7 +234,8 @@ describe("claude cloud, Rust against Bun", () => {
       sh(["commit", "-q", "-m", "base"], s.checkout);
       sh(["push", "-q", "origin", "main"], s.checkout);
     }
-    await Promise.all(sides().map((s) => s.start(bin)));
+    // One after the other: each takes the models from the cases.
+    for (const s of sides()) await s.start(bin);
   }, 60_000);
 
   afterAll(async () => {
@@ -377,9 +381,10 @@ describe("claude cloud, Rust against Bun", () => {
       expect(b.ok.length).toBeGreaterThanOrEqual(5);
       await both("listAccounts", (s: Side) => ({ dir: join(s.root, "switcher") }));
       await both("listAccounts", (s: Side) => ({ dir: join(s.root, "missing") }));
-      const lines = await Promise.all(sides().map(async (s) => ((await s.ask("logs", {})).ok as string[]).map((l) => s.normal(l)).sort()));
-      expect(lines[1]).toEqual(lines[0]!);
-      expect(lines[0]).toHaveLength(2);
+      const logged = async (s: Side) => ((await s.ask("logs", {})).ok as string[]).map((l) => s.normal(l)).sort();
+      const mine = await logged(rust);
+      expect(mine).toEqual(bunSaid("logs of the listing"));
+      expect(mine).toHaveLength(2);
     });
 
     test("the configured account, its substitutes and the Keychain", async () => {
@@ -440,9 +445,9 @@ describe("claude cloud, Rust against Bun", () => {
       const names = ["a", "b", "stuck", "wall", "past", "weak", "torn", "empty", "missing"];
       const strip = async (op: string, args: Any) => {
         // `expiresAt` was written a moment apart on the two sides.
-        const got = await Promise.all(sides().map(async (s) => JSON.stringify(s.normal(await s.ask(op, args))).replace(/"expiresAt":\d{9,}/g, '"expiresAt":0')));
-        expect(got[1], `${op} ${JSON.stringify(args)}`).toEqual(got[0]!);
-        return JSON.parse(got[0]!);
+        const mine = JSON.stringify(rust.normal(await rust.ask(op, args))).replace(/"expiresAt":\d{9,}/g, '"expiresAt":0');
+        expect(mine, `${op} ${JSON.stringify(args)}`).toEqual(bunSaid(`${op} ${JSON.stringify(args)}`));
+        return JSON.parse(mine!);
       };
       for (const name of names) await strip("readDirLogin", { dir: dir(name) });
       expect((await strip("pickDirLogin", { dirs: [dir("torn"), dir("weak"), dir("a")] })).ok.accessToken).toBe("a");
@@ -633,7 +638,7 @@ describe("claude cloud, Rust against Bun", () => {
       await both("provider.send", { chat: 1, key, message: "hello" });
       const [b] = await both("provider.wait", { chat: 1, ends: 1 });
       expect(b.ok.at(-1).type).toBe("done");
-      expect(bun.api.created[0].session_context.sources[0]).toEqual({ type: "git_repository", url: "https://github.com/o/r", revision: "main" });
+      expect(rust.api.created[0].session_context.sources[0]).toEqual({ type: "git_repository", url: "https://github.com/o/r", revision: "main" });
       sameRequests();
 
       // A branch only on this disk starts from the default one, a pushed one from itself.
@@ -643,7 +648,7 @@ describe("claude cloud, Rust against Bun", () => {
         await both("provider.open", { real: false });
         await both("provider.send", { chat: 2, key, message: "again", model: "haiku" });
         await both("provider.wait", { chat: 2, ends: 1 });
-        expect(bun.api.created[0].session_context.sources[0].revision).toBe(pushed ? "pushed" : "main");
+        expect(rust.api.created[0].session_context.sources[0].revision).toBe(pushed ? "pushed" : "main");
         sameRequests();
       }
       for (const s of sides()) sh(["checkout", "-q", "main"], s.checkout);
@@ -703,14 +708,15 @@ describe("claude cloud, Rust against Bun", () => {
     const state = (slug = "o/r") => both("node.state", { accounts: ["a", "b", "acc", "keychain"], slug });
     const open = (extra: Any | ((s: Side) => Any) = {}) => both("node.open", (s: Side) => ({ real: true, checkout: s.checkout, statePath: join(s.root, "runs/state.json"), ...of(extra, s) }));
     const saved = () => {
-      const [b, r] = sides().map((s) => { const f = join(s.root, "runs/state.json"); 
+      const read = (s: Side) => { const f = join(s.root, "runs/state.json");
         if (!existsSync(f)) return null;
         const text = readFileSync(f, "utf8");
         expect(text).toBe(JSON.stringify(JSON.parse(text), null, 2));
         return JSON.stringify(s.normal(JSON.parse(text)));
-      });
-      expect(r!).toEqual(b!);
-      return b;
+      };
+      const mine = read(rust);
+      expect(mine).toEqual(bunSaid("saved state"));
+      return mine;
     };
     const fresh = () => { for (const s of sides()) rmSync(join(s.root, "runs"), { recursive: true, force: true }); };
     const read = (runId: string) => both("node.readRun", { runId });
@@ -747,7 +753,7 @@ describe("claude cloud, Rust against Bun", () => {
           sh(["bundle", "verify", "-q", file], s.checkout);
           return s.normal(sh(["bundle", "list-heads", file], s.checkout));
         });
-        expect(heads[1]).toEqual(heads[0]);
+        expect(heads[0]).toEqual(bunSaid("bundle heads"));
         expect((await both("node.fetchBundle", { runId }))[0].error.message).toContain("nessun bundle");
         for (const s of sides()) expect(readdirSync(join(s.root, "tmp")).filter((f) => f.startsWith("topics-cloud-bundle-"))).toEqual([]);
         for (const s of sides()) sh(["push", "-q", s.origin, `:refs/heads/${name(s)}`], s.checkout);
@@ -791,7 +797,7 @@ describe("claude cloud, Rust against Bun", () => {
 
     test("an origin that does not answer: ten rounds, then a person", async () => {
       const runId = await launched({ git: [{ match: "ls-remote --symref", stdout: "ref: refs/heads/dev\tHEAD\n" }, { match: "ls-remote", code: 128, stderr: "no route" }] });
-      expect(bun.api.created[0].session_context.sources[0].revision).toBe("dev");
+      expect(rust.api.created[0].session_context.sources[0].revision).toBe("dev");
       push(result("z"));
       for (let i = 0; i < 9; i++) expect((await read(runId))[0].ok.status).toBe("in_progress");
       expect((await over(runId)).dispatchError).toBe("cloud_origin_unreachable");
@@ -843,12 +849,12 @@ describe("claude cloud, Rust against Bun", () => {
 
     test("the Mac bridge: its lines join the thread, a wrong token is refused, only its files come back", async () => {
       const runId = await launched({ bridge: true });
-      expect(bun.api.created[0].events[0].data.message.content).toStartWith("## Bridge");
+      expect(rust.api.created[0].events[0].data.message.content).toStartWith("## Bridge");
       push(said("m", "[[mac-bridge screenshot token=good url=https://e.com/1]] then [[mac-bridge screenshot token=bad url=https://e.com/2]]"));
       const [b, r] = await read(runId);
       expect(b.ok.comments).toHaveLength(3);
       const media = [b, r].map((x) => x.ok.comments.find((c: Any) => c.media).media[0]);
-      for (const path of [media, [join(bun.root, "x"), join(rust.root, "x")]]) await both("node.fetchMedia", (s: Side) => ({ path: path[s === bun ? 0 : 1] }));
+      for (const path of [media[1], join(rust.root, "x")]) await both("node.fetchMedia", { path });
       await both("node.cancelRun", { runId });
       expect((await state())[0].ok.ended).toEqual([card.originTaskId]);
       sameRequests();
@@ -865,7 +871,7 @@ describe("claude cloud, Rust against Bun", () => {
       await both("node.cancelRun", { runId });
       expect(saved()).toBe("{}");
       await both("node.createRun", (s: Side) => ({ body: { ...local(s), originTaskId: "2", description: "edit acme/jarvis too", baseBranch: " topics/x ", model: null, effort: null, gitIdentity: { name: "N", email: "n@e" } } }));
-      expect(bun.api.created[1].session_context.sources).toHaveLength(2);
+      expect(rust.api.created[1].session_context.sources).toHaveLength(2);
       sameRequests();
       await both("env", { set: { TOPICS_CLOUD_COMPANION_REPOS: null } });
       for (const s of sides()) put(s, "runs/state.json", "{ torn");
@@ -879,7 +885,7 @@ describe("claude cloud, Rust against Bun", () => {
       reset();
       await open();
       const ids = await both("node.createRun", (s: Side) => ({ body: { ...card, originUrl: "https://gitlab.com/o/r" } }));
-      const mine = (s: Side) => ({ runId: ids[s === bun ? 0 : 1].ok });
+      const mine = { runId: ids[1].ok };
       await both("node.readRun", mine);
       expect((await both("node.readRun", mine))[0].ok.dispatchError).toBe("cloud_refused");
       await both("node.cancelRun", mine);

@@ -19,6 +19,11 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 
+# `tests/errors.rs` serves `socket::upgrade` to a raw peer.
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["ws", "http1", "tokio"] }
+tokio = { version = "1", features = ["rt", "net", "io-util", "time", "macros"] }
+
 # The parity test replays thousands of audio frames: unoptimised audio loops would be too slow.
 [profile.dev]
 opt-level = 1

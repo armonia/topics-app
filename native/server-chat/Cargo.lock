@@ -3043,6 +3043,7 @@ dependencies = [
  "serde",
  "serde_json",
  "topics-server-core",
+ "topics-server-db",
  "topics-server-shared",
  "zstd",
 ]
@@ -3063,6 +3064,17 @@ dependencies = [
  "tokio",
  "topics-gate",
  "topics-server-files",
+]
+
+[[package]]
+name = "topics-server-db"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "rusqlite",
+ "serde_json",
+ "unicode-normalization",
+ "zstd",
 ]
 
 [[package]]

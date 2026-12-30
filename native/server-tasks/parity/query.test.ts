@@ -1,9 +1,11 @@
 /**
- * The reads of the board service, Bun against Rust on the same database.
+ * The reads of the board service: Rust held to what Bun answered on the same
+ * database (recorded in `query.cases.json`).
  *
  * @covers RUSTSRV-01, KANBAN-REVIEW-PLACE-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { recordedCases } from "../../recorded";
 import { projectIdForPath } from "../../../shared/board";
 import { bench, card, comment, insert, PID } from "./query-bench";
 import { REVIEW_ANSWERS, REVIEW_CARDS, reviewDb } from "./review-cards";
@@ -63,8 +65,9 @@ function seed(db: import("bun:sqlite").Database) {
   insert(db, "board_settings", { project_id: "*", dispatch_model: "sonnet", dispatch_fallback_order: " a , b ,, " });
 }
 
+const cases = recordedCases(import.meta.path);
 let b: Awaited<ReturnType<typeof bench>>;
-beforeAll(async () => { b = await bench(seed); });
+beforeAll(async () => { b = await bench(cases, seed); });
 afterAll(() => b?.stop());
 
 const IDS = ["aaaaaaaa-0000-0000-0000-000000000001", "aaaaaaaa-0000-0000-0000-000000000002", "work", "review", "done1", "parent", "mid", "leaf", "leafreview", "blocked", "gone", "nogap", "missing"];
@@ -100,18 +103,18 @@ for (const [name, answers] of Object.entries({
   describe(`reads with ${name}`, () => {
     test("get and cardsByIds", async () => {
       const s = b.open(answers);
-      for (const taskId of IDS) await s.same("query.get", { taskId }, (v) => v.get(taskId));
-      await s.same("query.get", { taskId: "work", projectId: "other" }, (v) => v.get("work", { projectId: "other" }));
-      await s.same("query.cardsByIds", { ids: IDS }, (v) => v.cardsByIds(IDS));
-      await s.same("query.cardsByIds", { ids: [] }, (v) => v.cardsByIds([]));
+      for (const taskId of IDS) await s.same("query.get", { taskId });
+      await s.same("query.get", { taskId: "work", projectId: "other" });
+      await s.same("query.cardsByIds", { ids: IDS });
+      await s.same("query.cardsByIds", { ids: [] });
       s.close();
     });
 
     test("list and countDone", async () => {
       const s = b.open(answers);
       for (const input of LISTS) {
-        await s.same("query.list", input, (v) => v.list(input as never));
-        await s.same("query.countDone", input, (v) => v.countDone(input as never));
+        await s.same("query.list", input);
+        await s.same("query.countDone", input);
       }
       s.close();
     });
@@ -125,19 +128,19 @@ describe("whose a card in review is", () => {
 
   test("every way a card can wait, one by one and in the lists", async () => {
     const s = b.open(REVIEW_ANSWERS, undefined, reviewDb());
-    const listed = await s.same("query.list", { scope: "all" }, (v) => v.list({ scope: "all" }));
+    const listed = await s.same("query.list", { scope: "all" });
     const got = Object.fromEntries((listed.ok as Placed[]).filter((t) => REVIEW_CARDS[t.id]).map((t) => [t.id, codeOf(t)]));
     expect(got).toEqual(Object.fromEntries(ids.map((id) => [id, REVIEW_CARDS[id]!.is])));
-    for (const projectId of ["merges", "delegates"]) await s.same("query.list", { scope: "project", projectId }, (v) => v.list({ scope: "project", projectId }));
-    for (const taskId of ids) await s.same("query.get", { taskId }, (v) => v.get(taskId));
-    await s.same("query.cardsByIds", { ids }, (v) => v.cardsByIds(ids));
+    for (const projectId of ["merges", "delegates"]) await s.same("query.list", { scope: "project", projectId });
+    for (const taskId of ids) await s.same("query.get", { taskId });
+    await s.same("query.cardsByIds", { ids });
     s.close();
   });
 
   test("with no scheduled review and a process that knows nothing", async () => {
     const s = b.open({ realReview: true }, undefined, reviewDb());
-    await s.same("query.list", { scope: "all" }, (v) => v.list({ scope: "all" }));
-    for (const taskId of ids) await s.same("query.get", { taskId }, (v) => v.get(taskId));
+    await s.same("query.list", { scope: "all" });
+    for (const taskId of ids) await s.same("query.get", { taskId });
     s.close();
   });
 });
@@ -151,7 +154,7 @@ describe("lookups", () => {
       { projectId: PID, text: "   " },
       { projectId: "", text: "x" },
       { projectId: PID, text: "waits for review", rootsOnly: true },
-    ]) await s.same("query.findDuplicates", args, (v) => v.findDuplicates(args));
+    ]) await s.same("query.findDuplicates", args);
     for (const args of [
       { projectId: PID, text: "fix the LOGIN button on the settings page!" },
       { projectId: PID, fingerprint: "cause-1" },
@@ -159,39 +162,39 @@ describe("lookups", () => {
       { projectId: PID, idempotencyKey: "" },
       { projectId: PID, text: "no such card" },
       { projectId: PID, text: "!!!" },
-    ]) await s.same("query.findOpenTwin", args, (v) => v.findOpenTwin(args));
+    ]) await s.same("query.findOpenTwin", args);
     for (const args of [
       { projectId: PID, fingerprint: "cause-2", sinceMs: Date.parse("2026-07-01T00:00:00.000Z") },
       { projectId: PID, fingerprint: "cause-2", sinceMs: Date.parse("2026-08-01T00:00:00.000Z") },
       { projectId: PID, fingerprint: " ", sinceMs: 0 },
-    ]) await s.same("query.findClosedTwin", args, (v) => v.findClosedTwin(args));
+    ]) await s.same("query.findClosedTwin", args);
     s.close();
   });
 
   test("by topic, by prefix, by blocker", async () => {
     const s = b.open();
-    for (const id8 of ["aaaaaaaa", " aaaa ", "zz", "", "a".repeat(33)]) await s.same("query.taskByIdPrefix", { id8 }, (v) => v.taskByIdPrefix(id8));
+    for (const id8 of ["aaaaaaaa", " aaaa ", "zz", "", "a".repeat(33)]) await s.same("query.taskByIdPrefix", { id8 });
     for (const topicId of ["t-work", "t-chan", "none", ""]) {
-      await s.same("query.boardProjectForTopic", { topicId }, (v) => v.boardProjectForTopic(topicId));
-      await s.same("query.taskForTopic", { topicId }, (v) => v.taskForTopic(topicId));
-      await s.same("query.taskIdOfTopic", { topicId }, (v) => v.taskIdOfTopic(topicId));
+      await s.same("query.boardProjectForTopic", { topicId });
+      await s.same("query.taskForTopic", { topicId });
+      await s.same("query.taskIdOfTopic", { topicId });
     }
     for (const taskId of ["work", "leaf", "blocked", "gone", "missing"]) {
-      await s.same("query.isArchived", { taskId }, (v) => v.isArchived!(taskId));
-      await s.same("query.boundRootOf", { taskId }, (v) => v.boundRootOf(taskId));
-      await s.same("query.framingMark", { taskId }, (v) => v.framingMark(taskId));
-      await s.same("query.listBlockedBy", { taskId }, (v) => v.listBlockedBy(taskId));
-      await s.same("query.isDispatchBlocked", { taskId }, (v) => v.isDispatchBlocked(taskId));
+      await s.same("query.isArchived", { taskId });
+      await s.same("query.boundRootOf", { taskId });
+      await s.same("query.framingMark", { taskId });
+      await s.same("query.listBlockedBy", { taskId });
+      await s.same("query.isDispatchBlocked", { taskId });
     }
-    await s.same("query.listBlockedBy", { taskId: "review" }, (v) => v.listBlockedBy("review"));
-    await s.same("query.boardsWithQueuedTodos", {}, (v) => v.boardsWithQueuedTodos());
-    await s.same("query.memoryWaiterIds", {}, (v) => v.memoryWaiterIds());
+    await s.same("query.listBlockedBy", { taskId: "review" });
+    await s.same("query.boardsWithQueuedTodos", {});
+    await s.same("query.memoryWaiterIds", {});
     s.close();
   });
 
   test("board settings", async () => {
     const s = b.open();
-    for (const projectId of [PID, "*", "child-unknown", "", projectIdForPath("/work/child")]) await s.same("query.getBoardSettings", { projectId }, (v) => v.getBoardSettings(projectId));
+    for (const projectId of [PID, "*", "child-unknown", "", projectIdForPath("/work/child")]) await s.same("query.getBoardSettings", { projectId });
     s.close();
   });
 });

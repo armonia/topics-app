@@ -272,11 +272,12 @@ impl<'a> Scanner<'a> {
                         self.pos += 1;
                     }
                     if self.pos > w {
-                        let word = &self.src[w..self.pos];
+                        // In bytes: an escape before a non-ASCII character leaves `w` inside it.
+                        let word = &self.b[w..self.pos];
                         let starts = w == start || is_meta(self.b[w - 1]);
-                        if starts && word == "case" {
+                        if starts && word == b"case" {
                             case_depth += 1;
-                        } else if starts && word == "esac" && case_depth > 0 {
+                        } else if starts && word == b"esac" && case_depth > 0 {
                             case_depth -= 1;
                             if case_depth == 0 {
                                 case_parens = 0;

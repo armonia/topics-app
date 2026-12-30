@@ -1,7 +1,6 @@
 /**
- * What `ci.test.ts` needs to run the Bun code and its Rust translation on the
- * same inputs: the driver client, the normalization of the answers, the record
- * of the port calls Bun makes and their replay to Rust, and the fake `gh`/`git`.
+ * What the `ci` parity tests share: the driver client, the normalization of the
+ * answers, the replay to Rust of recorded port answers, and the fake `gh`/`git`.
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -121,7 +120,7 @@ export class Tally {
 
 export const clean = { failed: 0, examples: [] as Mismatch[] };
 
-// ── record of Bun, replay to Rust ───────────────────────────────────────────
+// ── replay of recorded port answers ─────────────────────────────────────────
 
 export type Entry = { method: string; args: unknown[]; answer?: Answer; used?: boolean };
 
@@ -130,61 +129,6 @@ const trimmed = (args: unknown[]) => {
   while (out.length && out[out.length - 1] == null) out.pop();
   return out;
 };
-
-const PORT_METHODS = [
-  "ownCommits", "branch", "repo", "push", "remoteHead", "inReflog", "contains", "openPullRequest", "draftPullRequest",
-  "closePullRequest", "carryScreenshotLabel", "setPullRequestTitle", "markReady", "enableAutoMerge", "disableAutoMerge",
-  "pullRequestState", "deleteRemoteBranch", "runs", "jobs", "mergeState", "rerun", "openPullRequests", "branchRuns",
-  "cancelRuns", "failedLog",
-] as const;
-
-const RECORDING = Symbol.for("parity.recording");
-export const isRecording = (port: unknown) => !!(port as any)?.[RECORDING];
-
-export function recorder(hooks: { now?: () => number; stopping?: () => boolean } = {}) {
-  const log: Entry[] = [];
-  let wasStopping = false;
-  const record = async (method: string, args: unknown[], run: () => Promise<any>, answerOf: (got: any) => Answer) => {
-    const entry: Entry = { method, args: JSON.parse(JSON.stringify(trimmed(args))) };
-    log.push(entry);
-    const before = hooks.now?.() ?? 0;
-    const got = await run();
-    entry.answer = JSON.parse(JSON.stringify(answerOf(got))) as Answer;
-    const advance = (hooks.now?.() ?? 0) - before;
-    if (advance) entry.answer.advance = advance;
-    if (!wasStopping && hooks.stopping?.()) { wasStopping = true; entry.answer.stop = true; }
-    return got;
-  };
-  const got = (g: any): Answer => (g.ok ? { ok: g.value ?? null } : { error: g.error });
-  const port = (inner: any) => {
-    const fallback: Record<string, (...a: any[]) => Promise<any>> = {
-      carryScreenshotLabel: async () => ({ ok: true, value: "none" }),
-      failedLog: async () => ({ ok: false, error: "no log" }),
-      cancelRuns: (repo: string, ids: number[]) => Promise.all(ids.map((id) => inner.cancelRun(repo, id))),
-    };
-    const out: Record<string | symbol, unknown> = { [RECORDING]: true };
-    for (const method of PORT_METHODS) {
-      out[method] = (...args: unknown[]) => record(method, args,
-        () => (inner[method] ? inner[method](...args) : fallback[method] ? fallback[method](...args) : Promise.resolve({ ok: false, error: `no ${method} in this fake` })),
-        method === "cancelRuns" ? (g) => ({ ok: g }) : got);
-    }
-    return out as any;
-  };
-  const store = (inner: any) => ({
-    [RECORDING]: true,
-    get: (taskId: string) => {
-      const value = inner.get(taskId);
-      log.push({ method: "storeGet", args: [taskId], answer: { ok: value ?? null } });
-      return value;
-    },
-    set: (taskId: string, rec: unknown) => {
-      log.push({ method: "storeSet", args: [taskId, JSON.parse(JSON.stringify(rec))], answer: { ok: null } });
-      inner.set(taskId, rec);
-    },
-  });
-  const event = (name: string, args: unknown[]) => { log.push({ method: `event:${name}`, args: JSON.parse(JSON.stringify(args)) }); };
-  return { log, port, store, event };
-}
 
 /** Answers Rust with what Bun was answered, and notes what Rust asked. */
 export function replay(recorded: Entry[]) {

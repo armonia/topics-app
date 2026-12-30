@@ -1,8 +1,8 @@
 /**
  * @covers RUSTSRV-05
- * Bun and Rust on the same inputs, for the lifecycle of a worktree: every case
- * runs the server's own function and the Rust driver, errors included. The
- * repositories and the databases are made here.
+ * The lifecycle of a worktree in Rust against what Bun did on the same inputs
+ * (`parity.lifecycle.cases.json`), errors included. The repositories and the
+ * databases are made here.
  *
  *   cargo build --release --manifest-path native/server-worktrees/Cargo.toml
  *   bun test native/server-worktrees/parity.lifecycle.test.ts
@@ -10,32 +10,16 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startDriver } from "./driver";
-import { gitEnv } from "../../tests/setup/bun-test-preload";
+import { recordedCases } from "../recorded";
 
-// Before any module of the server is loaded: nothing here may see a real home.
+// Nothing here may see a real home.
 const home = mkdtempSync(join(tmpdir(), "parity-life-home-"));
 process.env.TOPICS_HOME = home;
 process.env.TOPICS_WORKTREES_DIR = join(home, "worktrees");
-const [owner, ready, cap, platform, agent, setting, managers, stores, relocation, sidecars, archived, doors] = await Promise.all([
-  import("../../server/services/worktree-owner"),
-  import("../../server/services/worktree-ready"),
-  import("../../server/services/worktree-cap"),
-  import("../../server/services/worktree-platform"),
-  import("../../server/services/worktree-for-agent"),
-  import("../../server/lib/worktree-root-setting"),
-  import("../../server/services/worktree-manager"),
-  import("../../server/services/worktree-store"),
-  import("../../server/services/worktree-relocate"),
-  import("../../server/services/worktree-sidecars"),
-  import("../../server/services/archived-worktree"),
-  import("../../server/boot/worktree-register-wiring"),
-]);
-const { defaultRunGit } = await import("../../server/services/own-commits");
-const { worktreeDirtProbe } = await import("../../server/services/task-automerge");
 
 const driver = startDriver();
 const roots = [home];
@@ -57,9 +41,12 @@ afterAll(async () => {
 }, 60_000);
 
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value ?? null));
+const bunSaid = recordedCases(import.meta.path);
+/** Holds what the driver did to what Bun did. */
+const held = (key: string, value: unknown) => expect(value).toEqual(bunSaid.take(key));
 
 function sh(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { env: gitEnv(), cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { env: { ...process.env }, cwd, encoding: "utf8", stdio: "pipe" }).trim();
 }
 
 function commit(dir: string, file: string, content = file) {
@@ -76,7 +63,7 @@ const SCHEMA = `CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT NOT
 
 /** A repository, a database and a worktree root of their own. */
 function bench() {
-  const base = owner.canonicalPath(mkdtempSync(join(tmpdir(), "parity-life-")));
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "parity-life-")));
   roots.push(base);
   const repo = join(base, "repo");
   mkdirSync(repo);
@@ -93,57 +80,6 @@ function bench() {
 }
 type Bench = ReturnType<typeof bench>;
 
-const said = (err: any) => ({ error: err.message, ...(err instanceof managers.WorktreeOperationError ? { stderr: err.stderr, code: err.code } : {}) });
-
-/** The same operation the driver knows, on the manager of the server. */
-async function bun(b: Bench, op: string, args: any): Promise<any> {
-  process.env.TOPICS_WORKTREES_DIR = b.root;
-  const store = stores.createWorktreeStore(b.db);
-  const projectStore: any = { get: (id: string) => b.projects.find((p) => p.id === id) ?? null, list: () => b.projects };
-  const ctx: any = { db: b.db, broadcastToAll: () => {}, worktreeStore: store, projectStore };
-  const hooks: any = args.hookRefusal ? { run: async () => ({ ok: false, reason: args.hookRefusal }) } : undefined;
-  const manager = managers.createWorktreeManager(ctx, { projectStore, worktreeStore: store, hooks });
-  ctx.worktreeManager = manager;
-  const relocate = {
-    git: defaultRunGit,
-    root: () => b.root,
-    projects: () => b.projects,
-    rowAt: (path: string) => store.getByAbsPath(path),
-    namesFor: (id: string) => store.listNamesForProject(id),
-    createRow: (input: any) => {
-      const row = store.create({ ...input, baseRef: input.branchName });
-      store.update(row.id, { status: "ready" });
-      return { id: row.id };
-    },
-    setRowPath: (id: string, absPath: string) => store.update(id, { absPath }) !== null,
-    removeRow: (id: string) => manager.delete(id, { deleteBranch: false, includeForeign: true }),
-    liveInside: () => args.live === true,
-    taskActive: () => args.taskActive === true,
-    dirt: (path: string) => worktreeDirtProbe(path),
-  };
-  try {
-    switch (op) {
-      case "create": {
-        const made = await manager.create(args);
-        const row = await manager.awaitMaterialisation(made.id, 60_000);
-        return { row, setup: manager.setupResult(made.id) };
-      }
-      case "delete": return { removed: await manager.delete(args.id, args.options) };
-      case "restore": {
-        archived.beginArchivedWorktreeRemoval(b.db, args.id, args.ref)(true);
-        await archived.restoreArchivedWorktree(ctx, args.id);
-        return { restored: true };
-      }
-      case "check": return await relocation.checkRelocation(relocate, args.action, args.path);
-      case "run": return await relocation.runRelocation(relocate, args.action, args.path);
-      case "insert": return store.create(args);
-      case "update": return store.update(args.id, args.patch);
-      case "list": return store.list(args);
-    }
-  } catch (err) {
-    return said(err);
-  }
-}
 
 const rust = (b: Bench, op: string, args: any) => driver.call("worktreeManager", { db: b.file, root: b.root, projects: b.projects, op, ...args });
 
@@ -161,12 +97,16 @@ function scrub(b: Bench, value: unknown): any {
   );
 }
 
+/** Git's list of worktrees, read by the side under test. */
+type Listed = Array<Record<string, unknown>>;
+const listing = (b: Bench) => sh(b.repo, "worktree", "list", "--porcelain", "-z");
+
 /** The repository, the rows and the folders after an operation. */
-function state(b: Bench) {
+function state(b: Bench, listed: Listed) {
   const list = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((n) => !n.startsWith(".")).sort() : null);
   return {
     refs: sh(b.repo, "for-each-ref", "--format=%(refname)").split("\n"),
-    listed: owner.parseWorktreeList(sh(b.repo, "worktree", "list", "--porcelain", "-z")).map((w) => ({ ...w, head: null })),
+    listed: listed.map((w) => ({ ...w, head: null })),
     rows: b.db.query("SELECT * FROM worktrees ORDER BY name").all(),
     folders: list(join(b.root, "proj")),
     foreign: list(join(b.base, "elsewhere")),
@@ -252,28 +192,26 @@ const LIVES: Record<string, Step[]> = {
 describe("a life of a worktree, on real repositories", () => {
   for (const [name, steps] of Object.entries(LIVES)) {
     test(name, async () => {
-      const [ts, rs] = [bench(), bench()];
-      for (const step of steps) {
+      const rs = bench();
+      for (const [k, step] of steps.entries()) {
         if (typeof step === "function") {
-          step(ts);
           step(rs);
           continue;
         }
         const [op, args] = step;
         const of = (b: Bench) => (typeof args === "function" ? args(b) : args);
-        const wanted = await bun(ts, op, of(ts));
         const got = await rust(rs, op, of(rs));
-        expect(scrub(rs, got)).toEqual(scrub(ts, wanted));
-        expect(scrub(rs, state(rs))).toEqual(scrub(ts, state(ts)));
+        held(`${name}, step ${k}`, scrub(rs, got));
+        const listed = await driver.call<Listed>("parseWorktreeList", { text: listing(rs) });
+        held(`${name}, state after step ${k}`, scrub(rs, state(rs, listed)));
       }
-      ts.db.close();
       rs.db.close();
     }, 60_000);
   }
 });
 
 test("the rows of the store, conflicts included", async () => {
-  const [ts, rs] = [bench(), bench()];
+  const rs = bench();
   const input = { projectId: "p", name: "one", branchName: "b", baseRef: "main", mode: "branch", absPath: "/x/one" };
   const steps: Array<[string, (b: Bench) => any]> = [
     ["insert", () => input],
@@ -287,10 +225,9 @@ test("the rows of the store, conflicts included", async () => {
     ["list", () => ({ projectId: "p", status: "pending" })],
     ["list", () => ({ projectId: "q" })],
   ];
-  for (const [op, args] of steps) {
-    expect(scrub(rs, await rust(rs, op, args(rs)))).toEqual(scrub(ts, await bun(ts, op, args(ts))));
+  for (const [k, [op, args]] of steps.entries()) {
+    held(`store, step ${k}`, scrub(rs, await rust(rs, op, args(rs))));
   }
-  ts.db.close();
   rs.db.close();
 });
 
@@ -298,10 +235,10 @@ test("markers and locks", async () => {
   const b = bench();
   const wt = join(b.base, "elsewhere");
   sh(b.repo, "worktree", "add", "-q", "-b", "theirs", wt);
-  for (const path of [wt, b.repo, b.base, join(b.base, "missing", "deep")]) {
-    expect(await driver.call("canonicalPath", { path })).toBe(owner.canonicalPath(path));
-    expect(await driver.call("worktreeAdminDir", { path })).toBe(owner.worktreeAdminDir(path));
-    expect(await driver.call("readLockOffDisk", { path })).toEqual(plain(owner.readLockOffDisk(path)));
+  for (const [i, path] of [wt, b.repo, b.base, join(b.base, "missing", "deep")].entries()) {
+    held(`canonical path ${i}`, scrub(b, await driver.call("canonicalPath", { path })));
+    held(`admin folder ${i}`, scrub(b, await driver.call("worktreeAdminDir", { path })));
+    held(`lock off disk ${i}`, scrub(b, await driver.call("readLockOffDisk", { path })));
   }
   const markers = [
     { worktreeId: "w", projectId: "p", createdAt: "2026-01-01T00:00:00.000Z" },
@@ -311,24 +248,28 @@ test("markers and locks", async () => {
     { worktreeId: "w", projectId: "p", creator: null, session: "s" },
     {},
   ];
-  for (const marker of markers) {
-    expect(await driver.call("parseOwnerMarker", { marker })).toEqual(plain(owner.parseOwnerMarker(marker)));
+  for (const [i, marker] of markers.entries()) {
+    held(`owner marker ${i}`, await driver.call("parseOwnerMarker", { marker }));
   }
   const full: any = { worktreeId: "w", projectId: "p", createdAt: "2026-01-01T00:00:00.000Z", creator: "claude-code", session: { id: "s", transcript: join(b.base, "t.jsonl") } };
   expect(await driver.call("writeOwnerMarker", { path: wt, marker: full })).toBe(true);
-  expect(plain(owner.readOwnerMarker(wt))).toEqual(full);
-  const file = join(owner.worktreeAdminDir(wt)!, owner.OWNER_MARKER_FILE);
+  const markerName = bunSaid.take<string>("the name of the owner marker");
+  const file = join((await driver.call<string>("worktreeAdminDir", { path: wt }))!, markerName);
   const written = readFileSync(file, "utf8");
-  owner.writeOwnerMarker(wt, full);
-  expect(written).toBe(readFileSync(file, "utf8"));
+  expect(JSON.parse(written)).toEqual(full);
+  held("the owner marker as written", scrub(b, written));
+  const mark = async (marker: unknown) => expect(await driver.call("writeOwnerMarker", { path: wt, marker })).toBe(true);
 
   const now = Date.parse("2026-06-01T00:00:00.000Z");
+  let asked = 0;
   const facts = async () => {
     const got = await driver.call<any>("readClaudeCodeLockFacts", { path: wt, reason: "claude-code:s", abandonDays: 7, now });
-    const wanted = plain(await owner.readClaudeCodeLockFacts(defaultRunGit, wt, "claude-code:s", 7, now));
-    expect({ ...got, transcriptIdleMs: Math.round((got.transcriptIdleMs ?? -1) / 10) }).toEqual({ ...wanted, transcriptIdleMs: Math.round((wanted.transcriptIdleMs ?? -1) / 10) });
-    expect(await driver.call("claudeCodeLockVerdict", wanted)).toEqual(owner.claudeCodeLockVerdict(wanted));
-    return owner.claudeCodeLockVerdict(wanted).lift;
+    const rounded = (f: any) => ({ ...f, transcriptIdleMs: Math.round((f.transcriptIdleMs ?? -1) / 10) });
+    const n = asked++;
+    held(`lock facts ${n}`, scrub(b, rounded(got)));
+    const verdict = bunSaid.take<{ lift: boolean }>(`lock verdict ${n}`);
+    expect(await driver.call("claudeCodeLockVerdict", got)).toEqual(verdict);
+    return verdict.lift;
   };
   expect(await facts()).toBe(false);
   writeFileSync(join(b.base, "t.jsonl"), "{}");
@@ -338,26 +279,26 @@ test("markers and locks", async () => {
   expect(await facts()).toBe(true);
   // `worktree-hook.sh` writes the date with no milliseconds.
   for (const [createdAt, lifted] of [["2026-01-01T00:00:00Z", true], ["2026-05-31T12:00:00Z", false], ["", false], ["2026-13-01T00:00:00Z", false]] as const) {
-    owner.writeOwnerMarker(wt, { ...full, createdAt });
+    await mark({ ...full, createdAt });
     expect(await facts()).toBe(lifted);
   }
-  owner.writeOwnerMarker(wt, full);
+  await mark(full);
   writeFileSync(join(wt, "new.txt"), "x");
   expect(await facts()).toBe(false);
 
-  for (const reason of ["topics:x", "claude-code:s", "a reason\nwith two lines", ""]) {
+  for (const [i, reason] of ["topics:x", "claude-code:s", "a reason\nwith two lines", ""].entries()) {
     sh(b.repo, "worktree", "lock", "--reason", reason, wt);
-    expect(await driver.call("readLockOffDisk", { path: wt })).toEqual(plain(owner.readLockOffDisk(wt)));
+    held(`lock ${i}, off disk`, scrub(b, await driver.call("readLockOffDisk", { path: wt })));
     const text = sh(b.repo, "worktree", "list", "--porcelain", "-z");
-    expect(await driver.call("parseWorktreeList", { text })).toEqual(plain(owner.parseWorktreeList(text)));
+    held(`lock ${i}, listed`, scrub(b, await driver.call("parseWorktreeList", { text })));
     const lifted = await driver.call("unlockOwned", { repo: b.repo, path: wt });
-    if (lifted) sh(b.repo, "worktree", "lock", "--reason", reason, wt);
-    expect(lifted).toBe(await owner.unlockOwned(defaultRunGit, b.repo, wt, owner.lockLiftRule(defaultRunGit, () => 7)));
+    held(`lock ${i}, lifted`, lifted);
     if (!lifted) sh(b.repo, "worktree", "unlock", wt);
   }
 
-  const door = doors.createRegistrationDoor({ worktreeManager: { worktreesDir: () => b.root } } as any).deps();
-  for (const path of [wt, b.repo, b.base]) expect(await driver.call("headBranch", { path })).toBe(await door.headBranch(path));
+  for (const [i, path] of [wt, b.repo, b.base].entries()) {
+    held(`head branch ${i}`, await driver.call("headBranch", { path }));
+  }
 });
 
 test("the cap", async () => {
@@ -366,15 +307,14 @@ test("the cap", async () => {
     at("b", "p", 2), at("a", "p", 2), at("c", "p", 1), at("d", "p", 0, { exempt: true }), at("e", "p", 0, { status: "error" }),
     at("f", "p", 0, { inRoot: false }), at("g", "p", 0, { status: "pending" }), at("h", "q", 1), at("i", "q", 0), at("l", "a", 1), at("m", "a", 0),
   ];
-  for (const max of [0, 1, 2, 4, 9]) expect(await driver.call("planOverCap", { rows, max })).toEqual(plain(cap.planOverCap(rows, max)));
+  for (const max of [0, 1, 2, 4, 9]) held(`over a cap of ${max}`, await driver.call("planOverCap", { rows, max }));
 });
 
 test("the rules of Windows", async () => {
   for (const windows of [true, false]) {
-    const os = windows ? "win32" : "linux";
-    expect(await driver.call("worktreeGitArgs", { args: ["worktree", "add"], windows })).toEqual(platform.worktreeGitArgs(["worktree", "add"], os));
+    held(`git arguments, windows ${windows}`, await driver.call("worktreeGitArgs", { args: ["worktree", "add"], windows }));
     for (const [code, text] of [["EBUSY", ""], ["EPERM", ""], ["ENOENT", ""], [undefined, "Permission denied"], [undefined, "Access is denied."], [undefined, "not empty"]]) {
-      expect(await driver.call("removalMeansAlive", { code, text, windows })).toBe(platform.removalMeansAlive({ code, message: text }, os));
+      held(`removal ${code} ${text}, windows ${windows}`, await driver.call("removalMeansAlive", { code, text, windows }));
     }
   }
 });
@@ -388,37 +328,37 @@ test("what a new checkout gets from its project", async () => {
     '{"setup":{"command":"x","args":["a",1]},"archive":{"command":"x","args":[],"timeoutMs":9e9}}',
   ];
   // `run` is read by nobody on the server: Rust leaves it out.
-  const config = () => plain({ ...ready.readWorktreeProjectConfig(b.repo), run: undefined });
-  expect(await driver.call("readWorktreeProjectConfig", { path: b.repo })).toEqual(config());
+  held("project config, no file", await driver.call("readWorktreeProjectConfig", { path: b.repo }));
   mkdirSync(join(b.repo, ".topics"));
   const file = join(b.repo, ".topics", "worktree.json");
-  for (const text of configs) {
+  for (const [i, text] of configs.entries()) {
     writeFileSync(file, text);
-    expect(await driver.call("readWorktreeProjectConfig", { path: b.repo })).toEqual(config());
+    held(`project config ${i}`, await driver.call("readWorktreeProjectConfig", { path: b.repo }));
   }
   const lines = Array.from({ length: 30 }, (_, i) => `console.log(${i})`).join(";");
-  for (const setup of [
+  const anyBun = (v: unknown) => scrub(b, JSON.parse(JSON.stringify(v).replaceAll(JSON.stringify(process.execPath).slice(1, -1), "BUN")));
+  for (const [i, setup] of [
     { command: process.execPath, args: ["-e", `${lines};console.error("port "+process.env.TOPICS_PORT)`] },
     { command: process.execPath, args: ["-e", "process.exit(3)"] },
     { command: process.execPath, args: ["-e", "setTimeout(()=>{},20000)"], timeoutMs: 700 },
-  ]) {
+  ].entries()) {
     writeFileSync(file, JSON.stringify({ setup }));
-    expect(await driver.call<any>("runWorktreeCommand", { project: b.repo, path: b.repo, port: 20001 })).toEqual({ Ok: plain(await ready.runWorktreeCommand(b.repo, setup, 20001)) });
+    held(`setup command ${i}`, anyBun(await driver.call<any>("runWorktreeCommand", { project: b.repo, path: b.repo, port: 20001 })));
   }
 
   const known = ["/w/one", "/w/two", "/w/one", ...Array.from({ length: 400 }, (_, i) => `/w/${i}`)];
-  for (const path of known) expect(await driver.call("worktreePort", { path, known })).toBe(ready.worktreePort(path, known));
-  expect(await driver.call("worktreePort", { path: "/not/known", known })).toBe(ready.worktreePort("/not/known", known));
+  const ports: unknown[] = [];
+  for (const path of [...known, "/not/known"]) ports.push(await driver.call("worktreePort", { path, known }));
+  held("the ports", ports);
 }, 60_000);
 
 test("the files of .worktreeinclude", async () => {
   const b = bench();
-  const targets = () => [mkdtempSync(join(b.base, "bun-")), mkdtempSync(join(b.base, "rust-"))] as const;
+  let round = 0;
   const compare = async () => {
-    const [ts, rs] = targets();
-    const wanted = await ready.copyWorktreeIncludes(b.repo, ts).catch((err) => ({ error: err.message }));
-    expect(await driver.call("copyWorktreeIncludes", { project: b.repo, path: rs })).toEqual(plain(wanted));
-    return wanted as { copied: string[]; skipped: string[] };
+    const wanted = bunSaid.take<{ copied: string[]; skipped: string[] }>(`includes ${round++}`);
+    expect(await driver.call("copyWorktreeIncludes", { project: b.repo, path: mkdtempSync(join(b.base, "rust-")) })).toEqual(wanted);
+    return wanted;
   };
   expect((await compare()).copied).toEqual([]);
   writeFileSync(join(b.repo, ".env"), "secret");
@@ -436,10 +376,11 @@ test("the sidecars", async () => {
   const b = bench();
   const inside = (...rest: string[]) => join(b.base, ...rest);
   const crate = ["desktop-tauri", "src-tauri"];
+  let round = 0;
   const step = async (name: string) => {
-    const wanted = await sidecars.provisionTauriSidecars(b.repo, inside(`bun-${name}`));
-    expect(await driver.call("provisionTauriSidecars", { project: b.repo, path: inside(`rust-${name}`) })).toBe(wanted.status);
-    return wanted.status;
+    const wanted = bunSaid.take<string>(`sidecars ${round++}: ${name}`);
+    expect(await driver.call("provisionTauriSidecars", { project: b.repo, path: inside(`rust-${name}`) })).toBe(wanted);
+    return wanted;
   };
   expect(await step("bare")).toBe("no-crate");
   for (const side of ["bun", "rust"]) mkdirSync(inside(`${side}-wt`, ...crate), { recursive: true });
@@ -454,14 +395,14 @@ test("the sidecars", async () => {
 test("the project of an agent and its cargo folder", async () => {
   const projects: Record<string, string> = { "/a": "pa" };
   const worktrees: Record<string, string> = { "/w": "pw", "/a": "no" };
-  const lookup: any = { getByPath: (p: string) => (projects[p] ? { id: projects[p] } : null), getByAbsPath: (p: string) => (worktrees[p] ? { projectId: worktrees[p] } : null) };
   for (const c of [{ cwd: "/a" }, { cwd: "/x", parentCwd: "/w", topicCwd: "/a" }, { cwd: "", parentCwd: null, topicCwd: "/x" }, {}, { cwd: "/x", topicCwd: "/y" }]) {
-    expect(await driver.call("resolveAgentProject", { ...c, projects, worktrees })).toEqual(plain(agent.resolveAgentProject(c, lookup)));
+    held(`agent project ${JSON.stringify(c)}`, await driver.call("resolveAgentProject", { ...c, projects, worktrees }));
   }
   const root = join(home, "worktrees");
   for (const slug of ["topics-app", "a b/c", "..", "", "è1"]) {
     for (const mode of ["shared", "per-worktree"] as const) {
-      expect(await driver.call("cargoTargetDir", { shared: mode === "shared", root, slug })).toBe(agent.cargoTargetEnv({ mode, root, slug }).CARGO_TARGET_DIR ?? null);
+      const underHome = (v: unknown) => JSON.parse(JSON.stringify(v ?? null).replaceAll(JSON.stringify(home).slice(1, -1), "HOME"));
+      held(`cargo folder ${slug} ${mode}`, underHome(await driver.call("cargoTargetDir", { shared: mode === "shared", root, slug })));
     }
   }
 });
@@ -477,11 +418,9 @@ test("which folder may hold the worktrees", async () => {
   const system = process.platform === "win32" ? [process.env.SystemRoot!, join(process.env.ProgramFiles!, "x"), "C:\\", "C:/wt", "\\wt"] : ["/", "/usr/x", "/home", "/home/x/wt", "/private/tmp/x", "/opt", "/opt/x"];
   const raws = ["", " ", "wt", "./wt", "~", "~/", "~/wt/", "~/a/../wt", own, join(own, "wt"), b.base, osTmp, join(osTmp, "x"), full, empty, b.repo, join(b.repo, "wt"), ...system];
   // The folders of this test sit in the temporary area: on Unix `/tmp` itself is refused anyway.
-  for (const raw of raws) {
+  for (const [i, raw] of raws.entries()) {
     for (const isTopicsRoot of [true, false]) {
-      const facts = { projectPaths: [b.repo, ""], nonEmpty: (p: string) => existsSync(p) && readdirSync(p).length > 0, isTopicsRoot: () => isTopicsRoot };
-      const wanted = { normalized: setting.normalizeWorktreeRoot(raw, own, { osTmp }), checked: setting.worktreeRootRefusal(raw, facts, { home: own, osTmp }) };
-      expect(await driver.call("worktreeRoot", { raw, home: own, osTmp, projectPaths: [b.repo, ""], isTopicsRoot })).toEqual(plain(wanted));
+      held(`root ${i}, ours ${isTopicsRoot}`, scrub(b, await driver.call("worktreeRoot", { raw, home: own, osTmp, projectPaths: [b.repo, ""], isTopicsRoot })));
     }
   }
 });

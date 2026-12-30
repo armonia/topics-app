@@ -1,6 +1,8 @@
 /**
  * Group g2 (tool rows, views, text helpers, slash commands, tab links): the same
- * inputs through Bun's functions and through the Rust driver, errors included.
+ * inputs through the `shared/*` functions and through the Rust driver, errors
+ * included. For HTML escaping, secret redaction and slash commands, which only
+ * the Bun server had, Rust is held to its recorded answers (`g2.cases.json`).
  *
  *   bun test ./parity/g2.test.ts
  *
@@ -10,10 +12,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { escapeHtml } from "../../../server/lib/escape-html";
-import { redactDeep, redactSecrets } from "../../../server/lib/secret-redaction";
-import * as slash from "../../../server/lib/slash-command-source";
-import { readCliCommandList } from "../../../server/providers/claude/events";
 import { readableErrorText } from "../../../shared/error-text";
 import { VIEWS_EN } from "../../../shared/i18n-views-en";
 import { VIEWS_IT } from "../../../shared/i18n-views-it";
@@ -34,6 +32,7 @@ import * as format from "../../../shared/views-format";
 import { rankColumns } from "../../../shared/views-table";
 import { groupStepsByDay } from "../../../shared/views-timeline";
 import * as util from "../../../shared/views-util";
+import { recordedCases } from "../../recorded";
 import { bunSide, startDriver, type Answer } from "./harness";
 
 let driver: ReturnType<typeof startDriver>;
@@ -67,6 +66,28 @@ async function same(fn: string, args: unknown[], run: () => unknown) {
   expect({ fn, args, answer: got }).toEqual({ fn, args, answer: expected });
 }
 
+const cases = recordedCases(import.meta.path, { root });
+const hidden = (value: unknown) => JSON.stringify(value ?? null, (_k, v) =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v).replaceAll(root, "{{root}}");
+const keyOf = (value: unknown) => Bun.hash(hidden(value)).toString(36);
+/** An answer as a case keeps it: a long one as its hash. */
+const kept = (answer: unknown) => {
+  const text = hidden(answer);
+  return text.length > 200 ? { hash: Bun.hash(text).toString(36), length: text.length } : JSON.parse(text.replaceAll("{{root}}", root));
+};
+/** A folder lists in the order of its file system: a listing is compared sorted. */
+function unlisted(fn: string, answer: Answer): Answer {
+  if (fn !== "slash.listSlashCommandFiles" || !("ok" in answer)) return answer;
+  return { ok: (answer.ok as unknown[]).map((entry) => JSON.stringify(entry)).sort().map((text) => JSON.parse(text)) };
+}
+/** What only the Bun server answered (`g2.cases.json`), Rust on the same input. */
+async function recorded(fn: string, args: unknown[]) {
+  const want = cases.take(`${fn} ${keyOf(args)}`);
+  const got = unlisted(fn, await driver.call(fn, ...args));
+  compared++;
+  expect({ fn, args, answer: kept(got) }).toEqual({ fn, args, answer: want });
+}
+
 /** A function that returns its input when there is nothing to do. */
 const byRef = (fn: (v: any) => unknown, input: unknown) => () => {
   const value = fn(input);
@@ -87,7 +108,7 @@ const ODD = ["", " ", "a", "é", "😀", "\u00a0", "\ufeff", "\u0085", "\u2028",
 
 describe("escape_html and secret_redaction", () => {
   test("escape", async () => {
-    for (const s of ["", `<a href="x">&'y'</a>`, "&amp;", "città 😀 <>"]) await same("escape_html.escapeHtml", [s], () => escapeHtml(s));
+    for (const s of ["", `<a href="x">&'y'</a>`, "&amp;", "città 😀 <>"]) await recorded("escape_html.escapeHtml", [s]);
   });
 
   const TOKENS = [
@@ -98,7 +119,7 @@ describe("escape_html and secret_redaction", () => {
   ];
   test("redactSecrets on the cases of the Bun test and on random lines", async () => {
     const fixed = ["sshpass -p 'S3gr3ta!' ssh u@h", "curl -H 'Authorization: Bearer abc.def' https://x", "mysql -u root -pSuperSecret db", "mysql -p", "git log -p", "grep -p foo"];
-    for (const s of [...fixed, ...Array.from({ length: 4000 }, () => glue(TOKENS, 9))]) await same("secret_redaction.redactSecrets", [s], () => redactSecrets(s));
+    for (const s of [...fixed, ...Array.from({ length: 4000 }, () => glue(TOKENS, 9))]) await recorded("secret_redaction.redactSecrets", [s]);
   }, 60_000);
 
   test("redactDeep keeps the reference, stops at depth 16, and masks an own `__proto__` key", async () => {
@@ -111,7 +132,7 @@ describe("escape_html and secret_redaction", () => {
       { a: "ok", b: [1, "--password=x", { c: "Authorization: Basic zzz" }] }, { a: { b: "nothing" } }, { "2": "--pass x", z: 1, "1": "y" },
       JSON.parse('{"__proto__":"--pass secret","a":1}'),
     ];
-    for (const c of cases) await same("secret_redaction.redactDeep", [c], byRef(redactDeep, c));
+    for (const c of cases) await recorded("secret_redaction.redactDeep", [c]);
   });
 });
 
@@ -153,34 +174,33 @@ describe("slash_command_source", () => {
     "../etc/passwd", "a/b", "a\\b", "..", ".", "", "1digit", "a b", "a".repeat(128), "a".repeat(129), "é", "recap\n"];
 
   test("names, folders, sources, listing", async () => {
-    for (const n of NAMES) await same("slash.isValidSlashCommandName", [n], () => slash.isValidSlashCommandName(n));
+    for (const n of NAMES) await recorded("slash.isValidSlashCommandName", [n]);
     for (const h of [home, join(root, "hubhome"), join(root, "badhome"), join(root, "none"), home + "/", "relative/../x"]) {
       for (const c of [cwd, root, "rel"]) {
-        await same("slash.commandDirs", [h, c], () => slash.commandDirs(h, c));
-        await same("slash.listSlashCommandFiles", [h, c], () => slash.listSlashCommandFiles({ home: h, cwd: c }));
-        await same("slash.disabledSkillNames", [h, c], () => [...slash.disabledSkillNames(h, c)].sort());
+        await recorded("slash.commandDirs", [h, c]);
+        await recorded("slash.listSlashCommandFiles", [h, c]);
+        await recorded("slash.disabledSkillNames", [h, c]);
       }
-      await same("slash.skillDirs", [h], () => slash.skillDirs(h));
+      await recorded("slash.skillDirs", [h]);
     }
     for (const n of [...NAMES, "hubbed", "ignored"]) {
       for (const h of [home, join(root, "hubhome")]) {
-        await same("slash.readSlashCommandSource", [n, h, cwd, null], () => slash.readSlashCommandSource(n, { home: h, cwd }));
+        await recorded("slash.readSlashCommandSource", [n, h, cwd, null]);
       }
     }
     // The limit counts UTF-16 units, the odd one in the middle of a pair.
-    for (const max of [0, 10, 51, 52, 1000]) await same("slash.readSlashCommandSource", ["big", home, cwd, max], () => slash.readSlashCommandSource("big", { home, cwd, maxBytes: max }));
+    for (const max of [0, 10, 51, 52, 1000]) await recorded("slash.readSlashCommandSource", ["big", home, cwd, max]);
   });
 
   test("the lists of the engines, and whether a name is known", async () => {
-    slash.resetCliSlashCommands();
     await driver.call("slash.resetCliSlashCommands");
     const ask = async () => {
       for (const s of ["s1", "s2", "", null]) for (const p of ["claude-code", "acp"]) for (const pr of ["/p", "/q", "", null]) {
-        await same("slash.engineCommandsFor", [s, p, pr], () => slash.engineCommandsFor({ sessionKey: s, provider: p, projectPath: pr }));
+        await recorded("slash.engineCommandsFor", [s, p, pr]);
       }
       for (const n of ["recap", "bundled", "other", "local", "projskill", "go", "off", "x:y", "tmp", "../x"]) {
         for (const c of [cwd, "", null]) for (const k of ["s1", "s9", "", null]) {
-          await same("slash.isKnownSlashCommand", [n, home, c, k], () => slash.isKnownSlashCommand(n, { home, cwd: c, cliSessionKey: k }));
+          await recorded("slash.isKnownSlashCommand", [n, home, c, k]);
         }
       }
     };
@@ -193,13 +213,11 @@ describe("slash_command_source", () => {
     ];
     await ask();
     for (const [key, line] of lines) {
-      slash.recordCliSlashCommands(key, line);
-      await driver.call("slash.recordCliSlashCommands", key, line, readCliCommandList(line));
+      await driver.call("slash.recordCliSlashCommands", key, line, cases.take(`list ${keyOf(line)}`));
       await ask();
     }
     const acp = [{ name: "plan", description: "" }, { name: "bad name" }];
     for (const [k, c, p, pr] of [["s2", acp, "acp", "/q"], ["s2", [{ name: "plan", description: "new" }], "acp", null], ["s2", [{ name: "plan", description: "" }], "acp", "/q"], ["s2", [], "acp", "/q"]] as const) {
-      slash.recordEngineCommands(k, c, { provider: p, projectPath: pr });
       await driver.call("slash.recordEngineCommands", k, c, p, pr);
       await ask();
     }

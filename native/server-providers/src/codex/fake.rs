@@ -115,9 +115,16 @@ impl CodexHost for FakeHost {
         self.spec["spawnedChild"] == true
     }
 
-    /// The raw form of an `ask_user_question` call, nothing else.
+    /// The real detector; no script carries card approvals to clean.
     fn detect_user_input(&self, name: &str, input: Option<&Map<String, Value>>) -> Option<UserInputSchema> {
-        name.ends_with("ask_user_question").then(|| UserInputSchema::Raw { raw_input: input.cloned().map_or(Value::Null, Value::Object) })
+        struct NoIds;
+        impl crate::openai::ports::ApproveTaskIds for NoIds {
+            fn clean(&self, _: &Value) -> Vec<String> {
+                Vec::new()
+            }
+        }
+        let input = input.map_or(Value::Null, |m| Value::Object(m.clone()));
+        crate::openai::ask_user::detect_user_input_request(name, &input, &NoIds)
     }
 
     fn fresh_session_preamble(&self, _session_key: &str, history: &[ChatMessage]) -> String {

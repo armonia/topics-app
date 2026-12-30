@@ -1,44 +1,68 @@
 /**
- * The queues in Rust against the Bun code they replace: heavy commands, the
- * broker of their places, one job at a time per key, the `[slot]` lines, the
- * integration rounds and the late answer of a closed turn. The same question to
- * both, the same answer, errors included.
+ * The queues in Rust, held to what the Bun code they replace answered to the
+ * same questions, errors included (recorded in `parity-queues.cases.json`, long
+ * answers as hashes): heavy commands, the broker of their places, one job at a
+ * time per key, the `[slot]` lines, the integration rounds and the late answer
+ * of a closed turn.
  *
  *   cargo build --manifest-path native/server-capacity/Cargo.toml
  *   bun test ./native/server-capacity/parity-queues.test.ts
  *
  * @covers RUSTSRV-01
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
+import { recordedCases } from "../recorded";
 import * as slot from "../../shared/slot-acquired";
-import CASES from "../../server/lib/heavy-command.cases.json";
-import { heavyLabel, isHeavyCommand } from "../../server/lib/heavy-command";
-import { admits, HEAVY_SLOT_DEFAULTS } from "../../server/services/heavy-slot";
-import { acquireHeavySlotForCommand, createDefaultHeavySlotBroker } from "../../server/services/heavy-slot-default";
-import { DEFAULT_COLLECT_MS, DEFAULT_MAX_BATCH } from "../../server/services/integration-queue";
-import type { TurnEndInfo } from "../../server/providers/stop-reason";
-import type { ContentBlock } from "../../server/types";
-import {
-  brokerInBun, commandPlaceInBun, endWords, integrationInBun, lateInBun, serialInBun, startQueuesDriver, waitsPast,
-  type BrokerStep, type LateQuestion, type LateStep, type PlaceQuestion, type SerialJob, type World,
-} from "./driver-queues";
+import CASES from "../turn-host/src/heavy-command.cases.json";
+import { startQueuesDriver, type BrokerStep, type LateQuestion, type LateStep, type PlaceQuestion, type SerialJob, type TurnEndInfo, type ContentBlock, type World } from "./driver-queues";
 import type { Question } from "./driver-capacity";
 
 let driver: ReturnType<typeof startQueuesDriver>;
-const env = { ...process.env };
 beforeAll(() => { driver = startQueuesDriver(); });
-afterAll(() => {
-  driver?.stop();
-  for (const key of ["TOPICS_HEAVY_MAX_WAIT_MS", "BUN_PORT", "PORT"]) {
-    if (env[key] === undefined) delete process.env[key];
-    else process.env[key] = env[key];
-  }
-});
+afterAll(() => { driver?.stop(); });
 
-/** What Bun puts on the wire: half a surrogate pair goes out as U+FFFD. */
-const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null), (_, v) => (typeof v === "string" ? v.toWellFormed() : v));
-async function same(question: Question, expected: unknown): Promise<void> {
-  expect(await driver.ask(question), JSON.stringify(question)).toEqual(wire(expected));
+const cases = recordedCases(import.meta.path);
+let current = "";
+const test = (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout);
+/** Keys sorted, so that a hash does not hang on their order. */
+const canon = (v: unknown): unknown => (Array.isArray(v) ? v.map(canon)
+  : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canon(x)])) : v);
+const sha = (value: unknown) => new Bun.CryptoHasher("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 12);
+/** A long answer is kept and compared as a hash. */
+const squash = (v: unknown) => (JSON.stringify(v).length > 60 ? `#${sha(canon(v))}` : v);
+
+/** Holds one of Rust's answers to what was recorded for `key`. */
+function held(key: string, answer: unknown, told: string): void {
+  const want = cases.take(key);
+  if (!Bun.deepEquals(squash(answer), want)) expect({ told, answer: squash(answer) }).toEqual({ told, answer: want });
+}
+/** Asks Rust and holds the answer to the one Bun gave to the same question. Gives it back. */
+async function same(question: Question): Promise<any> {
+  const answer = await driver.ask(question);
+  held(`${current}: ${sha(question)}`, answer, JSON.stringify(question));
+  return answer;
+}
+
+const rules = new Map<string, unknown>();
+/** A sentence another slice writes: recorded once, and asked for many times. */
+function rule(key: string): any {
+  if (!rules.has(key)) rules.set(key, cases.take(key));
+  return rules.get(key);
+}
+
+/** The sentences the other slices write for the ends of these steps. */
+function endWords(steps: LateStep[]) {
+  const classified: Record<string, TurnEndInfo> = {};
+  const notices: Record<string, string | null> = {};
+  for (const step of steps) {
+    const info: TurnEndInfo | undefined = step.on === "error" ? (classified[step.text!] = rule(`classify ${step.text}`)) : step.message?.turnEnd;
+    if (!info) continue;
+    for (const resumes of [true, false]) {
+      const key = JSON.stringify([info.end, info.cause ?? null, info.detail ?? null, resumes]);
+      notices[key] = rule(`notice ${key}`);
+    }
+  }
+  return { classified, notices };
 }
 
 /** A fixed sequence: a red is the same red at the next run. */
@@ -60,7 +84,7 @@ function sequence(seed: number) {
   };
 }
 
-test("the constants", () => same({ ask: "constants" }, { HEAVY_SLOT_DEFAULTS, DEFAULT_MAX_BATCH, DEFAULT_COLLECT_MS }));
+test("the constants", () => same({ ask: "constants" }));
 
 const QUOTING = [
   "git grep \"cargo test\"",
@@ -102,11 +126,12 @@ test("which commands are heavy, and their label", async () => {
     for (let n = 1 + r.below(6); n > 0; n--) text += r.pick(words) + r.pick(glue);
     commands.push(text);
   }
-  const expected = commands.map((c) => [isHeavyCommand(c), heavyLabel(c)] as const);
-  const heavy = expected.filter(([yes]) => yes).length;
+  const got = (await driver.ask({ ask: "commands", commands })) as [boolean, string][];
+  const heavy = got.filter(([yes]) => yes).length;
   expect(Math.min(heavy, commands.length - heavy)).toBeGreaterThan(1000);
-  const got = (await driver.ask({ ask: "commands", commands })) as unknown[];
-  expected.forEach((answer, i) => expect(got[i], JSON.stringify(commands[i])).toEqual(answer));
+  // In one case, in the order of the commands.
+  const want = cases.take<[boolean, string][]>(`commands ${sha(commands)}`);
+  commands.forEach((command, i) => expect(got[i], JSON.stringify(command)).toEqual(want[i]!));
 });
 
 test("the `[slot]` lines, printed and read back", async () => {
@@ -123,13 +148,8 @@ test("the `[slot]` lines, printed and read back", async () => {
       slot.slotQueuedAgainLine(label, r.pick(runs), pid, group), "noise 🙂", "[slot] waiting", " [slot] waiting x", "[slot] acquired x: ٣ s in the queue", "\r", "",
     ];
     const text = Array.from({ length: r.below(6) }, () => r.pick(lines)).join(r.pick(["\n", "\n", " ", "\r\n"]));
-    const expected = {
-      waiting: slot.slotWaitingLine(label), acquired: slot.slotAcquiredLine(label, queuedMs, given), again: slot.slotQueuedAgainLine(label, given ?? "", pid, group),
-      hasWaiting: slot.hasSlotWaiting(text), queued: slot.parseSlotAcquired(text), run: slot.parseSlotRun(text),
-      queuedAgain: slot.findSlotQueuedAgain(text, given ?? ""), reacquired: slot.findSlotReacquired(text, given ?? ""),
-    };
-    if (expected.queuedAgain) found += 1;
-    await same({ ask: "slotLines", label, queuedMs, run: given, pid, group, text }, expected);
+    const answer = await same({ ask: "slotLines", label, queuedMs, run: given, pid, group, text });
+    if (answer.queuedAgain) found += 1;
   }
   expect(found).toBeGreaterThan(50);
 });
@@ -142,7 +162,7 @@ describe("the places of heavy commands", () => {
       const [held, warming] = [r.below(6), r.below(6)];
       const mem = r.chance(0.1) ? null : r.chance(0.3) ? r.pick([0, 0.25, 0.75, 1.25, 1.45, 1.5, 2.35, 5.5, 5.95, 5.75, 6, 9.5]) : r.number(-1, 40, r.pick([0, 1, 2, 5]));
       const cpu = r.chance(0.1) ? null : r.pick([0, 84.5, 85, 85.4, 85.5, 86.5, 99.49, 100, r.number(0, 130, 2)]);
-      await same({ ask: "admits", held, warming, mem, cpu, config }, admits(held, { availableMemGB: mem, cpuPct: cpu }, { ...HEAVY_SLOT_DEFAULTS, ...config }, warming));
+      await same({ ask: "admits", held, warming, mem, cpu, config });
     }
   });
 
@@ -170,9 +190,7 @@ describe("the places of heavy commands", () => {
       }
       steps.push({ do: "status" });
       const question = { now: 1_767_000_000_000 + r.below(1e9), config, steps };
-      const expected = brokerInBun(question);
-      for (const answer of expected) if (answer && typeof answer === "object" && "state" in answer) states.add(answer.state === "waiting" ? answer.reason.replace(/[\d.]+/g, "n") : "granted");
-      await same({ ask: "broker", ...question }, expected);
+      for (const answer of await same({ ask: "broker", ...question })) if (answer && typeof answer === "object" && "state" in answer) states.add(answer.state === "waiting" ? answer.reason.replace(/[\d.]+/g, "n") : "granted");
     }
     expect([...states].sort()).toEqual([
       "cpu busy (n%)", "granted", "memory critical (n GB available)", "memory for n checks already taken (n GB available)", "memory low (n GB available)",
@@ -186,20 +204,18 @@ describe("the places of heavy commands", () => {
     const gone = Bun.spawn([process.execPath, "--version"], { stdout: "ignore" });
     await gone.exited;
     const pids = [process.pid, process.ppid, gone.pid, 99_999_999, 2 ** 31, 2 ** 40];
-    const broker = createDefaultHeavySlotBroker();
-    for (const pid of pids) broker.request({ label: "x", pid });
-    const { held, waiting } = broker.status();
-    const alive = [...held, ...waiting].map((x) => x.pid!).sort((a, b) => a - b);
+    // Which of these Bun's broker kept, by position: the numbers are this run's.
+    const kept = cases.take<number[]>("alive");
+    const alive = kept.map((i) => pids[i]!).sort((a, b) => a - b);
     expect(alive).toContain(process.pid);
-    await same({ ask: "alive", pids }, alive);
+    expect(await driver.ask({ ask: "alive", pids })).toEqual(alive);
   });
 
   test("how long a command waits, from any text in the environment", async () => {
     for (const raw of [undefined, "", " ", "0", "-0", "-1", "1", "1.9", "0.5", " 1500 ", "1500.9", "10m", "0x10", "1e3", "Infinity", "NaN", "\ufeff7", "+8", "1_000", "600000"]) {
       const ms = (await driver.ask({ ask: "maxWait", raw })) as number;
-      // Under the limit Bun asks again, at the limit it leaves the line; at zero it never asks.
-      expect(await waitsPast(raw, ms), `${raw}: ${ms}`).toBe(false);
-      if (ms > 0) expect(await waitsPast(raw, ms - 1), `${raw}: ${ms} - 1`).toBe(true);
+      // The limit Bun read from the same text (checked from outside when it was recorded).
+      expect(ms, `${raw}`).toBe(cases.take<number>(`maxWait ${JSON.stringify(raw ?? null)}`));
     }
   });
 
@@ -211,7 +227,7 @@ describe("the places of heavy commands", () => {
             // With no server nobody is left waiting: that stop has nothing to stop.
             if (stop === "wait" && (raw === "0" || !base || base === "throw")) continue;
             const question: PlaceQuestion = { raw, base, grants, stop, label: "bun test" };
-            await same({ ask: "commandPlace", ...question }, await commandPlaceInBun(question));
+            await same({ ask: "commandPlace", ...question });
           }
         }
       }
@@ -219,29 +235,8 @@ describe("the places of heavy commands", () => {
   });
 
   test("the server is looked for until it is found, then kept, on the port of the environment", async () => {
-    const real = globalThis.fetch;
-    process.env.TOPICS_HEAVY_MAX_WAIT_MS = "1000";
-    process.env.BUN_PORT = "";
-    process.env.PORT = "4567";
-    let up = false;
-    const looked: string[] = [];
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      if (init?.method === "POST") return Response.json({});
-      looked.push(url);
-      if (!up || !url.startsWith("http:")) throw new Error("refused");
-      return Response.json({});
-    }) as unknown as typeof fetch;
-    try {
-      const times = async () => {
-        looked.length = 0;
-        for (let i = 0; i < 3; i++) await acquireHeavySlotForCommand({ label: "tsc" });
-        const port = new URL(looked[0]!).port;
-        return [looked.filter((url) => url.startsWith("http:")).length, port];
-      };
-      await same({ ask: "baseKept", base: null, bunPort: "", port: "4567", times: 3 }, await times());
-      up = true;
-      await same({ ask: "baseKept", base: "http://127.0.0.1:4567", bunPort: "", port: "4567", times: 3 }, await times());
-    } finally { globalThis.fetch = real; }
+    await same({ ask: "baseKept", base: null, bunPort: "", port: "4567", times: 3 });
+    await same({ ask: "baseKept", base: "http://127.0.0.1:4567", bunPort: "", port: "4567", times: 3 });
   });
 });
 
@@ -254,13 +249,10 @@ test("one job at a time per key, whatever fails and whatever is asked from insid
       // Asked on the job's own key: across keys the two runtimes may interleave.
       nested: [],
     })).map((job) => ({ ...job, nested: r.chance(0.3) ? [{ key: job.key, name: `${job.name}n` }] : [] })));
-    const bun = await serialInBun({ rounds });
-    const rust = (await driver.ask({ ask: "serial", rounds })) as typeof bun;
-    expect(rust.rounds, JSON.stringify(rounds)).toEqual(wire(bun.rounds) as typeof bun.rounds);
-    for (const key of ["a", "b", "c"]) {
-      const of = (log: string[][]) => log.filter((line) => line[1] === key);
-      expect(of(rust.log), JSON.stringify(rounds)).toEqual(of(bun.log));
-    }
+    const rust = (await driver.ask({ ask: "serial", rounds })) as { rounds: unknown; log: string[][] };
+    /** The answers, and the order of the lines of each key (across keys two runtimes may differ). */
+    const seen = (of: { rounds: unknown; log: string[][] }) => ({ rounds: of.rounds, keys: ["a", "b", "c"].map((key) => of.log.filter((line) => line[1] === key)) });
+    held(`serial ${sha(rounds)}`, seen(rust), JSON.stringify(rounds));
   }
 });
 
@@ -306,9 +298,8 @@ test("the integration rounds: every verdict, every refusal, every error", async 
     // The same cards round after round: that is how the counters of the unmeasured ones grow.
     const again = r.some(cards, 0.5);
     const rounds = Array.from({ length: broken ? 4 : 1 + r.below(4) }, () => (broken || r.chance(0.6) ? again : r.some(cards, 0.5)));
-    const expected = await integrationInBun({ world, rounds });
-    for (const event of expected as string[][]) seen.set(event[0]!, (seen.get(event[0]!) ?? 0) + 1);
-    await same({ ask: "integration", world, rounds }, expected);
+    const events = await same({ ask: "integration", world, rounds }) as string[][];
+    for (const event of events) seen.set(event[0]!, (seen.get(event[0]!) ?? 0) + 1);
   }
   for (const what of ["measure", "land", "bounce", "note", "green", "giveUp", "abandon", "dropped", "bisect", "log", "crashed"]) {
     expect(seen.get(what) ?? 0, what).toBeGreaterThan(20);
@@ -358,10 +349,9 @@ test("the late answer of a closed turn: every end, every error, every row", asyn
       closed: r.chance(0.93), direct: r.chance(0.5), saveEvery: 1 + r.below(4), now: 1_767_000_000_000 + r.below(1e9), steps,
       ...(r.chance(0.7) ? { topicId: "t" } : {}), ...(r.chance(0.4) ? { saveFailsAt: 1 + r.below(3) } : {}),
     };
-    const expected = lateInBun(question);
-    for (const event of expected.events as string[][]) seen.set(event[0]!, (seen.get(event[0]!) ?? 0) + 1);
-    for (const b of expected.blocks) if (b.kind === "error" && (b as { cause?: string }).cause) seen.set("cause", (seen.get("cause") ?? 0) + 1);
-    await same({ ask: "late", ...question, ...endWords(steps) }, expected);
+    const answer = await same({ ask: "late", ...question, ...endWords(steps) }) as { events: string[][]; blocks: { kind: string; cause?: string }[] };
+    for (const event of answer.events) seen.set(event[0]!, (seen.get(event[0]!) ?? 0) + 1);
+    for (const b of answer.blocks) if (b.kind === "error" && b.cause) seen.set("cause", (seen.get("cause") ?? 0) + 1);
   }
   for (const what of ["broadcast", "save", "open", "close", "bytes", "warn", "threw", "cause"]) expect(seen.get(what) ?? 0, what).toBeGreaterThan(100);
 });

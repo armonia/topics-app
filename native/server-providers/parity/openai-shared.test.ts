@@ -1,31 +1,21 @@
 /**
  * @covers RUSTSRV-05
- * The pieces the providers share (`handoff`, `prompt-cache`,
- * `partial-tool-input`, `ask-user-detector`, `background-probes`, the endpoint
- * sync) against `src/openai`, on the same inputs.
+ * The pieces the providers share, in `src/openai`, against what Bun's
+ * `handoff`, `prompt-cache`, `partial-tool-input`, `ask-user-detector`,
+ * `background-probes` and endpoint sync answered on the same inputs, recorded in
+ * `openai-shared.cases.json`.
  */
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { detectUserInputRequest } from "../../../server/providers/ask-user-detector";
-import * as probes from "../../../server/providers/background-probes";
-import { syncDirectEndpointProviders } from "../../../server/providers/direct-endpoint-registry";
-import { freshSessionPreamble, handoffFromStore, renderHandoff } from "../../../server/providers/handoff";
-import * as index from "../../../server/providers/index";
-import * as compaction from "../../../server/providers/native/compaction";
-import { configureNativeHistorySource, type PersistedTurn } from "../../../server/providers/native/history-rehydrate";
-import * as rehydrate from "../../../server/providers/native/history-rehydrate";
-import { extractPartialToolArgs, extractPrimaryToolArg } from "../../../server/providers/partial-tool-input";
-import { applyPromptCache } from "../../../server/providers/prompt-cache";
-import { saveDirectEndpoint, writeEndpointSecret, listDirectEndpoints, readEndpointSecret } from "../../../server/services/direct-endpoint-store";
-import { bunAnswer, startDriver } from "./harness";
+import { afterAll, describe, expect, test } from "bun:test";
+import { gunzipSync } from "node:zlib";
+import { recordedCases } from "../../recorded";
+import { caseKey, startDriver } from "./harness";
 
+const cases = recordedCases(import.meta.path);
 const driver = startDriver();
 afterAll(() => driver.stop());
 
-async function same(op: string, input: unknown, run: () => unknown) {
-  expect({ input, ...(await driver.ask(op, input)) }).toEqual({ input, ...(await bunAnswer(run)) });
+async function same(op: string, input: unknown) {
+  expect({ input, ...(await driver.ask(op, input)) }).toEqual({ input, ...cases.take<object>(caseKey(op, input)) });
 }
 
 test("extractPrimaryToolArg on every cut of real inputs", async () => {
@@ -39,7 +29,7 @@ test("extractPrimaryToolArg on every cut of real inputs", async () => {
       const buf = whole.slice(0, end);
       // Half a surrogate pair cannot cross to Rust.
       if (/[\ud800-\udbff]$/.test(buf) || /\\ud83c(\\u?[0-9a-f]{0,3})?$/.test(buf)) continue;
-      for (const open of [false, true]) await same("openai.partial", { buf, open }, () => extractPrimaryToolArg(buf, { open }));
+      for (const open of [false, true]) await same("openai.partial", { buf, open });
     }
   }
 }, 30_000);
@@ -63,7 +53,7 @@ test("extractPartialToolArgs: the end of a file being written, on every cut", as
   for (const [name, buf] of cuts) {
     // Half a surrogate pair cannot cross to Rust.
     if (/[\ud800-\udbff]$/.test(buf)) continue;
-    await same("openai.partialArgs", { name, buf }, () => extractPartialToolArgs(name, buf));
+    await same("openai.partialArgs", { name, buf });
   }
 }, 60_000);
 
@@ -79,12 +69,7 @@ test("applyPromptCache", async () => {
   ];
   for (const params of cases) {
     for (const mode of [undefined, "conversation", "oneShot"] as const) {
-      await same("openai.promptCache", { params, mode, twice: true }, () => {
-        const copy = structuredClone(params);
-        applyPromptCache(copy as never, { mode });
-        applyPromptCache(copy as never, { mode });
-        return JSON.stringify(copy);
-      });
+      await same("openai.promptCache", { params, mode, twice: true });
     }
   }
 });
@@ -99,49 +84,22 @@ test("detectUserInputRequest", async () => {
     { requestedSchema: null }, { requestedSchema: { type: "object" }, message: "m" }, { requestedSchema: 1, message: 2 }, { message: "no schema" },
   ];
   for (const name of ["AskUserQuestion", "ask_user_question", "mcp__topics__ask_user_question", "x__ask_user_question", "my_ask_user_question", "mcp__server__elicit", "Bash"]) {
-    for (const input of inputs) await same("openai.askUser", { name, input }, () => detectUserInputRequest({ name, input }));
+    for (const input of inputs) await same("openai.askUser", { name, input });
   }
 });
 
 describe("handoff", () => {
-  const u = (content: string): PersistedTurn => ({ role: "user", content });
+  type Turn = { role: string; content: string; toolCalls?: unknown };
+  const u = (content: string): Turn => ({ role: "user", content });
   const tc = (id: string, over: Record<string, unknown> = {}) => ({ id, name: "stay_search", args: { place: "Barcelona \u00e8" }, status: "success", contentOffset: 0, ...over });
 
-  /** Runs Bun's handoff recording what compaction answered, then Rust on the same answers. */
-  async function sameHandoff(thread: PersistedTurn[], budget?: number, rows?: number) {
-    configureNativeHistorySource(() => thread);
-    const script = { turns: [] as unknown[], compacted: [] as unknown[], estimates: [] as number[], marker: compaction.DROPPED };
-    const budgets: number[] = [];
-    const { compactToBudget, estimateTokens } = compaction;
-    const realRehydrate = rehydrate.rehydrateHistory;
-    const spies = [
-      spyOn(rehydrate, "rehydrateHistory").mockImplementation((...args) => {
-        const turns = realRehydrate(...args);
-        script.turns = structuredClone(turns);
-        return turns;
-      }),
-      spyOn(compaction, "compactToBudget").mockImplementation((messages, target) => {
-        const result = compactToBudget(messages, target);
-        budgets.push(target);
-        script.compacted.push(structuredClone(result));
-        return result;
-      }),
-      spyOn(compaction, "estimateTokens").mockImplementation((messages, ...rest) => {
-        const used = estimateTokens(messages, ...rest);
-        const first = messages[0]?.content;
-        if (messages.length === 1 && typeof first === "string" && first.startsWith("# Conversation so far")) script.estimates.push(used);
-        return used;
-      }),
-    ];
-    let text: string | null;
-    try {
-      text = handoffFromStore("s", { budgetTokens: budget, messageRows: rows });
-    } finally {
-      for (const spy of spies) spy.mockRestore();
-      configureNativeHistorySource(null);
-    }
-    expect(await driver.ask("openai.handoff", { script, budget, rows })).toEqual({ ok: { text, budgets, rows: [rows ?? 1] } });
-    return text;
+  /** Rust on what Bun's compaction answered (the script), held to what Bun then said. */
+  async function sameHandoff(thread: Turn[], budget?: number, rows?: number) {
+    // The script repeats the thread's long results: kept gzipped.
+    const bun = cases.take<{ script: string; text: string | null; budgets: number[] }>(caseKey("openai.handoff", { thread, budget, rows }));
+    const script = JSON.parse(gunzipSync(Buffer.from(bun.script, "base64")).toString());
+    expect(await driver.ask("openai.handoff", { script, budget, rows })).toEqual({ ok: { text: bun.text, budgets: bun.budgets, rows: [rows ?? 1] } });
+    return bun.text;
   }
 
   test("tool calls, results, errors and nothing at all", async () => {
@@ -149,15 +107,15 @@ describe("handoff", () => {
     await sameHandoff([u("breve"), { role: "assistant", content: "ok" }, u("nuovo")]);
     await sameHandoff([
       u("trova"),
-      { role: "assistant", content: "Cerco.Trovati.", toolCalls: [tc("t1", { result: "a\nb\r\nc\u2028d\n", contentOffset: 6 }), tc("t2", { status: "error", result: "è".repeat(3000) }), tc("t3", { args: { big: "x".repeat(900) }, result: "" })] as never },
+      { role: "assistant", content: "Cerco.Trovati.", toolCalls: [tc("t1", { result: "a\nb\r\nc\u2028d\n", contentOffset: 6 }), tc("t2", { status: "error", result: "è".repeat(3000) }), tc("t3", { args: { big: "x".repeat(900) }, result: "" })] },
       u("e in centro?"),
     ], undefined, 1);
   });
 
   test("a long history is cut by budget", async () => {
-    const thread: PersistedTurn[] = [u("la richiesta iniziale")];
+    const thread: Turn[] = [u("la richiesta iniziale")];
     for (let i = 0; i < 200; i++) {
-      thread.push({ role: "assistant", content: `giro ${i}`, toolCalls: [tc(`t${i}`, { result: "x".repeat(4000) })] as never });
+      thread.push({ role: "assistant", content: `giro ${i}`, toolCalls: [tc(`t${i}`, { result: "x".repeat(4000) })] });
       thread.push(u(`avanti ${i}`));
     }
     thread.push(u("nuovo"));
@@ -165,45 +123,30 @@ describe("handoff", () => {
   }, 30_000);
 
   test("renderHandoff with blocks of every kind", async () => {
+    const DROPPED = cases.take<string>("DROPPED");
     const turns = [
       { role: "user", content: "vai \n[3 earlier messages of this conversation were removed to fit] \n " },
       { role: "assistant", content: [{ type: "text", text: "" }, { type: "thinking", thinking: "no" }, { type: "tool_use", id: "c1", name: "read_file", input: { b: 1, a: [null] } }, { type: "tool_use" }] },
-      { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: [{ type: "text", text: "one" }, { type: "image" }, { type: "other" }] }, { type: "tool_result", tool_use_id: "nope", is_error: true, content: { a: 1 } }, { type: "tool_result", content: compaction.DROPPED }, { type: "tool_result" }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: [{ type: "text", text: "one" }, { type: "image" }, { type: "other" }] }, { type: "tool_result", tool_use_id: "nope", is_error: true, content: { a: 1 } }, { type: "tool_result", content: DROPPED }, { type: "tool_result" }] },
       { role: "assistant", content: "   " },
       { role: "assistant", content: [] },
     ];
     for (const opts of [{}, { droppedTurns: 4 }, { shortened: true }, { droppedTurns: 0, shortened: true }]) {
-      await same("openai.render", { turns, marker: compaction.DROPPED, ...opts }, () => renderHandoff(turns as never, opts));
+      await same("openai.render", { turns, marker: DROPPED, ...opts });
     }
   });
 
   test("freshSessionPreamble without the store", async () => {
-    configureNativeHistorySource(null);
     const m = (role: string, content: string) => ({ role, content });
     const long = Array.from({ length: 27 }, (_, i) => m(i % 2 ? "assistant" : "user", `turn ${i}\n\n\n\nend`));
     for (const history of [[], [m("system", "SOUL")], [m("system", "SOUL\n\n\n"), m("system", "two"), ...long], [m("user", "ciao"), m("assistant", "ehi")], long]) {
-      await same("openai.preamble", { history, script: {} }, () => freshSessionPreamble("s", history as never));
+      await same("openai.preamble", { history, script: {} });
     }
   });
 });
 
 test("background probes", async () => {
   type Spec = Record<string, unknown>;
-  const boom = () => { throw new Error("probe"); };
-  function bunProbe(spec: Spec) {
-    const aborted: string[] = [];
-    const get = (method: string, key?: string) => {
-      let value = spec[method] as unknown;
-      if (key !== undefined && value && typeof value === "object") value = (value as Spec)[key];
-      return value === "throw" ? boom() : value;
-    };
-    const p: Spec = { aborted };
-    for (const method of ["attentionBackground", "hasTaskWork", "backgroundState", "backgroundWorkDetail"]) if (method in spec) p[method] = (k: string) => get(method, k);
-    if ("backgroundSessionKeys" in spec) p.backgroundSessionKeys = () => get("backgroundSessionKeys");
-    if ("hasBackgroundWork" in spec) p.hasBackgroundWork = (k: string) => (aborted.includes(k) && spec.abortClears !== false ? false : get("hasBackgroundWork", k));
-    if ("abort" in spec) p.abort = async (k: string) => { if (spec.abort === "throw") boom(); aborted.push(k); };
-    return p;
-  }
   const detail = { tasks: [{ id: "1", label: "build" }], lastSignalAt: 42 };
   const broken: Spec = { hasBackgroundWork: "throw", hasTaskWork: "throw", backgroundState: "throw", backgroundWorkDetail: "throw", backgroundSessionKeys: "throw", attentionBackground: "throw" };
   const worker: Spec = {
@@ -223,31 +166,7 @@ test("background probes", async () => {
       for (const turns of turnSets) {
         for (const [sessionKey, reason] of [["a", "user"], ["b", "superseded"], ["b", "watchdog"]] as const) {
           const input = { probes: specs, commands: commands ?? null, turns, sessionKey, reason, topics };
-          const spy = spyOn(index, "registeredProviders");
-          const use = () => { const list = specs.map(bunProbe); spy.mockImplementation((() => list) as never); };
-          const work = commands && {
-            sessions: () => (commands.sessions === "throw" ? boom() : commands.sessions),
-            tasks: (k: string) => { const t = (commands.tasks as Spec)[k]; return t === "throw" ? boom() : (t ?? []); },
-          };
-          try {
-            use();
-            const answer: Spec = {
-              has: probes.sessionHasBackgroundWork(sessionKey),
-              state: probes.sessionBackgroundState(sessionKey),
-              hold: probes.stallBackgroundHold(sessionKey)(),
-              sessions: probes.sessionsWithBackgroundWork(),
-              detail: probes.sessionBackgroundDetail(sessionKey),
-              attention: probes.sessionAttentionBackground(sessionKey),
-              rows: probes.withBackgroundWork(turns as never, (k) => (topics as never)[k], work as never),
-            };
-            use();
-            let stopped = false;
-            answer.stop = await probes.stopBackgroundOnly(sessionKey, reason, () => { stopped = true; });
-            answer.stopped = stopped;
-            await same("openai.background", input, () => answer);
-          } finally {
-            spy.mockRestore();
-          }
+          await same("openai.background", input);
         }
       }
     }
@@ -255,26 +174,8 @@ test("background probes", async () => {
 }, 30_000);
 
 test("the endpoint sync registers what the file declares and drops the rest", async () => {
-  const root = mkdtempSync(join(tmpdir(), "endpoints-"));
-  try {
-    saveDirectEndpoint({ id: "one", label: "One", baseUrl: "http://127.0.0.1:1/v1", auth: "bearer" }, root);
-    saveDirectEndpoint({ id: "two", label: "Two", baseUrl: "http://127.0.0.1:2/v1", auth: "none" }, root);
-    saveDirectEndpoint({ id: "bare", label: "Bare", baseUrl: "http://127.0.0.1:3/v1", auth: "bearer" }, root);
-    writeEndpointSecret("one", "secret", root);
-    writeEndpointSecret("two", "ignored", root);
-    const registered = ["openai", "direct-gone", "direct-one", "claude"];
-    const endpoints = listDirectEndpoints(root);
-    const secrets = Object.fromEntries(endpoints.flatMap((e) => { const s = readEndpointSecret(e.id, root); return s ? [[e.id, s]] : []; }));
-    await same("openai.syncEndpoints", { registered, endpoints, secrets }, () => {
-      const log: unknown[] = [];
-      const wanted = syncDirectEndpointProviders({
-        listProviders: () => registered.map((name) => ({ name })),
-        registerProvider: (c) => log.push(["register", c.endpoint.id, c.token ?? null]),
-        removeProvider: (name) => log.push(["remove", name]),
-      }, root);
-      return { wanted, log };
-    });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const registered = ["openai", "direct-gone", "direct-one", "claude"];
+  // What Bun's store read back from the files it had saved.
+  const stored = cases.take<{ endpoints: unknown[]; secrets: Record<string, string> }>("endpoint store");
+  await same("openai.syncEndpoints", { registered, ...stored });
 });

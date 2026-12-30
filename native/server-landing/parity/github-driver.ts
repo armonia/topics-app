@@ -1,4 +1,4 @@
-/** Talks to `src/bin/driver_github.rs`, and the scripted ports of the Bun side. */
+/** Talks to `src/bin/driver_github.rs`, and the dice of the cases. */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ export type Json = any;
 
 export function startDriver() {
   if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --manifest-path native/server-landing/Cargo.toml --bin driver_github`);
-  const child = spawn(DRIVER, [], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(DRIVER, [], { env: process.env, stdio: ["pipe", "pipe", "inherit"] });
   const waiting: Array<{ done: (line: string) => void; fail: (e: Error) => void }> = [];
   createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.done(line));
   child.on("exit", (code) => { for (const w of waiting.splice(0)) w.fail(new Error(`the driver stopped (${code})`)); });
@@ -20,34 +20,6 @@ export function startDriver() {
       child.stdin!.write(`${JSON.stringify(input)}\n`);
     })),
     stop: () => void child.stdin!.end(),
-  };
-}
-
-/** Same contract as `Script` of the driver: answers in order, the last one for ever, calls written down. */
-export class Script {
-  calls: Json[] = [];
-  private used = new Map<string, number>();
-  constructor(readonly answers: Json) {}
-  next(name: string): Json {
-    const list = this.answers?.[name] ?? [];
-    const at = this.used.get(name) ?? 0;
-    this.used.set(name, at + 1);
-    return list[Math.min(at, list.length - 1)] ?? null;
-  }
-  async got(name: string, call: Json): Promise<Json> {
-    this.calls.push(call);
-    return this.next(name);
-  }
-  /** The answer, or the exception a port of Bun throws. */
-  async thrown(name: string, call: Json): Promise<Json> {
-    const a = await this.got(name, call);
-    if (a && a.ok === false) throw new Error(a.error);
-    return a?.value;
-  }
-  run = async (argv: string[]): Promise<{ code: number; out: string; err: string }> => {
-    const line = argv.join(" ");
-    this.calls.push(line);
-    return this.answers?.[line] ?? { code: 1, out: "", err: "HTTP 404" };
   };
 }
 

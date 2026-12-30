@@ -3,14 +3,14 @@ import { describe, test } from "bun:test";
 import type { Driver } from "../driver";
 import { isFreeModelId } from "../../../shared/free-models";
 import { taskModelSelection } from "../../../shared/task-coding-models";
-import { newestClaudeId } from "../../../server/providers/native/model-catalog";
 import { FAR, labels, same, type Scenario } from "./flow";
+import { cases } from "./cases";
 
 const HOUR = 3_600_000;
 const SOON = Date.now() + 2 * HOUR;
 const OPUS = "claude:opus";
 const FREE = "openrouter:some/model:free";
-const sonnet = newestClaudeId("sonnet");
+const sonnet = cases.take("sonnet");
 const models = [OPUS, sonnet, "codex", "jcode", FREE, ""];
 const script = (extra: Record<string, unknown> = {}) => ({
   sonnet,
