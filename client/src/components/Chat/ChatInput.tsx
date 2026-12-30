@@ -10,7 +10,7 @@ import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquar
 import { RowButton } from '../../ui/primitives/Button';
 import { policyLabelKey, topicOverridesPolicy } from '../../lib/permissionPolicy';
 import { readableAnswers } from '../../../../shared/open-questions';
-import { decideComposerAction } from './composerAction';
+import { decideComposerAction, offersVoice } from './composerAction';
 import type { ComposerFieldHeight } from './useComposerFieldHeight';
 import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA, ONE_LINE_PLACEHOLDER } from './composerStyles';
 import { offeredSlashCommands } from './slashCommands';
@@ -237,7 +237,7 @@ function AddMenu({
           <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('U')}</span>
         </button>}
         {/* «Registra voce» NON sta qui: è il tasto col microfono in fondo alla
-            riga, l'unico ammesso prima dell'invio. Due porte per lo stesso
+            riga, al posto dell'invio finché il campo è vuoto. Due porte per lo stesso
             gesto sono due posti dove cercarlo e uno di troppo da tenere in
             piedi. */}
 
@@ -1637,10 +1637,10 @@ export function ChatInput({
               </div>
             )}
 
-            {/* LA CARD È UNA RIGA: «+», il testo, il microfono, invio. Erano
+            {/* LA CARD È UNA RIGA: «+», il testo, il microfono o l'invio. Erano
                 due — il testo sopra e i tre gesti sotto — e a riposo la card
                 costava il doppio dell'altezza per dire la stessa cosa.
-                Qui accanto al testo ci stanno solo tre quadratini da 32px, non
+                Qui accanto al testo ci stanno solo pochi quadratini da 32px, non
                 il gruppo dei controlli di sessione (che è largo ~330px ed è per
                 questo che è finito FUORI, sotto la card): il campo si tiene
                 tutto il resto della larghezza.
@@ -1714,8 +1714,9 @@ export function ChatInput({
               />
               <span id="chat-input-hint" className="sr-only">{tr('chat.composer.hint')}</span>
 
-              {/* In coda alla riga: il microfono e l'invio, e nient'altro.
-                  `flex-shrink-0`: questi due non si stringono MAI. */}
+              {/* In coda alla riga un posto solo: il microfono a campo vuoto,
+                  l'invio appena c'è qualcosa da mandare. `flex-shrink-0`: non si
+                  stringe MAI. */}
               <div className="flex items-center gap-0.5 flex-shrink-0">
                 {/* What the message leaves with, inside the card: the model when it is not the usual one, and how full the context is. */}
                 {!isGlobalOrchestrator && <>
@@ -1793,23 +1794,6 @@ export function ChatInput({
                   </button>
                 )}
                 </>}
-                {/* Il tasto per DETTARE, l'unico ammesso prima dell'invio: è la
-                    seconda strada per riempire questo campo, quindi sta dove
-                    finisce di riempirsi. Il resto della voce (dettatura del
-                    browser, chiamata, lettura ad alta voce) resta nel «+»,
-                    perché sono modalità, non un gesto singolo. */}
-                {!isGlobalOrchestrator && <button
-                  type="button"
-                  onClick={() => { if (isRecording) stopRecording(); else startRecording(); }}
-                  className={`${COMPOSER_ICON_BUTTON} flex-shrink-0 flex items-center justify-center rounded-lg transition-all ${
-                    isRecording ? 'bg-red-500 text-white animate-pulse' : 'text-app-text-tertiary hover:text-app-text hover:bg-app-hover'
-                  }`}
-                  title={`${isRecording ? tr('chat.recording.stopVoice') : tr('chat.recording.startVoice')} (${shortcut('R', { shift: true })})`}
-                  aria-label={isRecording ? tr('chat.recording.stopVoice') : tr('chat.recording.startVoice')}
-                  disabled={currentStreaming || uploading}
-                >
-                  {isRecording ? <MicOff size={16} /> : <Mic size={16} />}
-                </button>}
                 {/*
                   Unified composer button. The four states resolve via the
                   pure `decideComposerAction` helper so this JSX no longer
@@ -1821,7 +1805,7 @@ export function ChatInput({
                     busy & filled  → Queue (orange Send; text auto-flushes
                                      when the stream ends, no token loss)
                     idle & filled  → Send
-                    idle & empty   → Disabled
+                    idle & empty   → the microphone, in Send's place
 
                   `Enter` keeps its existing semantics in `ChatPane.handleKeyDown`
                   (which calls `onSubmit` → `handleSendMessage`, and that
@@ -1834,16 +1818,26 @@ export function ChatInput({
                     message.trim().length > 0 ||
                     pendingFiles.length > 0 ||
                     pendingImages.length > 0;
-                  const action = decideComposerAction({
-                    busy: currentStreaming,
-                    hasContent,
-                    awaitingAnswer,
-                    backgroundWork,
-                  });
+                  const state = { busy: currentStreaming, hasContent, awaitingAnswer, backgroundWork };
+                  const action = decideComposerAction(state);
+                  const voice = !isGlobalOrchestrator && !uploading && offersVoice(state) ? (
+                    <button
+                      type="button"
+                      data-testid="composer-voice"
+                      onClick={startRecording}
+                      className={`${COMPOSER_ICON_BUTTON} flex-shrink-0 flex items-center justify-center rounded-lg text-app-text-tertiary hover:text-app-text hover:bg-app-hover transition-colors`}
+                      title={`${tr('chat.recording.startVoice')} (${shortcut('R', { shift: true })})`}
+                      aria-label={tr('chat.recording.startVoice')}
+                    >
+                      <Mic size={16} />
+                    </button>
+                  ) : null;
+                  if (voice && action.kind === 'disabled') return voice;
                   const stopTitle = !currentStreaming && backgroundWork ? tr('chat.send.stopBackground') : tr('chat.send.stopStreaming');
 
                   if (action.kind === 'stop') {
-                    return (
+                    return (<>
+                      {voice}
                       <button
                         type="button"
                         onClick={onStop}
@@ -1854,7 +1848,7 @@ export function ChatInput({
                       >
                         <Square size={12} fill="currentColor" />
                       </button>
-                    );
+                    </>);
                   }
 
                   const isQueue = action.kind === 'queue';
