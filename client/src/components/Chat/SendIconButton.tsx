@@ -1,5 +1,6 @@
 /** The round-cornered Send of a field: the chat's and an open question's are this one button. */
 import { Send } from 'lucide-react';
+import { PressArea } from '../../ui/primitives/Bare';
 import { Spinner } from '../Shared/Spinner';
 import { COMPOSER_ICON_BUTTON } from './composerStyles';
 
@@ -27,9 +28,8 @@ export function SendIconButton({ tone, label, title = label, sending = false, di
   action?: string;
 }) {
   return (
-    <button
-      type={onClick ? 'button' : 'submit'}
-      onClick={onClick}
+    <PressArea
+      onClick={onClick ?? ((e) => e.currentTarget.form?.requestSubmit())}
       data-testid={testId}
       data-composer-action={action}
       disabled={disabled}
@@ -39,6 +39,6 @@ export function SendIconButton({ tone, label, title = label, sending = false, di
     >
       {/* `current`: the button already carries its colour, and the ring takes it. */}
       {sending ? <Spinner size="sm" tone="current" /> : <Send size={14} />}
-    </button>
+    </PressArea>
   );
 }
