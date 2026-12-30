@@ -10,6 +10,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { startAskingAgent, type AskedQuestion, type AskingAgent } from "./helpers/asking-agent";
 import { openSceneBoard } from "./helpers/board-scene";
+import { forgetHubItems } from "./helpers/forget-hub-items";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
@@ -138,6 +139,8 @@ test("a question withdrawn while it is answered takes nothing", async ({ page, r
 });
 
 test("the bell, the board and the one list say one number, and the bell answers the card", async ({ page, request }) => {
+  // What a spec before this one left waiting is in the list too.
+  await forgetHubItems();
   agent = await startAskingAgent(request, "Colori del tema scuro", [BACKGROUND, TEXT]);
   for (let i = 0; i < 3; i++) await agent.goOn();
   await page.setViewportSize({ width: 1440, height: 900 });

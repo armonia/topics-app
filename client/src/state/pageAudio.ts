@@ -31,6 +31,17 @@ interface PageRecord {
   origin?: string;
   /** The person's choice; absent = the page is as it was born. */
   on?: boolean;
+  /** The person asked for another page here: theirs once it has arrived. */
+  next?: PersonPage;
+}
+
+interface PersonPage {
+  /** The shell's count of the page that was there (native views). */
+  after: number;
+  to: string;
+  /** What the mirror showed then, and the site the agent's page was on. */
+  was?: string;
+  from?: string;
 }
 
 export interface PageAudio {
@@ -41,6 +52,8 @@ export interface PageAudio {
 }
 
 type PageSound = Omit<PageAudio, 'muted'>;
+/** `page` numbers the document a native view committed last. */
+type NativeSound = PageSound & { page?: number };
 
 const KEY = 'topics:page-audio';
 /** Far more pages than anybody keeps; the oldest go first. */
@@ -54,8 +67,10 @@ const MOVING_TOOLS = new Set([
 
 let records = readRecords();
 /** By the shell, all at once; by the mirrors of this document, one each. */
-let native: ReadonlyMap<string, PageSound> = new Map();
+let native: ReadonlyMap<string, NativeSound> = new Map();
 const mirrored = new Map<string, PageSound>();
+/** The address each mirror of this document last rebuilt. */
+const mirrorAt = new Map<string, string>();
 /** When an agent last acted on a page. */
 const acted = new Map<string, number>();
 let shown: ReadonlyMap<string, PageAudio> = new Map();
@@ -110,7 +125,7 @@ function publish(): void {
 function write(contextId: string, change: (record: PageRecord) => PageRecord): void {
   const before = recordOf(contextId);
   const after = change(before);
-  if (before.agent === after.agent && before.origin === after.origin && before.on === after.on) return;
+  if (before.agent === after.agent && before.origin === after.origin && before.on === after.on && before.next === after.next) return;
   records.delete(contextId);
   records.set(contextId, after);
   for (const oldest of records.keys()) {
@@ -151,12 +166,27 @@ export async function asAgent<T>(contextId: string, tool: string, args: unknown,
   // Before it loads: the other ways to another site are seen once they are there.
   if (tool === 'browser_open' && typeof url === 'string' && isAgentPage(contextId)) noteAgentPage(contextId, url);
   if (!MOVING_TOOLS.has(tool)) return run();
-  acted.set(contextId, Infinity);
+  noteAgentActing(contextId, true);
   try {
     return await run();
   } finally {
-    acted.set(contextId, Date.now());
+    noteAgentActing(contextId, false);
   }
+}
+
+/** An agent started or finished acting on a page. A viewer of a page of the
+ *  server hears of it from the server (`agent_active`). */
+export function noteAgentActing(contextId: string, active: boolean): void {
+  // The next page to arrive may be the agent's: not the one the person asked for.
+  if (active) write(contextId, (r) => ({ ...r, next: undefined }));
+  acted.set(contextId, active ? Infinity : Date.now());
+}
+
+/** The socket that reports the agent died: the end of its command will not be
+ *  heard. Only for one still acting, or the person's own next move would count
+ *  as the agent's. */
+export function noteAgentReportLost(contextId: string): void {
+  if (acted.get(contextId) === Infinity) noteAgentActing(contextId, false);
 }
 
 /** Where a page is. An agent that clicked its way to another site is silent
@@ -172,9 +202,29 @@ export function isAgentPage(contextId: string): boolean {
   return !!recordOf(contextId).agent;
 }
 
-/** The person asked for a page under a context an agent had used. */
-export function notePersonPage(contextId: string): void {
-  if (isAgentPage(contextId)) write(contextId, () => ({}));
+/** The person asked for a page under a context an agent had used. The agent's
+ *  page is still there and playing: it stays as it is until theirs arrives. */
+export function notePersonPage(contextId: string, url: string): void {
+  if (!isAgentPage(contextId)) return;
+  const after = native.get(contextId)?.page ?? 0;
+  write(contextId, (r) => ({ ...r, next: { after, to: url, was: mirrorAt.get(contextId), from: r.origin } }));
+}
+
+function sameAddress(a: string, b: string): boolean {
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return a === b;
+  }
+}
+
+/** A mirror finished rebuilding a document: is it the one the person asked for? */
+export function noteMirrorShows(contextId: string, url: string): void {
+  mirrorAt.set(contextId, url);
+  const next = recordOf(contextId).next;
+  if (!next) return;
+  const left = next.was ? url !== next.was : !!next.from && siteOf(url) !== next.from;
+  if (left || sameAddress(url, next.to)) write(contextId, () => ({}));
 }
 
 /** `browser_open` answered. A page made anew is not the one the person had turned on. */
@@ -186,7 +236,7 @@ export function notePageBorn(contextId: string, answer?: unknown): void {
 /** The speaker, and nothing else: no agent reaches this. */
 export function togglePageAudio(contextId: string): void {
   const on = isPageMuted(contextId);
-  write(contextId, (r) => ({ ...r, on }));
+  write(contextId, (r) => ({ ...r, on, next: undefined }));
 }
 
 /** What a page rendered in this document plays; null when it is gone. */
@@ -233,7 +283,12 @@ if (isTauri) {
   let told = false;
   const take = (states: unknown): void => {
     if (!Array.isArray(states)) return;
-    native = new Map((states as Array<PageSound & { id: string }>).map((s) => [s.id, { playing: s.playing, tried: s.tried }]));
+    native = new Map((states as Array<NativeSound & { id: string }>).map((s) => [s.id, { playing: s.playing, tried: s.tried, page: s.page }]));
+    // The document the person asked for has replaced the agent's one.
+    for (const [id, { page }] of native) {
+      const next = records.get(id)?.next;
+      if (next && (page ?? 0) > next.after) write(id, () => ({}));
+    }
     publish();
   };
   window.addEventListener('topics:page-audio', (e) => {
@@ -252,6 +307,7 @@ export function __resetPageAudio(): void {
   records = readRecords();
   native = new Map();
   mirrored.clear();
+  mirrorAt.clear();
   acted.clear();
   shown = new Map();
 }

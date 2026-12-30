@@ -20,6 +20,7 @@ fn held() -> u64 {
     line.trim().trim_end_matches(" kB").trim().parse::<u64>().unwrap() / 1024
 }
 
+/// @covers RUSTSRV-14
 #[test]
 fn what_a_request_built_does_not_stay_with_the_server() {
     memory::give_sqlite_the_allocator();
@@ -49,4 +50,14 @@ fn what_a_request_built_does_not_stay_with_the_server() {
     let after = held();
     assert!(after <= before + 30, "{before} MB before, {after} MB after 260 MB built and dropped");
     assert_eq!(kept.len(), 16);
+    // Here and not in a test of its own: what it holds would be counted above.
+    the_report_says_what_the_memory_is_made_of();
+}
+
+fn the_report_says_what_the_memory_is_made_of() {
+    let held = std::hint::black_box(vec![1u8; 64 * 1024 * 1024]);
+    let line = memory::report().expect("the allocator answers");
+    let figures: Vec<u64> = line.split_whitespace().filter_map(|word| word.parse().ok()).collect();
+    assert_eq!(figures.len(), 3, "{line}");
+    assert!(figures[1] >= 64 && figures[2] >= 64, "{line} with {} MB held", held.len() / (1024 * 1024));
 }

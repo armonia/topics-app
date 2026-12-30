@@ -29,7 +29,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -438,7 +438,7 @@ describe("a copy of a snapshot that keeps growing", () => {
   test("out of time: the cause says at how many bytes, with no second try", () => {
     const dir = backupsWithSnapshot();
     const scp = fakeScp([], 5_000);
-    const options = { remoteSize: () => 512, limits: { floorMs: 1_000, minBytesPerSec: 1_000_000 } };
+    const options = { ...scp.options, remoteSize: () => 512, limits: { floorMs: 1_000, minBytesPerSec: 1_000_000 } };
     expect(() => copyOffsite(dir, SNAPSHOT, cfg, new Date(), scp.transfer, UP, options)).toThrow(
       `timed out after 1 s at 512 of ${SNAPSHOT_BYTES.length} bytes`,
     );
@@ -571,6 +571,94 @@ describe("the copy of the week before", () => {
       expect(() => copyOffsite(backupsWithSnapshot(), SNAPSHOT, DRIVE, TUESDAY, scp.transfer, UP, options)).toThrow(/off-disk rename failed/);
     }
     expect(onHost(scp.dir, `${SLOT}.old`)).toEqual(LAST_WEEK);
+  });
+});
+
+describe("the leftovers of a copy", () => {
+  const onHost = (dir: string, name: string): Buffer | null => (existsSync(join(dir, name)) ? readFileSync(join(dir, name)) : null);
+  const EARLIER = Buffer.from("e".repeat(500));
+  const dropped: Transfer = () => ({ status: 255, stderr: "scp: Connection closed" });
+
+  test("a line that drops while `.old` is removed does not fail a copy that took the slot", () => {
+    for (const refuseOverwrite of [false, true]) {
+      const dir = backupsWithSnapshot();
+      const scp = fakeScp([]);
+      writeFileSync(join(scp.dir, SLOT), LAST_WEEK);
+      const host = onFakeHost(fakeBatchClient(scp.dir, { refuseOverwrite }));
+      const runBatch: typeof host.runBatch = (target, batch) => {
+        const r = host.runBatch(target, batch);
+        const last = batch[batch.length - 1]!;
+        return last.startsWith("-rm ") && last.endsWith('.old"') ? { ...r, status: 255, stderr: "Connection closed" } : r;
+      };
+      copyOffsite(dir, SNAPSHOT, DRIVE, TUESDAY, scp.transfer, UP, { ...host, runBatch });
+      expect(onHost(scp.dir, SLOT)).toEqual(SNAPSHOT_BYTES);
+      expect(verifyOffsite(dir, SNAPSHOT, TUESDAY).name).toBe(SNAPSHOT);
+    }
+  });
+
+  test("the bytes of an earlier upload are not reported as arrived", () => {
+    for (const whole of [SLOT, `${SLOT}.old`]) {
+      const scp = fakeScp([]);
+      writeFileSync(join(scp.dir, whole), LAST_WEEK);
+      writeFileSync(join(scp.dir, `${SLOT}.part`), EARLIER);
+      expect(() => copyOffsite(backupsWithSnapshot(), SNAPSHOT, DRIVE, TUESDAY, dropped, UP, scp.options)).toThrow(
+        `the second time at unknown of ${SNAPSHOT_BYTES.length} bytes`,
+      );
+      expect(onHost(scp.dir, whole)).toEqual(LAST_WEEK);
+    }
+  });
+
+  test("an interrupted upload leaves no `.part` behind", () => {
+    const scp = fakeScp(["drop", "drop"]);
+    writeFileSync(join(scp.dir, SLOT), LAST_WEEK);
+    expect(() => copyOffsite(backupsWithSnapshot(), SNAPSHOT, DRIVE, TUESDAY, scp.transfer, UP, scp.options)).toThrow(/dropped twice/);
+    expect(onHost(scp.dir, `${SLOT}.part`)).toBeNull();
+    expect(onHost(scp.dir, SLOT)).toEqual(LAST_WEEK);
+  });
+
+  test("with neither the day's name nor `.old`, `.part` is left where it is", () => {
+    const scp = fakeScp([]);
+    writeFileSync(join(scp.dir, `${SLOT}.part`), EARLIER);
+    expect(() => copyOffsite(backupsWithSnapshot(), SNAPSHOT, DRIVE, TUESDAY, dropped, UP, scp.options)).toThrow(/dropped twice/);
+    expect(onHost(scp.dir, `${SLOT}.part`)).toEqual(EARLIER);
+  });
+});
+
+describe("two runs at once", () => {
+  test("the second one is refused before it touches the host, and the first completes", () => {
+    const dir = backupsWithSnapshot();
+    const first = fakeRemote();
+    const second = fakeRemote();
+    let refused = "";
+    const transfer: Transfer = (args, timeoutMs) => {
+      if (!refused) {
+        try {
+          copyOffsite(dir, SNAPSHOT, cfg, new Date(), second.transfer, UP, second.options);
+        } catch (err) {
+          refused = (err as Error).message;
+        }
+      }
+      return first.transfer(args, timeoutMs);
+    };
+    copyOffsite(dir, SNAPSHOT, cfg, new Date(), transfer, UP, first.options);
+    expect(refused).toMatch(/already running/);
+    expect(second.calls).toEqual([]);
+    expect(verifyOffsite(dir, SNAPSHOT).name).toBe(SNAPSHOT);
+    expect(existsSync(join(dir, "offsite.lock"))).toBe(false);
+  });
+
+  test("a lock left by a run that died, or too old to be running, is taken over", () => {
+    const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+    for (const [pid, ageHours] of [[gone, 0], [process.pid, 13]] as const) {
+      const dir = backupsWithSnapshot();
+      const lock = join(dir, "offsite.lock");
+      writeFileSync(lock, String(pid));
+      const then = new Date(Date.now() - ageHours * 3_600_000);
+      utimesSync(lock, then, then);
+      const fake = fakeRemote();
+      copyOffsite(dir, SNAPSHOT, cfg, new Date(), fake.transfer, UP, fake.options);
+      expect(existsSync(lock)).toBe(false);
+    }
   });
 });
 
