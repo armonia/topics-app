@@ -39,9 +39,10 @@
  * `hook-nudge` so it never reads as the person's words
  * (`services/hook-continuation.ts`). Anything else on stdout (plain text, other
  * JSON, a JSON with another decision) is ignored, exactly as before; a
- * non-zero exit keeps meaning "write my stderr in the chat". The first hook
- * that asks wins and the ones after it do not run. Any other event ignores the
- * request. The payload of `turn-end` carries `stop_hook_active: true` when the
+ * non-zero exit keeps meaning "write my stderr in the chat". Every `turn-end`
+ * hook runs, and what they ask goes as ONE turn, their texts joined: a hook
+ * that asks once must not be silenced by the one declared before it. Any other
+ * event ignores the request. The payload of `turn-end` carries `stop_hook_active: true` when the
  * turn that just ended was itself started by such a request, and Topics stops
  * honouring it after 3 in a row (a script that always says "block" must not
  * buy turns forever). `"endOfWork": true` on a `turn-end` entry declares that
@@ -102,6 +103,14 @@ export interface HookEntry {
 /** Which `turn-end` hook asked for one more turn, as its row records it. */
 export interface HookAsker { hook: string; endOfWork: boolean }
 
+/** What one `turn-end` hook asked to send. */
+export interface HookRequest { text: string; askedBy?: HookAsker }
+
+/** The hook a turn made of several requests is marked with: the end-of-work one when there is one. */
+export function markedAsker(requests: HookRequest[]): HookAsker | undefined {
+  return (requests.find((r) => r.askedBy?.endOfWork) ?? requests.find((r) => r.askedBy))?.askedBy;
+}
+
 /**
  * What the command reads on stdin. The names are those of the incoming hook
  * payload (`server/lib/claude-session-state.ts`), the events are ours.
@@ -122,7 +131,7 @@ export interface LifecycleHookPayload {
  * next turn (see the header). Absent everywhere else.
  */
 export type HookOutcome =
-  | { ok: true; continueWith?: string; askedBy?: HookAsker; updatedInput?: Record<string, unknown>; additionalContext?: string }
+  | { ok: true; continueWith?: string; askedBy?: HookAsker; /** Only when more than one hook asked. */ requests?: HookRequest[]; updatedInput?: Record<string, unknown>; additionalContext?: string }
   | { ok: false; reason: string };
 
 /** Stdout as exactly one JSON object, or undefined. */
@@ -422,20 +431,29 @@ export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHook
       let current = payload;
       let updatedInput: Record<string, unknown> | undefined;
       const contexts: string[] = [];
+      const requests: HookRequest[] = [];
       for (const h of hooks) {
         const startedAt = Date.now();
         const outcome = await runHookCommand(h, current, { spawn, log });
         // One line per executed hook: without it nothing proves a hook fired.
         trace(`[lifecycle-hooks] ran ${h.event} \`${h.cmd}\`${payload.tool_name ? ` tool=${payload.tool_name}` : ""} ok=${outcome.ok} context=${outcome.ok && outcome.additionalContext ? "yes" : "no"} ${Date.now() - startedAt}ms`);
-        // A refusal stops the chain, and so does the first `turn-end` that
-        // asks to continue: two continuations for one turn would be two turns.
-        if (!outcome.ok) return outcome;
-        if (outcome.continueWith) return { ...outcome, askedBy: { hook: scriptName(h.cmd), endOfWork: h.endOfWork === true } };
+        // A refusal stops the chain. After a `turn-end` request it is only
+        // logged: stopping there would lose what was already asked.
+        if (!outcome.ok) {
+          if (requests.length === 0) return outcome;
+          log(`[lifecycle-hooks] ${h.event} hook \`${h.cmd}\` refused after another hook asked to continue: ${outcome.reason.slice(0, 200)}`);
+          continue;
+        }
+        if (outcome.continueWith) requests.push({ text: outcome.continueWith, askedBy: { hook: scriptName(h.cmd), endOfWork: h.endOfWork === true } });
         if (outcome.updatedInput) {
           updatedInput = outcome.updatedInput;
           current = { ...current, tool_input: updatedInput };
         }
         if (outcome.additionalContext) contexts.push(outcome.additionalContext);
+      }
+      if (requests.length > 0) {
+        const continueWith = requests.map((r) => r.text).join("\n\n");
+        return { ok: true, continueWith, askedBy: markedAsker(requests), ...(requests.length > 1 ? { requests } : {}) };
       }
       const additionalContext = contexts.length > 0 ? contexts.join("\n") : undefined;
       return updatedInput ? { ok: true, updatedInput } : additionalContext ? { ok: true, additionalContext } : { ok: true };
