@@ -116,7 +116,11 @@ fn main() {
                     picture::see_through(torn, true);
                 });
                 let mut path = Vec::new();
-                while start.elapsed() < Duration::from_millis(440) {
+                // Up to a reading taken after the end, however slow the machine: at 398 ms of
+                // 400 the picture is on the tab and still a little there.
+                let mut ended = false;
+                while !ended && start.elapsed() < Duration::from_millis(1500) {
+                    ended = start.elapsed() >= Duration::from_millis(440);
                     if let Some((r, o)) = on_main(&app, || unsafe { picture::seen() }) { path.push((start.elapsed().as_millis(), r, o)); }
                     std::thread::sleep(Duration::from_millis(12));
                 }
