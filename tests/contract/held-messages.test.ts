@@ -180,7 +180,7 @@ describe("a message the machine ceiling held", () => {
   // The ceiling is off on an e2e server: this one asks for it, one turn at a time.
   beforeAll(async () => { target = await start({ TOPICS_E2E: "0", TOPICS_MAX_ACTIVE_TURNS: "1" }); }, 120_000);
   afterAll(async () => {
-    for (const tag of ["other", "ceiling"]) writeFileSync(finish(tag), "");
+    for (const tag of ["other", "ceiling", "rival", "working"]) writeFileSync(finish(tag), "");
     await target?.stop();
     if (target) killAgents(target);
   }, 60_000);
@@ -203,4 +203,30 @@ describe("a message the machine ceiling held", () => {
     await Bun.sleep(7_000);
     await arrivedOnce(await rows(sessionKey), words);
   }, 120_000);
+
+  test("five held while the chat works and the machine is full: one turn takes them all when a place frees", async () => {
+    const sessionKey = await chat("Ceiling five");
+    const rival = await chat("Ceiling rival");
+    // A person's turn is never gated: the chat works, then another one fills the machine past its one place.
+    expect((await send(sessionKey, "keep busy working", "working-busy")).status).toBe(200);
+    await until("the chat's turn", () => requests().some((r) => r.includes("keep busy working")));
+    expect((await send(rival, "keep busy rival", "rival-busy")).status).toBe(200);
+    await until("the rival turn", () => requests().some((r) => r.includes("keep busy rival")));
+    const all = [1, 2, 3, 4, 5].map((n) => `full machine words number ${n}.`);
+    for (const [n, words] of all.entries()) {
+      expect(await send(sessionKey, words, `full-${n}`, { sender, deliverWhenIdle: true })).toEqual({ status: 202, code: "queued_until_idle" });
+    }
+    const carrying = () => requests().filter((r) => all.some((w) => r.includes(w)));
+    // The chat is free again, the machine is not.
+    writeFileSync(finish("working"), "");
+    await Bun.sleep(7_000);
+    expect(carrying()).toEqual([]);
+    writeFileSync(finish("rival"), "");
+    await until("the held messages", () => requests().some((r) => r.includes(all[4]!)), 60_000);
+    await Bun.sleep(7_000);
+    expect(carrying().length, "one turn for all of them").toBe(1);
+    expect(all.map((w) => times(carrying()[0]!, w))).toEqual([1, 1, 1, 1, 1]);
+    const written = (await rows(sessionKey)).filter((r) => r.role === "user" && all.includes(r.content));
+    expect(written.map((r) => r.content)).toEqual(all);
+  }, 180_000);
 });

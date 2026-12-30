@@ -479,6 +479,12 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
         else if (item.meta.route || byPerson) declareSender(req, { ...(item.meta.route ? { route: item.meta.route } : {}), ...(byPerson ? { byPerson } : {}) });
         if (item.meta.replay?.recallTrusted === true) trustedRecallReplays.add(req);
         const resp = await route(req, url, "/api/chat", "POST");
+        // Held by the machine ceiling, which sends it from now on. It stays in
+        // line: the turn that opens first still carries it with the others.
+        if (resp?.status === 202 && ((await resp.clone().json().catch(() => null)) as { code?: unknown } | null)?.code === "machine_busy") {
+          finish();
+          return;
+        }
         if (resp?.ok) {
           finish();
           const reader = resp.body?.getReader();

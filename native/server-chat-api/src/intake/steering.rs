@@ -231,6 +231,8 @@ pub enum ReplayOutcome {
     ChatGone,
     AlreadyStored,
     GaveUp,
+    /// The machine ceiling holds it, and it stays in the chat's line.
+    Parked,
     /// The turn that survived with the CLI that was given it decides.
     Adopted,
 }
@@ -339,6 +341,9 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
                 ..ChatRequest::default()
             };
             let refused = match route.post(request).await {
+                // Held by the machine ceiling, which sends it from now on. It stays
+                // in line: the turn that opens first still carries it with the others.
+                Ok(Answer::Json { status: 202, body }) if body["code"] == "machine_busy" => return ReplayOutcome::Parked,
                 Ok(Answer::Sse { .. }) => None,
                 Ok(Answer::Json { status, .. }) if (200..300).contains(&status) => None,
                 Ok(Answer::Json { status: 409, body }) if body["code"] == "duplicate_message" => {

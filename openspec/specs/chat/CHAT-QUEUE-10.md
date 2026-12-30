@@ -49,6 +49,14 @@ SHALL wait for the chat with no limit. A message to a sub-agent held by the paus
 SHALL wait while the child is busy, and a refusal that will not end by itself
 SHALL be told to the parent with the words.
 
+A waiting message sent again that meets the machine ceiling SHALL stay in the
+chat's line while the ceiling holds it, so that one turn still takes them all.
+
+#### Scenario: a full machine when the chat gets free
+- **GIVEN** five messages waiting on a busy chat and no place under the machine ceiling
+- **WHEN** the chat's turn ends and, later, a place frees
+- **THEN** one turn starts, with the five in order of arrival, each once
+
 #### Scenario: a held message meets a chat busy for long
 - **GIVEN** a message held by the project pause or by the machine ceiling
 - **WHEN** it comes due while its chat runs a turn longer than thirty seconds
