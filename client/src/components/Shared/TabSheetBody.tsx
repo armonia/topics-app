@@ -49,12 +49,13 @@ import { shortcut } from '../../lib/shortcutLabel';
 import { isDesktop } from '../../lib/shell';
 import { useTopics } from '../../contexts/TopicsContext';
 import { useTopicLoading } from '../../state/signals';
+import { togglePageAudio, usePageAudio } from '../../state/pageAudio';
 import { hasFinder, openFind } from '../../state/findRegistry';
 import { usePaneStore } from '../../state/pane/store';
 import { resolvePaneSpace, liveSpaceCount } from '../../state/pane/reducers/spaces';
 import { DEFAULT_SPACE_ID, SPACES_MAX } from '../../state/pane/types';
 import {
-  getTerminalSessionFromPaneId, isDraftPaneId, isTerminalPaneId, pinKeyForPane, tabTargetForPane,
+  getBrowserContextFromPaneId, getTerminalSessionFromPaneId, isDraftPaneId, isTerminalPaneId, pinKeyForPane, tabTargetForPane,
 } from '../../state/pane/adapters';
 import { createSpaceId, isDetachedWindow, liveSpacesOrdered, movePaneToSpace, nextSpaceName } from '../Layout/spaceHelpers';
 import { getBrowserPaneUrl, isRealUrl } from '../../state/pane/browserPaneUrl';
@@ -495,6 +496,8 @@ interface ModelInput {
  * the gates are the ones the old tab menu applied, moved here unchanged.
  */
 function useTabSheetModel({ target, chrome, working, chat, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t }: ModelInput): TabSheetModel {
+  const contextId = getBrowserContextFromPaneId(target.pane.id);
+  const audio = usePageAudio(contextId ?? undefined);
   return useMemo<TabSheetModel>(() => {
     const { pane, actions: a, surface } = target;
     const id = pane.id;
@@ -570,6 +573,7 @@ function useTabSheetModel({ target, chrome, working, chat, splitLayoutAvailable,
         openInProject: a.onOpenPaneInProject && !inWindow ? () => a.onOpenPaneInProject?.(id) : undefined,
         backToSpawner: c.backToSpawner,
       } : inWindow && target.window ? { openAsTab: target.window.openAsTab } : undefined,
+      sound: audio && contextId ? { muted: audio.muted, toggle: () => togglePageAudio(contextId) } : undefined,
       stopTurn: pane.type === 'chat' && pane.topicId && working && a.onStopStreaming ? () => a.onStopStreaming?.(id) : undefined,
       find,
       chatSettings: pane.type === 'chat' && a.onSettings ? () => a.onSettings?.(id) : undefined,
@@ -628,5 +632,5 @@ function useTabSheetModel({ target, chrome, working, chat, splitLayoutAvailable,
         else a.panes.forEach((p) => { if (p.id !== id) a.onClose?.(p.id); });
       } : undefined,
     };
-  }, [chat, target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t]);
+  }, [audio, contextId, chat, target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t]);
 }

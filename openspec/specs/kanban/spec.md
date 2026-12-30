@@ -2707,6 +2707,16 @@ committati: la scheda SHALL dire che non c'è niente da unire. Con file non
 committati, con un conteggio ignoto o senza consegna di questo turno SHALL
 restare detto che il lavoro non è consegnato.
 
+Un ramo con un commit di consegna registrato NON SHALL essere detto «senza
+commit», anche quando il conto dei file non è stato misurato. La card entra in
+review prima che git venga letto: chi registra commit e conto SHALL ridisegnare la
+scheda.
+
+#### Scenario: commit registrato dopo l'ingresso in review
+- **GIVEN** una card entrata in review e un ramo con un commit, su un repo il cui `origin/main` non ha antenati in comune
+- **WHEN** la consegna viene registrata
+- **THEN** la scheda NON SHALL dire che il ramo non ha commit
+
 #### Scenario: un lavoro finito che non aveva codice da scrivere
 - **GIVEN** una consegna scritta in questo turno, zero file sul ramo e zero non committati
 - **THEN** la scheda SHALL dire che non c'è niente da unire
@@ -4128,6 +4138,13 @@ check; `tests/unit/gate-slot-one-per-name.test.ts` per il cancello per nome;
 #### Scenario: una manopola fuori scala si stringe, non si rifiuta
 - **GIVEN** un valore scritto fuori dai limiti (10%-95%), o illeggibile
 - **THEN** vale il limite (o il default 60%), e la percentuale mostrata è quella applicata
+
+#### Scenario: Il server Rust nomina chi tiene la memoria, lettura dopo lettura
+- **GIVEN** il server Rust acceso
+- **WHEN** il dispatcher chiede chi tiene la memoria fuori da Topics
+- **THEN** la lettura parte senza attese e il suo risultato viene tenuto
+- **AND** una lettura che si rompe non impedisce le successive
+
 
 ### Requirement: KANBAN-76 — Una card scelta per un nodo gira LÀ, e torna qui come una card locale
 

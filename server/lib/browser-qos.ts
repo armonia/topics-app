@@ -30,8 +30,8 @@ export interface BrowserQosDeps {
   listOwners: () => BrowserContextOwner[];
   /** The agent/person criterion, shared with the CLI governor. */
   ownerTest: AgentOwnerTest;
-  /** The browser process, or null while there is none. */
-  browserPid: () => Promise<number | null>;
+  /** The browser processes of this server, none while there is no browser. */
+  browserPid: () => Promise<number | number[] | null>;
   /** The toggle on the whole process tree; returns the pids it touched. */
   apply: (pid: number, on: boolean) => Promise<number[]>;
   log?: (line: string) => void;
@@ -59,13 +59,15 @@ export function createBrowserQosGovernor(deps: BrowserQosDeps): BrowserQosGovern
       if (wanted === band) return;
       band = wanted;
       work = work.then(async () => {
-        const pid = await deps.browserPid();
+        const pids = [await deps.browserPid() ?? []].flat();
         // No process to move: leave the band unknown so the next event retries
         // instead of believing a toggle that never happened.
-        if (!pid) { band = null; return; }
-        const touched = await deps.apply(pid, wanted);
-        // One line per TRANSITION - this runs on every context create/destroy.
-        log(`[BrowserService] Chromium QoS: ${wanted ? "background" : "foreground"} (${reason}; pid ${pid} + ${Math.max(0, touched.length - 1)} child process(es))`);
+        if (!pids.length) { band = null; return; }
+        for (const pid of pids) {
+          const touched = await deps.apply(pid, wanted);
+          // One line per TRANSITION - this runs on every context create/destroy.
+          log(`[BrowserService] Chromium QoS: ${wanted ? "background" : "foreground"} (${reason}; pid ${pid} + ${Math.max(0, touched.length - 1)} child process(es))`);
+        }
       }).catch((err: any) => {
         band = null;
         console.warn(`[BrowserService] QoS toggle failed:`, err?.message ?? err);
@@ -90,19 +92,19 @@ const PGREP_BIN = "/usr/bin/pgrep";
  * reads them as options and matches nothing, which is how the first run of the
  * probe found no browser at all.
  */
-export function markedBrowserPid(mark: string, ownPid: number = process.pid): Promise<number | null> {
+export function markedBrowserPids(mark: string, ownPid: number = process.pid): Promise<number[]> {
   return new Promise((resolve) => {
-    if (!existsSync(PGREP_BIN)) return resolve(null);
+    if (!existsSync(PGREP_BIN)) return resolve([]);
     try {
       let out = "";
       const p = spawn(PGREP_BIN, ["-f", mark], { stdio: ["ignore", "pipe", "ignore"], timeout: 3000, killSignal: "SIGKILL" });
       p.stdout?.on("data", (chunk) => { out += String(chunk); });
-      p.on("error", () => resolve(null));
+      p.on("error", () => resolve([]));
       p.on("close", () => {
         const pids = out.split("\n").map((l) => Number(l.trim()))
           .filter((n) => Number.isInteger(n) && n > 0 && n !== ownPid);
-        resolve(pids[0] ?? null);
+        resolve(pids);
       });
-    } catch { resolve(null); }
+    } catch { resolve([]); }
   });
 }

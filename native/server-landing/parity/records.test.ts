@@ -336,7 +336,7 @@ test("sheets, feedback and merge notes are the same text", () => {
     // A cut through a surrogate pair leaves half of it in Bun; on disk and in the database that half is U+FFFD, what Rust holds.
     expect(rust("wrapText", null, { text, perLine, maxLines })).toEqual(wrapText(text, perLine, maxLines).map((line) => line.toWellFormed()));
     const sheet: Json = {
-      taskId: phrase(4) + "0a1b2c3d4e", title: phrase(12), branch: pick([null, "", "topics/a"]), filesChanged: pick([null, 0, 3]), uncommittedFiles: pick([null, 0, 2]),
+      taskId: phrase(4) + "0a1b2c3d4e", title: phrase(12), branch: pick([null, "", "topics/a"]), commit: pick([null, "", "aaaaaaa1"]), filesChanged: pick([null, 0, 3]), uncommittedFiles: pick([null, 0, 2]),
       subtasksDone: 1, subtasksTotal: pick([0, 4]), labels: [phrase(3), "", phrase(4), "third", "fourth"], summary: pick([null, "", phrase(30)]),
     };
     expect(rust("renderDeliverySheet", null, sheet)).toBe(renderDeliverySheet(sheet).toWellFormed());

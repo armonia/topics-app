@@ -618,9 +618,21 @@ impl QuestionText for Questions {
     }
 }
 
+/// What is owed lives as long as the driver, one store per database, as in Bun.
+fn owed_of(path: &str) -> &'static hook::OwedNudges {
+    static BY_DB: std::sync::Mutex<Vec<(String, &'static hook::OwedNudges)>> = std::sync::Mutex::new(Vec::new());
+    let mut stores = BY_DB.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, store)) = stores.iter().find(|(p, _)| p == path) {
+        return store;
+    }
+    let store: &'static hook::OwedNudges = Box::leak(Box::default());
+    stores.push((path.to_string(), store));
+    store
+}
+
 struct Hooks(Arc<Fake>);
 impl HookResend for Hooks {
-    fn resend<'a>(&'a self, s: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>> {
+    fn resend<'a>(&'a self, s: &'a str, text: &'a str, attempt: usize, mark: &'a str, _asked_by: Option<Value>) -> PortFuture<'a, Result<(), String>> {
         self.0.push(json!({ "resend": [s, text, attempt, mark] }));
         let fail = self.0.flag("resendFails");
         Box::pin(async move { if fail { Err("the chat route answered 409".into()) } else { Ok(()) } })
@@ -670,10 +682,12 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
                 ended_cleanly: v["endedCleanly"] == true,
                 pending_ask: v["pendingAsk"] == true,
                 goal_owns_turn: v["goalOwnsTurn"] == true,
+                asked_by: v["askedBy"].as_object().cloned().map(Value::Object),
+                requests: v["requests"].as_array().map(|list| list.iter().map(hook::OwedNudge::from_json).collect()),
             };
             let db = Db::new(Some(str_of(&arg(0)).into()), []);
             let codec: Arc<dyn RowCodec> = Arc::new(codec(2));
-            let result = run(hook::continue_after_turn_end_hook(&input, &db, codec, &Hooks(fake.clone())))?;
+            let result = run(hook::continue_after_turn_end_hook(&input, &db, codec, &Hooks(fake.clone()), owed_of(str_of(&arg(0)))))?;
             json!([result, fake.take_log()])
         }
         "body" => continuation_body(&Resend { session_key: str_of(&arg(0)).into(), text: str_of(&arg(1)).into(), attempt: arg(2).as_i64().unwrap_or(0), mark: arg(3).as_str().map(str::to_owned), asked_by: arg(4).as_object().cloned().map(Value::Object), goal_id: arg(5).as_str().map(str::to_owned) }),

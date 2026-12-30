@@ -28,6 +28,21 @@ const RM_ATTEMPTS: usize = 3;
 const RM_RETRY: Duration = Duration::from_millis(500);
 /// How long a script of the worktree gets to stop, and its port to be free again.
 const EVICT_GRACE: Duration = Duration::from_secs(2);
+/// A creation waiting its turn is given up after this many timeouts in which no
+/// other creation of its project began: whatever holds the line is stuck.
+const STALLED_LINE: u32 = 3;
+/// What a creation given up before it began says; the dispatcher knows it by
+/// these words and charges the card no attempt for it.
+pub const NEVER_STARTED: &str = "never started: the line of creations is stuck";
+
+/// The creations this process has not settled yet.
+#[derive(Default)]
+struct Builds {
+    /// Row id to its project and to when its build began; `None` while in line.
+    pending: HashMap<String, (String, Option<Instant>)>,
+    /// When the last build of each project began.
+    last_began: HashMap<String, Instant>,
+}
 
 #[derive(Debug, Clone)]
 pub struct CreateWorktree {
@@ -56,7 +71,7 @@ pub struct WorktreeManager {
     pub ports: Arc<dyn LifecyclePorts>,
     projects: Arc<SerialQueue>,
     restores: Arc<SerialQueue>,
-    building: Mutex<HashSet<String>>,
+    builds: Mutex<Builds>,
     archiving: Mutex<HashSet<String>>,
     setups: Mutex<HashMap<String, SetupResult>>,
 }
@@ -253,7 +268,7 @@ impl WorktreeManager {
             ports,
             projects: Arc::default(),
             restores: Arc::default(),
-            building: Mutex::default(),
+            builds: Mutex::default(),
             archiving: Mutex::default(),
             setups: Mutex::default(),
         })
@@ -329,11 +344,14 @@ impl WorktreeManager {
         })?;
         // The proof the cleanup asks before it moves this folder, written before git touches the disk.
         self.ports.claim_folder(&root, &folder, Some(&row.id), Some(&input.project_id));
-        lock(&self.building).insert(row.id.clone());
+        lock(&self.builds).pending.insert(row.id.clone(), (input.project_id.clone(), None));
         let turn = self.projects.join(&input.project_id);
         let (manager, made, asked) = (Arc::clone(self), row.clone(), input.clone());
         let started = std::thread::Builder::new().name("worktree-create".into()).spawn(move || {
             turn.wait();
+            if !manager.begin_build(&made.id) {
+                return;
+            }
             let built = manager.build(&repo, &made, &asked);
             manager.settle(&made.id, built);
         });
@@ -359,7 +377,18 @@ impl WorktreeManager {
             Ok(None) => {}
             Err(error) => self.log(&format!("status update skipped (DB unavailable): {error}")),
         }
-        lock(&self.building).remove(id);
+        lock(&self.builds).pending.remove(id);
+    }
+
+    /// `false`: whoever waited gave the creation up while it stood in line.
+    fn begin_build(&self, id: &str) -> bool {
+        let mut builds = lock(&self.builds);
+        let Some((project, began)) = builds.pending.get_mut(id) else { return false };
+        let now = Instant::now();
+        *began = Some(now);
+        let project = project.clone();
+        builds.last_began.insert(project, now);
+        true
     }
 
     fn build(&self, repo: &Path, row: &Worktree, input: &CreateWorktree) -> Result<()> {
@@ -421,20 +450,41 @@ impl WorktreeManager {
 
     /// This process is still building it: a `pending` row nobody builds is a leftover.
     pub fn is_materialising(&self, id: &str) -> bool {
-        lock(&self.building).contains(id)
+        lock(&self.builds).pending.contains_key(id)
     }
 
-    /// Waits for `ready` or `error`.
+    /// Waits for `ready` or `error`. `timeout` runs from when the build of this
+    /// worktree begins: standing in line behind other creations is no failure.
     pub fn await_materialisation(&self, id: &str, timeout: Duration) -> Result<Worktree> {
-        let started = Instant::now();
-        while started.elapsed() < timeout {
+        let asked = Instant::now();
+        loop {
             match self.store.get(id)? {
                 None => return Err(WorktreeError::Other(format!("Worktree {id} not found"))),
                 Some(row) if row.status != "pending" => return Ok(row),
-                Some(_) => std::thread::sleep(Duration::from_millis(50)),
+                Some(_) => {}
             }
+            let mut builds = lock(&self.builds);
+            let (clock, in_line) = match builds.pending.get(id) {
+                Some((_, Some(began))) => (*began, false),
+                Some((project, None)) => (builds.last_began.get(project).map_or(asked, |last| asked.max(*last)), true),
+                // Nobody here builds it: a leftover row.
+                None => (asked, false),
+            };
+            let limit = if in_line { timeout.saturating_mul(STALLED_LINE) } else { timeout };
+            if clock.elapsed() >= limit {
+                if !in_line {
+                    return Err(WorktreeError::Other(format!("Worktree {id} did not materialise within {}ms", timeout.as_millis())));
+                }
+                // Taken out of the line under the same lock that would begin it.
+                builds.pending.remove(id);
+                drop(builds);
+                let why = format!("Worktree {id} {NEVER_STARTED}");
+                self.settle(id, Err(WorktreeError::Other(why.clone())));
+                return Err(WorktreeError::Other(why));
+            }
+            drop(builds);
+            std::thread::sleep(Duration::from_millis(50));
         }
-        Err(WorktreeError::Other(format!("Worktree {id} did not materialise within {}ms", timeout.as_millis())))
     }
 
     /// Stops the processes Topics started inside, when `TOPICS_GHOST_REAP=1`; else only says so.

@@ -268,7 +268,7 @@ test("send_to_agent to another session's native child in a paused project is hel
 
 test("a child in line for the machine whose project is paused is listed as paused, not as a full computer", async () => {
   const { projectId, sessionKey } = childInPausedProject("child-in-line");
-  const ceiling = createTurnCeiling({ activeSessions: () => ["topic:busy"], loadPerCore: () => null }, { ...turnCeilingDefaults(1, {}), maxActive: 1 });
+  const ceiling = createTurnCeiling({ activeSessions: () => ["topic:busy"], loadPerCore: () => null }, { ...turnCeilingDefaults(1, {}), maxActive: 1, mostActive: 1 });
   setSharedTurnCeiling(ceiling);
   try {
     void ceiling.admit(sessionKey);

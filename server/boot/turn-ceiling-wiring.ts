@@ -13,11 +13,15 @@ import { resolveStateDir } from "../lib/data-dir";
 import { readJsonStateFile } from "../lib/state-file";
 import { setHeldTurnStore, type HeldTurn, type HeldTurnStore } from "../lib/turn-ceiling-door";
 import { machineCores } from "../lib/machine-cores";
-import { sharedMachineHeat } from "../services/machine-heat";
-import { createTurnCeiling, machineNoun, setSharedTurnCeiling, turnCeilingDefaults, type LineMarks } from "../services/turn-ceiling";
+import { sharedMachineHeat, type MachineHeat } from "../services/machine-heat";
+import { createTurnCeiling, machineNoun, setSharedTurnCeiling, turnCeilingDefaults, type HeatReading, type LineMarks } from "../services/turn-ceiling";
 import { registeredProviders } from "../providers";
 import type { TurnLedger } from "../lib/turn-ledger";
+import { NOT_PERSON_ROW_SQL, opensLikeMachine } from "../../shared/prompt-number";
 import type { OutboundMessage } from "../../shared/ws-outbound";
+
+/** How long one reading of "does this chat wait for a person" holds: under the line's poll. */
+const AWAIT_READING_MS = 1_000;
 
 /** A session in line and since when: every waiter has one, a held message or not. */
 interface LineMark { sessionKey: string; since: number }
@@ -65,6 +69,55 @@ export function openTurnSessions(
   return open;
 }
 
+/** Someone who wrote this long ago may still be there for the answer. */
+export const PERSON_WAITS_MS = 60 * 60_000;
+
+/**
+ * Did a person write lately in this chat, or in the one it works for? What
+ * starts there by itself is part of the answer they wait for.
+ */
+export function personWaits(db: Pick<Database, "query">, sessionKey: string, now = Date.now()): boolean {
+  try {
+    // Sub-agents of sub-agents: up to the chat somebody opened.
+    const rows = db.query(
+      `WITH RECURSIVE chat(key, depth) AS (
+         SELECT ?1, 0
+         UNION SELECT s.parent_session_key, depth + 1 FROM chat JOIN subagents s ON s.session_key = chat.key WHERE depth < 8
+       )
+       SELECT content FROM chat JOIN messages ON session_key = chat.key
+       WHERE role = 'user' AND timestamp > ?2 AND NOT ${NOT_PERSON_ROW_SQL}`,
+    ).all(sessionKey, new Date(now - PERSON_WAITS_MS).toISOString()) as { content: string }[];
+    return rows.some((r) => !opensLikeMachine(r.content));
+  } catch { return false; } // unread, it waits its turn like the others
+}
+
+/** What a turn that starts by itself reads of the machine, from the last beat. */
+export function heatReading(heat: Pick<MachineHeat, "level" | "reading"> | null): HeatReading {
+  const seen = heat?.reading() ?? null;
+  return {
+    cpuPct: seen?.cpuPct ?? null,
+    busy: (heat?.level() ?? 0) >= 3,
+    atLimit: seen?.memoryPressure ? "the computer is out of memory" : (seen?.thermal ?? 0) >= 2 ? "the computer is too hot" : null,
+  };
+}
+
+/**
+ * One reading per chat per look at the line. Every waiter counts the places
+ * again, and each count read the last message of every open chat: twenty in
+ * line held the server every two seconds.
+ */
+function oncePerLook(read: (sessionKey: string) => boolean): (sessionKey: string) => boolean {
+  const seen = new Map<string, { at: number; waits: boolean }>();
+  return (sessionKey) => {
+    const now = Date.now();
+    const known = seen.get(sessionKey);
+    if (known && now - known.at < AWAIT_READING_MS) return known.waits;
+    const waits = read(sessionKey);
+    seen.set(sessionKey, { at: now, waits });
+    return waits;
+  };
+}
+
 export function queuedTurnFrame(sessionKey: string, queued: boolean): { type: "turn:queued"; sessionKey: string; queued: boolean; machine: string } {
   return { type: "turn:queued", sessionKey, queued, machine: machineNoun() };
 }
@@ -80,19 +133,19 @@ export function wireTurnCeiling(deps: {
   setHeldTurnStore(held);
   if (process.env.TOPICS_MAX_ACTIVE_TURNS?.trim() === "0" || process.env.TOPICS_E2E === "1") return;
   const cores = machineCores();
-  const awaitsPerson = (sessionKey: string) => awaitingPersonSince(deps.db, sessionKey, () => {
+  const awaitsPerson = oncePerLook((sessionKey) => awaitingPersonSince(deps.db, sessionKey, () => {
     for (const p of registeredProviders()) {
       const since = p.pendingInputSince?.(sessionKey);
       if (since != null) return since;
     }
     return null;
-  }) != null;
+  }) != null);
   const ceiling = createTurnCeiling({
     activeSessions: () => openTurnSessions(deps.activeStreams, deps.turnLedger, awaitsPerson),
     lineMarks: held.lineMarks,
     // Windows reports a zero load average: not measured there, never a block.
-    // From level 3 up self-started turns wait for the computer to cool.
-    heat: () => ((sharedMachineHeat()?.level() ?? 0) >= 3 ? "the computer is too hot" : null),
+    heat: () => heatReading(sharedMachineHeat()),
+    personWaits: (sessionKey) => personWaits(deps.db, sessionKey),
     loadPerCore: () => { const l = os.loadavg()[0] ?? 0; return l > 0 ? l / Math.max(1, cores) : null; },
     onQueued: (sessionKey, queued) => {
       console.log(`[turn-ceiling] ${sessionKey}: ${queued ? "waits its place" : "starts"}`);

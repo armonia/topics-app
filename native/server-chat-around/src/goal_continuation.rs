@@ -595,8 +595,8 @@ impl GoalContinuation {
 }
 
 impl HookResend for GoalContinuation {
-    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>> {
-        self.host.resend(Resend { session_key: session_key.into(), text: text.into(), attempt: attempt as i64, mark: Some(mark.into()), asked_by: None, goal_id: None })
+    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str, asked_by: Option<Value>) -> PortFuture<'a, Result<(), String>> {
+        self.host.resend(Resend { session_key: session_key.into(), text: text.into(), attempt: attempt as i64, mark: Some(mark.into()), asked_by, goal_id: None })
     }
 
     fn log(&self, line: &str) {

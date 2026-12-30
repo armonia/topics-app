@@ -50,6 +50,8 @@ pub struct DiskPlan {
     pub state: Option<String>,
     /// What changed since, as `DiskWatch::take` wrote it.
     pub marks: Option<String>,
+    /// When the round this one takes up again began, in milliseconds.
+    pub since: Option<f64>,
 }
 
 #[napi(object)]
@@ -90,6 +92,7 @@ impl DiskRound {
             top: plan.top as usize,
             state: plan.state.map(PathBuf::from),
             marks: plan.marks.map(|file| topics_disk::Marks::load(file.as_ref())).unwrap_or_default(),
+            since: plan.since.map(|ms| std::time::UNIX_EPOCH + Duration::from_millis(ms as u64)),
         };
         DiskRound { round: topics_disk::Round::new(plan) }
     }

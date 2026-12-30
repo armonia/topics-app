@@ -6,6 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
+use super::merged_pr_proof::PullRequestState;
 use super::text::{head, is_hex, trim, words};
 use super::Git;
 use crate::ports::history::{BranchPublisher, DraftPullRequests, LandText, NodeMirrors, OtherRounds};
@@ -34,11 +35,30 @@ pub struct PublishOutcome {
     /// `None`: nothing to refuse.
     pub refusal: Option<String>,
     pub pull_request_url: Option<String>,
+    /// That pull request already brought the whole branch to main: no draft was opened.
+    pub merged: Option<MergedTip>,
+}
+
+/// A pull request of the branch, merged into the default branch, whose head is the branch's tip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergedTip {
+    pub number: i64,
+    pub url: String,
+    pub head_ref_oid: String,
+    pub merge_commit: Option<String>,
+    pub merged_at: Option<String>,
+}
+
+/// The pull request of a branch: its url (empty when there is none to open), and the merge that already carries it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Drafted {
+    pub url: String,
+    pub merged: Option<MergedTip>,
 }
 
 impl PublishOutcome {
     fn refused(why: String) -> Self {
-        Self { refusal: Some(why), pull_request_url: None }
+        Self { refusal: Some(why), ..Self::default() }
     }
 }
 
@@ -112,13 +132,28 @@ impl PublishMemory {
     }
 }
 
+/// The merged pull request that already carries the tip of origin's branch, if any.
+/// A squash leaves the branch's commits off main, so GitHub still accepts a draft
+/// for it. An unreadable answer is `None`: the draft is then opened as for any branch.
+fn merged_at_tip(github: &dyn DraftPullRequests, cwd: &str, repo: &str, branch: &str) -> Option<MergedTip> {
+    // No merged pull request (the common case): origin is not asked for its head.
+    let merged = github.merged_pull_requests(cwd, repo, branch).ok().filter(|m| !m.is_empty())?;
+    let tip = github.remote_head(cwd, branch).ok()??;
+    let pr = merged.into_iter().find(|p| p.state == PullRequestState::Merged && p.into_default == Some(true) && p.head_ref_oid.as_deref() == Some(tip.as_str()))?;
+    let number = pr.number?;
+    Some(MergedTip { number, url: format!("https://github.com/{repo}/pull/{number}"), head_ref_oid: tip, merge_commit: pr.merge_commit, merged_at: pr.merged_at })
+}
+
 /// The pull request of the branch, found or opened as a draft; an empty url when
 /// there is none to open. Its title carries the card tag, the only link later
 /// rounds have to close it.
 pub fn open_draft_pull_request(
     github: &Arc<dyn DraftPullRequests>, text: &dyn LandText, memory: &PublishMemory, repo_path: &str, branch: &str, task_id: Option<&str>,
-) -> Result<String, String> {
-    let Ok(repo) = github.repo(repo_path) else { return Ok(String::new()) }; // not on GitHub: not the card's fault
+) -> Result<Drafted, String> {
+    let Ok(repo) = github.repo(repo_path) else { return Ok(Drafted::default()) }; // not on GitHub: not the card's fault
+    if let Some(merged) = merged_at_tip(github.as_ref(), repo_path, &repo, branch) {
+        return Ok(Drafted { url: merged.url.clone(), merged: Some(merged) });
+    }
     let task_id = task_id.filter(|id| !id.is_empty());
     let tag = task_id.map(|id| text.card_tag(id));
     let title = tag.as_ref().map_or_else(|| format!("board: {branch}"), |tag| format!("board: {branch} {tag}"));
@@ -126,7 +161,7 @@ pub fn open_draft_pull_request(
     let draft = match github.draft_pull_request(repo_path, &repo, branch, &title, body) {
         Ok(draft) => draft,
         // The commits are already on the base: nothing to open.
-        Err(error) if error.to_lowercase().contains("no commits between") => return Ok(String::new()),
+        Err(error) if error.to_lowercase().contains("no commits between") => return Ok(Drafted::default()),
         Err(error) => return Err(error),
     };
     if let (Some(task_id), Some(tag)) = (task_id, tag) {
@@ -143,7 +178,7 @@ pub fn open_draft_pull_request(
             }));
         }
     }
-    Ok(draft.url)
+    Ok(Drafted { url: draft.url, merged: None })
 }
 
 /// Tags the round's draft and closes the card's drafts of earlier rounds.
@@ -179,7 +214,7 @@ impl Cleanup {
 }
 
 /// Repo, branch, card: the url of the pull request, empty when there is none.
-pub type OpenPullRequestFor<'a> = dyn Fn(&str, &str, Option<&str>) -> Result<String, String> + 'a;
+pub type OpenPullRequestFor<'a> = dyn Fn(&str, &str, Option<&str>) -> Result<Drafted, String> + 'a;
 
 pub struct Publisher<'a> {
     pub runner: &'a dyn Runner,
@@ -258,8 +293,8 @@ impl Publisher<'_> {
         }
         match (self.open_pull_request)(repo, branch, task_id) {
             Err(error) => PublishOutcome::refused(format!("the branch `{branch}` is on origin but its pull request could not be opened: {error}. fix that, THEN set status='review'")),
-            Ok(url) => {
-                let outcome = PublishOutcome { refusal: None, pull_request_url: Some(url).filter(|u| !u.is_empty()) };
+            Ok(Drafted { url, merged }) => {
+                let outcome = PublishOutcome { refusal: None, pull_request_url: Some(url).filter(|u| !u.is_empty()), merged };
                 self.memory.remember_success(key, &outcome, now_ms);
                 outcome
             }
@@ -283,6 +318,7 @@ impl Publisher<'_> {
 mod tests {
     use super::super::fakes::{Repo, Text};
     use super::*;
+    use crate::history::merged_pr_proof::BranchPullRequest;
     use crate::ports::history::{DraftRef, OpenPullRequest, PushRefusal};
     use crate::testing::LocalRunner;
 
@@ -325,7 +361,7 @@ mod tests {
         fn publish(&self, delivery: Delivery<'_>, now_ms: i64) -> PublishOutcome {
             let open = |_: &str, _: &str, _: Option<&str>| {
                 self.opened.set(self.opened.get() + 1);
-                self.pull_request.clone()
+                self.pull_request.clone().map(|url| Drafted { url, merged: None })
             };
             Publisher { runner: &LocalRunner, branches: &self.push, open_pull_request: &open, memory: &self.memory }.publish(&delivery, now_ms)
         }
@@ -419,12 +455,19 @@ mod tests {
         open: Vec<OpenPullRequest>,
         draft: Result<DraftRef, String>,
         problems: Vec<String>,
+        merged: Vec<BranchPullRequest>,
         did: Mutex<Vec<String>>,
     }
 
     impl DraftPullRequests for Github {
         fn repo(&self, cwd: &str) -> Result<String, String> {
             if cwd == "/github" { Ok("o/r".into()) } else { Err("no origin".into()) }
+        }
+        fn merged_pull_requests(&self, _: &str, _: &str, _: &str) -> Result<Vec<BranchPullRequest>, String> {
+            Ok(self.merged.clone())
+        }
+        fn remote_head(&self, _: &str, _: &str) -> Result<Option<String>, String> {
+            Ok(Some("tip".into()))
         }
         fn draft_pull_request(&self, _: &str, _: &str, _: &str, title: &str, _: &str) -> Result<DraftRef, String> {
             self.did.lock().unwrap().push(format!("draft {title}"));
@@ -447,18 +490,18 @@ mod tests {
         let github = Arc::new(github);
         let port: Arc<dyn DraftPullRequests> = github.clone();
         let memory = PublishMemory::default();
-        let mut last = Ok(String::new());
+        let mut last = Ok(Drafted::default());
         for _ in 0..times {
             last = open_draft_pull_request(&port, &Text, &memory, cwd, "topics/x", task);
             memory.wait_for_cleanups();
         }
         let did = github.did.lock().unwrap().clone();
-        (last, did)
+        (last.map(|d| d.url), did)
     }
 
     fn github(title: &str, problems: &[&str]) -> Github {
         let mine = OpenPullRequest { number: 20, head_ref_name: "topics/x".into(), title: title.into() };
-        Github { open: vec![mine], draft: Ok(DraftRef { number: 20, url: "url".into() }), problems: problems.iter().map(|p| p.to_string()).collect(), did: Mutex::default() }
+        Github { open: vec![mine], draft: Ok(DraftRef { number: 20, url: "url".into() }), problems: problems.iter().map(|p| p.to_string()).collect(), merged: vec![], did: Mutex::default() }
     }
 
     #[test]
@@ -474,6 +517,21 @@ mod tests {
         assert_eq!(did.iter().filter(|d| d.starts_with("close")).count(), 2);
         let (_, did) = drafts(github(tagged, &[]), "/github", 1, None);
         assert_eq!(did, ["draft board: topics/x"]);
+    }
+
+    #[test]
+    fn a_branch_already_merged_at_its_tip_opens_no_draft() {
+        let pull = |head: &str, into_default| BranchPullRequest {
+            number: Some(9), state: PullRequestState::Merged, merge_commit: Some("m".into()),
+            head_ref_oid: Some(head.into()), merged_at: None, into_default,
+        };
+        let merged = |pr| Github { merged: vec![pr], ..github("", &[]) };
+        let (url, did) = drafts(merged(pull("tip", Some(true))), "/github", 1, None);
+        assert_eq!((url.as_deref(), did.len()), (Ok("https://github.com/o/r/pull/9"), 0));
+        // An older head, or a merge into another base, is not this work on main.
+        for other in [pull("old", Some(true)), pull("tip", Some(false))] {
+            assert_eq!(drafts(merged(other), "/github", 1, None).0.as_deref(), Ok("url"));
+        }
     }
 
     #[test]

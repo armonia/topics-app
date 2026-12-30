@@ -2,6 +2,18 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.189 — 2026-12-30
+
+### Novità
+- **shell** · an agent's pages are born muted, a window put back flies to its tab, and chats in line go on when the Mac is busy (#6576)
+
+### Correzioni
+- **relay** · one silent address of the relay no longer keeps the phone out (#6579)
+- **board** · the pictures of a version no longer freeze the window (#6602)
+
+### Sotto il cofano
+- **deps** · minimatch past its slow-compile advisory (#6600)
+
 ## 2.5.188 — 2026-12-30
 
 ### Correzioni

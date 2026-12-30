@@ -2799,7 +2799,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (isMobile) setSidebarCollapsed(true);
   }, [openPanels, isMobile, terminalSessions, topics, workspaceProjects, setSidebarCollapsed, setPendingProjectPane]);
 
-  const handleAddProjectPane = useCallback((projectPath: string, type: PaneType, subType?: string) => {
+  const addPaneInProjectHere = useCallback((projectPath: string, type: PaneType, subType?: string) => {
     const projectPaneId = createPaneId('project', projectPath);
     ensurePaneRegistered({ id: projectPaneId, type: 'project', projectPath });
     if (isMobile) {
@@ -2973,11 +2973,19 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     },
     openTopic: (topicId) => openPanel(topicId, 'permanent'),
     openProject: handleProjectClick,
+    addInProject: addPaneInProjectHere,
     knownProjects: () => new Set([
       ...Object.values(topicsRef.current).flatMap((t) => (t.projectPath ? [projectRootOf(t.projectPath)] : [])),
       ...workspaceProjectsRef.current,
     ]),
   });
+  // Every door that opens something IN a project: its «+», its board, a view chosen
+  // in the new tab. A project another window has is not drawn here, and a request
+  // left for it here would wait for nobody: that window comes forward and takes it.
+  const handleAddProjectPane = useCallback((projectPath: string, type: PaneType, subType?: string) => {
+    const here = () => addPaneInProjectHere(projectPath, type, subType);
+    if (!goElsewhere(createPaneId('project', projectPath), here, { inProject: projectPath, type, subType })) here();
+  }, [goElsewhere, addPaneInProjectHere]);
   // A click on a tab that lives in another window brings that window forward
   // (WINDOW-03). Only the clicks: what opens by itself never raises a window.
   const clickTopic = useCallback((topicId: string, e?: React.MouseEvent) => {

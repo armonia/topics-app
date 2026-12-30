@@ -548,3 +548,10 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 28/12 «la card della milestone non mi sembra completa come quella di un task» → una milestone aperta dice
   quando è finita, chi ci lavora adesso, le prove delle consegne e cosa è successo, con le stesse due larghezze
   della scheda di un task.
+- 29/12 «quando faccio riporta di una finestra non funziona bene, non mi riapre la finestra in maniera animata figa al
+  posto» → la finestra staccata va verso la sua scheda nella principale rimpicciolendosi e lì si dissolve mentre la scheda
+  appare: `MOTION.slow` con `EASE.spring`, come il pannello di Visualizzazione rapida che torna nell'icona del file. Vale
+  anche se la finestra resta aperta con altre schede; la scheda è già davanti sotto il volo; fermo col movimento ridotto (WINDOW-10).
+- 29/12 «c'è tipo una avanti indietro e l'ho premuto e non lo vedo più» → le due frecce restano in vista anche a colonna
+  chiusa, accanto al tasto che la riapre, a 6 da lui e alte quanto i tasti della sua riga: una finestra staccata, che nasce
+  senza colonna, le ha da subito (NAV-TRAIL-02).

@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Shared/LateRows.tsx",
+    "widths": {
+      "375": "light.jpg",
+      "768": "light.jpg",
+      "1440": "light.jpg",
+      "3440": "dark.jpg"
+    },
+    "reference": "Frames of the real desktop app, 25 ms apart, from the click that brings a chat back to its window: light (light.jpg) and dark (dark.jpg). Before, the grey rows of a loading chat flashed for a tenth of a second under the flight; now the ground stays clean until the messages land, and the rows show only past 600 ms. The component draws nothing of its own, it only says when the skeleton already there is seen, so it is the same at every width; the frame by frame check is tests/e2e/chat-opening-wait.spec.ts."
+  }
+]

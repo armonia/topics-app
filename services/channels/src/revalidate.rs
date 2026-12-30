@@ -10,6 +10,9 @@ use serde_json::Value;
 /// How many answers are kept: one per chat being waited on, the oldest leaves.
 const KEPT: usize = 32;
 
+/// ureq stops at 10 MB by default, and 100 messages of a long chat weigh more.
+const MAX_REPLY_BYTES: u64 = 128 * 1024 * 1024;
+
 static HELD: Mutex<VecDeque<(String, String, Value)>> = Mutex::new(VecDeque::new());
 
 /// The status and the body of `request` to `url`. A route that sends no `ETag`
@@ -27,7 +30,7 @@ pub(crate) fn get(mut request: ureq::RequestBuilder<ureq::typestate::WithoutBody
         }
     }
     let tag = response.headers().get("etag").and_then(|t| t.to_str().ok()).map(str::to_string);
-    let body = response.body_mut().read_json::<Value>();
+    let body = response.body_mut().with_config().limit(MAX_REPLY_BYTES).read_json::<Value>();
     if let (200, Some(tag), Ok(value)) = (status, tag, &body) {
         let mut kept = lock();
         kept.retain(|(at, ..)| at != url);
@@ -37,6 +40,11 @@ pub(crate) fn get(mut request: ureq::RequestBuilder<ureq::typestate::WithoutBody
         kept.push_back((url.to_string(), tag, value.clone()));
     }
     Ok((status, body))
+}
+
+/// The JSON body of a reply that did not go through `get`, under the same ceiling.
+pub(crate) fn read_body(response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, ureq::Error> {
+    response.body_mut().with_config().limit(MAX_REPLY_BYTES).read_json::<Value>()
 }
 
 fn lock() -> std::sync::MutexGuard<'static, VecDeque<(String, String, Value)>> {

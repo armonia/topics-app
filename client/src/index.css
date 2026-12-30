@@ -3004,6 +3004,26 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   }
 }
 
+/* A page that plays, or tried to while muted, keeps its speaker at rest: it is the last of the
+ * extras, so it stands where the pointer finds it too, and the others still wait for the pointer.
+ * The label fades under it as under any one command (MEDIA-07). */
+.tab-extras:has(> :is([data-sound='on'], [data-sound='tried'])) { opacity: 1; pointer-events: auto; }
+[role='tab'][data-tab-extras]:not(.tab-as-title):has(> .tab-extras > :is([data-sound='on'], [data-sound='tried'])) > :is([data-testid='pane-tab-label'], .tab-words) {
+  -webkit-mask-image: linear-gradient(to left, transparent 20px, #000 32px);
+  mask-image: linear-gradient(to left, transparent 20px, #000 32px);
+}
+@media (hover: hover) {
+  [role='tab']:not(:hover, :has(:focus-visible)) > .tab-extras:has(> :is([data-sound='on'], [data-sound='tried'])) > :not([data-sound]) { opacity: 0; pointer-events: none; }
+  /* Take back control, the dots and the speaker. */
+  [role='tab'][data-tab-extras]:not(.tab-as-title):has(> .tab-extras > :nth-child(3)):hover > :is([data-testid='pane-tab-label'], .tab-words) {
+    -webkit-mask-image: linear-gradient(to left, transparent 68px, #000 80px);
+    mask-image: linear-gradient(to left, transparent 68px, #000 80px);
+  }
+}
+@media not (hover: hover) {
+  [role='tab']:not([data-active='true']) > .tab-extras:has(> :is([data-sound='on'], [data-sound='tried'])) > :not([data-sound]) { opacity: 0; pointer-events: none; }
+}
+
 /* The dense wrapper covers the tab only as a positioning surface. Let only its
  * menu button receive input; the rest selects the tab, including its center. */
 [role='tab']:hover > .tab-extras-dense,
@@ -3736,6 +3756,18 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
   }
 }
 
+/* The rows of a loading chat, once it is late (`LateRows.tsx`, which sets the
+   delay). `visibility` too: what is not seen yet is not there for a reader either. */
+.late-rows {
+  animation: lateRows var(--motion-fast) var(--ease-standard) backwards;
+}
+@keyframes lateRows {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 /* Staggered message appear */
 @keyframes messageSlideIn {
   from {
@@ -4043,8 +4075,15 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
    readable when it comes back, not pinned at opacity 0. */
 /* A question born while the window is away must be there when it is looked at. */
 .anims-paused .deck-enter,
+.anims-paused .late-rows,
 .anims-paused .stream-fade {
   animation: none !important;
+}
+/* Switched off, the loading rows would show at once: the flash they are kept back
+   for. A window that is not in use does without them, and their wait starts when
+   it is looked at. */
+.anims-paused .late-rows {
+  visibility: hidden;
 }
 
 /* `scrollbar-auto-hide` — desktop polish: scrollbars only paint on hover/focus */

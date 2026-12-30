@@ -243,7 +243,7 @@ describe('cruscotto auto-dispatch', () => {
     expect(mixed).toContain('title="Idonea, ma l&#x27;avvio automatico è spento"');
   });
   test('nessuna riga della coda resta alla sola testa generica («ferma», «in coda», «rinviata», «in attesa»)', () => {
-    const it = readFileSync(join(import.meta.dir, '../../lib/i18n-it.ts'), 'utf8');
+    const it = readFileSync(join(import.meta.dir, '../../lib/i18n-app-board-it.ts'), 'utf8');
     const GENERIC = new Set(['ferma', 'in coda', 'rinviata', 'in attesa']);
     const heads = [...it.matchAll(/'(board\.queue\.[^']+)\.head': '([^']*)'/g)].filter((m) => GENERIC.has(m[2]!));
     expect(heads.length).toBeGreaterThan(10);
@@ -380,7 +380,7 @@ describe('regressioni della verifica avversaria', () => {
     expect(ul).toMatch(/class="[^"]*\bmin-w-0\b/);
   });
   test('card in coda senza motivo dal server: la riga dice perché e il tooltip non è vuoto', () => {
-    const it = ['i18n-it.ts', 'i18n-board-it.ts', 'i18n-card-it.ts'].map((f) => readFileSync(join(import.meta.dir, '../../lib', f), 'utf8')).join('\n');
+    const it = ['i18n-app-board-it.ts', 'i18n-board-it.ts', 'i18n-card-it.ts'].map((f) => readFileSync(join(import.meta.dir, '../../lib', f), 'utf8')).join('\n');
     const tr = (k: string) => it.match(new RegExp(`'${k.replace(/\./g, '\\.')}': '([^']*)'`))?.[1] ?? '';
     const [c] = queuedCards([{ id: 'n', text: 'n', status: 'in_progress', dispatchState: 'queued', parentTaskId: null, priority: 1, createdAt: '2026-10-28T10:00:00Z', updatedAt: '2026-10-28T11:00:00Z', projectId: 'p', queueReason: null } as unknown as BoardTask], tr, NOW);
     expect(c!.reason).toBe('in coda: aspetta un posto libero');
@@ -444,7 +444,7 @@ describe('regressioni della verifica avversaria', () => {
     expect(cap).toContain('if (quiet) return <CapChoice');
     expect(renderToStaticMarkup(<GlobalCapControl quiet />)).not.toContain('checks-floor-control');
     expect(renderToStaticMarkup(<GlobalCapControl />)).toContain('checks-floor-control');
-    for (const f of ['i18n-card-it.ts', 'i18n-en.ts']) {
+    for (const f of ['i18n-card-it.ts', 'i18n-card-en.ts']) {
       const line = readFileSync(join(import.meta.dir, '../../lib', f), 'utf8').split('\n').find((l) => l.includes("'board.checksFloor.fold'"))!;
       expect(line).not.toMatch(/Avanzate|Advanced/);
     }
