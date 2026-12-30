@@ -4,7 +4,9 @@ A site opened by an agent played music on the person's speakers from a minimized
 browser, and nothing on screen said where it came from.
 
 A page opened by an agent SHALL start muted, the WHOLE page: `<audio>`,
-`<video>`, Web Audio and frames of other origins. The mute SHALL be the
+`<video>`, Web Audio and frames of other origins. It SHALL be so whichever way a
+window comes to know of the page: from the agent of a terminal, or from a card's
+tab an agent opened while the app was closed. The mute SHALL be the
 engine's own page mute, not a script in the page, and SHALL hold after a
 navigation, after a reload, and while the browser is minimized or its view is
 hidden. A tab or a popup that page opens SHALL be muted too. The pages of the
@@ -40,8 +42,17 @@ A page the person opened SHALL sound as before, with the same speaker.
 
 #### Scenario: the agent goes elsewhere
 - **GIVEN** an agent's page whose sound the person turned on
-- **WHEN** the agent opens another site in that tab
+- **WHEN** the agent opens another site in that tab, or clicks its way to one
 - **THEN** the page is muted again
+
+#### Scenario: nobody told the window who opened the page
+- **GIVEN** a page of a terminal's agent, or a card's tab an agent opened while the app was closed, or that tab's copy in the project
+- **WHEN** a window draws it
+- **THEN** it is born muted
+
+#### Scenario: the person asks for a page where the agent had one
+- **WHEN** the person types `/browser` with an address in a chat whose page an agent opened
+- **THEN** that page is the person's, and is heard
 
 #### Scenario: a page of the person
 - **GIVEN** a page the person opened

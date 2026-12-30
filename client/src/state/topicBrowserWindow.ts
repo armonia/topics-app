@@ -27,7 +27,7 @@
  * instead of walking off screen (`resolveMinRect`).
  */
 
-import { noteAgentPage, notePersonPage } from './pageAudio';
+import { noteAgentPage } from './pageAudio';
 import { getTabId } from './pane/middleware/syncCrossTab';
 import { topicBrowserKeyFor as keyFor, topicIdFromKey } from './topicBrowserKey';
 import { createUiStatePersister } from './uiStatePersist';
@@ -728,7 +728,6 @@ export const topicBrowserWindow = {
   get: getTopicWindow,
   open: (topicId: string, sheet: { contextId: string; url?: string; title?: string; openedBy?: TopicBrowserOpenedBy }, mode?: TopicBrowserMode) => {
     if (sheet.openedBy === 'agent') noteAgentPage(sheet.contextId, sheet.url);
-    else if (sheet.openedBy && !hasSheet(getTopicWindow(topicId), sheet.contextId)) notePersonPage(sheet.contextId);
     commit(topicId, open(getTopicWindow(topicId), sheet, mode));
   },
   activate: (topicId: string, contextId: string) => commit(topicId, activate(getTopicWindow(topicId), contextId)),
