@@ -25,5 +25,5 @@ export const ONE_LINE_PLACEHOLDER = 'placeholder:whitespace-nowrap placeholder:o
  * again and keeps its caret and its composition; and stacked in the first
  * frame of a reload that brings a draft (`data-filled`).
  */
-export const COMPOSER_ROW_STACKS = 'group/row max-md:focus-within:flex-wrap max-md:data-filled:flex-wrap';
-export const COMPOSER_FIELD_STACKS = 'max-md:group-focus-within/row:order-first max-md:group-focus-within/row:basis-full max-md:group-data-filled/row:order-first max-md:group-data-filled/row:basis-full';
+export const COMPOSER_ROW_STACKS = 'group/row max-md:data-writing:flex-wrap max-md:data-filled:flex-wrap';
+export const COMPOSER_FIELD_STACKS = 'max-md:group-data-writing/row:order-first max-md:group-data-writing/row:basis-full max-md:group-data-filled/row:order-first max-md:group-data-filled/row:basis-full';

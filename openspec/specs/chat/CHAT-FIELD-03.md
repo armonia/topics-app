@@ -5,6 +5,7 @@ Sotto i 768 px, quando il campo di una chat (chat, canale, progetto) ha il curso
 modello, contesto e il posto di microfono, invio e «ferma». Vuoto e senza cursore SHALL stare su una riga.
 Il passaggio avviene al tocco del campo, prima della prima lettera, e NON SHALL smontare la textarea né
 perdere cursore, selezione o composizione. Un tocco sugli altri controlli del riquadro non toglie il cursore.
+Un tocco fuori dal riquadro lo richiude solo a tocco finito: ciò che si è toccato riceve il click.
 
 Con l'ultimo messaggio in fondo, la chat resta in fondo quando il riquadro cresce. Al ricarico con una
 bozza il primo fotogramma è già su due righe. Sul telefono col dito, aprire una chat NON SHALL mettere il

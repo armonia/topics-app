@@ -13,6 +13,7 @@ import { readableAnswers } from '../../../../shared/open-questions';
 import { decideComposerAction, offersVoice } from './composerAction';
 import type { ComposerFieldHeight } from './useComposerFieldHeight';
 import { COMPOSER_CARD, COMPOSER_FIELD_STACKS, COMPOSER_ICON_BUTTON, COMPOSER_ROW_STACKS, COMPOSER_TEXTAREA, ONE_LINE_PLACEHOLDER } from './composerStyles';
+import { useCaretInCard } from './useCaretInCard';
 import { useVoiceGesture } from './useVoiceGesture';
 import { RecordingBar } from './RecordingBar';
 import { VoiceButton } from './VoiceButton';
@@ -1295,6 +1296,7 @@ export function ChatInput({
   const replySaid = plainMentions(readableAnswers(replyingTo?.content ?? ''));
   const expandLabel = tr(fieldHeight.expanded ? 'chat.composer.reduce' : 'chat.composer.enlarge');
   const hasContent = message !== '' || pendingFiles.length > 0 || pendingImages.length > 0;
+  const caret = useCaretInCard();
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
   const hasContext = !isGlobalOrchestrator && (picked.length > 0 || contextFilePaths.length > 0);
 
@@ -1662,6 +1664,10 @@ export function ChatInput({
             <div
               data-testid="composer-row"
               data-filled={hasContent ? '' : undefined}
+              // A disabled field (uploading) does not always say it lost the caret.
+              data-writing={caret.inside && !uploading ? '' : undefined}
+              onFocus={caret.onFocus}
+              onBlur={caret.onBlur}
               // A tap on «+», the model or the ring must not take the caret: the
               // card would fold to one row between the press and its click.
               onMouseDown={(e) => {
