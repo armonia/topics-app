@@ -16,10 +16,23 @@
 import type { TerminalSessionInfo, Topic } from '../types';
 import { MAIN_AGENT, agentName, agentOfPath, isAgentPath } from '../../../shared/agent-home';
 import { topicBySessionKey, topicList } from './topicList';
+import { getRegisteredProjects } from '../state/archivedProjects';
 
 // The criterion lives in `shared/agent-home.ts` (the server reads it too, for the
 // card's origin); re-exported so the client keeps importing it from here.
 export { MAIN_AGENT, agentName, agentOfPath, isAgentPath };
+
+/**
+ * Is this folder an agent's own space, with no project row? Its home is, and so
+ * is whatever it works on in there, until someone registers a folder below the
+ * home as a project: from then on it is one like the others. Without this the
+ * project Jarvis made for the owner in its own folder could never be listed
+ * (29/12, PROJECT-LISTED-01).
+ */
+export function isAgentSpace(path: string | null | undefined): boolean {
+  if (!isAgentPath(path)) return false;
+  return !getRegisteredProjects().has(path!) || /\/agents\/[^/]+\/?$/.test(path!.replace(/\\/g, '/'));
+}
 
 /**
  * A readable name for an agent's chat. The bridge names a channel's chat after
@@ -253,7 +266,7 @@ export function agentTotals(groups: AgentGroup[]): { working: number; pending: n
  * (TOPIC-LISTED-01).
  */
 export function holdsProjectRow(t: Topic): boolean {
-  return !!t.listed && !!t.projectPath && !t.standalone && !isAgentPath(t.projectPath);
+  return !!t.listed && !!t.projectPath && !t.standalone && !isAgentSpace(t.projectPath);
 }
 
 /**
@@ -266,13 +279,14 @@ export function holdsProjectRow(t: Topic): boolean {
 // identity goes through here up to three times per render (agent groups,
 // sidebar, agent terminals): top self-time of the idle UI, profiled 2026-12-04.
 // Callers must treat the returned set as read-only.
-const agentTopicIdsCache = new WeakMap<Record<string, Topic>, Set<string>>();
+const agentTopicIdsCache = new WeakMap<Record<string, Topic>, { ids: Set<string>; registered: ReadonlySet<string> }>();
 
 export function agentTopicIds(topics: Record<string, Topic>): Set<string> {
+  const registered = getRegisteredProjects();
   const hit = agentTopicIdsCache.get(topics);
-  if (hit) return hit;
+  if (hit && hit.registered === registered) return hit.ids;
   const ids = computeAgentTopicIds(topics);
-  agentTopicIdsCache.set(topics, ids);
+  agentTopicIdsCache.set(topics, { ids, registered });
   return ids;
 }
 
@@ -280,7 +294,7 @@ let lastAgentIds: Set<string> = new Set();
 
 /** The ids of the map before when they are the same ones: thousands of chats are an agent's. */
 function computeAgentTopicIds(topics: Record<string, Topic>): Set<string> {
-  const isAgents = (t: Topic): boolean => isAgentPath(t.projectPath)
+  const isAgents = (t: Topic): boolean => isAgentSpace(t.projectPath)
     || (!!t.subagentOf && !holdsProjectRow(t) && isAgentPath(topicBySessionKey(topics, t.subagentOf)?.projectPath));
   let found = 0;
   let same = true;
