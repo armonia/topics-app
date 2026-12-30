@@ -5596,17 +5596,36 @@ until a valid confirmation. A request that is a single card SHALL keep creating 
 - **WHEN** the writer confirms
 - **THEN** the ticked rows SHALL become cards, the parent first, each sub-card on its parent's project
 
-### Requirement: KANBAN-108 - The board toolbar has a detail slider with three levels
+### Requirement: KANBAN-108 - One slider goes from the whole board to the whole card
 
-The board toolbar SHALL offer one slider with three snap positions: projects with per-column counts (least
-detail), vertical list, kanban board (most detail). It SHALL be draggable with snapping, operable with the
-arrow keys, Home and End, and the chosen level SHALL be remembered.
+Where the board has columns (Kanban and List) it SHALL offer one slider with five stops in this order: Projects,
+Versions, Titles, Compact, Full. A board of one project SHALL have no «Projects». Every stop SHALL be a whole cell
+with its name, at least 28 px tall (44 under a finger), and the slider SHALL answer a press, a drag, the arrows,
+Home, End, `+`, `-` and a pinch on the trackpad. The stop SHALL be remembered per board, and the loading skeleton
+SHALL be drawn at it. The slider SHALL NOT change the layout the person chose.
 
-#### Scenario: moving the slider
-- **WHEN** the writer moves the slider to the first position
-- **THEN** the board SHALL show only projects with their counts
-- **WHEN** the writer presses End
-- **THEN** the kanban board SHALL be shown
+At every stop every card of the board SHALL have a form on the page: a card, or, for what is folded (a project, a
+version, a closed group), a square with the colour of how it stands, which opens its card. Changing stop, or
+unfolding, SHALL move each card from where it was to where it goes, growing or shrinking; with reduced motion
+nothing moves. A project pressed at «Projects» or «Versions» SHALL open in place on its own columns, with its head
+where it was, and Escape SHALL go one step back.
+
+#### Scenario: every card has a form at every stop
+- **WHEN** the person goes through the five stops and back
+- **THEN** every card of the board SHALL be on the page as a card or as a square at each of them
+
+#### Scenario: the slider never changes the layout
+- **GIVEN** the board as a List
+- **WHEN** the person goes through the five stops and reloads
+- **THEN** the board SHALL still be a List, at the stop it was left at
+
+#### Scenario: a project opens in place
+- **WHEN** the person presses a project at «Projects»
+- **THEN** its columns SHALL open with its head within 2 px of where it was, a card SHALL be draggable between them, and Escape SHALL close it
+
+#### Scenario: only the keyboard
+- **WHEN** the person moves the slider with the arrows, opens a project with Enter and walks the squares with the arrows
+- **THEN** each step SHALL work, with the focus in sight, and a press of the pointer SHALL leave no focus ring
 
 ### Requirement: KANBAN-107 — The board groups by project and has a compact card, the same in Kanban and Plan
 

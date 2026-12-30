@@ -19,6 +19,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { closeBoardSheet, openBoardSheet } from "./helpers/board-sheet";
+import { boardFilter, closeBoardFilters } from "./helpers/board-filter";
 
 hermetic(test);
 
@@ -126,20 +127,23 @@ test.describe("Di chi è la card", () => {
     await expect(cardOf(page, "bare").getByTestId("card-incomplete")).toBeVisible();
 
     // One owner: Jarvis's three cards (two from channels, one he opened), and its count says so.
-    const jarvis = page.getByTestId("board-owner-agent-jarvis");
+    const jarvis = await boardFilter(page, "board-owner-agent-jarvis");
     await expect(jarvis).toContainText("3");
     await jarvis.click();
     await expect(cardOf(page, "mine")).toHaveCount(0);
     await expect(cardOf(page, "bare")).toBeVisible();
     await jarvis.click();
+    await closeBoardFilters(page);
 
     // Only WhatsApp, from the channel menu.
-    await page.getByTestId("board-channel-filter").click();
+    await (await boardFilter(page, "board-channel-filter")).click();
     await page.getByTestId("board-channel-menu").getByRole("menuitemcheckbox", { name: /WhatsApp/ }).click();
     await page.keyboard.press("Escape");
     await expect(cardOf(page, "whatsapp")).toBeVisible();
     await expect(cardOf(page, "discord")).toHaveCount(0);
-    await expect(page.getByTestId("board-channel-filter")).toContainText("WhatsApp");
+    await closeBoardFilters(page);
+    await expect(await boardFilter(page, "board-channel-filter")).toContainText("WhatsApp");
+    await closeBoardFilters(page);
 
     // The preset picked is where the next board opens.
     expect(await page.evaluate(() => localStorage.getItem("topics.board.preset"))).toBe("all");
@@ -158,21 +162,22 @@ test.describe("Di chi è la card", () => {
     await expect(card).toHaveAttribute("data-density", "compact");
     await page.keyboard.press("ArrowLeft");
     await expect(card).toHaveAttribute("data-density", "title");
-    await expect(slider).toHaveAttribute("aria-valuetext", "Solo titolo");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Titoli");
     await expect(card.getByTestId("card-foot")).toBeHidden();
     await page.getByTestId("board-density-full").click();
     await expect(card).toHaveAttribute("data-density", "full");
 
-    // Dragging the knob: from «full» past the left end rests on «title», then back to «compact».
+    // Dragging across the names: from «full» to «title», then back to «compact».
     const center = async (level: string) => {
       const b = (await page.getByTestId(`board-density-${level}`).boundingBox())!;
       return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     };
     const full = await center("full");
     const compact = await center("compact");
+    const title = await center("title");
     await page.mouse.move(full.x, full.y);
     await page.mouse.down();
-    await page.mouse.move(full.x - 200, full.y, { steps: 8 });
+    await page.mouse.move(title.x, full.y, { steps: 8 });
     await expect(card).toHaveAttribute("data-density", "title");
     await page.mouse.move(compact.x, compact.y, { steps: 4 });
     await page.mouse.up();
@@ -215,10 +220,11 @@ test.describe("Di chi è la card", () => {
         await page.screenshot({ path: `${SHOTS}/mio-lavoro-${width}-${theme}.png` });
         await openBoardSheet(page);
         await page.getByTestId("board-preset-all").click();
-        await page.getByTestId("board-channel-filter").click();
+        await (await boardFilter(page, "board-channel-filter")).click();
         await expect(page.getByTestId("board-channel-menu")).toBeVisible();
         await page.screenshot({ path: `${SHOTS}/canali-${width}-${theme}.png` });
         await page.keyboard.press("Escape");
+        await closeBoardFilters(page);
         await openBoardSheet(page);
         await page.getByTestId("board-view-plan").click();
         await closeBoardSheet(page);

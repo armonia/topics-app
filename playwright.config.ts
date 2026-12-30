@@ -705,6 +705,8 @@ export default defineConfig({
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
+        // The zoom flies copies of the cards with `clip-path` and WAAPI: the app is a WKWebView.
+        "**/board-zoom.spec.ts",
         "**/board-answer-draft.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.

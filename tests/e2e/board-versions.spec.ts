@@ -14,6 +14,7 @@ import { mkdirSync, writeFileSync } from "fs";
 import { basename } from "path";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
+import { boardFilter, closeBoardFilters } from "./helpers/board-filter";
 import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
@@ -160,7 +161,7 @@ test.describe("Versions", () => {
 
   test("«no version» counts the loose card and filters on it", async ({ page }) => {
     await openBoard(page);
-    const chip = page.getByTestId("board-unversioned");
+    const chip = await boardFilter(page, "board-unversioned");
     await expect(chip).toContainText("1");
     await chip.click();
     await expect(columns(page).getByText(LOOSE)).toBeVisible();
@@ -229,13 +230,14 @@ test.describe("Versions", () => {
     await expect(row).toContainText(NEXT);
     await expect(row.getByTestId("triage-undo")).toBeVisible();
     await expect(columns(page).getByText(LOOSE)).toHaveCount(0);
-    await expect(page.getByTestId("board-unversioned")).toContainText("0");
+    await expect(await boardFilter(page, "board-unversioned")).toContainText("0");
   });
 
   test("«no version» left on does not empty the board of a project without versions", async ({ page }) => {
     await openBoard(page, BARE_PATH);
     await page.getByRole("button", { name: "Tutti i progetti" }).click();
-    await page.getByTestId("board-unversioned").click();
+    await (await boardFilter(page, "board-unversioned")).click();
+    await closeBoardFilters(page);
     await expect(columns(page).getByText(ASKS)).toHaveCount(0);
     await page.getByRole("button", { name: "Questo progetto" }).click();
     await expect(columns(page).getByText(BARE_CARD)).toBeVisible();

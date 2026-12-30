@@ -35,6 +35,7 @@ import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, writeFileSync } from "fs";
+import { boardFilter, closeBoardFilters } from "./helpers/board-filter";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
@@ -453,8 +454,10 @@ test.describe("Board per progetto e card compatte", () => {
     const quiet = await createTask(request, ID_C, `Nessuna attesa ${STAMP}`, "todo");
 
     await freshGrouped(page, null);
-    await page.getByTestId("board-needs-me").click();
-    await expect(page.getByTestId("board-needs-me")).toHaveAttribute("aria-pressed", "true");
+    const needsMe = await boardFilter(page, "board-needs-me");
+    await needsMe.click();
+    await expect(needsMe).toHaveAttribute("aria-pressed", "true");
+    await closeBoardFilters(page);
     // Kanban (grid), then list, then cards: the same two cards, the same filter.
     await page.getByTestId("board-view-grid").click();
     await expect(page.locator(`[data-task-card="${asked}"]`).first()).toBeVisible();

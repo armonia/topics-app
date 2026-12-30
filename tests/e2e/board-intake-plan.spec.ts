@@ -10,6 +10,7 @@ import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjec
 import { mkdirSync, writeFileSync } from "fs";
 import { basename } from "path";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardFilter, closeBoardFilters } from "./helpers/board-filter";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
@@ -170,8 +171,9 @@ test.describe("Multi-project intake proposal", () => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-106" });
     await page.goto("/");
     await openProjectBoard(page);
-    const filter = page.getByTestId("board-needs-me");
+    const filter = await boardFilter(page, "board-needs-me");
     await filter.click(); // Needs you: hides every card that does not wait on the person, a new one too
+    await closeBoardFilters(page);
     const composer = page.getByTestId("board-task-composer").locator("textarea");
     const card = (title: string) => page.locator("[data-task-card]", { hasText: title });
 

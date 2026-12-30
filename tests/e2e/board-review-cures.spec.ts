@@ -262,14 +262,16 @@ test.describe("on a phone", () => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-PHONE-SHEET-01" });
     await openSceneBoard(page, "all");
     await expect(card(page, "gallery")).toBeVisible();
+    // The zoom has a row of its own, always in sight: every stop is a finger's target with its name.
+    for (const level of ["title", "compact", "full"]) expect((await page.getByTestId(`board-density-${level}`).boundingBox())!.height, level).toBeGreaterThanOrEqual(44);
     const bar = page.getByTestId("board-toolbar");
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth), "the bar does not scroll sideways").toBeLessThanOrEqual(1);
-    expect((await card(page, "gallery").boundingBox())!.y, "the first card starts higher (it was 199)").toBeLessThan(160);
+    expect((await card(page, "gallery").boundingBox())!.y, "under the bar there is the zoom's row (52 px) and nothing else").toBeLessThan(160 + 52);
 
     await page.getByTestId("board-filters-open").click();
     const sheet = page.getByTestId("board-filters-sheet");
     await expect(sheet).toBeVisible();
-    for (const id of ["board-preset-mine", "board-view-selector", "board-density", "board-group-by", "board-done-toggle", "delivery-badge", "filter-project-chip"]) await expect(sheet.getByTestId(id)).toBeVisible();
+    for (const id of ["board-preset-mine", "board-view-selector", "board-group-by", "board-done-toggle", "delivery-badge", "filter-project-chip"]) await expect(sheet.getByTestId(id)).toBeVisible();
     expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth), "nothing in the sheet runs past the edge").toBeLessThanOrEqual(1);
     for (const b of await sheet.getByRole("button").all()) {
       if (!(await b.isVisible())) continue;

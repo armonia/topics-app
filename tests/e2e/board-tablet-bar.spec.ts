@@ -79,7 +79,7 @@ for (const pointer of ["finger", "mouse"] as const) {
         await openBoardSheet(page);
         const sheet = page.getByTestId("board-filters-sheet");
         await page.screenshot({ path: `${SHOTS}/${pointer}-${size.width}-sheet.png`, animations: "disabled" });
-        for (const id of ["board-preset-mine", "board-channel-filter", "board-needs-me", "board-hide-in-progress", "board-density", "board-group-by", "board-done-toggle", "delivery-badge"]) {
+        for (const id of ["board-preset-mine", "board-channel-filter", "board-needs-me", "board-hide-in-progress", "board-group-by", "board-done-toggle", "delivery-badge"]) {
           await expect(sheet.getByTestId(id), id).toBeVisible();
         }
         const cut = await sheet.getByTestId("board-group-by").evaluate((el) => Math.max(...[el, ...el.querySelectorAll("span")].filter((n) => getComputedStyle(n).display !== "inline").map((n) => n.scrollWidth - n.clientWidth)));

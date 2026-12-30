@@ -16,6 +16,7 @@ import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, writeFileSync } from "fs";
+import { boardFilter, closeBoardFilters } from "./helpers/board-filter";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
@@ -138,8 +139,10 @@ test.describe("Selettore di vista e raggruppamento a due livelli", () => {
     await page.getByTestId("board-view-list").click();
     await pick(page, "board-group-by", "Progetto");
     await pick(page, "board-then-by", "Assegnatario");
-    await page.getByTestId("board-needs-me").click();
-    await expect(page.getByTestId("board-needs-me")).toHaveAttribute("aria-pressed", "true");
+    const needsMe = await boardFilter(page, "board-needs-me");
+    await needsMe.click();
+    await expect(needsMe).toHaveAttribute("aria-pressed", "true");
+    await closeBoardFilters(page);
 
     const zeta = lane(page, ID_B);
     await expect(zeta).toBeVisible();
