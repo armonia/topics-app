@@ -211,7 +211,7 @@ test.describe("un resoconto riscritto, dal vivo", () => {
 async function seedScene(request: APIRequestContext, sessionKey: string): Promise<void> {
   const t0 = Date.now() - 600_000;
   let i = 0;
-  const seed = (role: "user" | "assistant", content: string, blocks?: unknown[]) => {
+  const seed = (role: "user" | "assistant", content: string, blocks?: Record<string, unknown>[]) => {
     const at = t0 + i++ * 1000;
     return seedMessage(request, { sessionKey, role, content, ...(blocks ? { blocks } : {}), timestamp: new Date(at).toISOString(), sortOrder: at });
   };
