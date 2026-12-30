@@ -1,3 +1,4 @@
+import { assertPrNumber, clearPrBlocker, paintPrWait, tieWaitToPr } from "./pr-blocker";
 import { asksSightOk } from "../visual-ok-gate";
 import { recordedActor } from "../../../shared/comment-author";
 import { readThreadMedia, runZoneCheck } from "../visual-zone-check";
@@ -37,7 +38,7 @@ import { waitNote, waitedOutNote } from "../../../shared/person-copy";
  */
 const RESTING_RUN_SQL = "(status = 'in_progress' AND COALESCE(dispatch_state, '') IN ('waiting', 'needs_input'))";
 
-export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "branchToKeep" | "agentBarred" | "isHeld" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic"> {
+export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "branchToKeep" | "agentBarred" | "isHeld" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "prWaiters" | "showPrWait" | "endPrWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic"> {
   const {
     agentAskOnThread,
     annotateDeliveryClaims,
@@ -607,6 +608,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         put("overflow_skip_machine", patch.overflowSkip?.machineId ?? null);
         put("overflow_skip_until", patch.overflowSkip?.until ?? null);
       }
+      if (patch.blockedByPr !== undefined && patch.blockedByPr !== null) put("blocked_by_pr", assertPrNumber(patch.blockedByPr));
       if (patch.blockedByTaskId !== undefined) {
         if (patch.blockedByTaskId) assertBlockerValid(taskId, patch.blockedByTaskId);
         put("blocked_by_task_id", patch.blockedByTaskId || null);
@@ -908,6 +910,9 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       put("updated_at", now());
 
       db.prepare(`UPDATE tasks SET ${sets.join(", ")} WHERE id = ?`).run(...params, taskId);
+      // Taking the wait away goes through its own door: it also frees the chip and the window.
+      if (patch.blockedByPr === null) clearPrBlocker(db, taskId, now());
+      paintPrWait(db, taskId);
       if (patch.status === "todo") assignAgentInTodo(db, taskId);
       if (patch.status === "done" && current !== "done") announceTaskClosed(db, taskId);
       // A PERMANENT `stayLocal` (no `stayLocalUntil`) gets a reason on the
@@ -1080,7 +1085,7 @@ countOnMachine(machineId: string): number {
             AND (
               (status = 'in_progress' AND node_run_open = 1)
               OR (status = 'in_progress' AND node_run_open = 0 AND dispatch_state = 'starting')
-              OR (status = 'todo' AND node_run_open = 0
+              OR (status = 'todo' AND node_run_open = 0 AND blocked_by_pr IS NULL
                   AND (blocked_by_task_id IS NULL OR EXISTS (
                         SELECT 1 FROM tasks bk
                          WHERE bk.id = tasks.blocked_by_task_id AND bk.status = 'done' AND bk.archived = 0)
@@ -1154,6 +1159,7 @@ claim({ taskId, cap, maxAttempts, agentId, scope, machineIdle, noCheckExemption,
                 dispatch_attempts = dispatch_attempts + 1, dispatch_error = NULL,
                 dispatch_deferred_until = NULL, updated_at = ?
           WHERE id = ? AND status = 'todo' AND assigned_topic_id IS NULL AND dispatch_attempts < ?
+            AND blocked_by_pr IS NULL
             AND (dispatch_deferred_until IS NULL OR dispatch_deferred_until <= ?)
             -- A scheduled run outside Topics does this card's work: an agent on top would do it twice.
             AND scheduled_by IS NULL ${mailWaitHoldSql(db)} ${agentBarSql(db)}
@@ -1188,14 +1194,14 @@ listBlockedBy(taskId): Task[] {
 isDispatchBlocked(taskId): boolean {
       const r = db.prepare(
         `SELECT 1 AS b FROM tasks t
-          WHERE t.id = ? AND t.blocked_by_task_id IS NOT NULL
+          WHERE t.id = ? AND (t.blocked_by_pr IS NOT NULL OR (t.blocked_by_task_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM tasks bk
                              WHERE bk.id = t.blocked_by_task_id
                                AND (bk.status = 'done' OR bk.archived = 1
                                     -- Delivered and already on the integration branch (the landing audit
                                     -- compares the delivery commit with main): the work exists, so a
                                     -- blocker still parked in review must not hold its dependents.
-                                    OR (bk.status = 'review' AND bk.landing_state = 'landed')))`,
+                                    OR (bk.status = 'review' AND bk.landing_state = 'landed')))))`,
       ).get(taskId);
       return !!r;
     },
@@ -1367,6 +1373,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
           WHERE id = ?`,
       ).run(note, new Date(Date.parse(ts) + mins * 60_000).toISOString(), keepBranch ?? null, streak, chiave || null, since, ts, taskId);
       if (untilCard) applyUntilCardBlocker(db, taskId, untilCard);
+      tieWaitToPr(db, taskId);
       if (row.status !== "todo") logStatus(taskId, row.status, "todo", by ?? "agent");
       markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
       return rowToTask(getTaskRow(taskId));
@@ -1510,6 +1517,12 @@ askParkedChildren(this: TaskService, { taskId, by, evenIfLive }): Task | null {
       markReopened(taskId, row.status, "review", "system", by ?? "dispatcher");
       // A question for a person by construction.
       writeSystemDeliveryAsk(taskId, question, null, "system");
+      try {
+        db.prepare(
+          `INSERT INTO approvals (id, task_id, requested_by, approval_type, from_status, to_status, status, created_at)
+           VALUES (?, ?, 'dispatcher', 'review', 'todo', 'done', 'pending', ?)`,
+        ).run(uuid(), taskId, ts);
+      } catch { /* an existing pending approval is fine */ }
       // L'approvazione pendente serve al flusso di review: la risposta rapida
       // arriva su quella porta, ed è anche ciò che la chiude quando il task esce.
       try {
@@ -1518,6 +1531,51 @@ askParkedChildren(this: TaskService, { taskId, by, evenIfLive }): Task | null {
            VALUES (?, ?, 'dispatcher', 'review', ?, 'done', 'pending', ?)`,
         ).run(uuid(), taskId, row.status, ts);
       } catch { /* un'approvazione già pendente va benissimo */ }
+      return rowToTask(getTaskRow(taskId));
+    },
+
+prWaiters(projectId): Array<{ taskId: string; pr: number }> {
+      return db.prepare(
+        "SELECT id AS taskId, blocked_by_pr AS pr FROM tasks WHERE project_id = ? AND blocked_by_pr IS NOT NULL AND archived = 0 AND status != 'done'",
+      ).all(projectId) as Array<{ taskId: string; pr: number }>;
+    },
+
+showPrWait(taskId): Task | null {
+      return paintPrWait(db, taskId) ? rowToTask(getTaskRow(taskId)) : null;
+    },
+
+endPrWait(this: TaskService, { taskId, outcome, successor }): Task | null {
+      const row = getTaskRow(taskId);
+      if (!row?.blocked_by_pr) return null;
+      const pr = row.blocked_by_pr as number;
+      const ts = now();
+      const note = (content: string) => { try { this.addComment({ taskId, author: "system", kind: "service", content }); } catch { /* dedupe/best-effort */ } };
+      if (outcome === "closed" && successor && successor !== pr) {
+        db.prepare("UPDATE tasks SET blocked_by_pr = ?, updated_at = ? WHERE id = ?").run(successor, ts, taskId);
+        paintPrWait(db, taskId);
+        note(`La PR #${pr} è stata raccolta nella #${successor}: ora la card aspetta quella.`); // allow-italian: board comment
+        return rowToTask(getTaskRow(taskId));
+      }
+      clearPrBlocker(db, taskId, ts);
+      if (outcome === "merged") {
+        note(`La PR #${pr} è unita: l'attesa è finita.`); // allow-italian: board comment
+        return rowToTask(getTaskRow(taskId));
+      }
+      const fact = outcome === "closed" ? `La PR #${pr} è stata chiusa senza unione` : `La PR #${pr} non esiste in questo repository`; // allow-italian: board comment
+      // Only a queued card has to be stopped: a running turn reads the thread, a review is already with a person.
+      if (row.status !== "todo") {
+        note(`${fact}: la card non la aspetta più.`); // allow-italian: board comment
+        return rowToTask(getTaskRow(taskId));
+      }
+      const question = `${fact}, e questa card la aspettava. Parte lo stesso, o la chiudi?`; // allow-italian: question to the person
+      try { this.addComment({ taskId, author: "system", content: question, questionOptions: ["Parti lo stesso", "Non serve più: chiudila"] }); } catch { /* dedupe/best-effort */ } // allow-italian: answer buttons
+      db.prepare(
+        "UPDATE tasks SET status = 'review', dispatch_state = 'needs_input', dispatch_error = ?, dispatch_deferred_until = NULL, " +
+          "wait_streak = 0, wait_reason = NULL, wait_since = NULL, review_at = ?, delivered_by = 'system', delivered_reason = 'pr_closed', updated_at = ? WHERE id = ?",
+      ).run(question, ts, ts, taskId);
+      logStatus(taskId, "todo", "review", "dispatcher");
+      markReopened(taskId, "todo", "review", "system", "dispatcher");
+      writeSystemDeliveryAsk(taskId, question, null, "system");
       return rowToTask(getTaskRow(taskId));
     },
 

@@ -1367,6 +1367,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             // (review feedback, 26/11, point 5).
             blockedByTaskId: typeof body?.blockedByTaskId === "string" ? body.blockedByTaskId
               : typeof body?.blocked_by_task_id === "string" ? body.blocked_by_task_id : null,
+            blockedByPr: typeof body?.blocked_by_pr === "number" ? body.blocked_by_pr : null,
             requires: sessionRequires.value,
           });
           const wait = scheduledWait(body);

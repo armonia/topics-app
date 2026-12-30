@@ -452,7 +452,7 @@ export interface Task extends CardWorkFields, CardAsks {
   deliveredBy: "agent" | "human" | "system" | null;
   /** Why, in a form code can read. Only for `deliveredBy === 'system'`; the
    *  full prose stays in the thread's system comment. */
-  deliveredReason: "retries_exhausted" | "model_refused" | "fanout" | "parked_children" | null;
+  deliveredReason: "retries_exhausted" | "model_refused" | "fanout" | "parked_children" | "pr_closed" | null;
   /**
    * Who last brought the card to `done`. `'human'` = a decision of the person
    * who owns the board
@@ -475,6 +475,8 @@ export interface Task extends CardWorkFields, CardAsks {
   reopenedActor: "human" | "agent" | "system" | null;
   /** Dispatch in the BLOCKER agent's conversation instead of a fresh topic. */
   reuseBlockerContext: boolean;
+  /** The pull request (by number, in the project's repository) this card waits to see merged. */
+  blockedByPr: number | null;
   /** Direct-children counters (filled by list/get for board badges). */
   subtaskCount: number;
   subtaskDoneCount: number;
@@ -563,6 +565,8 @@ export interface CreateTaskInput {
   blockedByTaskId?: string | null;
   /** Reuse the blocker agent's conversation at dispatch. */
   reuseBlockerContext?: boolean;
+  /** Wait for this pull request to be merged before dispatching. */
+  blockedByPr?: number | null;
   /**
    * PROVENANCE: the topic that created the task (migration 093). Only the
    * session surface writes it, from the topic resolved server-side - an agent
@@ -669,6 +673,8 @@ export interface UpdateTaskPatch {
   channelTopicId?: string | null;
   /** Dependency; null clears. Validated: exists, not self, no cycle. */
   blockedByTaskId?: string | null;
+  /** Pull request to wait for; null clears. */
+  blockedByPr?: number | null;
   reuseBlockerContext?: boolean;
   /** Toggle "plan first" after creation (agent delivers a plan to approve before implementing). */
   planFirst?: boolean;

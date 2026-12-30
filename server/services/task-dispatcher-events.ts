@@ -32,7 +32,19 @@ export function createBoardEvents(ctx: DispatcherCtx) {
     // A blocked task WAITS in todo without a queued chip (the claim would
     // never fire — the chip would strand). The client derives its own
     // "in attesa di…" chip from blockedByTaskId; onBlockerDone re-kicks it.
-    try { if (deps.svc.isDispatchBlocked(taskId)) return; } catch { /* fall through */ }
+    try {
+      if (deps.svc.isDispatchBlocked(taskId)) {
+        // A pull request wait ends outside the board, with nobody to release an old binding then:
+        // release it now, or the tick skips the card for ever once the pull request is merged.
+        const t = deps.svc.get(taskId)?.task;
+        if (t?.blockedByPr && t.assignedTopicId) {
+          ctx.queue.releaseAndEmit({ taskId, requeue: true });
+          const painted = deps.svc.showPrWait(taskId);
+          if (painted) ctx.queue.emit(painted);
+        }
+        return;
+      }
+    } catch { /* fall through */ }
     // A card a scheduled run works is planned, not queued: no chip, no grace timer.
     try { if (deps.svc.get(taskId)?.task?.scheduled) return; } catch { return; }
     // Show "queued" immediately; the claim waits out the grace window so a quick
