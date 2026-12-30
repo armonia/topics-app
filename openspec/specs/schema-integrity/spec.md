@@ -368,7 +368,21 @@ prova del ripristino la segnala rossa.
 #### Scenario: la rinomina non puo' sostituire un file che esiste
 - **WHEN** il computer rifiuta di rinominare il provvisorio sopra la copia del giorno
 - **THEN** la vecchia SHALL passare a `<nome>.old`, la nuova prendere il nome del giorno e solo dopo `.old` SHALL essere tolta
-- **AND** in ogni istante SHALL esistere una copia intera di quel giorno, con un limite: tra le due rinomine, o se la seconda fallisce, non sta sotto il nome del giorno ma sotto `.old` (la vecchia) e `.part` (la nuova), e chi ripristina SHALL cercarla li'
+- **AND** in ogni istante SHALL esistere una copia intera di quel giorno, con un limite: tra le due rinomine, o se la seconda fallisce, non sta sotto il nome del giorno ma sotto `.old` (la vecchia) e `.part` (la nuova), e chi ripristina SHALL prendere prima `.old`, e `.part` solo dopo `zstd -t`
+
+#### Scenario: la linea cade mentre si toglie la vecchia
+- **WHEN** la nuova copia ha gia' il nome del giorno e la rimozione di `.old` fallisce
+- **THEN** la copia SHALL risultare riuscita
+
+#### Scenario: resta un provvisorio di un invio precedente
+- **WHEN** parte un invio, o la copia o la rilettura falliscono
+- **THEN** `<nome>.part` SHALL essere tolto, solo se esiste il nome del giorno o `.old`
+- **AND** i byte arrivati detti nell'errore SHALL essere quelli dell'invio in corso
+
+#### Scenario: due giri insieme
+- **WHEN** un giro parte mentre un altro sta copiando dalla stessa cartella dati
+- **THEN** SHALL fallire senza toccare il computer remoto, tenuto fuori da `offsite.lock`
+- **AND** un blocco lasciato da un processo morto, o piu' vecchio di 12 ore, SHALL essere ripreso
 
 #### Scenario: un secondo invio dello stesso giorno fallisce
 - **GIVEN** una ricevuta valida per lo snapshot di oggi
