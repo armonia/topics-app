@@ -58,6 +58,8 @@ for (const width of [390, 1280]) {
       await video.evaluate((v: HTMLVideoElement) => ({ controls: v.controls, paused: v.paused, autoplay: v.autoplay, muted: v.muted, time: v.currentTime < 0.1 })),
     ).toEqual({ controls: true, paused: true, autoplay: false, muted: false, time: true });
 
+    // In the flow its percentage height freezes WebKit inside the board.
+    await expect(video).toHaveCSS("position", "absolute");
     const box = (await video.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
