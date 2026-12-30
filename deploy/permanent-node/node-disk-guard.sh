@@ -9,6 +9,7 @@
 #   sotto THRESHOLD% libero (25), fino a TARGET% (40), in ordine dal meno costoso da rifare:
 #               copie offload senza processi ne' scritture da 6 ore (dalla piu' vecchia), anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, target cargo fermi da 3 ore,
 #               cache dei runner fermi (bun, npm, pnpm, next), node_modules dei worktree Topics fermi da 7 giorni, checkout _work dei runner fermi
+#   under 12 GB free: the shared cargo folders are emptied without waiting for idle minutes (cargo_emergency)
 # Mai, in nessuno dei due casi, una copia offload col file di vita del giro fresco (w/.vivi).
 # "Fermo" = nessun processo con cwd o eseguibile li' dentro, e per le cache nessun processo dell'utente proprietario.
 # Mai toccati: dati del nodo Topics (~topics/.topics fuori dai node_modules dei worktree e dalla cache cargo condivisa,
@@ -178,17 +179,103 @@ under_cap() {  # folder GB: true also when the size cannot be read
   out=$(du -xsm "$1" 2>/dev/null) || return 0
   [ "${out%%[!0-9]*}" -lt $(( $2 * 1024 )) ]
 }
+# The fourth level is a Topics checkout inside a copy: w/<copy>/repo/native/<program>/target.
 cargo_targets() {  # cap in GB (0 = all), idle minutes that drop a target at any size
-  local t c
-  for t in "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$CARGO_SHARED"/*; do
+  local t c why
+  for t in "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$OFF"/w/*/*/*/*/target "$CARGO_SHARED"/*; do
     [ -f "$t/CACHEDIR.TAG" ] || continue
-    case "$t" in "$OFF"/w/*) c=${t#"$OFF"/w/}; c="$OFF/w/${c%%/*}" ;; *) c=$t ;; esac
-    busy "$c" && continue
-    idle_min "$t" 30 3 || continue
+    why=""
+    case "$t" in
+      "$OFF"/w/*) c=${t#"$OFF"/w/}; c="$OFF/w/${c%%/*}"; alive "$c" && why="the run of its copy is alive" ;;
+      *) c=$t ;;
+    esac
+    if [ -z "$why" ] && busy "$c"; then why="a process works inside"; fi
+    if [ -z "$why" ] && ! idle_min "$t" 30 3; then why="written in the last 30 minutes"; fi
+    if [ -n "$why" ]; then
+      [ "$1" -gt 0 ] && ! under_cap "$t" "$1" && log "keeping cargo-target $t over the ${1}G cap: $why"
+      continue
+    fi
     if ! idle_min "$t" "$2" 3; then
       [ "$1" -gt 0 ] && under_cap "$t" "$1" && continue
     fi
     drop cargo-target "$t"
+  done
+}
+
+# Emergency for the shared cargo folders (30/12: one grew to 15.8 GB in under two hours and left 4.3 GB free; cards
+# compile back to back, so it never had 30 idle minutes). Under EMERGENCY_GB free (12) a folder is emptied when no
+# cargo or rustc runs for its owner and nothing holds a file in it. Cargo's own locks are taken first and held until
+# the end, so a build that starts meanwhile waits. The lock files and CACHEDIR.TAG stay: without its lock file the
+# next cargo would make a new one and go ahead, and cargo writes the tag only when it creates the folder.
+EMERGENCY_GB=${NODE_DISK_CARGO_FREE_GB:-12}
+disk_low() {  # false when the free space cannot be read
+  local gb=${NODE_DISK_FREE_GB:-}
+  [ -n "$gb" ] || gb=$(df -B1M --output=avail "$CARGO_SHARED" 2>/dev/null | awk 'NR==2{print int($1/1024)}')
+  [[ $gb =~ ^[0-9]+$ ]] && [ "$gb" -lt "$EMERGENCY_GB" ]
+}
+cargo_running() {  # folder: true when its owner has a build alive, and when that cannot be read
+  local uid all
+  uid=$(stat -c %u "$1" 2>/dev/null) || return 0
+  all=$(ps -e -o euid=,comm= 2>/dev/null) || return 0
+  [ -n "$all" ] || return 0
+  printf '%s\n' "$all" |
+    awk -v u="$uid" '$1==u && $2 ~ /^(cargo|cargo-.*|rustc|rustdoc|clippy-driver|build-script-.*)$/{f=1} END{exit !f}'
+  [ $? -ne 1 ]  # 1: none. 0: running. 2: awk failed
+}
+# True when a live process has its cwd, executable, an open or a mapped file under the folder, and when a live process
+# cannot be read. The guard runs as root; without root (the tests) other users' processes are unreadable by design.
+# Lock files are left out: the guard holds them itself, and a cargo holding one is caught by cargo_running.
+open_under() {  # resolved folder
+  local p argv out
+  for p in /proc/[0-9]*; do
+    argv=()
+    if ! { mapfile -d '' argv < "$p/cmdline"; } 2>/dev/null; then [ -d "$p" ] && return 0; continue; fi
+    [ ${#argv[@]} -gt 0 ] || continue  # a zombie or a kernel thread holds nothing
+    out=$(find "$p/cwd" "$p/exe" "$p/fd" -ignore_readdir_race -maxdepth 1 -type l -printf '%l\n' 2>/dev/null &&
+      cat "$p/maps" 2>/dev/null) || { [ "$EUID" -eq 0 ] && [ -d "$p" ] && return 0; }
+    out=$(printf '%s\n' "$out" | grep -v '/\.cargo-lock$')
+    case $'\n'"$out"$'\n' in *"$1/"*|*$'\n'"$1"$'\n'*) return 0 ;; esac
+  done
+  return 1
+}
+empty_shared() {  # folder
+  local t=$1 real locks lock fd fds=() why="" before after mb
+  # nothing but locks and tag: already emptied
+  [ -n "$(find "$t" -xdev -type f ! -name .cargo-lock ! -path "$t/CACHEDIR.TAG" -print -quit 2>/dev/null)" ] || return 0
+  real=$(readlink -f "$t") || why="path not readable"
+  locks=$(find "$t" -maxdepth 3 -type f -name .cargo-lock 2>/dev/null) || why="cargo locks not readable"
+  while [ -z "$why" ] && IFS= read -r lock; do
+    [ -n "$lock" ] || continue
+    # read only: never create or truncate a lock, a root-owned one would stop the owner's next build
+    if ! { exec {fd}<"$lock"; } 2>/dev/null; then why="cargo lock not readable"; break; fi
+    fds+=("$fd")
+    flock -n "$fd" 2>/dev/null || why="cargo lock not taken"
+  done <<<"$locks"
+  if [ -z "$why" ] && cargo_running "$t"; then why="cargo or rustc is running"; fi
+  if [ -z "$why" ] && open_under "$real"; then why="a file inside is open"; fi
+  if [ -z "$why" ]; then
+    before=$(du -xsm "$t" 2>/dev/null | cut -f1)
+    [[ $before =~ ^[0-9]+$ ]] || why="size not readable"
+  fi
+  if [ -n "$why" ]; then
+    log "keeping cargo-shared $t: $why"
+  else
+    after=0
+    if [ -z "$DRY" ]; then
+      # folders that still hold a lock file refuse the delete, which is what we want
+      find "$t" -xdev -mindepth 1 -depth ! -name .cargo-lock ! -path "$t/CACHEDIR.TAG" -delete 2>/dev/null
+      after=$(du -xsm "$t" 2>/dev/null | cut -f1); [[ $after =~ ^[0-9]+$ ]] || after=$before
+    fi
+    mb=$((before - after)); BASIN[cargo-shared]=$(( ${BASIN[cargo-shared]:-0} + mb )); FREED=$((FREED + mb))
+    log "$([ -n "$DRY" ] && echo toglierei || echo tolgo) cargo-shared $(awk -v m="$mb" 'BEGIN{printf "%.1f", m/1024}')G $t"
+  fi
+  for fd in "${fds[@]}"; do exec {fd}<&-; done
+}
+cargo_emergency() {
+  local t
+  disk_low || return 0
+  for t in "$CARGO_SHARED"/*; do
+    [ -f "$t/CACHEDIR.TAG" ] && [ ! -L "$t" ] && empty_shared "$t"
   done
 }
 
@@ -413,6 +500,7 @@ runner_work() {
 
 BEFORE=$(free_pct)
 # --- sempre ---
+cargo_emergency  # first: the only rule that cannot wait for the slow ones
 docker_basin
 offload_copies 7
 preview_copies 7
