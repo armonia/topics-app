@@ -127,9 +127,7 @@ impl ChatStream {
         if truthy(&verdict["ok"]) {
             let asked = verdict["continueWith"].as_str().filter(|t| !t.is_empty());
             let text: Vec<&str> = asked.into_iter().chain(pending.ask_to_pin.then_some(PIN_YOUR_QUESTION)).collect();
-            if text.is_empty() {
-                return;
-            }
+            // Sent on with no text too: an earlier request may still be owed.
             let goal = &pending.goal_turn;
             let mut request = object([
                 ("sessionKey", json!(session_key)),
