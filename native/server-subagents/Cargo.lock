@@ -3952,6 +3952,8 @@ dependencies = [
  "tokio",
  "topics-gate",
  "topics-server-core",
+ "topics-server-shared",
+ "topics-server-tasks",
  "unicode-normalization",
  "uuid",
  "zstd 0.13.6",
