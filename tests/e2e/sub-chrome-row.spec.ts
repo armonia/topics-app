@@ -301,10 +301,10 @@ test.describe("La riga di chrome subordinata", () => {
         const forms = Array.from(document.querySelectorAll('[data-testid="chat-message-input"]'))
           .filter((e) => e.checkVisibility() && e.getBoundingClientRect().height > 0)
           .map((e) => e.closest("form")!.getBoundingClientRect().bottom);
-        const bar = document.querySelector('[data-testid="mobile-chrome-bar"]');
-        if (forms.length === 0 || !bar) return Number.NaN;
-        return Math.round(bar.getBoundingClientRect().top - Math.max(...forms));
-      }), { timeout: 15_000 }).toBeLessThanOrEqual(12);
+        // No bottom row in a chat (MOBILE-CHROME-17): what is left under the field is the indicator's band alone.
+        if (forms.length === 0 || document.querySelector('[data-testid="mobile-chrome-bar"]')) return Number.NaN;
+        return Math.round(innerHeight - Math.max(...forms));
+      }), { timeout: 15_000 }).toBe(34);
     } finally {
       await deleteTopic(request, chat.id).catch(() => {});
     }
