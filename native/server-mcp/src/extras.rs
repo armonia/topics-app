@@ -5,150 +5,55 @@ use std::path::Path;
 
 use regex::Regex;
 use serde_json::Value;
+use topics_server_shared::shared::background_work::{self, ListenAddress};
+use topics_server_shared::shared::{ask_images, views};
 
 use crate::js;
 use crate::ports::ViewSummary;
 
-/// `MAX_QUESTION_IMAGES` of `shared/ask-images.ts`.
-const MAX_QUESTION_IMAGES: usize = 4;
-
-fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = |b: u8| (b as char).to_digit(16);
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(a), Some(b)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
-                out.push((a * 16 + b) as u8);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    // Bun's `decodeURIComponent` throws on a malformed escape; here it stays as written.
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 /// `askImagePath`: a plain path, a `file://` URL or an `/api/media?path=` link.
 pub fn ask_image_path(reference: &str) -> String {
-    let raw = js::trim(reference);
-    if let Some(rest) = raw.strip_prefix("file://") {
-        let path = percent_decode(rest);
-        let b = path.as_bytes();
-        if b.len() > 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' && matches!(b[3], b'/' | b'\\') {
-            return path[1..].to_string();
-        }
-        return path;
-    }
-    if let Some(at) = raw.find("/api/media?") {
-        let query = &raw[at + "/api/media?".len()..];
-        if let Some(value) = query.split(['&', '#']).find_map(|p| p.strip_prefix("path=")).filter(|v| !v.is_empty()) {
-            return percent_decode(value);
-        }
-    }
-    raw.to_string()
+    // Bun's `decodeURIComponent` throws on a malformed escape; here it stays as written.
+    ask_images::ask_image_path(reference).unwrap_or_else(|_| js::trim(reference).to_string())
 }
 
 pub fn clean_image_ref(value: Option<&Value>) -> Option<String> {
-    value.and_then(Value::as_str).map(js::trim).filter(|s| !s.is_empty()).map(str::to_string)
+    value.and_then(ask_images::clean_image_ref)
 }
 
 pub fn clean_image_refs(value: Option<&Value>) -> Vec<String> {
-    let Some(list) = value.and_then(Value::as_array) else { return Vec::new() };
-    list.iter().filter_map(|v| clean_image_ref(Some(v))).take(MAX_QUESTION_IMAGES).collect()
+    value.map(ask_images::clean_image_refs).unwrap_or_default()
 }
 
 /// Every picture of a set of questions, question images first, no repeats.
 pub fn question_image_refs(questions: &Value) -> Vec<String> {
-    let mut seen: Vec<String> = Vec::new();
-    let mut add = |r: Option<&str>| {
-        if let Some(r) = r.filter(|r| !r.is_empty()) {
-            if !seen.iter().any(|s| s == r) {
-                seen.push(r.to_string());
-            }
-        }
-    };
-    for q in questions.as_array().into_iter().flatten() {
-        for r in q.get("images").and_then(Value::as_array).into_iter().flatten() {
-            add(r.as_str());
-        }
-        for o in q.get("options").and_then(Value::as_array).into_iter().flatten() {
-            add(o.get("image").and_then(Value::as_str));
-        }
-    }
-    seen
+    ask_images::question_image_refs(questions.as_array().map_or(&[], Vec::as_slice))
 }
 
 /// `talksAboutPictures`. The lookarounds of the JavaScript pattern are checked by hand.
 pub fn talks_about_pictures(texts: &[Value]) -> bool {
-    let Ok(word) = Regex::new(r"(?i)(?:foto|fotografi[ae]|schermat[ae]|screenshots?|scatt[oi]|immagin[ei]|photos?|pictures?|images?)") else { return false }; // allow-italian: the words being matched
-    let Ok(ignored) = Regex::new(r"```[\s\S]*?```|`[^`]*`|\bhttps?://\S+") else { return false };
-    let glued = |c: char, also: &str| c.is_alphanumeric() || c == '_' || also.contains(c);
-    texts.iter().filter_map(Value::as_str).any(|text| {
-        let text = ignored.replace_all(text, " ").into_owned();
-        // Every start position, as a backtracking engine would try them.
-        let mut from = 0;
-        while let Some(found) = word.find_at(&text, from) {
-            let before = text[..found.start()].chars().next_back();
-            if !before.is_some_and(|c| glued(c, "./-")) {
-                // Longest and shortest forms of an optional plural both count.
-                let ends = [found.end(), found.end().saturating_sub(1)];
-                let free = ends.iter().any(|&end| {
-                    let whole = Regex::new(&format!("(?i)^(?:{})$", word.as_str().trim_start_matches("(?i)"))).ok();
-                    if !whole.is_some_and(|w| w.is_match(&text[found.start()..end])) {
-                        return false;
-                    }
-                    let mut after = text[end..].chars();
-                    match after.next() {
-                        None => true,
-                        Some(c) if glued(c, "/-") => false,
-                        Some('.') => !after.next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_'),
-                        Some(_) => true,
-                    }
-                });
-                if free {
-                    return true;
-                }
-            }
-            from = found.start() + text[found.start()..].chars().next().map_or(1, char::len_utf8);
-        }
-        false
-    })
+    ask_images::talks_about_pictures(texts)
 }
 
 /// `viewSummary` of `shared/views.ts`.
 pub fn view_summary(spec: &Value) -> Option<ViewSummary> {
-    let (kind, list, unit) = match spec.get("view").and_then(Value::as_str) {
-        Some("compare") => ("compare", "options", "options"),
-        Some("table") => ("table", "rows", "rows"),
-        _ => ("timeline", "steps", "steps"),
-    };
-    let count = spec.get(list)?.as_array()?.len() as u64;
-    Some(ViewSummary { kind: kind.to_string(), count, unit: unit.to_string() })
+    let summary = views::view_summary(spec);
+    let count = summary["count"].as_u64()?;
+    let text = |key: &str| summary[key].as_str().unwrap_or_default().to_string();
+    Some(ViewSummary { kind: text("kind"), count, unit: text("unit") })
 }
 
 /// `VIEW_ID_RE`.
-pub fn is_view_id(id: &str) -> bool {
-    id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
+pub use topics_server_shared::shared::views::is_view_id;
 
 /// `reachableFromNetwork` of `shared/background-work.ts`.
 pub fn reachable_from_network(host: &str) -> bool {
-    let host = host.strip_prefix('[').unwrap_or(host);
-    let host = host.strip_suffix(']').unwrap_or(host);
-    let mapped = host.strip_prefix("::ffff:").unwrap_or(host);
-    let b = host.as_bytes();
-    let link_local = b.len() > 4 && b[..2].eq_ignore_ascii_case(b"fe") && matches!(b[2].to_ascii_lowercase(), b'8' | b'9' | b'a' | b'b') && b[3].is_ascii_hexdigit() && b[4] == b':';
-    !(host == "::1" || host == "localhost" || mapped.starts_with("127.") || link_local)
+    background_work::reachable_from_network(&ListenAddress { host: host.to_string(), port: 0.0 })
 }
 
 /// `listenUrl`: the loopback when it listens everywhere.
 pub fn listen_url(host: &str, port: u32) -> String {
-    let host = if matches!(host, "0.0.0.0" | "*" | "[::]" | "::") { "127.0.0.1" } else { host };
-    format!("http://{host}:{port}/")
+    background_work::listen_url(&ListenAddress { host: host.to_string(), port: f64::from(port) })
 }
 
 /// `archivedSentence(comments)` of `shared/card-merge-note.ts`.

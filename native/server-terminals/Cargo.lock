@@ -3871,6 +3871,7 @@ dependencies = [
  "topics-server-chat",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
  "uuid",
 ]
 
@@ -3936,6 +3937,7 @@ dependencies = [
  "topics-disk",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
  "unicode-normalization",
  "url",
  "webpki-roots 1.0.12",
@@ -3968,6 +3970,7 @@ dependencies = [
  "topics-server-core",
  "topics-server-js",
  "topics-server-prompt",
+ "topics-server-shared",
  "url",
 ]
 
@@ -4002,6 +4005,7 @@ dependencies = [
  "sha2 0.10.9",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
  "unicode-normalization",
 ]
 
