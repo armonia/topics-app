@@ -62,7 +62,7 @@ mod tests {
         assert!(done.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&done.stderr));
     }
 
-    /// @covers GITISO-02
+    /// @covers GITISO-03
     #[tokio::test(flavor = "multi_thread")]
     async fn a_cut_history_with_many_branches_is_named_once_and_left_as_it_is() {
         let app = crate::wire::nodes::test_app("shallow-repo");
