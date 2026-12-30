@@ -213,7 +213,7 @@ if (isTauri) {
     .catch(() => { /* a shell from before the speaker: no page reports, none is drawn */ });
 }
 
-/** Tests only: forget every page. */
+/** @internal Tests only: forget every page. */
 export function __resetPageAudio(): void {
   records = readRecords();
   native = new Map();
