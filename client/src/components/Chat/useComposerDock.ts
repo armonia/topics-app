@@ -29,7 +29,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { animateEl, EASE, MOTION } from '../../lib/motion';
 import { hasNoBox } from '../../lib/hiddenBox';
-import { composerMayTakeFocus } from './composerFocus';
+import { composerMayTakeFocus, phoneWaitsForTheFinger } from './composerFocus';
 import { beginDescent, cancelDescent, claimDescent } from '../../state/composerHandoff';
 
 /** The composer block's height, read by the list's bottom gutter (`MessageList` Footer). */
@@ -322,7 +322,7 @@ export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRe
   // empty chat has nothing else the user could have focused on purpose, except
   // its own name.
   useEffect(() => {
-    if (!isFocused || !composerCentered) return;
+    if (!isFocused || !composerCentered || phoneWaitsForTheFinger()) return;
     const frame = requestAnimationFrame(() => {
       if (composerMayTakeFocus(document.activeElement, null)) textareaRef.current?.focus({ preventScroll: true });
     });

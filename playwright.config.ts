@@ -504,6 +504,7 @@ export default defineConfig({
         "**/door-sheets.spec.ts",
         "**/mobile-no-horizontal-scroll.spec.ts",
         "**/mobile-composer-row-fit.spec.ts",
+        "**/phone-composer-voice.spec.ts",
         "**/mobile-no-tab-strip.spec.ts",
         "**/chat-stream-phone-still.spec.ts",
         "**/mobile-list-under-chrome.spec.ts",
@@ -614,7 +615,7 @@ export default defineConfig({
       // Due spec, stesso telefono: la prima misura la CHROME (cosa c'è in alto e
       // in basso), la seconda il BORDO (chi si prende il trascinamento che parte
       // dal margine dello schermo, il cassetto o la cronologia).
-      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/door-sheets.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts", "**/mobile-composer-row-fit.spec.ts"],
+      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/door-sheets.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts", "**/mobile-composer-row-fit.spec.ts", "**/phone-composer-voice.spec.ts"],
       use: {
         browserName: "chromium",
         // GPU on the PC under pw-remote, nothing elsewhere: tests/e2e/helpers/remote-gpu.ts
@@ -716,6 +717,8 @@ export default defineConfig({
         // The free answer under the question list: the phone is Safari.
         // An open command says what is happening, and the title row with no «+».
         "**/chat-command-never-empty.spec.ts",
+        // Hold to talk and the phone's two rows: the phone is Safari.
+        "**/phone-composer-voice.spec.ts",
         // What is being written, fetched or checked grows on screen: no scroll anchoring here, so what moves shows.
         "**/chat-file-being-written.spec.ts",
         "**/chat-call-progress.spec.ts",
