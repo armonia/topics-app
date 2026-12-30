@@ -29,7 +29,8 @@ macro_rules! open_blocker {
 macro_rules! unblocked_sql {
     ($table:literal) => {
         concat!(
-            "NOT EXISTS (SELECT 1 FROM task_dependencies dep JOIN tasks bk ON bk.id = dep.blocker_id WHERE dep.task_id = ",
+            $table,
+            ".blocked_by_pr IS NULL AND NOT EXISTS (SELECT 1 FROM task_dependencies dep JOIN tasks bk ON bk.id = dep.blocker_id WHERE dep.task_id = ",
             $table,
             ".id AND ",
             $crate::service::deps::open_blocker!("bk"),
