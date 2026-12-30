@@ -1,3 +1,4 @@
+/** @covers CHAT-FIELD-03 */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
 // The module listens from its import, so the window has to be there first; both are put back for the next file.
