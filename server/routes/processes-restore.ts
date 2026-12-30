@@ -9,7 +9,7 @@ import { commandServiceWatch, finishCommand, requestWakeFor } from "./processes-
 import { addToRecent, flushPendingLine, followLog, rememberEnd, resumeFollow } from "./processes-output";
 import { flushState, getPersistDir, logPathOf, persistPath, pidStartTime, readoptVerdict, saveState, setRegistryRestore } from "./processes-persist";
 import { broadcastScriptsUpdate } from "./processes-snapshot";
-import { MAX_OUTPUT_BYTES, type PersistedScript, type ScriptProcess, recentScripts, runningScripts, _broadcastCtx } from "./processes-state";
+import { MAX_OUTPUT_BYTES, type PersistedScript, type ScriptProcess, forgottenEnds, recentScripts, runningScripts, _broadcastCtx } from "./processes-state";
 
 // ── Restore of the persisted registry ────────────────────────────────────────
 
@@ -42,6 +42,33 @@ function loadLogFile(sp: ScriptProcess): number | null {
 function adoptionVerdict(r: PersistedScript): "adopt" | "dead" {
   if (r.cmd?.origin === "job") return commandLife(commandProcessGroup(r.processId)) === "dead" ? "dead" : "adopt";
   return readoptVerdict({ pid: r.pid, pidLstart: r.pidLstart, probe: pidStartTime });
+}
+
+/**
+ * A run the list has dropped, rebuilt from its remembered end and its log on
+ * disk (CMDRUN-08). The row is for reading only: it is not put back in the registry.
+ */
+export function recallScript(processId: string): ScriptProcess | undefined {
+  const end = forgottenEnds.get(processId);
+  if (!end?.owner) return undefined;
+  const { projectPath, scriptName, origin, capStopMinutes, follows } = end.owner;
+  const sp: ScriptProcess = {
+    processId, scriptName, command: "", projectPath, status: end.status, exitCode: end.exitCode,
+    ...(end.stopped ? { stopped: true } : {}),
+    startedAt: end.startedAt, completedAt: end.completedAt, pid: null, proc: null, output: [], outputBytes: 0,
+    cmd: {
+      sessionKey: "", topicId: null, wake: false,
+      ...(origin ? { origin } : {}),
+      ...(capStopMinutes ? { timedOut: true, capMinutes: capStopMinutes } : {}),
+      ...(follows ? { follow: { path: follows, from: 0 } } : {}),
+    },
+  };
+  if (loadLogFile(sp) === null) {
+    sp.output = ["[log no longer on disk: only the outcome is known]"];
+    sp.outputBytes = sp.output[0]!.length;
+  }
+  flushPendingLine(sp);
+  return sp;
 }
 
 function loadState() {
@@ -148,8 +175,8 @@ function loadState() {
           if (runningScripts.has(processId) || closedNow.has(processId)) continue;
           // A job's process the registry lost track of but whose group still lives keeps its files: the engine closes its run from them.
           if (commandProcessGroup(processId)) continue;
-          // Check if recent and not old
-          const recent = recentScripts.find(s => s.processId === processId);
+          // Check if recent (or dropped from the list but still readable) and not old
+          const recent = recentScripts.find(s => s.processId === processId) ?? forgottenEnds.get(processId);
           if (recent?.completedAt && (now - new Date(recent.completedAt).getTime()) < SEVEN_DAYS) continue;
           // Remove old log
           try { unlinkSync(join(scriptsDir, file)); } catch { /* best-effort cleanup: the log may already be gone, the next sweep retries */ }

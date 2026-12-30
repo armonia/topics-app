@@ -36,6 +36,7 @@ use topics_server_shared::server::agent_profiles::profile_instructions;
 use topics_server_shared::server::subagent_store::get_subagent_by_session_key;
 use topics_server_shared::server::subagent_tool_policy::engine_tools_of_profile;
 use topics_server_subagents::Subagents;
+use topics_server_worktrees::api::WorktreeManager;
 
 use crate::wire::chat::route::{drain, next_chunk};
 use crate::wire::chat::TurnEnds;
@@ -345,6 +346,16 @@ impl NativeHost for Host {
 
     fn reopen(&self, topic: &Topic) -> Option<Result<(), HostError>> {
         Some(self.unarchive(topic))
+    }
+
+    fn restore_folder(&self, topic: &Topic) -> Result<(), HostError> {
+        let Some(id) = topic.get("worktreeId").and_then(Value::as_str).filter(|id| !id.is_empty()) else { return Ok(()) };
+        let app = self.app().ok_or_else(closing)?;
+        // With no manager the archive route refuses the reopen by itself.
+        let Some(manager) = app.services.find::<WorktreeManager>() else { return Ok(()) };
+        let id = id.to_owned();
+        let done = self.wait(self.handle.spawn_blocking(move || manager.restore_archived(&id)));
+        done.map_err(|e| host_error(e.to_string()))?.map_err(|e| host_error(e.to_string()))
     }
 
     fn background_work(&self, session_key: &str) -> bool {

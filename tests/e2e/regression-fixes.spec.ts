@@ -182,7 +182,7 @@ test.describe("EditorTabs: rapid file opening does not show stale content", () =
     // un `if` che non si avverava. `:visible` perche' i pane inattivi restano
     // montati con display:none, quindi un locator nudo ne trova due.
     await expect(
-      page.locator('[data-testid="pane-tab"][aria-selected="true"]:visible').filter({ hasText: "server.ts" }),
+      page.locator('[role="tab"][data-active="true"]:visible').filter({ hasText: "server.ts" }),
       "deve restare aperto l'ULTIMO file cliccato, non il primo",
     ).toBeVisible({ timeout: 10_000 });
 

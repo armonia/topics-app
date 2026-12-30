@@ -29,7 +29,9 @@
  *         bun run scripts/disk-budget-check.ts --json
  *         bun run scripts/disk-budget-check.ts --dry-run   lists what it would prune, touches nothing
  *
- * Exit code: 0 within budget, 1 over budget.
+ * Exit code: 0 within budget, 90 over budget (a verdict already printed, which whoever
+ * watches the job tells apart from a failure); any other non-zero code is a failure of
+ * the check itself.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync, unlinkSync, readFileSync, writeFileSync } from "node:fs";
@@ -268,4 +270,4 @@ if (process.argv.includes("--json")) {
   console.log(result.ok ? "\nwithin budget" : "\nOVER BUDGET");
 }
 
-process.exit(result.ok ? 0 : 1);
+process.exit(result.ok ? 0 : 90);
