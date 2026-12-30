@@ -12,8 +12,7 @@ use crate::ports::{HistoryPorts, MessageColumns};
 
 /// `HISTORY_PAGE_MAX_BYTES` (`shared/history-paging.ts`).
 pub const PAGE_MAX_BYTES: usize = 256 * 1024;
-/// `CONTEXT_PREFIX` (`shared/prompt-number.ts`).
-const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
+use topics_server_shared::shared::prompt_number::CONTEXT_PREFIX;
 /// How many messages after the carrier the tool detail fallback reads.
 const CARRIER_RUN_SCAN_LIMIT: i64 = 500;
 const FIND_BATCH: usize = 16;

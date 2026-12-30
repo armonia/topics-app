@@ -3,8 +3,7 @@
 
 use std::borrow::Cow;
 
-/// Id of the free-router endpoint in Settings.
-pub const FREE_ENDPOINT_ID: &str = "free-router";
+pub use topics_server_shared::shared::free_models::FREE_ENDPOINT_ID;
 
 /// Names of the keys the free channels read from the server credentials.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

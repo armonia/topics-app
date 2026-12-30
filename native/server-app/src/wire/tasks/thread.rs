@@ -8,8 +8,7 @@ use topics_server_tasks::pure::board_questions::{
 };
 use topics_server_tasks::pure::comment_author::comment_author_label;
 
-/// `REVIEW_STALE_INTERVALS`.
-const REVIEW_STALE_INTERVALS: f64 = 2.0;
+use topics_server_shared::shared::waits_on_person::REVIEW_STALE_INTERVALS;
 const ASK_CLASSES: [&str; 8] = ["visual", "money", "public", "people", "irreversible", "decision", "technical", "system"];
 /// The prefix of a waits line: data people write into task text.
 const WAITS: &str = "aspetta:";

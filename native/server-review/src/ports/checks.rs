@@ -188,8 +188,7 @@ pub trait SlotLines {
     fn time_slack_note(&self, slack: f64, load: f64, cores: usize) -> String;
 }
 
-/// `TIME_SLACK_ENV`.
-pub const TIME_SLACK_ENV: &str = "TOPICS_TEST_TIME_SLACK";
+pub use topics_server_shared::shared::test_time_slack::TIME_SLACK_ENV;
 
 // ---- server/lib/remote-check.ts ----
 

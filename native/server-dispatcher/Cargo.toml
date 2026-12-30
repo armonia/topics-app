@@ -19,6 +19,7 @@ default = ["fake"]
 fake = []
 
 [dependencies]
+topics-server-shared = { path = "../server-shared" }
 # What JavaScript does to text, numbers, dates and values, written once.
 topics-server-js = { path = "../server-js" }
 regex = "1"

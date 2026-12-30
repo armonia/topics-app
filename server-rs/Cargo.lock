@@ -4326,6 +4326,7 @@ dependencies = [
  "tokio",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
 ]
 
 [[package]]
@@ -4390,6 +4391,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "topics-server-js",
+ "topics-server-shared",
 ]
 
 [[package]]
@@ -4427,6 +4429,7 @@ dependencies = [
  "serde_json",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
 ]
 
 [[package]]
@@ -4705,6 +4708,7 @@ dependencies = [
  "tokio",
  "topics-server-core",
  "topics-server-js",
+ "topics-server-shared",
  "url",
  "uuid",
 ]

@@ -11,8 +11,7 @@ use crate::pure::js_text;
 use crate::service::core::*;
 use crate::service::{comments, mapping};
 
-/// `UNOWNED_BACKLOG_MS` of `shared/created-by.ts`.
-const UNOWNED_BACKLOG_MS: i64 = 10 * 60 * 1000;
+use topics_server_shared::shared::created_by::UNOWNED_BACKLOG_MS;
 /// `PARKED_IN_SERIES_SQL` of `server/lib/task-timer-reads.ts`.
 const PARKED_IN_SERIES_SQL: &str = "SELECT id, project_id FROM tasks WHERE archived = 0 AND status IN ('todo', 'in_progress') \
      AND wait_since IS NOT NULL AND wait_since <= ? AND dispatch_deferred_until IS NOT NULL AND dispatch_deferred_until <= ? ORDER BY wait_since";

@@ -22,7 +22,7 @@ use super::util::round;
 /// Longest list of processes under a command, and of programs outside Topics.
 const MAX_PROCESSES: usize = 12;
 const MAX_PROGRAMS: usize = 15;
-const MAX_TITLE: usize = 140;
+use topics_server_shared::shared::views_util::MAX_TITLE;
 /// A process or command below this share of one core is waiting, not working.
 const BUSY_CORE_PCT: f64 = 1.0;
 

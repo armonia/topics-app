@@ -32,7 +32,7 @@ pub const PRIMARY_STATE_FILE: &str = "primary-state.json";
 pub const MOVED_CODE: &str = "primary_moved";
 /// `LIVE_DB_NAME` and `RETIRED_DB_NAME` of `data-dir.ts`.
 pub const DB_NAME: &str = "topics.db";
-pub const RETIRED_DB_NAME: &str = "topics.retired.db";
+pub use topics_server_shared::server::data_dir::RETIRED_DB_NAME;
 pub const SPACE_MARGIN_BYTES: u64 = 256 * 1024 * 1024;
 
 const SECRET_FILE_MODE: u32 = 0o600;

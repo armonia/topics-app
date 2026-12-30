@@ -20,8 +20,7 @@ use super::types::{ChildRef, ExitInfo, Outcome, Phase, SubAgentResult, SubagentR
 use crate::api::AbortSignal;
 use crate::ports::{ChildTally, ChildTranscripts, Ending, RuntimeHost, SubagentStore};
 
-/// Max spawned-agent ancestry depth (`subagent-tool-policy.ts`).
-pub const MAX_AGENT_DEPTH: u32 = 2;
+pub use topics_server_shared::server::subagent_tool_policy::MAX_AGENT_DEPTH;
 /// After this long an ended child can no longer be resumed (`subagent-store.ts`).
 pub const RESUME_WINDOW_MS: i64 = 24 * 60 * 60_000;
 /// A finished child idle this long after its report is retired.

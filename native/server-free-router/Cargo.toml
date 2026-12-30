@@ -20,6 +20,7 @@ name = "driver"
 required-features = ["driver"]
 
 [dependencies]
+topics-server-shared = { path = "../server-shared" }
 # What JavaScript does to text, numbers, dates and values, written once.
 topics-server-js = { path = "../server-js" }
 # For the one decision on how JSON numbers are read (`float_roundtrip`).

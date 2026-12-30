@@ -15,6 +15,7 @@ preview = []
 evidence = []
 
 [dependencies]
+topics-server-shared = { path = "../server-shared" }
 # What JavaScript does to text, numbers, dates and values, written once.
 topics-server-js = { path = "../server-js", features = ["local-time"] }
 async-trait = "0.1"

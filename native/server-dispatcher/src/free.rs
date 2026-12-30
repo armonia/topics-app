@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::ports_helpers::FreeRules;
 
-const FREE_RUNTIME: &str = "jcode";
+use topics_server_shared::shared::free_models::FREE_RUNTIME;
 const DEFAULT_FREE_MODEL: &str = "free-auto";
 
 pub struct FreeSelectionInput<'a> {

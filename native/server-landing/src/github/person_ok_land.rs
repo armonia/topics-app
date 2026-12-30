@@ -10,8 +10,7 @@ use super::land_gate::{gate_then_load_before_land, ChecksGate};
 use crate::api::LandingTicket;
 use crate::ports::{Card, CardNote, Cards, ChatBoards};
 
-/// `PERSON_SIGNER` of `lib/request-signer.ts`.
-const PERSON_SIGNER: &str = "user";
+use topics_server_shared::server::request_signer::PERSON_SIGNER;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

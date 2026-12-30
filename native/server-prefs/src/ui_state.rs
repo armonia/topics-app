@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use crate::{db, js};
 
 const PANE_STORE_KEY: &str = "pane-store-v2";
-const PROJECT_PANES_PREFIX: &str = "topics-project-panes-";
+use topics_server_shared::shared::project_keys::PROJECT_PANES_PREFIX;
 const PANE_PREFIX: &str = "project:";
 const TOMBSTONE_KEYS: [&str; 3] = ["tombstones", "tombstoneSeqs", "tombstoneArchived"];
 

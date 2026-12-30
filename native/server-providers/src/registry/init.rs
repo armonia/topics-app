@@ -10,8 +10,7 @@ use super::config::ProviderConfig;
 use super::ports::BootSources;
 use super::registry::Registry;
 
-/// `FREE_ENDPOINT_ID` of `shared/free-models.ts`.
-const FREE_ENDPOINT_ID: &str = "free-router";
+use topics_server_shared::shared::free_models::FREE_ENDPOINT_ID;
 
 pub fn free_models_configured(sources: &dyn BootSources) -> bool {
     sources.direct_endpoint_ids().is_ok_and(|ids| ids.iter().any(|id| id == FREE_ENDPOINT_ID))
