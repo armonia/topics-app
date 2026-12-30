@@ -91,14 +91,20 @@ il foglio parte sotto `--sat`, l'ultima riga sta sopra l'indicatore (`--sab`).
 
 Sotto i 768px la porta «Chat ferme» SHALL essere sempre abilitata: con la coda
 fa il passo di ⌘J (CHAT-WAIT-04, provato lì), a coda vuota SHALL aprire la
-pagina Da guardare (il Now dell'Inbox) invece di restare muta. Il nome
-accessibile SHALL portare il numero, zero compreso.
+pagina Da guardare (il Now dell'Inbox) invece di restare muta. A coda vuota la
+porta SHALL chiamarsi «Da guardare» e portare il numero della campanella, lo
+stesso della porta del Profilo. Il nome accessibile SHALL portare il numero,
+zero compreso.
 
 #### Scenario: a coda vuota apre il Now
 - **GIVEN** un viewport da telefono e nessuna chat in attesa
 - **THEN** la porta è abilitata
 - **WHEN** la si tocca
 - **THEN** si apre il pannello Inbox sul Now
+
+#### Scenario: a coda vuota dice quante cose ci sono dentro
+- **GIVEN** un viewport da telefono, nessuna chat in attesa e due card in revisione che aspettano la persona
+- **THEN** la porta dice «Da guardare» col numero della campanella, e il foglio che apre conta lo stesso numero
 
 ### Requirement: MOBILE-CHROME-14 — «Chat ferme» non resta mai vuota
 
@@ -196,3 +202,22 @@ crescere la riga. La tab-titolo della cella sul desktop SHALL stare su una riga 
 #### Scenario: sotto il campo di una chat
 - **GIVEN** una chat scorsa a metà
 - **THEN** sotto il campo non si vede testo
+
+### Requirement: MOBILE-CHROME-18 — Un link aperto sul telefono mostra la cosa, non la colonna
+
+Sotto i 768px l'apertura di un link a una tab (`/tab/…`, `/topic/…`, dalla barra
+degli indirizzi, da una notifica o da una chat) SHALL chiudere la colonna, così
+davanti resta ciò che il link indica: chat, terminale, progetto, file, pagina.
+SHALL farlo una volta sola, alla prima apertura: le ripetizioni dell'avvio
+(`BootDeepLinkResolver`) NON SHALL chiudere una colonna riaperta a mano. Un link
+a qualcosa che non esiste più NON SHALL muovere la colonna.
+
+#### Scenario: colonna rimasta aperta
+- **GIVEN** un viewport da telefono con la colonna lasciata aperta, o un dispositivo al primo avvio
+- **WHEN** si apre il link di una chat, di un progetto o di un file
+- **THEN** la colonna è chiusa e il titolo in alto è quello della cosa
+
+#### Scenario: colonna riaperta a mano
+- **GIVEN** un link appena aperto e la colonna riaperta col dito
+- **WHEN** arriva dal server un'altra onda di stato
+- **THEN** la colonna resta aperta
