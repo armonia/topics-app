@@ -39,9 +39,11 @@ interface Lists {
   friends: FriendPerson[];
   incoming: FriendPerson[];
   outgoing: FriendPerson[];
-  /** `false` until the first round trip is back, so a list does not flash
-   *  "no friends" on the way to showing some. */
+  /** `false` until the lists were read once, so a screen does not say
+   *  "no friends" on the way to showing some, or when it could not ask. */
   pronto: boolean;
+  /** They were asked for, never read, and the last answer was a refusal. */
+  unread: boolean;
 }
 
 export interface Friendship extends Lists {
@@ -56,7 +58,7 @@ export interface Friendship extends Lists {
   cancel: (id: string) => Promise<FriendshipState>;
 }
 
-const EMPTY: Lists = { friends: [], incoming: [], outgoing: [], pronto: false };
+const EMPTY: Lists = { friends: [], incoming: [], outgoing: [], pronto: false, unread: false };
 
 export function useFriendship(enabled = true, intervalMs = INTERVAL_MS): Friendship {
   const [liste, setListe] = useState<Lists>(EMPTY);
@@ -71,13 +73,13 @@ export function useFriendship(enabled = true, intervalMs = INTERVAL_MS): Friends
     if (!forzato && !isDocumentVisible()) return;
     try {
       const r = await friendsApi.list();
-      setListe({ friends: r.friends, incoming: r.incoming, outgoing: r.outgoing, pronto: true });
+      setListe({ friends: r.friends, incoming: r.incoming, outgoing: r.outgoing, pronto: true, unread: false });
     } catch {
       // An installation with no accounts service answers nothing here. We keep
       // the lists we have rather than emptying them: "I could not ask" is not
       // the same fact as "you have no friends", and only one of the two is
       // worth redrawing a screen for.
-      setListe((p) => (p.pronto ? p : { ...p, pronto: true }));
+      setListe((p) => (p.pronto || p.unread ? p : { ...p, unread: true }));
     }
   }, []);
 
