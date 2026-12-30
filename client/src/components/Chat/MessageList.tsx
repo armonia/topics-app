@@ -247,7 +247,6 @@ interface MessageListProps {
   onClearQueue?: () => void;
   /** Ferma il turno in volo e fa partire la coda adesso. */
   onSendQueueNow?: () => void;
-  /** Present only while the running turn takes messages. */
   onSteerQueued?: () => void;
   /** Un turno è in volo: solo allora «invia subito» ha qualcosa da anticipare. */
   queueBusy?: boolean;

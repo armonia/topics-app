@@ -216,7 +216,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
    * What became of a steered message: `taken` (it joined the running turn),
    * `returned` (it went as a turn of its own), `pending`, or 404 when this
    * process does not know it (a restart). Without an id the question is whether
-   * the running turn takes messages at all (CHAT-QUEUE-10).
+   * the running turn takes messages at all (CHAT-QUEUE-11).
    */
   function steerStatus(url: URL): Response {
     const sessionKey = url.searchParams.get("sessionKey") ?? "";

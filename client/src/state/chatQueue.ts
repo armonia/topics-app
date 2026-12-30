@@ -53,10 +53,11 @@
 
 import { useSyncExternalStore } from 'react';
 import type { SendMessageOptions } from '../hooks/useChat';
-import type { MediaSizes } from '../../../shared/media-sizes';
 import type { QueueStorage } from '../hooks/outboundQueue';
 import { writeTypedText } from '../lib/typedTextStorage';
 import { lastStopOf, onStopHeard, serverTurnOf, type ServerTurn, type TurnRef } from './serverTurn';
+import { sameOptions } from './chatQueueBatch';
+export { BATCH_SEPARATOR, mergeBatch } from './chatQueueBatch';
 
 /** Un messaggio in attesa del suo turno, con le opzioni con cui è stato SCRITTO. */
 export interface QueuedTurn {
@@ -90,7 +91,7 @@ export interface QueuedTurn {
    * server owns it from here: the drain skips it, and it leaves the queue when
    * its row is written or comes back as an ordinary waiting message.
    */
-  steer?: { id: string };
+  steer?: { id: string; notStarted?: true };
 }
 
 export const QUEUE_PREFIX = 'msgQueue:v2:';
@@ -551,35 +552,6 @@ export function claimBatch(sessionKey: string, clientId: string, now: number = D
   const taken = new Set(items.slice(0, end).map((i) => i.id));
   setQueue(sessionKey, all.filter((i) => !taken.has(i.id)));
   return items.slice(0, end);
-}
-
-/** Due turni si possono unire solo se partirebbero con la stessa richiesta. */
-function sameOptions(a?: SendMessageOptions, b?: SendMessageOptions): boolean {
-  return !!a?.fastMode === !!b?.fastMode
-    && !!a?.retry === !!b?.retry
-    && (a?.provider ?? null) === (b?.provider ?? null)
-    && (a?.model ?? null) === (b?.model ?? null);
-}
-
-/**
- * Riga vuota fra un pezzo e l'altro: è la separazione che il markdown della
- * chat (e il modello) leggono già come «paragrafi distinti», senza inventare
- * un'intestazione che l'umano non ha scritto.
- */
-export const BATCH_SEPARATOR = '\n\n';
-
-/**
- * Il batch come UN turno solo: testo unito, opzioni della testa (sono uguali per costruzione).
- * The sizes of the attached pictures are not an option of the turn: each message
- * brings its own, and the one bubble of the batch draws them all.
- */
-export function mergeBatch(batch: QueuedTurn[]): { content: string; options?: SendMessageOptions } {
-  const mediaSizes = batch.reduce<MediaSizes | undefined>((all, i) => (i.options?.mediaSizes ? { ...all, ...i.options.mediaSizes } : all), undefined);
-  const head = batch[0]?.options;
-  return {
-    content: batch.map(i => i.content).join(BATCH_SEPARATOR),
-    options: mediaSizes ? { ...head, mediaSizes } : head,
-  };
 }
 
 export function releaseClaim(sessionKey: string, clientId: string): void {

@@ -135,7 +135,7 @@ describe("steer into a running native turn", () => {
     expect(sent).toBe(1);
   });
 
-  // @covers CHAT-QUEUE-10
+  // @covers CHAT-QUEUE-11
   test("GET without an id says whether the running turn takes messages", async () => {
     const sk = topic("steer-accepting");
     const accepting = async () => {

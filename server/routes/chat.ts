@@ -88,7 +88,7 @@ import {
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
-import { lastUserText, steerState, type SteerItem } from "../lib/turn-steer";
+import { steerState } from "../lib/turn-steer";
 import { createChatSteering } from "./chat-steer";
 import { holdSend, lineOf, listHeld, readOf, releaseAtTurnEnd, storeWaiting, takeForTurn } from "./chat-waiting";
 import { attachWaitingStore, findWaiting, getWaiting, type Batch } from "../lib/waiting-messages";

@@ -1784,14 +1784,13 @@
  },
  "sweep GET /api/chat/steer": {
   "request": "GET /api/chat/steer",
-  "status": 404,
+  "status": 200,
   "headers": {
    "content-type": "application/json",
    "cache-control": "no-store"
   },
   "body": {
-   "code": "string",
-   "error": "string"
+   "accepting": "boolean"
   }
  },
  "sweep GET /api/claude-sessions": {

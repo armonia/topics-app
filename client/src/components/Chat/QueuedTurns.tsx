@@ -44,6 +44,7 @@ import { MessageWithAnswers } from './QuestionAnswer';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { encodeMentions, mentionsIn, plainMentions } from '../../../../shared/mention';
 import { DraftConflict } from '../Shared/DraftConflict';
+import { isCommand } from '../../state/steering';
 
 export interface QueuedTurnsProps {
   turns: QueuedTurn[];
@@ -65,8 +66,11 @@ export interface QueuedTurnsProps {
 export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSendNow, onSteer, busy, unsaved }: QueuedTurnsProps) {
   const t = useT();
   if (turns.length === 0) return null;
-  const waiting = turns.filter((turn) => !turn.steer).length;
-  const canSteer = !!busy && !!onSteer;
+  const unsent = turns.filter((turn) => !turn.steer);
+  const waiting = unsent.length;
+  const takesMessages = !!busy && !!onSteer;
+  // A command at the head of the queue never joins the running turn: its bubble says so.
+  const canSteer = takesMessages && !!unsent[0] && !isCommand(unsent[0].content);
   return (
     // `chat-measure` because this block renders in Virtuoso's Footer, OUTSIDE
     // the list that carries the reading column (MessageList `ChatList`).
@@ -87,13 +91,14 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
           onUpdate={onUpdate}
           onRemove={onRemove}
           onInterrupt={onSendNow}
+          sayCommandWaits={takesMessages && isCommand(turn.content)}
         />
       ))}
       {/* La riga delle azioni che valgono per TUTTA la coda, non per una bolla.
           Sta sotto l'ultima e allineata a destra come loro: è il seguito della
           colonna di ciò che sta per partire, non una barra di strumenti. */}
       {waiting > 0 && (onSendNow || onClear) && (
-        <div className="mt-1 flex items-center justify-end gap-3 pr-1">
+        <div className="mt-1 flex items-center justify-end gap-3 coarse:gap-7 pr-1">
           {/* Prima dello «svuota» e non dopo: l'azione che costruisce viene
               prima di quella che butta. */}
           {canSteer && (
@@ -101,7 +106,7 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
               type="button"
               onClick={onSteer}
               data-testid="queue-steer"
-              className="inline-flex items-center gap-1 text-mini font-medium text-primary hover:text-primary-hover transition-colors"
+              className="inline-flex items-center gap-1 coarse:min-h-11 text-mini font-medium text-primary hover:text-primary-hover transition-colors"
               title={t('chat.queue.steerTitle')}
             >
               <Send size={11} className="flex-shrink-0" />
@@ -114,7 +119,7 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
               onClick={onSendNow}
               data-testid="queue-send-now"
               data-queue-busy={busy ? 'true' : 'false'}
-              className={`inline-flex items-center gap-1 text-mini font-medium transition-colors ${canSteer ? 'text-app-text-muted hover:text-app-text' : 'text-primary hover:text-primary-hover'}`}
+              className={`inline-flex items-center gap-1 coarse:min-h-11 text-mini font-medium transition-colors ${canSteer ? 'text-app-text-muted hover:text-app-text' : 'text-primary hover:text-primary-hover'}`}
               title={t(busy ? 'chat.queue.sendNowTitle' : 'chat.queue.sendNowIdleTitle')}
             >
               {!canSteer && <Send size={11} className="flex-shrink-0" />}
@@ -127,7 +132,7 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
               type="button"
               onClick={onClear}
               data-testid="queue-clear"
-              className="text-mini text-app-text-muted hover:text-red-500 transition-colors"
+              className="coarse:min-h-11 text-mini text-app-text-muted hover:text-red-500 transition-colors"
               title={t('chat.queue.clearTitle')}
             >
               {t('chat.queue.clear')}
@@ -153,11 +158,13 @@ function QueuedBubble({
   onUpdate: update,
   onRemove: remove,
   onInterrupt,
+  sayCommandWaits,
 }: {
   turn: QueuedTurn;
   onUpdate?: (id: string, content: string) => void;
   onRemove?: (id: string) => void;
   onInterrupt?: () => void;
+  sayCommandWaits?: boolean;
 }) {
   const t = useT();
   // Handed to the running turn: no longer ours to change or take back.
@@ -233,15 +240,15 @@ function QueuedBubble({
             VERSO: questi messaggi partono da te. */}
         {turn.steer ? (
           <p data-testid="queued-steered" className="mt-0.5 flex flex-wrap items-center justify-end gap-x-3 text-mini text-app-text-muted">
-            <span>{t('chat.queue.steered')}</span>
+            <span>{t(turn.steer.notStarted ? 'chat.queue.steeredNotStarted' : 'chat.queue.steered')}</span>
             {onInterrupt && (
-              <button type="button" data-testid="queue-interrupt-steered" onClick={onInterrupt} className="font-medium text-primary hover:text-primary-hover">
+              <button type="button" data-testid="queue-interrupt-steered" onClick={onInterrupt} className="coarse:min-h-11 font-medium text-primary hover:text-primary-hover">
                 {t('chat.queue.interruptSend')}
               </button>
             )}
           </p>
         ) : (
-          <p className="mt-0.5 text-right text-mini text-app-text-muted">{t('chat.queue.waiting')}</p>
+          <p data-testid="queued-waiting" className="mt-0.5 text-right text-mini text-app-text-muted">{t(sayCommandWaits ? 'chat.queue.commandWaits' : 'chat.queue.waiting')}</p>
         )}
       </div>
     </div>

@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { ApiError } from '../lib/apiBase';
 import { __setQueueStorage, clearQueue, enqueueTurn, getQueue, waitingTurns } from './chatQueue';
-import { settleSteered, steerQueued, type SteerApi } from './steering';
+import { settleSteered, settleUntilBack, steerQueued, type SteerApi } from './steering';
 
 const SK = 'topic:steering';
 
@@ -18,7 +18,7 @@ function fake(over: Partial<SteerApi> = {}) {
 
 beforeEach(() => __setQueueStorage(null));
 
-// @covers CHAT-QUEUE-10
+// @covers CHAT-QUEUE-11
 describe('steering the queue into the running turn', () => {
   test('posts under the queue key, keeps the line until the turn reads it', async () => {
     const item = enqueueTurn(SK, 'use port 2222')!;
@@ -49,6 +49,23 @@ describe('steering the queue into the running turn', () => {
     const item = enqueueTurn(SK, 'use port 2222')!;
     await steerQueued(SK, 'window', fake().api);
     await settleSteered(SK, fake({ steerStatus: async () => ({ state: 'held' }) }).api);
+    expect(waitingTurns(SK).map((i) => i.id)).toEqual([item.id]);
+  });
+
+  test('a slash command is not handed to the turn: it keeps waiting', async () => {
+    enqueueTurn(SK, '/compact');
+    const { api, posted } = fake();
+    await steerQueued(SK, 'window', api);
+    expect(posted).toHaveLength(0);
+    expect(waitingTurns(SK).map((i) => i.content)).toEqual(['/compact']);
+  });
+
+  test('after a stop, waits for a command slow to die until the message is given back', async () => {
+    const item = enqueueTurn(SK, 'use port 2222')!;
+    await steerQueued(SK, 'window', fake().api);
+    let asked = 0;
+    // Still pending for longer than the old six tries, then held.
+    await settleUntilBack(SK, fake({ steerStatus: async () => ({ state: ++asked > 12 ? 'held' : 'pending' }) }).api, 1);
     expect(waitingTurns(SK).map((i) => i.id)).toEqual([item.id]);
   });
 });

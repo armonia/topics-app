@@ -9,6 +9,23 @@ import { claimBatch, getQueue, holdQueue, markSteered, mergeBatch, releaseClaim,
 
 export type SteerApi = Pick<typeof chatApi, 'steer' | 'steerStatus'>;
 
+export const isCommand = (content: string): boolean => content.trim().startsWith('/');
+
+const RETURN_POLL_MS = 250;
+/** A safety net only: a stopped turn always says what became of its messages. */
+const RETURN_WAIT_MS = 120_000;
+
+/**
+ * After a stop: waits until the turn has said what became of every handed
+ * message, however long its command takes to die, so the queue that leaves next
+ * holds what was given back.
+ */
+export async function settleUntilBack(sessionKey: string, api: SteerApi = chatApi, pollMs = RETURN_POLL_MS): Promise<void> {
+  for (let waited = 0; await settleSteered(sessionKey, api) > 0 && waited < RETURN_WAIT_MS; waited += pollMs) {
+    await new Promise((done) => setTimeout(done, pollMs));
+  }
+}
+
 /** Hands everything still waiting to the running turn. What the server refuses goes back where it was. */
 export async function steerQueued(sessionKey: string, clientId: string, api: SteerApi = chatApi): Promise<void> {
   releaseHold(sessionKey);
@@ -16,6 +33,12 @@ export async function steerQueued(sessionKey: string, clientId: string, api: Ste
     const batch = claimBatch(sessionKey, clientId);
     const head = batch[0];
     if (!head) return;
+    // A slash command is for the chat, not words for the model: it waits for the turn's end.
+    if (isCommand(head.content)) {
+      requeueFront(sessionKey, batch);
+      releaseClaim(sessionKey, clientId);
+      return;
+    }
     const sent = mergeBatch(batch);
     try {
       const { fastMode, provider, model } = sent.options ?? {};

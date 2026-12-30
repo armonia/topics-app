@@ -172,8 +172,8 @@ export const chatApi = {
 
   /**
    * Hands a message to the turn that is running (`steer: true`). `steerId` is
-   * null when the server took it another way (the turn had just ended and it
-   * ran as its own turn, or it is held): either way it is not ours to send.
+   * null when the server took it with nothing to follow (the turn had just
+   * ended and it ran as its own turn): either way it is not ours to send.
    */
   async steer(data: ChatRequest): Promise<{ steerId: string | null }> {
     const response = await apiFetch(`${API_BASE}/chat`, {
@@ -186,8 +186,9 @@ export const chatApi = {
       throw new ApiError(response.status, message, extra);
     }
     if (response.headers.get('content-type')?.includes('json')) {
-      const body = await response.json() as { steered?: boolean; steerId?: string };
-      return { steerId: body.steered && body.steerId ? body.steerId : null };
+      // `queued`: the turn had stopped taking messages and the server holds it. It is followed all the same.
+      const body = await response.json() as { steered?: boolean; queued?: boolean; steerId?: string };
+      return { steerId: (body.steered || body.queued) && body.steerId ? body.steerId : null };
     }
     // A stream: read to its end, never cancelled, so the turn is not cut.
     void (async () => {

@@ -5,7 +5,7 @@
  * steered in between two tools as the real CLI does (`command_lifecycle`), and
  * it holds a turn open until told.
  *
- * @covers CHAT-QUEUE-08, CHAT-QUEUE-10, RUSTSRV-01
+ * @covers CHAT-QUEUE-08, CHAT-QUEUE-10, CHAT-QUEUE-11, RUSTSRV-01
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -114,6 +114,10 @@ test("a message steered into a running CLI turn is read before its end, once", a
   const turn = send(sessionKey, "use two tools").then((res) => res.text());
   await until("the turn", () => requests().some((line) => line.includes("use two tools")));
 
+  // Asked without an id, on the real route: the button the client draws.
+  const accepting = async () => (await api(`/api/chat/steer?sessionKey=${encodeURIComponent(sessionKey)}`)).accepting;
+  expect(await accepting()).toBe(true);
+
   const answer = await send(sessionKey, "urgent warning", { steer: true, clientMessageId: "steer-1" });
   expect(answer.status).toBe(202);
   const { steerId } = (await answer.json()) as { steerId: string };
@@ -124,6 +128,7 @@ test("a message steered into a running CLI turn is read before its end, once", a
 
   writeFileSync(gate, "");
   expect(await turn).toContain("both done");
+  await until("no turn takes messages any more", async () => (await accepting()) === false);
   await Bun.sleep(1500);
   expect(requests().filter((line) => line.includes("urgent warning"))).toHaveLength(1);
   expect((await rows(sessionKey)).filter((r) => r.role === "user" && r.content === "urgent warning")).toHaveLength(1);
