@@ -190,6 +190,7 @@ export function TabSheetBody({
     if (!isMobile) return;
     const written = anchor()?.querySelector<HTMLElement>('[data-testid="mobile-pane-title-text"], [data-testid="pane-tab-label"]');
     // A long name folds on two lines there: what does not fit is cut in height.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- whether a title is cut exists only once it is drawn, and the sheet must say it before the paint
     setCutName(!!written && (written.scrollWidth > written.clientWidth + 1 || written.scrollHeight > written.clientHeight + 1));
   }, [anchor, isMobile, target.label]);
 
