@@ -91,10 +91,10 @@ async fn a_hot_computer_is_seen_by_every_neighbour() {
     // A turn nobody typed waits while another is open, until the person says «Resume now».
     let ceiling = app.services.get::<TurnDoor>().ceiling().cloned().unwrap();
     ceiling.release("topic:open");
-    assert_eq!(ceiling.full().as_deref(), Some("the computer is too hot"));
+    assert_eq!(ceiling.full().as_deref(), Some("the CPU is 99% busy"));
     let waits = tokio::spawn(ceiling.admit("topic:woken"));
     let (_, body) = ask(&app, "GET", "/api/machine/heat", Value::Null, false).await;
-    assert_eq!((&body["waiting"], &body["signal"]), (&json!(["topic:woken"]), &json!("Mac carico · compilazione · 1 in attesa"))); // allow-italian: the menu line
+    assert_eq!((&body["waiting"], &body["signal"]), (&json!(["topic:woken"]), &json!("Mac carico · compilazione · 1 lavoro in pausa riprende da solo"))); // allow-italian: the menu line
     assert!(load_wait(&app, "topic:woken").unwrap().starts_with("waiting its turn because the computer is too hot"));
     assert!(load_wait(&app, "topic:t").unwrap().starts_with("its command is paused because the computer is too hot"));
     assert_eq!(load_wait(&app, "topic:other"), None);
@@ -242,7 +242,7 @@ async fn a_child_left_in_the_group_weighs_on_its_command_and_is_on_the_books() {
     let orphan = orphan.expect("no child reparented");
     // The real rows, groups included; only the CPU is stated.
     let rows: Vec<PsRow> = table().into_iter().map(|(pid, ppid, _, command)| PsRow { pid, ppid, command, rss_kb: 0.0, cpu: 0.0, cpu_seconds: 0.0, footprint_kb: None }).collect();
-    let seen = FleetTable { at: 0.0, rows, instant_cpu: [(orphan, 100.0)].into(), probed: None };
+    let seen = FleetTable { at: 0.0, rows, instant_cpu: [(orphan, 100.0)].into(), probed: None, gone: Default::default() };
     let command = FreezableRun { id: format!("cmd:{group}"), pid: group as i32, ..Default::default() };
     assert_eq!(weighing_commands(vec![command], &heat_rows(&seen), "", &[]).len(), 1);
 
