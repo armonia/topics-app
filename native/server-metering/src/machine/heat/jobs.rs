@@ -205,30 +205,6 @@ pub fn cause_kind_of(p: &HeatProcess) -> Option<CauseKind> {
     }
 }
 
-/// Below this share of a core an app is not what heats the computer.
-const APP_MIN_CPU_PCT: f64 = 50.0;
-
-static APP_BUNDLE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"/([^/]+)\.app/").ok());
-
-/// The app that weighs most, by the name a person knows it by, with every process
-/// of it counted together: a browser is thirty processes and none of them stands
-/// out alone. `None` when none does.
-pub fn heaviest_app(rows: &[HeatRow]) -> Option<String> {
-    let mut by_app: Vec<(&str, f64)> = Vec::new();
-    for row in rows {
-        let Some(app) = APP_BUNDLE.as_ref().and_then(|re| re.captures(&row.command)).and_then(|c| c.get(1)) else { continue };
-        match by_app.iter_mut().find(|(name, _)| *name == app.as_str()) {
-            Some((_, cpu)) => *cpu += row.cpu_pct,
-            None => by_app.push((app.as_str(), row.cpu_pct)),
-        }
-    }
-    // The first of the heaviest.
-    let (name, cpu) = by_app.into_iter().reduce(|best, app| if app.1 > best.1 { app } else { best })?;
-    // «Google Chrome» is Chrome to everybody.
-    let known = ["Google ", "Microsoft ", "Adobe "].iter().find_map(|maker| name.strip_prefix(maker)).unwrap_or(name);
-    (cpu >= APP_MIN_CPU_PCT).then(|| known.to_string())
-}
-
 /// The agent-owned processes of a table. A process below a test run is a test
 /// run too: the compiler `cargo test` spawned is inside its deadline.
 pub fn agent_processes(rows: &[HeatRow], owners: &HeatOwners) -> Vec<HeatProcess> {

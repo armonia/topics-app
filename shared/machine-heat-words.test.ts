@@ -8,20 +8,30 @@ const hot = (over: Partial<HeatSnapshot>): HeatSnapshot => ({ ...CALM_HEAT, leve
 const build = { name: "swift-build", kind: "compile" as const, project: "arm-tracker", sessionKey: null };
 
 describe("what a hot computer says", () => {
-  test("the signal always says what weighs, then the end or how many wait", () => {
-    expect(heatSignal(hot({ cause: build, resumeAt: NOW + 4 * 60_000, waiting: 3 }), NOW, trHeatIt)).toBe("Mac carico · compilazione · ~4 min");
-    expect(heatSignal(hot({ outside: "Chrome", waiting: 3 }), NOW, trHeatIt)).toBe("Mac carico · Chrome · 3 in attesa");
-    expect(heatSignal(hot({ cause: { ...build, name: "ffmpeg", kind: null }, waiting: 1 }), NOW, trHeatIt)).toBe("Mac carico · ffmpeg · 1 in attesa");
+  test("the signal always says who weighs most, then what is held or when it ends", () => {
+    const chrome = { kind: "program" as const, name: "Chrome" };
+    expect(heatSignal(hot({ cause: build, resumeAt: NOW + 4 * 60_000 }), NOW, trHeatIt)).toBe("Mac carico · compilazione · ~4 min");
+    expect(heatSignal(hot({ heaviest: chrome, waiting: 8 }), NOW, trHeatIt)).toBe("Mac carico · Chrome · 8 chat riprendono da sole, i tuoi messaggi partono subito");
+    expect(heatSignal(hot({ heaviest: chrome, waiting: 1 }), NOW, trHeatIt)).toBe("Mac carico · Chrome · 1 chat riprende da sola, i tuoi messaggi partono subito");
+    expect(heatSignal(hot({ cause: { ...build, name: "ffmpeg", kind: null }, waiting: 1, paused: [build] }), NOW, trHeatIt)).toBe("Mac carico · ffmpeg · 1 lavoro in pausa riprende da solo");
     expect(heatSignal(hot({}), NOW, trHeatIt)).toBe("Mac carico · va tutto più piano");
+  });
+  /** @covers TURN-CEILING-08 */
+  test("Topics, its agents and the system are named like anybody else", () => {
+    const said = (kind: "topics" | "agents" | "system" | "compile", machine: "Mac" | "computer" = "Mac") =>
+      heatSignal(hot({ heaviest: { kind, name: "" }, machine }), NOW, trHeatIt);
+    expect([said("topics"), said("agents"), said("system"), said("compile"), said("system", "computer")])
+      .toEqual(["Mac carico · Topics", "Mac carico · agenti di Topics", "Mac carico · macOS", "Mac carico · compilazione", "Computer carico · il sistema"]);
   });
   test("the line of a chat speaks of the chat, never of the computer alone", () => {
     expect(heatWait(hot({ cause: build, resumeAt: NOW + 4 * 60_000 }), NOW, trHeatIt)).toBe("Aspetta la compilazione · ~4 min");
-    expect(heatWait(hot({ outside: "Chrome" }), NOW, trHeatIt)).toBe("Aspetta che il Mac si liberi");
+    expect(heatWait(hot({ heaviest: { kind: "program", name: "Chrome" } }), NOW, trHeatIt)).toBe("Aspetta che il Mac si liberi");
   });
   test("the explanation: what, since when, what is held, when it goes on", () => {
-    expect(heatExplained(hot({ cause: build, causeSince: NOW - 12 * 60_000, resumeAt: NOW + 4 * 60_000, waiting: 3 }), NOW, trHeatIt))
-      .toEqual(["Pesa swift-build di arm-tracker, da 12 min.", "Per questo aspettano 3 lavori.", "Riparte da solo fra circa 4 min."]);
-    expect(heatExplained(hot({ outside: "Chrome" }), NOW, trHeatIt)).toEqual(["Pesa Chrome.", "Non è fermo niente: va solo più piano."]);
-    expect(heatExplained(hot({ cause: build, waiting: 1 }), NOW, trHeatIt)[2]).toBe("Riparte da solo appena finisce la compilazione.");
+    expect(heatExplained(hot({ cause: build, causeSince: NOW - 12 * 60_000, waiting: 3 }), NOW, trHeatIt))
+      .toEqual(["Pesa di più swift-build di arm-tracker, da 12 min.", "Le chat partono una alla volta, appena c'è posto."]);
+    expect(heatExplained(hot({ heaviest: { kind: "program", name: "Chrome" } }), NOW, trHeatIt)).toEqual(["Pesa di più Chrome.", "Non è fermo niente: va solo più piano."]);
+    expect(heatExplained(hot({ cause: build, waiting: 1, paused: [build] }), NOW, trHeatIt)).toHaveLength(1);
+    expect(heatExplained(hot({ cause: build, waiting: 3, paused: [build] }), NOW, trHeatIt).slice(1)).toEqual(["1 lavoro in pausa riprende da solo.", "Le chat partono una alla volta, appena c'è posto."]);
   });
 });

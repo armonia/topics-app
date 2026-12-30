@@ -79,8 +79,9 @@ impl HeatHost for Rig {
     fn enabled(&self) -> bool {
         lock(&self.0).enabled
     }
-    fn heaviest_app(&self) -> Option<String> {
-        super::heaviest_app(&lock(&self.0).rows)
+    fn heaviest(&self) -> Option<Heaviest> {
+        let m = lock(&self.0);
+        weighs_most(&m.rows, &agent_processes(&m.rows, &m.owners), m.owners.server_pid, GoneCpu::default())
     }
     fn pausable(&self) -> Vec<PausableJob> {
         lock(&self.0).jobs.clone()
@@ -531,22 +532,52 @@ fn the_signal_names_the_cause_and_the_time_it_knows() {
     assert_eq!(heat_signal_it(&hot, now), "Mac carico · compilazione · ~4 min"); // allow-italian: the menu line
     assert_eq!(heat_signal_it(&HeatSnapshot { resume_at: Some(now - 1), ..hot.clone() }, now), "Mac carico · compilazione"); // allow-italian: same
     assert_eq!(heat_signal_it(&HeatSnapshot { resume_at: Some(now + 90 * MIN), ..hot.clone() }, now), "Mac carico · compilazione · ~1 h 30 min"); // allow-italian: same
-    let not_ours = HeatSnapshot { cause: None, resume_at: None, outside: Some("Chrome".into()), waiting: 2, ..hot.clone() };
-    assert_eq!(heat_signal_it(&not_ours, now), "Mac carico · Chrome · 2 in attesa"); // allow-italian: same
-    assert_eq!(heat_signal_it(&HeatSnapshot { waiting: 1, ..not_ours }, now), "Mac carico · Chrome · 1 in attesa"); // allow-italian: same
+    let not_ours = HeatSnapshot { cause: None, resume_at: None, heaviest: Some(most(Weight::Program, "Chrome")), waiting: 8, ..hot.clone() };
+    assert_eq!(heat_signal_it(&not_ours, now), "Mac carico · Chrome · 8 chat riprendono da sole, i tuoi messaggi partono subito"); // allow-italian: same
+    assert_eq!(heat_signal_it(&HeatSnapshot { waiting: 1, ..not_ours.clone() }, now), "Mac carico · Chrome · 1 chat riprende da sola, i tuoi messaggi partono subito"); // allow-italian: same
+    let paused = vec![PausedJob { name: "cargo".into(), project: None, session_key: None }];
+    assert_eq!(heat_signal_it(&HeatSnapshot { waiting: 1, paused, ..not_ours.clone() }, now), "Mac carico · Chrome · 1 lavoro in pausa riprende da solo"); // allow-italian: same
+    for (kind, word) in [(Weight::Topics, "Topics"), (Weight::Agents, "agenti di Topics"), (Weight::System, "macOS")] { // allow-italian: same
+        let calm_line = HeatSnapshot { waiting: 0, heaviest: Some(most(kind, "")), ..not_ours.clone() };
+        assert_eq!(heat_signal_it(&calm_line, now), format!("Mac carico · {word}")); // allow-italian: same
+    }
     let unnamed = HeatCause { name: "ffmpeg".into(), kind: None, project: None, session_key: None };
     assert_eq!(heat_signal_it(&HeatSnapshot { cause: Some(unnamed), resume_at: None, ..hot.clone() }, now), "Mac carico · ffmpeg"); // allow-italian: same
     let nothing = HeatSnapshot { cause: None, resume_at: None, machine: "computer", ..hot };
     assert_eq!(heat_signal_it(&nothing, now), "Computer carico · va tutto più piano"); // allow-italian: same
 }
 
+fn most(kind: Weight, name: &str) -> Heaviest {
+    Heaviest { kind, name: name.into(), cpu_pct: 0.0 }
+}
+
+const CHROME: &str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+/// @covers TURN-CEILING-08
 #[test]
-fn the_heaviest_app_counts_all_its_processes_together() {
-    let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-    let helper = "/Applications/Google Chrome.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper --type=renderer";
-    let zoom = "/Applications/zoom.us.app/Contents/MacOS/zoom.us";
-    assert_eq!(heaviest_app(&[row(1, 0, chrome, 30.0), row(2, 1, helper, 30.0), row(3, 0, zoom, 55.0)]).as_deref(), Some("Chrome"));
-    assert_eq!(heaviest_app(&[row(1, 0, chrome, 49.0), row(2, 0, "cargo build", 300.0)]), None);
+fn a_small_build_is_not_named_beside_a_bigger_program() {
+    let b = bench();
+    b.set(|m| m.rows.push(row(700, 1, CHROME, 400.0)));
+    b.run(2 * MIN);
+    let seen = b.heat.snapshot();
+    assert!(seen.level > 0);
+    assert_eq!((seen.cause, seen.heaviest), (None, Some(most(Weight::Program, "Chrome"))));
+}
+
+/// @covers TURN-CEILING-07
+#[test]
+fn the_last_reading_is_kept_a_minute_and_goes_with_the_switch() {
+    let b = bench();
+    assert_eq!(b.heat.reading(), None);
+    b.run(10_000);
+    assert!(b.heat.reading().unwrap().cpu_pct.is_some());
+    b.set(|m| m.now += MIN);
+    assert_eq!(b.heat.reading(), None, "the beats stopped");
+    b.run(10_000);
+    assert!(b.heat.reading().is_some());
+    b.set(|m| m.enabled = false);
+    b.run(10_000);
+    assert_eq!(b.heat.reading(), None);
 }
 
 #[test]
@@ -555,13 +586,13 @@ fn a_hot_computer_says_since_when_what_is_outside_and_how_many_wait() {
     b.run(2 * MIN);
     let ours = b.heat.snapshot();
     assert!(ours.cause_since.is_some());
-    assert_eq!((ours.outside, ours.waiting), (None, 2));
+    assert_eq!((ours.heaviest.map(|h| h.kind), ours.waiting), (Some(Weight::Work(CauseKind::Compile)), 2));
     // Nothing of ours stands out: the app of somebody else is named.
-    b.set(|m| m.rows = vec![row(700, 1, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 400.0)]);
+    b.set(|m| m.rows = vec![row(700, 1, CHROME, 400.0)]);
     b.run(10_000);
     let theirs = b.heat.snapshot();
-    assert_eq!((theirs.cause.clone(), theirs.outside.as_deref()), (None, Some("Chrome")));
-    assert_eq!(theirs.to_json()["outside"], json!("Chrome"));
+    assert_eq!((theirs.cause.clone(), theirs.heaviest.clone()), (None, Some(most(Weight::Program, "Chrome"))));
+    assert_eq!(theirs.to_json()["heaviest"], json!({ "kind": "program", "name": "Chrome" }));
 }
 
 #[test]
