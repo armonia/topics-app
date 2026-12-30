@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
+import { windowStore } from '../lib/windowStore';
 import { mediaQuery, mediaQueryMatches } from '../lib/mediaQuery';
 
 /**
@@ -106,67 +107,60 @@ export function useWindowNarrowerThan(limit: number = LAYOUT_MOBILE_WIDTH): bool
   return narrow;
 }
 
+// Si aggiorna solo se qualcosa e' DAVVERO cambiato.
+//
+// `getInitialState()` restituisce un oggetto nuovo a ogni chiamata, quindi
+// un `setState(getInitialState())` secco ri-renderizzava ogni consumatore a
+// OGNI evento di resize — anche quando nessuno dei valori si era mosso. Da
+// quando questo hook e' letto PER RIGA di sidebar (TopicItem, che prima
+// usava una costante di modulo), quel render passa da uno a N: trascinare
+// il bordo della finestra ridisegnava l'albero intero, `memo` compreso, e
+// ogni riga rifaceva tre `matchMedia` piu' le regex sullo user-agent.
+// Il confronto e' superficiale su tutti i campi tranne `safeAreaInsets`,
+// che e' l'unico annidato e si confronta a mano sui suoi quattro numeri.
+const sameState = (a: MobileState, b: MobileState): boolean =>
+  a.isMobile === b.isMobile &&
+  a.isTouch === b.isTouch &&
+  a.hasHover === b.hasHover &&
+  a.isStandalone === b.isStandalone &&
+  a.isIOS === b.isIOS &&
+  a.isAndroid === b.isAndroid &&
+  a.orientation === b.orientation &&
+  a.safeAreaInsets.top === b.safeAreaInsets.top &&
+  a.safeAreaInsets.bottom === b.safeAreaInsets.bottom &&
+  a.safeAreaInsets.left === b.safeAreaInsets.left &&
+  a.safeAreaInsets.right === b.safeAreaInsets.right;
+
+/** One for the whole app, however many rows and cards read it (`lib/windowStore.ts`). */
+const screens = windowStore<MobileState>(getInitialState, (updateState) => {
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return () => {};
+  // Listen for resize
+  window.addEventListener('resize', updateState);
+  window.addEventListener('orientationchange', updateState);
+
+  // `hasHover` non cambia con la finestra: cambia quando cambia il PUNTATORE
+  // (un mouse collegato a un tablet, la Magic Keyboard tolta da un iPad, la
+  // finestra spostata su un altro schermo). Nessun `resize` accompagna quegli
+  // eventi, quindi senza questo listener il valore resterebbe fermo a quello
+  // del montaggio — e i comandi nascosti dietro l'hover resterebbero nascosti
+  // (o scoperti) fino al remount.
+  const hoverMq = mediaQuery(HOVER_QUERY);
+  // `addListener` è il fallback per i WebKit < 14: lì `addEventListener` sulla
+  // MediaQueryList non esiste, e senza il ramo vecchio il listener non si
+  // aggancia affatto invece di degradare.
+  if (hoverMq?.addEventListener) hoverMq.addEventListener('change', updateState);
+  else hoverMq?.addListener?.(updateState);
+
+  return () => {
+    window.removeEventListener('resize', updateState);
+    window.removeEventListener('orientationchange', updateState);
+    if (hoverMq?.removeEventListener) hoverMq.removeEventListener('change', updateState);
+    else hoverMq?.removeListener?.(updateState);
+  };
+}, sameState);
+
 export function useMobile(): MobileState {
-  const [state, setState] = useState<MobileState>(() => getInitialState());
-
-  useEffect(() => {
-    // Si aggiorna solo se qualcosa e' DAVVERO cambiato.
-    //
-    // `getInitialState()` restituisce un oggetto nuovo a ogni chiamata, quindi
-    // un `setState(getInitialState())` secco ri-renderizzava ogni consumatore a
-    // OGNI evento di resize — anche quando nessuno dei valori si era mosso. Da
-    // quando questo hook e' letto PER RIGA di sidebar (TopicItem, che prima
-    // usava una costante di modulo), quel render passa da uno a N: trascinare
-    // il bordo della finestra ridisegnava l'albero intero, `memo` compreso, e
-    // ogni riga rifaceva tre `matchMedia` piu' le regex sullo user-agent.
-    // Il confronto e' superficiale su tutti i campi tranne `safeAreaInsets`,
-    // che e' l'unico annidato e si confronta a mano sui suoi quattro numeri.
-    const sameState = (a: MobileState, b: MobileState): boolean =>
-      a.isMobile === b.isMobile &&
-      a.isTouch === b.isTouch &&
-      a.hasHover === b.hasHover &&
-      a.isStandalone === b.isStandalone &&
-      a.isIOS === b.isIOS &&
-      a.isAndroid === b.isAndroid &&
-      a.orientation === b.orientation &&
-      a.safeAreaInsets.top === b.safeAreaInsets.top &&
-      a.safeAreaInsets.bottom === b.safeAreaInsets.bottom &&
-      a.safeAreaInsets.left === b.safeAreaInsets.left &&
-      a.safeAreaInsets.right === b.safeAreaInsets.right;
-
-    const updateState = () => {
-      setState((prev) => {
-        const next = getInitialState();
-        return sameState(prev, next) ? prev : next;
-      });
-    };
-
-    // Listen for resize
-    window.addEventListener('resize', updateState);
-    window.addEventListener('orientationchange', updateState);
-
-    // `hasHover` non cambia con la finestra: cambia quando cambia il PUNTATORE
-    // (un mouse collegato a un tablet, la Magic Keyboard tolta da un iPad, la
-    // finestra spostata su un altro schermo). Nessun `resize` accompagna quegli
-    // eventi, quindi senza questo listener il valore resterebbe fermo a quello
-    // del montaggio — e i comandi nascosti dietro l'hover resterebbero nascosti
-    // (o scoperti) fino al remount.
-    const hoverMq = mediaQuery(HOVER_QUERY);
-    // `addListener` è il fallback per i WebKit < 14: lì `addEventListener` sulla
-    // MediaQueryList non esiste, e senza il ramo vecchio il listener non si
-    // aggancia affatto invece di degradare.
-    if (hoverMq?.addEventListener) hoverMq.addEventListener('change', updateState);
-    else hoverMq?.addListener?.(updateState);
-
-    return () => {
-      window.removeEventListener('resize', updateState);
-      window.removeEventListener('orientationchange', updateState);
-      if (hoverMq?.removeEventListener) hoverMq.removeEventListener('change', updateState);
-      else hoverMq?.removeListener?.(updateState);
-    };
-  }, []);
-
-  return state;
+  return useSyncExternalStore(screens.subscribe, screens.get, screens.get);
 }
 
 function getInitialState(): MobileState {

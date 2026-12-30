@@ -5,7 +5,8 @@
  * fatti da un'altra finestra: cambiare lingua deve valere subito e ovunque, non
  * al prossimo ricarico — è la cosa che rende un selettore di lingua credibile.
  */
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { windowStore } from '../lib/windowStore';
 import { loadSettings } from '../lib/settings';
 import { t as translate, resolveLocale, ensureLocaleLoaded, loadedLocales, subscribeCatalogues, FALLBACK_LOCALE, type Locale } from '../lib/i18n';
 
@@ -22,9 +23,8 @@ export function tNow(key: string, vars?: Record<string, string | number>): strin
   return translate(key, currentLocale(), vars);
 }
 
-export function useLocale(): Locale {
-  const [locale, setLocale] = useState<Locale>(currentLocale);
-  useEffect(() => {
+/** One for the whole app: a card alone holds a dozen `useT` (`lib/windowStore.ts`). */
+const locales = windowStore<Locale>(currentLocale, (sync) => {
     // Senza un posto a cui iscriversi non ci si iscrive, e non è un caso
     // teorico: i banchi unitari dei componenti montano React senza DOM, e
     // `currentLocale()` sopra è già scritto per reggerlo (ripiega su italiano).
@@ -35,18 +35,19 @@ export function useLocale(): Locale {
     // ho pagati entrambi: `window` assente (banco senza DOM) e `window` finto
     // ma spoglio, installato da un ALTRO file di test dello stesso processo.
     // Il secondo passa un controllo su `typeof window` e poi esplode lo stesso.
-    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return () => {};
     // `storage` scatta solo per le ALTRE finestre; per la propria c'è l'evento
     // interno che `settings.ts` già emette quando si salva.
-    const sync = () => setLocale(currentLocale());
     window.addEventListener('storage', sync);
-    window.addEventListener('app-settings-changed', sync as EventListener);
+    window.addEventListener('app-settings-changed', sync);
     return () => {
       window.removeEventListener('storage', sync);
-      window.removeEventListener('app-settings-changed', sync as EventListener);
+      window.removeEventListener('app-settings-changed', sync);
     };
-  }, []);
-  return locale;
+});
+
+export function useLocale(): Locale {
+  return useSyncExternalStore(locales.subscribe, locales.get, locales.get);
 }
 
 export function useT(): (key: string, vars?: Record<string, string | number>) => string {
