@@ -78,7 +78,8 @@ test.describe("In-project split (card c2984ce2)", () => {
   async function openProjectPane(page: import("@playwright/test").Page, path: string) {
     const pane = page.locator(`[data-pane-id="${paneId(path)}"]`).first();
     await expect(pane).toBeVisible({ timeout: 10000 });
-    await pane.click();
+    // A click on the tab already in front writes in it (TABSHEET-01), over the inner tabs.
+    if ((await pane.getAttribute("data-active")) !== "true") await pane.click();
     await expect(projectWindow(page)).toBeVisible({ timeout: 10000 });
   }
 
