@@ -415,6 +415,11 @@ pub unsafe fn remove(flight: u64) {
     }
 }
 
+/// Is the picture of this flight on the screen?
+pub unsafe fn is_there(flight: u64) -> bool {
+    laid().as_ref().is_some_and(|l| l.flight == flight)
+}
+
 /// Nobody said where the tab went: the picture leaves the window as it is.
 pub unsafe fn remove_unflown(flight: u64) -> bool {
     let mut slot = laid();
