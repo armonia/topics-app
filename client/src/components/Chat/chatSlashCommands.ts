@@ -460,8 +460,8 @@ export function useSlashCommandHandler(params: SlashCommandParams) {
       // event (the task drawer): only the command typed in the composer is an
       // explicit request to LOOK, so only it opens the topic's window expanded.
       // See the handler in `usePaneOrdering` (effect 8b).
-      // The page is the person's from here on, also where an agent had one.
-      notePersonPage(topic.id);
+      // The page it opens is the person's, also where an agent had one.
+      notePersonPage(topic.id, normalized);
       window.dispatchEvent(new CustomEvent('browser:open-and-navigate', {
         detail: { topicId: topic.id, url: normalized, source: 'slash-command' },
       }));
