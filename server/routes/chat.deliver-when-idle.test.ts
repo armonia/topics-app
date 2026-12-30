@@ -5,11 +5,12 @@
  * interrupt the turn and must not be lost: instead of `stream_in_flight` it is
  * answered 202, held, and sent as a turn of its own the moment the running
  * turn ends. Real route, real database, a provider that never answers on its own.
- * @covers CHAT-QUEUE-09
+ * @covers CHAT-QUEUE-09, CHAT-QUEUE-12
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createChatRouter } from "./chat";
+import { createChatAbortRoutes } from "./topics-abort";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, Topic } from "../types";
 import { resetTurnSteer } from "../lib/turn-steer";
@@ -174,5 +175,52 @@ describe("deliver when idle", () => {
     expect(posted).toEqual([]);
     const owed = (ctx.db as never as { query: (q: string) => { all: () => unknown[] } }).query("SELECT 1 FROM channel_recalls WHERE session_key = '" + sk + "'").all();
     expect(owed).toHaveLength(0);
+  }, 20_000);
+
+  /** The person's Stop, as a device other than the one that wrote would press it. */
+  async function stop(sessionKey: string): Promise<void> {
+    const abort = createChatAbortRoutes(ctx, {
+      resolveProvider: () => ({ name: "topics", connected: false }) as unknown as AIProvider,
+      goalLoop: { stopWaiting: () => false } as never,
+    });
+    const url = new URL("http://topics.test/api/chat/abort");
+    const req = new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionKey }) });
+    expect((await abort(req, url, url.pathname, "POST"))!.status).toBe(200);
+  }
+
+  const statusOf = async (sessionKey: string, id: string) => {
+    const url = new URL(`http://topics.test/api/chat/steer?sessionKey=${encodeURIComponent(sessionKey)}&id=${id}`);
+    return (await chat(new Request(url), url, url.pathname, "GET"))!.json();
+  };
+
+  test("a Stop gives a handed-over message back to its phone: not sent, not carried by the next turn", async () => {
+    const sk = topic("handed-stop");
+    expect((await post(sk, "long work")).status).toBe(200);
+    const resp = await post(sk, "from the phone", { deliverWhenIdle: true, handedOver: true, clientMessageId: "k-hand-1" });
+    expect(resp.status).toBe(202);
+    const { steerId } = await resp.json();
+
+    await stop(sk);
+    expect(await statusOf(sk, steerId)).toMatchObject({ state: "held" });
+    await Bun.sleep(150);
+    expect((await post(sk, "from the desk")).status).toBe(200);
+    expect(userRows(sk, "from the phone")).toHaveLength(0);
+    await endTurns();
+    await Bun.sleep(150);
+    expect(userRows(sk, "from the phone")).toHaveLength(0);
+  }, 20_000);
+
+  test("a handed-over message leaves at the end of the turn, once, when nobody stops it", async () => {
+    const sk = topic("handed-sent");
+    expect((await post(sk, "long work")).status).toBe(200);
+    const extra = { deliverWhenIdle: true, handedOver: true, clientMessageId: "k-hand-2" };
+    const first = await (await post(sk, "from the phone", extra)).json();
+    // Said again, its answer lost on a suspended phone: the same message.
+    expect(await (await post(sk, "from the phone", extra)).json()).toMatchObject({ steerId: first.steerId });
+    await endTurns();
+    for (let i = 0; i < 400 && sent < 2; i++) await Bun.sleep(25);
+    expect(userRows(sk, "from the phone")).toHaveLength(1);
+    expect(await statusOf(sk, first.steerId)).toMatchObject({ state: "taken" });
+    await endTurns();
   }, 20_000);
 });
