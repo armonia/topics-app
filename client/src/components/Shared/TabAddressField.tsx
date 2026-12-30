@@ -168,7 +168,8 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
       }}
       onContextMenu={keepSystemMenuOffPanel}
       // The tab's own gestures must not hear these through the React tree.
-      onMouseDown={stop}
+      // A press on what is no field (the name, the icon) keeps the focus in it.
+      onMouseDown={(e) => { e.stopPropagation(); if (e.target !== inputRef.current) e.preventDefault(); }}
       onClick={stop}
       onDoubleClick={stop}
       onTouchStart={stop}

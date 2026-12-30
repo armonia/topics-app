@@ -1,5 +1,5 @@
 /**
- * WHAT A FILE OR A FOLDER PANE LENDS TO ITS TAB (TABSHEET-03).
+ * WHAT A FILE, A FOLDER OR A TERMINAL PANE LENDS TO ITS TAB (TABSHEET-03).
  *
  * The twin of `browserPaneChrome` for the panes that keep a state of their own
  * the tab's sheet acts on (the text not saved, the folder in front, the wrap
@@ -32,7 +32,14 @@ export interface FolderPaneChrome {
   find: () => void;
 }
 
-export type PaneSheetChrome = FilePaneChrome | FolderPaneChrome;
+export interface TerminalPaneChrome {
+  kind: 'terminal';
+  /** All the text the terminal holds, history included. Read from the pane:
+   *  the server's own copy is for agents alone (it answers 401 to a person). */
+  output: () => string;
+}
+
+export type PaneSheetChrome = FilePaneChrome | FolderPaneChrome | TerminalPaneChrome;
 
 const entries = new Map<string, PaneSheetChrome>();
 const listeners = createKeyedListeners<string>();

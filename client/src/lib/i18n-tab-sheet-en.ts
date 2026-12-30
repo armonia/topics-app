@@ -43,7 +43,6 @@ const TAB_SHEET_EN: Dict = {
   'tabSheet.run': 'Run',
   'tabSheet.runFailed': 'The script did not start: {reason}',
   'tabSheet.copyOutput': 'Copy the output',
-  'tabSheet.copyOutputFailed': 'The output could not be read: {reason}',
   'tabSheet.openCwd': 'Open its folder',
 };
 

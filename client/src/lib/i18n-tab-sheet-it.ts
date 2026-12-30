@@ -43,7 +43,6 @@ const TAB_SHEET_IT: Dict = {
   'tabSheet.run': 'Avvia',
   'tabSheet.runFailed': 'Lo script non è partito: {reason}',
   'tabSheet.copyOutput': 'Copia l\'output',
-  'tabSheet.copyOutputFailed': 'Output non letto: {reason}',
   'tabSheet.openCwd': 'Apri la sua cartella',
 };
 

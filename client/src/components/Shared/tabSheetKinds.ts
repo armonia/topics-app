@@ -28,7 +28,7 @@ import { launchNewTab, type NewTabTarget } from '../../lib/newTabLaunch';
 import { filesApi, scriptsApi } from '../../lib/apiWorkspace';
 import { askAboutFiles, homeFilesApi } from '../../lib/homeFiles';
 import { copyText } from '../../lib/clipboard';
-import { apiFetch, serverHttpBase } from '../../lib/shell/net';
+import { serverHttpBase } from '../../lib/shell/net';
 import { shellKind } from '../../lib/shell';
 import { revealLabelKey, revealOffered } from '../../lib/revealInFinder';
 import { sheetChromeKey } from '../../lib/tabPathField';
@@ -163,11 +163,7 @@ export function useKindCommands(target: TabSheetTarget): KindCommands {
       const cwd = terminals.find((s) => s.id === sid)?.cwd;
       if (!sid) return {};
       return {
-        kindEnd: [icon('copy-output', t('tabSheet.copyOutput'), ClipboardCopy, () => {
-          void apiFetch(`/api/terminal/sessions/${encodeURIComponent(sid)}/screen?full=1`)
-            .then(async (res) => { if (!res.ok) throw new Error(String(res.status)); return (await res.json()) as { text: string }; })
-            .then(({ text }) => copy(text.trimEnd())(), failed('tabSheet.copyOutputFailed'));
-        }, { flashes: true })],
+        kindEnd: lent?.kind === 'terminal' ? [icon('copy-output', t('tabSheet.copyOutput'), ClipboardCopy, () => copy(lent.output())(), { flashes: true })] : [],
         kindRows: cwd && canReveal ? [row('open-cwd', t('tabSheet.openCwd'), FolderOpen, reveal(cwd, 'open'))] : [],
       };
     }
