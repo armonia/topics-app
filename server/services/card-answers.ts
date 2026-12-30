@@ -9,7 +9,7 @@
  *   - in the queue: the brief of the next launch carries it.
  */
 import type { Database } from "bun:sqlite";
-import { recordAnswers, questionsAnswered, type AnsweredQuestion, type GivenAnswer } from "./card-questions";
+import { recordAnswers, questionsAnswered, type QuestionOnCard, type GivenAnswer } from "./card-questions";
 import type { Task } from "./task-shapes";
 import type { TaskDispatcher } from "./task-dispatcher-types";
 import { createTaskService } from "./tasks";
@@ -46,7 +46,7 @@ export function readGivenAnswers(raw: unknown): GivenAnswer[] | null {
 }
 
 /** An answer as the thread keeps it; a changed one shows what it was. */
-const answerLine = (q: AnsweredQuestion, answer: string): string => `${q.question} → ${q.before === undefined ? "" : `~~${q.before}~~ `}${answer}`;
+const answerLine = (q: QuestionOnCard, answer: string): string => `${q.question} → ${q.before === undefined ? "" : `~~${q.before}~~ `}${answer}`;
 
 export function answerCardQuestions(
   deps: CardAnswerDeps,

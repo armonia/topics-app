@@ -127,9 +127,10 @@ describe("migration 20261216225946: idx_task_comments_media, idx_tasks_agent_his
   test("after it, both reads take their index, with and without stats", () => {
     const db = dbBefore();
     db.run(MIGRATION_SQL);
+    // Read once: the service keeps its statements, so a second list prepares none of them again.
+    const sqls = boardStatements(db);
     for (const withStats of [false, true]) {
       if (withStats) refreshPlannerStats(db);
-      const sqls = boardStatements(db);
       const slides = sqls.find((s) => s.includes("media IS NOT NULL"))!;
       expect(planText(db, slides)).toContain("SEARCH task_comments USING COVERING INDEX idx_task_comments_media (task_id=?)");
       const list = sqls.find((s) => s.startsWith("SELECT id, project_id"))!;

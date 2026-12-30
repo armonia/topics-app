@@ -53,12 +53,12 @@ export function moveQuestionsToTopic(db: Database, taskId: string, topicId: stri
 /** `change`: it takes the place of the answer already given. */
 export type GivenAnswer = { id: string; answer: string; change?: true };
 /** What an answer is for. `before`: the answer it takes the place of. */
-export type AnsweredQuestion = { question: string; before?: string };
+export type QuestionOnCard = { question: string; before?: string };
 
 /** The questions these answers are for, or null when one of them can no longer be answered on this card. */
-export function questionsAnswered(db: Database, taskId: string, given: readonly GivenAnswer[]): AnsweredQuestion[] | null {
+export function questionsAnswered(db: Database, taskId: string, given: readonly GivenAnswer[]): QuestionOnCard[] | null {
   const open = cardQuestionsFor(db, [taskId]).get(taskId)?.open ?? [];
-  const found = given.map((g): AnsweredQuestion | undefined => {
+  const found = given.map((g): QuestionOnCard | undefined => {
     const asked = open.find((q) => q.id === g.id);
     if (asked || !g.change) return asked && { question: asked.question };
     const said = db.prepare(`SELECT question, answer FROM open_questions WHERE id = ? AND task_id = ? AND status = 'answered' AND answer IS NOT NULL AND ${CARD_STILL_OPEN}`)
