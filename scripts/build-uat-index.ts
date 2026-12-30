@@ -21,7 +21,7 @@
  *
  * WHERE THE OUTCOME COMES FROM. From Playwright's JSON report when there is one
  * (`--reporter=json`); otherwise from the mere presence of the video —
- * `retain-on-failure` keeps only the reds, `E2E_EVIDENCE=1` keeps everything.
+ * the suite default films only the retries, `E2E_EVIDENCE=1` films everything.
  * With no report a video is therefore `⚠️` and NOT `✅`, because saying "passed"
  * without knowing is how a page of evidence stops being worth anything.
  *
@@ -169,9 +169,9 @@ const GLYPH: Record<Entry["outcome"], string> = { pass: "✅", fail: "❌", unkn
  * The outcome of a video — and this is the rule the file exists to hold.
  *
  * With no line in a report, that video is NOT green. A `.webm` proves a
- * recording happened, not that the test passed — and `retain-on-failure` (the
- * suite default) keeps the videos of exactly the REDS. Declaring those passed
- * would make the evidence page worse than not having one.
+ * recording happened, not that the test passed — and `on-first-retry` (the
+ * suite default) films only the tests that had already gone RED once. Declaring
+ * those passed would make the evidence page worse than not having one.
  *
  * It is exposed instead of being buried in a `??` so that it can be tested:
  * remove it and the test goes red.
