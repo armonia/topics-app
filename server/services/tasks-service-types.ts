@@ -665,6 +665,12 @@ export interface TaskService {
    * eligibility filter can never diverge from the claim.
    */
   isDispatchBlocked(taskId: string): boolean;
+  /** The board's cards that wait for a pull request (`blocked_by_pr`). */
+  prWaiters(projectId: string): Array<{ taskId: string; pr: number }>;
+  /** Repaint a queued card's "waiting for the pull request" chip; the task when it changed. */
+  showPrWait(taskId: string): Task | null;
+  /** The pull request is over: merged frees the card, a successor takes the wait, anything else asks. */
+  endPrWait(args: { taskId: string; outcome: "merged" | "closed" | "missing"; successor?: number | null }): Task | null;
   /**
    * Release a claimed task: clear the topic binding and requeue (`todo`) or park
    * (`backlog`), with a note.

@@ -44,6 +44,7 @@ import { createLaunch } from "./task-dispatcher-launch";
 import { createFanOut } from "./task-dispatcher-fanout";
 import { createTurnEnd } from "./task-dispatcher-turn-end";
 import { createResume } from "./task-dispatcher-resume";
+import { createPrGate } from "./task-dispatcher-pr-gate";
 import { createTick } from "./task-dispatcher-tick";
 import { createClaim } from "./task-dispatcher-claim";
 import { createReconcile } from "./task-dispatcher-reconcile";
@@ -66,6 +67,7 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
   ctx.fanout = createFanOut(ctx);
   ctx.turnEnd = createTurnEnd(ctx);
   ctx.resume = createResume(ctx);
+  ctx.prGate = createPrGate(ctx);
   ctx.tick = createTick(ctx);
   ctx.claim = createClaim(ctx);
   ctx.reconcile = createReconcile(ctx);

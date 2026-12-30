@@ -65,6 +65,7 @@ export const TASKS_TABLE_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   agent_tokens INTEGER NOT NULL DEFAULT 0,
   model TEXT,
   blocked_by_task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  blocked_by_pr INTEGER,
   reuse_blocker_context INTEGER NOT NULL DEFAULT 0,
   priority_auto INTEGER NOT NULL DEFAULT 1,
   agent_cache_read_tokens INTEGER NOT NULL DEFAULT 0,

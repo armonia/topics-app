@@ -22,6 +22,8 @@ export function createTick(ctx: DispatcherCtx) {
   }
 
   async function dispatchTick(projectId: string): Promise<void> {
+    // Before anything is read: a pull request merged since the last pass frees its card in this one.
+    if (deps.isActive?.() !== false) await ctx.prGate.check(projectId).catch((err) => log(`pull request check failed for ${projectId}`, err));
     const pass = await preparePass(projectId);
     if (!pass) return;
     await ctx.claim.claimPass(projectId, pass);

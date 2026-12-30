@@ -426,6 +426,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             model: typeof body?.model === "string" ? body.model : null,
             topicsRouting: typeof body?.topicsRouting === "boolean" ? body.topicsRouting : null,
             blockedByTaskId: typeof body?.blockedByTaskId === "string" ? body.blockedByTaskId : null,
+            blockedByPr: typeof body?.blockedByPr === "number" ? body.blockedByPr : null,
             reuseBlockerContext: body?.reuseBlockerContext === true,
             machineId: bornMachine,
             // "This Mac only" at birth: the overflow dispatch never moves it.
