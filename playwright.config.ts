@@ -715,6 +715,8 @@ export default defineConfig({
         "**/board-composer-ground.spec.ts",
         // The choices of a new card and the search of the bar are fitted on the words, which this engine draws at its own width.
         "**/board-at-a-glance.spec.ts",
+        // The row is moved before the first drawing: the phone's own engine has to show no frame of it.
+        "**/phone-for-you.spec.ts",
         "**/board-card-measure.spec.ts",
         "**/board-ask-while-working.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
