@@ -1349,46 +1349,6 @@ con l'immagine, senza lasciare pacchetti a meta' (`dpkg --audit` vuoto).
 - **GIVEN** lo shard `e2e` o l'azione con `actions/cache@` o un salvataggio senza `save: 'true'`
 - **THEN** il test SHALL diventare rosso
 
-### Requirement: GATE-45 — I pezzi compilati dell'app desktop si scrivono su main, la coda li legge soltanto
-
-Il job `tauri` di `ci.yml` gira nella coda di unione e mai su main, e una voce di cache salvata da un gruppo la legge
-solo quel gruppo. Il 30/12/2026 ogni gruppo ricompilava tutto da zero sul Mac (22-37 minuti, ultimo a finire in 6 giri
-su 10) e spendeva altri 2-4 minuti a salvare 900 MB che nessuno poteva leggere.
-Il job `tauri` di `ci.yml` SHALL solo leggere la cache Rust (`save-if: "false"`); la scrittura SHALL avvenire solo in
-`.github/workflows/ci-cache-warm.yml`, a ogni push su main, con la stessa `shared-key`, gli stessi `workspaces`, lo stesso
-tipo di Mac e gli stessi comandi di compilazione. Quando la voce c'e' gia', quel job SHALL finire senza scaricarla.
-Linux resta fuori: non e' mai l'ultimo a finire.
-
-#### Scenario: un gruppo dopo un push su main
-- **GIVEN** la voce del Mac scritta su main per gli stessi lockfile e la stessa versione di Rust
-- **WHEN** gira `tauri (macos-latest)` in un gruppo della coda
-- **THEN** le dipendenze SHALL arrivare dalla cache e il job SHALL non salvare niente
-
-#### Scenario: le due chiavi non coincidono piu'
-- **GIVEN** `shared-key`, `workspaces` o Mac diversi fra i due file, o un comando di compilazione in uno solo
-- **THEN** `scripts/rust-cache.test.ts` SHALL diventare rosso
-
-### Requirement: GATE-46 — La coda si divide le prove coi tempi suoi e si ferma quando e' gia' rossa
-
-Il piano delle shard e2e SHALL usare, per ogni file, il tempo misurato negli ultimi gruppi della coda riusciti
-(`e2e-durations-queue.json` sul ramo `ci-state`), e quello della suite notturna solo per i file mai visti in coda: di
-notte girano piu' prove per file, e il 30/12/2026 una spec pesava 1548 s contro i 397 veri e teneva un pezzo da sola.
-I tempi SHALL essere scritti dal job `e2e-shadow`, che non decide nessun verdetto, solo dopo un giro con tutte le shard
-finite, e SHALL avvicinarsi a meta' strada al valore nuovo, cosi' una macchina lenta non rimescola il piano.
-In un gruppo della coda, come su una pull request, una shard e2e SHALL fermarsi quando `unit` o `gates` e' rosso nello
-stesso tentativo: il verdetto e' gia' rosso, e chi e' in fila dietro non SHALL aspettare la fine delle prove.
-
-#### Scenario: gruppo rosso su gates
-- **GIVEN** un gruppo della coda con `gates` rosso al minuto 10
-- **THEN** le shard e2e SHALL fermarsi entro un minuto, rosse, col nome del job da guardare
-
-#### Scenario: push su main
-- **THEN** le shard SHALL arrivare in fondo anche con `unit` rosso
-
-#### Scenario: nessun tempo della coda
-- **GIVEN** `e2e-durations-queue.json` assente o illeggibile
-- **THEN** il piano SHALL usare i tempi della suite notturna
-
 ### Requirement: GATE-32 — Sulla PR `gates` e' leggero, i controlli pesanti girano in coda
 
 Su `pull_request` `gates` SHALL fare il lint dei soli file toccati (`scripts/lint.ts touched`), gli unit dei
