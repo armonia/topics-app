@@ -49,7 +49,6 @@ jobs:
       - name: Server deps
         run: bun install --frozen-lockfile
       - name: Pages
-        if: inputs.built_by == ''
         run: |
           (cd client && bun install --frozen-lockfile)
           bun run build:client
@@ -69,7 +68,8 @@ jobs:
           for s in topics-server pty-bridge webrtc-bridge turn-host; do touch "desktop-tauri/src-tauri/binaries/$s-$triple"; done
           (cd desktop-tauri/src-tauri && cargo build --bin app)
           cp desktop-tauri/src-tauri/target/debug/app built/app
-          tar -czf built/public.tgz public
+      - name: The pages of this commit
+        run: tar -czf built/public.tgz public
       - uses: actions/upload-artifact@v4
         if: inputs.built_by == ''
         with:
