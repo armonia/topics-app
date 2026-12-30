@@ -116,8 +116,8 @@ impl<S: SimulatorSystem> SimulatorBootWatch<S> {
     }
 
     pub fn booting(&self, id: &str) -> bool {
-        let now = self.system.now_ms();
-        self.state().watches.iter().any(|w| w.id == id && !w.settled && !w.over(now))
+        // One given up on is gone: `tick` drops it, after a look that could have seen its simulator.
+        self.state().watches.iter().any(|w| w.id == id && !w.settled)
     }
 
     /// Starts the looking thread when there is something to watch and none runs.
@@ -151,6 +151,9 @@ impl<S: SimulatorSystem> SimulatorBootWatch<S> {
             let names: Vec<String> = state.watches.iter().filter(|w| w.sim.is_none() && w.target != "*" && w.udids.is_empty()).map(|w| w.target.clone()).collect();
             (due, names)
         };
+        // Before the reading: on a loaded Mac the names take up to twenty seconds, and
+        // what these rows do not show may have started since.
+        let now = self.system.now_ms();
         let rows = if due { self.system.rows() } else { None };
         let mut found: Vec<(String, Vec<String>)> = Vec::new();
         if rows.is_some() {
@@ -159,7 +162,6 @@ impl<S: SimulatorSystem> SimulatorBootWatch<S> {
                 found.push((name, ids));
             }
         }
-        let now = self.system.now_ms();
         let mut state = self.state();
         if let Some(rows) = rows {
             let mut taken: HashSet<i64> = state.watches.iter().filter_map(|w| w.sim.map(|(pid, _)| pid)).collect();
