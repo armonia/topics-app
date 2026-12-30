@@ -43,6 +43,8 @@ export interface AutoLandCard {
   openQuestions?: readonly unknown[];
   /** Holds the question line of the bounce cap (`tasks/review-bounce.ts`). */
   description?: string | null;
+  /** A waits line of the description names an owner of this install: the card says «your turn», so nothing lands it. */
+  waitsOnOwner?: boolean;
   /** The class the question was asked under (`shared/ask-class.ts`). */
   humanAskClass?: string | null;
   /** A run that ended on an error (a quota stop with half a commit): never a clean delivery. */
@@ -151,6 +153,7 @@ export const LAND_STOP_REASONS = {
   no_verdict: "no independent review has cleared this commit",
   asks_person: "the card asks the person something",
   bounce_cap: "the bounce cap left the card waiting for a person",
+  waits_on_owner: "a waits line of the description leaves the card to a person",
   run_error: "the run ended on an error: the delivery may be partial",
   person_spoke: "a person wrote on the card after it entered review",
   agent_asks: "the agent's last word is a question",
@@ -208,6 +211,7 @@ export function landStops(
   // holds the land. "ok?" and a technical choice do not: the system takes it (`askNeedsPerson`, shared/workflow.ts).
   stop(askNeedsPerson(card.humanAsk ?? "", card.humanAskClass), "asks_person");
   stop(isHeldByBounceCap(card.description), "bounce_cap");
+  stop(card.waitsOnOwner, "waits_on_owner");
   stop((card.dispatchError ?? "").trim(), "run_error");
   stop(personSpokeSinceReview(card.reviewAt ?? null, thread), "person_spoke");
   stop(agentAskInThread(thread) || card.openQuestions?.length, "agent_asks");

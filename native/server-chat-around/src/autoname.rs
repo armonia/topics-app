@@ -1,23 +1,53 @@
-//! `POST /api/topics/:id/auto-name` (`server/routes/autoname.ts`).
+//! `POST /api/topics/:id/auto-name` (`server/routes/autoname.ts`): find the
+//! project of a chat and, when a name is owed (`shared/chat-name.ts`), give it one.
 
-use std::sync::LazyLock;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 
-use regex::Regex;
 use serde_json::{json, Value};
+use topics_server_shared::shared::chat_name::{chat_name_due, next_name_rounds};
 
+use crate::chat_name::{chat_name_prompt, is_long_talk, read_chat_name};
 use crate::command_routing::utf16_head;
 use crate::ports::{match_route, truthy, AutoNameHost, Request, RouteAnswer, Thrown};
 
-/// The background half: the model is asked for a title once the answer has left.
-#[derive(Debug, Clone)]
+/// The chats whose name is being asked. Every open window asks at the end of the
+/// same turn: one call is enough.
+#[derive(Debug, Clone, Default)]
+pub struct NamingClaims(Arc<Mutex<HashSet<String>>>);
+
+impl NamingClaims {
+    fn claim(&self, topic_id: &str) -> Option<NamingClaim> {
+        let fresh = self.0.lock().unwrap_or_else(|p| p.into_inner()).insert(topic_id.to_string());
+        fresh.then(|| NamingClaim { claims: self.clone(), topic_id: topic_id.to_string() })
+    }
+}
+
+/// Held by the job, given back when it is dropped, however it ended.
+#[derive(Debug)]
+pub struct NamingClaim {
+    claims: NamingClaims,
+    topic_id: String,
+}
+
+impl Drop for NamingClaim {
+    fn drop(&mut self) {
+        self.claims.0.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.topic_id);
+    }
+}
+
+/// The background half: the model is asked for a name once the answer has left.
+#[derive(Debug)]
 pub struct NamingJob {
     pub topic_id: String,
     pub session_key: String,
     /// The one user message sent to the model.
     pub prompt: String,
+    /// `nameRounds` when the model was asked.
+    round: i64,
+    long_talk: bool,
+    _claim: NamingClaim,
 }
-
-static JSON_OBJECT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\{[^}]+\}").ok());
 
 /// `None` when the route is not this one. The caller spawns the job, if any.
 pub fn handle_auto_name(request: &Request, host: &impl AutoNameHost) -> Result<Option<(RouteAnswer, Option<NamingJob>)>, Thrown> {
@@ -59,56 +89,51 @@ pub fn handle_auto_name(request: &Request, host: &impl AutoNameHost) -> Result<O
             }
         }
     }
-    let recent = &messages[messages.len().saturating_sub(4)..];
-    let summary: Vec<String> = recent
-        .iter()
-        .map(|m| {
-            let who = if m["role"] == "user" { "User" } else { "Assistant" };
-            let text = host.readable_answers(m["content"].as_str().unwrap_or_default());
-            format!("{who}: {}", utf16_head(&text, 150))
-        })
-        .collect();
-    let prompt = format!(
-        "Suggest a short title (3-5 words) and one emoji icon for this conversation. Reply ONLY with valid JSON, nothing else: {{\"title\": \"...\", \"icon\": \"...\"}}\n\nConversation:\n{}",
-        summary.join("\n")
-    );
-    let job = NamingJob { topic_id: id, session_key, prompt };
-    Ok(Some((RouteAnswer { status: 200, body: answer(suggested) }, Some(job))))
+    // In the background: the window that asked has its project already.
+    let claim = chat_name_due(&topic, &messages).then(|| host.naming_claims().claim(topic_id)).flatten();
+    let job = claim.map(|claim| {
+        let round = topic["nameRounds"].as_i64().unwrap_or(0);
+        let current = topic["name"].as_str().filter(|_| round > 0);
+        let prompt = chat_name_prompt(&messages, current, |content| host.readable_answers(content));
+        NamingJob { topic_id: id, session_key, prompt, round, long_talk: is_long_talk(&messages), _claim: claim }
+    });
+    Ok(Some((RouteAnswer { status: 200, body: answer(suggested) }, job)))
 }
 
-/// Asks the model and names the topic, unless somebody named it meanwhile.
+/// Asks the model and writes where the chat stands, with the name when it gave one.
 pub async fn run_naming(job: NamingJob, host: &impl AutoNameHost) {
-    let content = match host.complete(&job.topic_id, &job.prompt).await {
-        Ok(content) => content,
+    let name = match host.complete(&job.topic_id, &job.prompt).await {
+        Ok(content) => {
+            let name = read_chat_name(&content);
+            if name.is_none() && job.round <= 0 {
+                eprintln!("[AutoName] no usable name: {}", utf16_head(&content, 100));
+            }
+            name
+        }
         Err(error) => {
             eprintln!("[AutoName] AI call failed: {error}");
-            return;
+            None
         }
     };
-    let Some(found) = JSON_OBJECT.as_ref().and_then(|re| re.find(&content)) else {
-        eprintln!("[AutoName] AI did not return JSON");
-        return;
-    };
-    let Ok(parsed) = serde_json::from_str::<Value>(found.as_str()) else {
-        eprintln!("[AutoName] AI call failed: unreadable JSON");
-        return;
-    };
-    if !truthy(&parsed["title"]) {
-        return;
+    let slug = name.as_deref().map(|name| host.slugify(name));
+    let rounds = next_name_rounds(job.round, name.is_some(), job.long_talk);
+    let round = job.round;
+    // Read again as it is written: in the seconds of the call the person may
+    // have named it, and their name wins.
+    let written = host.rewrite_topic(&job.topic_id, move |mut topic| {
+        if topic["nameSource"] != "auto" || topic["nameRounds"].as_i64().unwrap_or(0) != round {
+            return None;
+        }
+        topic["nameRounds"] = rounds.into();
+        if let (Some(name), Some(slug)) = (name, slug) {
+            topic["name"] = name.into();
+            topic["slug"] = slug.into();
+        }
+        Some(topic)
+    });
+    match written {
+        Ok(Some(topic)) => host.broadcast(json!({ "type": "topic:updated", "topic": topic })),
+        Ok(None) => {}
+        Err(error) => eprintln!("[AutoName] could not save the name: {}", error.0),
     }
-    let Some(mut topic) = host.topic_by_id(&job.topic_id) else { return };
-    let still_default = topic["name"].as_str().is_some_and(|n| n == "New Chat" || n.starts_with("New "));
-    // A title that is not text makes Bun's `slugify` throw: nothing is saved.
-    let (true, Some(title)) = (still_default, parsed["title"].as_str()) else { return };
-    topic["name"] = title.into();
-    if truthy(&parsed["icon"]) {
-        topic["icon"] = parsed["icon"].clone();
-    }
-    topic["slug"] = host.slugify(title).into();
-    topic["updatedAt"] = topics_server_core::js::iso_time(host.now_ms()).into();
-    if let Err(error) = host.save_topic(&topic) {
-        eprintln!("[AutoName] AI call failed: {}", error.0);
-        return;
-    }
-    host.broadcast(json!({ "type": "topic:updated", "topic": topic }));
 }

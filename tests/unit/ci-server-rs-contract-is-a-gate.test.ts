@@ -10,7 +10,7 @@
  * @covers RUSTSRV-11, RUSTSRV-12
  */
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const WORKFLOW = readFileSync(join(import.meta.dir, "../..", ".github/workflows/server-rs.yml"), "utf8");
@@ -23,6 +23,17 @@ test("the contract without Bun runs whole and its failures fail the job", () => 
   expect(step).toContain('exit "${code:-0}"');
   expect(step).not.toContain("continue-on-error");
   expect(WORKFLOW).not.toContain("TOPICS_CONTRACT_SLICE=");
+});
+
+test("the slow message files run in one round with Bun, the one where Rust serves the chat", () => {
+  const rounds = WORKFLOW.split("\n").filter((line) => line.includes("TOPICS_CONTRACT_SERVER_CMD=") && /bun (run test:contract|test \$quick)/.test(line));
+  expect(rounds).toHaveLength(4);
+  const whole = rounds.filter((line) => line.includes("bun run test:contract"));
+  expect(whole).toHaveLength(1);
+  expect(whole[0]).toContain("TOPICS_RUST_SLICES=all");
+  const left = WORKFLOW.match(/grep -vE '\/\(([a-z|-]+)\)/)![1]!.split("|");
+  // A renamed file would slip back into every round without a word.
+  for (const name of left) expect(existsSync(join(import.meta.dir, "../contract", `${name}.test.ts`))).toBe(true);
 });
 
 test("the merge queue runs the two contracts when server/ or shared/ changed, and builds no other system", () => {

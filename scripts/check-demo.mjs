@@ -181,7 +181,8 @@ async function runEngine(engine, browser) {
   const identityRow = page.getByRole('button', { name: 'This Mac' }).first();
   // The defect itself: a 72% translucent menu whose backdrop is not blurred.
   if (MUTANT) await page.addStyleTag({ content: 'html .glass-surface.glass-surface.glass-surface{background-color:rgb(237 239 243 / .72) !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}' });
-  if (await identityRow.click({ timeout: 10000 }).then(() => true, () => false)) {
+  // On the name: the middle of the row is the memory figure, which leads to Processes.
+  if (await identityRow.getByTestId('identity-name').click({ timeout: 10000 }).then(() => true, () => false)) {
     await page.waitForTimeout(2500);
     const glass = (await glassProblems(page, browser)).map(tag);
     await page.waitForTimeout(3000);

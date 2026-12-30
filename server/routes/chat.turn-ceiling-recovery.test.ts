@@ -10,6 +10,7 @@ import { createChatRouter } from "./chat";
 import { heldTurnFile } from "../boot/turn-ceiling-wiring";
 import { _forgetHeldTurns, restoreHeldTurns, setHeldTurnStore } from "../lib/turn-ceiling-door";
 import { declareSender } from "../lib/message-route";
+import { openSteerTarget } from "../lib/turn-steer";
 import { deliverProcessExit } from "../lib/process-exit-wake";
 import { chatWake } from "../mail/waits/chat-wake";
 import { createSubagentWake } from "../services/subagent-wake";
@@ -286,6 +287,34 @@ describe("the ceiling turned off after a restart", () => {
   });
 });
 
+describe("a steer message held for the machine", () => {
+  // Two such messages were answered 202 and gone after a restart, with no row:
+  // steered into a turn when their place came, they lived in memory alone.
+  test("is still on disk when its place comes in a chat that takes steers", async () => {
+    const store = heldTurnFile(`${ROOT}/held-steer.json`);
+    setHeldTurnStore(store);
+    const { sessionKey } = newChat("held-steer");
+    const resp = await post(sessionKey, "STEER-HELD", { fromAgent: true, steer: true, clientMessageId: "verdicts-1" });
+    expect(resp.status).toBe(202);
+    expect(((await resp.json()) as { code: string }).code).toBe("machine_busy");
+    freshCeiling();
+    _forgetHeldTurns();
+    // After the restart the chat is already working when the message's place comes.
+    await personWrites(sessionKey, "a turn of mine");
+    const target = openSteerTarget(sessionKey);
+    restoreHeldTurns();
+    room();
+    await Bun.sleep(300);
+    // Nobody has read it: a kill now must find it, in the file or in the chat's line.
+    const inLine = ctx.db.query("SELECT 1 FROM waiting_messages WHERE message_key = 'verdicts-1'").all();
+    expect(store.all().length + inLine.length).toBeGreaterThan(0);
+    target.close();
+    end(sessionKey);
+    await sentOnce(sessionKey, "STEER-HELD");
+    end(sessionKey);
+  });
+});
+
 describe("an agent's message held for the machine", () => {
   test("is on disk, survives a restart and a busy chat, and is sent once", async () => {
     const file = `${ROOT}/held.json`;
@@ -303,9 +332,10 @@ describe("an agent's message held for the machine", () => {
     await personWrites(sessionKey, "a question of mine");
     restoreHeldTurns();
     room();
-    await Bun.sleep(200);
-    expect(said(sessionKey, "FROM-AN-AGENT")).toBe(0);
+    // The chat is busy: nothing is posted, and the copy stays on disk until a turn has the words.
+    await Bun.sleep(300);
     expect(store.all()).toHaveLength(1);
+    expect(said(sessionKey, "FROM-AN-AGENT")).toBe(0);
     end(sessionKey);
     await sentOnce(sessionKey, "FROM-AN-AGENT");
     end(sessionKey);

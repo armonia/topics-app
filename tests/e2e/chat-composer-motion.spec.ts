@@ -4,6 +4,7 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, unarchiveTopic } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
+import { showPhoneBar } from "./helpers/phone-column";
 import { hermetic } from "./fixtures/hermetic";
 import { VIDEO_ON } from "./video-evidence";
 
@@ -469,7 +470,8 @@ test.describe("composer motion, phone", () => {
     // chat, so the menu this probe starts from opens with the second gesture —
     // here the right button, which opens the same menu as the long press. The
     // measured window (from the item down) does not move.
-    await page.getByTestId("new-tab-button").filter({ visible: true }).first().click({ button: "right" });
+    // With a chat in front the pencil's row is in the column (MOBILE-CHROME-17).
+    await (await showPhoneBar(page)).getByTestId("new-tab-button").click({ button: "right" });
     const item = page.getByTestId("new-tab-create-new-chat");
     await expect(item).toBeVisible();
     await startProbe(page);

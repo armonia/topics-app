@@ -40,13 +40,29 @@ impl ChatDoor {
         Ok(row.unwrap_or(first.1))
     }
 
-    fn answer_after(db: &Connection, session: &str, rowid: i64) -> Result<Option<AssistantRow>, Fail> {
-        one(
-            db,
-            "SELECT end_reason, content, blocks, timestamp FROM messages WHERE session_key = ?1 AND role = 'assistant' AND rowid > ?2 ORDER BY rowid ASC LIMIT 1",
-            params![session, rowid],
-            |r| Ok(AssistantRow { end_reason: r.get(0)?, content: r.get(1)?, blocks: r.get(2)?, ts: r.get(3)? }),
-        )
+    /// The answer of the turn that starts at `rowid`. A resume sends the same
+    /// message again on its own row, so the answers it cut stand before the good
+    /// one, each traced `ripreso` before the resend: the answer is the one after
+    /// the last trace, or that row while the resend has written nothing.
+    fn answer_after(&self, db: &Connection, session: &str, rowid: i64) -> Result<Option<AssistantRow>, Fail> {
+        let sql = "SELECT role, end_reason, content, blocks, timestamp FROM messages WHERE session_key = ?1 AND rowid > ?2 AND role IN ('user', 'assistant') ORDER BY rowid ASC LIMIT 64";
+        let rows = db.prepare(sql).and_then(|mut query| {
+            query
+                .query_map(params![session, rowid], |r| Ok((r.get::<_, String>(0)?, AssistantRow { end_reason: r.get(1)?, content: r.get(2)?, blocks: r.get(3)?, ts: r.get(4)? })))?
+                .collect::<Result<Vec<_>, _>>()
+        });
+        let mut answers: Vec<AssistantRow> = Vec::new();
+        for (role, row) in rows.map_err(|e| e.to_string())? {
+            if role == "assistant" {
+                answers.push(row);
+            } else if !answers.is_empty() {
+                // The next message of the chat, not one that travelled with this turn.
+                break;
+            }
+        }
+        let traced = answers.iter().rposition(|row| self.blocks_of(row).iter().any(|b| b["kind"] == "ripreso"));
+        let at = traced.map_or(0, |at| (at + 1).min(answers.len() - 1));
+        Ok(answers.into_iter().nth(at))
     }
 
     fn blocks_of(&self, row: &AssistantRow) -> Vec<Value> {
@@ -74,7 +90,7 @@ impl ChatDoor {
     fn cut_awaiting_resume(&self, db: &Connection, session: &str) -> Result<bool, Fail> {
         let last = one(db, "SELECT id, rowid FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1", [session], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
         let Some(last) = last else { return Ok(false) };
-        let row = Self::answer_after(db, session, Self::terminal_row(db, session, &last)?)?;
+        let row = self.answer_after(db, session, Self::terminal_row(db, session, &last)?)?;
         Ok(row.is_some_and(|row| is_cut(&row) && self.resume_owed(db, session, &last.0, &row)))
     }
 
@@ -89,7 +105,7 @@ impl ChatDoor {
     /// `None`: not closed yet. `Some(None)`: closed without a readable outcome.
     pub fn final_text(&self, db: &Connection, session: &str, client_message_id: &str) -> Result<Option<Option<String>>, Fail> {
         let Some(first) = Self::user_row(db, session, client_message_id)? else { return Ok(None) };
-        let Some(row) = Self::answer_after(db, session, Self::terminal_row(db, session, &first)?)? else { return Ok(None) };
+        let Some(row) = self.answer_after(db, session, Self::terminal_row(db, session, &first)?)? else { return Ok(None) };
         // A refusal or an empty turn ends `done` but carries an error block: no usable outcome.
         if row.end_reason.as_deref() == Some("done") {
             let failed = self.blocks_of(&row).iter().any(|b| b["kind"] == "error");
@@ -103,6 +119,6 @@ impl ChatDoor {
 
     pub fn was_cut(&self, db: &Connection, session: &str, client_message_id: &str) -> Result<bool, Fail> {
         let Some(first) = Self::user_row(db, session, client_message_id)? else { return Ok(false) };
-        Ok(Self::answer_after(db, session, Self::terminal_row(db, session, &first)?)?.is_some_and(|row| is_cut(&row)))
+        Ok(self.answer_after(db, session, Self::terminal_row(db, session, &first)?)?.is_some_and(|row| is_cut(&row)))
     }
 }

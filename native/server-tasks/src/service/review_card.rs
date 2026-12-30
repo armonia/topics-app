@@ -126,6 +126,7 @@ pub(super) fn place_of(svc: &TaskService, around: &Around, b: &BoardFacts, card:
         own_ci: checks.iter().flatten().any(|c| c.ok && c.skipped != Some(true) && is_ci_evidence_check(c.cmd.as_deref().unwrap_or_default())),
         asks_person: ask_needs_person(&BoardWords, human_ask.as_deref().unwrap_or_default(), class.as_deref()),
         bounce_cap,
+        waits_on_owner: waits.is_some(),
         person_spoke: person_spoke_since_review(text(r, "review_at").as_deref(), thread),
         agent_asks: agent_ask.is_some() || open_ask.is_some(),
     };

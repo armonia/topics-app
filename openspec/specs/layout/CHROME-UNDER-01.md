@@ -1,6 +1,6 @@
 ### Requirement: CHROME-UNDER-01 — Ciò che scorre passa sotto la barra, in ogni pane che può
 
-Dai 768 px in su il contenuto che scorre SHALL passare dietro la barra in alto, non
+A ogni larghezza il contenuto che scorre SHALL passare dietro la barra in alto, non
 fermarsi a una fascia piena sotto di lei. Vale per la chat, le pagine dell'app, la nuova
 tab, la board, i file, le differenze, le modifiche, i log, i file del computer e il
 terminale (`CHROME-UNDER-05`), da soli e dentro un progetto. Il meccanismo SHALL essere
@@ -17,7 +17,7 @@ In un file il cursore, una parola trovata e i numeri di riga NON SHALL fermarsi 
 Resta sotto la barra, senza passarci dietro, solo la pagina web, che nell'app desktop è
 disegnata sopra tutto il resto.
 
-Il telefono tiene la sua regola (`MOBILE-CHROME-15`).
+Sul telefono la barra è la riga del titolo più l'orologio sopra di lei (`MOBILE-CHROME-15`).
 
 #### Scenario: una pagina dell'app che scorre
 - **GIVEN** una pagina dell'app più alta della finestra

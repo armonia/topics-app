@@ -14,6 +14,7 @@ import { closeAllBrowserContexts, createTopic, deleteTopic, fetchTopic, resetPan
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { recordChat } from "./helpers/newtab-field";
 import { hermetic } from "./fixtures/hermetic";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 
@@ -125,7 +126,7 @@ test("from a new tab of a project the chat is born there with the model chosen",
     const births = recordBirths(page);
     const chat = await recordChat(page);
     await goToApp(page);
-    await page.locator(`[data-pane-id="project:${encodeURIComponent(dir)}"]`).first().click({ timeout: 15_000 });
+    await bringTabForward(page.locator(`[data-pane-id="project:${encodeURIComponent(dir)}"]`).first());
     const scope = page.locator(`[data-browser-pane="${blank}"]`);
     const { model } = await chooseWho(page, scope);
     await scope.getByTestId("browser-new-tab-input").press("Enter");

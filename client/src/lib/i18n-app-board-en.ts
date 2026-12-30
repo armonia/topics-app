@@ -22,6 +22,7 @@ const APP_BOARD_EN = {
   'usage.open': 'Usage',
   'usage.openHint': 'Tokens, share of the week, what the plans return and usage per project',
   'usage.todayTail': 'today {tokens} tok · {share} wk',
+  'usage.todayTokens': 'today {tokens} tok',
   'accounts.hot.named': '{provider} {pct}%',
   'accounts.hot.others': 'Other plans in use: {list}',
   'accounts.hot.title': 'Hottest quota: {who}, {window} {pct}%',

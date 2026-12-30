@@ -3785,8 +3785,10 @@ dependencies = [
  "tokio",
  "topics-gate",
  "topics-server-core",
+ "topics-server-db",
  "topics-server-js",
  "topics-server-shared",
+ "topics-server-tasks",
  "unicode-normalization",
  "uuid",
  "zstd",
@@ -3831,6 +3833,18 @@ dependencies = [
  "topics-gate",
  "topics-server-files",
  "topics-server-js",
+]
+
+[[package]]
+name = "topics-server-db"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "rusqlite",
+ "serde_json",
+ "topics-server-js",
+ "unicode-normalization",
+ "zstd",
 ]
 
 [[package]]
@@ -4023,6 +4037,19 @@ dependencies = [
  "topics-server-shared",
  "tungstenite 0.27.0",
  "url",
+]
+
+[[package]]
+name = "topics-server-tasks"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "topics-server-core",
+ "topics-server-js",
+ "topics-server-shared",
+ "unicode-normalization",
 ]
 
 [[package]]

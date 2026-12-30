@@ -20,6 +20,7 @@
 import { test, expect } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { openOrganizationPage, openOwnProfile, openUserMenuLevel } from "./helpers/user-menu";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -58,7 +59,7 @@ test.describe("un rifiuto che nessuno stampa", () => {
     });
 
     await page.goto("/");
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     const signOut = page.getByTestId("account-signout");
     await expect(signOut).toBeVisible({ timeout: 20000 });
     await signOut.click();

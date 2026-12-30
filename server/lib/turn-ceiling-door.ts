@@ -10,6 +10,8 @@
  * restart does not lose it.
  */
 import type { DeclaredSender } from "./message-route";
+import { holdUntilResumed } from "../services/turn-gate";
+import { forgetWaitingMessages } from "./waiting-messages";
 import { hasServerFields } from "./user-row-marks";
 import { sharedTurnCeiling, type TurnCeiling } from "../services/turn-ceiling";
 
@@ -31,7 +33,27 @@ export interface HeldTurnStore {
   all(): HeldTurn[];
 }
 
-type SendHeld = (sessionKey: string, payload: string, sender: DeclaredSender | undefined, internal: boolean) => Promise<void>;
+/** `"paused"`: held again by its project, which keeps its own copy. A throw keeps the copy that sent it. */
+type SendHeld = (sessionKey: string, payload: string, sender: DeclaredSender | undefined, internal: boolean) => Promise<"paused" | void>;
+
+/** The id prefix of a message the project pause holds: it waits for its project, not for a place. */
+const PAUSED = "pause\u0000";
+
+/** Sends a message the project pause held. Its copy goes once the chat has it. */
+async function sendPaused(turn: HeldTurn, send: SendHeld): Promise<void> {
+  try {
+    if (await send(turn.sessionKey, turn.payload, turn.sender, turn.internal === true) !== "paused") store?.delete(turn.id);
+  } catch (err) {
+    console.warn(`[chat] held turn of ${turn.sessionKey}, sent again at the next start:`, err);
+  }
+}
+
+/** Parks a turn until its project goes on. On disk before the answer says it is held. */
+export function holdForProject(projectId: string, holdKey: string, turn: Omit<HeldTurn, "id">, send: SendHeld): void {
+  const held: HeldTurn = { id: `${PAUSED}${holdKey}`, ...turn };
+  store?.put(held);
+  holdUntilResumed(projectId, holdKey, () => sendPaused(held, send));
+}
 
 const waiting = new Set<string>();
 let store: HeldTurnStore | null = null;
@@ -83,12 +105,27 @@ export async function holdAtCeiling(input: {
   return true;
 }
 
+let restored: ((turn: HeldTurn) => void) | null = null;
+
+/** Told of each message a restart found still in line: the chat's next turn carries it with the others. */
+export function onHeldTurnRestored(hear: (turn: HeldTurn) => void): void {
+  restored = hear;
+}
+
+let storedLineSender: (() => void) | null = null;
+/** The chat router's way to send what its own line held: sent with the held turns, once the survivors are adopted. */
+export function registerStoredLineSender(send: () => void): void { storedLineSender = send; }
+
 /** The messages a restart found still in line. */
 export function restoreHeldTurns(): void {
+  storedLineSender?.();
   const ceiling = sharedTurnCeiling();
   const send = sender;
   if (!send) return;
   for (const saved of store?.all() ?? []) {
+    // Its project decides again: still paused, it is held as before.
+    if (saved.id.startsWith(PAUSED)) { void sendPaused(saved, send); continue; }
+    restored?.(saved);
     // Rows written before `internal` was kept: the server's own fields say it.
     const turn: HeldTurn = hasServerFields(JSON.parse(saved.payload)) ? { ...saved, internal: true } : saved;
     if (ceiling) { park(ceiling, turn, send); continue; }
@@ -109,4 +146,4 @@ export async function waitPlace(sessionKey: string, onWait: () => void = () => {
 }
 
 /** @internal Test seam: what a restart forgets. */
-export function _forgetHeldTurns(): void { waiting.clear(); }
+export function _forgetHeldTurns(): void { waiting.clear(); forgetWaitingMessages(); }
