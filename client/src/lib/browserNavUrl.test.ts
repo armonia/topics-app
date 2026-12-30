@@ -5,7 +5,7 @@
  * @covers BROWSER-01
  */
 import { describe, it, expect, afterEach } from 'bun:test';
-import { resolveBrowserNavigateUrl, normalizeUrl, displayUrl, toNavigableUrl, httpsFirstUrl, prettyUrl } from './browserNavUrl';
+import { resolveBrowserNavigateUrl, normalizeUrl, displayUrl, toNavigableUrl, httpsFirstUrl, prettyUrl, toLoaderUrl } from './browserNavUrl';
 
 // Stub the parts of `window` the resolver reads. Each case sets its own.
 function setWindow(opts: {
@@ -57,6 +57,23 @@ describe('resolveBrowserNavigateUrl', () => {
     setWindow({ hostname: '100.64.0.5' });
     expect(resolveBrowserNavigateUrl('about:blank')).toBe('about:blank');
     expect(resolveBrowserNavigateUrl('not a url')).toBe('not a url');
+  });
+});
+
+describe('toLoaderUrl', () => {
+  const FILE = '/api/media?path=%2FUsers%2Fme%2Fa.html';
+
+  it('sends a file of ours without the origin of this device', () => {
+    // The Mac's pane has no session for the phone's host: "device not paired".
+    setWindow({ hostname: 'macbook', origin: 'https://macbook:3333' });
+    expect(toLoaderUrl(resolveBrowserNavigateUrl(FILE))).toBe(FILE);
+  });
+
+  it('leaves every other address as it is', () => {
+    setWindow({ hostname: 'macbook', origin: 'https://macbook:3333' });
+    for (const url of ['https://example.com/api/media?path=x', 'https://macbook:3333/other', 'https://macbook:33334/api/media?path=x', 'about:blank']) {
+      expect(toLoaderUrl(url)).toBe(url);
+    }
   });
 });
 
