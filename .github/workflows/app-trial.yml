@@ -6,9 +6,6 @@ name: App trial
 #
 # Never on a computer somebody uses: it installs Topics and kills its processes.
 on:
-  # TEMPORARY, while the trial is being proved on this branch.
-  push:
-    branches: [claude/card-70197e47-db53-15ni68]
   # By hand, all three systems. The one Mac job: start it only while no group is
   # in the merge queue, since the organization shares five hosted Macs.
   workflow_dispatch:
@@ -39,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.systems || ((github.event_name == 'pull_request' || github.event_name == 'push') && '["ubuntu-latest","windows-latest"]') || '["ubuntu-latest","windows-latest","macos-15"]') }}
+        os: ${{ fromJSON(inputs.systems || (github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]') || '["ubuntu-latest","windows-latest","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     env:
