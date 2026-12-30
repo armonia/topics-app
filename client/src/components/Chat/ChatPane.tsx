@@ -5,7 +5,8 @@ import { useSwapFreeze } from '../../state/swapFreeze';
 import { TopicBrowserReopen } from '../Browser/TopicBrowserReopen';
 import { TopicBrowserWindow, useTopicBrowserPresence, usePaneWindowDoor, hasTopicBrowserWindow, DEFAULT_EXPANDED_WIDTH, useTopicBrowserInset } from '../Browser/topicBrowserWindowLazy';
 import { isOwnFrame } from '@/state/wsIdentity';
-import { adoptLegacyQueue, clearQueue, getQueue, releaseHold, removeTurn, updateTurn, useChatQueue } from '@/state/chatQueue';
+import { useQueueSend } from '@/hooks/useSteering';
+import { adoptLegacyQueue, clearQueue, removeTurn, updateTurn, useChatQueue } from '@/state/chatQueue';
 import { Pin, Bot } from 'lucide-react';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { requestHistoryCompletion } from '../../state/historyCompleteness';
@@ -152,18 +153,6 @@ export interface ChatPaneProps {
 /** One reference for the usual case, no pinned message: every render would
  *  otherwise hand `PinnedMessages` a new array. */
 const EMPTY_MESSAGES: ChatMessage[] = [];
-
-/**
- * Quante volte «invia subito» ripropone il drenaggio, e ogni quanto.
- *
- * Non è un'attesa attiva su una condizione qualunque: è la finestra fra lo stop
- * che è tornato e il turno fermato che ha finito di smontarsi, che dura un
- * battito. Il tetto c'è perché un ciclo senza fine su una sessione che per
- * qualche ragione resta occupata sarebbe peggio del problema: la coda in quel
- * caso resta dov'è, visibile, e parte con il messaggio dopo.
- */
-const QUEUE_KICK_ATTEMPTS = 6;
-const QUEUE_KICK_RETRY_MS = 150;
 
 function ChatPaneComponent({
   topic, isFocused,
@@ -1043,46 +1032,7 @@ function ChatPaneComponent({
     removeTurn(topic.sessionKey, id);
   }, [topic.sessionKey]);
   const handleClearQueue = useCallback(() => clearQueue(topic.sessionKey), [topic.sessionKey]);
-  /**
-   * "Send now": do not wait for the turn to end, make the queue leave NOW.
-   *
-   *  1. STOP. While the turn is in flight the server answers 409 to a second one
-   *     on the same session.
-   *  2. RELEASE THE HOLD. A stop raises a lasting one on purpose, so the end of a
-   *     stream does not restart the queue by itself (`holdQueue` in
-   *     `state/chatQueue.ts`). Here a person asks for the opposite.
-   *  3. ASK FOR THE DRAIN. The automatic one hangs on the end of a stream that
-   *     went well, and an abort does not pass there (`performSend` leaves by its
-   *     `AbortError` branch). It is asked at the public door with an empty text:
-   *     `enqueueTurn` drops it, and `decideSend` sends the head of the queue.
-   *
-   * The loop is there because the stop can return a moment before the stopped
-   * turn is taken down: while the session reads busy the request does nothing
-   * and the queue stays as long as it was, which is the sign to try again. A
-   * few times only: the messages are still there as bubbles to be sent, and the
-   * next one written makes them leave anyway.
-   *
-   * The request is NOT awaited: on the branch that drains, `sendMessage` returns
-   * the promise of the WHOLE turn, minutes long. The queue is what is watched:
-   * when it gets shorter, its head has left.
-   */
-  const handleSendQueueNow = useCallback(async () => {
-    // Nothing in flight, nothing to stop: a stop on an idle session would
-    // paint "stopped by you" and propose wiping a chat that is not running.
-    // This is the stranded case (queue survived a reload, or a turn that ended
-    // while this client was not listening): only the hold and the kick apply.
-    // Only the turn, to send the correction: the sub-agents it delegated to
-    // keep working. The tree stops on the explicit Stop alone.
-    if (currentStreaming) await stopSession(topic.sessionKey, { sendNow: true });
-    releaseHold(topic.sessionKey);
-    for (let tentativo = 0; tentativo < QUEUE_KICK_ATTEMPTS; tentativo++) {
-      const prima = getQueue(topic.sessionKey).length;
-      if (prima === 0) return;
-      void sendMessage(topic.sessionKey, '').catch(() => {});
-      await new Promise((r) => setTimeout(r, QUEUE_KICK_RETRY_MS));
-      if (getQueue(topic.sessionKey).length < prima) return;
-    }
-  }, [stopSession, sendMessage, topic.sessionKey, currentStreaming]);
+  const queueSend = useQueueSend({ sessionKey: topic.sessionKey, queue: messageQueue, busy: currentStreaming, messages: currentMessages, stopSession, sendMessage });
   // Not at every flush of the stream: it reads the whole history for a panel that
   // is nearly always closed, and the pinned messages change only on a click.
   const pinnedIds = topic.pinnedMessages;
@@ -1259,7 +1209,7 @@ function ChatPaneComponent({
       <ChatRootContext.Provider value={chatRoot}>
       <DeckAskContext.Provider value={deckAsk?.toolCallId ?? null}>
       <RowSendContext.Provider value={sendMessageRef}>
-      <MessageList isMobile={isMobile} topic={topic} currentMessages={currentMessages} compactionMarkers={currentMarkers} currentLoading={currentLoading} currentStreaming={currentStreaming} copiedMsgId={copiedMsgId} fileDragOver={fileDragOver} chatContainerRef={chatContainerRef} messagesEndRef={messagesEndRef} onReply={setReplyingTo} onCopy={handleCopyMessage} onTogglePin={handleTogglePin} onFileDragOver={handleFileDragOver} onFileDragLeave={handleFileDragLeave} onFileDrop={handleFileDrop} onPlanDecision={handlePlanDecision} onRemember={isGlobalOrchestrator ? undefined : handleRememberMessage} onEdit={!isGlobalOrchestrator && editMessage ? handleEditMessage : undefined} onRegenerate={!isGlobalOrchestrator && regenerateMessage && !currentStreaming ? handleRegenerateMessage : undefined} onFork={canFork ? handleFork : undefined} onDeleteMessage={!isGlobalOrchestrator && deleteMessage && !currentStreaming ? handleDeleteMessage : undefined} onSwitchBranch={!isGlobalOrchestrator && switchBranch ? handleSwitchBranch : undefined} onMessage={onWSMessage} onRetry={handleRetry} inputAreaHeight={inputAreaHeight} composerResizeRef={composerResizeRef} composerCentered={composerCentered} bornFromDraft={bornFromDraft || wasBornSending(topic.id)} initialScrollOffset={initialScrollOffset} onScrollOffsetChange={handleScrollOffsetChange} queuedTurns={messageQueue} onUpdateQueued={handleUpdateQueueItem} onRemoveQueued={handleRemoveQueueItem} onClearQueue={handleClearQueue} onSendQueueNow={handleSendQueueNow} queueBusy={currentStreaming} footerStrips={stripsInTranscript ? strips : null} />
+      <MessageList isMobile={isMobile} topic={topic} currentMessages={currentMessages} compactionMarkers={currentMarkers} currentLoading={currentLoading} currentStreaming={currentStreaming} copiedMsgId={copiedMsgId} fileDragOver={fileDragOver} chatContainerRef={chatContainerRef} messagesEndRef={messagesEndRef} onReply={setReplyingTo} onCopy={handleCopyMessage} onTogglePin={handleTogglePin} onFileDragOver={handleFileDragOver} onFileDragLeave={handleFileDragLeave} onFileDrop={handleFileDrop} onPlanDecision={handlePlanDecision} onRemember={isGlobalOrchestrator ? undefined : handleRememberMessage} onEdit={!isGlobalOrchestrator && editMessage ? handleEditMessage : undefined} onRegenerate={!isGlobalOrchestrator && regenerateMessage && !currentStreaming ? handleRegenerateMessage : undefined} onFork={canFork ? handleFork : undefined} onDeleteMessage={!isGlobalOrchestrator && deleteMessage && !currentStreaming ? handleDeleteMessage : undefined} onSwitchBranch={!isGlobalOrchestrator && switchBranch ? handleSwitchBranch : undefined} onMessage={onWSMessage} onRetry={handleRetry} inputAreaHeight={inputAreaHeight} composerResizeRef={composerResizeRef} composerCentered={composerCentered} bornFromDraft={bornFromDraft || wasBornSending(topic.id)} initialScrollOffset={initialScrollOffset} onScrollOffsetChange={handleScrollOffsetChange} queuedTurns={queueSend.turns} onUpdateQueued={handleUpdateQueueItem} onRemoveQueued={handleRemoveQueueItem} onClearQueue={handleClearQueue} onSendQueueNow={queueSend.sendNow} onSteerQueued={queueSend.steerNow} queueBusy={currentStreaming} footerStrips={stripsInTranscript ? strips : null} />
       </RowSendContext.Provider>
       </DeckAskContext.Provider>
       </ChatRootContext.Provider>

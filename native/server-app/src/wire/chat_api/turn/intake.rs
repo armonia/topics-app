@@ -606,6 +606,10 @@ impl IntakePort for Ports {
         Some(self.steer()?.state(key, id)?.to_json())
     }
 
+    fn takes_steer(&self, key: &str) -> bool {
+        self.steer().is_some_and(|steer| steer.takes(key))
+    }
+
     fn offer_steer(&self, key: &str, text: &str, meta: Value) -> Option<String> {
         self.steer()?.offer(key, text, meta).map(|item| item.id)
     }

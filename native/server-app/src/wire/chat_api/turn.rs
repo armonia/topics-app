@@ -662,6 +662,10 @@ async fn steer_route(app: Arc<App>, query: Option<String>) -> Response {
     let query = query.as_deref().map(url_pairs).unwrap_or_default();
     let value = |name: &str| query.iter().find(|p| p.0 == name).map_or("", |p| p.1.as_str());
     let Some(steer) = app.services.find::<TurnSteer>() else { return respond(api::Answer::Thrown("not wired: server-chat::TurnSteer".into())) };
+    // Without an id the question is whether the running turn takes messages at all.
+    if value("id").is_empty() {
+        return Reply::json_status(200, json!({ "accepting": steer.takes(value("sessionKey")) }));
+    }
     match steer.state(value("sessionKey"), value("id")) {
         Some(state) => Reply::json_status(200, state.to_json()),
         None => Reply::json_status(404, json!({ "error": "unknown steer id", "code": "steer_unknown" })),

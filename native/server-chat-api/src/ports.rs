@@ -183,6 +183,7 @@ pub trait IntakePort {
 
     // steer
     fn steer_state(&self, key: &str, id: &str) -> Option<Value>;
+    fn takes_steer(&self, key: &str) -> bool;
     /// The id of the offered item, when the running turn takes messages.
     fn offer_steer(&self, key: &str, text: &str, meta: Value) -> Option<String>;
     fn note_steer_message(&self, key: &str, id: &str, row_id: &str);

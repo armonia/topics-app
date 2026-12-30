@@ -8,7 +8,7 @@
 import { userRowMarks } from "../lib/user-row-marks";
 import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
-import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, steerState, waitingCarried, waitingInLine, type SteerItem, type SteerMeta } from "../lib/turn-steer";
+import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, steerState, takesSteer, waitingCarried, waitingInLine, type SteerItem, type SteerMeta } from "../lib/turn-steer";
 import { bindWire, claimWired, getWaiting, holdForStop, joinLine, leaveLine, releaseLine, renameWaiting, restoreLine, settleLine, storedLine } from "../lib/waiting-messages";
 import { internalRequest, isInternalRequest } from "../lib/abort-cause";
 import { onTurnEnded } from "../lib/turn-ended";
@@ -219,10 +219,14 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
   /**
    * What became of a steered message: `taken` (it joined the running turn),
    * `returned` (it went as a turn of its own), `pending`, or 404 when this
-   * process does not know it (a restart).
+   * process does not know it (a restart). Without an id the question is whether
+   * the running turn takes messages at all (CHAT-QUEUE-11).
    */
   function steerStatus(url: URL): Response {
-    const state = steerState(url.searchParams.get("sessionKey") ?? "", url.searchParams.get("id") ?? "");
+    const sessionKey = url.searchParams.get("sessionKey") ?? "";
+    const id = url.searchParams.get("id") ?? "";
+    if (!id) return json({ accepting: takesSteer(sessionKey) });
+    const state = steerState(sessionKey, id);
     return state ? json(state) : json({ error: "unknown steer id", code: "steer_unknown" }, 404);
   }
 

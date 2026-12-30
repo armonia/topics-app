@@ -53,10 +53,11 @@
 
 import { useSyncExternalStore } from 'react';
 import type { SendMessageOptions } from '../hooks/useChat';
-import type { MediaSizes } from '../../../shared/media-sizes';
 import type { QueueStorage } from '../hooks/outboundQueue';
 import { writeTypedText } from '../lib/typedTextStorage';
 import { lastStopOf, onStopHeard, serverTurnOf, type ServerTurn, type TurnRef } from './serverTurn';
+import { sameOptions } from './chatQueueBatch';
+export { mergeBatch } from './chatQueueBatch';
 
 /** Un messaggio in attesa del suo turno, con le opzioni con cui è stato SCRITTO. */
 export interface QueuedTurn {
@@ -85,6 +86,12 @@ export interface QueuedTurn {
    * new words away with it (verifier, 03/10).
    */
   sent?: true;
+  /**
+   * Handed to the turn that is running (`steer: true`) and not read yet. The
+   * server owns it from here: the drain skips it, and it leaves the queue when
+   * its row is written or comes back as an ordinary waiting message.
+   */
+  steer?: { id: string; notStarted?: true };
 }
 
 export const QUEUE_PREFIX = 'msgQueue:v2:';
@@ -180,6 +187,7 @@ export function parseQueue(raw: string | null): QueuedTurn[] {
       queuedAt: typeof rec.queuedAt === 'string' ? rec.queuedAt : new Date(0).toISOString(),
       ...(w && typeof w.boot === 'string' && typeof w.turnId === 'number' ? { waitsFor: { boot: w.boot, turnId: w.turnId } } : {}),
       ...(rec.sent === true ? { sent: true as const } : {}),
+      ...(typeof rec.steer?.id === 'string' ? { steer: { id: rec.steer.id } } : {}),
     });
   }
   return out;
@@ -352,6 +360,28 @@ function newItem(content: string, options?: SendMessageOptions, waitsFor?: TurnR
   return { id: key ?? newId(), content, options, queuedAt: new Date().toISOString(), ...(waitsFor ? { waitsFor } : {}), ...(key ? { sent: true as const } : {}) };
 }
 
+/** The messages still to be sent: the queue without what the running turn already holds. */
+export function waitingTurns(sessionKey: string): QueuedTurn[] {
+  return getQueue(sessionKey).filter((i) => !i.steer);
+}
+
+/** A claimed batch was handed to the running turn: it stays on screen as one message, under the key it left with. */
+export function markSteered(sessionKey: string, batch: QueuedTurn[], sentAs: { content: string; options?: SendMessageOptions }, steerId: string): void {
+  const head = batch[0];
+  if (!head) return;
+  const item: QueuedTurn = { ...head, content: sentAs.content, options: sentAs.options, sent: true, steer: { id: steerId } };
+  setQueue(sessionKey, [item, ...readFresh(sessionKey).filter((i) => i.id !== head.id)]);
+}
+
+/** The running turn gave a message back unread: it waits to be sent again, under the same key. */
+export function releaseSteered(sessionKey: string, id: string): void {
+  setQueue(sessionKey, readFresh(sessionKey).map((i) => {
+    if (i.id !== id || !i.steer) return i;
+    const { steer: _steer, waitsFor: _waitsFor, ...waiting } = i;
+    return waiting;
+  }));
+}
+
 /** Accoda in FONDO. Ritorna l'item, o null se non c'era niente da accodare. */
 export function enqueueTurn(sessionKey: string, content: string, options?: SendMessageOptions, waitsFor?: TurnRef): QueuedTurn | null {
   const trimmed = content.trim();
@@ -433,7 +463,8 @@ export function dropStoredTurns(sessionKey: string, rows: ReadonlyArray<{ role: 
 }
 
 export function clearQueue(sessionKey: string): void {
-  setQueue(sessionKey, []);
+  // What the running turn holds cannot be thrown away from here.
+  setQueue(sessionKey, readFresh(sessionKey).filter((i) => i.steer));
   // Il freno è DUREVOLE e finora lo toglieva solo un invio riuscito
   // (`performSend`/`editMessage`). Su una sessione fermata e mai più usata la
   // chiave `msgQueue:hold:<sessionKey>` restava in `localStorage` a vita — una
@@ -469,6 +500,9 @@ function parseClaim(raw: string | null): Claim | null {
   } catch { /* corrupt claim record is treated as no claim */ }
   return null;
 }
+
+/** A line for the chat itself (`/compact`), not words for the model. A path (`/tmp/a.log is empty`) is words. */
+export const isCommand = (content: string): boolean => /^\/[a-z][\w:-]*(?=\s|$)/i.test(content.trim());
 
 /** What this window took out of a queue and is sending: until `releaseClaim`. */
 const claimed = new Map<string, QueuedTurn[]>();
@@ -509,45 +543,20 @@ export function claimBatch(sessionKey: string, clientId: string, now: number = D
   const readback = parseClaim(storage.getItem(CLAIM_PREFIX + sessionKey));
   if (!readback || readback.clientId !== clientId) return [];
 
-  const items = readFresh(sessionKey);
+  const all = readFresh(sessionKey);
+  const items = all.filter((i) => !i.steer);
   const head = items[0];
   if (!head) { releaseClaim(sessionKey, clientId); return []; }
   let end = 1;
-  // A `sent` item travels alone, and nothing is merged into it.
-  while (!head.sent && end < items.length && !items[end].sent && sameOptions(head.options, items[end].options)) end++;
+  // A `sent` item travels alone, and nothing is merged into it. So does a slash
+  // command: joined to other words it would reach the model as text.
+  const alone = (i: QueuedTurn) => Boolean(i.sent) || isCommand(i.content);
+  while (!alone(head) && end < items.length && !alone(items[end]) && sameOptions(head.options, items[end].options)) end++;
   // Before the queue announces itself: who asks `isWaitingToSend` must not see a gap.
   claimed.set(sessionKey, items.slice(0, end));
-  setQueue(sessionKey, items.slice(end));
+  const taken = new Set(items.slice(0, end).map((i) => i.id));
+  setQueue(sessionKey, all.filter((i) => !taken.has(i.id)));
   return items.slice(0, end);
-}
-
-/** Due turni si possono unire solo se partirebbero con la stessa richiesta. */
-function sameOptions(a?: SendMessageOptions, b?: SendMessageOptions): boolean {
-  return !!a?.fastMode === !!b?.fastMode
-    && !!a?.retry === !!b?.retry
-    && (a?.provider ?? null) === (b?.provider ?? null)
-    && (a?.model ?? null) === (b?.model ?? null);
-}
-
-/**
- * Riga vuota fra un pezzo e l'altro: è la separazione che il markdown della
- * chat (e il modello) leggono già come «paragrafi distinti», senza inventare
- * un'intestazione che l'umano non ha scritto.
- */
-export const BATCH_SEPARATOR = '\n\n';
-
-/**
- * Il batch come UN turno solo: testo unito, opzioni della testa (sono uguali per costruzione).
- * The sizes of the attached pictures are not an option of the turn: each message
- * brings its own, and the one bubble of the batch draws them all.
- */
-export function mergeBatch(batch: QueuedTurn[]): { content: string; options?: SendMessageOptions } {
-  const mediaSizes = batch.reduce<MediaSizes | undefined>((all, i) => (i.options?.mediaSizes ? { ...all, ...i.options.mediaSizes } : all), undefined);
-  const head = batch[0]?.options;
-  return {
-    content: batch.map(i => i.content).join(BATCH_SEPARATOR),
-    options: mediaSizes ? { ...head, mediaSizes } : head,
-  };
 }
 
 export function releaseClaim(sessionKey: string, clientId: string): void {
@@ -627,7 +636,7 @@ export function isHeld(sessionKey: string): boolean {
  * holds nothing (`stopHolds`).
  */
 function holdForStop(sessionKey: string, stop: TurnRef): void {
-  const head = getQueue(sessionKey)[0];
+  const head = waitingTurns(sessionKey)[0];
   if (!head || !stopHolds(stop, liftedStop(sessionKey), head)) return;
   // The hold keeps the newest Stop of the boot. The one this window pressed is
   // written by `stopSession` before the server has said it, so `stop` (this
