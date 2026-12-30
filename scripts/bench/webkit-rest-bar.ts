@@ -21,7 +21,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 
-const MINI_BROWSER = "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser";
+const WEBKIT_BROWSER = "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser";
 const DRIVER = "http://127.0.0.1:4445";
 
 function flag(name: string, fallback: string): string {
@@ -34,7 +34,7 @@ const EVENTS = Number(flag("events", "400"));
 /** What may stay above the reading before the burst once the window is left alone. */
 const MAX_REST_MB = Number(flag("max", "150"));
 
-if (!url || process.platform !== "linux" || !existsSync(MINI_BROWSER)) {
+if (!url || process.platform !== "linux" || !existsSync(WEBKIT_BROWSER)) {
   console.log("[webkit-rest] nothing measured: needs --url of a test server and WebKitGTK on Linux");
   process.exit(2);
 }
@@ -72,7 +72,7 @@ let session = "";
 try {
   for (let i = 0; i < 50; i++) topics.push((await send<{ id: string }>(url, "POST", "/api/topics", { name: `rest-bar ${i}` })).id);
   const started = await send<{ value: { sessionId: string } }>(DRIVER, "POST", "/session", {
-    capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: MINI_BROWSER, args: ["--automation"] } } },
+    capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: WEBKIT_BROWSER, args: ["--automation"] } } },
   });
   session = `/session/${started.value.sessionId}`;
   await send(DRIVER, "POST", `${session}/url`, { url });
