@@ -4,7 +4,6 @@
  *
  * @covers OPENQ-14
  */
-import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { startTarget, type Target } from "./target";
 
@@ -68,24 +67,6 @@ async function listed(topicId: string, count: number) {
   }
 }
 
-async function restart(): Promise<void> {
-  // taskkill exits non-zero when one process of the tree is already gone: the
-  // wait below is what says the server stopped.
-  if (process.platform === "win32") try { execFileSync("taskkill", ["/pid", String(target.pid), "/T", "/F"], { stdio: "ignore" }); } catch { /* see above */ }
-  else process.kill(-target.pid, "SIGKILL");
-  const gone = Date.now() + 15_000;
-  while (await fetch(`${target.base}/api/topics`).then(() => true, () => false)) {
-    if (Date.now() > gone) throw new Error("the server did not stop");
-    await Bun.sleep(100);
-  }
-  target.relaunch();
-  const back = Date.now() + 90_000;
-  while (!(await fetch(`${target.base}/api/topics`).then((r) => r.ok, () => false))) {
-    if (Date.now() > back) throw new Error(`the server did not come back:\n${target.log().slice(-4000)}`);
-    await Bun.sleep(150);
-  }
-}
-
 test("a decision line is pinned, withdrawn when the wait ends, and stays answered across a restart", async () => {
   await send("/api/providers/endpoints", { label: "Contract", baseUrl: `http://127.0.0.1:${model.port}/v1` });
   const { id, sessionKey } = await send("/api/topics", { name: "Declared wait contract" });
@@ -103,7 +84,7 @@ test("a decision line is pinned, withdrawn when the wait ends, and stays answere
   // The answer closes it; the agent then writes the very same line.
   await turn(sessionKey, `Answer to open question ${again!.id.slice(0, 8)} «${again!.question}»:\nyes`);
   await listed(id, 0);
-  await restart();
+  await target.restart();
   // The boot sweep runs after the server listens: give it time to be wrong.
   await Bun.sleep(3_000);
   expect(await questions(id)).toHaveLength(0);

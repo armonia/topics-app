@@ -9,6 +9,7 @@ use topics_server_review::ports::ci::{LandingPath, Lands};
 use topics_server_review::ports::evidence::DeliveryFiles;
 
 use super::super::review::ReviewHost;
+use topics_server_landing::history::publish_delivery_branch::MergedTip;
 use topics_server_landing::ports::{BoardWrite, NewComment};
 use topics_server_landing::records::boot::Pass;
 
@@ -427,6 +428,35 @@ async fn a_card_in_githubs_merge_queue_is_not_stalled_and_its_question_comes_dow
     assert!(LandingPath::swap_ask(&*host, &project, "t1", None, "over it").await.unwrap().is_none());
     let down = LandingPath::swap_ask(&*host, &project, "t1", Some(old), "").await.unwrap().unwrap();
     assert_eq!(down.text("humanAsk"), None);
+}
+
+/// A card going to review with its branch already merged is closed; one reopened after that merge is not.
+#[tokio::test]
+async fn a_delivery_already_merged_closes_the_card() {
+    let folder = Folder::new("merged");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    delivered_card(&app, &repo);
+    let desk = desk(&app);
+    let merged = MergedTip {
+        number: 7,
+        url: "https://github.com/owner/name/pull/7".into(),
+        head_ref_oid: "a".repeat(40),
+        merge_commit: Some("b".repeat(40)),
+        merged_at: Some("2026-12-24T10:00:00.000Z".into()),
+    };
+    let path = repo.to_string_lossy().into_owned();
+    let close = |merged: MergedTip, path: String| blocking(&desk, move |desk| desk.close_merged_delivery("t1", "topics/x", &path, &merged));
+
+    sql(&app, "UPDATE tasks SET status = 'in_progress', reopened_at = '2026-12-25T10:00:00.000Z' WHERE id = 't1';".into());
+    assert_eq!(close(merged.clone(), path.clone()).await, None);
+    assert_eq!(card(&app).0, "in_progress");
+
+    sql(&app, "UPDATE tasks SET reopened_at = NULL WHERE id = 't1';".into());
+    let told = close(merged, path).await.expect("closed");
+    assert!(told.starts_with("the work of `topics/x` is already on main through https://github.com/owner/name/pull/7"), "{told}");
+    assert_eq!(card(&app).0, "done");
 }
 
 #[tokio::test]

@@ -13,6 +13,7 @@ use topics_server_landing::auto_merge::{CrateSteps, LandSkipCode};
 use topics_server_landing::github::merge_queue_ejection::{decide_ejection, EjectionRetry, EnqueueRefusal, GhEjection};
 use topics_server_landing::github::merge_queue_graphql::GithubQueue;
 use topics_server_landing::github::queue_red_hold::{ci_state, judge_queue_red, QueueRedVerdict, IS_REPAIR_BRANCH, REPAIR_CLOSED_AT};
+use topics_server_landing::history::merged_pr_proof::{fetch_merged_pull_requests, BranchPullRequest};
 use topics_server_landing::history::publish_delivery_branch::{open_draft_pull_request, Delivery, PublishMode, PublishOutcome, Publisher};
 use topics_server_landing::ports::history::{BranchPublisher, DraftPullRequests, DraftRef, OpenPullRequest, OtherRounds, PushRefusal};
 use topics_server_landing::ports::*;
@@ -28,6 +29,7 @@ use crate::wire::review::RunnerSpawn;
 pub(super) struct Github {
     gh: ci_api::Gh,
     runtime: tokio::runtime::Handle,
+    runner: Arc<dyn Runner>,
 }
 
 impl Github {
@@ -106,6 +108,12 @@ impl ConflictPulls for Github {
 impl DraftPullRequests for Github {
     fn repo(&self, cwd: &str) -> Result<String, String> {
         GithubPulls::repo(self, cwd)
+    }
+    fn merged_pull_requests(&self, cwd: &str, repo: &str, branch: &str) -> Result<Vec<BranchPullRequest>, String> {
+        fetch_merged_pull_requests(self.runner.as_ref(), cwd, repo, branch, timeouts::QUERY)
+    }
+    fn remote_head(&self, cwd: &str, branch: &str) -> Result<Option<String>, String> {
+        GithubPulls::remote_head(self, cwd, branch)
     }
     fn draft_pull_request(&self, cwd: &str, repo: &str, branch: &str, title: &str, body: &str) -> Result<DraftRef, String> {
         let draft = self.ask(self.port().draft_pull_request(cwd, repo, branch, title, body))?;
@@ -199,7 +207,7 @@ impl LandingHost {
     pub(super) fn github(&self) -> Github {
         let home = self.app.upgrade().map(|app| app.root.to_string_lossy().into_owned()).unwrap_or_default();
         let gh = ci_api::Gh { spawn: Arc::new(RunnerSpawn(self.runner.clone())), home };
-        Github { gh, runtime: self.runtime.clone() }
+        Github { gh, runtime: self.runtime.clone(), runner: self.runner.clone() }
     }
 
     /// `createQueueRedGate`: the state from the checkout's `origin/ci-state`, the repair cards from the board.

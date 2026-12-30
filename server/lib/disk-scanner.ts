@@ -33,6 +33,8 @@ export interface RoundPlan {
   state?: string;
   /** File of what changed since, written by `DiskWatch.take`. */
   marks?: string;
+  /** When the round this one takes up again began, in milliseconds: what that one had read stands. */
+  since?: number;
 }
 
 export interface DiskStep {

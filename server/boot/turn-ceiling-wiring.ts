@@ -20,6 +20,9 @@ import type { TurnLedger } from "../lib/turn-ledger";
 import { NOT_PERSON_ROW_SQL, opensLikeMachine } from "../../shared/prompt-number";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 
+/** How long one reading of "does this chat wait for a person" holds: under the line's poll. */
+const AWAIT_READING_MS = 1_000;
+
 /** A session in line and since when: every waiter has one, a held message or not. */
 interface LineMark { sessionKey: string; since: number }
 
@@ -98,6 +101,23 @@ export function heatReading(heat: Pick<MachineHeat, "level" | "reading"> | null)
   };
 }
 
+/**
+ * One reading per chat per look at the line. Every waiter counts the places
+ * again, and each count read the last message of every open chat: twenty in
+ * line held the server every two seconds.
+ */
+function oncePerLook(read: (sessionKey: string) => boolean): (sessionKey: string) => boolean {
+  const seen = new Map<string, { at: number; waits: boolean }>();
+  return (sessionKey) => {
+    const now = Date.now();
+    const known = seen.get(sessionKey);
+    if (known && now - known.at < AWAIT_READING_MS) return known.waits;
+    const waits = read(sessionKey);
+    seen.set(sessionKey, { at: now, waits });
+    return waits;
+  };
+}
+
 export function queuedTurnFrame(sessionKey: string, queued: boolean): { type: "turn:queued"; sessionKey: string; queued: boolean; machine: string } {
   return { type: "turn:queued", sessionKey, queued, machine: machineNoun() };
 }
@@ -113,13 +133,13 @@ export function wireTurnCeiling(deps: {
   setHeldTurnStore(held);
   if (process.env.TOPICS_MAX_ACTIVE_TURNS?.trim() === "0" || process.env.TOPICS_E2E === "1") return;
   const cores = machineCores();
-  const awaitsPerson = (sessionKey: string) => awaitingPersonSince(deps.db, sessionKey, () => {
+  const awaitsPerson = oncePerLook((sessionKey) => awaitingPersonSince(deps.db, sessionKey, () => {
     for (const p of registeredProviders()) {
       const since = p.pendingInputSince?.(sessionKey);
       if (since != null) return since;
     }
     return null;
-  }) != null;
+  }) != null);
   const ceiling = createTurnCeiling({
     activeSessions: () => openTurnSessions(deps.activeStreams, deps.turnLedger, awaitsPerson),
     lineMarks: held.lineMarks,

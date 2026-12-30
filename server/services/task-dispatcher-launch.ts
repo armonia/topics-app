@@ -9,6 +9,7 @@ import { DEFAULT_RETRY_CAP, DEFAULT_AUTO_EFFORT, ATTEMPT_STATS_DEADLINE_MS, with
 import { isNodeMirror } from "./node-child-run";
 import { resolveFreeSelection } from "./task-dispatcher-free";
 import type { DispatcherCtx } from "./task-dispatcher-context";
+import { NEVER_STARTED } from "./worktree-manager";
 
 export function createLaunch(ctx: DispatcherCtx) {
   const { attemptCap, beginDelegated, clock, delegatedPolicy, deps, log, noCheckExemptions, recordDelegated } = ctx.core;
@@ -529,6 +530,10 @@ export function createLaunch(ctx: DispatcherCtx) {
       // nato, si chiude come fallito invece di restare `running` per sempre —
       // una riga eternamente in corso e' peggio di nessuna riga, perche'
       // `runningCount` la conta e il fan-out gate ci crede.
+      if (!attemptId && isCreationNeverStarted(err)) {
+        ctx.queue.releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true, reason: `La cartella di lavoro è rimasta in fila dietro una creazione bloccata: rimesso in coda, il tentativo non conta. Motivo: ${startErrorText(err)}` });
+        return;
+      }
       if (attemptId && attemptStore) {
         try { attemptStore.finish(attemptId, { state: "failed", error: err instanceof Error ? err.message : String(err) }); }
         catch { /* la traccia non fa fallire il recupero */ }
@@ -569,6 +574,15 @@ export function createLaunch(ctx: DispatcherCtx) {
     }
   }
   return { launch };
+}
+
+/**
+ * The worktree was given up while it waited behind a stuck creation: nothing of
+ * this card ever ran (`NEVER_STARTED` in the worktree manager).
+ */
+function isCreationNeverStarted(err: unknown): boolean {
+  const text = err instanceof Error ? err.message : String(err);
+  return text.includes(NEVER_STARTED);
 }
 
 /** `resolveBranchBaseRef`'s refusal: the branch a run must start from is not on origin. */

@@ -50,7 +50,8 @@ import {
 import { createNavFlight, type NavFlightMessage } from "./browser-nav-flight";
 import { createNavHistoryPublisher, isPublishableUrl, type NavHistoryPublisher } from "./browser-nav-history";
 import { isNodeService, lowerPriority, setBackgroundTree, type AgentOwnerTest, type BrowserContextOwner } from "./lib/low-priority";
-import { createBrowserQosGovernor, markedBrowserPid } from "./lib/browser-qos";
+import { createBrowserQosGovernor, markedBrowserPids } from "./lib/browser-qos";
+import { restUnwatchedPages, type PageRestTiming } from "./lib/browser-page-rest";
 import { getRrwebRecorderSource } from "./lib/rrweb-recorder";
 import { HEADLESS_AUTOMATION_ARGS, reducedChromeUserAgent } from "./lib/headless-chromium-stealth";
 
@@ -178,7 +179,8 @@ interface BrowserServiceOptions extends PageLimitOptions {
   /** The toggle, injectable so the governor is testable without a Chromium. */
   applyBackground?: (pid: number, on: boolean) => Promise<number[]>;
   /** How the browser process's pid is found (default: the process table). */
-  browserPid?: () => Promise<number | null>;
+  browserPid?: () => Promise<number | number[] | null>;
+  pageRest?: PageRestTiming;
 }
 
 const MAX_CONSOLE_MESSAGES = 100;
@@ -667,7 +669,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
   // WHY it is a toggle and not a demotion at spawn: server/lib/browser-qos.ts.
   // Here there is only the wiring - who the contexts belong to, and when the
   // question is asked again.
-  const browserPid = opts.browserPid ?? (() => markedBrowserPid(browserMarkArg("agent", process.pid).replace(/^-+/, "")));
+  const browserPid = opts.browserPid ?? (() => markedBrowserPids(browserMarkArg("agent", process.pid).replace(/^-+/, "")));
   const qos = createBrowserQosGovernor({
     listOwners: () => [...contexts.keys()].map((contextId) => ({ contextId, ...(opts.resolveContextOwner?.(contextId) ?? {}) })),
     // Without an injected criterion the service knows no agent, so every
@@ -679,7 +681,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
 
   /** Ask the band again after something that changed who is using the browser. */
   function refreshBackgroundPriority(reason: string): void {
-    if (!browser?.isConnected()) return;
+    if (!browser?.isConnected() && !localBrowser?.isConnected()) return;
     qos.refresh(reason);
   }
 
@@ -868,6 +870,8 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         if (localBrowser === launched) localBrowser = null;
       });
       lastActivityAt = Date.now();
+      qos.reset(); // born after the last verdict: ask again for every browser
+      refreshBackgroundPriority("local launch");
       return launched;
     }
     browser = launched;
@@ -877,7 +881,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     qos.reset();
     refreshBackgroundPriority("launch");
     // On a node only agents drive it, and it must stay below the service that answers the origin.
-    if (isNodeService()) void Promise.resolve(browserPid()).then((pid) => { if (pid) lowerPriority(pid); }).catch(() => {});
+    if (isNodeService()) void Promise.resolve(browserPid()).then((pids) => { for (const pid of [pids ?? []].flat()) lowerPriority(pid); }).catch(() => {});
     // Recovery: if Chromium dies (crash/OOM/GPU), every context+page it owns is
     // dead. Purge the maps so getOrCreate() recreates on the relaunched browser
     // (ensureBrowser is lazy — it checks isConnected()) instead of handing back
@@ -2601,5 +2605,6 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
   // server morto di cui il sistema ha riciclato il numero.
   if (opts.sweepOrphansAtBoot) reapOrphanBrowsersAtBoot();
 
+  restUnwatchedPages(service, contexts, touchActivity, (id) => screencastSessions.has(id) || (opts.resolveContextOwner?.(id).watchers ?? 0) > 0, opts.pageRest);
   return service;
 }

@@ -173,6 +173,21 @@ impl PhoneEnv for RealPhoneEnv {
         }
     }
 
+    // Windows has no load average: not measured there.
+    #[cfg(unix)]
+    fn load_per_core(&self) -> Option<f64> {
+        let mut load = [0f64; 1];
+        // SAFETY: one element is asked for and the buffer holds one.
+        let read = unsafe { libc::getloadavg(load.as_mut_ptr(), 1) };
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+        (read == 1 && load[0] > 0.0).then(|| load[0] / cores as f64)
+    }
+
+    #[cfg(not(unix))]
+    fn load_per_core(&self) -> Option<f64> {
+        None
+    }
+
     fn now(&self) -> u64 {
         SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
     }

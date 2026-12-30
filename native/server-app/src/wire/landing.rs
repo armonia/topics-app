@@ -590,6 +590,7 @@ impl LandingSteps for LandingHost {
                 merge_commit: pr.merge_commit.clone(),
                 head_ref_oid: pr.head_ref_oid.clone(),
                 into_default: pr.into_default,
+                merged_at: None,
             };
             pulls.iter().map(proof).collect()
         });
