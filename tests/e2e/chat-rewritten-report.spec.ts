@@ -316,6 +316,8 @@ test.describe("un resoconto riscritto, le foto", () => {
         await expect(page.getByTestId("previous-versions")).toContainText(ONLY_OLD);
         await page.mouse.move(0, 0);
         await page.screenshot({ path: join(dir, `${width}-${theme}-open.png`) });
+        // It opened above the report, so the message's menu is now further up.
+        await toggle.scrollIntoViewIfNeeded();
         await toggle.click({ force: true });
       }
     }

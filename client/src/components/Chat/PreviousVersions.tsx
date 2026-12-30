@@ -24,8 +24,10 @@ export function PreviousVersionsButton({ messageId, count, className }: { messag
   const button = useRef<HTMLButtonElement>(null);
   const toggle = () => {
     // The old words open above the new report: it is the report that must stay
-    // where the reader has it, so it is what the transcript holds.
-    disclose(button.current?.closest('[data-row-body]')?.querySelector('[data-report-start]'));
+    // where the reader has it, so it is what the transcript holds. The report's
+    // own box, not the empty marker before it: the paragraph's margin passes
+    // through the marker and left it 3-4 px above the words.
+    disclose(button.current?.closest('[data-row-body]')?.querySelector('[data-report-start] + *'));
     setPreviousVersionsOpen(messageId, !open);
   };
   const label = tr(open ? 'chat.message.hidePrevious' : count > 1 ? 'chat.message.showPreviousMany' : 'chat.message.showPrevious');
