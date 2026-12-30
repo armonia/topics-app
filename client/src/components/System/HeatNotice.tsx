@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Thermometer } from 'lucide-react';
-import { heatExplained, heatSignal, heatStuck } from '../../../../shared/machine-heat-words';
+import { heatExplained, heatLine, heatStuck } from '../../../../shared/machine-heat-words';
 import { useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import BRAKES_EN from '../../lib/i18n-brakes-en';
@@ -35,7 +35,7 @@ export function HeatNotice() {
     ...(stuck ? [{ label: tr('heat.pause'), testId: 'notice-heat-pause', run: () => choose('pause') }, { label: tr('heat.leave'), testId: 'notice-heat-leave', run: () => choose('leave') }] : []),
   ];
   return (
-    <SystemNotice id="heat" tone="wait" icon={<Thermometer size={14} aria-hidden="true" />} {...splitSignal(heatSignal(heat, now, tr))} actions={actions} testId="notice-heat">
+    <SystemNotice id="heat" tone="wait" icon={<Thermometer size={14} aria-hidden="true" />} {...splitSignal(heatLine(heat, now, tr))} actions={actions} testId="notice-heat">
       {heat.stuckSince !== null && <p>{heatStuck(heat, now, tr)}</p>}
       {heatExplained(heat, now, tr).map((line) => <p key={line}>{line}</p>)}
       {failed && <p role="alert">{tr(failed)}</p>}

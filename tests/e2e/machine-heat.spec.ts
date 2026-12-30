@@ -89,8 +89,11 @@ test.describe("A hot computer is said in one line where someone waits", () => {
         await page.emulateMedia({ colorScheme: scheme });
         await heatSocket(page, true, { cause: null, causeSince: null, resumeAt: null, waiting: 8, heaviest: { kind: "topics", name: "" } });
         await page.goto("/");
-        await expect(page.getByTestId("notice-heat")).toContainText("Mac carico · Topics · 8 chat riprendono da sole, i tuoi messaggi partono subito", { timeout: 20_000 });
+        await expect(page.getByTestId("notice-heat")).toContainText("Mac carico · Topics · 8 in fila", { timeout: 20_000 });
+        const words = page.getByTestId("notice-heat").locator(".truncate");
+        expect(await words.evaluate((el) => el.scrollWidth <= el.clientWidth), "the line is read whole").toBe(true);
         const box = await openNotices(page);
+        await expect(box).toContainText("8 chat riprendono da sole, i tuoi messaggi partono subito.");
         await expect(box).toContainText("Pesa di più Topics.");
         await expect(box).toContainText("Le chat partono una alla volta, appena c'è posto.");
         await page.screenshot({ path: join(PROOF, `heat-notice-${width}-${scheme}.png`) });
@@ -115,7 +118,7 @@ test.describe("A hot computer is said in one line where someone waits", () => {
       const signal = page.getByTestId("notice-heat");
       await expect(signal).toContainText("Mac carico · ", { timeout: 20_000 });
       await expect(signal).toContainText("compilazione");
-      await expect(signal).toContainText("2 chat riprendono da sole, i tuoi messaggi partono subito");
+      await expect(signal).toContainText("2 in fila");
       await page.screenshot({ path: join(SHOTS, `colonna-${width}.png`) });
       // A press says what weighs, what is held and when it goes on, and how to go on now.
       const box = await openNotices(page);

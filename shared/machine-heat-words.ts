@@ -17,6 +17,7 @@ export const HEAT_WORDS_IT: Record<string, string> = {
   "heat.weight.agents": "agenti di Topics", // allow-italian: the IT catalogue, read by client and server
   "heat.weight.system.Mac": "macOS", // allow-italian: the IT catalogue, read by client and server
   "heat.weight.system.computer": "il sistema", // allow-italian: the IT catalogue, read by client and server
+  "heat.inLine": "{n} in fila", // allow-italian: the IT catalogue, read by client and server
   "heat.chats.one": "1 chat riprende da sola, i tuoi messaggi partono subito", // allow-italian: the IT catalogue, read by client and server
   "heat.chats.many": "{n} chat riprendono da sole, i tuoi messaggi partono subito", // allow-italian: the IT catalogue, read by client and server
   "heat.jobs.one": "1 lavoro in pausa riprende da solo", // allow-italian: the IT catalogue, read by client and server
@@ -55,6 +56,7 @@ export const HEAT_WORDS_EN: Record<string, string> = {
   "heat.weight.agents": "Topics agents",
   "heat.weight.system.Mac": "macOS",
   "heat.weight.system.computer": "the system",
+  "heat.inLine": "{n} in line",
   "heat.chats.one": "1 chat resumes by itself, your messages start at once",
   "heat.chats.many": "{n} chats resume by themselves, your messages start at once",
   "heat.jobs.one": "1 paused job resumes by itself",
@@ -114,14 +116,22 @@ function heatHeld({ waiting = 0, paused }: HeatSnapshot, tr: Translate): string[
   return [...say("chats", Math.max(0, waiting - paused.length)), ...say("jobs", paused.length)];
 }
 
+const signalOf = (heat: HeatSnapshot, tr: Translate, then: string | null | undefined): string => {
+  const known = [heatWhat(heat, tr), then].filter(Boolean);
+  return [capital(tr("heat.signal", { machine: heat.machine })), ...(known.length > 0 ? known : [tr("heat.slower")])].join(" · ");
+};
+
 /**
- * The signal: «Mac busy · Chrome · 8 chats resume by themselves, your messages start at once». Never the first part
- * alone when anything is known: who weighs most, and what is held or how long it lasts.
+ * The signal of the top-bar menu, which has room and nothing to press: «Mac busy · Chrome · 8 chats resume by
+ * themselves, your messages start at once». Never the first part alone when anything is known.
  */
 export function heatSignal(heat: HeatSnapshot, nowMs: number, tr: Translate): string {
-  const head = capital(tr("heat.signal", { machine: heat.machine }));
-  const known = [heatWhat(heat, tr), heatHeld(heat, tr)[0] ?? heatTimeLeft(heat.resumeAt, nowMs)].filter(Boolean);
-  return [head, ...(known.length > 0 ? known : [tr("heat.slower")])].join(" · ");
+  return signalOf(heat, tr, heatHeld(heat, tr)[0] ?? heatTimeLeft(heat.resumeAt, nowMs));
+}
+
+/** The same in the few characters of the column: «Mac busy · Chrome · 8 in line». A press says the rest (`heatExplained`). */
+export function heatLine(heat: HeatSnapshot, nowMs: number, tr: Translate): string {
+  return signalOf(heat, tr, heat.waiting ? tr("heat.inLine", { n: heat.waiting }) : heatTimeLeft(heat.resumeAt, nowMs));
 }
 
 /** The line of a chat or card that waits: «Waits for the build · ~4 min». It says of itself, not of the computer. */
@@ -131,7 +141,7 @@ export function heatWait(heat: HeatSnapshot, nowMs: number, tr: Translate): stri
   return [lead, heatTimeLeft(heat.resumeAt, nowMs)].filter(Boolean).join(" · ");
 }
 
-/** The explanation under the signal, one plain sentence each: what weighs and since when, and what the signal had no room for. */
+/** The explanation, one plain sentence each: what it means for the person, what weighs and since when, how the chats start. */
 export function heatExplained(heat: HeatSnapshot, nowMs: number, tr: Translate): string[] {
   const { cause, heaviest, waiting = 0 } = heat;
   const minutes = heat.causeSince ? Math.floor((nowMs - heat.causeSince) / 60_000) : 0;
@@ -140,8 +150,8 @@ export function heatExplained(heat: HeatSnapshot, nowMs: number, tr: Translate):
   const what = job ?? (heaviest && weightName(heaviest, heat.machine, tr));
   const held = heatHeld(heat, tr);
   return [
+    ...(held.length > 0 ? held.map((line) => `${line}.`) : [tr("heat.held.none")]),
     what ? tr("heat.why", { what, since }) : tr("heat.whyUnknown"),
-    ...(held.length > 0 ? held.slice(1).map((line) => `${line}.`) : [tr("heat.held.none")]),
     ...(waiting > heat.paused.length ? [tr("heat.chatsHow")] : []),
   ];
 }
