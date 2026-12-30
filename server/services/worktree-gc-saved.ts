@@ -191,7 +191,17 @@ function usedBy(f: CleanupFolder, names: string[], branches: string[], db: Saved
   return chats.some((c) => !own.has(c.id) && ((c.worktreeId && ids.includes(c.worktreeId)) || (c.path && inside(c.path)))) ? "chat non archiviata sulla cartella" : null;
 }
 
-async function unpublished(f: CleanupFolder, head: string, branches: string[], git: GitRunner, remoteTips: RemoteTips): Promise<string | null> {
+/** The local `main` of a project that never publishes: there it is where work is saved, its remote stands still. */
+async function localMainWhereNothingIsPublished(db: NonNullable<SavedSources["db"]>, repo: string, git: GitRunner): Promise<string[]> {
+  let silent: { path: string | null }[];
+  try { silent = db.query("SELECT path FROM projects WHERE publish_mode = 'none'").all() as { path: string | null }[]; } catch { return []; }
+  const here = canonicalPath(repo);
+  if (!silent.some((p) => p.path && canonicalPath(p.path) === here)) return [];
+  const r = await git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/main^{commit}"]);
+  return r.code === 0 ? [r.stdout.trim()] : [];
+}
+
+async function unpublished(f: CleanupFolder, head: string, branches: string[], git: GitRunner, remoteTips: RemoteTips, main: string[]): Promise<string | null> {
   const mine = new Set([head]);
   for (const b of branches) {
     const r = await git(f.path, ["rev-parse", "--verify", "--quiet", `refs/heads/${b}^{commit}`]);
@@ -199,7 +209,7 @@ async function unpublished(f: CleanupFolder, head: string, branches: string[], g
     else if (r.code !== 1) return "ramo illeggibile";
   }
   const { tips, unread } = await remoteTips(f.repo);
-  const r = await git(f.path, ["rev-list", "--count", "--ignore-missing", "--stdin"], { stdin: `${[...mine, ...tips.map((t) => `^${t}`)].join("\n")}\n` });
+  const r = await git(f.path, ["rev-list", "--count", "--ignore-missing", "--stdin"], { stdin: `${[...mine, ...[...tips, ...main].map((t) => `^${t}`)].join("\n")}\n` });
   const n = r.code === 0 ? Number.parseInt(r.stdout, 10) : NaN;
   if (n === 0) return null;
   if (!Number.isFinite(n)) return "storia illeggibile";
@@ -256,7 +266,8 @@ export async function notFullySaved(f: CleanupFolder, src: SavedSources): Promis
     if (early) return early;
     const only = await onlyInFolder(f.path, f.repo, git);
     if (only) return only;
-    const local = await unpublished(f, head.stdout.trim(), branches, git, src.remoteTips ?? createRemoteTips(git));
+    const main = await localMainWhereNothingIsPublished(src.db, f.repo, git);
+    const local = await unpublished(f, head.stdout.trim(), branches, git, src.remoteTips ?? createRemoteTips(git), main);
     if (local) return local;
 
     const links = await (src.linksOf ?? createLinksOf(src.now))(f.repo);
