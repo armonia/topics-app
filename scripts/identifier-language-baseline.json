@@ -65,9 +65,7 @@
       "projBtnRef"
     ],
     "client/src/components/Board/KanbanBoardPane.tsx": [
-      "compRect",
-      "raf",
-      "raf2"
+      "raf"
     ],
     "client/src/components/Board/PreviewMedia.tsx": [
       "expandable"
@@ -130,7 +128,6 @@
     ],
     "client/src/components/Board/format.ts": [
       "desc",
-      "descSummary",
       "fmtAttesa",
       "fmtTok"
     ],
@@ -216,13 +213,10 @@
     ],
     "client/src/components/Chat/ChatPane.tsx": [
       "annullato",
-      "raf",
-      "tentativo"
+      "raf"
     ],
     "client/src/components/Chat/MessageBubble.tsx": [
-      "EMOJI_REGEX",
-      "emojiMsg",
-      "isEmojiOnly"
+      "emojiMsg"
     ],
     "client/src/components/Chat/MessageList.tsx": [
       "apertura",
@@ -317,8 +311,7 @@
       "primoCapoverso"
     ],
     "client/src/components/Chat/useVoiceRecording.ts": [
-      "SondaLivello",
-      "sondaRef"
+      "SondaLivello"
     ],
     "client/src/components/Context/CostProbePanel.tsx": [
       "milioni"
@@ -415,11 +408,9 @@
     ],
     "client/src/components/Layout/hooks/useProjectLayout.ts": [
       "bctx",
-      "capturedLoc",
       "fgid",
       "loc",
       "rec",
-      "retitled",
       "targetLoc"
     ],
     "client/src/components/Layout/soloCells.ts": [
@@ -437,8 +428,7 @@
       "approxK",
       "hljsReady",
       "resto",
-      "ripreso",
-      "woken"
+      "ripreso"
     ],
     "client/src/components/MessageParts.tsx": [
       "adesso",
@@ -698,7 +688,6 @@
       "ditoVersoIFissati",
       "dopo",
       "fissati",
-      "projOnFill",
       "projTier",
       "riga",
       "sfissa",
@@ -712,7 +701,6 @@
       "PALLINO_ATTESA",
       "PALLINO_OK",
       "SEGNALE_ATTESA",
-      "SEGNALE_GUASTO",
       "SEGNALE_OK"
     ],
     "client/src/components/Sidebar/identityLabel.test.ts": [
@@ -795,7 +783,6 @@
     ],
     "client/src/components/Terminal/SingleTerminalPane.tsx": [
       "buf",
-      "fitAddon",
       "obs",
       "raf",
       "xterm"
@@ -1193,8 +1180,7 @@
     ],
     "client/src/lib/boardTasksStore.test.ts": [
       "nuovo",
-      "vecchio",
-      "woken"
+      "vecchio"
     ],
     "client/src/lib/browserForgetSite.ts": [
       "rec"
@@ -1218,6 +1204,9 @@
     ],
     "client/src/lib/cacheBreakdown.test.ts": [
       "pctCosto"
+    ],
+    "client/src/lib/chromeRowStyles.ts": [
+      "CHROME_BAR_H_VAR"
     ],
     "client/src/lib/columnFlash.test.ts": [
       "chiusa",
@@ -1372,9 +1361,6 @@
       "cliccato",
       "creati"
     ],
-    "client/src/lib/i18n-lazy.test.ts": [
-      "woken"
-    ],
     "client/src/lib/i18n-perf-keys.test.ts": [
       "informativa",
       "mancanti",
@@ -1500,7 +1486,6 @@
       "risolvi"
     ],
     "client/src/lib/selectionStyles.ts": [
-      "CHROME_BAR_H_VAR",
       "GLYPH_KBD_PADDING"
     ],
     "client/src/lib/settings.ts": [
@@ -1714,11 +1699,6 @@
       "dst",
       "neighbourActive"
     ],
-    "client/src/state/taskSessions.test.ts": [
-      "woken",
-      "wokenA",
-      "wokenB"
-    ],
     "client/src/state/topicPreviews.test.ts": [
       "corto",
       "mostro",
@@ -1751,10 +1731,6 @@
     ],
     "scripts/bench/ai-latency-shape.ts": [
       "summarise"
-    ],
-    "scripts/bench/cache-first-paint.ts": [
-      "med",
-      "mss"
     ],
     "scripts/bench/concurrency.ts": [
       "finiti",
@@ -2361,9 +2337,6 @@
     "server/boot/governor.ts": [
       "MEMSIG_EVERY_MS",
       "memsigAt"
-    ],
-    "server/boot/headless-turns.ts": [
-      "runHeadlessWoken"
     ],
     "server/boot/heartbeat.ts": [
       "flipped",
@@ -3477,13 +3450,8 @@
       "risveglio"
     ],
     "server/providers/claude/woken-turn.ts": [
-      "WOKEN_BUFFER_MAX",
-      "WokenSlot",
       "buf",
-      "bufferWoken",
-      "cartelloRisveglio",
-      "drainWoken",
-      "isWokenTurnLine"
+      "cartelloRisveglio"
     ],
     "server/providers/codex.ts": [
       "errObj",
@@ -3760,8 +3728,7 @@
       "adottaTurnoVivo",
       "chatIdempotency",
       "idempotencyKey",
-      "idempotencySlot",
-      "isWoken"
+      "idempotencySlot"
     ],
     "server/routes/context-preview.test.ts": [
       "pathnameParts"
@@ -5518,8 +5485,7 @@
       "NOTA_RITIRO",
       "desc",
       "dopo",
-      "superstite",
-      "testo"
+      "superstite"
     ],
     "tests/e2e/board-feed-reads.spec.ts": [
       "FINESTRA_MS",
@@ -6352,12 +6318,10 @@
       "albero",
       "atteso",
       "bozza",
-      "briciole",
       "cerca",
       "dopo",
       "larghezza2",
       "larghezzaColonna",
-      "manDesc",
       "maniglia",
       "partenza",
       "portaSezione",

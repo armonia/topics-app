@@ -1,6 +1,7 @@
-import { aboveChatNotice } from '../../lib/selectionStyles';
+import { aboveChatRow } from '../../lib/selectionStyles';
 import { ArrowDown } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import '../../lib/i18n-surface-words';
 
 interface ScrollToBottomProps {
   show: boolean;
@@ -33,9 +34,9 @@ export function ScrollToBottom({ show, newCount, onClick, bottomOffset = 0 }: Sc
       // The box is the target, 44 under a finger; the disc inside stays 32. A box and not a
       // `tap-expand` projection: this floats over the transcript, and an area that sticks
       // out of its box would take taps from the rows behind it. The shift keeps the disc
-      // where it was, inside the band the transcript fades in (`JUMP_BUTTON_BAND_PX`).
+      // where it was; the transcript passes behind it, and it has a ground of its own.
       className="group absolute left-1/2 -translate-x-1/2 coarse:translate-y-1.5 z-10 flex h-8 items-center justify-center rounded-full coarse:h-11 coarse:min-w-11"
-      style={{ bottom: aboveChatNotice(bottomOffset + 12) }}
+      style={{ bottom: aboveChatRow(bottomOffset + 12) }}
       title={tr('names.scrollToBottom')}
       aria-label={tr('names.scrollToBottom')}
     >
@@ -67,6 +68,7 @@ interface NewMessageBannerProps {
 }
 
 export function NewMessageBanner({ show, onClick }: NewMessageBannerProps) {
+  const tr = useT();
   if (!show) return null;
 
   return (
@@ -74,7 +76,7 @@ export function NewMessageBanner({ show, onClick }: NewMessageBannerProps) {
       onClick={onClick}
       className="absolute top-2 left-1/2 -translate-x-1/2 z-10 bg-primary text-white text-mini font-medium px-3 py-1 rounded-full shadow-md hover:bg-primary-hover transition-all duration-instant animate-bounce-once"
     >
-      New messages ↓
+      {tr('chat.newMessagesBelow')}
     </button>
   );
 }

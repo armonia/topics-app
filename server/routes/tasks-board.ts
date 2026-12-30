@@ -6,37 +6,31 @@
  * `BoardRouteDeps` under the same name.
  */
 import { boardAutonomy } from "../services/card-autonomy-reading";
-import { refuseArchived } from "./tasks-archived";
+import { conditionalJson } from "../lib/conditional-json";
 import { boardListBody, parseDoneLimit } from "./board-list";
+import { parseFrom } from "../../shared/list-page";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
 import type { AppContext } from "../types";
 import { sharedTurnCeiling } from "../services/turn-ceiling";
 import { currentDispatchBlock, MACHINE_HOT } from "../services/dispatch-block-signal";
 import { titoloMigliore } from "../services/task-title";
-import { isLandedWork, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUEUED_BY_HUMAN, PARKED_STOPPED, pressedADeadQuickReply, type TaskStatus } from "../../shared/board";
+import { NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUEUED_BY_HUMAN, PARKED_STOPPED, type TaskStatus } from "../../shared/board";
 import { findDuplicateGroups } from "../../shared/task-similarity";
-import { landedOnMain } from "./tasks-ci-phase";
 import { createOwnerRoutes } from "./tasks-owners";
-import { approvalIsPersons, isHeld } from "../services/step-owners";
+import { approvalIsPersons } from "../services/step-owners";
 import { parseTaskPatch, unapplicableFieldsBody, type FieldRead } from "./task-patch";
-import { answerRoutedAsk, pendingRoutedAsk, routedAskIsConfirmation, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
+import { type AskRoutingDeps } from "../services/board-ask-routing";
 import { PERSON } from "../services/turn-gate";
-import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
-import { isConfirmReply } from "../lib/outbound-gate";
-import { AUTO_PROJECT_ID, isLandActionLabel, isPublishActionLabel, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
-import { interceptBoardAction } from "../services/board-actions";
-import { gateThenLoadBeforeLand, passQueueGate } from "../services/land-gate";
+import { AUTO_PROJECT_ID, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
+import { passQueueGate } from "../services/land-gate";
 import { createApprovalCiGate } from "../services/approval-merge-group-gate";
-import { isNodeCard } from "../lib/node-card";
 import { archiveGate, archiveNoteOf } from "../services/owner-request";
-import { isSightOkYes, sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
-import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
+import { sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { projectPathOfAnyId } from "../lib/project-identity";
-import { approveDeliveryGuard, DELIVERY_MISSING_CODE, unrecordedWorkReason, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
-import { hasCodeToLand } from "../../shared/board";
+import { createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
 import { stopCauseOf, STOP_CAUSE_HEADER, type StopCause } from "../lib/abort-cause";
@@ -47,20 +41,18 @@ import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator, noteAndWireBlocker } from "../services/card-dedupe";
-import {
-  faultCardTarget, hasSeveralReporters, holdAutomatedClose, placeCureCard, recordReporter, settleCureCard,
-} from "../services/card-cure-project";
+import { faultCardTarget, hasSeveralReporters, holdAutomatedClose, placeCureCard, recordReporter, settleCureCard } from "../services/card-cure-project";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
-import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
+import { resolveRequestSigner } from "../lib/request-signer";
 import { isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { createPersonOkLand } from "../services/person-ok-land";
 import { STAGE_CI } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
 import { parseRequires } from "../services/machine-capabilities";
-import { recordPathEvent } from "../services/landing-path";
 import { createBoardSettingsRoutes } from "./tasks-board-settings";
+import { createBoardFeedbackRoutes } from "./tasks-board-feedback";
 
 /**
  * `?labels=visibile,bugfix` → la lista, filtrata dal vocabolario chiuso. Ciò che
@@ -205,6 +197,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
   const personsApproval = (req: Request, taskId: string): Response | null =>
     !isPersonByInterface(req, ctx.db) && approvalIsPersons(ctx.db, taskId) ? json(personOnlyBody("approving this card"), 403) : null;
   const boardSettingsRoutes = createBoardSettingsRoutes({ ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, fail });
+  const feedback = createBoardFeedbackRoutes({
+    ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, fail,
+    askRouting, landings, filterMedia, checksRedGate, enqueueLand, enterCiPhase, landDirect,
+    publishProject, proposeDeployIfConfigured, sweepRemoteDelivery, capturaConsegna,
+    approvalCi, landAfterPersonOk, personsApproval, requestCardProcessStop, deliveryProbe, priorWorkProbe,
+  });
 
   return async function boardRoutes(req: Request, pathname: string, method: string): Promise<Response | null> {
     // A recurrence body as sent: wrong types become empty values and the service refuses them.
@@ -251,28 +249,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     const actionOrigin = req.headers.get("X-Topics-Action-Origin") === "interface" ? "interface" : "api";
     // Who signs every write on this route; `actor: "human"` stays the permission axis.
     const signer = resolveRequestSigner(req, ctx.db).author;
-
-    /**
-     * The REQUEUE half of an unbound reject: no live session to resume, so
-     * back to `todo` with the same FRESH_SESSION_NOTE the explicit
-     * `board_review reject` writes. Shared by that route (reject with no
-     * `assignedTopicId`) and by the comment route's reject+requeue on a card
-     * in review with nobody to resume — one function, so the two never drift
-     * into reading differently in the thread.
-     */
-    const requeueUnboundReject = (taskId: string, projectId: string): { task: Task; queued: boolean } => {
-      const backInQueue = svc.update({
-        taskId, actor: "human", by: signer, projectId,
-        patch: { status: "todo" }, origin: actionOrigin,
-      });
-      try {
-        svc.addComment({ taskId, author: "system", kind: "service", content: FRESH_SESSION_NOTE });
-      } catch { /* the requeue is what matters */ }
-      broadcastToAll({ type: "task:updated", projectId, task: backInQueue });
-      const queued = backInQueue.status === "todo";
-      if (queued && dispatcher) dispatcher.onEnterTodo(projectId, taskId);
-      return { task: backInQueue, queued };
-    };
 
     /**
      * Stacca l'agente vivo da un task e taglia il suo turno.
@@ -367,9 +343,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // non una colonna in più.
         const archived = params.get("archived") === "1" || params.get("archived") === "true";
         try {
-          return json(boardListBody(svc, {
+          // Revalidated: the board is re-read on task events and mostly answers the same list.
+          return conditionalJson(req, boardListBody(svc, {
             projectId, status: asTaskStatus(status), labels: parseLabelsParam(params.get("labels")),
-            archived, doneLimit: parseDoneLimit(params.get("doneLimit")),
+            archived, doneLimit: parseDoneLimit(params.get("doneLimit")), from: parseFrom(params.get("from")),
           }));
         }
         catch (e) { return fail(e); }
@@ -754,313 +731,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       } catch (e) { return fail(e); }
     }
 
-    const bReview = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId/review");
-    if (bReview && method === "POST") {
-      const body = (await readJSON(req)) as any;
-      const decision = body?.decision === "approve" ? "approve" : body?.decision === "reject" ? "reject" : null;
-      if (!decision) return json({ error: "decision must be 'approve' or 'reject'", code: "invalid_input" }, 400);
-      const archived = refuseArchived(svc.get(bReview.taskId, { projectId: bReview.projectId }), json);
-      if (archived) return archived;
-      // A card a person took is not sent back by an agent either: nothing automatic touches it.
-      // The land and publish labels merge under any decision, a "reject" included.
-      const saysLand = isLandActionLabel(body?.comment) || isPublishActionLabel(body?.comment);
-      if (decision === "approve" || saysLand || isHeld(ctx.db, bReview.taskId)) {
-        const refused = personsApproval(req, bReview.taskId);
-        if (refused) return refused;
-      }
-      // Carried by every accepted answer: what the card's own CI did not measure.
-      let approvalWarning: string | null = null;
-      let force: unknown = body?.force;
-      // An approval passes the queue's gate below; a land asked as a "reject" passes it on its own branch.
-      const queueGate = decision === "approve" ? undefined : approvalCi;
-      const reply = (answer: object, status?: number) => json(approvalWarning ? { ...answer, approvalWarning } : answer, status);
-      // A task with red checks is not accepted by inattention: see
-      // `checksRedGate`, which is the land's gate too.
-      if (decision === "approve") {
-        const gate = await checksRedGate(bReview.projectId, bReview.taskId, body?.force);
-        if (gate) return gate;
-        // "Done for me" means it goes to main. On a board with the CI phase an approval of a card whose
-        // branch is not on main yet is a land: it enters the phase and closes when main confirms it.
-        let cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task;
-        // A UI card (or one whose brief asks for a sight-ok) is not approved through the API until a person
-        // wrote their ok in the thread: no header counts, any API client can send it.
-        {
-          const hold = await sightOkHoldOf(svc.get(bReview.taskId, { projectId: bReview.projectId }), bReview.taskId, opts?.deliveryFiles, sightDelegationFor(svc, bReview.projectId, bReview.taskId));
-          if (hold) return json({ error: hold, code: "visual_ok_missing" }, 409);
-        }
-        // A card in review with no delivery but a `prior_branch` (sent back to the queue, then returned to
-        // review by hand) still holds that work: without the branch the approve skipped the CI phase and
-        // closed `done` with the code off main (card af67140e). Put the branch back; the capture below
-        // reads its commit, and an unreadable branch answers 409.
-        // Before that restore: a card with nothing recorded may hold a LATER round's branch, and putting the
-        // one sent back in its place would approve the old code.
-        if (cur && cur.status === "review" && body?.superseded !== true && !landedOnMain(ctx.db, cur)) {
-          const unrecorded = await unrecordedWorkReason(cur, priorWorkProbe);
-          if (unrecorded) return json({ error: unrecorded, code: DELIVERY_MISSING_CODE }, 409);
-        }
-        if (cur && cur.status === "review" && !cur.deliveryBranch && cur.priorBranch?.trim() && body?.superseded !== true) {
-          svc.setDeliveryBranch(bReview.taskId, cur.priorBranch.trim());
-          cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;
-        }
-        // A card that names a delivery branch closes or lands only over a delivery that exists (card
-        // 09047c0e, 18/12: branch absent on origin, no commit, approved and closed `done` with the work
-        // orphaned elsewhere). `superseded` and a land already witnessed on main are the exceptions; `force`
-        // is not one (it overrides red checks, never a missing delivery). A null commit alone is not a missing
-        // delivery (a reply-only or measure-only card closes as before): it is refused only over earlier code
-        // of the card that main lacks (an earlier branch, `prior_commit`, a PR of its branches, even closed).
-        if (cur && cur.status === "review" && cur.deliveryBranch && body?.superseded !== true && !landedOnMain(ctx.db, cur)) {
-          const reread = () => svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur!;
-          const guard = await approveDeliveryGuard(cur, async () => (await capturaConsegna(bReview.taskId)) ? reread() : null, deliveryProbe, priorWorkProbe);
-          cur = guard.task;
-          if (guard.refusal) return json(guard.refusal, 409);
-        }
-        if (body?.superseded !== true) {
-          const queue = await passQueueGate({ checksRedGate, queueGate: approvalCi }, bReview.projectId, bReview.taskId, force);
-          if ("response" in queue) return queue.response;
-          ({ force, warning: approvalWarning } = queue);
-        }
-        // `force` is the person overriding a red: an explicit gesture, it does not go through the phase's bounce.
-        // An approval WITH a comment is still an approval: it went done and landed straight, past the
-        // phase (2882b9fb, 14/11, main red on the bundle). Only "Landa e pubblica" goes online directly.
-        const said = typeof body?.comment === "string" ? body.comment.trim() : "";
-        // The clock of a real approval: a queue removal older than it is re-armed (`lastApprovalAt`).
-        recordPathEvent(ctx.db, bReview.taskId, "approved");
-        // Why it was approved, when the verdict says so (`review_task`): a comment of the signer, after the gates.
-        const note = typeof body?.note === "string" ? body.note.trim() : "";
-        if (note) {
-          try { svc.addComment({ taskId: bReview.taskId, author: signer, content: note, projectId: bReview.projectId, origin: actionOrigin }); }
-          catch { /* the verdict counts more than its note */ }
-        }
-        // "Already on main" is a merge a land saw, not a deduced `landed` (c2908b93): that one enters the phase.
-        // Merge switch off and code to land: the card waits in review with the land spelled out. Shared by
-        // the normal approve and by `force` (the red-checks override clears the checks gate only, never this).
-        const holdForLand = (c: NonNullable<typeof cur>): Response | null => {
-        const codeToLand = hasCodeToLand(c);
-        if (codeToLand && !isLandActionLabel(said)) {
-          let autoMergeOn = true;
-          try { autoMergeOn = svc.getBoardSettings(bReview.projectId).dispatchAutoMerge; }
-          catch (err) { console.warn("[review] board settings unreadable for", bReview.projectId, err); autoMergeOn = false; }
-          if (!autoMergeOn) {
-            try {
-              svc.addComment({
-                taskId: bReview.taskId, author: "system", kind: "comment",
-                replaces: "Pronta per il land:",
-                content:
-                  "Pronta per il land: il merge automatico è spento per questa board " +
-                  "(impostazioni della board, «Fondi su main quando la card arriva in Done»). " +
-                  `Il lavoro resta sul branch \`${c.deliveryBranch}\`. ` +
-                  "Premi «Landa su main» sulla card per fonderlo: la card chiude da sola quando main lo confermerà.",
-              });
-            } catch { /* the card stays in review below either way */ }
-            const noted = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? c;
-            broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task: noted });
-            return reply(noted, 202);
-          }
-        }
-          return null;
-        };
-        if (cur && cur.status === "review" && cur.deliveryBranch && force === true
-          && body?.superseded !== true && !isPublishActionLabel(said)) {
-          const held = holdForLand(cur);
-          if (held) return held;
-        }
-        if (cur && cur.status === "review" && cur.deliveryBranch && !landedOnMain(ctx.db, cur)
-          && !isPublishActionLabel(said) && force !== true
-          // `superseded` says "this branch will never land": the CI phase would land it (card 619e3a6d,
-          // 15/11, a branch holding a part a verifier had rejected went to the merge queue).
-          && body?.superseded !== true) {
-          // The words go in BEFORE the phase starts: written after, they would read as the person speaking up
-          // during the phase, which stops it. Written twice they are one row (author + content dedupe).
-          if (said && !isLandActionLabel(said)) {
-            try { svc.addComment({ taskId: bReview.taskId, author: signer, content: said, projectId: bReview.projectId, origin: actionOrigin }); }
-            catch { /* the phase is what matters */ }
-          }
-          // The guard above captured the commit and refused a missing delivery: what reaches here has a
-          // commit, or a null commit with no earlier code of the card off main (a reply-only card), which
-          // `enterCiPhase` declines on its own `!deliveryCommit` guard and `holdForLand` lets close.
-          const curForCi = cur;
-          if (enterCiPhase(bReview.projectId, bReview.taskId)) {
-            return reply(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
-          }
-          // `enterCiPhase` declined because this board's merge switch is off (`boardCiMode` reads
-          // `dispatchAutoMerge` before anything else): the card still carries a commit nobody merged.
-          // Falling through to the plain approve below would close it `done` with the work parked on
-          // the branch and only a comment saying so — the drag-to-done path is guarded by
-          // `enqueueLandOnDone` for exactly this switch, this one was not. The card stays in review,
-          // with the land spelled out, same words as that guard's note.
-          // Nothing to land (already on main, superseded, an empty or unfinished branch, a card with no
-          // session) closes as before: `hasCodeToLand` is the SAME reading the client makes for the land
-          // button, so a card never waits in review for a button nobody draws. The words of the land
-          // button are the person asking for the land itself, which `interceptBoardAction` below queues.
-          const held = holdForLand(curForCi);
-          if (held) return held;
-        }
-      }
-      try {
-        const comment = typeof body?.comment === "string" ? body.comment : undefined;
-        // "Landa e pubblica" = go online: accept + merge to main + push (deploy CI).
-        // The agent may offer it at delivery; picking it runs the whole chain.
-        // Publishing is a human PICK (this click), executed server-side — the agent
-        // never pushes. Check BEFORE the land label (this is the superset action).
-        if (isPublishActionLabel(comment)) {
-          const { projectId, taskId } = bReview;
-          // Publishing is landing plus the push: same gate, all the more so
-          // (this is where the work leaves the machine). NO approval here: publishing IS landing plus
-          // pushing, and the land closes the card once main confirms it (`settleLanded`).
-          const gated = await gateThenLoadBeforeLand({ checksRedGate, queueGate, svc, json }, projectId, taskId, body?.force);
-          if ("response" in gated) return gated.response;
-          approvalWarning ??= gated.warning;
-          // Land + push nello STESSO turno di coda: la pubblicazione spinge il
-          // ramo corrente del checkout, quindi non deve mai partire mentre un
-          // altro land ci sta mergiando sopra.
-          // Publishing is the explicit "online now": it skips the CI phase (the push runs the CI on main).
-          // Also the explicit gesture for a CI with NO verdict (docs/board-protocol.md): it carries `force`.
-          const ticket = landDirect(projectId, taskId, { force: true });
-          void landings.whenSettled(taskId)?.then(async (t) => {
-            if (t.phase !== "settled") return; // il land è fallito: ha già parlato lui
-            // …e «settled» vuol dire che il turno di coda è finito senza
-            // eccezioni, non che il lavoro sia atterrato: un land `skipped`
-            // arriva qui identico. Si spinge solo ciò che main ha confermato.
-            const landedNow = svc.get(taskId, { projectId })?.task;
-            if (landedNow?.landingState !== "landed") {
-              svc.addComment({
-                taskId, author: "system",
-                content: "Pubblicazione NON eseguita: il land non è arrivato su main, quindi non c'è niente di nuovo da spingere.",
-              });
-              const cur0 = svc.get(taskId, { projectId })?.task;
-              if (cur0) broadcastToAll({ type: "task:updated", projectId, task: cur0 });
-              return;
-            }
-            const pub = await publishProject(projectId);
-            svc.addComment({
-              taskId, author: "system",
-              content: pub.ok
-                ? `Pubblicato: push di \`${pub.branch}\` su origin (deploy CI dove configurato).`
-                : `Pubblicazione FALLITA: ${pub.error}. Il merge locale (se avvenuto) resta. Ripeti la pubblicazione col bottone Pubblica.`,
-            });
-            const cur = svc.get(taskId, { projectId })?.task;
-            if (cur) broadcastToAll({ type: "task:updated", projectId, task: cur });
-          });
-          const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
-          return reply({ ...queued, landing: ticket }, 202);
-        }
-        // The agent offers "Landa su main" as a quick-reply at delivery; picking
-        // it arrives here as a reject-with-that-text. It is not a rejection and
-        // not an approval: it is the answer to a question the SYSTEM asked, and
-        // the system runs it. The five labels and what each one does live in
-        // `interceptBoardAction`, because the drawer draws the same buttons on
-        // a card that never reached review and they arrive on the comments
-        // route instead of this one.
-        {
-          const intercepted = await interceptBoardAction(
-            {
-              svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, queueGate, json: reply, by: signer, archiveGate: archiveGate(req, ctx.db, svc, { note: body?.note, signer }),
-              teardownTaskBrowserState: opts?.teardownTaskBrowserState,
-              stopCardProcesses: opts?.stopCardProcesses,
-            },
-            { projectId: bReview.projectId, taskId: bReview.taskId },
-            comment,
-            { force },
-          );
-          if (intercepted) return intercepted;
-        }
-        // The rejection text is written HERE first, so the row exists and has
-        // an id before the resume that delivers it. `reviewDecision` writes
-        // the same comment right after and the author+content dedupe makes
-        // that second write a no-op, which is why the review_comment it keeps
-        // is untouched.
-        let rejectCommentId: string | null = null;
-        if (decision === "reject" && comment) {
-          try {
-            rejectCommentId = svc.addComment({
-              taskId: bReview.taskId, author: signer, content: comment,
-              projectId: bReview.projectId, origin: actionOrigin,
-            }).id;
-          } catch { rejectCommentId = null; }
-        }
-        const prevStatus = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task.status;
-        const task = svc.reviewDecision({
-          taskId: bReview.taskId, by: signer, decision, comment,
-          projectId: bReview.projectId, origin: actionOrigin,
-        });
-        if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(bReview.taskId);
-        broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task });
-        // Reject re-kicks the SAME agent tab with the human's feedback (a
-        // "Serve te" answer routes through here too), so the conversation
-        // resumes instead of a fresh agent spawning. reviewDecision already
-        // moved it back to in_progress.
-        // A card a NODE delivered is the exception: its run is closed and its work (the branch) lives on
-        // that node, so resuming the topic bound to it starts an agent HERE, on this Mac, where the branch
-        // is not ("the work is on the node, not here"). It goes back to todo, where the dispatcher launches
-        // it again on its node with the thread (the comments route already does this for the same card).
-        // The bounce cap can refuse the reject: the card stays in review, with nothing to resume or requeue.
-        const sentBack = decision === "reject" && task.status === "in_progress";
-        if (dispatcher && sentBack && task.assignedTopicId && !isNodeCard(ctx.machineStore, task)) {
-          dispatcher.resume(bReview.taskId, comment ?? "", rejectCommentId ? { commentIds: [rejectCommentId], origin: PERSON } : { origin: PERSON })
-            .catch((err) => console.warn(`[Tasks] resume after reject failed for ${bReview.taskId}:`, err));
-        } else if (dispatcher && sentBack) {
-          // No session to resume: the binding was released (a restart with
-          // dispatch off, a requeue) before the human rejected. Left here the
-          // card sits in_progress with nobody on it and nothing that will ever
-          // claim it: `resume` returns on a missing topic, and the reconcile
-          // skips a card with no dispatch chip. Read on 2026-09-04, four cards
-          // at once, 40 minutes each before anyone noticed. Back to todo, where
-          // the dispatcher claims it fresh with the thread (feedback included).
-          try {
-            const { task: backInQueue } = requeueUnboundReject(bReview.taskId, bReview.projectId);
-            return json(backInQueue);
-          } catch (err) {
-            console.warn(`[Tasks] requeue after unbound reject failed for ${bReview.taskId}:`, err);
-          }
-        }
-        // Approve = ACCEPT the task only (→ done, dependents claimable). It no
-        // longer merges/builds/reaps "da sotto": landing is now an EXPLICIT step
-        // — the agent's "Landa su main" option above, or POST …/land.
-        // CHIUSA APPOSTA SENZA LANDARE, e la card deve poterlo dire.
-        //
-        // Un `approve` che non atterra lascia la card `unlanded` con un commit
-        // vero: da fuori e' identico a una dimenticanza, quindi accende il chip
-        // «non su main» e il contatore rosso in cima alla board, per sempre.
-        // Misurato il 18/08/2026: tre card chiuse deliberatamente — due il cui
-        // ramo portava il doppione di un cancello gia' su main, una in cui fra
-        // due rimedi allo stesso guasto era stato scelto l'altro — tutte e tre
-        // contate come debito. Un debito che nessuno intende pagare rende
-        // inguardabile il contatore di quelli veri.
-        //
-        // `superseded: true` e' un gesto ESPLICITO di chi rivede, non una
-        // deduzione: nessuno puo' sapere dal repo se un ramo fuori da main sia
-        // stato scartato o dimenticato. L'audit poi non lo tocca piu'.
-        if (decision === "approve" && body?.superseded === true) {
-          try {
-            svc.recordLandingState({
-              taskId: bReview.taskId, state: "superseded", checkedAt: new Date().toISOString(),
-            });
-          } catch { /* la decisione conta piu' del suo timbro */ }
-          // The one review door that says out loud "these branches will never
-          // land": the drafts they opened and the branches they pushed go with
-          // them, all of them, with no `landed` to spare.
-          // A plain approval does not come through here, and must not - its
-          // branch still holds work nobody has merged.
-          void sweepRemoteDelivery(bReview.projectId, bReview.taskId,
-            "Closed by the Topics board: the card was approved as superseded, this branch will not land.")
-            .catch((err) => console.warn(`[land] remote cleanup after a superseded approval failed for ${bReview.taskId}:`, err));
-        }
-        if (dispatcher && decision === "approve" && task.status === "done") {
-          dispatcher.onBlockerDone(bReview.taskId);
-          // Accepted (not landed): the preview server is no longer needed.
-          void opts?.teardownPreview?.(bReview.taskId).catch(() => {});
-        }
-        // Post-approve deploy PROPOSAL (never automatic): a board with
-        // `deployCommand` set gets a comment + "Deploya ora" button here, the
-        // same edge `enqueueLandOnDone` watches for the land side. No-op when
-        // the board has no command configured.
-        if (decision === "approve" && task.status === "done") {
-          proposeDeployIfConfigured(bReview.projectId, bReview.taskId);
-        }
-        return reply(task);
-      } catch (e) { return fail(e); }
-    }
+    // The review decision: `tasks-board-feedback.ts`.
+    const reviewAnswer = await feedback.review(req, pathname, method, { signer, actionOrigin });
+    if (reviewAnswer !== undefined) return reviewAnswer;
 
     // POST /api/boards/:projectId/tasks/:taskId/land — explicit landing (merge
     // the branch to main, reap the worktree, rebuild the client if it changed).
@@ -1221,288 +894,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       return json({ ok: true, text: migliore, before: t.text });
     }
 
-    // A card an AGENT delivered to review has a pending review approval; one a
-    // person moved to review by hand never had a run, so there is nothing to
-    // requeue and a comment on it stays a note (tests/e2e/board-comment-live-update).
-    const hasPendingDelivery = (taskId: string): boolean => {
-      try {
-        return !!ctx.db.query(
-          "SELECT 1 FROM approvals WHERE task_id = ? AND approval_type = 'review' AND status = 'pending' LIMIT 1",
-        ).get(taskId);
-      } catch { return false; }
-    };
-
-    const bComments = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId/comments");
-    if (bComments && method === "POST") {
-      const body = (await readJSON(req)) as any;
-      try {
-        let delivery: import('../../shared/task-comment-ack').TaskCommentAcknowledgement['delivery'] = 'note';
-        // Only the interface writes a person's row: an agent credential or an unmarked caller never reads as a person's ok.
-        const commentAuthor = signer;
-        // Read BEFORE the comment is saved: the yes below has to know whether this card was still waiting for one.
-        let sightOkWanted: string | null = null;
-        // AN AGENT'S YES ON A CARD IN REVIEW IS REFUSED, NOT SAVED. It can never be the sight-ok
-        // (only a person's word is), and saved as a plain comment it read as feedback: reject and
-        // resume. On 15/12 an "ok" typed from the browser pane sent seven cards back to their agents
-        // (card 0f97cbaa). An open question on the card is the exception: there the yes is an answer.
-        if (commentAuthor !== PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
-          const card = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
-          const target = (dispatcher ? svc.boundRootOf(bComments.taskId) : null)?.id ?? bComments.taskId;
-          if (card && card.status === "review" && !card.parentTaskId && !isLandedWork(card) && !card.archived && !pendingRoutedAsk(target)) {
-            return json({
-              error: "an ok written by an agent is not a person's sight-ok: nothing was saved and the card stays in review. Ask the person (ask_user_question with approve_task_ids on the option) or let them write it on the card",
-              code: "agent_ok_refused",
-            }, 403);
-          }
-        }
-        if (commentAuthor === PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
-          const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
-          if (got?.task.status === "review" && !got.task.parentTaskId && !isLandedWork(got.task) && !got.task.archived && !pendingRoutedAsk((dispatcher ? svc.boundRootOf(bComments.taskId) : null)?.id ?? bComments.taskId) && !isPersonByInterface(req, ctx.db)) return json(personOnlyBody("the sight-ok"), 403);
-          sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
-          // A plain yes on a card in review is never feedback, whether or not the card waited for a sight-ok or a
-          // person already decided its land: it lands the card instead of rejecting it and resuming the agent.
-          // On 13/12 an "ok" on server-only cards (2e686774, f7778c9f) sent them back to in_progress.
-          if (!sightOkWanted && got?.task.status === "review") sightOkWanted = "plain yes";
-        }
-        const comment = svc.addComment({
-          taskId: bComments.taskId, author: commentAuthor, content: body?.content,
-          mentions: Array.isArray(body?.mentions) ? body.mentions : undefined,
-          media: filterMedia(body?.media),
-          projectId: bComments.projectId, origin: actionOrigin,
-          // THE GESTURE BELONGS ON THE ROW, not only in this handler.
-          //
-          // Until 2026-09-12 `quiet` existed solely as the early return a few
-          // lines below: the agent stayed asleep, and the stored row came out
-          // identical to a reply. A reader coming back to the thread could no
-          // longer tell them apart - and `pendingQuestionComment` stops at the
-          // first human word, so a note left under an open question took its
-          // buttons away. Card f5805e88.
-          quiet: body?.quiet === true,
-          // An agent's words are a note between agents unless it says a person
-          // must read them (`forPerson`) or it asks with options.
-          agentNote: commentAuthor !== PERSON_SIGNER && body?.forPerson !== true,
-        });
-        const task = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
-        broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task });
-        // `quiet` = il commento è una ANNOTAZIONE, non una consegna all'agent.
-        //
-        // Tutto ciò che viene dopo questa riga esiste per DARE il commento a
-        // chi lavora: la risposta a una domanda aperta, e per un task in
-        // review il reject+resume che rimette la card in In Progress. È il
-        // comportamento giusto per «rispondi all'agent», ed è l'unico che
-        // c'era: chi voleva solo lasciare traccia di aver verificato una
-        // consegna la rigettava senza saperlo, perché il bottone diceva
-        // «Commenta» e faceva un'altra cosa.
-        //
-        // Con `quiet` il commento si salva e si trasmette (le due righe qui
-        // sopra restano: la nota si vede sulla card e su ogni device) e la
-        // rotta si ferma. Nessun reviewDecision, nessun resume, per qualunque
-        // stato del root — il gesto quieto è quieto anche quando il task è in
-        // corso o quando c'è una domanda in sospeso, perché una nota non è la
-        // risposta a una domanda che nessuno ha detto di voler chiudere.
-        if (body?.quiet === true) return json({ ...comment, delivery }, 201);
-        // C'È UNA DOMANDA APERTA SU QUESTO TASK? Allora questo commento è la
-        // RISPOSTA, e va a chi sta fermo ad aspettarla — che può essere il
-        // coordinatore o una delle sue sessioni di lavoro. La consegna sblocca
-        // quel rendez-vous e il turno riparte da solo: nessun tab da aprire,
-        // nessun re-kick.
-        //
-        // ESCE QUI E NON PROSEGUE. Il blocco sotto è la strada dei commenti
-        // normali, e per un task in review passa da `reviewDecision(reject)`:
-        // su una sessione che sta già aspettando questa risposta sarebbe un
-        // secondo canale che dice la stessa cosa in un altro modo, cioè la
-        // risposta consegnata due volte.
-        //
-        // AND THE ANSWER NAMES THE QUESTION. `answerTo` is the id of the
-        // comment the person clicked: if that is no longer the open question,
-        // the yes is NOT delivered. Without this comparison a consent read on
-        // one message sent another - two sessions of one task open two
-        // confirmations, and the registry is keyed by TASK. A caller that
-        // sends no `answerTo` (an older route, a comment written by hand)
-        // answers the open question, which is the only one there can be: a
-        // second question on a card that already has a live one is refused
-        // upstream.
-        //
-        // AND A CLICK ON A BLOCK THAT IS NO LONGER ANSWERABLE IS NOT SILENCE.
-        // When there is no open question at all, `answerTo` still names a
-        // quick-reply block the person could see and press: the rendez-vous
-        // behind it died (the send was refused and took its entry, the turn
-        // was interrupted) while the comment kept its buttons. Left to fall
-        // through, "Conferma" became an ordinary comment that re-kicked the
-        // agent, and the card said nothing - measured, the person had every
-        // reason to believe they had confirmed. Decided here, said after the
-        // board actions below, which are quick replies of their own.
-        let deadQuestionClick = false;
-        {
-          const root = dispatcher ? svc.boundRootOf(bComments.taskId) : null;
-          const target = root?.id ?? bComments.taskId;
-          const answerTo = typeof body?.answerTo === "string" ? body.answerTo : undefined;
-          const open = pendingRoutedAsk(target);
-          const text = typeof body?.content === "string" ? body.content : "", mayConfirm = !isConfirmReply(text) || isPersonByInterface(req, ctx.db); // no signature on a send
-          // A MAIL WAITING IN THE REGISTER is answered from its row: after a
-          // restart nobody polls for this question any more, and the yes still
-          // belongs to the message it was asked about (lib/outbound-mail-ledger.ts).
-          if (mayConfirm && !open && answerPendingMailFromThread(answerTo, text)) {
-            return json({ ...comment, delivery: 'answered' });
-          }
-          if (!open && answerTo) {
-            deadQuestionClick = pressedADeadQuickReply(
-              svc.get(bComments.taskId, { projectId: bComments.projectId })?.comments,
-              answerTo,
-              text,
-            );
-          }
-          if (open && (mayConfirm || !routedAskIsConfirmation(target))) {
-            const outcome = answerRoutedAsk(askRouting, target, String(body?.content ?? ""), { askId: answerTo });
-            if (outcome.delivered) return json({ ...comment, delivery: 'answered' });
-            if (outcome.stale) {
-              // THE CARD SAYS SO. The comment is already saved, so without
-              // this line the person clicked "Conferma" and nothing visible
-              // happened: they would believe they had confirmed.
-              try {
-                svc.addComment({
-                  taskId: bComments.taskId,
-                  author: "system",
-                  content: "Questa risposta era per una domanda che non e' piu' quella aperta su questa card: non e' stata consegnata e non e' partito niente. La domanda aperta adesso e' un'altra.",
-                  projectId: bComments.projectId,
-                  origin: actionOrigin,
-                });
-                const aggiornata = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
-                if (aggiornata) broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: aggiornata });
-              } catch { /* the line is an explanation: it never fails the saved comment */ }
-              return json({ ...comment, delivery: 'note' });
-            }
-          }
-        }
-        // A SYSTEM LABEL CLICKED FROM THE DRAWER IS AN UPDATE, NEVER A TURN.
-        // The quick replies of an open question are now drawn in every column,
-        // so «Landa su main» (and the four parked-subtask answers) can arrive
-        // on THIS route instead of the review one. Left to fall through, the
-        // block below would hand the label's text to the agent and pay a whole
-        // turn to move two cards. After `quiet` and after the routed
-        // rendez-vous, because both of those are answers to somebody waiting.
-        {
-          const root = dispatcher ? svc.boundRootOf(bComments.taskId) : null;
-          const label = typeof body?.content === "string" ? body.content : "";
-          if (isLandActionLabel(label) || isPublishActionLabel(label)) {
-            const refused = personsApproval(req, root?.id ?? bComments.taskId);
-            if (refused) return refused;
-          }
-          const intercepted = await interceptBoardAction(
-            {
-              svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, queueGate: approvalCi, json, by: signer, archiveGate: archiveGate(req, ctx.db, svc, { note: body?.note, signer }),
-              teardownTaskBrowserState: opts?.teardownTaskBrowserState,
-              stopCardProcesses: opts?.stopCardProcesses,
-            },
-            { projectId: bComments.projectId, taskId: root?.id ?? bComments.taskId },
-            typeof body?.content === "string" ? body.content : "",
-            { force: body?.force },
-          );
-          if (intercepted) return intercepted;
-        }
-        // A PERSON'S YES ON A CARD WAITING FOR THE SIGHT-OK LANDS IT. The comment above is that ok
-        // (`hasSightOk` reads it); falling through would reject and resume the agent, whose
-        // re-delivery moves `review_at` past it, so the ok never counted (card afc2db15). Same path
-        // as the land button: the card stays in review and the land closes it.
-        if (sightOkWanted && task && task.status === "review" && !task.parentTaskId && !isLandedWork(task) && !task.archived) {
-          const landed = await landAfterPersonOk(bComments.projectId, bComments.taskId, actionOrigin);
-          return json({ ...comment, delivery: 'note', ...(landed.landing ? { landing: landed.landing } : {}) }, 201);
-        }
-        if (deadQuestionClick) {
-          try {
-            svc.addComment({
-              taskId: bComments.taskId,
-              author: "system",
-              content: DEAD_QUESTION_LINE,
-              projectId: bComments.projectId,
-              origin: actionOrigin,
-            });
-            const aggiornata = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
-            if (aggiornata) broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: aggiornata });
-          } catch { /* the line is an explanation: it never fails the saved comment */ }
-          return json({ ...comment, delivery: 'note' });
-        }
-        // Answering on a STEP is answering the agent: when the subtree's
-        // dispatch root sits in review ("serve te"), a human comment anywhere
-        // under it re-kicks the same agent tab with the step reference — the
-        // specific reply lives on the step's own thread, not necessarily on
-        // the main task's. Best-effort: the comment above is already saved.
-        try {
-          const isStep = !!task?.parentTaskId;
-          // A ROOT CARD IN REVIEW WITH NO SESSION TO RESUME is exactly what
-          // an unbound `board_review reject` requeues (the `else if` branch
-          // on the review route above): either a NODE delivered it
-          // (`isNodeCard`, which needs that machine's row to still answer at
-          // a `base_url` — a stale local row of this Mac is not a node) or a
-          // local session was released before the comment arrived (no
-          // `assignedTopicId`). `reviewDecision` settles the pending approval
-          // as `rejected` — not the `expired` a plain status patch leaves —
-          // and `requeueUnboundReject` is the SAME function the explicit
-          // reject calls, so the two paths read the same in the thread. ROOT
-          // ONLY: see the `else` below for why a STEP never takes this
-          // branch.
-          if (dispatcher && !isStep && task && task.status === "review" && !isLandedWork(task) && !task.archived
-              && (isNodeCard(ctx.machineStore, task) || (!task.assignedTopicId && hasPendingDelivery(task.id)))) {
-            const rejected = svc.reviewDecision({
-              taskId: task.id, by: signer, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
-            });
-            broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: rejected });
-            if (rejected.status === "in_progress" && requeueUnboundReject(task.id, bComments.projectId).queued) delivery = 'queued';
-          } else {
-            // A human comment on a dispatched task is DELIVERED to the agent, not
-            // left as an unread note. Two live cases, both through resume():
-            //  • review       → the agent is waiting: reject-with-text re-kicks it;
-            //  • in_progress   → the agent is working: resume() BUFFERS the message
-            //    mid-turn (pendingResume) and hands it over at the next turn
-            //    boundary; if idle it continues immediately. This is the
-            //    Claude-Code steering path — add a message while it runs and it
-            //    picks it up.
-            // …UNLESS THAT CARD IS ALREADY ON MAIN. The reject that re-kicks the
-            // agent also wipes `landing_state`, so a comment on a landed card
-            // (or on one of its steps) put an agent back to work over merged
-            // content AND made the card stop saying it had landed. The comment
-            // is already saved and broadcast above: on a landed card it stays a
-            // note, and the card stays in review, where it is approvable.
-            // A STEP NEVER REQUEUES ON ITS OWN: nothing dispatches a non-root
-            // `todo` (the tick and `onEnterTodo` both read only root cards), so
-            // a step with no live session to resume stays a `note` here, never
-            // a `queued` that resumes nobody. The only thing a step's comment
-            // can wake is its dispatch ROOT (`boundRootOf`, which climbs
-            // through parents to the nearest one with a topic) — same target a
-            // step's comment already woke before this fix, and the only
-            // outcome this branch gives a step: resume the root, or an honest
-            // `note` when the root has no topic either.
-            const root = dispatcher ? svc.boundRootOf(bComments.taskId) : null;
-            if (dispatcher && root && root.assignedTopicId && !isLandedWork(root) && !root.archived
-                && (root.status === "review" || root.status === "in_progress")) {
-              if (root.status === "review") {
-                const rejected = svc.reviewDecision({
-                  taskId: root.id, by: signer, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
-                });
-                broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: rejected });
-                // Refused by the bounce cap: the comment stays a note.
-                if (rejected.status !== "in_progress") return json({ ...comment, delivery }, 201);
-              }
-              const text = typeof body?.content === "string" ? body.content : "";
-              let msg = root.id === bComments.taskId
-                ? text
-                : `Commento sul tuo sottotask "${(task?.text ?? "").slice(0, 60)}" (id=${bComments.taskId}): ${text}`;
-              // Attachments ride along as disk paths — the agent reads them
-              // directly (screenshots, docs, mockups the human dropped in).
-              if (comment.media.length) msg += `\nAllegati (file su disco, leggili): ${comment.media.join(" ")}`;
-              // The envelope carries the id of the comment it delivers: those
-              // words are already a row in the thread, and the anchor is what
-              // lets a reader draw them once instead of twice.
-              dispatcher.resume(root.id, msg, { commentIds: [comment.id], origin: PERSON })
-                .catch((err) => console.warn(`[Tasks] resume after comment failed for ${root.id}:`, err));
-              delivery = 'queued';
-            }
-          }
-        } catch { /* the root may have moved meanwhile */ }
-        return json({ ...comment, delivery }, 201);
-      } catch (e) { return fail(e); }
-    }
+    // The answers to the card's questions and the comment thread: `tasks-board-feedback.ts`.
+    const commentAnswer = await feedback.comments(req, pathname, method, { signer, actionOrigin });
+    if (commentAnswer !== undefined) return commentAnswer;
 
     const bItem = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId");
     if (bItem) {

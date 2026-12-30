@@ -33,7 +33,7 @@ export const MAIL_WAIT_TOOLS = [
 },
 {
   name: "cancel_mail_wait",
-  description: "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+  description: "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
   inputSchema: { type: "object", properties: { wait_id: { type: "string", description: "The id wait_for_mail returned." } }, required: ["wait_id"] },
   annotations: WRITE_HINTS,
 },

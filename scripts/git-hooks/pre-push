@@ -23,6 +23,8 @@
 # commits being published are still "unpushed", so without them every push
 # reported its own payload as a leftover. It gets them as `--in-push <sha>`,
 # never on stdin - see the head of check-repo-pulito.ts.
+# The server's `git push`/`pull` carries its GitHub token: the branch's scripts do not get it.
+unset GH_TOKEN
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 command -v bun >/dev/null 2>&1 || exit 0
 

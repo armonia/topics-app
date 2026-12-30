@@ -7,6 +7,7 @@ import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { unfoldProfile } from "./helpers/profile-panel";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -214,7 +215,7 @@ test.describe.serial("Chat", () => {
     await openTestChat(page);
 
     // Il testo si prende la riga; sotto, la riga dei controlli: «+», i
-    // permessi, e in coda microfono e invio. La graffetta non è più un bottone
+    // permessi, e in coda un posto solo: il microfono, poi l'invio. La graffetta non è più un bottone
     // sciolto — sta nel «+», che è l'unico posto da cui si aggiunge qualcosa
     // alla conversazione. Il microfono sì: è la seconda strada per riempire il
     // campo, e sta dove il campo finisce di riempirsi.
@@ -231,9 +232,8 @@ test.describe.serial("Chat", () => {
     await expect(
       page.getByRole("button", { name: /Autonomia/ })
     ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: /Invia il messaggio/ })
-    ).toBeVisible({ timeout: 5_000 });
+    // One place for two gestures: Send comes with the first character.
+    await expect(page.getByRole("button", { name: /Invia il messaggio/ })).toHaveCount(0);
 
     // …e la graffetta è dentro il «+», con la sua scorciatoia.
     await addMenu.click();
@@ -369,7 +369,7 @@ test.describe("Chat — Rich Content Rendering", () => {
     // `.first()` per la STESSA ragione dichiarata tre righe sopra: i due diff
     // renderizzati (history mock + streamed send) portano due Apply, e senza
     // `.first()` lo strict mode fa esplodere il locator.
-    await expect(page.getByRole("button", { name: /Apply/ }).first()).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("button", { name: /Applica/ }).first()).toBeVisible({ timeout: 5_000 });
   });
 });
 
@@ -860,8 +860,8 @@ test.describe("Conversation pack (CHAT-CONV)", () => {
 
       // The effort lives in the session profile panel (card 2e4d42e3).
       const trigger = page.getByTestId("session-profile-pill");
-      await expect(trigger, "the composer offers a config control").toBeVisible({ timeout: 10_000 });
-      await trigger.click();
+      await expect(modelDoor(page), "the composer offers a config control").toBeVisible({ timeout: 10_000 });
+      await clickModel(page);
 
       const panel = page.getByTestId("session-profile-panel");
       await expect(panel).toBeVisible({ timeout: 5_000 });

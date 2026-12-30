@@ -21,6 +21,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { openBoardSettings } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -77,7 +78,6 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
-const gear = (page: Page) => page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch");
 
 /** The per-board settings sit in a fold that starts closed. */
 async function openThisBoardFold(page: Page) {
@@ -90,7 +90,7 @@ async function openChannel(page: Page) {
   await stubBridge(page);
   await page.goto("/");
   await openBoard(page);
-  await gear(page).click();
+  await openBoardSettings(page);
   await openThisBoardFold(page);
 }
 
@@ -144,7 +144,7 @@ test.describe("Project channel view", () => {
 
     await page.reload();
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openThisBoardFold(page);
     await expect(rows).toHaveText([/#team-alpha/, /#team-beta/]);
     await expect(page.getByTestId("project-channel-messages")).toContainText("Bob");

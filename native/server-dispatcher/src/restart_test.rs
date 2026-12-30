@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::fake::{with_engine, Fake};
 use crate::ports_resume::FakeResume;
+use crate::support::REJECTION_RESUME_NOTE;
 use crate::types::ResumeOpts;
 
 const CARDS: [&str; 3] = ["c1", "c2", "c3"];
@@ -330,4 +331,62 @@ fn the_chain_check_leaves_a_delivery_being_measured_alone() {
         engine.reconcile(false).await;
     });
     assert_eq!(*held.lock().unwrap_or_else(PoisonError::into_inner), json!(["measured"]));
+}
+
+#[test]
+fn a_rejected_card_waiting_for_a_seat_keeps_one_row_across_restarts() {
+    let fake = Fake::new();
+    fake.state().global_cap = json!({ "auto": false, "max": 1 });
+    fake.other::<crate::ports_tick::FakeMachine>().readings().checks_running = Some(1);
+    add_at_work(&fake, "c1", "queued");
+    fake.state().cards["c1"]["pendingReopen"] = json!({ "text": "the total line is missing", "commentIds": [] });
+    for _ in 0..5 {
+        with_engine(fake.clone(), |engine, fake| async move {
+            engine.reconcile(true).await;
+            settle().await;
+            assert!(turns(&fake).is_empty());
+        });
+    }
+    let notes = fake.state().comments["c1"].iter().filter(|c| c["content"] == REJECTION_RESUME_NOTE).count();
+    assert_eq!(notes, 1);
+}
+
+/// How many rows of the thread carry `words`.
+fn rows_saying(fake: &Fake, id: &str, words: &str) -> usize {
+    fake.state().comments[id].iter().filter(|c| c["content"].as_str().is_some_and(|text| text.contains(words))).count()
+}
+
+/// @covers THREAD-08
+#[test]
+fn an_open_question_keeps_one_row_across_passes_more_than_three_minutes_apart() {
+    let fake = Fake::new();
+    add_at_work(&fake, "c1", "working");
+    fake.other::<FakeResume>().open_questions.lock().unwrap_or_else(PoisonError::into_inner).insert(SESSION.into());
+    with_engine(fake.clone(), |engine, fake| async move {
+        engine.reconcile(true).await;
+        for _ in 0..2 {
+            fake.advance(4 * 60_000);
+            engine.reconcile(false).await;
+        }
+        settle().await;
+        assert!(turns(&fake).is_empty());
+    });
+    assert_eq!(rows_saying(&fake, "c1", "una tua risposta"), 1);
+}
+
+/// @covers THREAD-09
+#[test]
+fn a_card_held_by_the_switch_keeps_one_row_across_restarts() {
+    let fake = Fake::new();
+    fake.state().board_settings["autoDispatch"] = json!(false);
+    add_at_work(&fake, "c1", "working");
+    for _ in 0..3 {
+        fake.advance(35 * 60_000);
+        with_engine(fake.clone(), |engine, fake| async move {
+            engine.reconcile(true).await;
+            settle().await;
+            assert!(turns(&fake).is_empty());
+        });
+    }
+    assert_eq!(rows_saying(&fake, "c1", "Dispatch spento"), 1);
 }

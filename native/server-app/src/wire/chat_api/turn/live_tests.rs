@@ -3,10 +3,10 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
-use topics_server_providers::registry::ports::{ProviderFactory, ProviderHolds, RegistrySettings};
-use topics_server_chat_api::ports::AbortPorts;
+use topics_server_chat_api::ports::{AbortPorts, StreamPorts};
 use topics_server_providers::{AbortReason, Capability, ChatMessage, CompletionOptions, CompletionResult, ProviderError, SendOutcome};
 
+use crate::wire::chat_api::test_provider::only_provider;
 use super::*;
 
 /// `alive`: what it answers about its process, `None` for one that cannot tell.
@@ -53,32 +53,6 @@ impl Provider for Fake {
     }
 }
 
-struct Makes(Arc<Fake>);
-
-impl ProviderFactory for Makes {
-    fn create(&self, _: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
-        Ok(self.0.clone())
-    }
-    fn update(&self, _: &Arc<dyn Provider>, _: &ProviderConfig) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl RegistrySettings for Makes {
-    fn ai_provider(&self) -> Option<String> {
-        None
-    }
-    fn agent_runtime(&self) -> String {
-        "cli".into()
-    }
-}
-
-impl ProviderHolds for Makes {
-    fn is_held(&self, _: &str) -> bool {
-        false
-    }
-}
-
 /// The server of `sender_tests`, with the fake as its only provider.
 pub(super) async fn with_fake(name: &str) -> (Arc<App>, Arc<Fake>) {
     let app = server(name).await;
@@ -88,11 +62,7 @@ pub(super) async fn with_fake(name: &str) -> (Arc<App>, Arc<Fake>) {
 
 pub(super) fn fake_on(app: &App) -> Arc<Fake> {
     let fake = Arc::new(Fake::default());
-    let makes = Arc::new(Makes(fake.clone()));
-    let registry = Registry::new(makes.clone(), makes.clone(), makes);
-    registry.register(&ProviderConfig::new("openai")).expect("fake");
-    registry.set_default("fake").expect("default");
-    app.services.swap(Arc::new(registry));
+    only_provider(app, fake.clone());
     fake
 }
 
@@ -246,6 +216,34 @@ async fn archiving_a_chat_that_waits_for_an_answer_stops_its_turn_and_keeps_the_
     }
 }
 
+/// The board's card answers through the review route: an agent stopped on its question must hear it there, because a
+/// resume waits for the end of the turn and the turn waits for the answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_from_a_card_in_review_reaches_the_agent_that_waits_for_it() {
+    use crate::wire::{chat_around::outbound::route_on_card, tasks::Board};
+    use topics_server_shared::server::ask_user_bridge::{AskUserBridge, AskUserBridgeOptions};
+    use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
+    let (app, _fake) = with_fake("live-card-answer").await;
+    sql(&app, "INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('t1', 'p', 'A card', 'review', 'b', 'x', 'x')".into()).await;
+    let (board, asks, bridge) = (app.services.get::<Board>(), app.services.get::<RoutedAsks>(), app.services.get::<AskUserBridge>());
+    bridge.begin_ask("topic:b", None, Some("When?"));
+    let asked = vec![
+        json!({ "question": "When?", "header": "when", "class": "decision", "options": [{ "label": "At 18", "description": "the night before" }, "At 9"] }),
+        json!({ "question": "New ones too?", "header": "who", "class": "decision", "options": ["Yes", "No"] }),
+    ];
+    let routed = tokio::task::block_in_place(|| route_on_card(&app.ctx, &board, &asks, "topic:b", asked)).expect("route").expect("the chat has a card");
+    assert!(routed.shown, "control: the questions are on the card");
+    let (told, heard) = std::sync::mpsc::channel();
+    bridge.wait_for_answer("topic:b", AskUserBridgeOptions { timeout_ms: Some(600_000), ..Default::default() }, move |end| drop(told.send(end.ok().map(|a| json!(a)))));
+    let words = "When?\n\u{2192} At 18 (the night before)\n\nNew ones too?\n\u{2192} No";
+    let (status, card) = ask(&app, "POST", "/api/boards/p/tasks/t1/review", &[("x-topics-action-origin", "interface".to_string())], json!({ "decision": "reject", "comment": words })).await;
+    assert_eq!((status, &card["status"]), (200, &json!("review")), "{card}");
+    assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(5)), Ok(Some(json!({ "when": "At 18", "who": "No" }))));
+    assert!(asks.pending("t1").is_none(), "the question is over");
+    let said = app.ctx.db.read_blocking(|db| db.query_row("SELECT content FROM task_comments WHERE task_id = 't1' AND author = 'user'", [], |r| r.get::<_, String>(0))).expect("thread");
+    assert_eq!(said, words);
+}
+
 /// A tool event used to rewrite the whole row, twice: a turn cost its length squared.
 /// Counted by the database, whichever connection writes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -304,4 +302,29 @@ async fn the_tools_of_a_long_turn_do_not_rewrite_its_row_at_every_event() {
     assert!(app.services.get::<topics_server_chat::api::TurnBodyFlushers>().flush(key));
     let body = StreamPorts::read_row_body(&ports, &row).expect("body");
     assert_eq!((tools(&row), &body["content"]), (62, &json!("said")));
+}
+
+/// The final write of an answer is refused while another holds the database: it
+/// is owed, not lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_final_write_the_database_refused_lands_once_it_is_free() {
+    let (app, _) = with_fake("live-busy-final").await;
+    let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
+    ports.db("short wait", |db| db.busy_timeout(Duration::from_millis(50)));
+    let row = "INSERT INTO messages (id, session_key, role, content, timestamp, partial) VALUES ('r1', 'topic:b', 'assistant', '', '2026-01-01', 1)";
+    app.ctx.db.write(move |db| db.execute_batch(row)).await.expect("row");
+    let path = app.ctx.db.read_blocking(|db| Ok(db.path().expect("file").to_string())).expect("path");
+    let holder = topics_server_core::rusqlite::Connection::open(path).expect("second connection");
+    holder.execute_batch("BEGIN IMMEDIATE").expect("held");
+
+    let patch = json!({ "content": "the answer", "clearsPartial": true });
+    assert!(StreamPorts::update_message(&ports, "topic:b", patch, Some("r1")).is_none());
+    holder.execute_batch("COMMIT").expect("released");
+    for _ in 0..200 {
+        if answer(&app) == ("the answer".to_string(), false) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("never written: {:?}", answer(&app));
 }

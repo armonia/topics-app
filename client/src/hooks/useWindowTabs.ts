@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { Topic } from '../types';
 import { usePaneStore } from '../state/pane/store';
 import { isLiveSpaceId, resolvePaneSpace } from '../state/pane/reducers/spaces';
-import { DEFAULT_SPACE_ID, type Pane } from '../state/pane/types';
+import { DEFAULT_SPACE_ID, type Pane, type PaneType } from '../state/pane/types';
 import { flushPaneStoreNow } from '../state/pane/middleware';
 import { spaceWindowsNow } from '../state/windowPresence';
 import { expectWindow, giveUpWindow, learnShell, windowsSettled } from '../state/tornOffWindows';
@@ -25,8 +25,10 @@ import { currentWindowLabel, tauriInvoke } from '../lib/shell/tauri';
 import { spaceWindowId } from '../lib/windowRole';
 import {
   GO_TO_PANE_EVENT, SHOW_PANE_EVENT, canMoveTabs, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, savedWindows, showPaneInWindow, splitSaved, windowHolding,
-  type SavedFrame, type ShowPaneDetail,
+  type GoToPaneDetail, type ProjectRequest, type SavedFrame, type ShowPaneDetail,
 } from '../lib/windowTabs';
+import { landFlight } from '../lib/tabFlight';
+import { focusProjectPane } from '../lib/projectTabRequests';
 import { useRefMirror } from './useRefMirror';
 import { useT } from './useT';
 import { projectRootOf } from '../state/projectRoots';
@@ -43,6 +45,8 @@ export interface WindowTabsArgs {
   /** Open a chat the ordinary way: a project's chat goes back into its project. */
   openTopic: (topicId: string) => void;
   openProject: (projectPath: string) => void;
+  /** Open a tab in a project this window draws. */
+  addInProject: (projectPath: string, type: PaneType, subType?: string) => void;
   knownProjects: () => Iterable<string>;
 }
 
@@ -130,9 +134,9 @@ export function useWindowTabs(args: WindowTabsArgs) {
     }
   }, [latest, openHome]);
 
-  /** For a click: `true` when another window took it. If that window is gone,
-   *  the tab is opened here by `otherwise`. */
-  const goElsewhere = useCallback((id: string, otherwise: () => void): boolean => {
+  /** For a click: `true` when another window took it, with what is asked of the
+   *  project it has. If that window is gone, the tab is opened here by `otherwise`. */
+  const goElsewhere = useCallback((id: string, otherwise: () => void, asks: ProjectRequest | null = null): boolean => {
     const holder = holderOf(id);
     const { panes, spaces } = usePaneStore.getState();
     const torn = resolvePaneSpace(panes[id], spaces);
@@ -143,7 +147,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
       else if (spaceWindowsNow().has(torn)) claimSpaceLocally(torn);
       return false;
     }
-    void showPaneInWindow(holder.label, holder.paneId).then((shown) => {
+    void showPaneInWindow(holder.label, holder.paneId, false, asks).then((shown) => {
       if (shown) return;
       const s = usePaneStore.getState();
       const space = resolvePaneSpace(s.panes[id], s.spaces);
@@ -260,6 +264,12 @@ export function useWindowTabs(args: WindowTabsArgs) {
     };
   }, [isDetached, holderOf, latest, tearOff, projectOf, canLandOn]);
 
+  /** The project comes forward, opened if it was closed, with that tab in front. */
+  const showInProject = useCallback((projectPath: string, paneId: string) => {
+    latest.current.openProject(projectPath);
+    focusProjectPane(projectPath, paneId);
+  }, [latest]);
+
   // ── Asked by another window, through the shell ────────────────────────────
   // Tabs handed to this window before it has read the chats: taken for loose
   // ones, a project's chat would lose its project and be drawn twice.
@@ -271,11 +281,16 @@ export function useWindowTabs(args: WindowTabsArgs) {
   useEffect(() => {
     if (!isTauri) return;
     const onShow = (e: Event) => {
-      const { paneId, adopt, pane } = (e as CustomEvent<ShowPaneDetail>).detail;
+      const { paneId, adopt, pane, flight } = (e as CustomEvent<ShowPaneDetail>).detail;
       const { topicsRef, opensAsProjectPane, openTopic, showHere, ready: read } = latest.current;
       const s = usePaneStore.getState();
-      if (adopt && !read) { early.current.push({ paneId, adopt, pane }); return; }
+      const asks = pane && 'inProject' in pane ? pane : null;
+      if ((adopt || asks) && !read) { early.current.push({ paneId, adopt, pane }); return; }
+      if (asks?.showPane) { showInProject(asks.inProject, asks.showPane); return; }
+      if (asks) { latest.current.addInProject(asks.inProject, asks.type, asks.subType); return; }
       if (adopt) {
+        // Answered once the tab is drawn.
+        if (flight) void landFlight(flight, paneId);
         const own = spaceWindowId();
         const topic = topicsRef.current[paneId];
         if (opensAsProjectPane(topic)) {
@@ -283,8 +298,8 @@ export function useWindowTabs(args: WindowTabsArgs) {
             if (!isProjectTabOut(s.panes[paneId])) { openTopic(paneId); return; }
           } else if (!s.panes[paneId]) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id: paneId, type: 'chat', title: topic?.name ?? '' }, projectRootOf(topic!.projectPath!)), groupId: 'group:default', spaceId: own! } });
         }
-        if (pane && !s.panes[paneId]) {
-          s.dispatch({ type: 'OPEN_PANE', payload: { ...pane, preview: false, groupId: 'group:default', spaceId: own ?? s.activeSpaceId } });
+        if (pane && !asks && !s.panes[paneId]) {
+          s.dispatch({ type: 'OPEN_PANE', payload: { ...(pane as Pane), preview: false, groupId: 'group:default', spaceId: own ?? s.activeSpaceId } });
         } else {
           bringPaneIntoSpace(paneId, own ?? s.activeSpaceId);
         }
@@ -300,18 +315,25 @@ export function useWindowTabs(args: WindowTabsArgs) {
       }
       showHere(paneId);
     };
+    window.addEventListener(SHOW_PANE_EVENT, onShow);
+    return () => window.removeEventListener(SHOW_PANE_EVENT, onShow);
+  }, [latest, openHome, showInProject]);
+
+  // A row clicked here, in the app as in a browser.
+  useEffect(() => {
     const onGo = (e: Event) => {
-      const { paneId } = (e as CustomEvent<ShowPaneDetail>).detail;
+      const { paneId, inProject } = (e as CustomEvent<GoToPaneDetail>).detail;
+      if (inProject) {
+        const show = () => showInProject(inProject, paneId);
+        if (!goElsewhere(createPaneId('project', inProject), show, { inProject, type: 'file', showPane: paneId })) show();
+        return;
+      }
       const here = () => latest.current.showHere(paneId);
       if (!goElsewhere(paneId, here)) here();
     };
-    window.addEventListener(SHOW_PANE_EVENT, onShow);
     window.addEventListener(GO_TO_PANE_EVENT, onGo);
-    return () => {
-      window.removeEventListener(SHOW_PANE_EVENT, onShow);
-      window.removeEventListener(GO_TO_PANE_EVENT, onGo);
-    };
-  }, [latest, openHome, goElsewhere]);
+    return () => window.removeEventListener(GO_TO_PANE_EVENT, onGo);
+  }, [latest, goElsewhere, showInProject]);
 
   // ── A file opened from a torn-off window ──────────────────────────────────
   // The project's window answers these two events, and here there is none: the

@@ -1,38 +1,39 @@
-import { ChevronDown, ChevronRight, FileText, Server, ShieldCheck, ShieldX, Sparkles } from 'lucide-react';
-import type { Dispatch, ReactNode, RefObject, SetStateAction } from 'react';
-import { Spinner } from '../Shared/Spinner';
+import { FileText, Server, ShieldCheck, ShieldX, Sparkles } from 'lucide-react';
+import { useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { type BoardTask } from '../../lib/board';
+import { type BoardTask, type UpdateTaskBody } from '../../lib/board';
 import { machineLabel } from '../../state/machinesStore';
 import type { Machine } from '../../types';
 import { canDecideReview } from '../../../../shared/board';
 import { ReviewDecisionRow } from './TaskDeliveryBand';
 import { TaskChoiceRow } from './TaskChoiceRow';
+import { ChecksSection } from './TaskChecks';
+import { BarLine } from './TaskMandate';
 import { forcesChecksGate } from './taskActionWords';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
 /** One summary chip of the head strip: same register as the metadata chips. */
-const CHIP = 'flex min-w-0 shrink-0 items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-mini text-app-text-secondary';
+const CHIP_LOOK = 'flex min-w-0 items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-mini text-app-text-secondary';
+const CHIP = `${CHIP_LOOK} shrink-0`;
 
 /** The «more» opener: a chevron and one word, the same register as the old tabs. */
 function MoreToggle({ open, onClick, testId, label }: { open: boolean; onClick: () => void; testId: string; label: string; }) {
   return (
     <button type="button" data-testid={testId} aria-expanded={open} onClick={onClick}
       className="ml-auto flex shrink-0 items-center gap-1 rounded px-2 py-1 text-compact leading-4 text-app-text-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-app-text coarse:min-h-11">
-      {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+      <FoldArrow open={open} />
       {label}
     </button>
   );
 }
 
-/** Checks state as one chip: the full verdict (runs, tail) opens in the delivery panel. */
+/** Checks outcome as one chip: the full verdict (runs, tail) opens in the delivery panel. Under way they are the list, not a chip. */
 function ChecksChip({ task, tr }: { task: BoardTask; tr: Tr }) {
   const state = task.checksState;
-  if (!state) return null;
-  if (state === 'running') {
-    return <span data-testid="task-head-checks" className={`${CHIP} ${STATUS_CHIP.working}`}><Spinner size="sm" tone="current" className="shrink-0" />{tr('board.task.checks.running')}</span>;
-  }
+  if (!state || state === 'running') return null;
   if (state === 'pass') {
     return <span data-testid="task-head-checks" className={`${CHIP} ${STATUS_CHIP.ok}`}><ShieldCheck className="h-3 w-3 shrink-0" />{tr('board.task.checks.pass')}</span>;
   }
@@ -79,26 +80,37 @@ export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDe
   };
   const files = task.deliveryFilesChanged;
   const deliveryToggle = <MoreToggle open={deliveryOpen} onClick={() => toggle('delivery')} testId="task-delivery-toggle" label={tr('board.task.deliveryBand')} />;
+  const checking = task.checksState === 'running';
+  // With nothing else to say, the delivery row would hold its opener alone.
+  const onlyChecking = checking && !outcome && !files;
   return (
     <div className="shrink-0 border-b border-app-border" data-testid="task-head-strip">
       <div className="flex items-center gap-1.5 px-3 py-1.5" data-testid="task-head-details">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scrollbar-topbar">
           {phoneLead ? <>{phoneLead}<ChecksChip task={task} tr={tr} /></> : <>
-          <span data-testid="task-head-node" className={CHIP}>
+          <span data-testid="task-head-node" className={`${CHIP} max-w-1/2`}>
             <Server className="h-3 w-3 shrink-0 text-app-text-muted" />
             <span className="truncate">{task.machineId ? machineLabel(machines, task.machineId) : tr('board.task.node.chipLocal')}</span>
           </span>
-          <span data-testid="task-head-model" className={CHIP}>
+          {/* The one that gives way: a long model ends in an ellipsis, never cut by the row. */}
+          <span data-testid="task-head-model" title={modelLine} className={CHIP_LOOK}>
             <Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" />
             <span className="truncate">{modelLine}</span>
           </span>
           </>}
         </div>
-        {(!hasDelivery || !!phoneLead) && deliveryToggle}
+        {(!hasDelivery || !!phoneLead || onlyChecking) && deliveryToggle}
         <MoreToggle open={detailsOpen} onClick={() => toggle('details')} testId="task-details-toggle" label={tr('board.task.moreLabel')} />
       </div>
       {expandedDetails}
-      {hasDelivery && !phoneLead && (
+      {/* The checks under way, one row each. In the head because the round runs
+          while the card is still in progress, where no decision zone is shown (KANBAN-CHECKLIVE-01). */}
+      {checking && (
+        <div data-testid="task-checks-live" className="max-h-48 overflow-y-auto border-t border-app-border-subtle px-3 py-1.5">
+          <ChecksSection task={task} />
+        </div>
+      )}
+      {hasDelivery && !phoneLead && !onlyChecking && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-app-border-subtle px-3 py-1.5" data-testid="task-head-delivery">
           {outcome && <p data-testid="task-head-outcome" className="min-w-0 flex-1 basis-40 truncate text-compact leading-4 text-app-text-heading">{outcome}</p>}
           <ChecksChip task={task} tr={tr} />
@@ -118,24 +130,27 @@ export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDe
  * it (approve, send back, land, the choices), right above the composer, where
  * the person is already writing. Renders nothing when the card cannot be decided.
  */
-export function ReviewDecisionDock({ busy, commentRef, decide, doLand, load, onChanged, sendBack, sending, setError, task, tr }: {
+export function ReviewDecisionDock({ busy, commentRef, decide, doLand, load, onChanged, saveField, sendBack, sending, setError, task, tr }: {
   busy: boolean;
   commentRef: RefObject<HTMLTextAreaElement | null>;
   decide: (decision: 'approve' | 'reject', opts?: { force?: boolean; }) => Promise<void>;
   doLand: () => Promise<void>;
   load: () => Promise<void>;
   onChanged: () => void;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   sendBack: () => Promise<void>;
   sending: boolean;
   setError: Dispatch<SetStateAction<string | null>>;
   task: BoardTask;
   tr: Tr;
 }) {
+  const [editingBar, setEditingBar] = useState(false);
   if (!canDecideReview(task)) return null;
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-app-border px-3 py-1.5" data-testid="task-decision-dock">
       {task.bar && (
-        <p data-testid="task-head-bar" className="line-clamp-6 w-full break-words text-compact leading-4 text-app-text">
+        editingBar ? <BarLine testId="task-head-bar-edit" task={task} saveField={saveField} editing onEditing={setEditingBar} /> :
+        <p data-testid="task-head-bar" onClick={() => setEditingBar(true)} title={tr('board.task.editBarTitle')} className="line-clamp-6 w-full cursor-text break-words rounded-sm text-compact leading-4 text-app-text hover:bg-app-hover">
           <span className="text-app-text-muted">{tr('board.task.barLabel')}:</span> {task.bar}
         </p>
       )}

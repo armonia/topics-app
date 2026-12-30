@@ -10,9 +10,10 @@
  * confirmation that names it (a card is parked through its board, a turn is
  * aborted as its own Stop does).
  */
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
-  AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronRight, ChevronsDown, ChevronsUp, CircleHelp, Clock, Cloud, CloudOff, Copy, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
+  AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronsDown, ChevronsUp, CircleHelp, Clock, Cloud, CloudOff, Copy, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
   SquareTerminal, Unlink, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useConsumptionTree } from '../../hooks/useConsumptionTree';
@@ -34,6 +35,7 @@ import { useSubjectWork } from '../../state/subjectWork';
 import { useSharedNowSelect } from '../../state/useSharedNow';
 import { Button } from '../../ui/primitives/Button';
 import { WorkCell } from '../Board/WorkMeter';
+import { ReadRetry } from '../Shared/NotRead';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { SECTION, SECTION_HEAD } from './processesStyles';
 
@@ -155,11 +157,11 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
       onFocus={(e) => { if (e.target === e.currentTarget) onFocus(n.id); }}
       // The menu is a portal inside this row, and its clicks bubble here.
       onClick={(e) => { if (open !== null && e.currentTarget.contains(e.target as globalThis.Node)) onToggle(n.id); }}
-      className={`consumption-grid group/row relative min-h-7.5 border-b border-app-border-subtle pl-2 pr-3 text-compact tabular-nums text-app-text outline-none last:border-b-0 hover:bg-app-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary @max-md/consumption:py-0.75 pointer-coarse:min-h-11.5 ${open === null ? '' : 'cursor-pointer'} ${gone ? 'opacity-60' : ''}`}
+      className={`consumption-grid group/row relative min-h-7.5 border-b border-app-border-subtle pl-2 pr-3 text-compact tabular-nums text-app-text last:border-b-0 hover:bg-app-hover @max-md/consumption:py-0.75 pointer-coarse:min-h-11.5 ${open === null ? '' : 'cursor-pointer'} ${gone ? 'opacity-60' : ''}`}
     >
       <span role="gridcell" className="flex min-w-0 items-center self-stretch">
         {Array.from({ length: level }, (_, i) => <span key={i} aria-hidden="true" className="ml-2.25 w-1.75 flex-none self-stretch border-l border-app-border @max-3xl/consumption:ml-1.5 @max-3xl/consumption:w-1.5 @max-md/consumption:ml-1 @max-md/consumption:w-1.25" />)}
-        <ChevronRight size={14} aria-hidden="true" className={`mx-0.75 flex-none ${QUIET} ${open === null ? 'invisible' : open ? 'rotate-90' : ''}`} />
+        <FoldArrow open={open === true} className={`mx-1 ${QUIET} ${open === null ? 'invisible' : ''}`} />
         <Icon size={15} aria-hidden="true" className={`mr-1.75 flex-none ${unknown ? WARNING_TEXT : QUIET}`} />
         <span className="min-w-0">
           <span className={`block truncate ${level === 0 ? 'text-body' : ''} ${strong ? 'font-semibold' : !branch && level === 2 ? 'font-medium' : ''} ${unknown ? WARNING_TEXT : n.kind === 'light' || n.state === 'idle' ? QUIET : ''}`} data-cut-hint data-testid="consumption-title">{title}</span>
@@ -231,7 +233,7 @@ export type TreeFigures = { memMB: number | null } | null | undefined;
 export function ConsumptionTree({ session = null, className = '', onFigures }: { session?: string | null; className?: string; onFigures?: (figures: TreeFigures) => void }) {
   const tr = useT();
   const [shown, surface] = useDrawn();
-  const { state, dispatch, failing, read } = useConsumptionTree(session, shown);
+  const { state, dispatch, failing, read, reread } = useConsumptionTree(session, shown);
   const rows = useMemo(() => treeRows(state), [state]);
   const memoryOver = memoryPastTotal(state.root);
   const answered = read || failing;
@@ -286,7 +288,7 @@ export function ConsumptionTree({ session = null, className = '', onFigures }: {
         <span className="min-w-0 flex-1 truncate text-compact font-semibold text-app-text-heading">{title}</span>
         {state.held && <span className={`flex flex-none items-center gap-1.5 text-mini ${QUIET}`} data-testid="consumption-held"><Pause size={12} aria-hidden="true" />{tr('consumption.held')}</span>}
       </div>
-      {failing && <div role="status" className={`flex items-center gap-2 border-b border-app-border-subtle px-2.5 py-1.5 text-compact ${WARNING_TEXT}`} data-testid="consumption-unread"><CloudOff size={14} className="flex-none" aria-hidden="true" />{tr('consumption.unread')}</div>}
+      {failing && <div role="status" className={`flex items-center gap-2 border-b border-app-border-subtle px-2.5 py-1.5 text-compact ${WARNING_TEXT}`} data-testid="consumption-unread"><CloudOff size={14} className="flex-none" aria-hidden="true" /><span className="min-w-0 flex-1">{tr('consumption.unread')}</span><ReadRetry source={{ reread }} testId="consumption-again" /></div>}
       {!state.root && !failing && <div className={`px-3 py-3 text-compact ${QUIET}`}>{tr(read ? 'consumption.unreadable' : 'consumption.reading')}</div>}
       {state.root && (
         <div

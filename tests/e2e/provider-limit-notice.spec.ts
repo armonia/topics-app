@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { hermetic } from './fixtures/hermetic';
 import { createTopic, deleteTopic, resetPaneStore } from './helpers/api-fixtures';
 import { AA_TESTO, contrastOf } from './helpers/contrast';
+import { noticeBar, noticePanel } from './helpers/system-notice';
 
 hermetic(test);
 
@@ -47,42 +48,40 @@ for (const mobile of [false, true]) {
         const resetsAtMs = Date.now() + 3 * 24 * 60 * 60_000;
         await request.post('/api/test/plan-usage', { data: { sevenDay: { utilization: 100, resetsAtMs } } });
         const notice = page.getByTestId('provider-hold-notice');
-        const details = page.getByTestId('provider-limit-details');
+        const bar = noticeBar(page);
+        const details = noticePanel(page);
         await expect(notice).toBeVisible();
         await expect(notice).toHaveCount(1);
         await expect(notice).toContainText('Limite Claude raggiunto');
         const datedReset = await page.evaluate((ms) => new Date(ms).toLocaleString('it-IT', {
           day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
         }), resetsAtMs);
-        await expect(notice).toContainText(datedReset);
+        // The line has the day, the whole date is in the box.
+        await expect(notice).toContainText(await page.evaluate((ms) => new Date(ms).toLocaleString('it-IT', { day: 'numeric', month: 'short' }), resetsAtMs));
         await expect(page.getByTestId('plan-usage-notice')).toHaveCount(0);
-        const dimensions = await notice.evaluate((el) => ({ height: el.getBoundingClientRect().height, overflow: el.scrollWidth > el.clientWidth }));
-        expect(dimensions.height).toBeGreaterThanOrEqual(44);
+        const dimensions = await bar.evaluate((el) => ({ height: el.getBoundingClientRect().height, overflow: el.scrollWidth > el.clientWidth }));
+        expect(dimensions.height, 'a tab with a mouse, a whole target under a finger').toBeGreaterThanOrEqual(mobile ? 44 : 34);
         expect(dimensions.overflow).toBe(false);
-        for (const index of [0, 1]) {
-          const reading = await contrastOf(page, '[data-testid="provider-hold-notice"] > span > span', index);
-          expect(reading.ratio, JSON.stringify(reading)).toBeGreaterThanOrEqual(AA_TESTO);
-        }
+        const reading = await contrastOf(page, '[data-testid="provider-hold-notice"] .notice-title');
+        expect(reading.ratio, JSON.stringify(reading)).toBeGreaterThanOrEqual(AA_TESTO);
 
         if (mobile) {
           const band = page.getByTestId('mobile-transport-band');
-          const nav = page.getByTestId('mobile-chrome-bar');
           await expect(band).toBeVisible();
-          await expect(nav).toBeVisible();
+          // A chat has no bottom row (MOBILE-CHROME-17): the notice stands on the foot of the screen.
+          await expect(page.getByTestId('mobile-chrome-bar')).toHaveCount(0);
           await expect.poll(async () => {
-            const [composerBox, bandBox, navBox] = await Promise.all([
-              page.getByTestId('composer-card').boundingBox(), band.boundingBox(), nav.boundingBox(),
-            ]);
-            return !!composerBox && !!bandBox && !!navBox
+            const [composerBox, bandBox] = await Promise.all([page.getByTestId('composer-card').boundingBox(), band.boundingBox()]);
+            return !!composerBox && !!bandBox
               && composerBox.y + composerBox.height <= bandBox.y + 1
-              && bandBox.y + bandBox.height <= navBox.y + 1;
+              && bandBox.y + bandBox.height <= page.viewportSize()!.height + 1;
           }).toBe(true);
         }
         await page.screenshot({ path: test.info().outputPath('notice.png') });
 
         // Keyboard activation on desktop, the actual touch path on a phone.
-        if (mobile) await notice.tap();
-        else { await notice.focus(); await page.keyboard.press('Enter'); }
+        if (mobile) await bar.tap();
+        else { await bar.focus(); await page.keyboard.press('Enter'); }
         await expect(details).toBeVisible();
         await expect(details).toContainText('Limite settimanale del piano Claude');
         await expect(details).toContainText('I task Claude attendono il reset');
@@ -101,8 +100,8 @@ for (const mobile of [false, true]) {
         await page.screenshot({ path: test.info().outputPath('details.png') });
         await page.keyboard.press('Escape');
         await expect(details).toHaveCount(0);
-        if (!mobile) await expect(notice).toBeFocused();
-        await notice.click();
+        if (!mobile) await expect(bar).toBeFocused();
+        await bar.click();
         await expect(details).toBeVisible();
         // Dismiss without activating the page behind the shared scrim.
         if (mobile) await page.touchscreen.tap(380, 70);
@@ -110,7 +109,7 @@ for (const mobile of [false, true]) {
         await expect(details).toHaveCount(0);
 
         if (mobile) {
-          await notice.tap();
+          await bar.tap();
           // Simulate visualViewport shrink at the shell's 85% keyboard threshold.
           // Status frames received while editing must still update the store.
           await page.evaluate(() => {
@@ -127,12 +126,12 @@ for (const mobile of [false, true]) {
             window.visualViewport!.dispatchEvent(new Event('resize'));
           });
           await expect(notice).toBeVisible();
-          await notice.tap();
+          await bar.tap();
           await expect(details).toContainText('Finestra di utilizzo di 5 ore');
-        } else await notice.click();
+        } else await bar.click();
 
         const defaultBefore = (await (await request.get('/api/providers/snapshot')).json()).defaultProvider;
-        await details.getByRole('menuitem', { name: 'Provider e chiavi' }).click();
+        await details.getByRole('button', { name: 'Provider e chiavi' }).click();
         await expect(details).toHaveCount(0);
         // The door lands on Claude Code's detail (SETHOME-01, revision
         // 2026-10-04 §5.1): in the model selector of the chat on screen, or in
@@ -148,10 +147,10 @@ for (const mobile of [false, true]) {
           await page.keyboard.press('Escape');
           await expect(surfaces).toHaveCount(0, { timeout: 500 });
         }).toPass({ timeout: 10_000 });
-        if (!mobile) await expect(notice).toBeFocused();
+        if (!mobile) await expect(bar).toBeFocused();
         await expect(page.getByTestId('settings-panel')).toHaveCount(0);
 
-        await notice.click();
+        await bar.click();
         await expect(details).toBeVisible();
         await request.post('/api/test/plan-usage', { data: { clear: true } });
         await expect(notice).toHaveCount(0);

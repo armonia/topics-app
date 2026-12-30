@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense, type ReactNode, type Ref, type RefObject } from 'react';
+import { useProjectSectionRequest } from '@/state/projectSectionRequest';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { ChevronRight, FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose, type LucideIcon } from 'lucide-react';
+import { FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose, type LucideIcon } from 'lucide-react';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { RAISED_CONTROL, RESTING_SURFACE, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, TAB_GAP_CLASS, TAB_LABEL, TAB_RESTING_SURFACE, sectionCard, sectionIsland } from '../../lib/selectionStyles';
-import { capSezione, clampSidebarWidth, projectSidebarWidthKey, readProjectSidebarWidth, DEFAULT_SIDEBAR_W } from './projectSidebarHeights';
+import { capSezione, clampSidebarWidth, DEFAULT_SIDEBAR_W } from './projectSidebarHeights';
+import { useProjectSidebarWidth } from './useProjectSidebarWidth';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { FileExplorer, type FileExplorerHandle } from './FileExplorer';
 import { useScripts } from '../../hooks/useScripts';
@@ -24,6 +26,7 @@ import { KeptSection } from './KeptSection';
 import { loadGitChanges } from '../../state/pane/panePreload';
 import { Spinner } from '../Shared/Spinner';
 import { filesHeaderCommands, useFilesHeaderMenu, useGitSectionMenu } from './projectSidebarMenus';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 // Git is heavy (diff rendering) — keep lazy, and `lazyWarm` so that a window
 // that DOES open on the git section (or one that already warmed the chunk for
@@ -32,10 +35,9 @@ import { filesHeaderCommands, useFilesHeaderMenu, useGitSectionMenu } from './pr
 // pane and as `panePreload`: `warm` remembers a module by the identity of the
 // function that loaded it.
 const GitChanges = lazyWarm(loadGitChanges, (m) => m.GitChanges);
-// Same treatment for the process runner: it only mounts inside
-// `expandedSections.processes`, and it carries `useDetectedScripts` and the
-// relay crypto helpers with it. One const for BOTH mount sites below, so the
-// mobile and desktop layouts resolve the same module and the same chunk.
+// Same treatment for the process runner: it only mounts inside `expandedSections.processes`,
+// and it carries `useDetectedScripts` and the relay crypto helpers with it. One const for BOTH
+// mount sites below, so the mobile and desktop layouts resolve the same module and chunk.
 const ScriptRunner = lazy(async () => {
   const { ScriptRunner: C } = await import('./ScriptRunner');
   return { default: C };
@@ -110,7 +112,6 @@ const MIN_USEFUL_H: Record<'git' | 'processes', number> = { git: 160, processes:
 const MIN_FILES_CONTENT = 24;
 const DEFAULT_HEIGHTS: Record<'git' | 'processes', number> = { git: 200, processes: 150 };
 
-
 /**
  * LA CARD DEL PROGETTO — una sola, per tutti e due gli stati della colonna.
  *
@@ -167,8 +168,7 @@ function ProjectCard({
   // the design system's floating-over-content token, plus the bar's blur. Open
   // it lives in the sidebar header, on the sidebar's own fill, and there the
   // row surface is right - a tab-weight fill would read as a card sitting on a
-  // card. Same component, same box, two materials because there are two
-  // grounds.
+  // card. Same component, same box, two materials because there are two grounds.
   const cardCls = `group edge-lit flex items-center gap-1.5 ${ROW_PX} h-9 md:h-7 ${TAB_LABEL} ${collapsed ? `tab-glass ${TAB_RESTING_SURFACE}` : RESTING_SURFACE} rounded-lg transition-colors select-none min-w-0`;
   if (trailing) {
     return (
@@ -398,9 +398,9 @@ function GitSectionRow({
         className={sectionCard(expanded)}
       >
         <div className="flex items-center gap-2 min-w-0">
+          <FoldArrow open={expanded} className="text-app-text-tertiary" />
           <GitBranch size={14} className={`flex-shrink-0 ${git ? '' : 'text-app-text-muted'}`} />
           <span className={`truncate ${git ? '' : 'text-app-text-muted'}`}>Git</span>
-          <ChevronRight size={12} className={`flex-shrink-0 transition-transform duration-fast text-app-text-tertiary ${expanded ? 'rotate-90' : ''}`} />
         </div>
         <div className="flex items-center gap-1 min-w-0 ml-auto">
           {git && (
@@ -489,9 +489,9 @@ function FilesSectionHeader({ open, onToggle, explorerRef, reveal, headerRef }: 
       // to animate.
       className={`${sectionCard(open)} group/files`}
     >
+      <FoldArrow open={open} className="text-app-text-tertiary" />
       <FolderTree size={14} className="flex-shrink-0" />
       <span>{tr('project.sidebar.files')}</span>
-      <ChevronRight size={12} className={`transition-transform duration-fast text-app-text-tertiary flex-shrink-0 ${open ? 'rotate-90' : ''}`} />
       {open && <FilesHeaderActions explorerRef={explorerRef} reveal={reveal} />}
       {filesMenu.menu}
     </div>
@@ -703,19 +703,7 @@ export function ProjectSidebar({
     onToggleCollapse();
   };
 
-  // ── Larghezza della barra ────────────────────────────────────────────────
-  // Per progetto, come apertura e altezze: un albero di file profondo e uno
-  // piatto non vogliono la stessa colonna, e la misura giusta è quella che hai
-  // scelto lì.
-  // The number and its reader live in `projectSidebarHeights`, not here: now
-  // that this column is a lazy chunk, the Suspense placeholder waiting for it
-  // has to read the width BEFORE the component exists, or it would reserve the
-  // wrong one - which is a layout shift.
-  const WIDTH_KEY = projectSidebarWidthKey(projectPath);
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => readProjectSidebarWidth(projectPath));
-  useEffect(() => {
-    writeLayout(WIDTH_KEY, String(sidebarWidth));
-  }, [WIDTH_KEY, sidebarWidth]);
+  const [sidebarWidth, setSidebarWidth] = useProjectSidebarWidth(projectPath, writeLayout);
 
   // ── Bottom sections (Git, Processes) — ancorate in fondo, altezza AUTOMATICA ──
   //
@@ -741,6 +729,12 @@ export function ProjectSidebar({
     writeLayout(HEIGHTS_KEY, JSON.stringify(bottomHeights));
   }, [HEIGHTS_KEY, bottomHeights]);
 
+  // A number on the project's tab opens its section here (LAYOUT-TABS-02).
+  useProjectSectionRequest(projectPath, (section) => {
+    if (effectiveCollapsed) { autoClosedRef.current = false; onToggleCollapse(); }
+    ensureUsefulHeight(section);
+    setExpandedSections(prev => ({ ...prev, [section]: true }));
+  });
   const widthDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
   // Un divisore ha SEMPRE un sotto e un sopra, e alzarlo fa crescere quello
@@ -1114,6 +1108,49 @@ export function ProjectSidebar({
   // (vedi PaneKeepAlive). Un containing block in mezzo trasformerebbe questo
   // drawer a tutta altezza in un riquadro grande quanto la pane. Il portale lo
   // riporta ad ancorarsi al viewport.
+  /**
+   * As tall as what it holds, between the least that is of use (`MIN_USEFUL_H`, one per section: their chrome
+   * differs) and the ceiling of `capSezione`. Once its divider is dragged, the number wins.
+   */
+  const sectionHeight = (section: 'git' | 'processes') => {
+    if (!expandedSections[section]) return undefined;
+    const dragged = bottomHeights[section];
+    return dragged === null ? { minHeight: MIN_USEFUL_H[section], maxHeight: capSezione() } : { height: dragged };
+  };
+
+  const processesSection = (
+    <div
+      ref={el => { sectionsRef.current.processes = el; }}
+      data-section-island
+      className={`${sectionIsland(expandedSections.processes)} flex flex-col ${expandedSections.processes ? 'min-h-0' : 'flex-shrink-0'}`}
+      style={sectionHeight('processes')}
+    >
+      <button
+        onClick={() => toggleSection('processes')}
+        // The label is translated and the button folds: the test id says which it is, `aria-expanded` whether it is open.
+        data-testid="project-sidebar-processes"
+        aria-expanded={expandedSections.processes}
+        className={sectionCard(expandedSections.processes)}
+      >
+        <FoldArrow open={expandedSections.processes} className="text-app-text-tertiary" />
+        <CirclePlay size={14} className="flex-shrink-0" />
+        <span>{tr('project.sidebar.processes')}</span>
+        {runningCount > 0 && (
+          <span className="ml-auto text-mini font-medium text-green-600 dark:text-green-400 bg-green-500/10 px-1.5 py-0.25 rounded-full">
+            {runningCount}
+          </span>
+        )}
+      </button>
+      <KeptSection open={expandedSections.processes}>
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <Suspense fallback={null}>
+            <ScriptRunner projectPath={projectPath} onOpenProcessLog={onOpenProcessLog} />
+          </Suspense>
+        </div>
+      </KeptSection>
+    </div>
+  );
+
   if (isMobile) {
     return createPortal(
       <>
@@ -1173,20 +1210,7 @@ export function ProjectSidebar({
               ref={el => { sectionsRef.current.git = el; }}
               data-section-island
               className={`${sectionIsland(expandedSections.git)} flex flex-col ${expandedSections.git ? 'min-h-0' : 'flex-shrink-0'}`}
-              style={expandedSections.git
-              // Automatica: l'altezza la dà il contenuto, con il tetto di
-              // `capSezione`. Trascinata: il numero vince, ed è una deroga
-              // esplicita — chi ha tirato il divisore ha detto «così».
-              ? (bottomHeights.git === null
-                  // Fra il MINIMO UTILE e il tetto: «si adatta al contenuto»
-                  // non vuol dire «può diventare una fessura». Il pavimento
-                  // è quello che già esisteva per il trascinamento
-                  // (`MIN_USEFUL_H`), ed è per sezione perché il chrome delle
-                  // due è diverso: sotto quella misura il pannello non
-                  // conterrebbe nemmeno se stesso.
-                  ? { minHeight: MIN_USEFUL_H.git, maxHeight: capSezione() }
-                  : { height: bottomHeights.git })
-              : undefined}
+              style={sectionHeight('git')}
             >
               {/* Until the panel is due (see `gitPanelMounted`), the section
                   IS its row and the chunk is not asked for at all. */}
@@ -1198,53 +1222,7 @@ export function ProjectSidebar({
                 <GitSectionRow git={git} expanded={expandedSections.git} onToggle={() => toggleSection('git')} />
               )}
             </div>}
-            <div
-              ref={el => { sectionsRef.current.processes = el; }}
-              data-section-island
-              className={`${sectionIsland(expandedSections.processes)} flex flex-col ${expandedSections.processes ? 'min-h-0' : 'flex-shrink-0'}`}
-              style={expandedSections.processes
-              // Automatica: l'altezza la dà il contenuto, con il tetto di
-              // `capSezione`. Trascinata: il numero vince, ed è una deroga
-              // esplicita — chi ha tirato il divisore ha detto «così».
-              ? (bottomHeights.processes === null
-                  // Fra il MINIMO UTILE e il tetto: «si adatta al contenuto»
-                  // non vuol dire «può diventare una fessura». Il pavimento
-                  // è quello che già esisteva per il trascinamento
-                  // (`MIN_USEFUL_H`), ed è per sezione perché il chrome delle
-                  // due è diverso: sotto quella misura il pannello non
-                  // conterrebbe nemmeno se stesso.
-                  ? { minHeight: MIN_USEFUL_H.processes, maxHeight: capSezione() }
-                  : { height: bottomHeights.processes })
-              : undefined}
-            >
-              <button
-                onClick={() => toggleSection('processes')}
-                // Ancora stabile per chi guarda da fuori: l'etichetta è tradotta
-                // dal 9d1991ea («Multilingua: terzo lotto»), quindi il testo non
-                // è un appiglio. E il bottone è un TOGGLE: `aria-expanded` è
-                // l'unico modo di aprirlo senza rischiare di richiuderlo — il
-                // gemello nella rail lo dichiara già (RailButton).
-                data-testid="project-sidebar-processes"
-                aria-expanded={expandedSections.processes}
-                className={sectionCard(expandedSections.processes)}
-              >
-                <CirclePlay size={14} className="flex-shrink-0" />
-                <span>{tr('project.sidebar.processes')}</span>
-                <ChevronRight size={12} className={`transition-transform duration-fast text-app-text-tertiary flex-shrink-0 ${expandedSections.processes ? 'rotate-90' : ''}`} />
-                {runningCount > 0 && (
-                  <span className="ml-auto text-mini font-medium text-green-600 dark:text-green-400 bg-green-500/10 px-1.5 py-0.25 rounded-full">
-                    {runningCount}
-                  </span>
-                )}
-              </button>
-              <KeptSection open={expandedSections.processes}>
-                <div className="flex-1 min-h-0 overflow-y-auto">
-                  <Suspense fallback={null}>
-                    <ScriptRunner projectPath={projectPath} onOpenProcessLog={onOpenProcessLog} />
-                  </Suspense>
-                </div>
-              </KeptSection>
-            </div>
+            {processesSection}
           </div>
         </div>
       </>,
@@ -1289,8 +1267,8 @@ export function ProjectSidebar({
       // l'unica cosa che resta quando le due superfici sono identiche.
       // ISLANDS, not one panel (25/11: each section a card of its own): the
       // column has no ground or edge of its own, each section is a card
-      // (SECTION_ISLAND) on the window's ground.
-      className={`flex-shrink-0 flex flex-col overflow-hidden ${over ? 'absolute inset-y-0 left-0 z-40 bg-app-chrome pt-1.5 shadow-lg drawer-enter' : 'relative'}`}
+      // (SECTION_ISLAND) on the window's ground, below the title row that carries its commands (`inlineBare`).
+      className={`flex-shrink-0 flex flex-col overflow-hidden ${inlineBare ? 'mt-chrome-bar' : ''} ${over ? 'absolute inset-y-0 left-0 z-40 bg-app-chrome pt-1.5 shadow-lg drawer-enter' : 'relative'}`}
       style={{ width: over ? `min(${sidebarWidth}px, 80%)` : sidebarWidth }}
     >
       {/* Maniglia sul bordo destro: invisibile, si annuncia col cursore.
@@ -1395,20 +1373,7 @@ export function ProjectSidebar({
           ref={el => { sectionsRef.current.git = el; }}
           data-section-island
           className={`${sectionIsland(expandedSections.git)} flex flex-col ${expandedSections.git ? 'min-h-0' : 'flex-shrink-0'}`}
-          style={expandedSections.git
-              // Automatica: l'altezza la dà il contenuto, con il tetto di
-              // `capSezione`. Trascinata: il numero vince, ed è una deroga
-              // esplicita — chi ha tirato il divisore ha detto «così».
-              ? (bottomHeights.git === null
-                  // Fra il MINIMO UTILE e il tetto: «si adatta al contenuto»
-                  // non vuol dire «può diventare una fessura». Il pavimento
-                  // è quello che già esisteva per il trascinamento
-                  // (`MIN_USEFUL_H`), ed è per sezione perché il chrome delle
-                  // due è diverso: sotto quella misura il pannello non
-                  // conterrebbe nemmeno se stesso.
-                  ? { minHeight: MIN_USEFUL_H.git, maxHeight: capSezione() }
-                  : { height: bottomHeights.git })
-              : undefined}
+          style={sectionHeight('git')}
         >
           {/* Until the panel is due (see `gitPanelMounted`), the section IS
               its row and the chunk is not asked for at all. */}
@@ -1446,51 +1411,7 @@ export function ProjectSidebar({
         })()}
 
         {/* Processes Section — anchored at bottom, fixed pixel height */}
-        <div
-          ref={el => { sectionsRef.current.processes = el; }}
-          data-section-island
-          className={`${sectionIsland(expandedSections.processes)} flex flex-col ${expandedSections.processes ? 'min-h-0' : 'flex-shrink-0'}`}
-          style={expandedSections.processes
-              // Automatica: l'altezza la dà il contenuto, con il tetto di
-              // `capSezione`. Trascinata: il numero vince, ed è una deroga
-              // esplicita — chi ha tirato il divisore ha detto «così».
-              ? (bottomHeights.processes === null
-                  // Fra il MINIMO UTILE e il tetto: «si adatta al contenuto»
-                  // non vuol dire «può diventare una fessura». Il pavimento
-                  // è quello che già esisteva per il trascinamento
-                  // (`MIN_USEFUL_H`), ed è per sezione perché il chrome delle
-                  // due è diverso: sotto quella misura il pannello non
-                  // conterrebbe nemmeno se stesso.
-                  ? { minHeight: MIN_USEFUL_H.processes, maxHeight: capSezione() }
-                  : { height: bottomHeights.processes })
-              : undefined}
-        >
-          <button
-            onClick={() => toggleSection('processes')}
-            // Stessa ancora della variante mobile qui sopra: l'etichetta è
-            // tradotta (9d1991ea) e il bottone è un toggle, quindi il testid dice
-            // «quale controllo» e `aria-expanded` dice «è già aperto?».
-            data-testid="project-sidebar-processes"
-            aria-expanded={expandedSections.processes}
-            className={sectionCard(expandedSections.processes)}
-          >
-            <CirclePlay size={14} className="flex-shrink-0" />
-            <span>{tr('project.sidebar.processes')}</span>
-            <ChevronRight size={12} className={`transition-transform duration-fast text-app-text-tertiary flex-shrink-0 ${expandedSections.processes ? 'rotate-90' : ''}`} />
-            {runningCount > 0 && (
-              <span className="ml-auto text-mini font-medium text-green-600 dark:text-green-400 bg-green-500/10 px-1.5 py-0.25 rounded-full">
-                {runningCount}
-              </span>
-            )}
-          </button>
-          <KeptSection open={expandedSections.processes}>
-            <div className="flex-1 min-h-0 overflow-y-auto">
-              <Suspense fallback={null}>
-                <ScriptRunner projectPath={projectPath} onOpenProcessLog={onOpenProcessLog} />
-              </Suspense>
-            </div>
-          </KeptSection>
-        </div>
+        {processesSection}
       </div>
     </div>
     </KeptSection>

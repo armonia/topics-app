@@ -21,9 +21,10 @@ use super::sse::{RoundResult, RoundUsage, StopDetails};
 use super::text::{string_of, trim};
 use super::wire::text_block;
 use super::Engine;
+use crate::image_views;
 use crate::api::{
     is_blank_for_api, AbortSignal, AgentMessage, AutonomyLevel, Block, ChatRole, Content, ProviderUsage, StopCause,
-    StreamHandler, ToolContext, ToolResult, ToolSpec, TurnEnd, TurnEndInfo,
+    OnOutput, StreamHandler, ToolContext, ToolResult, ToolSpec, TurnEnd, TurnEndInfo,
 };
 use crate::guard::{ToolDecision, TurnScope};
 use crate::ports::{DelegationTracker, HookOutcome, HookRunner};
@@ -283,7 +284,7 @@ impl Turn<'_> {
     }
 
     /// One call: permission, the user's hook, then the family that runs it.
-    async fn run_tool(&self, call: &Block, scope: &mut TurnScope) -> ToolResult {
+    async fn run_tool(&self, call: &Block, scope: &mut TurnScope, viewed: Vec<String>) -> ToolResult {
         let options = self.options;
         let deps = &self.engine.deps;
         let id = call.id.clone().unwrap_or_default();
@@ -300,8 +301,8 @@ impl Turn<'_> {
             }
         }
         let workspace = options.tool_context.workspace.as_str();
-        scope.cwd = (name == "bash").then(|| {
-            let cwd = match input.get("cwd") {
+        scope.cwd = Some({
+            let cwd = match input.get("cwd").filter(|_| name == "bash") {
                 None | Some(Value::Null) => workspace.to_string(),
                 value => string_of(value),
             };
@@ -318,6 +319,11 @@ impl Turn<'_> {
         // Read what the call would create BEFORE it runs: what is already there is not the turn's.
         let ran = veto.as_ref().filter(|v| v.ok).and_then(|v| v.updated_input.as_ref()).unwrap_or(&input);
         let absent = if allowed { deps.watch_turn_creations(&name, ran, workspace) } else { Vec::new() };
+        // What the call says while it runs goes out under its own id.
+        let on_output: OnOutput = {
+            let (handler, tool_id) = (Arc::clone(self.handler), call.id.clone());
+            Arc::new(move |tail: &str| handler.event("onToolUpdate", vec![tool_id.clone().into(), tail.into()]))
+        };
         let mut out = if child_denied {
             ToolResult::error(format!("tool not available to this sub-agent: {name}"))
         } else if let ToolDecision::Deny { reason } = verdict {
@@ -329,17 +335,13 @@ impl Turn<'_> {
             catalog.retain(|t| deps.is_deferrable_tool(&t.name));
             deps.run_tool_search(&input, &catalog)
         } else if deps.is_mcp_tool(&name) {
-            deps.execute_mcp_tool(&name, &input).await
+            deps.execute_mcp_tool(&name, &input, Some(&on_output)).await
         } else if let Some(topics) = options.topics.as_ref().filter(|_| deps.is_topics_tool(&name)) {
             deps.execute_topics_tool(&name, &input, topics, options.signal.as_ref()).await
         } else {
-            // The running output goes out under this call's id.
-            let handler = Arc::clone(self.handler);
-            let tool_id = call.id.clone();
             let mut context = options.tool_context.clone();
-            context.on_output = Some(Arc::new(move |tail: &str| {
-                handler.event("onToolUpdate", vec![tool_id.clone().into(), tail.into()]);
-            }));
+            context.on_output = Some(on_output);
+            context.image_views = Some(Arc::new(move |id: &str| viewed.iter().filter(|v| *v == id).count()));
             let rewritten = veto.as_ref().filter(|v| v.ok).and_then(|v| v.updated_input.as_ref());
             deps.execute_tool(&name, rewritten.unwrap_or(&input), &context).await
         };
@@ -612,7 +614,9 @@ pub async fn run_agent_turn(
 
         let mut results = Vec::new();
         for call in &tool_uses {
-            let out = turn.run_tool(call, &mut scope).await;
+            // This round's results are not in the history yet: both count.
+            let viewed = image_views::viewed_ids(history, &results);
+            let out = turn.run_tool(call, &mut scope, viewed).await;
             results.push(Block {
                 kind: "tool_result".into(),
                 tool_use_id: call.id.clone(),

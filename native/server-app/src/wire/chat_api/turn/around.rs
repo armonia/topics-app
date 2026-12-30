@@ -11,7 +11,6 @@ use topics_server_chat::api::{turn_gate, GateScope, HeldTurns, TurnOrigin};
 use topics_server_chat::checks::permission_policy;
 use topics_server_chat::checks::session_control_core::{self, SwitchTopicResult};
 use topics_server_chat::ports::{QuotaBrake, SessionControlHost, TurnMedia};
-use topics_server_chat_api::api::HELD_CHAT_RETRY;
 use topics_server_chat_api::ports::TopicsPorts;
 use topics_server_chat_api::topics::projects;
 use topics_server_chat_around::control_tools::{self, ControlToolError};
@@ -25,9 +24,10 @@ use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::dirs;
 use topics_server_shared::ports::BoardIds;
+use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
+use topics_server_shared::server::turn_ceiling_door::{HeldTurn, PAUSED};
 
 use super::ports::{lock, skipped, Ports};
-use crate::wire::turn_ceiling::send_held;
 use crate::App;
 
 /// A port method may call a neighbour that blocks on the runtime (the one
@@ -220,21 +220,49 @@ pub(super) fn gate_allows(ports: &Ports, origin: &Value, project_id: &str) -> bo
 }
 
 /// Parks a turn until the project goes on: then it goes through the route again.
-pub(super) fn hold(app: &Arc<App>, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
+/// On disk before the answer says it is held: `Err` when the disk did not take it.
+pub(super) fn hold(app: &Arc<App>, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) -> Result<(), String> {
     let Some(held) = app.services.find::<HeldTurns>() else {
         eprintln!("[solo] not wired: server-chat::HeldTurns, the turn of {session_key} (project {project_id}) is not held");
-        return;
+        return Ok(());
     };
-    let (app, session_key, runtime, sender) = (Arc::downgrade(app), session_key.to_string(), tokio::runtime::Handle::current(), sender.clone());
+    let turn = HeldTurn { id: format!("{PAUSED}{hold_key}"), session_key: session_key.to_string(), payload, sender: Some(sender.clone()) };
+    if let Some(door) = crate::wire::turn_ceiling::door(app) {
+        door.keep(&turn)?;
+    }
+    let db = app.ctx.db.clone();
+    let (app, runtime) = (Arc::downgrade(app), tokio::runtime::Handle::current());
     held.hold_until_resumed(project_id, hold_key, move || {
         let app = app.upgrade().ok_or("the server is closing")?;
-        runtime.spawn(async move {
-            if let Err(error) = send_held(super::Again(app), HELD_CHAT_RETRY, session_key.clone(), payload, Some(sender)).await {
-                eprintln!("[solo] the held turn of {session_key} did not start: {error}");
-            }
-        });
+        runtime.spawn(crate::wire::turn_ceiling::send_paused(app, turn));
         Ok(())
     });
+    // "Continue" can land between the gate reading the pause and the line above:
+    // it released nothing then, and nothing else would until the next start.
+    let project = project_id.to_string();
+    let gone_on = blocking(|| db.read_blocking(|c| Ok(!Brake.project_is_paused(c, &project, now_ms()))));
+    if gone_on.unwrap_or(false) {
+        held.release(project_id);
+    }
+    Ok(())
+}
+
+/// The door of the saving phase (`server-chat-around`).
+pub(super) fn saving_intercept(app: &App, key: &str, text: &str, body: &Value, author: Option<&Value>) -> Option<Value> {
+    let Some(hold) = app.services.find::<SavingHold>() else {
+        skipped("server-chat-around::SavingHold (no message is held in a saving phase)");
+        return None;
+    };
+    let (verdict, release) = blocking(|| hold.intercept(key, text, body, author));
+    if let Some(release) = release {
+        tokio::spawn(async move { hold.deliver(release).await });
+    }
+    match verdict {
+        Intercept::Nothing => None,
+        Intercept::Held { until } => Some(json!({ "held": true, "until": until })),
+        Intercept::Pass { stored_row } => Some(json!({ "pass": true, "storedRow": stored_row })),
+        Intercept::Released => Some(json!({ "released": true })),
+    }
 }
 
 // ---- checkpoints ----
@@ -403,14 +431,12 @@ pub(super) struct Resender {
     /// The row the hook's verdict is about: a nudge that waits at the machine
     /// ceiling is only good while this is still the chat's last one.
     pub decided_on: Option<String>,
-    /// With which hook asked, for the mark on the row.
-    pub asked_by: Option<Value>,
 }
 
 impl HookResend for Resender {
-    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>> {
+    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str, asked_by: Option<Value>) -> PortFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let resend = Resend { session_key: session_key.to_string(), text: text.to_string(), attempt: attempt as i64, mark: Some(mark.to_string()), asked_by: self.asked_by.clone(), goal_id: None };
+            let resend = Resend { session_key: session_key.to_string(), text: text.to_string(), attempt: attempt as i64, mark: Some(mark.to_string()), asked_by, goal_id: None };
             let mut body = continuation_body(&resend);
             if let Some(row) = &self.decided_on {
                 body[crate::wire::turn_ceiling::HOOK_NUDGE_AFTER] = row.as_str().into();
@@ -474,4 +500,30 @@ pub(super) fn hook_chain(ports: &Ports, session_key: &str) -> Value {
             }))
         })
         .unwrap_or_else(|| json!({ "chainLength": 0, "turnLastRowId": null }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "Continue" can land between the gate reading the pause and the message
+    /// being registered for it: it then released nothing.
+    ///
+    /// @covers USAGE-32
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_message_held_after_the_project_went_on_does_not_wait_for_another_continue() {
+        let app = crate::wire::nodes::test_app("held-after-continue");
+        app.ctx
+            .db
+            .write(|db| db.execute_batch("INSERT INTO project_quota (project_id, hold_until, updated_at) VALUES ('still', 9999999999999, 'x')"))
+            .await
+            .expect("quota");
+        let held = app.services.find::<HeldTurns>().expect("held turns");
+        for project in ["still", "gone-on"] {
+            let payload = json!({ "sessionKey": "topic:a", "messages": [{ "role": "user", "content": "words" }], "clientMessageId": project }).to_string();
+            hold(&app, project, project, "topic:a", payload, &json!({})).expect("kept");
+        }
+        assert_eq!(held.held_count("still"), 1);
+        assert_eq!(held.held_count("gone-on"), 0);
+    }
 }

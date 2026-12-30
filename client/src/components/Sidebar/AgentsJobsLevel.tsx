@@ -58,6 +58,7 @@ import {
   cancelRequest, openingFilter,
   type JobFilter, type JobRow, type JobSection, type SectionId, type StepMark,
 } from '../../lib/agentsJobs';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 addCatalogue('it', AGENTS_JOBS_IT);
 addCatalogue('en', AGENTS_JOBS_EN);
@@ -565,7 +566,7 @@ function Row({ row, tr, isMobile, meta, right, failedWithdraw, onOpen, onWithdra
           onClick={onTimeline}
           className={`mr-2 mt-1 flex flex-none items-center justify-center rounded-sm text-app-text-muted hover:bg-app-hover hover:text-app-text ${isMobile ? 'h-11 w-11' : 'h-6 w-6 coarse:h-11 coarse:w-11'}`}
         >
-          {timelineOpen ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+          <FoldArrow open={timelineOpen} />
         </button>
       )}
       {onWithdraw && (

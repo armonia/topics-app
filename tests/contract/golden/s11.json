@@ -14,6 +14,7 @@
    "icon": "null",
    "id": "string",
    "incognito": "boolean",
+   "listed": "boolean",
    "mergeMode": "string",
    "name": "string",
    "orgId": "string",
@@ -300,8 +301,10 @@
   "request": "GET /api/topics/<uuid>/messages",
   "status": 200,
   "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
    "content-type": "application/json",
-   "cache-control": "no-store"
+   "etag": "present"
   },
   "body": {
    "messages": [
@@ -735,8 +738,10 @@
   "request": "GET /api/topics/<uuid>/messages",
   "status": 200,
   "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
    "content-type": "application/json",
-   "cache-control": "no-store"
+   "etag": "present"
   },
   "body": {
    "messages": [
@@ -3586,8 +3591,10 @@
   "request": "GET /api/topics/<uuid>/messages",
   "status": 200,
   "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
    "content-type": "application/json",
-   "cache-control": "no-store"
+   "etag": "present"
   },
   "body": {
    "messages": [
@@ -3695,8 +3702,10 @@
   "request": "GET /api/topics/<uuid>/messages",
   "status": 200,
   "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
    "content-type": "application/json",
-   "cache-control": "no-store"
+   "etag": "present"
   },
   "body": {
    "messages": [
@@ -3833,8 +3842,10 @@
   "request": "GET /api/topics/<uuid>/messages",
   "status": 200,
   "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
    "content-type": "application/json",
-   "cache-control": "no-store"
+   "etag": "present"
   },
   "body": {
    "messages": [
@@ -3911,8 +3922,10 @@
   "request": "GET /api/topics/<uuid>/messages",
   "status": 200,
   "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
    "content-type": "application/json",
-   "cache-control": "no-store"
+   "etag": "present"
   },
   "body": {
    "messages": [
@@ -4073,8 +4086,10 @@
   "request": "GET /api/topics/<uuid>/messages",
   "status": 200,
   "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
    "content-type": "application/json",
-   "cache-control": "no-store"
+   "etag": "present"
   },
   "body": {
    "messages": [

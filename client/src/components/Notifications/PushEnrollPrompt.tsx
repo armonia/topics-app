@@ -16,6 +16,7 @@ import { BellRing, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { usePushAskStore, shouldOfferPush } from '../../state/pushAsk';
 import { usePushNotifications } from '../../hooks/usePushNotifications';
+import '../../lib/i18n-surface-words';
 
 export function PushEnrollPrompt() {
   const tr = useT();
@@ -64,7 +65,7 @@ export function PushEnrollPrompt() {
           data-testid="push-enroll-accept"
           className="flex-1 rounded-lg bg-primary px-3 py-1.5 text-compact font-medium text-white hover:opacity-90 disabled:opacity-50"
         >
-          Avvisami
+          {tr('push.prompt.enable')}
         </button>
       </div>
     </div>

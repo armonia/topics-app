@@ -79,12 +79,12 @@ const createdTasks: string[] = [];
 type Req = import("@playwright/test").APIRequestContext;
 
 async function seedReviewTask(request: Req, text: string, previewImage: string): Promise<string> {
-  const res = await request.post(`${BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text, status: "review" } });
+  const res = await request.post(`${BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text, status: "backlog" } });
   expect(res.ok(), `POST ${text}`).toBe(true);
   const { id } = (await res.json()) as { id: string };
   createdTasks.push(id);
   const patch = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/tasks/${id}`, {
-    data: { previewImage, status: "review" },
+    data: { previewImage, status: "backlog" },
   });
   expect(patch.ok(), `PATCH previewImage per ${text}`).toBe(true);
   // Il semino ATTECCHISCE, o si ferma qui: l'allowlist di `previewImage`
@@ -125,10 +125,10 @@ interface ClipState {
   preload: string;
 }
 
-/** Lo stato VERO di ogni clip della colonna Review, misurato nel DOM. */
+/** Lo stato VERO di ogni clip della colonna Backlog (in review l'anteprima sta nella scheda: KANBAN-REVIEW-CARD-01), misurato nel DOM. */
 async function clipStates(page: Page): Promise<ClipState[]> {
   return page.evaluate(() => {
-    const body = document.querySelector('[data-testid="kanban-column-body-review"]');
+    const body = document.querySelector('[data-testid="kanban-column-body-backlog"]');
     if (!body) return [];
     const box = body.getBoundingClientRect();
     return Array.from(body.querySelectorAll("video")).map((v) => {
@@ -184,7 +184,7 @@ test.describe("Kanban — l'anteprima video si muove solo in vista", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
-    const review = page.getByTestId("kanban-column-body-review");
+    const review = page.getByTestId("kanban-column-body-backlog");
     await expect(review.locator("video")).toHaveCount(CARDS, { timeout: 20000 });
 
     // L'avvio non e' istantaneo: `play()` e' una promessa, e il primo frame
@@ -217,7 +217,7 @@ test.describe("Kanban — l'anteprima video si muove solo in vista", () => {
   test("PREVIEWPLAY-02: scorrendo la colonna il moto SEGUE lo sguardo", async ({ page }) => {
     await page.goto("/");
     await openProjectBoard(page);
-    const review = page.getByTestId("kanban-column-body-review");
+    const review = page.getByTestId("kanban-column-body-backlog");
     await expect(review.locator("video")).toHaveCount(CARDS, { timeout: 20000 });
     await expect.poll(async () => (await clipStates(page)).filter((c) => !c.paused).length, { timeout: 15000 })
       .toBeGreaterThan(0);

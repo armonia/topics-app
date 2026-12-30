@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { apiFetch } from '../lib/shell/net';
 import { createKeyedListeners } from '../lib/keyedListeners';
+import { createThrottledLocalWriter } from '../lib/throttledLocalWrite';
 import { readableErrorText } from '../../../shared/error-text';
 import { readableAnswers } from '../../../shared/open-questions';
 import { withoutFormulas } from '../../../shared/session-message';
@@ -174,27 +175,17 @@ function readCache(): Record<string, TopicPreview> {
   }
 }
 
-let cacheTimer: ReturnType<typeof setTimeout> | null = null;
 /**
- * Scrittura DIFFERITA. `applyMessagePreview` gira per ogni `message:new` di ogni
- * finestra aperta: serializzare la mappa lì dentro metterebbe un `JSON.stringify`
- * sul percorso caldo dello streaming. Un solo giro d'orologio dopo l'ultimo
- * cambiamento è abbastanza — l'unico lettore è il boot successivo.
+ * DEFERRED write: at once the first time, then once a minute, page hide
+ * included. Previews move on every message of every chat, the only reader is
+ * the next boot, and WebKit's journal keeps every rewrite (STORAGE-WAL-01).
  */
+const cacheWriter = createThrottledLocalWriter({ key: CACHE_KEY, debounceMs: 60_000, firstWriteImmediate: true });
+
 function scheduleCacheWrite(): void {
-  if (typeof localStorage === 'undefined') return;
-  if (cacheTimer) return;
-  cacheTimer = setTimeout(() => {
-    cacheTimer = null;
-    try {
-      const entries = Object.entries(state)
-        .sort((a, b) => b[1].at - a[1].at)
-        .slice(0, CACHE_MAX_TOPICS);
-      localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
-    } catch {
-      /* localStorage pieno: la prossima sessione riparte dalla rete, come prima */
-    }
-  }, 1000);
+  cacheWriter.write(() => JSON.stringify(Object.fromEntries(
+    Object.entries(state).sort((a, b) => b[1].at - a[1].at).slice(0, CACHE_MAX_TOPICS),
+  )));
 }
 
 let state: Record<string, TopicPreview> = typeof localStorage === 'undefined' ? {} : readCache();
@@ -343,7 +334,7 @@ export function __resetTopicPreviews(): void {
   state = {};
   previewsSettled = false;
   perTopic.clear();
-  if (cacheTimer) { clearTimeout(cacheTimer); cacheTimer = null; }
+  cacheWriter.discard();
   try { localStorage.removeItem(CACHE_KEY); } catch { /* niente localStorage */ }
 }
 

@@ -9,6 +9,7 @@ use topics_server_review::ports::ci::{LandingPath, Lands};
 use topics_server_review::ports::evidence::DeliveryFiles;
 
 use super::super::review::ReviewHost;
+use topics_server_landing::history::publish_delivery_branch::MergedTip;
 use topics_server_landing::ports::{BoardWrite, NewComment};
 use topics_server_landing::records::boot::Pass;
 
@@ -389,6 +390,122 @@ async fn review_sees_the_tickets_of_the_queue_and_the_stalled_cards() {
 }
 
 #[tokio::test]
+async fn a_card_in_githubs_merge_queue_is_not_stalled_and_its_question_comes_down() {
+    let folder = Folder::new("stall-queue");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
+    delivered_card(&app, &repo);
+    sql(&app, "UPDATE tasks SET stage = 'ci', land_intent = 'human', land_intent_at = '2000-01-01T00:00:00.000Z' WHERE id = 't1';".into());
+    let (desk, host, bin) = (desk(&app), app.services.get::<ReviewHost>(), folder.0.join("bin"));
+    fake_path(&desk, &bin);
+    let answers = |entry: &str| {
+        let node = format!(r#"{{"number":7,"state":"OPEN","baseRefName":"main","mergeQueueEntry":{entry}}}"#);
+        program(&bin, "gh", &format!(r#"echo '{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"nodes":[{node}]}}}}}}}}'"#));
+    };
+    let project = topics_server_usage::projects::project_id_for_path(&repo.to_string_lossy());
+    let held = [(project.clone(), "t1".to_string())];
+    let stalled = async |queued: &[(String, String)]| LandingPath::stalled(&*host, topics_server_core::js::now_ms(), queued).await.unwrap().len();
+
+    answers(r#"{"state":"QUEUED","position":1}"#);
+    assert_eq!(stalled(&[]).await, 0);
+    answers("null");
+    assert_eq!(stalled(&[]).await, 1);
+    // A GitHub that does not answer proves no queue lost; a card the server holds is still raised.
+    program(&bin, "gh", "exit 1");
+    assert_eq!((stalled(&[]).await, stalled(&held).await), (0, 1));
+
+    let old = "Fase CI ferma da 61 min (oltre 60): ferma"; // allow-italian: server wording
+    let raised = LandingPath::swap_ask(&*host, &project, "t1", None, old).await.unwrap().unwrap();
+    assert_eq!(raised.text("humanAsk"), Some(old));
+    assert!(LandingPath::queued_stall_asks(&*host).await.unwrap().is_empty());
+    answers(r#"{"state":"QUEUED","position":1}"#);
+    let asks = LandingPath::queued_stall_asks(&*host).await.unwrap();
+    assert_eq!(asks.iter().map(|a| (a.task_id.as_str(), a.ask.as_str())).collect::<Vec<_>>(), [("t1", old)]);
+    // Another question took its place while GitHub was asked: it is nobody's to take down.
+    assert!(LandingPath::swap_ask(&*host, &project, "t1", Some("another"), "").await.unwrap().is_none());
+    assert!(LandingPath::swap_ask(&*host, &project, "t1", None, "over it").await.unwrap().is_none());
+    let down = LandingPath::swap_ask(&*host, &project, "t1", Some(old), "").await.unwrap().unwrap();
+    assert_eq!(down.text("humanAsk"), None);
+}
+
+/// A card going to review with its branch already merged is closed; one reopened after that merge is not.
+#[tokio::test]
+async fn a_delivery_already_merged_closes_the_card() {
+    let folder = Folder::new("merged");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    delivered_card(&app, &repo);
+    let desk = desk(&app);
+    let merged = MergedTip {
+        number: 7,
+        url: "https://github.com/owner/name/pull/7".into(),
+        head_ref_oid: "a".repeat(40),
+        merge_commit: Some("b".repeat(40)),
+        merged_at: Some("2026-12-24T10:00:00.000Z".into()),
+    };
+    let path = repo.to_string_lossy().into_owned();
+    let close = |merged: MergedTip, path: String| blocking(&desk, move |desk| desk.close_merged_delivery("t1", "topics/x", &path, &merged));
+
+    sql(&app, "UPDATE tasks SET status = 'in_progress', reopened_at = '2026-12-25T10:00:00.000Z' WHERE id = 't1';".into());
+    assert_eq!(close(merged.clone(), path.clone()).await, None);
+    assert_eq!(card(&app).0, "in_progress");
+
+    sql(&app, "UPDATE tasks SET reopened_at = NULL WHERE id = 't1';".into());
+    let told = close(merged, path).await.expect("closed");
+    assert!(told.starts_with("the work of `topics/x` is already on main through https://github.com/owner/name/pull/7"), "{told}");
+    assert_eq!(card(&app).0, "done");
+}
+
+/// The door of review on a branch that a squash already brought to main: the card
+/// closes and no second pull request is opened.
+/// @covers KANBAN-163
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delivery_squash_merged_closes_at_the_door_of_review_with_no_second_pull_request() {
+    let folder = Folder::new("squashed");
+    let app = app(&folder);
+    let (repo, origin, bin) = (folder.0.join("repo"), folder.0.join("origin.git"), folder.0.join("bin"));
+    repository(&repo);
+    git(&folder.0, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    // A GitHub URL whose "ssh" is the bare repository next door.
+    let serve = format!("case \"$*\" in *receive-pack*) exec git-receive-pack '{0}';; *) exec git-upload-pack '{0}';; esac", origin.display());
+    program(&bin, "ssh-origin", &serve);
+    git(&repo, &["config", "core.sshCommand", bin.join("ssh-origin").to_str().unwrap()]);
+    git(&repo, &["config", "ssh.variant", "simple"]);
+    git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
+    git(&repo, &["push", "-q", "origin", "main", "topics/card"]);
+    // The merge queue's squash: main gets the work, the branch keeps its own commit.
+    git(&repo, &["merge", "-q", "--squash", "topics/card"]);
+    git(&repo, &["commit", "-qm", "card (#7)"]);
+    git(&repo, &["push", "-q", "origin", "main"]);
+    delivered_card(&app, &repo);
+    sql(&app, "UPDATE tasks SET status = 'in_progress' WHERE id = 't1';".into());
+
+    let (head, squash) = (git(&repo, &["rev-parse", "topics/card"]), git(&repo, &["rev-parse", "main"]));
+    let merged = format!(
+        r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{{"number":7,"baseRefName":"main","headRefOid":"{head}","mergedAt":"2026-12-24T10:00:00Z","mergeCommit":{{"oid":"{squash}"}}}}]}}}}}}}}"#
+    );
+    let asked = folder.0.join("gh.log");
+    let gh = format!(
+        "echo \"$1 $2\" >> '{}'\ncase \"$1 $2\" in\n'api graphql') echo '{merged}';;\n'pr list') echo '[]';;\n'pr create') echo https://github.com/owner/name/pull/8;;\nesac",
+        asked.display()
+    );
+    program(&bin, "gh", &gh);
+    let desk = desk(&app);
+    fake_path(&desk, &bin);
+
+    let door = app.clone();
+    let told = blocking(&desk, move |_| super::super::tasks_api::publish_card_branch(&door, "t1")).await.unwrap();
+
+    let calls = std::fs::read_to_string(&asked).unwrap_or_default();
+    assert!(!calls.contains("pr create"), "a second pull request was opened: {calls}");
+    assert!(told.as_deref().is_some_and(|t| t.starts_with("the work of `topics/card` is already on main through https://github.com/owner/name/pull/7")), "{told:?}");
+    assert_eq!(card(&app).0, "done");
+}
+
+#[tokio::test]
 async fn a_build_that_leaves_no_bundle_is_not_a_success() {
     let folder = Folder::new("build");
     let app = app(&folder);
@@ -468,6 +585,7 @@ mod approve;
 mod conflicts;
 mod nodes;
 mod other_base;
+mod partial;
 mod passes;
 mod person_ok;
 mod pulls;

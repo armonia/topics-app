@@ -57,6 +57,8 @@ export interface TasksRouterOpts {
   stopSessionProcesses?: (sessionKey: string) => void | Promise<void>;
   /** End the turn parked on a question in a losing attempt's chat (`lib/close-asked-turn.ts`, ASK-15). */
   closeAskedTurn?: (sessionKey: string, reason: string) => void;
+  /** Closes the headless page of a browser window that dies with its chat. */
+  destroyBrowserContext?: (contextId: string) => Promise<void> | void;
   /** Is this session's turn running right now (open stream)? Absent means unknown, hence no. */
   hasLiveTurn?: (sessionKey: string) => boolean;
   /**
@@ -168,7 +170,7 @@ export interface TasksRouterOpts {
   /** Reads the checks the PR of a branch shows now; the real `gh` read by default. Tests inject it. */
   readPrChecksNow?: (cwd: string, branch: string) => Promise<import("../services/pr-checks-reread").PrChecksNow>;
   /** Replaces the scheduled review's own doors (checkout and tests, the reviewer model, git proofs); absent = the real ones. */
-  scheduledReviewDoors?: Partial<Pick<ScheduledReviewDeps, "inspect" | "sense" | "falseMainClaims" | "onMain" | "diffChunks">>;
+  scheduledReviewDoors?: Partial<Pick<ScheduledReviewDeps, "inspect" | "sense" | "falseMainClaims" | "onMain" | "outsideMain" | "diffChunks">>;
   /**
    * main's own CI for a project (`services/main-ci-watch.ts`): the commits of its main, the push CI of
    * each, and whether a commit came in with a sha. `null` = the project has no repository here. Absent = the
@@ -338,6 +340,8 @@ export interface TasksRouterOpts {
    * Absent ⇒ no such question, and an unmeasured delivery always stops there.
    */
   alreadyLandedProof?: (repoPath: string, taskId: string, commit: string) => Promise<string | null>;
+  /** Whether that work is still all there. Default: asked of git (`work-on-main.ts`). */
+  workOnMain?: (repoPath: string, commit: string) => Promise<"there" | "gone" | "unclear">;
   /**
    * Did another pull request bring the whole delivered branch to main under other commits
    * (`services/reconciler-topics-carried.ts`)? Asked only on boards whose reconciler is "on". Absent = no.

@@ -11,6 +11,7 @@
  * @covers CTX-GOAL-01, CTX-REPLY-01, GLOBAL-ORCHESTRATOR-CONTEXT-01, HISTBUILD-01, OPENQ-15
  */
 
+import { NO_CARDS_DDL, OPEN_QUESTIONS_DDL } from "../db/test-schema";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
@@ -1007,7 +1008,8 @@ describe("assembleTopicContext: pinned open questions block", () => {
   /** Real schema of the table, so the block reads the same rows production writes. */
   function makeOpenQuestionsDb(): Database {
     const db = makeGoalsDb();
-    db.run(readFileSync(join(import.meta.dir, "..", "db", "migrations", "20261217105259-open-questions.sql"), "utf-8"));
+    db.run(OPEN_QUESTIONS_DDL);
+    db.run(NO_CARDS_DDL);
     return db;
   }
 

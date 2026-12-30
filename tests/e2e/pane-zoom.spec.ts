@@ -459,9 +459,9 @@ test.describe("Ingrandire una conversazione", () => {
     // ⌘T = a fresh chat, i.e. a draft: opened permanent, so `preview` is false
     // and without an explicit rule it would fall straight into the zoom branch.
     await newEmptyChat(page);
-    const draftTab = page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/);
+    const draftTab = page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^Nuova chat$/);
     await expect(draftTab).toHaveCount(1, { timeout: 10_000 });
-    const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat|Message input for New Chat/ });
+    const composer = page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat|Message input for New Chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.fill("una bozza che non deve sparire");
 
@@ -537,7 +537,7 @@ test.describe("Ingrandire una conversazione", () => {
     // and it is still already on screen, so leaving would throw away the revealed
     // layout with nobody gaining anything.
     await newEmptyChat(page);
-    const draftTab = page.locator('[data-testid="panel-tab-bar"]').getByText(/^New Chat$/);
+    const draftTab = page.locator('[data-testid="panel-tab-bar"]').getByText(/^Nuova chat$/);
     await expect(draftTab).toHaveCount(1, { timeout: 10_000 });
 
     // THE POINT, and it is two claims, because either one alone can be true for
@@ -751,7 +751,7 @@ test.describe("Ingrandimento della sola cella", () => {
 
     // The menu twin, same outcome.
     await tab(page, t1).click({ button: "right" });
-    // The zoom entries live in the Layout level of the tab's sheet.
+    // The zoom entries live in the «This tab» level of the tab's sheet.
     await findInTabSheet(page, "tab-menu-zoom-cell");
     await expect(zoomCellEntry(page)).toBeVisible({ timeout: 5_000 });
     await zoomCellEntry(page).click();
@@ -801,7 +801,8 @@ test.describe("Ingrandimento della sola cella", () => {
     expect(await cellKeys(page)).toEqual(["standalone"]);
 
     await tab(page, t1).click({ button: "right" });
-    await expect(page.getByText("Chiudi le altre", { exact: true })).toBeVisible({ timeout: 5_000 });
+    const others = await findRowInTabSheet(page, "Chiudi le altre");
+    expect(others, "the sheet is the one of a tab with a neighbour").not.toBeNull();
     // Absent from every level, each one looked into while open.
     expect(await findInTabSheet(page, "tab-menu-zoom")).toBeNull();
     expect(await findInTabSheet(page, "tab-menu-zoom-cell")).toBeNull();
@@ -934,7 +935,7 @@ test.describe("Entrare e uscire non rimonta niente", () => {
     // anchor is t2 — that way the pool is the cell that collapses.
     await tab(page, t1).click();
     await newEmptyChat(page);
-    const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat|Message input for New Chat/ });
+    const composer = page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat|Message input for New Chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.fill("marcatore della bozza");
     await pinTab(page, t2);
@@ -959,7 +960,7 @@ test.describe("Entrare e uscire non rimonta niente", () => {
     expect(await countRowDividers(page)).toBe(rowsBefore);
     expect(await cellBoxes(page)).toEqual(boxesBefore);
 
-    const draftTab = page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/);
+    const draftTab = page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^Nuova chat$/);
     await draftTab.first().click();
     await expect(composer).toHaveValue("marcatore della bozza");
   });
@@ -1507,8 +1508,8 @@ test.describe("Le uscite automatiche", () => {
     // A second group, made the only way one can be made: by moving a tab into
     // it. t4 shares the pool cell with t1, so the cell count does not change.
     await tab(page, t4).click({ button: "right" });
-    // The move-to-group row is a level inside the Layout level of the tab's sheet.
-    await openSheetLevel(page, "layout");
+    // The move-to-group row is a level inside the «This tab» level of the tab's sheet.
+    await openSheetLevel(page, "this-tab");
     const move = await openSheetLevel(page, "move-to-group");
     const newGroup = move.getByRole("menuitem", { name: "Nuovo gruppo" });
     await expect(newGroup).toBeVisible({ timeout: 5_000 });
@@ -1661,7 +1662,7 @@ test.describe("Le uscite automatiche", () => {
       // THE GUARD: something that DOES write has to make the counter rise, or
       // "zero PUT" only says the listener was never wired.
       await newEmptyChat(dev.pageA);
-      await expect(dev.pageA.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/)).toHaveCount(1, { timeout: 10_000 });
+      await expect(dev.pageA.locator('[data-testid="panel-tab-bar"]').first().getByText(/^Nuova chat$/)).toHaveCount(1, { timeout: 10_000 });
       await expect.poll(() => puts, { timeout: 15_000 }).toBeGreaterThan(0);
     } finally {
       await dev.dispose();

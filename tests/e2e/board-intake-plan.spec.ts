@@ -14,6 +14,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { pressOnBoard } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -112,6 +113,22 @@ test.describe("Multi-project intake proposal", () => {
     await expect(page.getByTestId("intake-plan-row")).toHaveCount(2);
     expect(await boardTasks(request, PROJECT_ID, /relay|regression/)).toHaveLength(0);
 
+    // The project of a card is picked from the house's select, and picking one keeps the proposal open.
+    const project = page.getByTestId("intake-plan-project").first();
+    await expect(project).toContainText(PROJECT_NAME);
+    await project.click();
+    const list = page.getByRole("listbox", { name: "Progetto della card" });
+    await list.getByRole("option", { name: OTHER_NAME }).click();
+    await expect(project).toContainText(OTHER_NAME);
+    await project.click();
+    await list.getByRole("option", { name: PROJECT_NAME, exact: true }).click();
+    await expect(project).toContainText(PROJECT_NAME);
+    const relation = page.getByTestId("intake-plan-relation").first();
+    await relation.click();
+    await expect(page.getByRole("listbox", { name: "Posto rispetto a una card esistente" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(plan).toBeVisible();
+
     // Cancel leaves the board unchanged.
     await page.getByTestId("intake-plan-cancel").click();
     await expect(plan).toHaveCount(0);
@@ -154,8 +171,7 @@ test.describe("Multi-project intake proposal", () => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-106" });
     await page.goto("/");
     await openProjectBoard(page);
-    const filter = page.getByTestId("board-needs-me");
-    await filter.click(); // Needs you: hides every card that does not wait on the person, a new one too
+    await pressOnBoard(page, "board-needs-me"); // Needs you: hides every card that does not wait on the person, a new one too
     const composer = page.getByTestId("board-task-composer").locator("textarea");
     const card = (title: string) => page.locator("[data-task-card]", { hasText: title });
 
@@ -177,7 +193,7 @@ test.describe("Multi-project intake proposal", () => {
       await expect(card(title)).toBeVisible();
     }
 
-    await filter.click(); // Off: the pins are dropped, cards stay because the filter now lets them in
+    await pressOnBoard(page, "board-needs-me"); // Off: the pins are dropped, cards stay because the filter now lets them in
     await expect(card("Pin plan three")).toBeVisible();
   });
 

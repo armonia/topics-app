@@ -2,7 +2,8 @@
  * THE QUESTIONS OF A CHAT ARE COUNTED ON ITS ROW (23/12, "shown on the card
  * like the number of agents and cards"): the same chip, first of the three,
  * with the number of the deck above the composer. A closed project says the
- * sum, and the tab, the Agents page and the board's card draw the same one.
+ * sum, and the tab and the Agents page draw the same one. The board's card
+ * draws the question itself, with its answers (KANBAN-ASK-WORKING-01).
  *
  * Real pieces: the questions go through the server's route and come back on
  * its socket; only the state of a stopped agent is staged, with its message.
@@ -49,12 +50,20 @@ const row = (page: Page, name: string) => page.getByRole("treeitem", { name, exa
 const chip = (scope: Locator) => scope.getByTestId("questions-chip");
 const count = (scope: Locator) => chip(scope).locator("[data-count]");
 
+/**
+ * What a row says is asked of the person. A row that waits says it with its amber sign, whose number is the questions'
+ * (one is the sign alone); a row still at work counts them in its capsule. Never both.
+ */
+const asked = (scope: Locator) => scope.first().evaluate((el) => [...el.querySelectorAll<HTMLElement>('[data-testid="questions-chip"] [data-count], .state-sign[data-state="needs-you"]')]
+  .reduce((n, s) => n + Number(s.dataset.count ?? 1), 0));
+const expectAsked = (scope: Locator, n: number, message?: string) => expect.poll(() => asked(scope), { message, timeout: 20_000 }).toBe(n);
+const sign = (scope: Locator) => scope.locator(".state-sign").first();
 /** Every question the column counts, wherever: each one once, so this is how many are open. */
-const inColumn = (page: Page) => page.getByRole("tree").first().locator('[data-testid="questions-chip"] [data-count]').evaluateAll((all) => all.reduce((n, el) => n + Number(el.textContent), 0));
+const inColumn = (page: Page) => asked(page.getByRole("tree").first());
 
 async function pin(request: APIRequestContext, name: string, question: string): Promise<string> {
   const res = await request.post(`${E2E_BASE}/api/sessions/${encodeURIComponent(chat[name]!.key)}/open-questions`, {
-    data: { class: "decision", question, options: [{ label: "Sì" }, { label: "No" }] },
+    data: { class: "decision", question, options: [{ label: "Sì" }, { label: "No", recommended: true }] },
   });
   expect(res.status(), await res.text()).toBe(201);
   return ((await res.json()) as { question: { id: string } }).question.id;
@@ -127,12 +136,21 @@ const lettersRead = (l: Locator) => l.locator("[data-row-name]").first().evaluat
   return n;
 });
 
+/** Sixteen letters with the fonts of the devices the app runs on; Linux draws the same name wider. */
+const letterFloor = (page: Page) => page.evaluate(() => (/Linux/.test(navigator.platform) ? 14 : 16));
+
 /** The air above and below the two lines of a row: negative = its edge cuts them. */
 const linesInside = (l: Locator) => l.evaluate((el) => {
   const row = el.getBoundingClientRect();
   const parts = [...el.querySelector("[data-row-name]")!.parentElement!.children].map((c) => c.getBoundingClientRect());
   return { above: Math.min(...parts.map((r) => r.top)) - row.top, below: row.bottom - Math.max(...parts.map((r) => r.bottom)) };
 });
+
+/** A card that asks in Review is its question and its answers (KANBAN-REVIEW-CARD-01): its chat's chip is on the card of any other column. */
+async function outOfReview(request: APIRequestContext): Promise<void> {
+  const res = await request.patch(`${E2E_BASE}/api/boards/${card![0]}/tasks/${card![1]}`, { data: { status: "backlog" } });
+  expect(res.ok(), await res.text()).toBe(true);
+}
 
 /**
  * A card in review wakes the chat that opened it, about 1.5 s later: a real turn, whose end is a real
@@ -200,85 +218,80 @@ test.afterAll(async ({ request }) => {
   if (dir) removeTmpDir(join(dir, ".."));
 });
 
-test("the row counts its questions first, without moving, and the answer takes the chip away in every window", async ({ page, request, context }) => {
+test("the row says its questions at its end, without moving, and the answers take them away in every window", async ({ page, request, context }) => {
   await openSidebar(page, request);
   const asking = row(page, PINNED);
-  await expect(chip(asking)).toHaveCount(0);
+  await expectAsked(asking, 0);
   const before = await box(asking);
 
   for (const q of QUESTIONS) await pin(request, PINNED, q);
-  await expect(count(asking)).toHaveText("2");
-  await expect(count(asking)).toHaveAttribute("data-signal", "open");
+  await expectAsked(asking, 2);
+  await expect(asking).toHaveAttribute("data-row-state", "needs-you");
+  await expect(asking.getByTestId("row-ask")).toContainText("Ti chiede:");
+  // Its question takes a second line inside the row's one height (LAYOUT-47): nothing of it moves.
   expect(await box(asking)).toEqual(before);
-  // First of the row, same height, same line; its children in one chip, with their numbers in its label.
-  await expect(asking.getByTestId("subagents-chip")).toBeHidden();
-  await expect(asking.getByTestId("chat-children-chip")).toHaveAttribute("data-tip", /1 sotto-agente.*1 card/);
-  const chips = await asking.evaluate((el) => ["questions-chip", "chat-children-chip"].map((id) => {
-    const r = el.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
-    return { left: r.left, right: r.right, top: r.top, height: r.height };
-  }));
-  expect(new Set(chips.map((c) => c.height)).size).toBe(1);
-  expect(new Set(chips.map((c) => c.top)).size).toBe(1);
-  expect(chips[0]!.right).toBeLessThan(chips[1]!.left);
+  // What it opened is in one capsule before the sign, and the first of them says them all.
+  const capsule = asking.getByTestId("row-counts");
+  await expect(capsule.locator(".row-count").first()).toHaveAttribute("title", /1 sotto-agente/);
+  await expect(capsule.locator(".row-count").first()).toHaveAttribute("title", /1 (card|da guardare)/);
+  await expect(chip(asking), "the sign says it, the capsule does not repeat it").toHaveCount(0);
+  const [counts, end] = [(await capsule.boundingBox())!, (await sign(asking).boundingBox())!];
+  expect(counts.x + counts.width).toBeLessThanOrEqual(end.x);
+  expect(Math.abs(counts.y + counts.height / 2 - end.y - end.height / 2)).toBeLessThan(0.6);
   // The name reads, and no letter of it is cut by the edge of the row.
   expect(await lettersRead(asking)).toBeGreaterThanOrEqual(12);
   const lines = await linesInside(asking);
   expect(lines.above).toBeGreaterThanOrEqual(0);
   expect(lines.below).toBeGreaterThanOrEqual(0);
-  // The plain count has nothing to add on hover.
-  await expect(chip(asking)).not.toHaveAttribute("data-tip");
 
   const other = await context.newPage();
   await openSidebar(other, request);
-  await expect(count(row(other, PINNED))).toHaveText("2");
+  await expectAsked(row(other, PINNED), 2);
 
   // The press opens the chat, the deck in sight, with the same number. The
   // second window came in front: a page behind it draws no frame to click on.
   await page.bringToFront();
-  await chip(asking).click();
+  await asking.locator("[data-row-name]").click();
   await expect(page.getByTestId("questions-deck")).toBeInViewport();
   await expect(page.getByTestId("questions-deck-counter")).toHaveText(/1\D+2/);
 
   await page.getByTestId("open-question").getByText("Sì", { exact: true }).click();
-  await expect(count(asking)).toHaveText("1");
-  await expect(count(row(other, PINNED))).toHaveText("1");
+  await expectAsked(asking, 1);
+  await expectAsked(row(other, PINNED), 1);
   await page.getByTestId("open-question").getByText("Sì", { exact: true }).click();
-  await expect(chip(asking)).toHaveCount(0);
-  await expect(chip(row(other, PINNED))).toHaveCount(0);
+  await expectAsked(asking, 0);
+  await expectAsked(row(other, PINNED), 0);
   await other.close();
 });
 
-test("a stopped agent reads apart from a pinned question, and the closed project says the sum", async ({ page, request }) => {
+test("a stopped agent says what it asks, and the closed project says the sum", async ({ page, request }) => {
   const ws = await openSidebar(page, request);
   await pin(request, STOPPED, QUESTIONS[0]!);
   await pin(request, PINNED, QUESTIONS[1]!);
   await stageAttention(ws, attentionUpdated(`topic:${chat[STOPPED]!.id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
   const stopped = row(page, STOPPED);
-  await expect(count(stopped)).toHaveText("2");
-  await expect(count(stopped)).toHaveAttribute("data-signal", "blocking");
-  await expect(chip(stopped)).toHaveAttribute("data-tip", "L'agente è fermo finché non rispondi");
-  // The question is said once: the notification number does not repeat it.
-  await expect(stopped.locator("[data-notification-count]")).toHaveCount(0);
-  // Two shapes, not two inks.
-  const glyph = (l: Locator) => chip(l).locator("svg").first().evaluate((el) => el.innerHTML);
-  expect(await glyph(stopped)).not.toBe(await glyph(row(page, PINNED)));
+  await expectAsked(stopped, 2);
+  await expect(stopped.getByTestId("row-ask")).toContainText(BLOCKING, { ignoreCase: true });
+  // The question is said once: no second sign beside the bell.
+  await expect(stopped.locator(".state-sign")).toHaveCount(1);
+  await expect(chip(stopped)).toHaveCount(0);
 
   const toggle = page.getByTestId(`project-toggle-${PROJECT}`);
   const nameAt = () => toggle.locator("[data-row-name]").evaluate((el) => el.getBoundingClientRect().left);
   const header = page.locator(".row-card", { has: toggle });
-  await expect(chip(header)).toHaveCount(0);
+  // Open, the header says how many rows under it have something for the person: the two that ask.
+  await expectAsked(header, 2);
   const left = await nameAt();
   await page.getByTestId(`project-chevron-${PROJECT}`).click();
   // The chat in front stays in sight under the folded project, and says its own.
   await expect(row(page, PINNED)).toBeVisible();
   await expect(row(page, STOPPED)).toHaveCount(0);
-  await expect(count(header)).toHaveText("2");
-  await expect(count(header)).toHaveAttribute("data-signal", "blocking");
-  await expect(chip(header)).toHaveAttribute("data-tip", new RegExp(STOPPED));
+  await expectAsked(header, 2);
+  await expect(sign(header)).toHaveAttribute("title", new RegExp(STOPPED));
   expect(await inColumn(page)).toBe(3);
   expect(await nameAt()).toBe(left);
-  // It leads to the chat whose agent is stopped.
-  await chip(header).click();
+  // Its sign leads to the chat whose agent is stopped (under a mouse the row's commands lie over it).
+  await sign(header).dispatchEvent("click");
   await expect(page.getByTestId("deck-blocking-ask")).toBeVisible();
   await expect(page.getByTestId("questions-deck-counter")).toHaveText(/1\D+2/);
 });
@@ -288,12 +301,15 @@ test("a question of a chat with no row stays in sight on the open project", asyn
   await expect(row(page, PINNED)).toHaveCount(0);
   await pin(request, PINNED, QUESTIONS[0]!);
   const header = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
-  await expect(count(header)).toHaveText("1");
-  await chip(header).click();
+  await expectAsked(header, 1);
+  await sign(header).dispatchEvent("click");
   await expect(page.getByTestId("questions-deck")).toBeInViewport();
 });
 
-test("the tab, the Agents page and the board card draw the same chip", async ({ page, request }) => {
+test("the tab and the Agents page draw the same chip, and the board card the question itself", async ({ page, request }) => {
+  await outOfReview(request);
+  // Nobody's turn there: «For you» leaves it out.
+  await page.addInitScript(() => localStorage.setItem("topics.board.preset", "all"));
   await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top" })));
   await pin(request, STOPPED, QUESTIONS[0]!);
   await pin(request, AGENT, QUESTIONS[1]!);
@@ -317,14 +333,15 @@ test("the tab, the Agents page and the board card draw the same chip", async ({ 
 
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
   const boardCard = page.locator(`[data-task-card="${card![1]}"]`);
-  await expect(count(boardCard)).toHaveText("1", { timeout: 20_000 });
-  expect(await chipBox(boardCard)).toEqual(inAgents);
+  await expect(boardCard.getByTestId("review-ask")).toHaveText(QUESTIONS[0]!, { timeout: 20_000 });
+  await expect(chip(boardCard), "said once: the question, not its number beside it").toHaveCount(0);
   await shot(page, "board-1440");
-  await chip(boardCard).click();
-  await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
 });
 
-test("a press on the board's card opens its chat, not the one the project was left on", async ({ page, request }) => {
+test("the board's card asks after a reload too, and its answer takes the question off the chat without opening it", async ({ page, request }) => {
+  await outOfReview(request);
+  // Nobody's turn there: «For you» leaves it out.
+  await page.addInitScript(() => localStorage.setItem("topics.board.preset", "all"));
   await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top" })));
   await pin(request, STOPPED, QUESTIONS[0]!);
   await seedTabs(request, [QUIET, STOPPED]);
@@ -334,13 +351,15 @@ test("a press on the board's card opens its chat, not the one the project was le
   await expect(quietTab.first()).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
   const boardCard = page.locator(`[data-task-card="${card![1]}"]`);
-  await expect(count(boardCard)).toHaveText("1", { timeout: 20_000 });
-  // After a reload the project's window is not there yet: the press builds it, and its restore runs last.
+  await expect(boardCard.getByTestId("review-ask")).toHaveText(QUESTIONS[0]!, { timeout: 20_000 });
   await page.reload();
-  await expect(count(boardCard)).toHaveText("1", { timeout: 20_000 });
+  await expect(boardCard.getByTestId("review-ask")).toHaveText(QUESTIONS[0]!, { timeout: 20_000 });
+  const pinned = async () => ((await (await request.get(`${E2E_BASE}/api/topics/${chat[STOPPED]!.id}/open-questions`)).json()) as { questions: unknown[] }).questions.length;
+  expect(await pinned()).toBe(1);
+  await boardCard.getByTestId("review-answers").getByRole("button", { name: "Sì", exact: true }).click();
+  await expect.poll(pinned, { timeout: 15_000 }).toBe(0);
+  await expect(page.getByTestId("questions-deck")).toHaveCount(0);
   await expect(quietTab).toHaveCount(0);
-  await chip(boardCard).click();
-  await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
 });
 
 test("a closed section says the sum", async ({ page, request }) => {
@@ -356,7 +375,7 @@ test("a closed section says the sum", async ({ page, request }) => {
     await stageAttention(ws, attentionUpdated(`topic:${chat[STOPPED]!.id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
     const header = page.getByTestId("sidebar-state-section-rest").locator("[data-sidebar-flip]", { has: page.locator('button[aria-label^="sezione"]') }).first();
     await expect(header).toBeVisible({ timeout: 20_000 });
-    await expect(chip(header)).toHaveCount(0);
+    await expectAsked(header, 0);
     await header.locator('button[aria-label^="sezione"]').click();
     // Two chats with a question each; the stopped one is in the section above.
     await expect(count(header)).toHaveText("2");
@@ -383,7 +402,7 @@ test("a pinned tile and a closed group say the questions of what they hold", asy
   try {
     await goToApp(page);
     const tile = page.getByTestId("pinned-tile").filter({ hasText: PINNED });
-    await expect(count(tile)).toHaveText("1", { timeout: 20_000 });
+    await expectAsked(tile, 1);
     const card = page.locator(`[role="tab"][data-space-id="${group}"]`);
     await expect(chip(card)).toHaveCount(0);
     await card.locator("button[aria-expanded]").click();
@@ -411,17 +430,14 @@ test("pinned tiles down to their icon still say which chat asks", async ({ page,
     await expect(tiles).toHaveCount(ids.length, { timeout: 20_000 });
     for (const w of await tiles.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().width))) expect(w).toBeLessThan(76);
     const asking = page.locator(`[data-pinned-tile="${ids[0]}"]`);
-    await expect(chip(asking)).toBeHidden();
-    // The question stops nobody, so no fill says it in its place.
-    await expect(asking).not.toHaveClass(/animate-awaiting/);
-    const sign = asking.getByRole("img", { name: /^1 domanda$/ });
-    await expect(sign).toBeVisible();
-    await expect(page.getByTestId("questions-sign").filter({ visible: true })).toHaveCount(1);
-    const [s, t] = [(await sign.boundingBox())!, (await asking.boundingBox())!];
+    const bell = sign(asking);
+    await expect(bell).toHaveAccessibleName("Ha bisogno di te");
+    await expect(page.locator('[data-testid="pinned-tile"] .state-sign[data-state="needs-you"]').filter({ visible: true })).toHaveCount(1);
+    const [s, t] = [(await bell.boundingBox())!, (await asking.boundingBox())!];
     expect(s.x).toBeGreaterThanOrEqual(t.x);
     expect(s.x + s.width).toBeLessThanOrEqual(t.x + t.width);
     expect(s.y + s.height).toBeLessThanOrEqual(t.y + t.height);
-    expect(await drawnContrast(sign)).toBeGreaterThanOrEqual(AA_GRAFICA);
+    expect(await drawnContrast(bell)).toBeGreaterThanOrEqual(AA_GRAFICA);
     await shot(page, "quadratini-1440");
   } finally {
     await pinned([]);
@@ -433,13 +449,12 @@ test("a chat folded away under its mother asks from the mother's row, and from i
   await pin(request, NESTED, QUESTIONS[0]!);
   await openSidebar(page, request);
   const mother = row(page, PINNED);
-  await expect(count(mother)).toHaveText("1");
-  await expect(chip(mother)).toHaveAttribute("data-tip", NESTED);
+  await expectAsked(mother, 1);
   expect(await inColumn(page)).toBe(1);
   await shot(page, "annidata-chiusa-1440");
-  await mother.getByTestId("subagents-chip").or(mother.getByTestId("chat-children-chip")).filter({ visible: true }).first().click();
-  await expect(count(row(page, NESTED))).toHaveText("1");
-  await expect(chip(mother)).toHaveCount(0);
+  await mother.getByTestId("subagents-accordion").click();
+  await expectAsked(row(page, NESTED), 1);
+  await expectAsked(mother, 0);
   await shot(page, "annidata-aperta-1440");
 });
 
@@ -473,21 +488,21 @@ test("a merged project's question is on the parent's row while it is folded", as
   await chevron.click();
   await expect(page.getByTestId("project-toggle-vetrina")).toHaveCount(0);
   await expect(row(page, IN_KID)).toHaveCount(0);
-  await expect(count(header)).toHaveText("1");
+  await expectAsked(header, 1);
   expect(await inColumn(page)).toBe(1);
   await shot(page, "accorpato-chiuso-1440");
   await chevron.click();
   await expect(kid).toBeVisible();
-  await expect(chip(header)).toHaveCount(0);
+  await expectAsked(header, 0);
   await unfold(kidChevron);
   await kidChevron.click();
   await expect(row(page, IN_KID)).toHaveCount(0);
-  await expect(count(kid)).toHaveText("1");
+  await expectAsked(kid, 1);
   expect(await inColumn(page)).toBe(1);
   await kidChevron.click();
-  await expect(count(row(page, IN_KID))).toHaveText("1");
-  await expect(chip(kid)).toHaveCount(0);
-  await expect(chip(header)).toHaveCount(0);
+  await expectAsked(row(page, IN_KID), 1);
+  await expectAsked(kid, 0);
+  await expectAsked(header, 0);
   expect(await inColumn(page)).toBe(1);
   await shot(page, "accorpato-aperto-1440");
   await chevron.click();
@@ -495,10 +510,10 @@ test("a merged project's question is on the parent's row while it is folded", as
   const news = () => header.locator(".row-tail [data-notification-count]").allTextContents();
   const before = await news();
   await stageAttention(ws, attentionUpdated(`topic:${id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
-  await expect(count(header)).toHaveText("2");
+  await expectAsked(header, 2);
   await shot(page, "accorpato-fermo-1440");
   expect(await news()).toEqual(before);
-  await chip(header).click();
+  await sign(header).dispatchEvent("click");
   await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
 });
 
@@ -508,43 +523,40 @@ test("the chips read on the dark theme", async ({ page, request }) => {
   const ws = await openSidebar(page, request);
   await stageAttention(ws, attentionUpdated(`topic:${chat[STOPPED]!.id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
   await expect(page.locator("html")).toHaveClass(/(^|\s)dark(\s|$)/);
-  await expect(count(row(page, STOPPED))).toHaveText("1");
+  await expectAsked(row(page, STOPPED), 1);
   await shot(page, "riga-scura-1440");
 });
 
 for (const theme of ["light", "dark"] as const) for (const [width, height] of [[375, 812], [1440, 900]] as const) {
-  test(`every chip of a lit row reads on its fill, ${theme} at ${width}`, async ({ page, request }) => {
+  test(`every sign, count and word of a row reads in each state, ${theme} at ${width}`, async ({ page, request }) => {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: theme });
-    await pin(request, PINNED, QUESTIONS[0]!);
-    // Another chat in front: the one on screen is marked seen, and its fill goes out.
+    // Another chat in front: the one on screen is marked seen, and its state goes out.
     const ws = await openSidebar(page, request, [QUIET, PINNED, STOPPED]);
-    const header = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
+    const asking = row(page, PINNED);
     const weak: string[] = [];
-    for (const [fill, state] of [["amber", { state: "needs-you", reason: "question", detail: BLOCKING }], ["blue", { state: "finished", unread: 1 }], ["red", { state: "finished", outcome: "error", unread: 1 }]] as const) {
+    for (const [name, state] of [["needs-you", { state: "needs-you", reason: "question", detail: BLOCKING }], ["unread", { state: "finished", unread: 1 }], ["error", { state: "finished", outcome: "error", unread: 1 }]] as const) {
       const light = () => stageAttention(ws, attentionUpdated(`topic:${chat[PINNED]!.id}`, state));
-      for (const scope of [row(page, PINNED), header]) {
-        await light();
-        await expect(scope).toHaveAttribute("data-attention-fill", fill === "amber" ? "needs-you" : fill === "blue" ? "done" : "error");
-        const figures = scope.locator("[data-count]").filter({ visible: true });
-        expect(await figures.count(), `${fill}: a chip to measure`).toBeGreaterThan(0);
-        for (const figure of await figures.all()) {
-          const box = figure.locator("xpath=..");
-          // The ink crosses over from the fill before: read it once it has landed.
-          await expect.poll(() => box.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition).length)).toBe(0);
-          const glyph = box.locator("svg").first();
-          const read = { number: await paintedContrast(figure), glyph: await paintedContrast(glyph), drawnNumber: await drawnContrast(figure), drawnGlyph: await drawnContrast(glyph) };
-          const line = `${fill} ${await box.getAttribute("data-testid")}: ${Object.entries(read).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(", ")}`;
-          if (read.number < AA_TESTO || read.glyph < AA_GRAFICA || read.drawnNumber < AA_TESTO || read.drawnGlyph < AA_GRAFICA) weak.push(line);
-        }
-      }
       await light();
-      // Lit, the name is bold and shares the line with the number of news too.
-      if (fill !== "amber") await expect(row(page, PINNED).locator("[data-notification-count]")).toBeVisible();
+      await expect(asking).toHaveAttribute("data-row-state", name);
+      const read = async (what: string, l: Locator, floor: number) => {
+        const [painted, drawn] = [await paintedContrast(l), await drawnContrast(l)];
+        if (painted < floor || drawn < floor) weak.push(`${name} ${what}: ${painted.toFixed(2)}, drawn ${drawn.toFixed(2)}`);
+      };
+      const figures = asking.locator("[data-count]").filter({ visible: true });
+      expect(await figures.count(), `${name}: a count to measure`).toBeGreaterThan(0);
+      for (const figure of await asking.locator(".row-count:not([data-fold]) [data-count]").all()) {
+        await read("count", figure, AA_TESTO);
+        await read("glyph", figure.locator("xpath=..").locator("svg").first(), AA_GRAFICA);
+      }
+      await read("sign", sign(asking).locator("span"), AA_TESTO);
+      if (name === "error") await read("word", asking.locator(".row-ask-lead"), AA_TESTO);
+      if (name === "needs-you") await read("ask", asking.locator(".row-ask-lead"), AA_TESTO);
+      await light();
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
-      const letters = await lettersRead(row(page, PINNED));
-      if (letters < 12) weak.push(`${fill}: ${letters} letters of the name`);
-      await shot(page, `tinta-${fill}-${theme}-${width}`);
+      const letters = await lettersRead(asking);
+      if (letters < await letterFloor(page)) weak.push(`${name}: ${letters} letters of the name`);
+      await shot(page, `stato-${name}-${theme}-${width}`);
     }
     expect(weak).toEqual([]);
   });
@@ -557,19 +569,19 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
     for (let i = 0; i < 12; i++) await pin(request, PINNED, `${QUESTIONS[i % 2]} (${i + 1})`);
     await stageAttention(ws, attentionUpdated(`topic:${chat[STOPPED]!.id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
     const asking = row(page, PINNED);
-    await expect(count(asking)).toHaveText("12");
+    await expectAsked(asking, 12);
     const fits = await asking.evaluate((el) => {
       const r = el.getBoundingClientRect();
-      const c = el.querySelector('[data-testid="questions-chip"]')!;
+      const c = el.querySelector(".state-sign")!;
       return { inside: c.getBoundingClientRect().right <= r.right, whole: c.scrollWidth <= c.clientWidth };
     });
     expect(fits.inside).toBe(true);
     expect(fits.whole).toBe(true);
-    expect(await lettersRead(asking)).toBeGreaterThanOrEqual(12);
+    expect(await lettersRead(asking)).toBeGreaterThanOrEqual(await letterFloor(page));
     await shot(page, `riga-${width}`);
     await page.getByTestId(`project-chevron-${PROJECT}`).click();
     const project = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
-    await expect(count(project)).toHaveText("1");
+    await expectAsked(project, 1);
     expect(await inColumn(page)).toBe(13);
     expect(await lettersRead(project)).toBe(PROJECT.length);
     await shot(page, `progetto-chiuso-${width}`);
@@ -582,13 +594,13 @@ test("the phone's «Chat ferme» counts the pinned question its row shows, once,
   const page = await context.newPage();
   try {
     const ws = await openSidebar(page, request);
-    await expect(count(row(page, PINNED))).toHaveText("1");
+    await expectAsked(row(page, PINNED), 1);
     const door = page.getByTestId("mobile-chrome-waiting");
     await expect(door.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "1");
     await expect(door).toHaveAccessibleName("Chat ferme ad aspettarti: 1");
     // The same chat stopped on a question too: one chat, still one.
     await stageAttention(ws, attentionUpdated(`topic:${chat[PINNED]!.id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
-    await expect(count(row(page, PINNED))).toHaveText("2");
+    await expectAsked(row(page, PINNED), 2);
     await expect(door).toHaveAccessibleName("Chat ferme ad aspettarti: 1");
     await door.click();
     await expect(page.getByTestId("questions-deck")).toBeVisible({ timeout: 15_000 });

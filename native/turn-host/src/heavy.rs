@@ -28,15 +28,11 @@ fn patterns() -> &'static RegexSet {
         const END: &str = r"([\s;&|)`]|$)";
         RegexSet::new([
             r"playwright\s+test".to_string(),
-            format!(r"(^|[^A-Za-z0-9_-])(vitest|jest){END}"),
             r"cypress\s+run".into(),
             r"(pnpm|npm|yarn|bun)\s+(run\s+)?(test|e2e|build|typecheck|type-check|lint|knip|check:deadcode(-prod)?)([:\s;&|)`]|$)".into(),
-            r"(^|[\s;&|(])spec-flow\s".into(),
-            r"pytest".into(),
             r"cargo(\s+\+\S+)?\s+(tauri\s+)?(test|nextest|build|check|clippy|run|bench|install)".into(),
             r"go\s+test".into(),
             format!(r"(^|[^A-Za-z0-9_-])(astro|vite|next|nuxt)\s+build{END}"),
-            format!(r"(^|[^A-Za-z0-9_.-])(tsc|tsgo|eslint|knip|ffmpeg){END}"),
             r#"(^|[\s;&|('"])bun\s+test(\s|$|['"])"#.into(),
             r"chromium\.launch|playwright\s+(install|codegen)|(^|[\s;&|(])(chromium|chrome|google-chrome)(-browser)?\s+--headless".into(),
             r#"(^|[\s;&|('"])(colima|limactl|podman\s+machine)\s+start"#.into(),
@@ -46,17 +42,39 @@ fn patterns() -> &'static RegexSet {
     })
 }
 
+/// The tools that weigh only where they are launched, and the reply that never waits.
+fn launch() -> &'static (RegexSet, regex::Regex) {
+    static SET: OnceLock<(RegexSet, regex::Regex)> = OnceLock::new();
+    SET.get_or_init(|| {
+        let p = crate::command_text::launch_patterns();
+        (RegexSet::new(p.launched).expect("launch patterns"), regex::Regex::new(&p.sends_a_reply).expect("reply pattern"))
+    })
+}
+
 /// `isHeavyCommand`. A language server is not a check: `tsc --lsp` stays light.
 /// A command only named in a quoted text is not run.
 pub fn is_heavy(command: &str) -> bool {
     static LSP: OnceLock<regex::Regex> = OnceLock::new();
     let lsp = LSP.get_or_init(|| regex::Regex::new(r"(tsgo|tsc)\s+--lsp").expect("lsp pattern"));
-    patterns().is_match(&lsp.replace_all(&without_quoted_data(command), ""))
+    let data_free = without_quoted_data(command);
+    let text = lsp.replace_all(&data_free, "");
+    let (launched, sends_a_reply) = launch();
+    !sends_a_reply.is_match(&text) && (patterns().is_match(&text) || launched.is_match(&text) || boots_simulator().is_match(&text))
+}
+
+fn boots_simulator() -> &'static regex::Regex {
+    static SET: OnceLock<regex::Regex> = OnceLock::new();
+    SET.get_or_init(|| regex::Regex::new(&crate::command_text::launch_patterns().boots_simulator).expect("simulator boot pattern"))
 }
 
 /// `heavyLabel`: one line for the queue, 80 characters at most.
 fn label(command: &str) -> String {
-    command.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
+    let mut line = command.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A simulator boot names its device first, where the broker reads it.
+    if boots_simulator().is_match(&without_quoted_data(command)) {
+        line = format!("simctl boot \"{}\": {line}", crate::command_text::booted_device(command));
+    }
+    line.chars().take(80).collect()
 }
 
 /// `TOPICS_HEAVY_MAX_WAIT_MS`; 0 turns the line off.
@@ -187,6 +205,21 @@ pub(crate) mod tests {
         for c in ["ls", "ls -la", "git status", "echo next developer", "colima status", "cargo fmt", "tsc --lsp", "cat package.json"] {
             assert!(!is_heavy(c), "{c}");
         }
+    }
+
+    /// The table both engines and `heavy-command.matrix.test.ts` read.
+    #[test]
+    fn the_line_looks_at_what_a_command_launches() {
+        let table: serde_json::Value = serde_json::from_str(include_str!("../../../server/lib/heavy-command.cases.json")).unwrap();
+        let mut wrong = Vec::new();
+        for (list, expected) in [("light", false), ("replies", false), ("heavy", true)] {
+            for c in table[list].as_array().unwrap().iter().map(|c| c.as_str().unwrap()) {
+                if is_heavy(c) != expected {
+                    wrong.push(format!("{list}: {c}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// A server that answers one `acquire` per entry, after its delay; anything later (the release) gets `{}`.

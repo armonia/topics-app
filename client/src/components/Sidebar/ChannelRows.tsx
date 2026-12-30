@@ -8,10 +8,10 @@ import { ChevronsDown, ChevronsUp } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
 import { foldChannels } from '../../lib/channelColumn';
-import { ROW_CARD, ROW_GAP, ROW_GLYPH_SLOT, ROW_H, ROW_PX, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
+import { ROW_CARD, ROW_GAP, ROW_LEAD_SLOT, ROW_ONE, ROW_PX, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { useObjectMenu } from '../Shared/ObjectMenu';
-import { FoldChevron } from './FoldChevron';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 export function ChannelRows({ channels, depth, open, onToggle, inFront, whole, renderRow }: {
   channels: readonly SidebarItem[];
@@ -60,10 +60,10 @@ function MoreChannels({ count, depth, open, onToggle }: { count: number; depth: 
         const next = e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.key === 'ArrowUp' ? e.currentTarget.previousElementSibling : null;
         if (next) { e.preventDefault(); (next as HTMLElement).focus(); }
       }}
-      className={`group ${ROW_CARD} flex flex-shrink-0 items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer select-none ${TAB_LABEL_TYPE} ${sidebarRowCard({ tab: 'closed' })}`}
+      className={`group ${ROW_CARD} flex flex-shrink-0 items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} cursor-pointer select-none ${TAB_LABEL_TYPE} ${sidebarRowCard({ tab: 'closed' })}`}
       style={{ marginLeft: rowIndent(depth) }}
     >
-      <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph" aria-hidden="true"><FoldChevron open={open} /></span>
+      <span className={ROW_LEAD_SLOT} data-row-glyph-slot="glyph" aria-hidden="true"><FoldArrow open={open} /></span>
       <span data-row-name="more-channels" className="min-w-0 flex-1 truncate-tight">{label}</span>
       {menu.menu}
     </div>

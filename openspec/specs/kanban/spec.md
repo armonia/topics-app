@@ -1974,12 +1974,13 @@ La conversazione SHALL essere la superficie principale all'apertura. Il titolo,
 il composer floating e l'accesso a «Consegna» SHALL restare DENTRO la finestra,
 PRIMA e DOPO lo scorrimento, anche con evidenze alte e decine di commenti.
 
-Descrizione e sottotask SHALL aprirsi in «Dettagli»; evidenze, file, verifiche e
+Descrizione e «Finita quando» SHALL aprire la conversazione (KANBAN-MANDATE-01), i sottotask
+SHALL aprirsi in «Dettagli»; evidenze, file, verifiche e
 comandi della decisione SHALL essere raccolti in «Consegna», accessibile accanto a
 «Dettagli» con un gesto a qualunque posizione dello scroll. Le due sezioni SHALL
 usare il flusso della conversazione, senza uno scroller concorrente. Chiudere
-una sezione NON SHALL muovere il composer. Lo spazio finale e la sfumatura dello
-scroll SHALL seguire l'altezza misurata del composer.
+una sezione NON SHALL muovere il composer. Lo spazio finale dello scroll SHALL
+seguire l'altezza misurata del composer, che ha un fondo suo e finisce netto: niente sfumatura.
 
 La sessione dell'agente SHALL stare nella conversazione (KANBAN-73), mai in una
 scheda o colonna separata. Il workspace SHALL aprirsi soltanto su richiesta:
@@ -2010,9 +2011,9 @@ invecchia. Una nota che dichiara un'assenza SHALL SPARIRE DALLA VISTA quando
 l'assenza finisce, e SHALL restare nel registro: si toglie dagli occhi, non dalla
 storia.
 
-#### Scenario: una descrizione lunga con l'accordion chiuso
-- **GIVEN** una descrizione di migliaia di caratteri, sezione chiusa
-- **THEN** il sommario SHALL dichiarare la sua misura e darne un assaggio
+#### Scenario: una descrizione lunga
+- **GIVEN** una descrizione di migliaia di caratteri, appena aperta la card
+- **THEN** SHALL leggersene le prime righe e la misura, e un gesto SHALL mostrarla intera
 
 #### Scenario: l'assenza che finisce
 - **GIVEN** una nota che dichiarava l'assenza di un'evidenza, e l'evidenza che torna
@@ -2706,6 +2707,16 @@ committati: la scheda SHALL dire che non c'è niente da unire. Con file non
 committati, con un conteggio ignoto o senza consegna di questo turno SHALL
 restare detto che il lavoro non è consegnato.
 
+Un ramo con un commit di consegna registrato NON SHALL essere detto «senza
+commit», anche quando il conto dei file non è stato misurato. La card entra in
+review prima che git venga letto: chi registra commit e conto SHALL ridisegnare la
+scheda.
+
+#### Scenario: commit registrato dopo l'ingresso in review
+- **GIVEN** una card entrata in review e un ramo con un commit, su un repo il cui `origin/main` non ha antenati in comune
+- **WHEN** la consegna viene registrata
+- **THEN** la scheda NON SHALL dire che il ramo non ha commit
+
 #### Scenario: un lavoro finito che non aveva codice da scrivere
 - **GIVEN** una consegna scritta in questo turno, zero file sul ramo e zero non committati
 - **THEN** la scheda SHALL dire che non c'è niente da unire
@@ -3166,18 +3177,16 @@ l'elevazione.
 
 ### Requirement: KANBAN-68 — Il fuoco su un filtro resta DENTRO il filtro
 
-L'app ha una sola regola di fuoco (`index.css`, `@layer base`): `outline: 2px
-solid var(--primary)` con `outline-offset: 2px`. Su un controllo alto 24px
-quell'anello viene disegnato FUORI dal rettangolo arrotondato, e attorno al
-bottone da 12px che toglie un token sborda dal campo: e' il bordo segnalato il
-29/08.
+L'app ha una sola regola di fuoco (`index.css`, «WHAT HAS THE FOCUS»). Su un
+controllo alto 24px un anello disegnato all'esterno sborda dal campo: e' il
+bordo segnalato il 29/08.
 
-Un controllo della riga dei filtri NON SHALL far disegnare a nessuno dei propri
-discendenti l'outline globale, e SHALL invece portare un anello `inset`: un
-anello e' una `box-shadow`, quindi non sposta il layout, e `inset` gli vieta di
-sporgere per costruzione.
+Il campo dei filtri SHALL portare il contorno sul proprio guscio, una linea
+disegnata sopra il suo bordo e mai fuori, con l'alone morbido dell'app. NON SHALL farne
+disegnare un secondo al testo che contiene. Il bottone che toglie un token SHALL
+avere l'anello dentro la propria forma.
 
-L'anello SHALL esserci davvero. Togliere l'outline e basta lascerebbe un
+Il contorno SHALL esserci davvero. Toglierlo e basta lascerebbe un
 controllo SENZA nessun segno di fuoco, che e' peggio del bordo: la verifica
 SHALL misurare entrambe le meta'.
 
@@ -3188,13 +3197,12 @@ prime due meta' cancellando questa.
 
 #### Scenario: il campo dei filtri a fuoco
 - **GIVEN** il campo dei filtri con un token, messo a fuoco
-- **THEN** nessun suo discendente SHALL disegnare un outline
-- **AND** il guscio SHALL portare una `box-shadow` `inset`
+- **THEN** nessun suo discendente SHALL disegnare un contorno proprio
+- **AND** il guscio SHALL portare una linea dentro il proprio bordo
 
 #### Scenario: il bottone che toglie un token
 - **GIVEN** quel bottone messo a fuoco
-- **THEN** NON SHALL disegnare un outline
-- **AND** SHALL portare il proprio anello `inset`
+- **THEN** SHALL portare il proprio anello, disegnato dentro la sua forma
 
 ### Requirement: KANBAN-69 — I filtri della board sono UN campo, e il campo non contraddice mai la board
 
@@ -4131,6 +4139,13 @@ check; `tests/unit/gate-slot-one-per-name.test.ts` per il cancello per nome;
 - **GIVEN** un valore scritto fuori dai limiti (10%-95%), o illeggibile
 - **THEN** vale il limite (o il default 60%), e la percentuale mostrata è quella applicata
 
+#### Scenario: Il server Rust nomina chi tiene la memoria, lettura dopo lettura
+- **GIVEN** il server Rust acceso
+- **WHEN** il dispatcher chiede chi tiene la memoria fuori da Topics
+- **THEN** la lettura parte senza attese e il suo risultato viene tenuto
+- **AND** una lettura che si rompe non impedisce le successive
+
+
 ### Requirement: KANBAN-76 — Una card scelta per un nodo gira LÀ, e torna qui come una card locale
 
 Una card il cui `machine_id` nomina un nodo accoppiato SHALL essere ESEGUITA su
@@ -4375,7 +4390,20 @@ flotta e il desktop erano alla stessa priorità. Con questa regola la flotta ral
 quando la persona scrive, e non il contrario.
 
 Ogni demozione SHALL essere best-effort: un binario mancante non ferma il lavoro che
-doveva rallentare. Windows resta com'è.
+doveva rallentare.
+
+Su Windows, che ha le classi di priorità al posto di `nice`, i processi di un agente
+(CLI, comandi del runtime nativo e, su un nodo, il Chromium dei suoi strumenti) SHALL
+scendere sotto il normale appena nati, così che i figli nascano lì. Il servizio di un
+nodo appaiato (`TOPICS_NODE_SERVICE=1`) SHALL portarsi sopra il normale, e l'attività
+pianificata che lo avvia SHALL girare a priorità normale: il segnale di vita del nodo
+non deve aspettare dietro al lavoro pesante (28/12: un PC al 100% di CPU per prove
+browser dato per offline, e due agenti persi).
+
+#### Scenario: un nodo Windows carico resta raggiungibile
+- **GIVEN** il server di un nodo Windows avviato con `TOPICS_NODE_SERVICE=1`
+- **THEN** il suo processo è sopra il normale e la CLI di una card sotto il normale
+- **AND** un server avviato da quel nodo per conto di un agente non si alza a sua volta
 
 #### Scenario: un check di consegna nasce a priorità bassa
 - **GIVEN** un check di `review_checks` che parte in un worktree
@@ -5277,8 +5305,8 @@ Richiesta dell'utente, 05/10/2026: «la barra di ricerca è troppo piccola nella
 Kanban». Sotto un dito il campo di ricerca (e l'`<input>` che riceve il tocco)
 SHALL essere alto almeno 44 px, come ogni altro controllo della barra
 (KANBAN-12). Sotto la larghezza `sm` la board occupa lo schermo intero e il
-campo SHALL prendere almeno tre quarti della larghezza visibile, lasciando
-spuntare il controllo successivo della striscia.
+campo SHALL prendere almeno tre quarti della larghezza visibile, su una riga sua; il
+bottone che apre il resto sta sulla barra del titolo (KANBAN-PHONE-SHEET-01).
 
 Misurato prima: campo 231x24 su una finestra da 390, `<input>` 197x24, il
 segnaposto tagliato a «@agente, et».
@@ -5409,6 +5437,11 @@ a un modello. A riquadro chiuso non SHALL partire alcun polling.
 - **GIVEN** una card con un agent che sta producendo messaggi
 - **WHEN** si passa sulla card senza aprire la sessione
 - **THEN** il riquadro SHALL mostrare lo stato e le ultime righe, e SHALL aggiornarle mentre il turno avanza
+
+#### Scenario: il riquadro aperto non consuma il clic successivo
+- **GIVEN** il riquadro aperto su una card
+- **WHEN** si preme un controllo fuori dalla card, per esempio «Approva» nel cassetto
+- **THEN** il controllo SHALL rispondere a quel primo clic
 
 #### Scenario: una card senza sessione non mostra la sbirciata
 - **GIVEN** una card senza sessione assegnata
@@ -5698,6 +5731,16 @@ The composer of a landed card SHALL read as a plain note, not promise a turn to 
 Topics SHALL serve one line for heavy commands (tests, typechecks, builds, renders) that every harness on the machine can ask before running one. A request SHALL be admitted when a place is free and the machine has room, measured on available memory first and CPU second, never on how many agents exist; with nothing running the first request SHALL be admitted unless memory is critically low. A place held by a process SHALL live as long as that process does, and SHALL be freed when it dies. The client SHALL fail open: with Topics off, in error, or past the wait limit, the command runs.
 
 The number of places SHALL follow the machine's cores (a third of them, never under two), and a 1-minute load per core over its own ceiling (2 per core, not the CPU percentage ceiling: the agents alone keep the load above 0.85 per core with CPU free) SHALL hold the line, the first holder included. The build of Topics itself (a release) SHALL wait in the same line.
+
+What makes a command heavy SHALL be what it launches, not the words it contains: a tool named by `which`, `command -v`, a path, a package name or a text SHALL NOT enter the line. A command that sends a reply to a person (`jc s`, `jc send`) SHALL NOT enter it, whatever else it does. Both engines SHALL answer the same table of cases.
+
+#### Scenario: a tool only named
+- **WHEN** a command runs `which ffmpeg`, `command -v ffmpeg` or lists the path of the program
+- **THEN** it SHALL run at once
+
+#### Scenario: a reply to a person
+- **WHEN** a command sends a reply with `jc s` while every place is held
+- **THEN** it SHALL run at once
 
 #### Scenario: a full line
 - **WHEN** every place is held and another command asks
@@ -6698,23 +6741,23 @@ Quando la barra manca, quei testi SHALL restare come prima, senza righe vuote.
 
 ### Requirement: KANBAN-135 — La barra della card si vede e si scrive dal drawer
 
-I dettagli di una card SHALL mostrare il testo della barra per intero e per primo, e SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
+La scheda di una card SHALL mostrare il testo della barra per intero e per primo, senza aprire niente (KANBAN-MANDATE-01), e SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
 offrire di scriverla; una chiusa no. Quando una consegna aspetta una decisione, la barra SHALL
 leggersi accanto ai bottoni, senza aprire niente.
 
 #### Scenario: card con barra
 - **GIVEN** una card con la barra `bun test x.test.ts esce 0` e una descrizione lunga
-- **WHEN** la persona apre i dettagli
+- **WHEN** la persona apre la card
 - **THEN** legge la barra per intero senza scorrere
 
 #### Scenario: card senza barra
 - **GIVEN** una card aperta senza barra
-- **WHEN** la persona apre i dettagli e scrive una barra
+- **WHEN** la persona apre la card e scrive una barra
 - **THEN** la barra è salvata e si legge riaprendo la card
 
 #### Scenario: card chiusa senza barra
 - **GIVEN** una card fatta senza barra
-- **WHEN** la persona apre i dettagli
+- **WHEN** la persona apre la card
 - **THEN** nessuna riga le chiede di scriverla
 
 #### Scenario: consegna da decidere

@@ -1,16 +1,132 @@
 [
   {
-    "version": "2.5.182",
+    "version": "2.5.189",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [
+        {
+          "text": "an agent's pages are born muted, a window put back flies to its tab, and chats in line go on when the Mac is busy (#6576)",
+          "scope": "shell"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "one silent address of the relay no longer keeps the phone out (#6579)",
+          "scope": "relay"
+        },
+        {
+          "text": "the pictures of a version no longer freeze the window (#6602)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.188",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "messages that arrive together stay in line, a quick shutdown, the disk map on a busy Mac (#6567)",
+          "scope": "server,chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.187",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [
+        {
+          "text": "tabs as wide as their name, one automations panel, one dialog, keyboard answers, clearer Usage (one train) (#6513)",
+          "scope": "app,server"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "an open version is again as complete as the card of a task (#6569)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.186",
     "date": "2026-12-29",
     "sections": {
       "new": [],
+      "fixes": [
+        {
+          "text": "folders wrapped at every level, one row height, a colour for a new folder (#6525)",
+          "scope": "sidebar"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.185",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "one silent address of Discord no longer delays every message by 76 s (#6532)",
+          "scope": "channels"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.183",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "two pieces of work never wait for each other without an end (#6439)",
+          "scope": "server-on-rust"
+        },
+        {
+          "text": "a held message waits for a busy chat as long as it takes (#6449)",
+          "scope": "server-on-rust"
+        },
+        {
+          "text": "seven small cures of the board, waits, previews and deliveries (#6453)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.182",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [
+        {
+          "text": "paste a list of connections, archive a project with a warning, and the Rust server no longer stops on itself (#6388)",
+          "scope": "connections"
+        }
+      ],
       "fixes": [
         {
           "text": "one git counts every branch outside main (#6408)",
           "scope": "board"
         }
       ],
-      "perf": []
+      "perf": [
+        {
+          "text": "three reads that held the server no longer walk whole tables (#6407)",
+          "scope": "db"
+        }
+      ]
     }
   },
   {

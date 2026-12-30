@@ -22,7 +22,7 @@ use topics_server_tasks::side::runs::{intake, title};
 use topics_server_tasks_api::{Answer, PortError};
 
 use super::{
-    app_setting, arg, card, empty_object, failed, filled, first, given, missing, not_wired, object, read, review, task_error, text, with_service, write,
+    app_setting, arg, card, empty_object, failed, filled, first, given, missing, object, read, review, task_error, text, with_service, write,
     Env,
 };
 
@@ -48,8 +48,6 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         }
         "probe_url" => probe_url(env, first(args)),
         "decide_post_land_reap" => decide_reap(arg(args, 0)),
-        "set_closed_topic" => set_closed_topic(env, first(args)),
-        "record_retirement" => record_retirement(env, first(args), text(arg(args, 1))),
         "parked_edge_event" => Ok(parked_edge_event(arg(args, 0))),
         "record_path_event" => record_path_event(env, first(args), text(arg(args, 1))),
         "resolve_task_id_ref" => resolve_task_id(env, first(args), filled(arg(args, 1))),
@@ -88,6 +86,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
             // Without the store nothing can have routed a question: none is open.
             None => Ok(Value::Null),
         },
+        "answers_are_given" => Ok(json!(topics_server_core::card_questions::read_given_answers(arg(args, 0)).is_some())),
         "routed_ask_is_confirmation" => Ok(json!(env.app.services.find::<RoutedAsks>().is_some_and(|a| a.is_confirmation(first(args))))),
         "answer_routed_ask" => match env.app.services.find::<RoutedAsks>() {
             Some(asks) => {
@@ -201,21 +200,6 @@ fn title_better(env: &Env, card: &Value) -> Answer {
     Ok(json!(title::better_title(&*env.board(), &provider, text(&card["text"]), card["description"].as_str())))
 }
 
-/// Fire-and-forget inside an archive: the retirement after it must still be written.
-fn set_closed_topic(env: &Env, topic_id: &str) -> Answer {
-    match env.app.services.find::<Mutex<AttentionStore>>() {
-        Some(store) if !topic_id.is_empty() => {
-            let subject = topics_server_attention::api::topic_subject(topic_id);
-            store.lock().unwrap_or_else(PoisonError::into_inner).set_closed(&subject, Some(true), None, None);
-        }
-        Some(_) => {}
-        None => {
-            let _ = not_wired("server-attention::AttentionStore::set_closed");
-        }
-    }
-    Ok(Value::Null)
-}
-
 fn probe_cache(env: &Env) -> Arc<UrlProbeCache> {
     static OWN: OnceLock<Arc<UrlProbeCache>> = OnceLock::new();
     env.app.services.find::<UrlProbeCache>().unwrap_or_else(|| OWN.get_or_init(Default::default).clone())
@@ -233,14 +217,6 @@ fn probe_url(env: &Env, url: &str) -> Answer {
 fn decide_reap(raw: &Value) -> Answer {
     let facts: topics_server_worktrees::cleanup::PostLandInput = serde_json::from_value(given(raw)).map_err(failed)?;
     value!(topics_server_worktrees::cleanup::decide_post_land_reap(&facts))
-}
-
-fn record_retirement(env: &Env, topic_id: &str, at: &str) -> Answer {
-    if !topic_id.is_empty() {
-        let (topic, at) = (topic_id.to_string(), if at.is_empty() { iso_time(now_ms()) } else { at.to_string() });
-        write(env, move |c| c.execute("INSERT OR IGNORE INTO retirements (kind, ref_id, retired_at, reason) VALUES ('topic', ?1, ?2, 'attempt-reap')", params![topic, at]))?;
-    }
-    Ok(Value::Null)
 }
 
 /// `parkedEdgeEvent` with `requeue: false` and the waited-out park, the one case the routes send.

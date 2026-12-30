@@ -4,10 +4,12 @@
 //! is not what its turns are about.
 
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use tokio::sync::OwnedMutexGuard;
 use topics_server_chat::resume::permission_bridge::{PermissionBridge, PERMISSION_TTL_MS};
 use topics_server_chat_around::waiting_ask::waiting_ask_started_at;
 use topics_server_core::rusqlite::types::Value as Sql;
@@ -15,16 +17,18 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_chat::api::{TurnLedger, TurnSource};
-use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route, HELD_CHAT_RETRY};
+use topics_server_chat_api::api::{chat_lane, resend_held_chat, Answer, ChatRequest, HeldSend, Route, HELD_CHAT_RETRY};
 use topics_server_chat_around::goals::get_active_goal;
-use topics_server_chat_around::hook_continuation::last_row_id_of;
-use topics_server_core::js::now_ms;
+use topics_server_chat_around::hook_continuation::{last_row_id_of, OwedNudges};
+use topics_server_chat_api::topics::previews::not_person_row_sql;
+use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::Db;
 use topics_server_fleet::machine::cpu::machine_cores;
 use topics_server_fleet::machine::host::load_average;
 use topics_server_prompt::service::PromptService;
-use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
-use topics_server_shared::server::turn_ceiling_door::{HeldFile, SendHeld, TurnDoor};
+use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, HeatReading, OncePerLook, TurnCeiling, TurnCeilingHost};
+use topics_server_shared::server::turn_ceiling_door::{HeldFile, HeldTurn, SendHeld, TurnDoor, PAUSED};
+use topics_server_shared::shared::prompt_number::opens_like_machine;
 
 use crate::wire::chat_api::turn::{Again, Columns};
 use crate::App;
@@ -33,6 +37,7 @@ struct Host {
     app: Weak<App>,
     cores: usize,
     marks: HeldFile,
+    waits: OncePerLook,
 }
 
 /// Is this chat waiting for a person (`awaitingPersonSince`): a question or a
@@ -56,6 +61,32 @@ fn awaits_person(app: &App, session_key: &str) -> bool {
     row.ok().flatten().is_some_and(|(calls, blocks)| waiting_ask_started_at(decode(calls).as_deref(), decode(blocks).as_deref(), Some(now_ms() as f64), false).is_some())
 }
 
+/// Someone who wrote this long ago may still be there for the answer.
+const PERSON_WAITS_MS: i64 = 60 * 60_000;
+
+/// Did a person write lately in this chat, or in the one it works for? What
+/// starts there by itself is part of the answer they wait for.
+fn person_waits(app: &App, session_key: &str) -> bool {
+    let (session, since) = (session_key.to_string(), iso_time(now_ms() - PERSON_WAITS_MS));
+    let wrote = app.ctx.db.read_blocking(move |db| {
+        // Sub-agents of sub-agents: up to the chat somebody opened.
+        let sql = format!(
+            "WITH RECURSIVE chat(key, depth) AS (
+               SELECT ?1, 0
+               UNION SELECT s.parent_session_key, depth + 1 FROM chat JOIN subagents s ON s.session_key = chat.key WHERE depth < 8
+             )
+             SELECT content FROM chat JOIN messages ON session_key = chat.key
+             WHERE role = 'user' AND timestamp > ?2 AND NOT {}",
+            not_person_row_sql("blocks")
+        );
+        let mut rows = db.prepare_cached(&sql)?;
+        let texts = rows.query_map([&session, &since], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(texts.iter().any(|text| !opens_like_machine(text)))
+    });
+    // Unread, it waits its turn like the others.
+    wrote.unwrap_or(false)
+}
+
 impl TurnCeilingHost for Host {
     fn now_ms(&self) -> i64 {
         now_ms()
@@ -75,7 +106,7 @@ impl TurnCeilingHost for Host {
                 }
             }
         }
-        open.retain(|session| !awaits_person(&app, session));
+        open.retain(|session| !self.waits.read(session, now_ms(), || awaits_person(&app, session)));
         open.into_iter().collect()
     }
 
@@ -96,10 +127,12 @@ impl TurnCeilingHost for Host {
         load_average().filter(|load| *load > 0.0).map(|load| load / self.cores.max(1) as f64)
     }
 
-    /// From level 3 up self-started turns wait for the computer to cool.
-    fn heat(&self) -> Option<String> {
-        let hot = self.app.upgrade().is_some_and(|app| crate::wire::metering::heat::level(&app) >= 3);
-        hot.then(|| "the computer is too hot".into())
+    fn heat(&self) -> HeatReading {
+        self.app.upgrade().map(|app| crate::wire::metering::heat::reading(&app)).unwrap_or_default()
+    }
+
+    fn person_waits(&self, session_key: &str) -> bool {
+        self.app.upgrade().is_some_and(|app| person_waits(&app, session_key))
     }
 
     fn on_queued(&self, session_key: &str, queued: bool) {
@@ -120,7 +153,7 @@ pub(super) fn install(app: &Arc<App>) {
     let file = topics_server_core::dirs::state_dir(&app.root).join(".state/held-turns.json");
     let ceiling = (!off).then(|| {
         let cores = machine_cores();
-        let host = Arc::new(Host { app: Arc::downgrade(app), cores, marks: HeldFile::new(file.clone()) });
+        let host = Arc::new(Host { app: Arc::downgrade(app), cores, marks: HeldFile::new(file.clone()), waits: OncePerLook::default() });
         Arc::new(TurnCeiling::new(host, turn_ceiling_defaults(cores, asked.as_deref())))
     });
     app.services.put(Arc::new(TurnDoor::new(ceiling, file)));
@@ -168,6 +201,11 @@ pub(crate) async fn wait_place(app: &App, session_key: &str) -> bool {
 /// The body field of a parked `turn-end` nudge: the row it was decided on.
 pub(crate) const HOOK_NUDGE_AFTER: &str = "hookNudgeAfter";
 
+/// The `turn-end` requests the chats of this server are still owed.
+pub(crate) fn owed_nudges(app: &App) -> Arc<OwedNudges> {
+    app.services.get_or_put(OwedNudges::default)
+}
+
 /// A goal nudge that waited: the person may have stopped or replaced the goal
 /// meanwhile (`goalNudgeIsStale` of Bun).
 fn goal_is_gone(c: &Connection, session_key: &str, goal_id: &str) -> bool {
@@ -177,21 +215,56 @@ fn goal_is_gone(c: &Connection, session_key: &str, goal_id: &str) -> bool {
 }
 
 /// The chat route as a held message sees it. A `turn-end` nudge is a verdict on
-/// one row: when the chat has a newer one, it is dropped instead of posted. A
-/// goal nudge is dropped when its goal no longer runs. Asked before every try,
-/// since the chat may move on while the send waits out a turn.
+/// one row: when the chat has a newer one, it is not posted and is owed to the
+/// chat's next turn end. A goal nudge is dropped when its goal no longer runs.
+/// Asked before every try, since the chat may move on while the send waits out a
+/// turn.
 struct StillCurrent<R> {
     route: R,
     db: Db,
+    app: Weak<App>,
+    owed: Arc<OwedNudges>,
+}
+
+impl<R> StillCurrent<R> {
+    /// A dropped message is not carried by the chat's next turn either.
+    fn dropped(&self, session_key: &str, body: &Value) {
+        if let Some(app) = self.app.upgrade() {
+            crate::wire::chat_api::turn::drop_from_line(&app, session_key, body);
+        }
+    }
 }
 
 impl<R: Route + Sync> Route for StillCurrent<R> {
+    fn busy(&self, session_key: &str) -> bool {
+        self.route.busy(session_key)
+    }
+
+    async fn turn_ended(&self, session_key: &str) {
+        self.route.turn_ended(session_key).await
+    }
+
+    /// A goal nudge is not listed: it is asked again before it is sent.
+    fn wait_in_line(&self, session_key: &str, payload: &str, sender: Option<&Value>) {
+        let Some(app) = self.app.upgrade() else { return };
+        if serde_json::from_str::<Value>(payload).is_ok_and(|body| body["goalNudge"].is_null()) {
+            crate::wire::chat_api::turn::list_released(&app, session_key, payload, sender);
+        }
+    }
+
+    fn leave_line(&self, session_key: &str, payload: &str) {
+        if let Ok(body) = serde_json::from_str(payload) {
+            self.dropped(session_key, &body);
+        }
+    }
+
     async fn post(&self, request: ChatRequest) -> Result<Answer, String> {
         if let Some(body) = &request.body {
             if let (Some(session_key), Some(goal_id), false) = (body["sessionKey"].as_str(), body["goalId"].as_str(), body["goalNudge"].is_null()) {
                 let (session, goal) = (session_key.to_string(), goal_id.to_string());
                 if self.db.read(move |c| Ok(goal_is_gone(c, &session, &goal))).await.unwrap_or(false) {
                     println!("[turn-ceiling] {session_key}: held goal nudge dropped, its goal no longer runs");
+                    self.dropped(session_key, body);
                     return Ok(Answer::Json { status: 200, body: json!({ "superseded": true }) });
                 }
             }
@@ -199,7 +272,9 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
                 let session = session_key.to_string();
                 let newest = self.db.read(move |c| Ok(last_row_id_of(c, &Columns, &session))).await.ok().flatten();
                 if newest.as_deref() != Some(decided_on) {
-                    println!("[turn-ceiling] {session_key}: held turn-end nudge dropped, the chat moved on while it waited");
+                    let asked_by = Some(body["hookAsker"].clone()).filter(Value::is_object);
+                    self.owed.owe_dropped(session_key, body["messages"][0]["content"].as_str().unwrap_or_default(), asked_by);
+                    println!("[turn-ceiling] {session_key}: held turn-end nudge dropped, the chat moved on while it waited: kept for the next turn end");
                     return Ok(Answer::Json { status: 200, body: json!({ "superseded": true }) });
                 }
             }
@@ -208,63 +283,162 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
     }
 }
 
-/// Failed tries in a row before a held message is left on disk to the next boot:
-/// a minute, for an engine that is connecting again or a database that is busy.
+/// Failed tries in a row before the wait turns slow: a minute, for an engine that
+/// is connecting again or a database that is busy.
 const HELD_FAILURES: u32 = 12;
 
+/// How much slower a message is tried once nobody has taken it for that long.
+const HELD_SLOW: u32 = 12;
+
 /// Sends a held message through the chat route until the chat takes it, however
-/// long the turn in flight lasts. The wait is a timer outside the blocking pool:
-/// a thread is taken only while the route works, so a line of messages for a
-/// chat that answers for hours holds none.
-pub(crate) async fn send_held<R: Route + Send + Sync + 'static>(route: R, every: Duration, session_key: String, payload: String, sender: Option<Value>) -> Result<(), String> {
+/// long the turn in flight lasts or the engine stays away. While the chat is
+/// busy it is listed in its line, so the turn that opens first carries it with
+/// the others, and it is not posted while a turn is open: the turn's end is the signal, the timer
+/// only looks again. One send of the chat at a time. The wait is outside the
+/// blocking pool: a thread is taken only while the route works, so a line of
+/// messages for a chat that answers for hours holds none. `Err`: the server is
+/// closing, and the copy stays on disk.
+pub(crate) fn send_held<R: Route + Send + Sync + 'static>(
+    route: R,
+    every: Duration,
+    session_key: String,
+    payload: String,
+    sender: Option<Value>,
+) -> impl Future<Output = Result<HeldSend, String>> + Send {
+    // Decided here, before the first wait, so held messages released together
+    // keep their order: one goes, the others are listed behind it.
+    let first = if route.busy(&session_key) { None } else { chat_lane(&session_key).try_lock_owned().ok() };
+    if first.is_none() {
+        route.wait_in_line(&session_key, &payload, sender.as_ref());
+    }
+    send_from(first, route, every, session_key, payload, sender)
+}
+
+async fn send_from<R: Route + Send + Sync + 'static>(
+    mut first: Option<OwnedMutexGuard<()>>,
+    route: R,
+    every: Duration,
+    session_key: String,
+    payload: String,
+    sender: Option<Value>,
+) -> Result<HeldSend, String> {
     let held = Arc::new((route, session_key, payload, sender));
     let runtime = tokio::runtime::Handle::current();
     let mut failures = 0;
     loop {
-        let (held, inner) = (held.clone(), runtime.clone());
-        let attempt = runtime.spawn_blocking(move || {
-            let (route, session_key, payload, sender) = &*held;
-            inner.block_on(resend_held_chat(route, session_key, payload, sender.as_ref()))
-        });
-        match attempt.await.map_err(|e| e.to_string())? {
-            Ok(true) => return Ok(()),
-            Ok(false) => failures = 0,
-            Err(error) if failures + 1 == HELD_FAILURES => return Err(error),
-            Err(_) => failures += 1,
+        let (route, session_key, payload, sender) = &*held;
+        let mine = match first.take() {
+            Some(mine) => Some(mine),
+            None if route.busy(session_key) => None,
+            None => Some(chat_lane(session_key).lock_owned().await),
+        };
+        // Nothing is tried without the chat's lane: a turn that closed after the
+        // look would take this send beside the one that has it.
+        let outcome = match mine {
+            None => HeldSend::Busy,
+            Some(mine) => {
+                let (again, inner) = (held.clone(), runtime.clone());
+                let attempt = runtime.spawn_blocking(move || {
+                    let (route, session_key, payload, sender) = &*again;
+                    inner.block_on(resend_held_chat(route, session_key, payload, sender.as_ref()))
+                });
+                let outcome = attempt.await.map_err(|e| e.to_string())?;
+                drop(mine);
+                outcome
+            }
+        };
+        match outcome {
+            HeldSend::Busy => {
+                failures = 0;
+                route.wait_in_line(session_key, payload, sender.as_ref());
+            }
+            HeldSend::Failed(error) => {
+                if failures == 0 {
+                    eprintln!("[chat] a held message was not taken, tried again: {error}");
+                }
+                failures = HELD_FAILURES.min(failures + 1);
+            }
+            over => {
+                if over == HeldSend::Paused {
+                    route.leave_line(session_key, payload);
+                }
+                return Ok(over);
+            }
         }
-        tokio::time::sleep(every).await;
+        let wait = if failures == HELD_FAILURES { every * HELD_SLOW } else { every };
+        tokio::select! {
+            () = route.turn_ended(session_key) => {}
+            () = tokio::time::sleep(wait) => {}
+        }
     }
 }
 
-/// Sends a held message through the chat route again, waiting out a busy chat.
+fn still_current(app: &Arc<App>) -> StillCurrent<Again> {
+    StillCurrent { route: Again(app.clone()), db: app.ctx.db.clone(), app: Arc::downgrade(app), owed: owed_nudges(app) }
+}
+
+/// Sends a held message through the chat route again.
 pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
     let app = Arc::downgrade(app);
     Arc::new(move |session_key, payload, sender| {
         let app = app.clone();
         Box::pin(async move {
             let app = app.upgrade().ok_or("the server is closing")?;
-            let db = app.ctx.db.clone();
-            send_held(StillCurrent { route: Again(app), db }, HELD_CHAT_RETRY, session_key, payload, sender).await
+            send_held(still_current(&app), HELD_CHAT_RETRY, session_key, payload, sender).await.map(drop)
         })
     })
 }
 
-/// The messages a restart found still in line.
+/// Sends a message the project pause held. Its copy goes once the chat has it;
+/// a project paused again keeps it.
+pub(crate) fn send_paused(app: Arc<App>, turn: HeldTurn) -> impl Future<Output = ()> + Send {
+    // In line, if it has to be, as soon as it is called (`send_held`).
+    let send = send_held(still_current(&app), HELD_CHAT_RETRY, turn.session_key.clone(), turn.payload, turn.sender);
+    async move {
+        match send.await {
+            Ok(HeldSend::Done) => {
+                if let Some(door) = door(&app) {
+                    door.forget(&turn.id);
+                }
+            }
+            Ok(_) => {}
+            Err(error) => eprintln!("[chat] held turn of {}, sent again at the next start: {error}", turn.session_key),
+        }
+    }
+}
+
+/// The messages a restart found still held.
 pub(crate) fn restore_held(app: &Arc<App>) {
     if let Some(door) = door(app) {
+        for turn in door.held() {
+            // Its project decides again: still paused, it is held as before.
+            if turn.id.starts_with(PAUSED) {
+                tokio::spawn(send_paused(app.clone(), turn));
+                continue;
+            }
+            crate::wire::chat_api::turn::hold_in_line(app, &turn.session_key, &turn.payload, turn.sender.as_ref());
+        }
         door.restore(held_sender(app));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use topics_server_chat::api::TurnEnded;
+    use topics_server_chat_api::api::{replay_returned_steer, IntakeState};
+    use topics_server_chat_api::intake::{SteerItem, SteerMeta};
     use topics_server_shared::server::turn_ceiling_door::HeldTurn;
 
     use crate::wire::chat::Stopping;
+    use crate::wire::chat_api::turn::test_ports;
 
     use topics_server_chat_around::goals::{close_goal, set_goal};
 
     use super::*;
+
+    mod storm;
 
     /// A machine that is full while somebody is in the list.
     struct Busy(Mutex<Vec<String>>);
@@ -312,9 +486,13 @@ mod tests {
         }
     }
 
-    fn sender(db: Db, route: Posted) -> SendHeld {
+    fn sender(app: &App, route: Posted) -> SendHeld {
         let every = Duration::from_millis(2);
-        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone() }, every, session_key, payload, from)))
+        let (db, owed) = (app.ctx.db.clone(), owed_nudges(app));
+        Arc::new(move |session_key, payload, from| {
+            let route = StillCurrent { route: route.clone(), db: db.clone(), app: Weak::new(), owed: owed.clone() };
+            Box::pin(async move { send_held(route, every, session_key, payload, from).await.map(drop) })
+        })
     }
 
     async fn add_row(app: &App, id: &'static str, order: i64) {
@@ -376,7 +554,7 @@ mod tests {
         }
 
         fn park(&self, payload: String) {
-            assert!(self.door.hold("s", "go on", payload, None, sender(self.app.ctx.db.clone(), self.posted.clone())));
+            assert_eq!(self.door.hold("s", "go on", payload, None, sender(&self.app, self.posted.clone())), Ok(true));
         }
 
         /// Frees the machine and waits for the line to empty.
@@ -412,9 +590,42 @@ mod tests {
             .await
             .expect("row");
         app.services.find::<PermissionBridge>().expect("bridge").begin("asking-on-the-bridge", "tool", PERMISSION_TTL_MS, now_ms(), None);
-        let host = Host { app: Arc::downgrade(&app), cores: 12, marks: HeldFile::new(app.ctx.data_dir.join("held-turns.json")) };
+        let host = Host { app: Arc::downgrade(&app), cores: 12, marks: HeldFile::new(app.ctx.data_dir.join("held-turns.json")), waits: OncePerLook::default() };
         let open = tokio::task::block_in_place(|| host.active_sessions());
         assert_eq!(open, ["working"]);
+    }
+
+    /// @covers TURN-CEILING-07
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_person_waits_where_they_wrote_and_on_what_works_for_it() {
+        let app = crate::wire::nodes::test_app("ceiling-person");
+        app.ctx
+            .db
+            .write(|db| {
+                let (now, long_ago) = (iso_time(now_ms()), iso_time(now_ms() - 2 * PERSON_WAITS_MS));
+                let mut row = |session: &str, content: &str, at: &str, blocks: Option<&str>| {
+                    db.execute(
+                        "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, blocks) VALUES (?1, ?1, 'user', ?2, ?3, 0, ?4)",
+                        topics_server_core::rusqlite::params![session, content, at, blocks],
+                    )
+                };
+                row("asked", "is it ready?", &now, None)?;
+                row("asked-long-ago", "is it ready?", &long_ago, None)?;
+                row("nudged", "go on", &now, Some(r#"[{"kind":"goal-nudge"}]"#))?;
+                row("written-by-an-agent", "go on", &now, Some(r#"[{"kind":"agent-message"}]"#))?;
+                row("restarted", "[Topics] The server restarted in the middle of your previous turn.", &now, None)?;
+                db.execute_batch(
+                    "INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES
+                       ('a', 'asked', 'a', '/', 'running', 'native', 'child', 'now'), ('b', 'child', 'b', '/', 'running', 'native', 'grandchild', 'now'),
+                       ('c', 'nudged', 'c', '/', 'running', 'native', 'child-of-nobody', 'now');",
+                )
+            })
+            .await
+            .expect("rows");
+        let found = tokio::task::block_in_place(|| {
+            ["asked", "child", "grandchild", "asked-long-ago", "nudged", "written-by-an-agent", "restarted", "child-of-nobody", "never-seen"].map(|s| person_waits(&app, s))
+        });
+        assert_eq!(found, [true, true, true, false, false, false, false, false, false]);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -423,6 +634,7 @@ mod tests {
         rig.park(nudge("turn-end"));
         add_row(&rig.app, "person", 2).await;
         assert_eq!(rig.free().await, Vec::<Value>::new());
+        assert_eq!(owed_nudges(&rig.app).get("s").map(|o| o.into_iter().map(|r| r.text).collect::<Vec<_>>()), Some(vec!["go on".to_string()]), "owed to the next turn end");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -456,22 +668,16 @@ mod tests {
         assert_eq!(posted[0]["messages"][0]["content"], "from another chat");
     }
 
-    /// An engine that is connecting again takes the message at its next try; one
-    /// that does not come back leaves it to the next boot.
+    /// An engine that is away takes the message when it is back, however late:
+    /// past the first tries it is only asked less often.
     ///
     /// @covers TURN-CEILING-01
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_held_message_waits_for_the_engine_and_then_for_the_next_boot() {
+    async fn a_held_message_reaches_an_engine_that_comes_back_late() {
         let rig = Rig::full("held-engine-back").await;
-        *rig.posted.down.lock().unwrap() = 3;
+        *rig.posted.down.lock().unwrap() = HELD_FAILURES as usize + 3;
         rig.park(message());
         assert_eq!(rig.free().await.len(), 1);
-
-        let gone = Rig::full("held-engine-gone").await;
-        *gone.posted.down.lock().unwrap() = usize::MAX;
-        let sent = send_held(gone.posted.clone(), Duration::from_millis(1), "s".into(), message(), None).await;
-        assert!(sent.is_err(), "nobody took it");
-        assert_eq!(*gone.posted.down.lock().unwrap(), usize::MAX - HELD_FAILURES as usize);
     }
 
     /// The route of the server, not a stand-in. A stop closes the engines before
@@ -483,7 +689,12 @@ mod tests {
     async fn a_message_in_line_while_the_server_closes_stays_on_disk() {
         let rig = Rig::full("held-closing").await;
         rig.app.services.put(Arc::new(Stopping(true.into())));
-        assert!(rig.door.hold("s", "k", message(), None, held_sender(&rig.app)));
+        // The server of the test has no engine and would keep the copy anyway:
+        // the refusal has to be the closing one.
+        let body = serde_json::from_str(&message()).ok();
+        let answer = Again(rig.app.clone()).post(ChatRequest { body, server_built: true, ..ChatRequest::default() }).await;
+        assert_eq!(answer.err().as_deref(), Some("the server is closing"));
+        assert_eq!(rig.door.hold("s", "k", message(), None, held_sender(&rig.app)), Ok(true));
         rig.busy.0.lock().unwrap().clear();
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(rig.door.held().len(), 1, "on disk for the next boot");
@@ -500,6 +711,26 @@ mod tests {
         let body = serde_json::from_str(&message()).ok();
         let answer = Again(app).post(ChatRequest { body, server_built: true, ..ChatRequest::default() }).await;
         assert!(answer.as_ref().is_err_and(|error| error.starts_with("HTTP 5")), "{answer:?}");
+    }
+
+    /// An engine that is not there, and no stream to wait for: the port's wait
+    /// for a turn's end came back at once and won the race against the timer.
+    ///
+    /// @covers CHAT-QUEUE-10
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_steer_the_engine_cannot_take_waits_between_tries() {
+        let app = crate::wire::nodes::test_app("steer-engine-away");
+        add_goal(&app).await;
+        let ports = test_ports(&app);
+        let route = Posted::default();
+        *route.down.lock().unwrap() = usize::MAX;
+        let down = route.down.clone();
+        let item = SteerItem { id: "steer-1".into(), text: "read this".into(), meta: SteerMeta::default() };
+        let state = IntakeState::default();
+        let replay = replay_returned_steer(&ports, &state, &route, "s", &item);
+        assert!(tokio::time::timeout(Duration::from_secs(10), replay).await.is_err(), "still waiting for the engine");
+        // At 0 and 4 seconds; the third is due at 12.
+        assert_eq!(usize::MAX - *down.lock().unwrap(), 2);
     }
 
     /// As many messages as threads, all for a chat that never ends: a wait that

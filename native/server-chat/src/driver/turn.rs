@@ -117,7 +117,10 @@ fn steer(args: &Value) -> Value {
             "forward" => {
                 let log = log.clone();
                 if let Some(t) = target() {
-                    queue.forward_to(&t, Arc::new(move |i| turn::lock(&log.0).push(json!(["forward", i.text]))));
+                    queue.forward_to(&t, Arc::new(move |i| {
+                        let log = log.clone();
+                        Box::new(move || turn::lock(&log.0).push(json!(["forward", i.text])))
+                    }));
                 }
                 Value::Null
             }

@@ -22,6 +22,7 @@ import { parseQuestionBlock } from '../../lib/board';
 import { useT } from '../../hooks/useT';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { PLAN_MD_CLS } from './constants';
+import '../../lib/i18n-card-words';
 
 /**
  * The plan comment, split into what is READ and what is CHOSEN.

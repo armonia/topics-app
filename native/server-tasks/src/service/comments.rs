@@ -9,6 +9,7 @@ use super::core::*;
 use super::mapping::row_to_comment;
 use crate::api::*;
 use crate::pure::board::{has_plan_approve_option, HUMAN_AUTHOR};
+use crate::pure::board_questions::question_block;
 use crate::pure::comment_author::{agent_author, canonical_agent_author, is_agent_author, UNIDENTIFIED_AGENT_ID};
 use crate::pure::js_text;
 
@@ -105,11 +106,7 @@ pub(crate) fn add_comment(svc: &TaskService, args: &AddCommentArgs) -> Result<Ta
             return Err(invalid("question content must not contain code fences"));
         }
         plan_delivery = has_plan_approve_option(&options);
-        let flat = body.replace("\r\n", " ").replace('\n', " ");
-        let mut lines = vec!["```question".to_string(), js_text::trim(&flat).to_string()];
-        lines.extend(options.iter().map(|o| format!("- {o}")));
-        lines.push("```".into());
-        body = lines.join("\n");
+        body = question_block(&body, &options);
     }
     let row = get_task_row(svc, task_id)?;
     let project = args.project_id.as_deref().filter(|p| !p.is_empty());
@@ -147,7 +144,7 @@ pub(crate) fn add_comment(svc: &TaskService, args: &AddCommentArgs) -> Result<Ta
     for opening in &openings {
         run(svc.db, "DELETE FROM task_comments WHERE task_id = ? AND author = ? AND kind = ? AND content LIKE ?", &[&task_id, &author, &kind, &format!("{opening}%")])?;
     }
-    let id = svc.ports.uuid();
+    let id = args.id.clone().unwrap_or_else(|| svc.ports.uuid());
     let ts = svc.ports.now();
     let origin = args.origin.clone().or_else(|| matches!(author.as_str(), "system" | "dispatcher" | "verifier").then(|| "system".into()));
     let columns = columns(svc.db, "task_comments");
@@ -201,7 +198,7 @@ pub(crate) fn add_comment(svc: &TaskService, args: &AddCommentArgs) -> Result<Ta
     comment_by_id(svc, &id)
 }
 
-pub(crate) fn claim_interruption(svc: &TaskService, task_id: &str, note: &str, by: Option<&str>, slot: Option<&str>) -> Result<Option<TaskComment>> {
+pub(crate) fn claim_interruption(svc: &TaskService, task_id: &str, note: &str, by: Option<&str>, slot: Option<&Value>) -> Result<Option<TaskComment>> {
     let body = js_text::trim(note);
     if body.is_empty() {
         return Ok(None);
@@ -211,7 +208,8 @@ pub(crate) fn claim_interruption(svc: &TaskService, task_id: &str, note: &str, b
     if truthy_text(&row, "interrupt_claimed_at").is_some_and(|held| held >= from) {
         return Ok(None);
     }
-    let slot = slot.filter(|s| !s.is_empty());
+    // One opening or a list of them, as `replaces` takes it.
+    let slot = slot.filter(|s| !openings_of(Some(s)).is_empty());
     let written = add_comment(
         svc,
         &AddCommentArgs {
@@ -219,7 +217,7 @@ pub(crate) fn claim_interruption(svc: &TaskService, task_id: &str, note: &str, b
             author: by.unwrap_or("system").into(),
             content: body.into(),
             kind: Some("service".into()),
-            replaces: slot.map(Value::from),
+            replaces: slot.cloned(),
             once: slot.map(|_| true),
             ..Default::default()
         },

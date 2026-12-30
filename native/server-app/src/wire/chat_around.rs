@@ -14,7 +14,7 @@ mod browser_open;
 pub(crate) mod card_wake;
 pub(crate) mod close_state;
 mod goals;
-pub(crate) use goals::Images as AskPictures;
+pub(crate) use goals::{announce_card, Images as AskPictures};
 pub(crate) mod outbound;
 mod person_key;
 mod turn_services;

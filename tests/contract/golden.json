@@ -125,8 +125,10 @@
   "request": "GET /api/topics/<uuid>/messages",
   "status": 200,
   "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
    "content-type": "application/json",
-   "cache-control": "no-store"
+   "etag": "present"
   },
   "body": {
    "messages": [
@@ -610,6 +612,7 @@
    "icon": "null",
    "id": "string",
    "incognito": "boolean",
+   "listed": "boolean",
    "mergeMode": "string",
    "name": "string",
    "orgId": "string",
@@ -1782,14 +1785,13 @@
  },
  "sweep GET /api/chat/steer": {
   "request": "GET /api/chat/steer",
-  "status": 404,
+  "status": 200,
   "headers": {
    "content-type": "application/json",
    "cache-control": "no-store"
   },
   "body": {
-   "code": "string",
-   "error": "string"
+   "accepting": "boolean"
   }
  },
  "sweep GET /api/claude-sessions": {
@@ -2842,6 +2844,7 @@
      "icon": "null",
      "id": "string",
      "incognito": "boolean",
+     "listed": "boolean",
      "mergeMode": "string",
      "name": "string",
      "orgId": "string",

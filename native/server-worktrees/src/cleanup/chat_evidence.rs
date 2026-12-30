@@ -22,9 +22,10 @@ const STEP: i64 = 500;
 const OWN_STEP: usize = 200;
 
 /// Every column outside `messages` where a shown path is stored. Plain text in all of them.
-const PLAIN_COLUMNS: [(&str, &str); 9] = [
+const PLAIN_COLUMNS: [(&str, &str); 11] = [
     ("tasks", "preview_image"), ("tasks", "preview_rejected"), ("tasks", "description"), ("tasks", "delivery_summary"),
     ("task_comments", "media"), ("task_comments", "content"), ("open_questions", "options_json"),
+    ("plan_version_comments", "media"), ("plan_version_comments", "content"),
     ("ui_state", "value"), ("topics", "browser_state"),
 ];
 const MESSAGE_COLUMNS: [&str; 4] = ["content", "media", "blocks", "tool_calls"];
@@ -392,7 +393,8 @@ mod tests {
     fn the_search_holds_no_writer_and_reads_nothing_older_than_the_chat() {
         let at = std::env::temp_dir().join(format!("chat-evidence-steps-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&at);
-        let dir = at.join("media/chat-evidence/t");
+        // Joined one name at a time, as the product does: never mixed separators on Windows.
+        let dir = at.join("media").join("chat-evidence").join("t");
         std::fs::create_dir_all(&dir).unwrap();
         let shown = dir.join("shown.png");
         std::fs::write(&shown, "shown").unwrap();

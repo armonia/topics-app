@@ -2,6 +2,7 @@
 //! card rows, git and GitHub turned into `CardFacts`. READ ONLY. What cannot be
 //! read is said so, never guessed.
 
+use topics_server_worktrees::api::WorkOnMain;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -56,6 +57,8 @@ pub(in crate::wire::tasks) struct Deps {
     /// Why that reviewer left the commit to a person.
     pub review_hold: Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>,
     pub run: Run,
+    /// `outsideOrUndone`: whether the work of a delivered commit is all on main now.
+    pub work_on_main: Box<dyn Fn(&str, &str) -> WorkOnMain + Send + Sync>,
 }
 
 type OutsideRead = Box<dyn Fn(&str, &str, Option<&str>) -> OutsideMain + Send + Sync>;
@@ -66,7 +69,14 @@ impl Deps {
         let filled = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
         let (Some(branch), Some(commit)) = (filled(&task.delivery_branch), filled(&task.delivery_commit)) else { return OutsideMain::Unknown };
         match (self.repo_of)(&task.id, &task.project_id) {
-            Some(repo) => (self.outside_main)(&repo, &branch, Some(&commit)),
+            Some(repo) => match (self.outside_main)(&repo, &branch, Some(&commit)) {
+                OutsideMain::Nothing => match (self.work_on_main)(&repo, &commit) {
+                    WorkOnMain::There => OutsideMain::Nothing,
+                    WorkOnMain::Gone => OutsideMain::Commit(commit),
+                    WorkOnMain::Unclear => OutsideMain::Unknown,
+                },
+                found => found,
+            },
             None => OutsideMain::Unknown,
         }
     }
@@ -102,6 +112,9 @@ impl ThreadRules for Speech {
     }
     fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
         is_held_by_bounce_cap(description)
+    }
+    fn waits_on_owner(&self, _description: Option<&str>) -> bool {
+        false
     }
     fn closes_alone(&self, _labels: &[String], _checks_state: Option<&str>) -> bool {
         false

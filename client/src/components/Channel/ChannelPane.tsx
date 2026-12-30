@@ -23,6 +23,7 @@ import { Button } from '../../ui/primitives/Button';
 import { ChannelMark } from '../Agents/ChannelMark';
 import { setAgentsPlace } from '../Agents/agentsNav';
 import { channelBrand } from '../Agents/channelBrand';
+import { PaneCommands } from '../Layout/PaneCommands';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import type { ChannelConversation } from '../../../../shared/channel-column';
 
@@ -78,7 +79,8 @@ function Reading({ channel }: { channel: Channel }) {
     const news = el.querySelector('[data-news]');
     if (atEnd.current) el.scrollTop = el.scrollHeight;
     // A long run of news opens on its beginning, not past it.
-    if (atEnd.current && news && news.getBoundingClientRect().top < el.getBoundingClientRect().top) news.scrollIntoView({ block: 'start' });
+    const top = el.getBoundingClientRect().top + (parseFloat(getComputedStyle(el).scrollPaddingTop) || 0);
+    if (atEnd.current && news && news.getBoundingClientRect().top < top) news.scrollIntoView({ block: 'start' });
   }, [talk]);
 
   const settle = useCallback(() => {
@@ -100,15 +102,20 @@ function Reading({ channel }: { channel: Channel }) {
 
   const name = channel.name ? channelName(channel.name) : tr('channelRow.unnamed');
   return (
-    <div data-testid="channel-pane" data-chat={chat} className="@container flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex-none border-b border-app-border-subtle py-2.5">
-        <div className={`${WIDTH} flex items-center gap-2`}>
-          <ChannelMark channel={channel.service} className="h-4 w-4 flex-none text-app-text-secondary" />
-          <h1 className="m-0 min-w-0 truncate text-body font-semibold text-app-text"><span className="font-normal text-app-text-secondary">{getProjectLabel(channel.projectPath)} › </span>{name}</h1>
-          {down && <span className={`ml-auto flex flex-none items-center gap-1 text-mini ${WARNING_TEXT}`} title={channel.why ?? tr('channelRow.downWhy')}><Unplug size={12} aria-hidden="true" />{tr('channelRow.down')}</span>}
-        </div>
-      </div>
-      <div ref={scroller} onScroll={settle} tabIndex={0} role="log" aria-label={name} className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60">
+    <div data-testid="channel-pane" data-chat={chat} className="under-chrome @container flex h-full min-h-0 flex-col bg-surface">
+      <h1 className="sr-only">{getProjectLabel(channel.projectPath)} › {name}</h1>
+      {/* The name is on the tab: beside it, where the channel lives and whether it answers. */}
+      <PaneCommands tiers={[420]}>
+        {(tier) => (
+          <span data-testid="channel-place" className="flex min-w-0 items-center gap-2 px-2 text-compact text-app-text-secondary">
+            <ChannelMark channel={channel.service} className="h-4 w-4 flex-none" />
+            {/* Never the mark alone: short of room the project is cut, not dropped. */}
+            <span className={`min-w-0 truncate ${tier > 0 ? 'max-w-60' : down ? 'max-w-16' : 'max-w-24'}`} title={getProjectLabel(channel.projectPath)}>{getProjectLabel(channel.projectPath)}</span>
+            {down && <span className={`flex flex-none items-center gap-1 text-mini ${WARNING_TEXT}`} title={channel.why ?? tr('channelRow.downWhy')}><Unplug size={12} aria-hidden="true" />{tr('channelRow.down')}</span>}
+          </span>
+        )}
+      </PaneCommands>
+      <div ref={scroller} onScroll={settle} tabIndex={0} role="log" aria-label={name} className="under-chrome-scroll min-h-0 flex-1 overflow-y-auto">
         <div className={`${WIDTH} pb-6 pt-4`}>
           {failed && !talk && (
             <p role="alert" className="m-0 flex flex-wrap items-center gap-2 text-compact text-app-text-secondary">{tr('channel.failed')}<Button size="compact" className="coarse:min-h-11" onClick={() => { void read(); }}>{tr('channel.retry')}</Button></p>

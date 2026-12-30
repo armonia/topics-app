@@ -18,6 +18,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { boardCommand, chooseOnBoard, closeBoardSheet } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -125,7 +126,7 @@ test.describe("Di chi è la card", () => {
     await expect(cardOf(page, "bare").getByTestId("card-incomplete")).toBeVisible();
 
     // One owner: Jarvis's three cards (two from channels, one he opened), and its count says so.
-    const jarvis = page.getByTestId("board-owner-agent-jarvis");
+    const jarvis = await boardCommand(page, "board-owner-agent-jarvis");
     await expect(jarvis).toContainText("3");
     await jarvis.click();
     await expect(cardOf(page, "mine")).toHaveCount(0);
@@ -133,12 +134,12 @@ test.describe("Di chi è la card", () => {
     await jarvis.click();
 
     // Only WhatsApp, from the channel menu.
-    await page.getByTestId("board-channel-filter").click();
+    await (await boardCommand(page, "board-channel-filter")).click();
     await page.getByTestId("board-channel-menu").getByRole("menuitemcheckbox", { name: /WhatsApp/ }).click();
     await page.keyboard.press("Escape");
     await expect(cardOf(page, "whatsapp")).toBeVisible();
     await expect(cardOf(page, "discord")).toHaveCount(0);
-    await expect(page.getByTestId("board-channel-filter")).toContainText("WhatsApp");
+    await expect(await boardCommand(page, "board-channel-filter")).toContainText("WhatsApp");
 
     // The preset picked is where the next board opens.
     expect(await page.evaluate(() => localStorage.getItem("topics.board.preset"))).toBe("all");
@@ -151,7 +152,7 @@ test.describe("Di chi è la card", () => {
     const card = cardOf(page, "board");
     await expect(card).toHaveAttribute("data-density", "full");
 
-    const slider = page.getByTestId("board-density");
+    const slider = await boardCommand(page, "board-density");
     await slider.focus();
     await page.keyboard.press("ArrowLeft");
     await expect(card).toHaveAttribute("data-density", "compact");
@@ -178,14 +179,15 @@ test.describe("Di chi è la card", () => {
     await expect(card).toHaveAttribute("data-density", "compact");
     await expect(slider).toHaveAttribute("aria-valuetext", "Compatte");
 
-    await page.getByTestId("board-view-workflow").click();
+    await (await boardCommand(page, "board-view-workflow")).click();
+    await closeBoardSheet(page);
     const flow = page.getByTestId("workflow-view");
     await expect(flow).toBeVisible();
     await expect(page.getByTestId("board-origin-filters")).toHaveCount(0);
     await expect(flow.getByTestId("workflow-count-todo")).toHaveText(/^\d+$/);
     await expect(flow.getByTestId("workflow-rules")).toBeVisible();
     await flow.getByTestId("workflow-step-todo").click();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await expect(await boardCommand(page, "board-view-grid")).toHaveAttribute("aria-checked", "true");
   });
 
   for (const theme of ["light", "dark"] as const) {
@@ -196,7 +198,7 @@ test.describe("Di chi è la card", () => {
         await page.setViewportSize({ width, height: width === 375 ? 812 : width === 3440 ? 1440 : 900 });
         await page.goto("/");
         await openProjectBoard(page);
-        await page.getByTestId("board-preset-all").click();
+        await chooseOnBoard(page, "board-preset-all");
         await expect(cardOf(page, "discord")).toBeVisible();
         if (width >= 1440) {
           // On a desktop the bar fits: nothing past the right edge (it scrolls only on a phone).
@@ -205,21 +207,22 @@ test.describe("Di chi è la card", () => {
           expect(over).toBeLessThanOrEqual(1);
         }
         await page.screenshot({ path: `${SHOTS}/board-${width}-${theme}.png` });
-        await page.getByTestId("board-preset-mine").click();
+        await chooseOnBoard(page, "board-preset-mine");
         await expect(cardOf(page, "discord")).toHaveCount(0);
         await page.screenshot({ path: `${SHOTS}/mio-lavoro-${width}-${theme}.png` });
-        await page.getByTestId("board-preset-all").click();
-        await page.getByTestId("board-channel-filter").click();
+        await chooseOnBoard(page, "board-preset-all");
+        await (await boardCommand(page, "board-channel-filter")).click();
         await expect(page.getByTestId("board-channel-menu")).toBeVisible();
         await page.screenshot({ path: `${SHOTS}/canali-${width}-${theme}.png` });
         await page.keyboard.press("Escape");
-        await page.getByTestId("board-view-plan").click();
+        await closeBoardSheet(page);
+        await chooseOnBoard(page, "board-view-plan");
         await expect(page.getByTestId("plan-view")).toBeVisible();
         await page.screenshot({ path: `${SHOTS}/chi-la-segue-${width}-${theme}.png` });
-        await page.getByTestId("board-view-workflow").click();
+        await chooseOnBoard(page, "board-view-workflow");
         await expect(page.getByTestId("workflow-view")).toBeVisible();
         await page.screenshot({ path: `${SHOTS}/workflow-${width}-${theme}.png` });
-        await page.getByTestId("board-view-grid").click();
+        await chooseOnBoard(page, "board-view-grid");
       });
     }
   }

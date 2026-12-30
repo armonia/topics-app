@@ -13,7 +13,7 @@ import { AlertTriangle, ArchiveRestore, Trash2 } from 'lucide-react';
 import { useSectionOpen } from './sectionAccordion';
 import { Spinner } from '../Shared/Spinner';
 import { getMediaUrl } from '../../lib/api';
-import { uploadAttachment, MAX_ATTACHMENTS, type StagedAttachment } from '../../lib/attachments';
+import { useStagedAttachments } from '../../hooks/useStagedAttachments';
 import { isSupersededPreviewNote } from '../../../../shared/preview-retirement';
 import { isResolvedParkedQuestion } from '../../../../shared/parked-question';
 import { canSendToAgent as canSendToAgentTask, pendingQuestionComment } from '../../../../shared/board';
@@ -30,7 +30,7 @@ import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { useUnsavedField } from '../../hooks/useUnsavedText';
 import { useTitleEdit } from './useTitleEdit';
-import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
+import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, parseQuestionBlocks, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
@@ -47,6 +47,7 @@ import { mergeTaskTimeline, type TimelineItem } from './taskTimeline';
 import { ChainChangedContext } from './versionContext';
 import { deliveryNotesToFold } from './taskDeliveryNotes';
 import { AskBox } from './AskBox';
+import { cardConsent } from './cardQuestion';
 import { canDecideReview } from '../../../../shared/board';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { usePaneAlive } from '../../state/paneLiveness';
@@ -59,11 +60,14 @@ import { DeliveryPanel, DeliveryBanners } from './TaskDeliveryBand';
 import { IdentityCard, TaskTabsBar, TaskTopBar } from './TaskHeader';
 import { ReviewDecisionDock, TaskHeadStrip } from './TaskHeadStrip';
 import { TaskDetailsPanel } from './TaskMetadata';
+import { TaskMandate } from './TaskMandate';
 import { StepOwnersChip } from './StepOwners';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
 import { refreshReplyDrafts } from '../../lib/replyDrafts';
+import '../../lib/i18n-surface-words';
+import '../../lib/i18n-card-words';
 
 /** One shared empty array: a new one per read would loop `useSyncExternalStore`. */
 const EMPTY_CHAT_MESSAGES: ChatMessage[] = [];
@@ -204,7 +208,6 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // `sectionAccordion.tsx`: these were five hand-written copies of the same
   // useState + localStorage + button, which is exactly why the sixth ("File
   // consegnati") had no handle at all.
-  const [descOpen, toggleDescOpen] = useSectionOpen('Desc');
   const [subtasksOpen, toggleSubtasksOpen, setSubtasksOpen] = useSectionOpen('Subtasks');
   const [downloadsOpen, toggleDownloadsOpen] = useSectionOpen('Downloads');
   // Presentation is local to this opening, never persisted into shared tabs.
@@ -499,6 +502,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       : []),
     [pending, task, tr],
   );
+  const askedContent = pending ? lastThreadComment!.content : '';
+  const moreQuestions = useMemo(() => parseQuestionBlocks(askedContent).slice(1).map((q) => ({ ...q, question: stripMarkdown(q.question) })), [askedContent]);
   // Quale commento è il piano, e quando NON c'è nessun piano: la regola sta in
   // `planPanel.ts`, che è puro e ha i suoi test — qui resta solo il legame.
   const planComment = useMemo(
@@ -557,21 +562,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // → absolute path, rendered via /api/media. Staged here until send. The
   // upload itself lives in `lib/attachments`, shared with the composer that
   // creates a task: same gesture on both surfaces, one implementation.
-  const [attachments, setAttachments] = useState<StagedAttachment[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [fileDragOver, setFileDragOver] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const uploadFiles = async (files: FileList | File[]) => {
-    setUploading(true);
-    try {
-      for (const file of Array.from(files).slice(0, MAX_ATTACHMENTS - attachments.length)) {
-        const staged = await uploadAttachment(file);
-        setAttachments((prev) => [...prev, staged]);
-      }
-      setError(null);
-    } catch (e) { showError(e); }
-    finally { setUploading(false); }
-  };
+  const { attachments, setAttachments, uploading, fileDragOver, setFileDragOver, fileInputRef, uploadFiles } = useStagedAttachments(showError, () => setError(null));
   const answerOption = async (opt: string) => {
     if (sending || busy || uploading) return;
     setSending(true);
@@ -966,7 +957,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const openBlockerMenu = (anchor?: HTMLElement | null) => {
     blockerAnchorRef.current = anchor ?? optionsBtnRef.current;
     setBlockerMenuOpen(true);
-    if (boardTasks === null && task) boardApi.list(task.projectId).then(setBoardTasks).catch(() => setBoardTasks([]));
+    // A closed card blocks nothing: ask for the open ones only.
+    if (boardTasks === null && task) boardApi.listPage(task.projectId, { doneLimit: 0 }).then((r) => setBoardTasks(r.tasks)).catch(() => setBoardTasks([]));
   };
   const blockerCandidates = useMemo(
     () => (boardTasks ?? []).filter((t) => !t.parentTaskId && t.id !== taskId),
@@ -1193,7 +1185,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     if (threadScrollRef.current) threadScrollRef.current.scrollTop = 0;
   }, [task?.id, opensOnLead, workspaceOpen, twoCol]);
   // With the workspace open the head strip is hidden on one column: the bar keeps its own row then.
-  const phoneLead = isMobile && opensOnLead && !workspaceOpen;
+  // On a phone every card to judge gets the short head: two rows less leave room for what it asks and for its question.
+  const phoneLead = isMobile && task?.status === 'review' && !workspaceOpen;
   const tabsBar = (inline?: boolean) => (
     <TaskTabsBar inline={inline} browser={browser} hasWorkspacePanes={hasWorkspacePanes} setWorkspaceOpen={setWorkspaceOpen}
       toggleWorkspaceOpen={toggleWorkspaceOpen} tr={tr} workspaceOpen={workspaceOpen} workspacePaneCount={workspacePaneCount} />
@@ -1233,7 +1226,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       return <SurfaceContent surface={{ id: pane.id, kind: 'plan', label: tr('board.plan.paneTitle'), content: planComment.content }} taskId={taskId} />;
     if (pane.id.startsWith('media:')) {
       const p = pane.id.slice('media:'.length);
-      return <SurfaceContent surface={{ id: pane.id, kind: 'media', label: pane.title || 'Allegato', url: getMediaUrl(p), path: p }} taskId={taskId} />;
+      return <SurfaceContent surface={{ id: pane.id, kind: 'media', label: pane.title || tr('board.media.attachment'), url: getMediaUrl(p), path: p }} taskId={taskId} />;
     }
     return null;
   }, [planComment, taskId, tr]);
@@ -1305,7 +1298,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       // shrink-0) so the columns viewport shrinks beside it and the board stays
       // scrollable; wide just grows the review surface (72%/64rem caps keep a
       // strip of board visible).
-      className={`pane-frost pane-sheet flex flex-col border-app-border ${swiping ? '' : 'transition-transform duration-base'} absolute inset-0 z-40 w-full pb-[var(--mobile-band-own-h,0px)] lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l ${
+      className={`under-chrome-aside pane-frost pane-sheet flex flex-col border-app-border ${swiping ? '' : 'transition-transform duration-base'} absolute inset-0 z-40 w-full pb-[var(--mobile-band-own-h,0px)] lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l ${
         wide ? 'lg:w-[min(64rem,72%)] lg:shadow-2xl' : 'lg:w-96 lg:max-w-[75%]'
       }`}
     >
@@ -1400,15 +1393,15 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                   <TaskDetailsPanel addSubtask={addSubtask} addingSub={addingSub} boardDispatchModel={boardDispatchModel} busy={busy}
                     changeModel={changeModel} changeNode={changeNode} changePriority={changePriority}
                     changeAutoMergeIntent={changeAutoMergeIntent}
-                    changeTopicsRouting={changeTopicsRouting} children={children} descOpen={descOpen} detailsOpen={detailsOpen}
+                    changeTopicsRouting={changeTopicsRouting} children={children} detailsOpen={detailsOpen}
                     doneCount={doneCount} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}
-                    labelMenuOpen={labelMenuOpen} locale={locale} machines={machines} modelBtnRef={modelBtnRef} modelMenuOpen={modelMenuOpen}
+                    labelMenuOpen={labelMenuOpen} machines={machines} modelBtnRef={modelBtnRef} modelMenuOpen={modelMenuOpen}
                     modelTrigger={modelTrigger} nodeBtnRef={nodeBtnRef} nodeMenuOpen={nodeMenuOpen} nodePickerLocked={nodePickerLocked} nodes={nodes}
-                    onOpenTask={onOpenTask} prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} projectId={projectId} saveField={saveField}
+                    onOpenTask={onOpenTask} prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} projectId={projectId}
                     setLabelMenuOpen={setLabelMenuOpen} setModelMenuOpen={setModelMenuOpen}
                     setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} setSubDraft={editSub} shownEffort={shownEffort}
                     subDraft={subDraft} subtaskComposerOpen={subtaskComposerOpen} subtasksOpen={subtasksOpen} task={task}
-                    toggleDescOpen={toggleDescOpen} toggleLabel={toggleLabel} toggleStayLocal={toggleStayLocal} toggleSubtasksOpen={toggleSubtasksOpen}
+                    toggleLabel={toggleLabel} toggleStayLocal={toggleStayLocal} toggleSubtasksOpen={toggleSubtasksOpen}
                     tr={tr} workAncestorId={workAncestorId} workChip={workChip} />
 </div> : null}
               expandedDelivery={deliveryOpen ? <div className="overflow-y-auto border-t border-app-border-subtle" style={{ maxHeight: `min(30vh, max(5rem, calc(100dvh - ${composerHeight + 380}px)))` }}>
@@ -1425,34 +1418,22 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               openTaskPane={openTaskPane} ownerName={ownerName} mediaPaths={mediaPaths} pending={pending} replyOptions={replyOptions}
               sending={sending} sessionKey={sessionKey} sessionRuns={sessionRuns} stickRef={stickRef} task={task} threadContentRef={threadContentRef}
               threadScrollRef={threadScrollRef} timeline={timeline} tr={tr} uploading={uploading}
+              mandate={<TaskMandate key={task.id} task={task} saveField={saveField} still={detailsOpen || deliveryOpen || opensOnLead} />}
               details={<>
                   {/* Under a lead the question rides above the composer, however long the
                       text over it is; with «Details» open it takes its own place again.
                       The dock is a direct child of the column: a sticky box travels only
-                      inside its parent. The exits stay in the flow, they would cover the text. */}
+                      inside its parent. */}
                   {task.status === 'review' && (<>
                     <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
                       <AskBox
+                        taskId={task.id}
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
-                        options={pending ? replyOptions : []}
+                        options={pending ? replyOptions : []} more={moreQuestions}
                         busy={sending || busy || uploading}
+                        consent={cardConsent(task, replyOptions, pending?.question) || moreQuestions.some((q) => cardConsent(task, q.options, q.question))}
                         onAnswer={(opt) => void answerOption(opt)}
                       />
-                    </div>
-                    <div className="mb-3">
-                      {/* The same two exits on every card in Review, whatever the question. */}
-                      <div data-testid="task-review-bar" className="mt-1.5 flex flex-wrap gap-1.5">
-                        <button type="button" disabled={busy || sending} data-testid="task-resend-note"
-                          onClick={() => commentRef.current?.focus()}
-                          className="rounded border border-app-border px-2.5 py-1.5 text-compact leading-4 text-app-text-secondary hover:bg-white/10 disabled:opacity-50 coarse:min-h-11">
-                          {tr('board.task.resendWithNote')}
-                        </button>
-                        <button type="button" disabled={busy || sending} data-testid="task-close-undone"
-                          onClick={() => { setBusy(true); boardApi.archive(projectId, taskId).then(() => { setError(null); void load(); onChanged(); }).catch(showError).finally(() => setBusy(false)); }}
-                          className="rounded border border-app-border px-2.5 py-1.5 text-compact leading-4 text-app-text-secondary hover:bg-white/10 disabled:opacity-50 coarse:min-h-11">
-                          {tr('board.task.closeUndone')}
-                        </button>
-                      </div>
                     </div>
                   </>)}
                 </>} />
@@ -1465,7 +1446,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
             </div>
           )}
           <TaskComposer dock={<ReviewDecisionDock busy={busy} commentRef={commentRef} decide={decide} doLand={doLand} load={load} onChanged={onChanged}
-            sendBack={sendBack} sending={sending} setError={setError} task={task} tr={tr} />} agentBusy={agentBusy} attachments={attachments} busy={busy} commentCursorKey={commentCursorKey} commentRef={commentRef}
+            saveField={saveField} sendBack={sendBack} sending={sending} setError={setError} task={task} tr={tr} />} agentBusy={agentBusy} attachments={attachments} busy={busy} commentCursorKey={commentCursorKey} commentRef={commentRef}
             composerAreaRef={composerAreaRef} composerPlaceholder={composerPlaceholder} composerSendTitle={composerSendTitle} draft={draft}
             error={error} fileDragOver={fileDragOver} fileInputRef={fileInputRef} canSendToAgent={canSendToAgent} sendToAgentWord={sendToAgentWord} isAgentReview={isAgentReview} isMobile={isMobile} load={load}
             loadFailedMessage={loadFailedMessage} onOpenTopic={onOpenTopic} saveCommentCursor={saveCommentCursor} send={send} sending={sending}

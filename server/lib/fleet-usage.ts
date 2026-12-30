@@ -33,6 +33,7 @@
  * which metric landed in the total so the client can label it instead of guessing.
  */
 
+import type { GoneCpu } from "./heat-jobs";
 import { createDetachedLineage } from "./detached-lineage";
 import { createReapedCpu } from "./reaped-children-cpu";
 import { machineCores } from "./machine-cores";
@@ -389,6 +390,8 @@ export interface FleetTable {
   ticks: CpuTicks | null;
   /** What the registered table probe read at the same instant. */
   probed: unknown;
+  /** The CPU of what was born and gone since the previous reading. */
+  gone: GoneCpu;
 }
 
 /** A reader that must see the machine at the same instant as `ps` (the consumption tree). */
@@ -493,6 +496,7 @@ function finish(
   lastTable = {
     at: nowMs, rows, instantCpu: makeInstantCpu(base, nowMs) ?? null,
     ticks: (() => { try { return sumTicks(os.cpus()); } catch { return null; } })(),
+    gone: { server: shortLived * Math.max(1, summary.cpuCores), agents: reaped * Math.max(1, summary.cpuCores) },
     probed: (() => { try { return tableProbe?.(rows) ?? null; } catch { return null; } })(),
   };
   cached = usage;
@@ -709,10 +713,10 @@ export function _resetFleetUsageCache(): void {
  */
 let inFlight: Promise<FleetUsage> | null = null;
 
-export async function getFleetUsage(take: () => Promise<PsRow[]> = snapshot): Promise<FleetUsage> {
+export async function getFleetUsage(take: () => Promise<PsRow[]> = snapshot, maxAgeMs = FLEET_TTL_MS): Promise<FleetUsage> {
   const unsupported: FleetUsage = { processCount: 0, memoryMB: 0, cpuPercent: 0, cpuCores: CPU_CORES(), memMetric: "rss", roots: [], sessions: [], scriptsMB: 0, scriptsProcessCount: 0, scriptsCpuPercent: 0, otherCpuPercent: 0, otherByProject: [], supported: false };
   if (isWindows) return unsupported;
-  if (cached && Date.now() - cachedAt < FLEET_TTL_MS) return cached;
+  if (cached && Date.now() - cachedAt < maxAgeMs) return cached;
   // A caller arriving mid-read WAITS for that one instead of opening its own:
   // this is the single line that turns "one snapshot per window" from a comment
   // into a fact. Cleared in `finally`, so a failure cannot leave a settled

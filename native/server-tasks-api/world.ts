@@ -4,12 +4,16 @@
  * to the TypeScript of today, so Bun's router and the Rust crate meet the same
  * neighbours.
  */
+import { OPEN_QUESTIONS_DDL } from "../../server/db/test-schema";
+import { readGivenAnswers } from "../../server/services/card-answers";
+import { questionsAnswered, recordAnswers } from "../../server/services/card-questions";
 import { Database } from "bun:sqlite";
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { freshDb, makeCtx } from "../../server/routes/tasks-test-support";
 import { createTaskService, commentAsksHuman, isLandActionLabel, isPublishActionLabel, projectIdForPath, AUTO_PROJECT_ID, UNASSIGNED_PROJECT_ID } from "../../server/services/tasks";
 import { assertArchiveQuote } from "../../server/services/owner-request";
+import { createTasksReap } from "../../server/routes/tasks-reap";
 import { createTaskAttemptStore } from "../../server/services/task-attempts";
 import { makeSheetWriter } from "../../server/services/delivery-sheet";
 import { branchAheadOfMain } from "../../server/services/own-branch";
@@ -106,6 +110,7 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
   seed.run("ALTER TABLE board_settings ADD COLUMN deploy_command TEXT");
   seed.run("CREATE TABLE grants (subject_type TEXT, subject_id TEXT, resource_type TEXT, resource_id TEXT, level TEXT, granted_at TEXT)");
   seed.run("CREATE TABLE IF NOT EXISTS messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER)");
+  seed.run(OPEN_QUESTIONS_DDL);
   // A board with no folder is a destination only when somebody configured it.
   seed.run("INSERT OR IGNORE INTO board_settings (project_id, max_agents) VALUES ('contract', 3)");
   writeFileSync(dbPath, seed.serialize());
@@ -125,6 +130,8 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     getMessageById: () => null,
     isStreaming: () => null,
     saveSingleTopic: () => {},
+    loadUnread: () => ({}),
+    saveUnreadEntries: () => {},
     isPathAllowed: (p: string) => p.startsWith("/allowed/"),
     imageShapeOf: () => null,
   });
@@ -135,12 +142,14 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     listProjectDirs: () => projectDirs,
   });
   const dispatcher = {
-    deferWait: (taskId: string, reason: string, minutes?: number, by?: any) => svc.deferForWait({ taskId, reason, minutes, by }),
+    deferWait: (taskId: string, reason: string, minutes?: number, by?: any, mail?: { until: string; waitId: string }, _untilTaskId?: string, keepBranch?: string | null) =>
+      svc.deferForWait({ taskId, reason, minutes, by, until: mail?.until, mailWaitId: mail?.waitId, keepBranch }),
     onEnterTodo: (p: string, t: string) => note("enterTodo", p, t),
     onLeaveTodo: (t: string) => note("leaveTodo", t),
     onBlockerDone: (t: string) => note("blockerDone", t),
     onEnterReview: (t: string) => note("enterReview", t),
     resume: async (t: string, message: string) => note("resume", t, message),
+    deliverAnswers: async (t: string) => note("deliverAnswers", t),
     busyCount: () => 0,
     admissionPreview: () => null,
     nodeStatus: () => [],
@@ -211,6 +220,12 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     svc_bound_root_of: (id) => svc.boundRootOf(id),
     svc_board_project_for_topic: (id) => svc.boardProjectForTopic(id),
     svc_begin_deploy: (input) => svc.beginDeploy(input),
+    answers_are_given: (raw) => readGivenAnswers(raw) !== null,
+    svc_questions_answered: (id, given) => questionsAnswered(db, id, readGivenAnswers(given)!),
+    svc_record_answers: (_id, given) => {
+      const commentId = crypto.randomUUID();
+      return recordAnswers(db, readGivenAnswers(given)!, commentId) ? commentId : null;
+    },
 
     attempts_list: (id) => attempts.list(id),
     attempts_get: (id) => attempts.get(id),
@@ -224,6 +239,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     delivery_bounces: (comments) => bouncesSinceHuman(comments ?? []),
     task_merged_pr_note: () => null,
     dispatcher_resume: (t, message) => dispatcher.resume(t, message),
+    dispatcher_deliver_answers: (t) => dispatcher.deliverAnswers(t),
     dispatcher_busy_count: () => dispatcher.busyCount(),
     dispatcher_admission_preview: () => dispatcher.admissionPreview(),
     dispatcher_node_status: () => dispatcher.nodeStatus(),
@@ -240,7 +256,6 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     worktree_ready: () => null,
     step_timeout_ms: () => null,
     stop_card_processes: (id) => opts.stopCardProcesses(id),
-    stop_session_processes: (key) => opts.stopSessionProcesses(key),
     teardown_task_browser_state: () => null,
     teardown_preview: (id) => opts.teardownPreview(id),
     prepare_preview: (id, o) => opts.preparePreview(id, o ?? undefined),
@@ -250,6 +265,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     task_stray_branches: (id) => opts.taskStrayBranches(id),
     task_work_ref: (id) => opts.taskWorkRef(id),
     task_publish_branch: (id) => opts.taskPublishBranch(id),
+    task_unpublished_delivery: (id, project, summary) => svc.unpublishedDelivery(id, project, summary),
     task_worktree_dirt_probe: (id) => opts.taskWorktreeDirtProbe(id),
     task_has_branch_attempt: (id) => opts.taskHasBranchAttempt?.(id) === true,
     preview_forget: () => null,
@@ -302,7 +318,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     live_agent_start_capability: (principals, projectId) =>
       liveAgentStartCapability(db, { principals, projectId, canonicalLocalMachineId: ctx.machineStore.upsertLocal().id }),
     queue_delegated_run: (input) => queueDelegatedRun(db, input),
-    dispatcher_defer_wait: (id, reason, minutes, by) => dispatcher.deferWait(id, reason, minutes ?? undefined, by),
+    dispatcher_defer_wait: (id, reason, minutes, by, mail) => dispatcher.deferWait(id, reason, minutes ?? undefined, by, mail ?? undefined),
     parked_edge_event: () => null,
     request_signer: (headers) => resolveRequestSigner(request(headers), db).author,
     is_verified_person: (headers) => isVerifiedPerson(request(headers), db),
@@ -316,6 +332,9 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
 
     topic_by_session_key: (key) => ctx.getTopicBySessionKey(key),
     topic_by_id: (id) => ctx.getTopicById(id),
+    // Bun's own steps for a discarded attempt, so both sides leave the same rows and frames.
+    archive_topic_fully: (id) => createTasksReap({ ctx, opts, svc, attempts, broadcastToAll: ctx.broadcastToAll } as never)
+      .reapAttemptWorkspace({ taskId: "", topicId: id } as never),
     stream_of: (key) => ctx.activeStreams.get(key) ?? null,
     streaming_message_id: (key) => ctx.isStreaming(key)?.messageId ?? null,
     machine_get: (id) => ctx.machineStore.get(id),

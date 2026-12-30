@@ -5,6 +5,7 @@ import type { LiveUsage, RetryWait } from './constants';
 import { TaskActionLoader } from '../Layout/StreamingIndicator';
 import type { LoaderActivity } from '../Layout/squareLoader';
 import { startVisibleInterval } from '../../state/documentVisibility';
+import '../../lib/i18n-card-words';
 
 // ── The live chips of a working card ──────────────────────────────────────
 // What the foot of a card says WHILE the turn runs: the ticking effort chip,

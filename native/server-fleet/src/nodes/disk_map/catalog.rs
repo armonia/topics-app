@@ -229,7 +229,7 @@ mod tests {
         let env = |name: &str| (name == "GAMES").then(|| format!("{base}/games"));
         let at = CatalogEnv { platform: "linux", home: format!("{base}/home"), env: &env };
         let found = roots(&Path::new(&base).join("data"), &[CatalogRoot::new("projects", base.clone())], &at);
-        let under: Vec<(String, String)> = found.iter().filter(|r| is_within(&base, &r.path)).map(|r| (r.usage.clone(), r.path[base.len()..].to_string())).collect();
+        let under: Vec<(String, String)> = found.iter().filter(|r| is_within(&base, &r.path)).map(|r| (r.usage.clone(), r.path[base.len()..].replace('\\', "/"))).collect();
         assert_eq!(under, [("games".to_string(), "/games".to_string()), ("agents".to_string(), "/home/.claude".to_string())]);
         let _ = std::fs::remove_dir_all(&base);
     }

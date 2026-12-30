@@ -1,6 +1,7 @@
 //! `update`: the one door a person, an agent and the system write a card through.
 
 use serde_json::{json, Value};
+use topics_server_core::card_questions::{card_answer_lines, owed_answers_message};
 use topics_server_core::js;
 use topics_server_core::rusqlite::types::Value as Sql;
 use topics_server_core::rusqlite::{params_from_iter, ToSql};
@@ -8,7 +9,7 @@ use topics_server_core::rusqlite::{params_from_iter, ToSql};
 use super::{reread, sql_number, sql_text};
 use crate::api::*;
 use crate::pure::board_base::missing_review_card_fields;
-use crate::pure::board_base::{LEGACY_UNRESOLVED_PROJECT_PARK_REASON, PARKED_STOPPED, UNRESOLVED_PROJECT_PARK_REASON};
+use crate::pure::board_base::{FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, PARKED_STOPPED, UNRESOLVED_PROJECT_PARK_REASON};
 use crate::pure::comment_author::recorded_actor;
 use crate::pure::js_text;
 use crate::service::core::*;
@@ -330,6 +331,8 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
             }
             if root {
                 if let Some((missing, list)) = svc.ports.unanswered_feedback(svc.db, task_id, &summary) {
+                    let owed = owed_answers_message(svc.db, task_id).map(|o| o.answers).unwrap_or_default();
+                    let list = [vec![list], card_answer_lines(&owed)].concat().join("\n");
                     return Err(TaskError::new(
                         "review_unanswered_feedback",
                         format!("Mancano le risposte a {missing} feedback della persona. Nel `summary` una riga per tag, `[f:xxxxxx] sì|no: prova`:\n{list}"),
@@ -614,7 +617,10 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
             && current == "backlog"
             && !agent
             && chip == Some("blocked")
-            && (error.as_deref() == Some(UNRESOLVED_PROJECT_PARK_REASON) || error.as_deref() == Some(LEGACY_UNRESOLVED_PROJECT_PARK_REASON))
+            && matches!(
+                error.as_deref(),
+                Some(UNRESOLVED_PROJECT_PARK_REASON | FORMER_UNRESOLVED_PROJECT_PARK_REASON | LEGACY_UNRESOLVED_PROJECT_PARK_REASON)
+            )
         {
             sets.null("dispatch_state");
             sets.null("dispatch_error");

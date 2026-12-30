@@ -11,7 +11,7 @@
  * views were not.
  */
 import { describe, expect, test, beforeEach, afterAll } from 'bun:test';
-import { addViewTombstone, clearViewTombstone, getViewTombstones, viewTombstoneKey } from './closedTabRecord';
+import { addViewTombstone, clearViewTombstone, getViewTombstones, reopenClosedTab, viewTombstoneKey, viewTombstoneSubject } from './closedTabRecord';
 
 const store: Record<string, string> = {};
 (globalThis as unknown as { localStorage: Storage }).localStorage = {
@@ -67,5 +67,23 @@ describe('la lapide di una vista singleton', () => {
     addViewTombstone('/tmp/a:b', 'git');
     expect(getViewTombstones().has(viewTombstoneKey('/tmp/a:b', 'git'))).toBe(true);
     expect(getViewTombstones().has(viewTombstoneKey('/tmp/a', 'b::git'))).toBe(false);
+  });
+
+  test('a singleton is remembered by its type, a file by its id: closing one leaves the others', () => {
+    const file = { id: 'file:1', type: 'file' as const };
+    expect(viewTombstoneSubject({ id: 'kanban:x', type: 'kanban' })).toBe('kanban');
+    addViewTombstone(PROJECT, viewTombstoneSubject(file));
+    const closed = getViewTombstones();
+    expect(closed.has(viewTombstoneKey(PROJECT, viewTombstoneSubject(file)))).toBe(true);
+    expect(closed.has(viewTombstoneKey(PROJECT, viewTombstoneSubject({ id: 'file:2', type: 'file' })))).toBe(false);
+  });
+
+  test('a file brought back from its record is not a closed one any more', async () => {
+    addViewTombstone(PROJECT, 'file:1');
+    await reopenClosedTab({
+      id: 'file:1', closedAt: 1, groupId: 'g', groupIndex: 0, level: 'project', projectPath: PROJECT,
+      pane: { id: 'file:1', type: 'file', title: 'a.md', preview: false },
+    });
+    expect(getViewTombstones().size).toBe(0);
   });
 });

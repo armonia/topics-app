@@ -4,8 +4,7 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { readFileSync } from "fs";
-import { join } from "path";
+import { NO_CARDS_DDL, OPEN_QUESTIONS_DDL } from "../db/test-schema";
 import { declaredDecision, declaresWait, parseDecisionMarkers, pinMissedWaits, reconcileDeclaredWait } from "./declared-wait";
 import { askOpenQuestion, closeOpenQuestion, closeQuestionsAnsweredBy, listOpenQuestions } from "./open-questions";
 import { openQuestionAnswerLead } from "../../shared/open-questions";
@@ -15,7 +14,6 @@ const REAL_REPORT = `**Esito:** 7 minuti attivi.
 Non chiuderla: aspetta il sì sulla prossima mossa.
 
 Prossima mossa (cura, da decidere): correggo i 15 e2e in una PR? (consigliata: sì)`;
-const MIGRATION = readFileSync(join(import.meta.dir, "..", "db", "migrations", "20261217105259-open-questions.sql"), "utf-8");
 
 describe("declaredDecision", () => {
   test("a decision line becomes a question with its pick", () => {
@@ -63,7 +61,8 @@ describe("reconcileDeclaredWait", () => {
 
   beforeEach(() => {
     db = new Database(":memory:");
-    db.run(MIGRATION);
+    db.run(OPEN_QUESTIONS_DDL);
+    db.run(NO_CARDS_DDL);
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT)");
     db.run("INSERT INTO topics VALUES ('t1', 'topic:one')");
   });
@@ -124,10 +123,10 @@ describe("pinMissedWaits, after a restart", () => {
 
   beforeEach(() => {
     db = new Database(":memory:");
-    db.run(MIGRATION);
+    db.run(OPEN_QUESTIONS_DDL);
+    db.run(NO_CARDS_DDL);
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT, icon TEXT, archived INTEGER)");
     db.run("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, partial INTEGER, timestamp TEXT, sort_order INTEGER)");
-    db.run("CREATE TABLE tasks (assigned_topic_id TEXT)");
   });
 
   test("pins the saved report's question once", () => {
@@ -148,7 +147,7 @@ describe("pinMissedWaits, after a restart", () => {
   test("leaves channels, cards, unfinished, old and already answered chats alone", () => {
     add("channel", REAL_REPORT, { icon: "Discord" });
     add("card", REAL_REPORT);
-    db.run("INSERT INTO tasks VALUES ('card')");
+    db.run("INSERT INTO tasks (id, assigned_topic_id) VALUES ('c', 'card')");
     add("partial", REAL_REPORT, { partial: 1 });
     add("old", REAL_REPORT, { timestamp: "2026-01-01T00:00:00.000Z" });
     add("replied", "sì", { role: "user" });

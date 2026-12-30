@@ -1,18 +1,9 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useLayoutEffect, useRef } from 'react';
 import { BackgroundPagesChip } from './BackgroundPagesChip';
-import { ConnectionStatusRow } from './ConnectionStatusRow';
 import { IdentityBlock } from './IdentityBlock';
 import type { SidebarCommands } from './ProfileMenu';
-import { SEGNALE_ATTESA } from './chromeSignals';
-import type { ConnectionStatus } from '@/types';
-import { BAND_OWN_PROPERTY, MOBILE_BAR_STEP, NOTICE_LIFT_PROPERTY, RAISED_CONTROL, ROW_INSET } from '@/lib/selectionStyles';
-import { clearBootDegraded, degradedNotice, watchBootDegraded, type BootDegraded } from '@/lib/shell/bootDegraded';
-import { useMobile } from '@/hooks/useMobile';
-import { useT } from '@/hooks/useT';
-import { useProviderHold } from '@/state/providerHold';
-import { usePlanUsage } from '@/state/planUsage';
-import { PLAN_USAGE_WARN_AT } from '../../../../shared/provider-hold';
-import { ProviderLimitNotice } from './ProviderLimitNotice';
+import { BAND_OWN_PROPERTY, MOBILE_BAR_STEP, NOTICE_LIFT_PROPERTY, ROW_INSET } from '@/lib/selectionStyles';
+import { SystemNoticeBar } from '../System/SystemNoticeBar';
 import { useUnsent } from '@/state/unsentMessages';
 
 // Rare state (messages that expired unsent): kept out of the eager bundle, the
@@ -45,153 +36,7 @@ const UnsentBanner = lazy(async () => {
  * spostarla di nuovo per portare via le cifre sarebbe stato uno scambio, non
  * una cura.
  */
-/**
- * THE TRANSPORT ALARMS, ON THEIR OWN: the websocket that is not connected, the
- * «cached data» notice, the shell's degraded boot with its way out.
- *
- * They live in a component of THEIR OWN, split from the identity band, because
- * the two halves of this bar have different audiences. `App` used to mount the
- * whole thing inside `{!isMobile && (…)}`, and these rows were the ONLY
- * surfaces in all of `client/src` that name the connection state: on the PHONE
- * — the device that actually loses the network, in a lift or underground —
- * there was no element saying «Offline» or «Reconnecting…» at all. What was
- * left was the dot in the drawer header, which with the drawer closed is zero
- * wide and off screen: an alarm that needs a gesture to be seen is not an
- * alarm. Spec SIDEBAR-STATUS-01 says «an ALARM is not a statistic», and every
- * one of its scenarios used to start with «GIVEN a desktop».
- *
- * The identity stays desktop-only, and that is not an oversight: it is a band
- * with a RESPONSIVE contract on the column widths, and on the phone the same
- * question is already answered by the fourth door of the bottom row.
- */
-export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, floating = false }: {
-  wsStatus?: ConnectionStatus;
-  dataNotice?: string | null;
-  /** The phone band: no slab behind the cards, so each card carries the skin of
-   *  the bottom bar's buttons (raised glass + shadow) and they stand one bar
-   *  step (6px, `pt-1.5`) apart and above the bar. */
-  floating?: boolean;
-  /** The side inset of the rows. In the column it is the sidebar row inset; in
-   *  the phone band it is dictated by the safe area. */
-  inset?: { left: string; right: string };
-  hidden?: boolean;
-}) {
-  const tr = useT();
-  const { isMobile } = useMobile();
-  const padLeft = inset?.left ?? ROW_INSET;
-  const padRight = inset?.right ?? ROW_INSET;
-  const row = floating ? 'pt-1.5' : 'py-1';
-  const card = floating ? `${RAISED_CONTROL} raised-control-overlay edge-lit` : 'border border-app-border bg-app-hover/60';
-  // The plan's usage window is spent (server/lib/provider-hold.ts): every turn
-  // would end on a 429 until the reset, so the server holds the fleet and the
-  // resumes. Said here, once, for the whole app: 27 silent retries per chat
-  // were how the person found out on 2026-09-04.
-  const providerHold = useProviderHold();
-  const planUsage = usePlanUsage();
-  // The row appears only when the number would change what someone does. Below
-  // the warning line it is true and useless (nobody stops at 12%), and once the
-  // hold is in force its notice replaces the approaching-limit reading.
-  const fiveHour = planUsage?.fiveHour ?? null;
-  const planNotice = !providerHold && fiveHour && fiveHour.utilization >= PLAN_USAGE_WARN_AT ? fiveHour : null;
-
-  /**
-   * L'ATTESA MUTA, DETTA.
-   *
-   * E' il solo stato in cui «sto riconnettendo» e' una bugia per omissione:
-   * non sta tornando su niente da solo, perche' il guscio aspetta un server che
-   * questa macchina aveva e non ha piu'. La frase nomina la causa e stampa il
-   * percorso completo del marcatore, che e' l'unica via d'uscita e vive in una
-   * cartella dove non passa nessuno. Compare SOLO sul verdetto esplicito del
-   * guscio (`bootDegraded.ts`): un riavvio normale resta il pallino ambra.
-   */
-  const [degraded, setDegraded] = useState<BootDegraded | null>(null);
-  const [degradedFixFailed, setDegradedFixFailed] = useState(false);
-  const connected = wsStatus === 'connected';
-  // IT KEEPS ASKING, AND IT BELIEVES THE LAST ANSWER. Stopping at the first yes
-  // left the sentence and its button up after the shell had retracted the
-  // verdict, and the button then answered "not degraded" (card c0faad1d): the
-  // shell publishes the marker path before the search and takes it back on the
-  // branch where deleting the marker changes nothing.
-  useEffect(() => {
-    if (connected) return;
-    return watchBootDegraded((d) => {
-      setDegraded(d);
-      // A failure message about a marker the shell no longer names would outlive
-      // its subject.
-      if (!d) setDegradedFixFailed(false);
-    });
-  }, [connected]);
-  const degradedLines = degradedNotice(degraded, wsStatus);
-
-  if (hidden) return null;
-  return (
-    <>
-      {/* GLI ALLARMI STANNO SOPRA LA FASCIA, non sotto: compaiono e spariscono,
-          e una riga che appare SOTTO qualcosa di permanente sposta in su cio'
-          che stavi guardando. Sopra, spinge giu' se stessa. */}
-      {degradedLines && (
-        <div
-          data-testid="boot-degraded-notice"
-          className={`flex flex-col gap-0.5 pt-1 pb-1.5 text-mini leading-snug ${SEGNALE_ATTESA}`}
-          style={{
-            paddingLeft: inset?.left ?? (isMobile ? 'max(32px, var(--sal))' : ROW_INSET),
-            paddingRight: inset?.right ?? (isMobile ? 'max(32px, var(--sar))' : ROW_INSET),
-          }}
-        >
-          <span>{tr(degradedLines.whyKey, { port: degradedLines.port })}</span>
-          <span>{tr(degradedLines.wayOutKey)}</span>
-          <span className="font-mono text-app-text-secondary select-text break-all">
-            {degradedLines.markerPath}
-          </span>
-          {/* THE WAY OUT, DONE. Printing an AppData path and asking the person to
-              quit the app, find it in a file manager and delete it by hand is a
-              way out only on paper — and it is asked on the machine where the app
-              is the thing that stopped working. The button does exactly what the
-              sentence describes; the path stays above it, because a shell too old
-              for the command still has only that. */}
-          <button
-            type="button"
-            data-testid="boot-degraded-fix"
-            className="mt-1 self-start underline underline-offset-2 hover:no-underline"
-            onClick={async () => {
-              setDegradedFixFailed(false);
-              await clearBootDegraded();
-              // Reached only when nothing happened: a success never returns here.
-              setDegradedFixFailed(true);
-            }}
-          >
-            {tr('statusBar.degraded.fix')}
-          </button>
-          {degradedFixFailed && <span>{tr('statusBar.degraded.fixFailed')}</span>}
-        </div>
-      )}
-
-      {/* The connection alarm, phase by phase (CONNECTION-PROGRESS-01): which
-          step is running, since when, and when the next attempt fires. Same
-          bordered-pill shape as `ProviderLimitNotice` below it. The «cached
-          data» notice is one of its phases, not a second pill: a drop used to
-          end on a different layout right under it, two rows for one outage. */}
-      <ConnectionStatusRow padLeft={padLeft} padRight={padRight} row={row} card={card} dataNotice={wsStatus === 'connected' ? dataNotice : null} />
-
-      {wsStatus === 'connected' && (providerHold || planNotice) && (
-        <div className={row} style={{ paddingLeft: padLeft, paddingRight: padRight }}>
-          <ProviderLimitNotice
-            key={providerHold ? `hold-${providerHold.untilMs}-${providerHold.window}` : 'usage'}
-            hold={providerHold}
-            usage={planNotice}
-            floating={floating}
-          />
-        </div>
-      )}
-
-      <BackgroundPagesChip row={row} padLeft={padLeft} padRight={padRight} floating={floating} />
-    </>
-  );
-}
-
-export function SidebarStatusBar({ wsStatus, dataNotice, commands }: {
-  wsStatus?: ConnectionStatus;
-  dataNotice?: string | null;
+export function SidebarStatusBar({ commands }: {
   /** The commands of the column, on their way to the user card's menu: on the
    *  desktop that card is the only door of the chrome, so they travel through
    *  here rather than hanging off a dropdown at the top. */
@@ -199,9 +44,7 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands }: {
 }) {
   return (
     <>
-      {/* The very same rows that on the phone live in the bottom band
-          (`MobileTransportBand`): one component, mounted in two places. */}
-      <TransportAlarms wsStatus={wsStatus} dataNotice={dataNotice} />
+      <BackgroundPagesChip row="py-1" padLeft={ROW_INSET} padRight={ROW_INSET} floating={false} />
 
       {/* ONLY THE HOME INDICATOR IS LEFT ON THIS WRAPPER. The bottom breathing
           room itself belongs to the band and is written on the band
@@ -223,9 +66,7 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands }: {
  * The measured height reserves exactly the space they use; an empty band or
  * an open keyboard reserves nothing. Status subscriptions stay mounted.
  */
-export function MobileTransportBand({ wsStatus, dataNotice, keyboardVisible, drawerOpen }: {
-  wsStatus?: ConnectionStatus;
-  dataNotice?: string | null;
+export function MobileTransportBand({ keyboardVisible, drawerOpen }: {
   keyboardVisible: boolean;
   /** The drawer covers the chat: the notices stand on the buttons again. */
   drawerOpen: boolean;
@@ -260,20 +101,20 @@ export function MobileTransportBand({ wsStatus, dataNotice, keyboardVisible, dra
       className="pointer-events-none fixed left-0 right-0 empty:hidden [&>*]:pointer-events-auto"
       style={{
         zIndex: 59,
-        // Over a chat, on top of its composer block (whose height counts the buttons' row when the chat owns it).
+        // Over a chat, on top of its composer block (whose height counts the notices' own room when the chat owns it).
+        // Never lower than the home indicator: in a chat no row of buttons keeps it off (MOBILE-CHROME-17).
         bottom: drawerOpen
           ? 'var(--mobile-chrome-h, 0px)'
-          : `calc(var(--mobile-chrome-h, 0px) + max(0px, var(${NOTICE_LIFT_PROPERTY}, 0px) - var(${BAND_OWN_PROPERTY}, 0px)))`,
+          : `max(var(--sab), var(--mobile-chrome-h, 0px) + max(0px, var(${NOTICE_LIFT_PROPERTY}, 0px) - var(${BAND_OWN_PROPERTY}, 0px)))`,
       }}
     >
-      <TransportAlarms
-        wsStatus={wsStatus}
-        dataNotice={dataNotice}
-        hidden={keyboardVisible}
-        floating
-        // The bottom bar's step from the glass edge (`PASSO` in MobileChromeBar).
-        inset={{ left: `max(var(--sal), ${MOBILE_BAR_STEP}px)`, right: `max(var(--sar), ${MOBILE_BAR_STEP}px)` }}
-      />
+      {/* The bottom bar's step from the glass edge (`PASSO` in MobileChromeBar). */}
+      {!keyboardVisible && (
+        <div className="empty:hidden" style={{ paddingTop: MOBILE_BAR_STEP, paddingLeft: `max(var(--sal), ${MOBILE_BAR_STEP}px)`, paddingRight: `max(var(--sar), ${MOBILE_BAR_STEP}px)` }}>
+          <SystemNoticeBar floating />
+        </div>
+      )}
+      {!keyboardVisible && <BackgroundPagesChip row="pt-1.5" padLeft={`max(var(--sal), ${MOBILE_BAR_STEP}px)`} padRight={`max(var(--sar), ${MOBILE_BAR_STEP}px)`} floating />}
       {/* Unsent messages of chats not on screen. Here and not over the grid:
           the phone's home screen is the drawer, which covers the grid, and
           this band is the one place that stays visible above the bottom bar

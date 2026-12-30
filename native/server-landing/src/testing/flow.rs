@@ -13,17 +13,21 @@ use topics_server_core::rusqlite::{self, Connection};
 use crate::api::{LandRunOpts, LandingTicket};
 use crate::auto_merge::{AutoLandOptions, AutoMergeResult, BuildOutcome, DeliverySnapshot, RealignOutcome};
 use crate::flow::{Flow, FlowOptions, FlowPorts};
-use crate::github::node_delivery_meter::MeterLimits;
+use crate::github::node_delivery_meter::{MeterLimits, NodeDeliveryCheckout};
 use crate::github::same_red_redelivery::CommitFiles;
 use crate::ports::flow::*;
-use crate::ports::{Answer, Card, ConflictHost, ConflictPulls, QueueMode, Runner, StepMark, ThreadComment, ThreadRules, Thrown};
+use crate::ports::{Answer, Card, ConflictHost, ConflictPulls, QueueMode, Runner, StepMark, ThreadComment, ThreadRules, Thrown, WorkOnMain};
 use super::{LocalRunner, NoPulls};
 use crate::records::queue::LandingQueue;
 
 pub const SCHEMA: &str = "
 CREATE TABLE tasks (id TEXT PRIMARY KEY, archived INTEGER, claude_task_id TEXT, human_ask_by TEXT, description TEXT, ai_review_reminded_at TEXT, prior_commit TEXT, landing_witnessed INTEGER, ai_review_person_commit TEXT,
-  text TEXT, status TEXT, project_id TEXT, auto_merge_intent TEXT, delivery_branch TEXT, delivery_commit TEXT, checks_json TEXT, land_intent_at TEXT);
+  text TEXT, status TEXT, project_id TEXT, auto_merge_intent TEXT, delivery_branch TEXT, delivery_commit TEXT, checks_json TEXT, land_intent_at TEXT, updated_at TEXT);
 CREATE TABLE card_step_log (card_id TEXT, step TEXT, owner TEXT, actor TEXT, quote TEXT, at TEXT);
+CREATE TABLE card_holds (card_id TEXT PRIMARY KEY, held_by TEXT, quote TEXT, held_at TEXT);
+CREATE TABLE card_step_owners (card_id TEXT, step TEXT, owner TEXT, PRIMARY KEY (card_id, step));
+CREATE TABLE board_step_owners (project_id TEXT, step TEXT, owner TEXT, updated_at TEXT, PRIMARY KEY (project_id, step));
+CREATE TABLE card_review_oks (card_id TEXT PRIMARY KEY, commit_sha TEXT, at TEXT);
 CREATE TABLE pending_deliveries (task_id TEXT PRIMARY KEY, pathname TEXT, body_json TEXT, commit_sha TEXT, created_at TEXT, rounds INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE scheduled_review_judgments (at INTEGER);
 CREATE TABLE scheduled_review_outcomes (task_id TEXT, commit_sha TEXT, outcome TEXT, reason TEXT, at TEXT);
@@ -272,7 +276,14 @@ impl FlowCards for World {
     }
     fn record_checks(&self, record: &ChecksRecord<'_>) -> Result<Value, String> {
         let runs = record.runs.as_ref().map(|rows| rows.iter().map(|r| json!([r["name"], r["ok"], r["tail"]])).collect::<Vec<_>>());
-        self.do_call(json!(["recordChecks", record.task_id, record.state, record.commit, runs, record.progress, record.ci]))?;
+        // The clock is each side's own: only that there is a time counts.
+        let mut progress = json!(record.progress);
+        for step in progress.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
+            if step.get("since").is_some() {
+                step["since"] = json!(true);
+            }
+        }
+        self.do_call(json!(["recordChecks", record.task_id, record.state, record.commit, runs, progress, record.ci]))?;
         self.set("checksState", json!(record.state));
         self.set("checksCommit", json!(record.commit));
         if let Some(rows) = &record.runs {
@@ -298,7 +309,12 @@ impl FlowCards for World {
         Ok(Vec::new())
     }
     fn mark_review_person(&self, task_id: &str, commit: &str) -> Result<(), String> {
-        self.do_call(json!(["reviewPerson", task_id, commit]))
+        self.do_call(json!(["reviewPerson", task_id, commit]))?;
+        // The real board also leaves the card to a person, and says it to the screens.
+        if ConflictHost::mark(self, task_id, StepMark::PersonLook(Some(commit)))? {
+            FlowHost::broadcast(self, json!({ "type": "task:updated", "task": self.task() }));
+        }
+        Ok(())
     }
     fn stamp_review_pass(&self, task_id: &str, _at: &str) -> Result<(), String> {
         self.do_call(json!(["stampPass", task_id]))
@@ -430,6 +446,17 @@ impl FlowHost for World {
         self.log_call(json!(["alreadyProof", repo, task_id, commit]));
         Some(self.thrown("alreadyProof").map(|v| v.as_str().map(str::to_owned)))
     }
+    fn branch_outside_main(&self, repo: &str, branch: &str, commit: &str) -> Option<OutsideMain> {
+        self.log_call(json!(["outside", repo, branch, commit]));
+        Some(self.thrown("outside").map_or(OutsideMain::Unknown, |v| v.as_str().map_or(OutsideMain::Nothing, |sha| OutsideMain::Commit(sha.to_owned()))))
+    }
+    fn work_still_on_main(&self, _repo: &str, _commit: &str) -> Option<WorkOnMain> {
+        let said = self.answer("workThere");
+        match said.as_bool() {
+            Some(there) => Some(if there { WorkOnMain::There } else { WorkOnMain::Gone }),
+            None => serde_json::from_value(said).ok(),
+        }
+    }
     fn delivery_files(&self, _task_id: &str, _commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
         let out = self.answer("files");
         Some(Ok(serde_json::from_value(out).ok()))
@@ -482,6 +509,9 @@ impl FlowHost for World {
     fn sight_ok_hold(&self, _card: Option<&CardBundle>, _task_id: &str, _project_id: &str) -> Result<Option<String>, String> {
         self.thrown("sight").map(|v| v.as_str().map(str::to_owned))
     }
+    fn merge_verdict_stands(&self, _task_id: &str, _project_id: &str) -> bool {
+        self.thrown("mergeVerdict").is_ok_and(|v| v == Value::Bool(true))
+    }
     fn sight_delegated(&self, _task_id: &str, _project_id: &str) -> bool {
         self.yes("delegated")
     }
@@ -503,7 +533,10 @@ impl FlowHost for World {
         serde_json::from_value(self.answer("commitsSince")).ok()
     }
     fn can_node_checkout(&self) -> bool {
-        false
+        self.yes("nodeCheckout")
+    }
+    fn node_checkout(&self, _task_id: &str) -> Result<Option<Arc<dyn NodeDeliveryCheckout>>, String> {
+        Ok(Some(Arc::new(Lent)))
     }
     fn integration_repo(&self, _task_id: &str) -> Option<String> {
         self.answer("integrationRepo").as_str().map(str::to_owned)
@@ -511,6 +544,22 @@ impl FlowHost for World {
     fn capture_delivery(&self, task_id: &str) -> Result<(), String> {
         self.do_call(json!(["capture", task_id]))
     }
+}
+
+/// A checkout of a node delivery: the folder of the tests, always there.
+struct Lent;
+
+impl NodeDeliveryCheckout for Lent {
+    fn cwd(&self) -> String {
+        std::env::temp_dir().to_string_lossy().into_owned()
+    }
+    fn head(&self) -> Option<String> {
+        None
+    }
+    fn reattach(&self, _commit: &str) -> Option<bool> {
+        None
+    }
+    fn release(&self) {}
 }
 
 /// `auto_merge` hands out the merger as its own object: the same world.
@@ -646,6 +695,8 @@ impl FlowScheduled for World {
                 "close" => json!(doors.close("proof")),
                 "closeWithProof" => json!(doors.close_with_proof("proof")),
                 "sense" => doors.sense(&[], None)?,
+                "onMain" => json!(format!("{:?}", doors.on_main()?)),
+                "outsideMain" => json!(format!("{:?}", doors.outside_main())),
                 "land" => json!(doors.land()?),
                 "clear" => {
                     doors.clear("ok");
@@ -667,7 +718,7 @@ impl FlowScheduled for World {
         Ok(None)
     }
     fn on_main(&self, _repo: &str, _commit: &str) -> Result<Option<bool>, String> {
-        Ok(None)
+        Ok(self.answer("onMain").as_bool())
     }
     fn delivery_diff(&self, _repo: &str, _commit: &str) -> Option<String> {
         self.answer("diff").as_str().map(str::to_owned)
@@ -740,6 +791,9 @@ impl ThreadRules for World {
     }
     fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
         description.is_some_and(|d| d.contains("BOUNCE-CAP"))
+    }
+    fn waits_on_owner(&self, description: Option<&str>) -> bool {
+        description.is_some_and(|d| d.contains("WAITS-OWNER"))
     }
     fn closes_alone(&self, labels: &[String], checks_state: Option<&str>) -> bool {
         checks_state == Some("pass") && labels.iter().any(|l| l == "invisibile") // allow-italian: the label of the board
@@ -823,7 +877,7 @@ impl FlowChecks for World {
     fn is_mac_only_diff(&self, _cwd: &str) -> bool {
         self.yes("macOnly")
     }
-    fn run(&self, batch: &LocalRun<'_>, _lane: &dyn Lane, progress: &mut dyn FnMut(usize)) -> Result<Vec<CheckRun>, Interrupt> {
+    fn run(&self, batch: &LocalRun<'_>, _lane: &dyn Lane, news: &mut dyn FnMut(usize, CheckNews)) -> Result<Vec<CheckRun>, Interrupt> {
         self.log_call(json!(["run", batch.checks.iter().map(|c| c.cmd.as_str()).collect::<Vec<_>>(), batch.commit]));
         if self.yes("runSwaps") {
             return Err(Interrupt::Swap);
@@ -834,8 +888,11 @@ impl FlowChecks for World {
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                progress(i);
-                row_for(c, &red)
+                news(i, CheckNews::Doing("running"));
+                news(i, CheckNews::Doing("queued"));
+                let row = row_for(c, &red);
+                news(i, CheckNews::Over(row.clone()));
+                row
             })
             .collect())
     }

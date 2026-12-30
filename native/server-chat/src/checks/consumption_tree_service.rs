@@ -46,7 +46,8 @@ pub struct TreeTable {
 
 /// Where the tree's sources come from. All blocking.
 pub trait ConsumptionTreeDeps {
-    fn table(&self) -> Option<TreeTable>;
+    /// `max_age_ms`: how old the table may be; without it, as old as its source keeps one.
+    fn table(&self, max_age_ms: Option<i64>) -> Option<TreeTable>;
     /// The flat view's computation on the tree's own table.
     fn compute(&self, table: &ConsumptionTable, ran_keys: &[String]) -> ConsumptionReading;
     fn memory_used_mb(&self) -> Option<f64>;
@@ -93,7 +94,10 @@ impl ConsumptionTreeService {
 }
 
 fn compute(state: &mut State, deps: &dyn ConsumptionTreeDeps) -> ConsumptionTreeAnswer {
-    let Some(t) = deps.table() else { return ConsumptionTreeAnswer { at: now_ms(), window_s: None, root: None, over_pct: None } };
+    // The last answer had no CPU: the table shared with the other readers is the same one for seconds, and would
+    // give the same answer. A new one is read as soon as the window is wide enough.
+    let no_window_yet = state.last.as_ref().is_some_and(|last| last.window_s.is_none());
+    let Some(t) = deps.table(no_window_yet.then_some(MIN_WINDOW_MS)) else { return ConsumptionTreeAnswer { at: now_ms(), window_s: None, root: None, over_pct: None } };
     if let (Some(last), Some(prev)) = (&state.last, &state.previous) {
         if t.at - prev.at < MIN_WINDOW_MS {
             return last.clone();

@@ -76,7 +76,7 @@ export function InterviewSide({ copy, facts, outputs, onAdd, onOpenMap, onOpenMi
             <button
               type="button"
               onClick={() => onOpenMissing(fact.id)}
-              className="inline-flex h-5 items-center rounded-full bg-sky-500/15 px-2 text-mini font-medium text-sky-800 transition-colors hover:bg-sky-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:text-sky-300"
+              className="inline-flex h-5 items-center rounded-full bg-sky-500/15 px-2 text-mini font-medium text-sky-800 transition-colors hover:bg-sky-500/25 dark:text-sky-300"
             >
               {fact.missing}
             </button>

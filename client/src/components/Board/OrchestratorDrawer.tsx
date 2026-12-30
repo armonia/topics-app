@@ -23,6 +23,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2, Music4, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { Topic } from '../../types';
+import '../../lib/i18n-card-words';
 
 /** The same key shape the task drawer uses (`board:taskDetailWide`): two
  *  drawers, two memories, so widening the chat does not widen the review. */
@@ -60,7 +61,7 @@ export function OrchestratorDrawer({ topic, onClose, onPopOut, children }: Props
       // overlay above the board's own topbar (z-40), from lg up an in-flow
       // SIBLING that shrinks the columns instead of covering them — so every
       // column stays reachable through the row's own horizontal scroll.
-      className={`pane-frost pane-sheet flex min-h-0 flex-col border-app-border absolute inset-0 z-40 w-full pb-[var(--mobile-band-own-h,0px)] lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l ${
+      className={`under-chrome-aside pane-frost pane-sheet flex min-h-0 flex-col border-app-border absolute inset-0 z-40 w-full pb-[var(--mobile-band-own-h,0px)] lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l ${
         wide ? 'lg:w-[min(64rem,72%)] lg:shadow-2xl' : 'lg:w-96 lg:max-w-[75%]'
       }`}
     >

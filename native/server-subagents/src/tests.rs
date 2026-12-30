@@ -72,6 +72,8 @@ struct Plain {
     parked: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     /// What the machine's meter does while it is asked for its room.
     on_room: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// What parents were told.
+    told: Mutex<Vec<(String, String)>>,
 }
 
 const CHECKOUT: &str = "/worktrees/p/calm-fjord";
@@ -132,6 +134,9 @@ impl Server for Plain {
         Ok(())
     }
     fn wait_changed(&self, _: &str) {}
+    fn tell_parent(&self, session_key: &str, text: String) {
+        lock(&self.told).push((session_key.into(), text));
+    }
 }
 
 struct World {
@@ -215,6 +220,58 @@ async fn a_message_to_a_child_of_a_paused_project_is_held_until_it_goes_on() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert_eq!(sent(&w), ["\x1b[200~one\n\ntwo\x1b[201~"]);
+}
+
+/// A held message meets a child that stays busy for many times the old count of
+/// tries: it waits for it. Once the child is free the send is answered, here by
+/// a server with no engine, and the answer reaches the parent with the words.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_message_waits_for_a_busy_child_however_long() {
+    const CHILD: &str = "topic:busy-for-long";
+    let w = world("subagents-paused-busy");
+    let id = w.spawn().await;
+    w.subagents.inner.db.write(|db| db.execute("UPDATE subagents SET runtime = 'topics', session_key = 'topic:busy-for-long'", [])).await.expect("native");
+    *lock(&w.server.paused) = true;
+    assert_eq!(w.ask(Verb::Send, PARENT, &id, json!({ "input": "patient" })).await.status, 202);
+    lock(&HELD).push(CHILD.into());
+    *lock(&w.server.paused) = false;
+    let again = lock(&w.server.parked).pop().expect("parked");
+    again();
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    assert!(lock(&w.server.told).is_empty(), "still waiting: {:?}", lock(&w.server.told));
+    lock(&HELD).retain(|held| held != CHILD);
+    for _ in 0..200 {
+        if !lock(&w.server.told).is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(lock(&w.server.told).len(), 1);
+}
+
+/// A refusal that will not end is told to the parent, with the words.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_message_that_cannot_be_delivered_is_told_to_the_parent() {
+    let w = world("subagents-paused-refused");
+    let id = w.spawn().await;
+    *lock(&w.server.paused) = true;
+    assert_eq!(w.ask(Verb::Send, PARENT, &id, json!({ "input": "lost words" })).await.status, 202);
+    assert_eq!(w.ask(Verb::Stop, PARENT, &id, Value::Null).await.status, 200);
+    // Another parent's child: the resume answers it is not there.
+    w.subagents.inner.db.write(|db| db.execute("UPDATE subagents SET parent_session_key = 'someone-else'", [])).await.expect("moved");
+    *lock(&w.server.paused) = false;
+    let again = lock(&w.server.parked).pop().expect("parked");
+    again();
+    for _ in 0..200 {
+        if !lock(&w.server.told).is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let told = lock(&w.server.told).clone();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].0, PARENT);
+    assert!(told[0].1.contains("lost words"), "{}", told[0].1);
 }
 
 /// @covers TURN-CEILING-05
@@ -390,7 +447,9 @@ async fn the_end_of_a_node_child_is_told_once_and_a_restart_does_not_lose_it() {
     let row = |id: &str| NewSubagent { id: id.into(), parent_session_key: "topic:p".into(), name: "far".into(), cwd: "/work".into(), created_at: "2026-01-01T00:00:00.000Z".into(), ..Default::default() };
     w.subagents.insert_remote_child(row("one"), "pc", "run-1").await.expect("row");
     w.subagents.insert_remote_child(row("two"), "pc", "run-2").await.expect("row");
-    let end = |id: &'static str| w.subagents.end_remote_child("topic:p", "retired", remote_result(id));
+    let end = |id: &'static str| w.subagents.end_remote_child("topic:p", "retired", if id == "one" { "run-1" } else { "run-2" }, None, remote_result(id));
+    // The close of a run the row has moved on from is no news.
+    assert_eq!(w.subagents.end_remote_child("topic:p", "retired", "run-0", None, remote_result("one")).await, Ok(false));
     let (first, second) = tokio::join!(end("one"), end("one"));
     assert_eq!([first, second].iter().filter(|e| **e == Ok(true)).count(), 1);
     assert_eq!(lock(&w.server.delivered).len(), 1);
@@ -404,7 +463,7 @@ async fn the_end_of_a_node_child_is_told_once_and_a_restart_does_not_lose_it() {
     let db = Db::new(Some(w.db.clone()), [SOLE_WRITER.to_string()]);
     let next = Subagents::new(db, w.home.0.clone(), w.ptys.clone(), again.clone(), Handle::current());
     next.boot_child_sweep();
-    assert_eq!(next.end_remote_child("topic:p", "retired", remote_result("one")).await, Ok(false));
+    assert_eq!(next.end_remote_child("topic:p", "retired", "run-1", None, remote_result("one")).await, Ok(false));
     let told: Vec<String> = lock(&again.delivered).iter().map(|i| format!("{}:{}", i.child_id, i.outcome.text)).collect();
     assert_eq!(told, ["one:done"]);
 }

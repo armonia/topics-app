@@ -8,7 +8,7 @@
  *
  *   1. compiles and static checks move to the efficiency cores (never tests);
  *   2. new cards wait, or go to another machine;
- *   3. turns that start by themselves wait (`turn-ceiling.ts`);
+ *   3. turns that start by themselves go one at a time (`turn-ceiling.ts`);
  *   4. work that can resume is paused, hobby projects first.
  *
  * Nothing here kills, and a person's message is never asked anything. When the
@@ -21,7 +21,7 @@
  * build that heats the computer by itself would be stopped again the moment it
  * resumes, for ever.
  */
-import { causeKindOf, type HeatProcess } from "../lib/heat-jobs";
+import { causeKindOf, loadsThisComputer, ON_CPU_PCT, STANDS_OUT_CPU_PCT, type Heaviest, type HeatProcess } from "../lib/heat-jobs";
 import type { HeatJobRef, HeatLevel, HeatSnapshot } from "../../shared/machine-heat";
 import { FREEZE_MAX_MS } from "../../shared/swap-freeze";
 
@@ -192,6 +192,10 @@ export interface MachineHeatDeps {
   forget?: (pid: number) => void | Promise<void>;
   /** The switch in the settings; off, every remedy is undone and nothing is read. */
   enabled?: () => boolean;
+  /** What weighs most on the whole computer. */
+  heaviest?: () => Heaviest | null;
+  /** Turns in line for the computer to cool. */
+  turnsWaiting?: () => number;
   /** Commands that survive a pause (no network peer, not an agent's CLI). */
   pausable: () => Promise<PausableJob[]>;
   durations: DurationStore;
@@ -204,10 +208,14 @@ export interface MachineHeat {
   tick(): Promise<void>;
   snapshot(): HeatSnapshot;
   level(): HeatLevel;
+  /** The machine as the last beat measured it; null with the ladder off or when the beats have stopped coming. */
+  reading(): HeatSample | null;
   /** The jobs this ladder holds stopped: no other brake may take them, or its thaw would resume them. */
   pausedIds(): string[];
   /** «Resume now»: what this session has paused continues and is not paused again this episode. */
   resumeSession(sessionKey: string): Promise<void>;
+  /** The same for everything that is held. */
+  resumeAll(): Promise<void>;
   /** The owner's answer after ten minutes: pause what weighs most, or leave it. False when it cannot be paused. */
   choose(choice: "pause" | "leave"): Promise<boolean>;
   /** Undoes every remedy (shutdown). */
@@ -216,7 +224,8 @@ export interface MachineHeat {
 
 /** Shorter runs teach nothing about when the next one ends. */
 const MIN_RECORDED_MS = 30_000;
-const ON_CPU_PCT = 20;
+/** A reading older than this says nothing about now: the beat is every ten seconds. */
+const READING_KEPT_MS = 60_000;
 
 const median = (list: number[]): number | null => {
   if (list.length === 0) return null;
@@ -228,6 +237,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
   const now = deps.now ?? (() => Date.now());
   const log = deps.log ?? (() => {});
   let state = CALM_STATE;
+  let reading: { at: number; sample: HeatSample } | null = null;
   const average = createHeatAverage();
   const ownShare = createOwnShare();
   let ticking: Promise<void> | null = null;
@@ -270,8 +280,13 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     try { await entry.job.resume(); log(`resumed ${entry.job.name}`); } catch { /* it exited meanwhile */ }
   }
 
+  /** What a pause would cool: stopping a wait or a launch elsewhere frees nothing and costs its time. */
+  async function weighing(): Promise<PausableJob[]> {
+    return (await deps.pausable().catch(() => [] as PausableJob[])).filter((j) => loadsThisComputer(j.cpuPct));
+  }
+
   async function pauseOne(at: number): Promise<void> {
-    const candidates = (await deps.pausable().catch(() => [] as PausableJob[]))
+    const candidates = (await weighing())
       .filter((j) => !paused.has(j.id) && !exemptJobs.has(j.id) && !(j.sessionKey && exemptSessions.has(j.sessionKey)))
       .sort((a, b) => Number(b.hobby) - Number(a.hobby) || b.cpuPct - a.cpuPct);
     const job = candidates[0];
@@ -326,10 +341,17 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       cause = null;
       return { level: 0, since: null, cause: null, resumeAt: null, paused: [], stuckSince: null, machine: deps.machine };
     }
-    const heaviest = [...processes].sort((a, b) => b.cpuPct - a.cpuPct)[0];
+    const top = [...processes].sort((a, b) => b.cpuPct - a.cpuPct)[0];
     // The named cause stays while it is still close to the heaviest: the line must not change job every reading.
-    const held = cause && processes.find((p) => p.pid === cause!.pid && p.cpuPct >= ON_CPU_PCT && p.cpuPct * 1.5 >= (heaviest?.cpuPct ?? 0));
-    const chosen = held ?? (heaviest && heaviest.cpuPct >= ON_CPU_PCT ? heaviest : null);
+    const held = cause && processes.find((p) => p.pid === cause!.pid && p.cpuPct >= ON_CPU_PCT && p.cpuPct * 1.5 >= (top?.cpuPct ?? 0));
+    const most = deps.heaviest?.() ?? null;
+    // Named only when it is what weighs: a small build beside a busy browser is not why the computer is slow.
+    const named = (p: HeatProcess): boolean => {
+      const kind = causeKindOf(p);
+      return !most || (kind ? most.kind === kind : most.kind === "agents" && p.cpuPct * 2 >= most.cpuPct);
+    };
+    const candidate = held ?? (top && top.cpuPct >= ON_CPU_PCT ? top : null);
+    const chosen = candidate && named(candidate) ? candidate : null;
     cause = chosen ? { pid: chosen.pid, ref: { name: chosen.name, kind: causeKindOf(chosen), project: deps.projectName(chosen.root), sessionKey: chosen.sessionKey } } : null;
     let resumeAt: number | null = null;
     const running = chosen ? timed.get(chosen.pid) : undefined;
@@ -343,6 +365,9 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       level: state.level,
       since: state.since,
       cause: cause?.ref ?? null,
+      causeSince: running?.since ?? null,
+      heaviest: most && most.cpuPct >= STANDS_OUT_CPU_PCT ? { kind: most.kind, name: most.name } : null,
+      waiting: paused.size + (deps.turnsWaiting?.() ?? 0),
       resumeAt,
       paused: [...paused.values()].map(({ job }) => ({ name: job.name, project: job.project, sessionKey: job.sessionKey })),
       stuckSince: stuck ? state.since! + HEAT_LIMITS.stuckAfterMs : null,
@@ -372,6 +397,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
 
   async function run(): Promise<void> {
     if (deps.enabled?.() === false) {
+      reading = null;
       if (state.level === 0 && paused.size === 0 && demoted.size === 0) return;
       await restore();
       announce();
@@ -383,6 +409,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     // What is held stopped reads zero: it still counts as ours, or pausing it would look like the load was never ours.
     const ours = processes.reduce((n, p) => n + p.cpuPct, 0) + [...paused.values()].reduce((n, e) => n + e.job.cpuPct, 0);
     const mean = average.add(sample, ours / Math.max(1, deps.cores), at);
+    reading = { at, sample: mean.sample };
     const oursMatter = ownShare.judge(mean.ownPct, at) || sample.memoryPressure;
     const before = state.level;
     state = stepHeat(state, judgeHeat(mean.sample), at, oursMatter ? 4 : 1);
@@ -401,6 +428,7 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
     },
     snapshot: () => view,
     level: () => state.level,
+    reading: () => (reading && now() - reading.at < READING_KEPT_MS ? reading.sample : null),
     pausedIds: () => [...paused.keys()],
     async resumeSession(sessionKey) {
       exemptSessions.add(sessionKey);
@@ -409,11 +437,20 @@ export function createMachineHeat(deps: MachineHeatDeps): MachineHeat {
       announced = "";
       deps.onChange?.(view);
     },
+    async resumeAll() {
+      for (const [id, { job }] of [...paused]) {
+        if (job.sessionKey) exemptSessions.add(job.sessionKey); else exemptJobs.add(id);
+        await resume(id);
+      }
+      view = { ...view, paused: [], waiting: 0 };
+      announced = "";
+      deps.onChange?.(view);
+    },
     async choose(choice) {
       const target = cause?.ref;
       // Only an answer to the question: before it is asked, the same words are just words.
       if (!target || view.stuckSince === null) return false;
-      const candidates = choice === "pause" ? await deps.pausable().catch(() => [] as PausableJob[]) : [];
+      const candidates = choice === "pause" ? await weighing() : [];
       const job = candidates.find((j) => j.sessionKey === target.sessionKey && j.name === target.name)
         ?? (target.sessionKey ? candidates.find((j) => j.sessionKey === target.sessionKey) : undefined);
       if (choice === "pause") {

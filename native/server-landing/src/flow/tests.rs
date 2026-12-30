@@ -368,3 +368,154 @@ fn a_decided_land_is_asked_about_its_conflict_before_the_measure() {
     c.flow.sweep_auto_land().unwrap();
     assert_eq!(c.called("remeasure"), 1);
 }
+
+fn judged_case(answers: Value, comments: Value) -> Case {
+    let mut all = json!({ "settings": { "reviewChecks": [{ "name": "unit", "cmd": "bun test" }], "dispatchAutoMerge": true }, "confirm": [true], "mergeVerdict": [true] });
+    merge(&mut all, answers);
+    let world = World::new(&json!({ "task": card(json!({ "reviewAt": "2026-12-29T00:00:00.000Z" })), "comments": comments, "answers": all, "rows": {} })).unwrap();
+    let flow = world.flow(World::quick(), LandingQueue::default());
+    Case { world, flow }
+}
+
+/// LAND-35: a node has no checkout here, so the land's own reading of the repository is the proof.
+#[test]
+fn an_empty_node_delivery_with_a_standing_verdict_closes_on_the_automatic_land() {
+    let nothing = json!({ "status": "nothing", "branch": "topics/x", "deliveryDrift": null, "emptyAgainstMain": true });
+    let c = judged_case(json!({ "merge": [nothing] }), json!([]));
+    let recheck: BeforeMerge = Arc::new(|_| Ok(None));
+    c.flow.land_task("p1", "t1", LandRunOpts { recheck: Some(recheck), ..LandRunOpts::default() }).unwrap();
+    assert_eq!(c.status(), "done");
+    assert!(c.said("Niente da fondere"));
+}
+
+/// LAND-35: a commit judged and found empty of work to merge is not reviewed again.
+#[test]
+fn a_judged_delivery_with_nothing_to_land_gets_no_second_review() {
+    let note = json!([{ "content": "Niente da atterrare: nothing (commit `a1a1a1a1a1`).", "createdAt": "2026-12-29T01:00:00.000Z" }]);
+    let mut answers = pass_answers("sense");
+    merge(&mut answers, json!({ "sense": [{ "kind": "person", "why": "again" }] }));
+    let c = judged_case(answers, note);
+    c.flow.start_scheduled_pass(&c.world.task(), true);
+    assert_eq!(c.called("review"), 0);
+    assert_eq!(c.called("door"), 0);
+}
+
+/// LAND-35: the CI phase asks an automatic land without a last look, and the card's intent says so.
+#[test]
+fn an_automatic_land_asked_by_the_ci_phase_reads_the_verdict_again() {
+    let nothing = json!({ "status": "nothing", "branch": "topics/x", "deliveryDrift": null, "emptyAgainstMain": true });
+    let c = case(json!({ "landIntent": "auto" }), json!({ "merge": [nothing], "mergeVerdict": [false] }), json!({}));
+    c.land().unwrap();
+    assert_eq!(c.status(), "review");
+    assert!(!c.said("approvata da una persona"));
+}
+
+#[test]
+fn a_reverted_delivery_stays_in_review() {
+    let nothing = json!({ "status": "nothing", "branch": "topics/x", "deliveryDrift": null, "undoneOnMain": true });
+    let c = judged_case(json!({ "merge": [nothing] }), json!([]));
+    c.land().unwrap();
+    assert_eq!(c.status(), "review");
+    assert!(c.said("annullato"));
+}
+
+/// LAND-35: the empty land of an older commit says nothing about the one delivered after it.
+#[test]
+fn the_empty_land_of_another_commit_does_not_spare_the_new_one_its_review() {
+    let note = json!([{ "content": "Niente da atterrare: nothing (commit `0000000000`).", "createdAt": "2026-12-29T01:00:00.000Z" }]);
+    let mut answers = pass_answers("sense");
+    merge(&mut answers, json!({ "sense": [{ "kind": "person", "why": "again" }] }));
+    let c = judged_case(answers, note);
+    c.flow.start_scheduled_pass(&c.world.task(), true);
+    assert!(c.called("review") + c.called("door") > 0);
+}
+
+/// LAND-35: a proof that the work arrived does not outlive the revert that took it back.
+#[test]
+fn a_proof_on_main_of_work_taken_back_keeps_the_card_in_review() {
+    let c = case(json!({}), json!({ "repoPath": ["/repo"], "alreadyProof": ["c0ffee1234"], "workThere": [false] }), json!({}));
+    c.land().unwrap();
+    assert_eq!(c.status(), "review");
+    assert!(c.said("annullato"));
+    assert_eq!(c.called("merge"), 0);
+}
+
+/// The measure of a node delivery ends by offering the card to the land. A
+/// land that cannot be made now is the land's answer, not a failed measure.
+#[test]
+fn a_land_refused_after_a_node_measure_is_not_a_failed_measure() {
+    let measured = |refusal: Value| {
+        let why = "a turn of this card may be live";
+        let c = case(json!({}), json!({ "nodeCheckout": [true], "afterDelivery": [{ "throw": why }], "landRefusal": [refusal] }), json!({}));
+        c.flow.node_meter().unwrap().measure("t1");
+        assert_eq!(c.called("afterDelivery"), 1, "the measured card is offered to the land");
+        c.said("misura fallita")
+    };
+    assert!(!measured(json!("a turn of this card may be live")), "the refusal was told as a failed measure");
+    assert!(measured(Value::Null), "a failure nobody explains is still said");
+}
+
+/// LAND-35: the hourly pass asks more than ancestry, which outlives a revert.
+#[test]
+fn the_hourly_pass_hears_that_work_on_mains_history_was_taken_back_or_cannot_be_read() {
+    for (there, said) in [(json!(true), "Some(Yes)"), (json!(false), "Some(Undone)"), (json!("unclear"), "Some(Unclear)")] {
+        let mut answers = pass_answers("onMain");
+        merge(&mut answers, json!({ "onMain": [true], "workThere": [there] }));
+        let c = judged_case(answers, json!([]));
+        c.flow.start_scheduled_pass(&c.world.task(), true);
+        assert_eq!(door(&c), json!(said));
+        // Taken back is written in the thread, not only in the table of outcomes.
+        assert_eq!(c.said("annullato"), said == "Some(Undone)");
+    }
+}
+
+/// LAND-35: the reminder of a waiting land lasts until the land is queued.
+#[test]
+fn a_sweep_that_cannot_queue_the_land_keeps_the_reminder() {
+    let proof = json!({ "repoPath": ["/repo"], "alreadyProof": ["c0ffee1234"], "workThere": ["unclear", true], "returnOrLand": ["no", "land"] });
+    let c = case(json!({}), proof, json!({}));
+    assert_eq!(c.land().unwrap().outcome, Some(LandOutcome::Waiting));
+    c.flow.sweep_auto_land().unwrap();
+    c.flow.sweep_auto_land().unwrap();
+    assert_eq!((c.called("returnOrLand"), c.called("returnToCiPhase")), (2, 0));
+    c.world.run_later();
+    assert!(c.said("Land accodato"));
+}
+
+/// LAND-35: a main that cannot be read closes nothing and drops no decision.
+#[test]
+fn a_land_that_cannot_read_main_waits_and_the_sweep_asks_it_again() {
+    let proof = json!({ "repoPath": ["/repo"], "alreadyProof": ["c0ffee1234"], "workThere": ["unclear", true], "returnOrLand": ["land"] });
+    let c = case(json!({}), proof, json!({}));
+    let landed = c.land().unwrap();
+    assert_eq!(landed.outcome, Some(LandOutcome::Waiting));
+    assert_eq!((c.status().as_str(), c.world.task()["landIntent"].clone()), ("review", json!("human")));
+    assert!(c.said("Land in attesa") && !c.said("annullato"));
+    c.flow.sweep_auto_land().unwrap();
+    assert_eq!((c.called("returnOrLand"), c.called("returnToCiPhase")), (1, 0));
+    c.world.run_later();
+    assert!(c.said("Land accodato"));
+}
+
+/// LAND-05: git or GitHub not answering about the rest of the branch is a wait, never a lost decision.
+#[test]
+fn a_branch_git_cannot_read_keeps_the_land_decision_and_waits() {
+    let answers = json!({ "repoPath": ["/repo"], "alreadyProof": ["c0ffee1234"], "workThere": [true], "outside": [{ "throw": "no git" }] });
+    let c = case(json!({ "landIntent": "human" }), answers, json!({}));
+    assert_eq!(c.land().unwrap().outcome, Some(LandOutcome::Waiting));
+    assert_eq!((c.status().as_str(), c.world.task()["landIntent"].clone()), ("review", json!("human")));
+    assert_eq!((c.called("settle"), c.said("non si chiude")), (0, false));
+}
+
+/// LAND-05: the hourly pass asks about the whole branch, and says why a card delivered by half stays open.
+#[test]
+fn the_hourly_pass_hears_what_of_the_branch_is_not_on_main() {
+    for (outside, said) in [(json!("a11fee0000aa"), "Commit(\"a11fee0000aa\")"), (json!({ "throw": "no git" }), "Unknown"), (Value::Null, "Nothing")] {
+        let mut answers = pass_answers("outsideMain");
+        merge(&mut answers, json!({ "outside": [outside] }));
+        let c = judged_case(answers, json!([]));
+        c.flow.start_scheduled_pass(&c.world.task(), true);
+        assert_eq!(door(&c), json!(said));
+        assert_eq!(c.said("a11fee0000"), said.starts_with("Commit"));
+    }
+}

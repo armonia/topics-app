@@ -19,7 +19,7 @@ pub const ESSENTIAL_TOPICS_TOOLS: &[&str] = &[
     "ask_user_question", "run_command", "run_script", "read_process_output", "wait_for_process",
     "list_tasks", "get_task", "comment_task", "create_task", "update_task", "wait_for_condition",
     // Named by the board card's kickoff: a deferred tool the prompt names is a search for nothing.
-    "open_browser_pane", "request_login", "browser_read_screen", "browser_save_state", "list_processes",
+    "ask_open_question", "open_browser_pane", "request_login", "browser_read_screen", "browser_save_state", "list_processes",
     "list_global_tasks", "get_global_task", "create_global_task", "update_global_task", "comment_global_task",
 ];
 
@@ -136,6 +136,7 @@ fn gone_tool_spec(name: &str) -> OfferedTool {
             name: name.to_string(),
             description: "No longer available: the MCP server that offered this tool does not list it any more. Do not call it.".into(),
             input_schema: json!({ "type": "object", "properties": {} }),
+            eager_input_streaming: false,
         },
         defer_loading: true,
     }
@@ -146,6 +147,7 @@ pub fn tool_search_spec(deferred: &[&ToolSpec]) -> ToolSpec {
     let names = deferred.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join("\n");
     ToolSpec {
         name: TOOL_SEARCH_NAME.into(),
+        eager_input_streaming: false,
         description: format!(
             "Load the schemas of deferred tools so you can call them. The tools below are available but their \
              parameters are not loaded: call this first, then call the tool. Query with `select:<name>[,<name>...]` \

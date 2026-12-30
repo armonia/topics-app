@@ -90,6 +90,7 @@ impl Link {
                     task_id: id.into(),
                     title: text(a, "title"),
                     branch: opt("branch").map(str::to_string),
+                    commit: opt("commit").map(str::to_string),
                     files_changed: a["filesChanged"].as_i64(),
                     subtasks_done: a["subtasksDone"].as_i64().unwrap_or(0),
                     subtasks_total: a["subtasksTotal"].as_i64().unwrap_or(0),
@@ -199,8 +200,16 @@ impl Link {
             "landingPathReport" => Ok(plain(path::landing_path_report(&db, a["now"].as_i64().unwrap(), a["days"].as_i64().unwrap_or(7), a["top"].as_u64().unwrap_or(10) as usize)?)),
             "findStalledCards" => {
                 let queued = |project: &str, task: &str| self.ask("queued", json!([project, task])) == true;
-                Ok(plain(path::find_stalled_cards(&db, a["now"].as_i64().unwrap(), &queued, a["limitMinutes"].as_i64().unwrap_or(path::STALL_MINUTES))?))
+                let github = |project: &str, task: &str| match self.ask("githubQueue", json!([project, task])).as_str() {
+                    Some("queued") => Some(path::GithubQueue::Queued),
+                    Some("out") => Some(path::GithubQueue::Out),
+                    Some("unknown") => Some(path::GithubQueue::Unknown),
+                    _ => None,
+                };
+                Ok(plain(path::find_stalled_cards(&db, a["now"].as_i64().unwrap(), &queued, &github, a["limitMinutes"].as_i64().unwrap_or(path::STALL_MINUTES))?))
             }
+            "silentCards" => Ok(plain(path::silent_cards(&db, a["now"].as_i64().unwrap(), a["limitMinutes"].as_i64().unwrap_or(path::STALL_MINUTES))?)),
+            "stallAsks" => Ok(plain(path::stall_asks(&db)?)),
             "collectFeedback" => Ok(feedback_json(&feedback::collect_feedback(&db, id)?)),
             "savePending" => {
                 let body: Map<String, Value> = a["body"].as_object().cloned().unwrap_or_default();
@@ -381,12 +390,12 @@ impl BootPasses for Link {
         }
         vec![]
     }
-    fn judge_unpushed(&self, repo: &str, cards: &[(String, Option<String>)]) -> Result<Vec<UnpushedVerdict>, String> {
+    fn judge_unpushed(&self, repo: &str, cards: &[UnpushedCardAsked]) -> Result<Vec<UnpushedVerdict>, String> {
         let said = self.call("judge", json!([repo, cards]))?;
         Ok(said.as_array().into_iter().flatten().map(|v| match v.as_bool() {
             Some(true) => UnpushedVerdict::OnMain,
             Some(false) => UnpushedVerdict::NotOnMain,
-            None => UnpushedVerdict::Unknown,
+            None => v.as_str().map_or(UnpushedVerdict::Unknown, |sha| UnpushedVerdict::MoreOnBranch(sha.to_owned())),
         }).collect())
     }
     fn settle_merged(&self, cards: &[MergedCard], closed: &mut dyn FnMut(&MergedCard)) {

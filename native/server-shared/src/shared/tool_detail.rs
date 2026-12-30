@@ -8,6 +8,7 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::ports::ToolDetailDeps;
+use crate::shared::agent_action::is_command_call;
 use crate::shared::plan_file::is_plan_file;
 use crate::shared::views::{normalize_view_spec, view_id_from_result};
 use crate::shared::views_util::*;
@@ -152,6 +153,18 @@ const SHELL_NAMES: &[&str] = &["bash", "shell", "exec_command", "run_command", "
 const READ_NAMES: &[&str] = &["read", "read_file", "view_file", "view"];
 const EDIT_NAMES: &[&str] = &["edit", "edit_file", "multiedit", "apply_patch", "apply_diff", "str_replace_editor", "str_replace"];
 const WRITE_NAMES: &[&str] = &["write", "write_file", "create_file"];
+/// `isFileWriteTool`: a tool whose call carries the whole text of a file.
+pub fn is_file_write_tool(name: &str) -> bool {
+    WRITE_NAMES.contains(&canon(name).as_str())
+}
+/// `isFileEditTool`: a tool whose call carries a piece of a file, before and after.
+pub fn is_file_edit_tool(name: &str) -> bool {
+    EDIT_NAMES.contains(&canon(name).as_str())
+}
+/// How many lines come before the text of a call still being written.
+fn lines_above(a: &Value) -> Option<Value> {
+    get(a, "lines_above").filter(|v| v.is_number()).cloned()
+}
 const SEARCH_NAMES: &[&str] = &["search", "websearch", "web_search"];
 const FETCH_NAMES: &[&str] = &["webfetch", "web_fetch", "fetch"];
 const TODO_LIST_NAMES: &[&str] = &["todowrite", "todo_write"];
@@ -219,7 +232,8 @@ pub fn derive_tool_detail(
         }
     }
 
-    if is(SHELL_NAMES) {
+    // Codex names a command after itself: it is a shell call all the same.
+    if is(SHELL_NAMES) || args.is_some_and(|args| is_command_call(Some(name), args)) {
         return Ok(Detail::new("shell")
             .with("command", first(a, &["command", "cmd", "input"]).unwrap_or_default())
             .opt("description", s(a, "description"))
@@ -252,16 +266,17 @@ pub fn derive_tool_detail(
             .opt("oldString", first(a, &["old_string", "old"]))
             .opt("newString", first(a, &["new_string", "new"]))
             .opt("unifiedDiff", s(a, "unified_diff"))
+            .opt("linesAbove", lines_above(a))
             .done());
     }
     if is(WRITE_NAMES) {
         let path = first(a, &["file_path", "filePath", "path"]).unwrap_or_default();
         let content = s(a, "content");
-        // A write into `.claude/plans/` is the plan.
-        if let Some(content) = content.filter(|_| is_plan_file(path)) {
+        // A write into `.claude/plans/` is the plan, once it is whole.
+        if let Some(content) = content.filter(|_| lines_above(a).is_none() && is_plan_file(path)) {
             return Ok(Detail::new("plan").with("text", content).done());
         }
-        return Ok(Detail::new("write").with("filePath", path).opt("content", content).done());
+        return Ok(Detail::new("write").with("filePath", path).opt("content", content).opt("linesAbove", lines_above(a)).done());
     }
     let search = |query: Option<&str>, tool: &str, mode: Option<&str>| {
         Detail::new("search").with("toolName", tool).with("query", query.unwrap_or_default()).opt("mode", mode).opt("content", result).done()
@@ -483,6 +498,11 @@ mod tests {
     fn the_dependencies_decide_plan_diff_and_card() {
         let derive = |name, args: Value| derive_tool_detail(&Fake, name, Some(&args), None, false);
         assert_eq!(derive("Write", json!({ "file_path": "/h/.claude/plans/a.md", "content": "p" })), Ok(json!({ "type": "plan", "text": "p" })));
+        // A plan still being written is a file, with the lines above the piece it shows.
+        assert_eq!(
+            derive("Write", json!({ "file_path": "/h/.claude/plans/a.md", "content": "p", "lines_above": 3 })),
+            Ok(json!({ "type": "write", "filePath": "/h/.claude/plans/a.md", "content": "p", "linesAbove": 3 }))
+        );
         assert_eq!(
             derive("MultiEdit", json!({ "file_path": "a", "edits": [{}, {}] })),
             Ok(json!({ "type": "edit", "filePath": "a", "unifiedDiff": "2 edits" }))

@@ -1,6 +1,7 @@
 /**
  * The tasks router and the process detection and presence that start with it.
  */
+import { alreadyLandedProof } from "../routes/tasks-land-proof";
 import { cardFromBoard, createPublishCardBranch } from "../services/publish-card-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
 import { workRefRefusal } from "../services/work-ref-gate";
@@ -20,11 +21,10 @@ import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { landedRefSync } from "../services/integration-branch";
 import { commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { createMergedBranchReader } from "../services/merged-pr-files";
-import { commitOutsideMain } from "../services/branch-outside-main";
+import { commitOutsideMain, outsidePublishedMain } from "../services/branch-outside-main";
 import { carriedByMain } from "../services/reconciler-topics-carried";
 import { runGit } from "../lib/run-git";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
 import { withoutRedoneBranches } from "../services/conflict-step";
 import { realMainCiPort } from "../services/main-ci-watch";
@@ -132,6 +132,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     landings: landingQueue,
     stopCardProcesses: stopCardCommandProcesses,
     stopTopicProcesses: stopTopicProcessesAndPreview,
+    destroyBrowserContext: (contextId) => browserService.destroyContext(contextId),
     closeAskedTurn: (sessionKey, reason) => closeAskedTurn({ ctx, abortRoute: topicsRouter }, sessionKey, reason),
     repoRootFor: repoRootForCard,
     workspaceDir: DISPATCH_WORKSPACE_DIR,
@@ -339,14 +340,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // asked BEFORE the merge, on a card the unmeasured-delivery gate would
     // otherwise block forever: is the commit already an ancestor of the
     // published main, or inside the merge this card already wrote there?
-    alreadyLandedProof: async (repoPath, taskId, commit) => {
-      const mainRef = await publishedMainRef(repoPath);
-      if ((await commitIsAncestor(repoPath, commit, mainRef)) === true) return commit;
-      const merge = await landedMergeRange(repoPath, taskId, { mainRef }).catch(() => null);
-      if (!merge) return null;
-      const sha = merge.range.split("..")[1] ?? "";
-      return sha && (await commitIsAncestor(repoPath, commit, sha)) === true ? sha : null;
-    },
+    alreadyLandedProof,
     deliveryCarried: async (taskId) => {
       const task = dispatcherSvc.get(taskId)?.task;
       const repoPath = taskAutoMerge.landRepoPath(taskId);
@@ -357,8 +351,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       return (await carried(task.deliveryCommit))
         && (await commitOutsideMain(spawnCapped, repoPath, task.deliveryBranch, task.deliveryCommit, mainRef, carried)) === null;
     },
-    branchOutsideMain: async (repoPath, branch, commit) =>
-      commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath)),
+    branchOutsideMain: (repoPath, branch, commit) => outsidePublishedMain(spawnCapped, repoPath, branch, commit),
     pushMainAfterLand: (repoPath) => pushMainToOrigin(repoPath),
     releaseAfterLand: (repoPath, commit) => { void late.releaseToProduction?.(repoPath, commit); },
     markLandPending: (taskId) => {

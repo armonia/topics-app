@@ -460,7 +460,7 @@ export function alterMigrationsAfter(dopo: string, tabelle: string[], radice: st
  * The Plan tables (migration 20261107200000), read from the migration file
  * itself so the test bench and production cannot drift.
  */
-export const PLAN_HIERARCHY_DDL = ["20261107200000-plan-hierarchy.sql", "20261224151301-plan-big-cards.sql", "20261227010000-plan-version-state.sql"]
+export const PLAN_HIERARCHY_DDL = ["20261107200000-plan-hierarchy.sql", "20261224151301-plan-big-cards.sql", "20261227010000-plan-version-state.sql", "20261229090000-plan-version-comments.sql"]
   .map((file) => readFileSync(join(import.meta.dir, "migrations", file), "utf8")).join("\n");
 /** The Plan and the placement triage, whose triggers need the full `tasks` table. */
 export const PLAN_TRIAGE_DDL = `${PLAN_HIERARCHY_DDL}
@@ -476,3 +476,13 @@ export const STEP_OWNERS_DDL = readFileSync(join(import.meta.dir, "migrations", 
   .split(";")
   .filter((statement) => /^\s*CREATE /.test(statement))
   .join(";");
+
+/** `open_questions` as its migrations make it: read from them, never copied. */
+export const OPEN_QUESTIONS_DDL = readdirSync(join(import.meta.dir, "migrations"))
+  .filter((file) => file.includes("-open-questions"))
+  .sort()
+  .map((file) => readFileSync(join(import.meta.dir, "migrations", file), "utf8"))
+  .join("\n");
+
+/** For a harness with chats and no board: the columns a question reads of the card that asked it. */
+export const NO_CARDS_DDL = "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER, assigned_topic_id TEXT, updated_at TEXT)";

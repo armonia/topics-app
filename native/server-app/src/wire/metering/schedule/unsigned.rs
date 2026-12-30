@@ -47,8 +47,8 @@ fn spellings_of(db: &Connection, path: &str) -> Vec<String> {
         .unwrap_or_default();
     for project in projects {
         let base = real_of(&project);
-        if let Some(rest) = real.strip_prefix(&base).filter(|rest| rest.is_empty() || rest.starts_with('/')) {
-            spellings.push(format!("{}{rest}", project.trim_end_matches('/')));
+        if let Some(rest) = real.strip_prefix(&base).filter(|rest| rest.is_empty() || rest.starts_with(std::path::is_separator)) {
+            spellings.push(format!("{}{rest}", project.trim_end_matches(std::path::is_separator)));
         }
     }
     spellings.retain(|s| project_id_for_path(db, Some(s)).is_some());
@@ -134,7 +134,10 @@ pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static s
     let place = place_policy(db, subject.project_path.as_deref(), action["cwd"].as_str());
     let policy = author.into_iter().chain([place]).min_by_key(|p| policy_looseness(p)).unwrap_or(place);
     let decided = |verdict, reason: &str| Ok((verdict, reason.to_string()));
-    let next = if action["kind"] != "command" {
+    let next = if action["kind"] == "workflow" {
+        // Its steps are not judged one by one here: a workflow made without the person waits for them.
+        decided(Verdict::Flag, "a workflow waits for the person to switch it on")
+    } else if action["kind"] != "command" {
         decided(Verdict::Allow, "its chat asks for each command")
     } else if let Some(cwd) = cwd {
         if let Some(refusal) = fixed_refusal_of(action, &cwd, policy, production_root.as_deref()) {
@@ -259,7 +262,16 @@ mod tests {
         command_start_refusal(db, job, Some("p"), Some("/p/a"), &action(argv), "/p/a", None)
     }
 
+    /// Windows has no command guard yet: a judged job is refused, never started.
+    #[cfg(windows)]
     #[test]
+    fn a_job_nobody_signed_does_not_start_without_the_guards() {
+        let db = database(&json!({ "policy": "auto-apply", "digest": BUN_DIGEST }).to_string());
+        assert!(refusal(&db, "j", &["git", "status"]).is_some_and(|r| r.contains("not available on Windows")));
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "expects a judged command to start: the command guards are not available on Windows, so it is refused")]
     fn a_job_nobody_signed_starts_only_as_it_was_judged() {
         let db = database(&json!({ "policy": "auto-apply", "digest": BUN_DIGEST }).to_string());
         assert_eq!(refusal(&db, "person", &["anything"]), None);
@@ -310,6 +322,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(windows, ignore = "expects a command to be allowed: the command guards are not available on Windows, so it is refused")]
     async fn a_start_is_judged_by_the_stricter_of_the_place_and_the_author() {
         let db = database("{}");
         let allowed = judged(&db, &["git", "status"], None, "unused").await;

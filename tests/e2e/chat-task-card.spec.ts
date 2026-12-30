@@ -24,6 +24,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { videoAt } from "./video-evidence";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { canonicalTmpRoot } from "./helpers/test-server";
+import { WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
 test.use({ video: videoAt("on", { width: 1440, height: 900 }), viewport: { width: 1440, height: 900 } });
@@ -68,8 +69,9 @@ test("the card in the transcript and the waiting line follow the board without a
   await page.locator(`[data-pane-id="${topic.id}"]`).first().click();
 
   const card = page.locator(`[data-testid="task-tool-card"][data-task-id="${id}"]`);
-  const line = page.locator('[data-testid="background-work-line"]');
-  const waiting = page.getByTestId("close-chat-waiting");
+  // The one line says what the chat waits for; its loader, that somebody is at work on it.
+  const waiting = page.locator(WORK_LINE);
+  const line = page.locator(`${WORK_LINE} [data-loader-state]`);
   await expect(card).toBeVisible({ timeout: 20_000 });
   // The title is said once, by the row; the card under it does not repeat it.
   await expect(page.getByTestId(`tool-call-row-ct-${stamp}`)).toContainText(title);
@@ -78,7 +80,8 @@ test("the card in the transcript and the waiting line follow the board without a
   await expect(card).toHaveAttribute("data-action", "created");
   await expect(card.getByTestId("status-glyph")).toHaveAttribute("data-status", "todo");
   await expect(waiting).toContainText(title);
-  await expect(line).toHaveCount(0);
+  // Queued, the dispatcher will take it: the chat waits on it, nobody is at work yet.
+  await expect(line).toHaveAttribute("data-loader-state", "pending");
 
   const patch = (data: Record<string, unknown>) =>
     request.patch(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks/${id}`, { data });
@@ -103,7 +106,7 @@ test("the card in the transcript and the waiting line follow the board without a
   if (!(await card.isVisible())) await page.locator(`[data-pane-id="${topic.id}"]`).first().click();
   await expect(card).toHaveAttribute("data-phase", "working", { timeout: 20_000 });
   await expect(waiting).toContainText(title, { timeout: 20_000 });
-  await expect(line).toHaveCount(0);
+  await expect(line).toHaveCount(1);
 
   expect((await patch({ status: "review" })).ok()).toBe(true);
   await expect(card).toHaveAttribute("data-phase", "review", { timeout: 20_000 });

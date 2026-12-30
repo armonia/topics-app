@@ -59,10 +59,13 @@ fn live_projects(db: &Connection) -> rusqlite::Result<Vec<Project>> {
 
 /// Exact path first, then the longest project path that contains it (a worktree lives under its repo).
 fn best_project<'a>(projects: &'a [Project], here: Option<&str>) -> Option<&'a Project> {
-    let here = here.filter(|p| !p.is_empty())?;
+    // Windows writes the same folder with either separator.
+    let spelled = |p: &str| if cfg!(windows) { p.replace('\\', "/") } else { p.to_string() };
+    let here = spelled(here.filter(|p| !p.is_empty())?);
     let mut best: Option<(&Project, usize)> = None;
     for project in projects {
-        let base = project.path.trim_end_matches('/');
+        let base = spelled(&project.path);
+        let base = base.trim_end_matches('/');
         let inside = here == base || here.strip_prefix(base).is_some_and(|rest| rest.starts_with('/'));
         if inside && best.is_none_or(|(_, len)| base.len() > len) {
             best = Some((project, base.len()));
@@ -247,6 +250,18 @@ mod tests {
         db.execute("INSERT INTO app_settings VALUES (1, 'auto-apply')", []).unwrap();
         assert_eq!(effective_policy_for_topic(&db, Some("nonsense"), None), "auto-apply");
         assert_eq!(effective_level(&db, Some("yolo"), None, Some("/repo")).as_deref(), Some("ask"));
+    }
+
+    /// Unmatched, a folder fell back to the app default, looser than its project.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_under_a_project_is_held_to_it_however_windows_writes_it() {
+        let db = db();
+        db.execute("INSERT INTO projects VALUES ('w', 'C:\\work\\app', 'ask', 0)", []).unwrap();
+        for here in ["C:\\work\\app", "C:\\work\\app\\wt\\x", "C:/work/app/wt"] {
+            assert_eq!(effective_policy_for_topic(&db, None, Some(here)), "ask", "{here}");
+        }
+        assert_eq!(effective_policy_for_topic(&db, None, Some("C:\\work\\application")), "review");
     }
 
     #[test]

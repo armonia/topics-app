@@ -11,6 +11,10 @@ import type { StopCause } from "../lib/abort-cause";
 import { isReconcilerOn } from "../services/bounce-rounds";
 import type { Database } from "bun:sqlite";
 import { requestCardProcessStop } from "./tasks-shared";
+import { judgedCommitTag, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
+import { workOnPublishedMain } from "../services/work-on-main";
+import { commitIsAncestor, publishedMainRef } from "../services/branch-status";
+import { landedMergeRange } from "../services/task-diff-range";
 import { releaseLandedMain } from "./tasks-land-release";
 
 export interface AlreadyLandedDeps {
@@ -26,7 +30,12 @@ export interface AlreadyLandedDeps {
     cause: StopCause,
   ) => boolean;
   reapAfterLand: TasksLate["reapAfterLand"];
+  /** Git cannot say whether the work is still there: the decision to land is kept and asked again. */
+  waitForGit: (projectId: string, taskId: string) => { outcome: "waiting" | "skipped"; reason: string };
 }
+
+export const restReason = (commit: string): string => `sul ramo c'è anche il commit ${commit.slice(0, 10)}, che non è su main`; // allow-italian: note on the card
+export const staysOpenNote = (reason: string): string => `La card non si chiude: ${reason}. Consegnala di nuovo, oppure approvala come superata.`; // allow-italian: note on the card
 
 /** Proven on main but not all of the branch: the card stays open and nothing is merged on its own. */
 async function holdForRest(deps: AlreadyLandedDeps, projectId: string, taskId: string, toMerge: string, repoPath: string | null) {
@@ -34,20 +43,43 @@ async function holdForRest(deps: AlreadyLandedDeps, projectId: string, taskId: s
   if (!repoPath || !task?.deliveryBranch || !deps.opts?.branchOutsideMain) return null;
   const outside = await deps.opts.branchOutsideMain(repoPath, task.deliveryBranch, toMerge).catch(() => undefined);
   if (outside === null) return null;
-  const reason = outside
-    ? `sul ramo c'è anche il commit ${outside.slice(0, 10)}, che non è su main`
-    : "non riesco a leggere se tutto il ramo è su main";
+  // Git or GitHub did not answer: nothing is known about the branch, so the decision to land stays.
+  if (outside === undefined) return deps.waitForGit(projectId, taskId);
+  const reason = restReason(outside);
   deps.svc.setLandIntent({ taskId, who: null });
-  deps.svc.addComment({ taskId, author: "system", once: true, content: `La card non si chiude: ${reason}. Consegnala di nuovo, oppure approvala come superata.` });
+  deps.svc.addComment({ taskId, author: "system", once: true, content: staysOpenNote(reason) });
   const fresh = deps.svc.get(taskId, { projectId })?.task;
   if (fresh) deps.broadcastToAll({ type: "task:updated", projectId, task: fresh });
   return { outcome: "skipped" as const, reason };
 }
 
+/** The work reached main and is not all there now: the card stays in review, and its commit is not judged again. */
+function holdUndone(deps: AlreadyLandedDeps, projectId: string, taskId: string, commit: string) {
+  const reason = "il lavoro consegnato è entrato su main e poi è stato annullato o riscritto, in tutto o in parte"; // allow-italian: reason kept on the card
+  deps.svc.setLandIntent({ taskId, who: null });
+  deps.svc.addComment({
+    taskId, author: "system", once: true,
+    content: `${NOTHING_TO_LAND_HEAD} ${reason}${judgedCommitTag(commit)}. La card resta in review.`,
+  });
+  const fresh = deps.svc.get(taskId, { projectId })?.task;
+  if (fresh) deps.broadcastToAll({ type: "task:updated", projectId, task: fresh });
+  return { outcome: "skipped" as const, reason };
+}
+
+/** Is the delivered commit on the published main: by ancestry, or inside the merge this card wrote there. */
+export async function alreadyLandedProof(repoPath: string, taskId: string, commit: string): Promise<string | null> {
+  const mainRef = await publishedMainRef(repoPath);
+  if ((await commitIsAncestor(repoPath, commit, mainRef)) === true) return commit;
+  const merge = await landedMergeRange(repoPath, taskId, { mainRef }).catch(() => null);
+  if (!merge) return null;
+  const sha = merge.range.split("..")[1] ?? "";
+  return sha && (await commitIsAncestor(repoPath, commit, sha)) === true ? sha : null;
+}
+
 /** Null when nothing proves the commit landed: the caller goes on with the normal land. */
 export async function settleIfAlreadyLanded(
   deps: AlreadyLandedDeps, projectId: string, taskId: string, toMerge: string,
-): Promise<{ outcome: "landed" | "skipped"; reason: string } | null> {
+): Promise<{ outcome: "landed" | "skipped" | "waiting"; reason: string } | null> {
   const { svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand } = deps;
   if (!opts?.alreadyLandedProof && !opts?.deliveryCarried && !("landedPullRequestProof" in autoMerge)) return null;
   const repoPath = autoMerge.landRepoPath(taskId);
@@ -60,6 +92,10 @@ export async function settleIfAlreadyLanded(
     && !!(await opts?.deliveryCarried?.(taskId).catch(() => false));
   const proof = onMain ?? (viaPr || carried ? toMerge : null);
   if (proof) {
+    // Arriving is not staying: none of the three proofs says the work was not taken back since.
+    const work = repoPath ? await (opts?.workOnMain ?? workOnPublishedMain)(repoPath, toMerge) : "there";
+    if (work === "gone") return holdUndone(deps, projectId, taskId, toMerge);
+    if (work === "unclear") return deps.waitForGit(projectId, taskId);
     const held = carried ? null : await holdForRest(deps, projectId, taskId, toMerge, repoPath);
     if (held) return held;
     try { await opts?.stampLanding?.(taskId, "landed"); } catch { /* the landing badge is best-effort */ }

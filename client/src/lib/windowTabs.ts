@@ -8,10 +8,11 @@
  * that this group exists FOR the window: it is not listed among the user's
  * groups, and when the window closes its tabs go back to the main one.
  */
-import type { Pane, SpaceMeta } from '../state/pane/types';
+import type { Pane, PaneType, SpaceMeta } from '../state/pane/types';
 import { resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { usePaneStore } from '../state/pane/store';
 import { generateUUID } from '../utils/uuid';
+import { prefersReducedMotion } from './reducedMotion';
 import { isTauri, isTauriMac } from './shell/index';
 import { beginNativeViewMovesToAnotherWindow } from './shell/nativeBrowserViews';
 import { tauriInvoke } from './shell/tauri';
@@ -91,16 +92,29 @@ export function windowHolding(paneId: string, at: Whereabouts): string | null {
   return at.spaceWindows.get(space) ?? (at.ownSpace ? 'main' : null);
 }
 
+/** What the shell needs to show the way back: when the person asked (ms since
+ *  1970), and whether it was the last tab, so that its window goes with it. */
+export interface FlightAsked { pressed: number; last: boolean }
+
 export const SHOW_PANE_EVENT = 'topics:show-pane';
 const TEAR_OFF_EVENT = 'topics:tear-off';
 /** A row clicked in this window for a tab that can be in any. */
 export const GO_TO_PANE_EVENT = 'topics:go-to-pane';
+/** `inProject`: the tab lives inside this project, which knows it and nobody else does. */
+export interface GoToPaneDetail { paneId: string; inProject?: string }
+
+/** A tab to open in a project that the other window has. It travels in the place of
+ *  a tab: an app that knows `window_show_pane` passes it on as it is. */
+/** `showPane`: not one to open, one the project already has, to put in front. */
+export interface ProjectRequest { inProject: string; type: PaneType; subType?: string; showPane?: string }
 
 export interface ShowPaneDetail {
   paneId: string;
   adopt?: boolean;
   /** The tab itself, when the other window has no way to know it. */
-  pane?: Pane | null;
+  pane?: Pane | ProjectRequest | null;
+  /** The shell is showing the way from the window it comes from (WINDOW-10). */
+  flight?: number | null;
 }
 export interface TearOffDetail { paneIds: string[]; at?: { x: number; y: number } }
 
@@ -111,14 +125,15 @@ export function letGoOfRow(): void {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 }
 
-/** Bring `label` to the front with `paneId` in view. `false`: no such window here. */
-export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | null = null): Promise<boolean> {
+/** Bring `label` to the front with `paneId` in view. `false`: no such window here.
+ *  `flight`: show the way there; an app that cannot takes no notice. */
+export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | ProjectRequest | null = null, flight: FlightAsked | null = null): Promise<boolean> {
   if (!isTauri || !label) return false;
   try {
     const knows = !!(await savedWindows());
     if (!knows && adopt) return false;
     const shown = (await (knows
-      ? tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt, data })
+      ? tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt, data, ...(flight ? { flight } : {}) })
       : tauriInvoke<boolean>('window_focus_label', { label }))) === true;
     if (shown) letGoOfRow();
     return shown;
@@ -146,8 +161,12 @@ export function onTearOffRequest(handle: (detail: TearOffDetail) => void): () =>
 
 /** A tab of a torn-off window goes back to the main one. */
 export function reattachPane(paneId: string): void {
+  const pressed = Date.now();
+  const { panes, spaces, groups } = usePaneStore.getState();
+  const here = resolvePaneSpace(panes[paneId], spaces);
+  const last = (groups['group:default']?.paneIds ?? []).every((id) => id === paneId || resolvePaneSpace(panes[id], spaces) !== here);
   beginNativeViewMovesToAnotherWindow();
-  void showPaneInWindow('main', paneId, true).then((shown) => {
+  void showPaneInWindow('main', paneId, true, null, prefersReducedMotion() ? null : { pressed, last }).then((shown) => {
     if (shown) return;
     // The main window cannot be asked: the tab goes back through the shared store.
     usePaneStore.getState().dispatch({ type: 'UPDATE_PANE', payload: { id: paneId, updates: { spaceId: undefined } } });

@@ -41,7 +41,6 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{dirs, Ctx};
 use topics_server_attention::api::{merge_message_refused, neutralize_refused_merge_message};
 use topics_server_attention::ports::{GitOutput as HookGit, HookOutput, PrePushRunner};
-use topics_server_fleet::api::processes::{run_bounded, SpawnOptions};
 use topics_server_landing::api::{CommitStatus, Flow, LandRunOpts, LandingTicket, LegRequest};
 use topics_server_landing::ports::flow::{CheckoutRef, ChecksLeg, FlowHost};
 use topics_server_landing::auto_merge::{
@@ -50,6 +49,7 @@ use topics_server_landing::auto_merge::{
 };
 use topics_server_landing::github::landing_last_look::last_look;
 use topics_server_landing::github::merge_queue::MergeQueue;
+use topics_server_landing::github::node_delivery_proof::WorktreeLending;
 use topics_server_landing::github::merge_queue_graphql::QueuePort;
 use topics_server_landing::history::land_attribution_gate::find_or_resign_violations;
 use topics_server_landing::history::task_landing_content_proof;
@@ -63,7 +63,7 @@ use topics_server_landing::ports::*;
 use topics_server_landing::ports::history::{LandText, RepoReads};
 use topics_server_landing::records::path::{last_approval_at, last_forced_approval_at};
 use topics_server_landing::records::queue::LandingQueue;
-use topics_server_review::api::ci::{github_gate, github_lane, is_github_call, repo_from_remote, QUEUE_FULL_CODE};
+use topics_server_review::api::ci::{github_gate, github_lane, repo_from_remote};
 use topics_server_shared::server::{project_scripts, quiet_mode::is_quiet_mode, subagent_store::subagent_branches_of};
 use topics_server_shared::services::project_path_resolver::{build_project_candidates, resolve_project_path, AliasPathFinder, ProjectCandidate};
 use topics_server_shared::shared::spec_duplicate_ids as spec;
@@ -79,6 +79,7 @@ use super::tasks::Board;
 use crate::App;
 
 mod approval;
+mod board_reads;
 mod capture;
 mod checks;
 mod doors;
@@ -87,7 +88,13 @@ mod github;
 mod live;
 pub(crate) use live::{live, Live};
 mod node_delivery;
+mod node_proof;
+pub(crate) use node_proof::NodeProofs;
+mod outside;
 mod release;
+mod runner;
+pub(crate) use runner::BoundedRunner;
+use runner::spawner;
 pub(super) mod records;
 pub(super) use records::{deliver_to_review_by_system, record_delivery, record_landing_state};
 mod sweeps;
@@ -95,83 +102,6 @@ pub(crate) use approval::BoardCards;
 
 fn not_wired(what: &str) -> String {
     format!("not wired: {what}")
-}
-
-// ---- the runner ----
-
-/// `lib/bounded-spawn.ts` for the blocking code of the landing: the fleet's
-/// bounded spawn (deadline, process group) behind the GitHub gate of review.
-#[derive(Default)]
-pub(crate) struct BoundedRunner {
-    /// Added to every program's environment. Empty outside the tests.
-    extra: Mutex<Vec<(String, String)>>,
-}
-
-impl BoundedRunner {
-    fn extra(&self) -> Vec<(String, String)> {
-        self.extra.lock().unwrap_or_else(|p| p.into_inner()).clone()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_env(&self, name: &str, value: &str) {
-        self.extra.lock().unwrap_or_else(|p| p.into_inner()).push((name.into(), value.into()));
-    }
-
-    /// Its programs are the scripts of a test.
-    pub(crate) fn is_faked(&self) -> bool {
-        !self.extra().is_empty()
-    }
-
-    /// Where `bin` is on the `PATH` the programs are started with.
-    fn which(&self, bin: &str) -> Option<String> {
-        let added = self.extra().into_iter().rev().find(|(k, _)| k == "PATH").map(|(_, v)| v);
-        let path = added.map(Into::into).or_else(|| std::env::var_os("PATH"))?;
-        std::env::split_paths(&path).map(|dir| dir.join(bin)).find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
-    }
-}
-
-/// The fleet's spawn is async and the landing blocks: its own small runtime,
-/// entered from a thread of its own, so a call works from any caller.
-fn spawner() -> Option<&'static tokio::runtime::Runtime> {
-    static RUNTIME: OnceLock<Option<tokio::runtime::Runtime>> = OnceLock::new();
-    RUNTIME.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("landing-spawn").enable_all().build().ok()).as_ref()
-}
-
-impl Runner for BoundedRunner {
-    fn run(&self, command: &Command<'_>) -> Output {
-        let failed = |why: &str| Output { code: 1, stdout: String::new(), stderr: why.to_string() };
-        let Some(runtime) = spawner() else { return failed("no runtime to start a program") };
-        let argv: Vec<String> = command.argv.iter().map(|a| a.to_string()).collect();
-        let extra = self.extra();
-        let added = !extra.is_empty() || !command.env.is_empty();
-        let env = added.then(|| {
-            let own = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
-            own.chain(extra).chain(command.env.iter().map(|(k, v)| (k.to_string(), v.to_string()))).collect()
-        });
-        let options = SpawnOptions {
-            cwd: command.cwd.map(PathBuf::from),
-            env,
-            stdin_data: command.stdin.map(|s| s.as_bytes().to_vec()),
-            timeout: if command.timeout.is_zero() { timeouts::QUERY } else { command.timeout },
-            grace: None,
-        };
-        // The pace is GitHub's: a script of a test waits for nobody.
-        let paced = is_github_call(&argv) && !(cfg!(test) && self.is_faked());
-        let run = async {
-            if paced {
-                if let Err(why) = github_gate().acquire(github_lane(&argv)).await {
-                    return Output { code: QUEUE_FULL_CODE as i32, stdout: String::new(), stderr: why };
-                }
-            }
-            let result = run_bounded(&argv, options).await;
-            if result.spawn_failed {
-                return failed(result.spawn_error.as_deref().unwrap_or("the program could not start"));
-            }
-            let code = if result.timed_out { 124 } else { result.exit_code.unwrap_or(1) };
-            Output { code, stdout: result.stdout, stderr: result.stderr }
-        };
-        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(|| runtime.block_on(run)).join())).unwrap_or_else(|_| failed("the run stopped"))
-    }
 }
 
 // ---- the ports of the automatic merge ----
@@ -387,6 +317,15 @@ fn status_of(status: trees::CommitStatus) -> CommitStatus {
     }
 }
 
+/// The answer of the branch questions as the landing's ports say it.
+pub(crate) fn work_word(found: trees::WorkOnMain) -> WorkOnMain {
+    match found {
+        trees::WorkOnMain::There => WorkOnMain::There,
+        trees::WorkOnMain::Gone => WorkOnMain::Gone,
+        trees::WorkOnMain::Unclear => WorkOnMain::Unclear,
+    }
+}
+
 impl CommitFacts for LandingHost {
     fn is_plain_branch(&self, name: &str) -> Answer<bool> {
         Ok(trees::is_plain_branch_name(name))
@@ -399,6 +338,9 @@ impl CommitFacts for LandingHost {
     }
     fn commit_status(&self, repo: &str, sha: &str, main: &str) -> Answer<CommitStatus> {
         Ok(status_of(trees::commit_status_from_repo(self, Path::new(repo), Some(sha), main)))
+    }
+    fn work_on_main(&self, repo: &str, sha: &str, main: &str) -> Answer<WorkOnMain> {
+        Ok(work_word(trees::work_on_main(Path::new(repo), sha, main)))
     }
     fn content_is_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool> {
         Ok(trees::branch_content_is_on_main(Path::new(repo), reference, main))
@@ -648,6 +590,7 @@ impl LandingSteps for LandingHost {
                 merge_commit: pr.merge_commit.clone(),
                 head_ref_oid: pr.head_ref_oid.clone(),
                 into_default: pr.into_default,
+                merged_at: None,
             };
             pulls.iter().map(proof).collect()
         });
@@ -1201,6 +1144,9 @@ impl LandingDesk {
 
 pub fn install(app: &Arc<App>) {
     let runtime = tokio::runtime::Handle::current();
+    let lending = WorktreeLending::default();
+    app.services.put(Arc::new(lending.clone()));
+    app.services.put(Arc::new(NodeProofs::new(Arc::downgrade(app), runtime.clone(), lending)));
     app.services.put(Arc::new(LandingDesk::new(app.ctx.clone(), Arc::downgrade(app), &dirs::state_dir(&app.root), runtime)));
 }
 

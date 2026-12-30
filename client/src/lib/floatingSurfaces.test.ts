@@ -47,9 +47,12 @@ const EXIT = /\buseExitGhost\(/;
 const NOT_A_FLOATING_SURFACE: Record<string, string> = {
   'components/Layout/PaneStage.tsx': 'moves a mounted pane into its cell, nothing opens',
   'components/Sidebar/PinnedTiles.tsx': 'the drag ghost under the pointer',
-  'components/Shared/SidebarUpdateBanner.tsx': 'a status row portalled into its slot, in flow',
+  'components/System/SystemNotice.tsx': 'a line and an explanation portalled into the bar and its Menu, in flow',
   'components/Shared/Toast.tsx': 'the corner notices, with an entrance and an exit of their own per notice',
   'components/Layout/GroupLayout.tsx': "the front browser's tab portalled into the title row, in flow",
+  'components/Editor/DiffViewer.tsx': 'the blocks of the diff portalled into what scrolls, in flow before the text',
+  'components/Shared/TabAddressField.tsx': 'the tab itself while its address is edited: it enters by widening in place, and an entrance that scales would move the text (TABSHEET-01); its exit is the shared one',
+  'components/Layout/TitleCommands.tsx': "the page's commands portalled into the title row, in flow",
   'components/Browser/SelectElementOverlay.tsx': 'the highlight box that follows the picked element',
   'components/Browser/RemoteBrowserPanel.tsx': 'the screencast pane; its dialog is ForgetSiteDialog (ConfirmDialog)',
 };

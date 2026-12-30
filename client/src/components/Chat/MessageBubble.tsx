@@ -1,7 +1,10 @@
 import { memo, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useT, useLocale } from '../../hooks/useT';
 import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, Clock, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
+import { formatTimestamp, isSymbolsOnly } from './messageText';
 import { ReasoningOriginalButton } from './ReasoningOriginalButton';
+import { PreviousVersions, PreviousVersionsButton } from './PreviousVersions';
+import type { CoalescedMessage } from './coalesceToolRun';
 import { reasoningTextsOf } from './reasoningTexts';
 import { backgroundNoticeOf, cardBornOf, processExitOf, subagentResultOf } from './machineRow';
 import { CardBornLine } from './CardBornLine';
@@ -45,6 +48,7 @@ import { useDismissable } from '../../hooks/useDismissable';
 import { MediaSizesContext } from './mediaBox';
 import { useLiveFloor } from './useLiveFloor';
 import { wasWatchedLive } from './turnFold';
+import '../../lib/i18n-surface-words';
 
 // «Sono su un dispositivo touch?» si chiede a `useMobile`, e basta. Qui c'era
 // una costante di MODULO valutata una volta sola all'import: un valore che non
@@ -59,35 +63,6 @@ import { wasWatchedLive } from './turnFold';
 // di apparire al passaggio del mouse. Qui si legge `hasHover` per ciò che si
 // NASCONDE dietro l'hover e `isTouch` per ciò che si AGGIUNGE al dito, e sullo
 // stesso device possono convivere. Vedi il blocco in testa a `useMobile`.
-
-// Detect emoji-only messages (1-5 emojis/symbols with no other text).
-// ZWJ (\u200d) and VS16 (\ufe0f) are intentional allow-listed *filler*
-// codepoints so emoji ZWJ sequences (\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67) and variation-selector emoji (\u270c\ufe0f)
-// still pass \u2014 they are matched per-codepoint inside the quantified class, not
-// as a single grapheme. The lint flag is a false positive for this usage.
-// eslint-disable-next-line no-misleading-character-class
-const EMOJI_REGEX = /^[\p{Emoji_Presentation}\p{Extended_Pictographic}\u200d\ufe0f\u2713\u2714\u2715\u2716\u2718\u2022\s]{1,10}$/u;
-const isEmojiOnly = (content: string): boolean => {
-  const trimmed = content.trim();
-  if (trimmed.length === 0 || trimmed.length > 20) return false;
-  return EMOJI_REGEX.test(trimmed) && !/[a-zA-Z0-9]/.test(trimmed);
-};
-
-const formatTimestamp = (ts: string, tr: (key: string, vars?: Record<string, string | number>) => string, loc: string): string => {
-  try {
-    const date = new Date(ts);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMin = Math.floor(diffMs / 60000);
-    if (diffMin < 1) return tr('chat.time.justNow');
-    if (diffMin < 60) return tr('chat.time.minutesAgo', { n: diffMin });
-    const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return date.toLocaleTimeString([loc], { hour: '2-digit', minute: '2-digit' });
-    return date.toLocaleDateString([loc], { month: 'short', day: 'numeric' }) + ' ' + date.toLocaleTimeString([loc], { hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return '';
-  }
-};
 
 interface MessageBubbleProps {
   msg: SessionRunItem;
@@ -224,9 +199,12 @@ export const MessageBubble = memo(function MessageBubble({
     [msg],
   );
 
-  const grouped = idx > 0 && prev && prev.role === msg.role && msg.timestamp && prev.timestamp && (new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime() < 120000);
+  // Its older wordings (CHAT-REWRITE-01) live behind its menu: such a message
+  // keeps its own, also right after the work of the reply it rewrote.
+  const replaced = (msg as CoalescedMessage).replaced;
+  const grouped = !replaced && idx > 0 && prev && prev.role === msg.role && msg.timestamp && prev.timestamp && (new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime() < 120000);
   const dateSep = getDateSeparator(msg.timestamp, prev?.timestamp, tr, locale);
-  const emojiMsg = isEmojiOnly(msg.content);
+  const emojiMsg = isSymbolsOnly(msg.content);
   const { isTouch, hasHover } = useMobile();
 
   // Long-press state for touch devices
@@ -502,6 +480,9 @@ export const MessageBubble = memo(function MessageBubble({
               {msg.role === 'assistant' && msg.id && reasoningTexts.length > 0 && (
                 <ReasoningOriginalButton messageId={msg.id} texts={reasoningTexts} className={actionBtnClass} />
               )}
+              {replaced && (
+                <PreviousVersionsButton messageId={msg.id} count={replaced.length} className={actionBtnClass} />
+              )}
               <button onClick={() => onTogglePin(msg)} aria-pressed={isPinned} className={`w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center rounded ${isPinned ? 'text-yellow-500' : 'text-app-text-muted hover:text-yellow-500'}`} title={tr('chat.message.pin')} aria-label={tr('chat.message.pinAria')}>
                 <Pin size={14} />
               </button>
@@ -550,7 +531,7 @@ export const MessageBubble = memo(function MessageBubble({
               )}
             </div>
           )}
-          {isEmojiOnly(msg.content) ? (
+          {isSymbolsOnly(msg.content) ? (
             <div className="text-display-md leading-none py-0.5">
               {msg.content.trim()}
             </div>
@@ -573,14 +554,14 @@ export const MessageBubble = memo(function MessageBubble({
                 // blu è l'accento delle azioni e del caricamento, e un
                 // messaggio non è un'azione. Stessa regola per cui la
                 // selezione è neutra. Niente `shadow-sm`: su un grigio chiaro
-                // l'ombra sporca invece di staccare — basta il gradino di
-                // tinta.
+                // l'ombra sporca invece di staccare — basta il gradino di tinta.
                 ? `px-3 py-2 user-bubble bg-app-user-bubble text-app-text ${grouped ? 'rounded-2xl rounded-tr-md' : 'rounded-2xl'}`
                 : 'text-app-text'
             }`}
             style={{ fontSize: `${fontSize}px`, overflowWrap: 'break-word', wordBreak: 'break-word' }}
           >
             <div ref={contentRef} className="message-content">
+              {replaced && <PreviousVersions messageId={msg.id} versions={replaced} />}
               {/* In a task chat the machine work of the turn goes behind ONE
                   closed row; everywhere else this is the transcript as it has
                   always been. `isMachineWork` decides, and the accordion opens
@@ -645,7 +626,7 @@ export const MessageBubble = memo(function MessageBubble({
           {/* Queued indicator for offline messages */}
           {msg.role === 'user' && (msg.queued || msg.partial) && (
             <div className="text-mini text-amber-500 mt-0.5 text-right">
-              Queued
+              {tr('chat.message.queued')}
             </div>
           )}
           {/* Branch navigation arrows */}
@@ -750,7 +731,7 @@ export const MessageBubble = memo(function MessageBubble({
                 cacheCreationTokens={msg.cacheCreationTokens}
                 cacheCreation1hTokens={msg.cacheCreation1hTokens}
                 model={msg.model}
-                runningTool={runningToolLabel(msg)}
+                runningTool={runningToolLabel(msg, tr)}
               />
             </div>
           )}

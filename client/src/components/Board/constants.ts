@@ -52,9 +52,14 @@ export const PRIORITY_DOT: Record<number, string> = {
 };
 // 4-first: the dispatch queue serves higher priorities first.
 export const PRIORITY_ORDER = [4, 3, 2, 1, 0] as const;
-export const PRIORITY_LABEL: Record<number, string> = {
-  4: 'Urgente', 3: 'Alta', 2: 'Media', 1: 'Bassa', 0: 'Minima',
+const PRIORITY_LABEL_KEY: Record<number, string> = {
+  4: 'task.priority.urgent', 3: 'task.priority.high', 2: 'task.priority.medium', 1: 'task.priority.low', 0: 'task.priority.minimal',
 };
+/** The priority's name in the reader's language; undefined for a number out of range. */
+export function priorityLabel(tr: (key: string) => string, priority: number): string | undefined {
+  const key = PRIORITY_LABEL_KEY[priority];
+  return key ? tr(key) : undefined;
+}
 
 /**
  * The colour of a kanban column, on its glyph.
@@ -202,7 +207,7 @@ export type TaskSurface =
   // store (see state/taskBrowserTabs + state/taskBrowserLayout).
   | { id: 'browser'; kind: 'browser'; label: string };
 
-/** The tool the session is running RIGHT NOW: name, its input cut to one line, since when. */
+/** The tool the session is running RIGHT NOW: name, its input cut to one line (a command to its head, with its lines), since when. Never printed as it is: `sayLine` says it. */
 export interface LiveTool { name: string; input: string | null; since: number }
 
 /**
@@ -282,17 +287,12 @@ export const diffFocusPath = (focus: string | null | undefined): string | null =
   focus?.startsWith(DIFF_FOCUS_PREFIX) ? focus.slice(DIFF_FOCUS_PREFIX.length) : null;
 
 /**
- * L'etichetta testuale di un chip nelle barre strette della board (riga di
- * controlli del composer, filtri inline della kanban): sparisce quando il
- * CONTENITORE `@container` scende sotto i 448px, lasciando il chip con la sola
- * icona più il suo `title`.
- *
- * Perché sul contenitore e non sul viewport: queste barre vivono dentro una
- * pane, e una pane può essere molto più stretta di qualunque breakpoint `sm:`
- * — che guarda la finestra e quindi non scatta mai. Stesso schema del composer
- * della chat (`ChatInput.tsx` + `SessionProfilePill.tsx`).
+ * A chip of the task composer, when its container is under 448px (a phone, a narrow pane): the glyph on top and one short
+ * word under it, so four choices fit in one row and each says what it is. They were bare glyphs there, two of them the same.
+ * On the container and not the viewport: a pane can be far narrower than any `sm:` breakpoint.
  */
-export const CHIP_LABEL = 'truncate @max-[28rem]:hidden';
+export const CHIP_STACK = '@max-md:min-w-0 @max-md:max-w-16 @max-md:flex-1 @max-md:shrink @max-md:flex-col @max-md:justify-center @max-md:gap-0.5 @max-md:px-0.5';
+export const CHIP_CHEVRON = 'h-3 w-3 shrink-0 text-app-text-muted @max-md:hidden';
 
 /**
  * Da quanti caratteri in su il riassunto di una card in review si RIPIEGA.
@@ -362,6 +362,10 @@ export const TOOLBAR_CONTROL_H = 'h-6 coarse:h-11';
 /** The width of an icon-only toolbar control: square with `TOOLBAR_CONTROL_H`. */
 export const TOOLBAR_ICON_W = 'w-6 coarse:w-11';
 
+/** The box of a control the bar draws as a bare glyph; `named` (the phone's sheet) leaves room for its words. */
+export const toolbarGlyphClass = (named: boolean) =>
+  `rounded ${TOOLBAR_CONTROL_H} ${named ? 'flex items-center gap-1.5 px-2 text-compact leading-4' : `grid ${TOOLBAR_ICON_W} place-items-center`}`;
+
 /**
  * THE SHELL OF EVERY FILTER CONTROL in the board toolbar: the search box, the
  * priority/assignee token field, the labels chip and the project picker wear
@@ -383,31 +387,9 @@ export const TOOLBAR_ICON_W = 'w-6 coarse:w-11';
  * The height is not spelled here: it is `TOOLBAR_CONTROL_H`, the one the whole
  * row wears.
  */
-/**
- * The focus ring of a filter control: 1px, INSET, on the SHELL.
- *
- * The app's one focus rule (`index.css`, `@layer base`) paints
- * `outline: 2px solid var(--primary)` with `outline-offset: 2px` on every
- * button and input. On a 24px-tall control that ring is drawn OUTSIDE the
- * rounded rectangle and escapes the field. A ring is a box-shadow, so it costs
- * no layout, and `ring-inset` cannot leave the shell by construction.
- *
- * Two selectors because this class dresses two kinds of element: a chip IS the
- * focus target (`focus-visible:`), a field CONTAINS it
- * (`has-[:focus-visible]:`). Nothing in `index.css` changes - on a normal-sized
- * button the global offset ring is right, and rewriting it would reach the
- * whole app.
- *
- * It also fills a hole: `filterInputClass` carries `outline-none` with no
- * replacement, so tabbing onto the search input showed nothing at all.
- */
-export const filterFocusRingClass =
-  'outline-none focus-visible:outline-none has-[:focus-visible]:outline-none ' +
-  'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/70 ' +
-  'has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-primary/70';
-
+/** `focus-box`: the shell is what a person sees as the field, so it wears the focus. */
 export const filterFieldClass = (active: boolean) =>
-  `flex ${TOOLBAR_CONTROL_H} shrink-0 items-center gap-1.5 rounded-md px-2 text-mini transition-colors ${filterFocusRingClass} ${
+  `flex ${TOOLBAR_CONTROL_H} shrink-0 items-center gap-1.5 rounded-md px-2 text-mini transition-colors focus-box ${
     active
       ? 'bg-black/15 text-app-text dark:bg-white/15'
       : 'bg-black/5 text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10'
@@ -421,7 +403,7 @@ export const filterFieldClass = (active: boolean) =>
  * 24 pixels (usability audit, 04/10, WCAG 2.5.8).
  */
 export const filterInputClass =
-  `${TOOLBAR_CONTROL_H} min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder`;
+  `${TOOLBAR_CONTROL_H} min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text placeholder:text-app-placeholder`;
 
 /**
  * A PILL inside the token field: the value the field holds. It sits on an
@@ -476,3 +458,8 @@ export const NO_FILTERS: BoardFilters = { priority: [], assignedTo: [], text: ''
  *  control (it already has a search box and an inline chip strip of its own),
  *  and the origin axes, which have their own bar (`OriginFilterBar`). */
 export type BoardFieldFilters = Omit<BoardFilters, 'projectId' | 'owners' | 'channels' | 'hideInProgress' | 'needsMe' | 'forYou'>;
+
+/** The filters that live in the sheet: the search field already shows its own as tokens. */
+export function sheetFilterCount(f: BoardFilters): number {
+  return f.projectId.length + (f.owners?.length ?? 0) + (f.channels?.length ?? 0) + (f.hideInProgress ? 1 : 0) + (f.needsMe ? 1 : 0);
+}

@@ -63,9 +63,25 @@ fn a_paused_project_keeps_the_body_to_send_again() {
     let extra = json!({ "origin": { "kind": "automation", "source": "cron" }, "projectId": "p", "projectPaused": true, "agentAuth": true });
     let (_, port) = run(extra, say("hello"));
     let held = port.recorded().into_iter().find(|e| e[0] == "hold").map(|e| e[1].clone()).unwrap_or_default();
-    assert_eq!(held["key"], "chat:topic:t1:hello");
     let replay: Value = serde_json::from_str(held["payload"].as_str().unwrap_or("")).unwrap_or_default();
+    // A sender with no key gets one before the copy is written: sent twice after a kill, it is one row.
+    let own = replay["clientMessageId"].as_str().unwrap_or_default();
+    assert!(own.starts_with("held-"), "{own}");
+    assert_eq!(held["key"], format!("chat:topic:t1:{own}"));
     assert_eq!((&replay["fromAgent"], &replay["originSource"]), (&json!(true), &json!("cron")));
+}
+
+/// @covers TURN-CEILING-01
+#[test]
+fn a_held_message_the_disk_did_not_take_is_not_answered_as_held() {
+    let paused = json!({ "origin": { "kind": "automation", "source": "cron" }, "projectId": "p", "projectPaused": true, "diskFull": true });
+    let mut wake = say("a child ended");
+    wake["subagentResults"] = json!([{}]);
+    for (extra, request) in [(paused, request(say("hello"))), (json!({ "machineFull": true, "diskFull": true }), ChatRequest { server_built: true, ..request(wake) })] {
+        let port = FakePort::new(world(extra));
+        let (status, answer) = answered(intake(&port, &IntakeState::default(), request));
+        assert_eq!((status, answer["code"].as_str()), (503, Some("waiting_not_saved")));
+    }
 }
 
 #[test]
@@ -110,6 +126,56 @@ fn a_steered_message_carries_what_it_cites_to_the_running_turn() {
     assert!(prompt.contains("(topic_id: c1): read it with read_chat_messages"), "{meta}");
 }
 
+/// What the store was asked to keep; `full` refuses every write.
+#[derive(Debug, Default)]
+struct Disk {
+    kept: std::sync::Mutex<Vec<String>>,
+    full: bool,
+}
+
+impl WaitingStore for Disk {
+    fn save(&self, _session_key: &str, waiting: &Waiting) -> Result<(), String> {
+        if self.full {
+            return Err("disk full".into());
+        }
+        self.kept.lock().unwrap_or_else(|p| p.into_inner()).push(waiting.text.clone());
+        Ok(())
+    }
+
+    fn delete(&self, _session_key: &str, _key: &str) {
+        self.kept.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    }
+}
+
+/// A server killed before the turn reads it sends it at the next start.
+/// @covers CHAT-QUEUE-10
+#[test]
+fn a_steered_message_is_on_disk_until_the_turn_reads_it() {
+    let mut body = say("turn left");
+    body["steer"] = true.into();
+    let port = FakePort::new(world(json!({ "streaming": { "messageId": "m1" }, "steerId": "s1" })));
+    let disk = std::sync::Arc::new(Disk::default());
+    let mut state = IntakeState::default();
+    state.room = WaitingRoom::stored(disk.clone());
+    assert_eq!(answered(intake(&port, &state, request(body))).0, 202);
+    // Never taken off the disk before the turn reads it.
+    assert_eq!(disk.kept.lock().unwrap().last().map(String::as_str), Some("turn left"));
+}
+
+/// @covers CHAT-QUEUE-10
+#[test]
+fn a_line_the_disk_refuses_is_not_answered_with_202() {
+    for (field, extra) in [("steer", json!({ "streaming": { "messageId": "m1" }, "steerId": "s1" })), ("deliverWhenIdle", json!({ "streaming": { "messageId": "m1" } }))] {
+        let mut body = say("turn left");
+        body[field] = true.into();
+        let port = FakePort::new(world(extra));
+        let mut state = IntakeState::default();
+        state.room = WaitingRoom::stored(std::sync::Arc::new(Disk { full: true, ..Disk::default() }));
+        let (status, answer) = answered(intake(&port, &state, request(body)));
+        assert_eq!((status, answer["code"].as_str()), (503, Some("waiting_not_saved")), "{field}");
+    }
+}
+
 #[test]
 fn an_answer_already_carried_is_refused() {
     let mut body = say("yes");
@@ -126,6 +192,17 @@ fn an_idle_delivery_is_queued() {
     let Outcome::Queued { item, answer } = outcome else { panic!("should queue") };
     assert_eq!(item.id, "idle-uuid");
     assert_eq!(answer, Answer::json(202, json!({ "queued": true, "steerId": "idle-uuid", "code": "queued_until_idle" })));
+}
+
+#[test]
+fn the_row_of_a_waiting_message_keeps_that_a_person_dispatched_it() {
+    let port = FakePort::new(world(json!({ "recordMarks": true })));
+    let state = IntakeState::default();
+    let sender = json!({ "byPerson": true });
+    state.room.join("topic:t1", Waiting { id: "w1".into(), key: "k1".into(), text: "from the card".into(), sender, ..Waiting::default() }).unwrap();
+    assert!(matches!(intake(&port, &state, request(say("go"))), Outcome::Proceed(_)));
+    let marks: Vec<Value> = port.recorded().into_iter().filter(|e| e[0] == "marks").map(|e| e[1]["byPerson"].clone()).collect();
+    assert_eq!(marks.first(), Some(&json!(true)), "{marks:?}");
 }
 
 #[test]
@@ -220,8 +297,13 @@ fn item() -> SteerItem {
 async fn a_returned_steer_is_sent_again_and_gives_up_after_five_refusals() {
     let port = FakePort::new(world(json!({})));
     let route = FakeRoute::default();
+    if let Ok(mut answers) = route.answers.lock() {
+        answers.extend((0..5).map(|_| Ok(Answer::json(400, json!({ "code": "bad_request" })))));
+    }
     let state = IntakeState::default();
     assert_eq!(replay_returned_steer(&port, &state, &route, "topic:t1", &item()).await, ReplayOutcome::GaveUp);
+    // Said on its status, and the copy stays for the chat's next turn.
+    assert!(state.room.get("topic:t1", "s1").is_some());
     let asked = route.asked.lock().map(|a| a.clone()).unwrap_or_default();
     assert_eq!(asked.len(), 5);
     assert_eq!((&asked[0]["clientMessageId"], &asked[0]["dispatched"]), (&json!("s1"), &json!(true)));
@@ -233,20 +315,37 @@ async fn a_returned_steer_is_sent_again_and_gives_up_after_five_refusals() {
     assert_eq!(replay_returned_steer(&port, &state, &route, "topic:t1", &item()).await, ReplayOutcome::Sent);
 }
 
+/// An engine that is away for longer than a minute says nothing about the message.
+/// @covers CHAT-QUEUE-10
+#[tokio::test(start_paused = true)]
+async fn a_returned_steer_outlives_an_engine_that_is_away_for_minutes() {
+    let port = FakePort::new(world(json!({})));
+    let route = FakeRoute::default();
+    if let Ok(mut answers) = route.answers.lock() {
+        answers.extend((0..12).map(|_| Ok(Answer::json(503, json!({ "code": "provider_unavailable" })))));
+        answers.push(Ok(Answer::Sse { body: String::new() }));
+    }
+    let started = tokio::time::Instant::now();
+    let state = IntakeState::default();
+    assert_eq!(replay_returned_steer(&port, &state, &route, "topic:t1", &item()).await, ReplayOutcome::Sent);
+    assert!(started.elapsed() > std::time::Duration::from_secs(60), "{:?}", started.elapsed());
+}
+
 /// @covers TURN-CEILING-01
 #[tokio::test]
 async fn a_held_turn_is_over_when_the_route_answers_not_while_the_chat_is_busy() {
     let route = FakeRoute::default();
     let cases = [
-        (Ok(Answer::json(409, json!({ "code": "stream_in_flight" }))), Ok(false)),
-        (Ok(Answer::json(409, json!({ "code": "duplicate_message" }))), Ok(true)),
-        (Ok(Answer::json(202, json!({}))), Ok(true)),
-        (Ok(Answer::Sse { body: String::new() }), Ok(true)),
-        (Ok(Answer::json(403, json!({}))), Ok(true)),
-        (Ok(Answer::json(409, json!({ "code": "topics_routing_incompatible", "error": "no engine" }))), Err("HTTP 409 no engine".to_string())),
-        (Ok(Answer::json(503, json!({ "code": "provider_unavailable", "error": "no engine" }))), Err("HTTP 503 no engine".to_string())),
-        (Ok(Answer::Thrown("closing".into())), Err("closing".to_string())),
-        (Err("closing".into()), Err("closing".to_string())),
+        (Ok(Answer::json(409, json!({ "code": "stream_in_flight" }))), HeldSend::Busy),
+        (Ok(Answer::json(409, json!({ "code": "duplicate_message" }))), HeldSend::Done),
+        (Ok(Answer::json(202, json!({}))), HeldSend::Done),
+        (Ok(Answer::json(202, json!({ "code": "project_paused" }))), HeldSend::Paused),
+        (Ok(Answer::Sse { body: String::new() }), HeldSend::Done),
+        (Ok(Answer::json(403, json!({}))), HeldSend::Done),
+        (Ok(Answer::json(409, json!({ "code": "topics_routing_incompatible", "error": "no engine" }))), HeldSend::Failed("HTTP 409 no engine".into())),
+        (Ok(Answer::json(503, json!({ "code": "provider_unavailable", "error": "no engine" }))), HeldSend::Failed("HTTP 503 no engine".into())),
+        (Ok(Answer::Thrown("closing".into())), HeldSend::Failed("closing".into())),
+        (Err("closing".into()), HeldSend::Failed("closing".into())),
     ];
     for (answer, over) in cases {
         if let Ok(mut answers) = route.answers.lock() {
@@ -315,7 +414,7 @@ fn over_the_machine_ceiling_a_turn_nobody_typed_waits_and_a_persons_message_star
     internal["internal"] = true.into();
     let port = FakePort::new(world(internal));
     let outcome = intake(&port, &IntakeState::default(), ChatRequest { server_built: true, ..request(wake) });
-    assert!(matches!(outcome, Outcome::WaitPlace(key) if key == "topic:t1"));
+    assert!(matches!(outcome, Outcome::WaitPlace { session_key, .. } if session_key == "topic:t1"));
 }
 
 #[test]

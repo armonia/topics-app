@@ -35,6 +35,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { boardCommand, chooseOnBoard, openBoardSheet } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -228,7 +229,15 @@ test.describe("Kanban — il volume di una colonna", () => {
     // E la prova che «bersaglio» significa ANCHE trascinabile: l'ultima card
     // della colonna, quella che un tetto avrebbe tolto per prima, cambia
     // colonna. In fondo alla colonna la finestra la disegna.
-    await body.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    // The list learns its height as it draws: taken to its end until it stays there, clear of the composer.
+    await expect(async () => {
+      const left = await body.evaluate(async (el) => {
+        el.scrollTop = el.scrollHeight;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return el.scrollHeight - el.clientHeight - el.scrollTop;
+      });
+      expect(left).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 10000 });
     await expect(body.locator("[data-board-virtual-list] > *").last().locator("[data-task-card]")).toHaveCount(1);
     const ultima = cardsIn(page, "todo").last();
     const id = await ultima.getAttribute("data-task-card");
@@ -252,14 +261,12 @@ test.describe("Kanban — il volume di una colonna", () => {
     await page.goto("/");
     await openProjectBoard(page);
     await expect(cardsIn(page, "done").first()).toBeVisible({ timeout: 20000 });
-    await page.getByTestId("board-view-grid").click();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-grid");
     expect(await cardsIn(page, "done").count()).toBe(COLUMN_PAGE);
 
     // The switch takes the scroll away from the column body. An observer left on it saw the
     // show-more row in view forever and chained every page of the archive, with nobody scrolling.
-    await page.getByTestId("board-view-list").click();
-    await expect(page.getByTestId("board-view-list")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-list");
     await afterFrames(page, 120);
     expect(await cardsIn(page, "done").count(), "no page without a reader").toBe(COLUMN_PAGE);
 
@@ -301,8 +308,7 @@ test.describe("Kanban — il volume di una colonna", () => {
     await page.goto("/");
     await openProjectBoard(page);
     await expect(cardsIn(page, "done").first()).toBeAttached({ timeout: 20000 });
-    await page.getByTestId("board-view-grid").click();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-grid");
     const rowPastColumn = () => page.evaluate(() => {
       const row = document.querySelector('[data-testid="kanban-column-more-done"]')!.getBoundingClientRect();
       return Math.round(row.top - document.querySelector('[data-testid="kanban-column-body-done"]')!.getBoundingClientRect().bottom);
@@ -311,8 +317,7 @@ test.describe("Kanban — il volume di una colonna", () => {
     await afterFrames(page, 120);
     expect(await cardsIn(page, "done").count()).toBe(COLUMN_PAGE);
 
-    await page.getByTestId("board-view-list").click();
-    await expect(page.getByTestId("board-view-list")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-list");
     await afterFrames(page, 120);
     expect(await cardsIn(page, "done").count()).toBe(COLUMN_PAGE);
 
@@ -351,11 +356,13 @@ test.describe("Kanban — il volume di una colonna", () => {
 
     // Away (the archive) and back: the board remounts its columns on each read.
     const archive = page.getByTestId("board-archived-toggle");
+    await openBoardSheet(page);
     await archive.click();
-    await expect(archive).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("board-archived-banner")).toBeVisible({ timeout: 10000 });
+    await openBoardSheet(page);
+    await expect(archive).toHaveAttribute("aria-pressed", "true");
     await archive.click();
-    await expect(archive).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("board-archived-banner")).toHaveCount(0);
     await expect(cardsIn(page, "done").first()).toBeAttached({ timeout: 20000 });
     await afterFrames(page, 60);
     expect(await cardsIn(page, "done").count(), "the pages already loaded survive the remount").toBe(COLUMN_PAGE * 2);
@@ -378,13 +385,10 @@ test.describe("Kanban — il volume di una colonna", () => {
     await page.goto("/");
     await openProjectBoard(page);
     await expect(cardsIn(page, "done").first()).toBeAttached({ timeout: 20000 });
-    await page.getByTestId("board-view-grid").click();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
-    await page.getByTestId("board-view-list").click();
-    await expect(page.getByTestId("board-view-list")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-grid");
+    await chooseOnBoard(page, "board-view-list");
     await afterFrames(page, 30);
-    await page.getByTestId("board-view-grid").click();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-grid");
     await afterFrames(page, 30);
     expect(await cardsIn(page, "done").count()).toBe(COLUMN_PAGE);
 
@@ -403,14 +407,10 @@ test.describe("Kanban — il volume di una colonna", () => {
     expect(await cardsIn(page, "done").count(), "one page per reach, not a chain").toBe(COLUMN_PAGE * 2);
   });
 
-  test("COLVOL-09: with Done on screen the board reads every closed card at open, in one request as on main", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "FEEDCOST-02" });
-    // The suite starts with Done shown (`suiteStorageState`), so the cap of 120 closed cards does not apply:
-    // the first read is already the whole list. This test does NOT prove that scrolling past the loaded cards
-    // fetches the rest: that path only exists while Done has just been turned on over a capped answer, and it
-    // is covered by the unit tests of the column, `client/src/components/Board/taskTopicsRoutingChip.test.tsx`
-    // ("a page past the loaded rows keeps the row, with what the server still holds") and
-    // `client/src/lib/boardOrder.test.ts` ("the closed cards left on the server count as hidden until they arrive").
+  test("COLVOL-09: with Done on screen the board reads a page of closed cards, and the next one when the column reaches it", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "FEEDCOST-06" });
+    // The suite starts with Done shown (`suiteStorageState`): the board still asks for 120 closed cards, and for the
+    // older ones only when the column has drawn the ones on hand.
     const listReads: string[] = [];
     page.on("request", (req) => {
       const url = new URL(req.url());
@@ -422,17 +422,16 @@ test.describe("Kanban — il volume di una colonna", () => {
     await expect(page.getByTestId("kanban-column-count-done")).toHaveText(String(DONE_SEEDED));
     await afterFrames(page, 60);
     console.log(`[colvolume] list reads at open: ${JSON.stringify(listReads)}`);
-    expect(listReads.filter((q) => q.includes("doneLimit")), "no capped read with Done on screen").toEqual([]);
-    expect(listReads.length, "one list read at open, as on main").toBe(1);
+    expect(listReads.every((q) => q.includes("doneLimit=120") && q.includes("from=")), "capped, paged reads").toBe(true);
 
-    // Every closed card is on hand: six pages go past the 120 a capped read would have brought.
+    // Six pages of the column go past the 120 on hand: the rest is asked for on the way.
     const more = page.getByTestId("kanban-column-more-done");
     const target = COLUMN_PAGE * 6;
     for (let i = 0; i < 40 && (await cardsIn(page, "done").count()) < target; i++) {
       await more.scrollIntoViewIfNeeded();
       await afterFrames(page, 4);
     }
-    await expect.poll(() => cardsIn(page, "done").count(), { timeout: 10000, message: "the cards past 120 are on hand" }).toBe(target);
+    await expect.poll(() => cardsIn(page, "done").count(), { timeout: 10000, message: "the cards past 120 arrived" }).toBe(target);
     await expect(more).toContainText(String(DONE_SEEDED - target));
   });
 
@@ -451,7 +450,7 @@ test.describe("Kanban — il volume di una colonna", () => {
     await page.goto("/");
     await openProjectBoard(page);
     await expect(cardsIn(page, "done").first()).toBeVisible({ timeout: 20000 });
-    await page.getByTestId("filter-token-input").fill(oldest.text);
+    await (await boardCommand(page, "filter-token-input")).fill(oldest.text);
     await page.keyboard.press("Escape");
     await expect(
       page.getByTestId("kanban-column-body-done").locator(`[data-task-card="${oldest.id}"]`),

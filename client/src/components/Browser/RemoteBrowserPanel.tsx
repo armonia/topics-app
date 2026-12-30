@@ -23,6 +23,7 @@ import { useSeedPaneUrl } from './useSeedPaneUrl';
 import { ForgetSiteDialog } from './ForgetSiteDialog';
 import { siteHostOf, nativeSiteData, sharedSiteData } from '../../lib/browserForgetSite';
 import { recordSiteVisit, noteSiteMeta } from '../../state/browserSiteHistory';
+import { isPersonBrowserContext } from '../../state/pane/adapters/paneConfig';
 import { useBrowserDownloads } from '../../hooks/useBrowserDownloads';
 import type { DownloadsMenuProps } from './DownloadsMenu';
 import { PaneContextMenu } from './PaneContextMenu';
@@ -398,7 +399,10 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
   const storePaneUrl = useBrowserPaneUrl(`browser:${contextId}`);
   const knownPaneUrl = storePaneUrl ?? (isRealUrl(initialUrl) ? initialUrl : undefined);
   const urlPending = useUrlPending(knownPaneUrl, navigateUrl);
+  const [blankFocus, setBlankFocus] = useState(0);
+  const focusBlankPage = useCallback(() => setBlankFocus((n) => n + 1), []);
   const chromeBridge = useBrowserChromeBridge(contextId, {
+    focusBlankPage,
     url: browser.url,
     // The store's url, which on a restored pane is already right while
     // `browser.url` is still `about:blank`. See `urlToShow` in the bridge.
@@ -428,7 +432,6 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     commands: chromeCommands,
   });
   const focusUrlBar = chromeBridge.focusAddress;
-  const [blankFocus, setBlankFocus] = useState(0);
 
   // Surface URL changes to the layout (tab title / persisted pane url) + record
   // in per-topic history. browser.url now tracks in-page nav via the poll.
@@ -440,7 +443,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
       pushHistory(browser.url);
       // E nello storico GLOBALE dei siti, che è un'altra cosa: quello sopra è
       // l'elenco di QUESTA pane, questo è la griglia della scheda nuova.
-      recordSiteVisit(browser.url);
+      recordSiteVisit(browser.url, undefined, isPersonBrowserContext(contextId) ? undefined : contextId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire on url change only
   }, [browser.url, contextId]);
@@ -803,7 +806,10 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
     // in is a dead door, and the tab hides the glyph that would open it anyway.
     takeControl: browser.agentActive ? takeControlFromAgent : undefined,
   }), [browser, contextId, sharedCanForget, onToggleShare, backToSpawner, returnToTopicWindow, useIframe, takeControlFromAgent, layoutChoice]);
+  const [blankFocus, setBlankFocus] = useState(0);
+  const focusBlankPage = useCallback(() => setBlankFocus((n) => n + 1), []);
   useBrowserChromeBridge(contextId, {
+    focusBlankPage,
     url: browser.url,
     // The store's url, which on a restored pane is already right while
     // `browser.url` is still `about:blank`. See `urlToShow` in the bridge.
@@ -960,7 +966,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
       pushHistory(browser.url);
       // Gemello del ramo nativo: lo storico globale dei siti alimenta la
       // griglia della scheda nuova, qui senza icona (questo ramo non ne ha una).
-      recordSiteVisit(browser.url);
+      recordSiteVisit(browser.url, undefined, isPersonBrowserContext(contextId) ? undefined : contextId);
     }
   }, [browser.url]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1206,6 +1212,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
           >
             <div className="absolute inset-0 z-[5]" data-testid="browser-dom-cobrowse">
               <DomCoBrowse
+                contextId={contextId}
                 registerDomSink={browser.registerDomSink}
                 registerFocusSink={browser.registerFocusSink}
                 sendInput={browser.sendInput}
@@ -1287,7 +1294,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
                 onDismiss={dismissDeadLoopback}
               />
             )}
-            <NewTab onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} />
+            <NewTab onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} focusRequest={blankFocus} />
           </div>
         ) : (browser.webrtcActive || browser.renderMode === 'dom') ? null : (
           // DOM mode renders nothing HERE on purpose: DomCoBrowse above owns this

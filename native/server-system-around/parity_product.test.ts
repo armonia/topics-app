@@ -52,6 +52,7 @@ import * as view from "../../server/views/view-html";
 import { freshDb } from "../../server/routes/tasks-test-support";
 import { PLAN_HIERARCHY_DDL } from "../../server/db/test-schema";
 import { readWorkflowRules } from "../../server/services/board-workflow";
+import { reviewWaits } from "../../server/services/tasks/review-waits";
 import { loadFamilyRows } from "../../server/services/project-family-rows";
 import { canonicalProjectFor, projectsInsideWorktrees, scanWorkspaceProjects } from "../../server/services/project-path-resolver";
 import { isBroadCwd, homeDir } from "../../server/lib/broad-cwd";
@@ -530,7 +531,8 @@ function planPorts(db: Database, projectNames: Record<string, never> = {}): Port
     isAgentWorking: (d) => isAgentWorking(d),
     awaitsHuman: (c) => awaitsHuman(c),
     isGroupingParent: (t, n) => isGroupingParent(t, n),
-    waitOnPerson: (t, comments, ownerNames, now) => !!waitOnPerson(t, comments, { ownerNames, now }),
+    // The app answers with the card's own place first, the row's rule after (`Rules` in `wire/system_around.rs`).
+    waitOnPerson: (t, comments, ownerNames, now) => !!reviewWaits(db)(t.id, () => waitOnPerson(t, comments, { ownerNames, now })),
     reviewMinutes: (p) => { try { return readWorkflowRules(db, p).scheduledReviewMinutes; } catch { return 0; } },
     ownerNames: () => [],
     duplicateGroups: (cards) => findDuplicateGroups(cards).map((g) => [g.survivor.id, g.duplicates.map((d) => d.id)]),
@@ -649,6 +651,7 @@ describe("plan", () => {
       db: bunDb,
       json: (d: unknown, s = 200) => Response.json(d, { status: s }),
       readJSON: async (req: Request) => { try { return await req.json(); } catch { return null; } },
+      broadcastToAll: () => {},
       matchRoute: (path: string, pattern: string) => {
         const a = pattern.split("/");
         const b = path.split("/");
@@ -683,7 +686,7 @@ describe("plan", () => {
       const url = new URL("http://x" + fill("rust", pathname));
       const rust = await driver.out("planRequest", {
         db: file, method, pathname: fill("rust", pathname).split("?")[0], body: parsed,
-        projectId: url.searchParams.get("projectId"), includeDone: url.searchParams.get("includeDone"), view: url.searchParams.get("view"), title: url.searchParams.get("title"), knownDirs: [],
+        projectId: url.searchParams.get("projectId"), includeDone: url.searchParams.get("includeDone"), view: url.searchParams.get("view"), title: url.searchParams.get("title"), knownDirs: [], author: "agent:unknown",
       }, planPorts(bunDb));
       for (const [side, reply] of [["bun", bun], ["rust", rust]] as const) {
         const id = (reply?.body as { id?: string } | undefined)?.id;
@@ -743,6 +746,15 @@ describe("plan", () => {
     await call("PUT", "/api/plan/big-cards", [1]);
     await call("GET", "/api/plan/big-cards?projectId=p1");
     await call("GET", "/api/plan/big-cards?projectId=p1&title=BIGGER");
+    await call("GET", "/api/plan/comments?projectId=p1");
+    await call("GET", "/api/plan/comments?projectId=p1&title=nothing");
+    await call("POST", "/api/plan/comments", { projectId: "p1", title: "Bigger" });
+    await call("POST", "/api/plan/comments", { projectId: "p1", title: " BIGGER ", content: "  first ", media: ["/tmp/a.png", "rel.png", 3] });
+    await call("POST", "/api/plan/comments", { projectId: "p1", title: "bigger", media: ["/tmp/b.png"] });
+    await call("PUT", "/api/plan/big-cards", { projectId: "p1", title: "Bigger", newTitle: "Biggest" });
+    await call("GET", "/api/plan/comments?projectId=p1&title=biggest");
+    await call("POST", "/api/plan/milestones", { areaId: "$0", title: "Solo" });
+    await call("POST", "/api/plan/comments", { projectId: "p1", title: "Solo", content: "moves" });
     await call("DELETE", "/api/plan/big-cards?projectId=p1");
     await call("GET", "/api/plan?projectId=p1&includeDone=1&view=goals");
     await call("PUT", "/api/plan/links/old", { milestoneId: "$2" });
@@ -756,7 +768,7 @@ describe("plan", () => {
     await call("PUT", "/api/plan");
 
     const dump = (db: Database, side: "bun" | "rust") =>
-      ["plan_areas", "plan_milestones", "plan_task_links", "plan_sources", "plan_loose_cards"].map((t) =>
+      ["plan_areas", "plan_milestones", "plan_task_links", "plan_sources", "plan_loose_cards", "plan_version_comments"].map((t) =>
         (clean(side, db.query(`SELECT * FROM ${t}`).all()) as object[]).map((r) => JSON.stringify(r)).sort(),
       );
     const after = new Database(file);

@@ -3,7 +3,7 @@
  * The Rust server of each release. A program belongs to a key (the git trees it is built
  * from, server-program-key.sh), says its own (`topics-server-rs --program`), and is kept in
  * `~/.topics/server-rs/<key>/`, past the seven days CI keeps an artifact. On a Mac with a
- * signing identity it is signed when it is installed (server-program-signature.ts) and runs
+ * signing identity it is signed when it is installed (lib/server-program-signature.ts) and runs
  * from `~/.topics/server-rs/run/`, so that the firewall sees one application across versions.
  *
  *   ensure <repo> <rev>       the program of <rev>, downloaded from a «Rust server» run of the
@@ -17,7 +17,7 @@ import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync,
 import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { topicsHome } from "../server/services/daemon-state";
-import { hasStableSignature, signingIdentity, signProgram } from "./server-program-signature";
+import { hasStableSignature, signingIdentity, signProgram } from "./lib/server-program-signature";
 
 export const BINARY_NAME = "topics-server-rs";
 const WORKFLOW = "server-rs.yml";

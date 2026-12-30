@@ -48,6 +48,10 @@
  * person archived it: the rule the CLI's own wakes follow
  * (`lib/wake-adoption.ts`).
  *
+ * TOGETHER. The commands of one topic that ended while it could not be told go
+ * out as ONE message, on the first wake that gets through: its row carries one
+ * `process-exit` block for each, so each is delivered by the proof below.
+ *
  * ONCE. Delivered means the session holds a row with the `process-exit` block
  * of that process whose turn no outage cut (`wakeDelivered`): checked before
  * every send, and at boot for every finished command still owed a wake
@@ -66,7 +70,7 @@ import { isProviderHeld } from "./provider-hold";
 import { isChatsLastWord, outageCutUnanswered, outageResendAttempt, outageResendOwed } from "./ripresa-boot";
 import type { ResendChain } from "./resend-count";
 import { automation, holdUntilResumed, projectIdOfTopic, turnGateForTopic } from "../services/turn-gate";
-import { sleep } from "./unref-sleep";
+import { BUSY_RETRY_MS, sleep } from "./unref-sleep";
 
 /** What the topic is told about a process that ended. */
 export interface ProcessExitFacts {
@@ -129,6 +133,8 @@ export interface ProcessExitWakeDeps {
   log?: (msg: string) => void;
   /** Between two looks at a busy session (ms). */
   pollMs?: number;
+  /** After the chat route answered it is busy (ms, default `BUSY_RETRY_MS`). */
+  busyRetryMs?: number;
   /** How long a free session's silent stream is still trusted to close (ms). */
   endGraceMs?: number;
 }
@@ -269,7 +275,7 @@ export function wakeDelivered(db: Pick<Database, "query">, sessionKey: string, p
  * sent after its cuts have spent the sweep's budget.
  */
 export async function deliverProcessExit(
-  deps: ProcessExitWakeDeps, f: ProcessExitFacts & Pick<ProcessExitRequest, "owed">,
+  deps: ProcessExitWakeDeps, f: ProcessExitFacts & Pick<ProcessExitRequest, "owed">, batch?: ExitBatch,
 ): Promise<"sent" | "delivered" | "no-topic" | "failed" | "capped" | "held"> {
   const pollMs = deps.pollMs ?? 500;
   let heldSaid = false;
@@ -320,6 +326,13 @@ export async function deliverProcessExit(
     // Over the machine ceiling the wake waits its place, still owed, and every check above runs again.
     if (await waitPlace(topic.sessionKey)) continue;
     const resend = cut && copy?.chain;
+    // The others of the topic still waiting go with this one. What went once stays in: a copy repeats the whole message.
+    const also = batch?.taken.length ? batch.taken : (batch?.queued() ?? []).filter(
+      (other) => other.processId !== f.processId && other.owed?.() !== false && wakeCutByOutage(deps.db, topic.sessionKey, other.processId) === undefined,
+    );
+    const content = also.length
+      ? [`${also.length + 1} commands of this chat finished while their messages were queued. All of them are here.`, ...[f, ...also].map(processExitText)].join("\n\n")
+      : processExitText(f);
     const url = new URL("http://localhost/api/chat");
     const resp = await deps.route(
       internalRequest(url, {
@@ -327,8 +340,11 @@ export async function deliverProcessExit(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sessionKey: topic.sessionKey,
-          messages: [{ role: "user", content: processExitText(f) }],
-          processExit: { processId: f.processId, exitCode: f.exitCode, label: f.label, lastLine: processExitLastLine(f.lines) },
+          messages: [{ role: "user", content }],
+          processExit: {
+            processId: f.processId, exitCode: f.exitCode, label: f.label, lastLine: processExitLastLine(f.lines),
+            ...(also.length ? { also: also.map((o) => ({ processId: o.processId, exitCode: o.exitCode, label: o.label })) } : {}),
+          },
           // A copy says which message it repeats: the route writes the copy's
           // id on that count, as it does for a resend of the sweep.
           ...(resend ? { ripresa: resend.attempts, resendOf: resend.messageId } : {}),
@@ -338,7 +354,7 @@ export async function deliverProcessExit(
     );
     if (resp?.status === 409) {
       const code = ((await resp.json().catch(() => null)) as { code?: unknown } | null)?.code;
-      if (code === "stream_in_flight") { await sleep(pollMs); continue; }
+      if (code === "stream_in_flight") { await sleep(deps.busyRetryMs ?? BUSY_RETRY_MS); continue; }
       deps.log?.(`${f.processId}: the chat route answered 409 ${String(code ?? "without a code")}`);
       return "failed";
     }
@@ -346,6 +362,7 @@ export async function deliverProcessExit(
       deps.log?.(`${f.processId}: the chat route answered ${resp?.status ?? "nothing"}`);
       return "failed";
     }
+    batch?.take(also);
     // Drained to the end: the next wake of the same topic waits for this turn,
     // and the wake is settled only after it. Read right away, before any hold
     // could keep an answered wake from settling; only an outage's cut sends
@@ -376,13 +393,48 @@ async function drainTurn(
 let deps: ProcessExitWakeDeps | null = null;
 /** Requests that arrived before the route was ready: the boot's owed wakes. */
 const waiting: ProcessExitRequest[] = [];
-/** One chain per topic: two commands ending together wake it twice, in turn. */
+/** The wakes of a topic that no message carries yet. */
+const queued = new Map<string, Set<ProcessExitRequest>>();
+/** Those that left with another one's message: their own turn in the chain has nothing to do. */
+const carried = new WeakSet<ProcessExitRequest>();
+
+export interface ExitBatch {
+  queued(): ProcessExitRequest[];
+  take(others: ProcessExitRequest[]): void;
+  taken: ProcessExitRequest[];
+}
+
+function batchOf(topicId: string): ExitBatch {
+  const batch: ExitBatch = {
+    taken: [],
+    queued: () => [...(queued.get(topicId) ?? [])],
+    take: (others) => {
+      batch.taken = others;
+      for (const other of others) { carried.add(other); queued.get(topicId)?.delete(other); }
+    },
+  };
+  return batch;
+}
+
+/** One chain per topic: one wake at a time. */
 const chains = new Map<string, Promise<void>>();
 
 function schedule(d: ProcessExitWakeDeps, r: ProcessExitRequest): void {
+  carried.delete(r);
+  queued.set(r.topicId, (queued.get(r.topicId) ?? new Set()).add(r));
+  const batch = batchOf(r.topicId);
   const next = (chains.get(r.topicId) ?? Promise.resolve())
-    .then(() => deliverProcessExit(d, r))
+    .then(async () => {
+      if (carried.has(r)) return "carried" as const;
+      try { return await deliverProcessExit(d, r, batch); }
+      finally {
+        queued.get(r.topicId)?.delete(r);
+        // Their rows are in the chat with this one's: nothing else is owed for them.
+        for (const other of batch.taken) other.settle?.();
+      }
+    })
     .then((outcome) => {
+      if (outcome === "carried") return;
       // Held by the project pause: still owed, neither settled nor failed. It is
       // parked under the project, one slot per command, and asked again on
       // "Continua". After a restart the parking is gone, but the command is

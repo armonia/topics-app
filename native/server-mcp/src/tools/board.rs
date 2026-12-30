@@ -2,6 +2,7 @@
 //! and `mail-read-tools.ts`: the cards, and what a card can wait for.
 
 use serde_json::{json, Map, Value};
+use topics_server_core::card_questions::card_answer_lines;
 
 use super::task_lines::{filter_listed_tasks, format_task_list};
 use crate::http::Tool;
@@ -188,8 +189,8 @@ impl Bridge {
         Ok(format!("created task {id} [{status}]{nested}: {text}"))
     }
 
-    /// The card, its bar, its steps and its thread.
-    fn card_lines(&self, res: &Value, task: &Value) -> String {
+    /// The card, its bar, the answers given to its questions, its steps and its thread.
+    fn card_lines(&self, res: &Value, task: &Value, answers: &[Value]) -> String {
         let t = |v: &Value, k: &str| js::text(js::field(v, k));
         let who = js::some(task, "assignedTo").or_else(|| js::some(task, "assigned_to")).filter(|w| js::truthy(Some(w)));
         let who = who.map_or_else(String::new, |w| format!(" @{}", js::text(Some(w))));
@@ -201,6 +202,7 @@ impl Bridge {
         if let Some(bar) = js::field(task, "bar").filter(|b| js::truthy(Some(b))) {
             lines.push(self.ports.acceptance_bar_line(bar));
         }
+        lines.extend(card_answer_lines(answers));
         let children = js::array(res, "children").map_or(&[] as &[Value], Vec::as_slice);
         if !children.is_empty() {
             lines.push("subtasks:".into());
@@ -226,14 +228,14 @@ impl Bridge {
         let id = need("get_task", "task_id", args)?;
         let res = self.get(&self.task_path(id, "")).await?;
         let Some(task) = js::field(&res, "task").filter(|t| js::truthy(Some(t))) else { return Ok(format!("Task {id} not found.")) };
-        Ok(self.card_lines(&res, task))
+        Ok(self.card_lines(&res, task, js::array(task, "owedAnswers").map_or(&[] as &[Value], Vec::as_slice)))
     }
 
     pub(crate) async fn get_global_task(&self, args: &Value) -> Tool {
         let id = need("get_global_task", "task_id", args)?;
         let res = self.get(&self.global_task(id)).await?;
         let Some(task) = js::field(&res, "task").filter(|t| js::truthy(Some(t))) else { return Ok(format!("Task {id} not found.")) };
-        Ok(self.card_lines(&res, task))
+        Ok(self.card_lines(&res, task, &[]))
     }
 
     pub(crate) async fn wait_for_condition(&self, args: &Value) -> Tool {
@@ -248,6 +250,10 @@ impl Bridge {
         let res = self.call("POST", &self.task_path(id, "/defer"), Some(&Value::Object(body))).await?;
         if js::string(&res, "dispatchState") == Some(self.ports.parked_waited_out().as_str()) {
             return Ok(format!("task {id} has already waited on this same condition, so it is now PARKED in the backlog for a human to decide. It will NOT be re-dispatched automatically. Your turn is done: do not move it to review, and do not call wait_for_condition again."));
+        }
+        // Moved, or taken by a person, while the wait was being written: nothing waits.
+        if js::string(&res, "dispatchState") != Some("waiting") {
+            return Ok(format!("task {id} is NOT waiting: somebody moved it or took it while you asked, and it stays as they left it. This wait will not re-dispatch it. Your turn is done: do not move it, and do not call wait_for_condition again."));
         }
         let until = js::field(&res, "dispatchDeferredUntil").filter(|u| js::truthy(Some(u))).map_or_else(String::new, |u| format!(" until {}", js::text(Some(u))));
         Ok(format!("task {id} released to the queue, waiting{until}. It will be re-dispatched automatically. Your turn is done — do not move it to review."))
@@ -269,6 +275,9 @@ impl Bridge {
         let wait = js::text(js::field(&res, "waitId"));
         if js::string(&res, "status") == Some("matched") {
             return Ok(format!("The mail had ALREADY arrived (wait {wait}). Nothing to wait for: carry on."));
+        }
+        if js::string(&res, "status") == Some("cancelled") {
+            return Ok(format!("The task is NOT waiting for the mail: somebody moved it or took it while you asked, and it stays as they left it. The wait {wait} was withdrawn. Your turn is done: do not move the task, and do not wait for this mail again."));
         }
         let tail = if js::truthy(js::field(&res, "parked")) {
             "The task is parked on this wait until the mail arrives or the deadline passes. Your turn is done: do not move it to review, and do not call wait_for_condition."

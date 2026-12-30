@@ -311,6 +311,38 @@ fn lean_call(tc: &Value) -> Cow<'_, Value> {
     Cow::Owned(Value::Object(out))
 }
 
+/// `value` in its lean form, moved when nothing changes.
+fn lean_in_place(value: &mut Value, lean: fn(&Value) -> Cow<'_, Value>) {
+    let owned = match lean(value) {
+        Cow::Owned(owned) => Some(owned),
+        Cow::Borrowed(_) => None,
+    };
+    if let Some(owned) = owned {
+        *value = owned;
+    }
+}
+
+/// [`lean_message_for_wire`] then [`lean_messages_for_history`] on a row the
+/// caller owns: what stays as it is, is not copied. A row weighs kilobytes and a
+/// chat has thousands.
+pub fn lean_row_for_history(mut row: Value) -> Value {
+    let Some(map) = row.as_object_mut().filter(|map| !truthy(map.get("partial"))) else { return row };
+    if list(map, "blocks").is_some() && list(map, "toolCalls").is_some() {
+        // `retain` keeps the order of the keys, `remove` would not.
+        map.retain(|key, _| key != "toolCalls");
+    }
+    for block in map.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(call) = block.get_mut("toolCall").filter(|call| truthy(Some(call))) {
+            lean_in_place(call, lean_tool_call);
+            lean_in_place(call, lean_tool_call_for_history);
+        }
+    }
+    for call in map.get_mut("toolCalls").and_then(Value::as_array_mut).into_iter().flatten() {
+        lean_in_place(call, lean_tool_call_for_history);
+    }
+    row
+}
+
 /// Every tool call of a message list in its history-wire form.
 pub fn lean_messages_for_history(msgs: &[Value]) -> Cow<'_, [Value]> {
     each(msgs, |m| {
@@ -329,4 +361,30 @@ pub fn lean_messages_for_history(msgs: &[Value]) -> Cow<'_, [Value]> {
         }
         Cow::Owned(Value::Object(out))
     })
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The owned road writes what the two borrowing passes write, key order included.
+    #[test]
+    fn an_owned_row_is_leaned_as_a_borrowed_one() {
+        let long = "x".repeat(4_000);
+        let typed = json!({ "id": "a", "name": "Bash", "args": { "command": long, "description": "d" }, "result": long, "detail": { "type": "shell", "command": long, "output": long } });
+        let plain = json!({ "id": "b", "name": "Other", "args": {}, "status": "success" });
+        let rows = [
+            json!({ "id": "1", "role": "assistant", "toolCalls": [typed, plain], "content": "c", "blocks": [{ "type": "text", "text": long }, { "type": "tool", "toolCall": typed }, { "type": "tool", "toolCall": plain }], "after": 1 }),
+            json!({ "id": "2", "toolCalls": [typed], "blocks": [], "after": 1 }),
+            json!({ "id": "3", "partial": true, "toolCalls": [typed], "blocks": [{ "type": "tool", "toolCall": typed }] }),
+            json!({ "id": "4", "content": "only words" }),
+            json!("not a row"),
+        ];
+        for row in rows {
+            let wire = lean_message_for_wire(&row).into_owned();
+            let borrowed = lean_messages_for_history(std::slice::from_ref(&wire))[0].clone();
+            assert_eq!(lean_row_for_history(row.clone()).to_string(), borrowed.to_string(), "{}", row["id"]);
+        }
+    }
 }

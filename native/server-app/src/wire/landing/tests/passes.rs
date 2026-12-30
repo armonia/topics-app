@@ -1,5 +1,6 @@
 //! The passes over cards and repositories, the sweep and the delivery checks.
 
+use super::pulls::on_github;
 use super::*;
 
 // ---- the passes over cards and repositories ----
@@ -64,7 +65,7 @@ async fn a_merged_pull_request_closes_its_card_and_a_silent_github_changes_nothi
     let app = app(&folder);
     let repo = folder.0.join("repo");
     repository(&repo);
-    git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
+    on_github(&folder, &repo);
     delivered_card(&app, &repo);
     let (desk, bin) = (desk(&app), folder.0.join("bin"));
     program(&bin, "gh", "exit 1");
@@ -72,21 +73,47 @@ async fn a_merged_pull_request_closes_its_card_and_a_silent_github_changes_nothi
     pass(&app, Pass::MergedPullRequests).await;
     assert_eq!(card(&app), ("review".into(), None));
 
-    let head = git(&repo, &["rev-parse", "topics/card"]);
-    let answer = format!(
-        r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"nodes":[{{"number":7,"state":"MERGED","mergedAt":"2026-01-02T00:00:00Z","baseRefName":"main","headRefOid":"{head}","mergeCommit":{{"oid":"abc1234"}}}}]}}}}}}}}"#
-    );
-    program(&bin, "gh", &format!("echo '{answer}'"));
+    // What GitHub's merge leaves on main: a card whose work is not there is not closed.
+    let head = merged_on_github(&repo, &bin);
     // A step still open keeps the card open, with no mark and no news.
     sql(&app, "INSERT INTO tasks (id, project_id, text, created_at, updated_at, parent_task_id, status) VALUES ('s1','p','step','x','x','t1','todo');".into());
     pass(&app, Pass::MergedPullRequests).await;
     assert_eq!(card(&app), ("review".into(), None));
-
     sql(&app, "UPDATE tasks SET status = 'done' WHERE id = 's1';".into());
+
+    // A commit made after the merge is nowhere but on the branch: the card waits for it.
+    git(&repo, &["switch", "-q", "topics/card"]);
+    commit(&repo, "later.txt", "left behind\n");
+    git(&repo, &["switch", "-q", "main"]);
+    pass(&app, Pass::MergedPullRequests).await;
+    assert_eq!(card(&app), ("review".into(), None));
+    git(&repo, &["branch", "-qf", "topics/card", &head]);
+
+    // Origin that does not answer says nothing about the branch.
+    let ssh = git(&repo, &["config", "core.sshCommand"]);
+    git(&repo, &["config", "core.sshCommand", "false"]);
+    pass(&app, Pass::MergedPullRequests).await;
+    assert_eq!(card(&app), ("review".into(), None));
+    git(&repo, &["config", "core.sshCommand", &ssh]);
+
     pass(&app, Pass::MergedPullRequests).await;
     assert_eq!(card(&app), ("done".into(), Some("landed".into())));
     let said = value(&app, "SELECT content FROM task_comments WHERE task_id = 't1' AND kind = 'service'").unwrap();
     assert!(said.contains("#7") && said.contains("abc1234"), "{said}");
+}
+
+/// Pull request 7 of `topics/card` squashed into the published main, and a `gh`
+/// that says so. The head it had.
+fn merged_on_github(repo: &Path, bin: &Path) -> String {
+    git(repo, &["merge", "-q", "--squash", "topics/card"]);
+    git(repo, &["commit", "-qm", "A card (#7)"]);
+    git(repo, &["push", "-q", "origin", "main"]);
+    let head = git(repo, &["rev-parse", "topics/card"]);
+    let answer = format!(
+        r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"nodes":[{{"number":7,"state":"MERGED","mergedAt":"2026-01-02T00:00:00Z","baseRefName":"main","headRefOid":"{head}","mergeCommit":{{"oid":"abc1234"}}}}]}}}}}}}}"#
+    );
+    program(bin, "gh", &format!("case \"$1 $2\" in\n'api graphql') echo '{answer}' ;;\n'pr list') echo '[{{\"headRefOid\":\"{head}\"}}]' ;;\n*) exit 1 ;;\nesac"));
+    head
 }
 
 /// The rule itself is held to Bun in `server-worktrees`: here, that GitHub is asked.
@@ -695,4 +722,58 @@ async fn a_merge_moves_every_wait_to_the_survivor_without_closing_a_ring() {
     let blockers = |id: &str| value(&app, &format!("SELECT group_concat(blocker_id, ',') FROM (SELECT blocker_id FROM task_dependencies WHERE task_id = '{id}' ORDER BY blocker_id)"));
     assert_eq!(blockers("w").as_deref(), Some("k,new"), "the wait follows the survivor");
     assert_eq!(blockers("up").as_deref(), Some("old"), "repointed it would ring with the survivor");
+}
+
+/// `t1` merged into `main` for real and pushed, green on its commit and due for the hourly pass.
+fn merged_and_due(folder: &Folder, app: &Arc<App>, reverted: bool) {
+    let (repo, _) = published(folder, app);
+    land_by_hand(&repo);
+    if reverted {
+        git(&repo, &["revert", "--no-edit", "-m", "1", "HEAD"]);
+    }
+    git(&repo, &["push", "-q", "origin", "main"]);
+    let head = git(&repo, &["rev-parse", "topics/card"]);
+    let board = topics_server_usage::projects::project_id_for_path(&repo.to_string_lossy());
+    sql(
+        app,
+        format!(
+            r#"INSERT INTO board_settings (project_id, max_agents, dispatch_auto_merge, review_checks) VALUES ('{board}', 2, 1, '[{{"name":"t","cmd":"true"}}]');
+               INSERT INTO board_workflow_rules (scope, scheduled_review_minutes, updated_at) VALUES ('*', 10, 'x');
+               UPDATE tasks SET checks_state = 'pass', checks_commit = '{head}', checks_json = '[{{"name":"t","cmd":"true","ok":true}}]', review_at = '2026-01-01T00:00:00.000Z' WHERE id = 't1';"#
+        ),
+    );
+    dispatcher(app);
+}
+
+async fn hourly_pass(app: &Arc<App>) -> String {
+    blocking(&desk(app), |desk| desk.sweep_auto_land()).await.unwrap();
+    let until = std::time::Instant::now() + LANDS;
+    loop {
+        if let Some(outcome) = value(app, "SELECT (SELECT outcome FROM scheduled_review_outcomes WHERE task_id = 't1' LIMIT 1)") {
+            return outcome;
+        }
+        assert!(std::time::Instant::now() < until, "the pass never ended");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// LAND-35: the hourly pass asks the real question of main, not ancestry alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hourly_pass_does_not_close_a_merge_that_was_reverted() {
+    let folder = Folder::new("pass-reverted");
+    let app = app(&folder);
+    merged_and_due(&folder, &app, true);
+    assert_eq!(hourly_pass(&app).await, "person");
+    assert_eq!(status_of_card(&app), "review");
+    let rows = value(&app, "SELECT checks_json FROM tasks WHERE id = 't1'").unwrap();
+    assert!(!rows.contains(topics_server_landing::auto_merge::SCHEDULED_REVIEW_PREFIX), "{rows}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hourly_pass_closes_work_that_is_still_on_main() {
+    let folder = Folder::new("pass-there");
+    let app = app(&folder);
+    merged_and_due(&folder, &app, false);
+    assert_eq!(hourly_pass(&app).await, "landed");
+    assert_eq!(status_of_card(&app), "done");
 }

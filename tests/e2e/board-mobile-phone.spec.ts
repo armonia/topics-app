@@ -74,7 +74,9 @@ async function openBoard(page: Page, inset = PORTRAIT) {
   }, inset);
   await page.goto(E2E_BASE);
   const door = page.locator('[data-testid="mobile-chrome-board"]');
-  if (await door.isVisible({ timeout: 5000 }).catch(() => false)) await door.tap();
+  // The app is up when its navigation is: `isVisible` does not wait, and an event sent before that is heard by nobody.
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 20_000 });
+  if (await door.isVisible()) await door.tap();
   else await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => page.locator('[data-testid="kanban-column-body-backlog"] [data-task-card]').count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(14);
@@ -162,7 +164,8 @@ test.describe("La board sul telefono", () => {
     expect(m.input.h, "e l'<input> lo riempie: e' lui che riceve il tocco").toBeGreaterThanOrEqual(44);
     expect(m.field.w, `sul telefono il campo prende la riga: ${m.field.w} su ${m.vw}`).toBeGreaterThanOrEqual(Math.round(m.vw * 0.75));
     const short = m.controls.filter((c) => c.h < 44);
-    expect(m.controls.length).toBeGreaterThanOrEqual(3);
+    // The bar has the button of the sheet alone, the search is the row below: the rest is measured there (board-review-cures).
+    expect(m.controls.length).toBe(1);
     expect(short, `controlli della barra sotto i 44px col dito: ${JSON.stringify(short)}`).toEqual([]);
   });
 

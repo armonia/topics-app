@@ -9,7 +9,7 @@ contains another checkout registered in git. An evidence folder SHALL stay while
 stays. The evidence folder SHALL also stay while cleanup is set to list only, or while it contains a checkout
 registered in git, and its removal SHALL be written to the removal register like a checkout's. Right before a
 folder goes, also after waiting in a queue, the system SHALL ask again that the card is still closed, that no
-agent turn runs and that the checkout is still saved. A folder that stays SHALL be named on the card with the reason. Files the card's thread or fields
+agent turn runs and that the checkout is still saved. A question about the running turn that gets no answer SHALL NOT be written on the card as a running turn: the system SHALL ask again later, and after the last try say that no answer came. The same questions SHALL be asked before the project's archive script runs, so that a folder that stays does not run it again. A folder that stays SHALL be named on the card with the reason. Files the card's thread or fields
 point at, and prompt or text files, SHALL be copied to the card's attachments before the evidence folder
 leaves, and the references rewritten.
 
@@ -33,3 +33,19 @@ leaves, and the references rewritten.
 #### Scenario: Reopening brings the checkout back
 - **WHEN** a card whose checkout was removed is reopened and dispatched again
 - **THEN** a new checkout SHALL be created on the card's own branch
+
+#### Scenario: Git still remembers a folder that is gone
+- **WHEN** a card is dispatched again and git still ties its branch to a folder that no longer exists, under no lock or one Topics may lift
+- **THEN** the system SHALL make git forget that folder and create the new checkout on the card's own branch
+
+#### Scenario: The branch cannot be reopened
+- **WHEN** the card's branch exists and the checkout on it cannot be created
+- **THEN** the attempt SHALL start from the base branch and the card SHALL say so, naming the branch
+
+#### Scenario: The dispatcher does not answer
+- **WHEN** the question whether the card has a turn running gets no answer
+- **THEN** the folders SHALL stay, the system SHALL ask again later without using up an attempt, and SHALL NOT say that a turn is running
+
+#### Scenario: A folder held before its archive script
+- **WHEN** a reason to keep the folder appears before the archive script starts
+- **THEN** the script SHALL NOT run

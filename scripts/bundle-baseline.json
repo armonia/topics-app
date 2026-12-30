@@ -908,9 +908,11 @@
     "2026-12-26 (second design group, the merge queue of the morning): total_assets 11.099.551 raw, measured with `bun run build:client` + `check:bundle` on Linux; 11.101.073 with the fifteen cards ahead in the queue applied on top (#5763 to #5757; #5673, #5734, #5743 and #5698 are the ones that touch the client), 1.433 over the ceiling although each passes alone. No text without a reader was left to take out. entry_eager is 401.982 gz with the queue, within its ceiling, and is not raised; nor is critical_path. The least that covers them: 10.882.000 -> 10.884.000, ceiling 11.101.680.",
     "2026-12-26 (second design group, #5786 merged in): the queue of the morning left 607 bytes of margin and #5786 adds a chip and seven strings per language to the client. Baseline 10.884.000 to 10.886.000, for that card only.",
     "2026-12-26 (every merge group after #5615 red): the CI of the groups of #5775, #5822 and #5845 measured total_assets 11.105.078 to 11.105.435 raw against a ceiling of 11.103.720, 1.715 bytes over, on changes that add almost nothing. It is the seventh stop of the queue on this number in five days, each time after a raise by the least that let one group through, so this one follows the measure: total_assets 10.886.000 -> 11.105.435. In exchange the shell a person downloads on opening is held where it is now, 23% lighter than its old number: critical_path 2.337.222 / 708.819 -> 1.892.404 / 545.963. entry_eager 1.224.360 / 396.107 -> 1.246.869 / 402.277, inside that shell: 70 client commits since cbc31631a2 (22/12), no new runtime package but es-toolkit, and the two `import()` that disappeared belong to components that were deleted (AutomationsPane, Shared/CommandPalette), not made static.",
-    "2026-12-28 (fifth train, PR 6358): CI measured total_assets 11.342.610 raw against a ceiling of 11.327.544 (11.105.435 +2%); main alone measured 11.321.394, 6.150 bytes below it. This train adds 21.216 bytes: the folders of the projects in the sidebar (tree, drag, dialogs, Cmd K) and their strings in two languages. The entry stays under its own ceiling, 399.961 gz against 410.323."
+    "2026-12-28 (fifth train, PR 6358): CI measured total_assets 11.342.610 raw against a ceiling of 11.327.544 (11.105.435 +2%); main alone measured 11.321.394, 6.150 bytes below it. This train adds 21.216 bytes: the folders of the projects in the sidebar (tree, drag, dialogs, Cmd K) and their strings in two languages. The entry stays under its own ceiling, 399.961 gz against 410.323.",
+    "2026-12-28 (card a933d2e6, the Settings page, rebased on the fifth train): total_assets 11.480.098 raw locally against a ceiling of 11.569.462 (11.342.610 +2%), so the baseline is not raised. The page is loaded on demand: its four pages, the search, the preview of the app, the sounds per notice and their catalogues IT+EN. No static import turned eager: entry_eager is 1.237.817 raw / 401.878 gz, under its baseline.",
+    "2026-12-29 (one train of 33 cards, PR 6513): total_assets 11.682.509 raw in CI against a ceiling of 11.569.462 (11.342.610 +2%); main alone (group of #6525) measures 11.441.253 and the first half of the train (group of #6482) 11.475.391. Spread over the cards, no single step found, so it follows the measure. The opening is not raised: the train had brought it to 412.231 / 561.791 gz, and the words of the board's cards, that every window downloaded before its first frame, now travel with the board (412.218 -> 401.119, 561.778 -> 550.679 gz, run 52607009316)."
   ],
-  "updated": "2026-12-28",
+  "updated": "2026-12-29",
   "tolerance_pct": 2,
   "entry_eager": {
     "raw": 1246869,
@@ -922,6 +924,6 @@
     "files": 5
   },
   "total_assets": {
-    "raw": 11342610
+    "raw": 11682509
   }
 }

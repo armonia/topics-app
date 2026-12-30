@@ -78,7 +78,8 @@ beforeAll(() => {
   HOME = homedir();
   REPO = join(ROOT, "repo");
   mkdirSync(REPO, { recursive: true });
-  REPO = realpathSync(REPO);
+  // `.native`: git answers with the long names, a Windows temp dir has short ones.
+  REPO = realpathSync.native(REPO);
   git(REPO, "init", "-q", "-b", "main");
   git(REPO, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
   WT = join(REPO, ".claude", "worktrees", "specflow-npm-abc");
@@ -160,7 +161,7 @@ describe.if(inFakeHome)("POST /api/topics/adopt-claude", () => {
   test("a worktree of a repo Topics does not know is adopted as before: the worktree folder is the project", async () => {
     const other = join(ROOT, "other");
     mkdirSync(other, { recursive: true });
-    const otherReal = realpathSync(other);
+    const otherReal = realpathSync.native(other);
     git(otherReal, "init", "-q", "-b", "main");
     git(otherReal, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
     const wt = join(otherReal, "wt-x");

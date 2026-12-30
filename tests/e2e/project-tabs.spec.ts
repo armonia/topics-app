@@ -359,7 +359,7 @@ test.describe("Project Tabs", () => {
     const tabs = projectBars.first().locator('[draggable="true"]');
     if ((await tabs.count()) >= 2) {
       await tabs.first().click({ button: "right" });
-      // The split commands are in the Layout level of the tab's sheet.
+      // The split commands are in the «This tab» level of the tab's sheet.
       const found = await findRowInTabSheet(page, "Dividi a destra");
       const splitBtn = found ?? page.getByText("Dividi a destra", { exact: true });
 
@@ -765,10 +765,12 @@ test.describe("Project Tabs", () => {
     // `[data-testid^="pane-tab-"]` e NON `[draggable="true"]`: dentro un
     // progetto le tab non sono trascinabili (il riordino non è cablato lì), e
     // il selettore per attributo di drag non ne trova nessuna — misurato.
-    const tab = tabBar.locator('[data-testid^="pane-tab-"]').first();
+    // The chat added here, not the first tab of the strip: an earlier test of the
+    // file leaves a Git tab in front of it, and a utility pane has no «pin this tab».
+    const tab = tabBar.locator('[data-testid^="pane-tab-"]').filter({ hasText: "Nuova chat" }).first();
     await expect(tab).toBeVisible({ timeout: 10000 });
     await tab.click({ button: "right" });
-    // The pins live in the Tab level of the sheet (TABSHEET-03).
+    // The pins live in the «This tab» level of the sheet (TABSHEET-03).
     await findInTabSheet(page, "tab-menu-pin-project");
 
     // Due voci DISTINTE, non una: il progetto torna sotto mano con tutte le sue

@@ -9,6 +9,7 @@ use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
 use crate::ports::Ports;
+use crate::{WaitBranch, WaitSeat};
 
 /// `TaskServiceError`: `code` is what the routes map to an HTTP status.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,8 +244,17 @@ pub struct Task {
     pub subtask_work: Option<Value>,
     pub waiting_on_count: i64,
     pub awaiting_answer: bool,
+    /// Whose turn a card in review is (`CardReviewPlace`), decided once by the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_place: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait_on_person: Option<Value>,
+    /// What its agent asks while it goes on working: answered on the card.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub open_questions: Vec<Value>,
+    /// Answers given on the card that its agent has not received yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub owed_answers: Vec<Value>,
     pub queue_reason: Option<Value>,
     pub delivery_branch: Option<String>,
     pub delivery_commit: Option<String>,
@@ -457,6 +467,8 @@ pub struct UpdateArgs {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AddCommentArgs {
+    /// The id it takes, when its caller already wrote it elsewhere.
+    pub id: Option<String>,
     pub task_id: String,
     pub author: String,
     pub content: String,
@@ -628,7 +640,7 @@ impl TaskService<'_> {
     pub fn recheck_recent_deliveries(&self, since_iso:&str) -> Result<i64> {
         crate::service::comments::recheck_recent_deliveries(self, since_iso)
     }
-    pub fn claim_interruption(&self, task_id:&str, note:&str, by:Option<&str>, slot:Option<&str>) -> Result<Option<TaskComment>> {
+    pub fn claim_interruption(&self, task_id:&str, note:&str, by:Option<&str>, slot:Option<&serde_json::Value>) -> Result<Option<TaskComment>> {
         crate::service::comments::claim_interruption(self, task_id, note, by, slot)
     }
     pub fn claim_nudge(&self, task_id:&str, text:&str) -> Result<String> {
@@ -691,8 +703,15 @@ impl TaskService<'_> {
     pub fn release(&self, args:&Value) -> Result<Task> {
         crate::service::status::release(self, args)
     }
-    pub fn defer_for_wait(&self, args:&Value) -> Result<Task> {
-        crate::service::status::defer_for_wait(self, args)
+    /// The first half of a wait: the card as it is now. [`WaitSeat::ask_branch`] asks git
+    /// with the connection given back, then [`Self::defer_for_wait`] writes.
+    pub fn wait_seat(&self, task_id:&str) -> Result<WaitSeat> {
+        crate::service::status::wait_seat(self, task_id)
+    }
+    /// The card, waiting or where somebody moved it after its branch was asked. The inner
+    /// error is a card that changed chat: nothing was written, its branch is asked again.
+    pub fn defer_for_wait(&self, args:&Value, asked:&WaitBranch) -> Result<std::result::Result<Task, WaitSeat>> {
+        crate::service::status::defer_for_wait(self, args, asked)
     }
     pub fn bump_dispatch_attempt(&self, task_id:&str, max_attempts:i64) -> Result<Option<Task>> {
         crate::service::status::bump_dispatch_attempt(self, task_id, max_attempts)

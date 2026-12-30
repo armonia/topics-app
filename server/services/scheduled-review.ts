@@ -132,7 +132,10 @@ export interface ScheduledReviewDeps {
   /** Shas the card's last words call "already on main" that origin/main does not have; `null` = could not check. */
   falseMainClaims(card: ScheduledReviewCard): Promise<string[] | null>;
   /** Is the delivered commit already contained in origin/main? `null` = could not check. */
-  onMain(card: ScheduledReviewCard): Promise<boolean | null>;
+  /** `undone` / `unclear`: main's history holds the commit, but its work was taken back or cannot be read. */
+  onMain(card: ScheduledReviewCard): Promise<boolean | "undone" | "unclear" | null>;
+  /** The first commit of the delivery's whole branch that main does not have; `null` = none; `undefined` = could not tell. */
+  outsideMain(card: ScheduledReviewCard): Promise<string | null | undefined>;
   /** Why this very commit was already sent back by a pass (an agent redelivering it unchanged), or `null`. */
   bouncedBefore(card: ScheduledReviewCard): string | null;
   /** The sense review: one model session for this one card. */
@@ -327,10 +330,17 @@ async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, 
 
   // `null` is "could not tell", never "no": the card then goes through the ordinary review below.
   const onMain = await deps.onMain(card).catch(() => null);
+  // Neither a green row nor a close on work main may not have any more.
+  if (onMain === "undone") return pass("person", "the delivered work was taken back from main");
+  if (onMain === "unclear") return pass("unmeasured", "git could not say whether the delivered work is still on main");
   // A card sent back on this very commit asked for more work than the commit holds: being on main does not close it.
   if (onMain === true && !card.sentBackOnCommit) {
     const ask = (card.humanAsk ?? "").trim();
     if (ask && !asksOnlyApproval(ask)) return pass("person", "the card carries a question");
+    // The delivered commit on main is not the delivery: the same question about the whole branch the land asks.
+    const outside = card.deliveryBranch ? await deps.outsideMain(card).catch(() => undefined) : null;
+    if (outside === undefined) return pass("held", "git could not say whether the whole branch is on main");
+    if (outside !== null) return pass("person", `the branch also has commit ${short(outside)}, not on main`);
     deps.clear(card, "il commit consegnato è già contenuto in origin/main (git merge-base --is-ancestor)");
     return deps.close(card, `\`${short(commit)}\` è già contenuto in origin/main (git merge-base --is-ancestor): niente da fondere`) ? pass("landed", "already on origin/main") : pass("held", "the close was refused");
   }

@@ -1,13 +1,13 @@
 /**
- * The project's name wins its row: the quota gives way first, then the time,
- * whole and never clipped; what waits for the person and the unread stay.
+ * The project's name wins its row: no quota on it, one capsule of counts and one
+ * end; the name does not move when a number comes or is read.
  * The seven names, the numbers beside them and the two widths are the ones
  * read on a live Topics where every one of them was cut.
  *
  * @covers LAYOUT-46
  */
 import { mkdirSync } from "node:fs";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTask, deleteTopic, seedProjectInnerChats, seedProjectPane, resetPaneStore } from "./helpers/api-fixtures";
 import { attentionUpdated, stageAttention } from "./helpers/attention";
@@ -23,6 +23,8 @@ test.describe.configure({ mode: "serial", timeout: 150_000 });
 
 const NAMES = ["Oscilloscopio3D", "topics-app", "katana-web", "darkroom", "pawmart-remake", "corso-ai-pontesempio", "armonia-site"];
 const SHORT = "aia";
+/** Longer than its row at 256: the name is cut, and the first sign still stands clear of it. */
+const LONG = "corso-ai-pontesempio-terza-edizione-serale";
 const ROOT = `${canonicalTmpRoot()}/e2e-name-wins-${Date.now().toString(36)}`;
 const pathOf = (name: string) => `${ROOT}/${name}`;
 const chats: Record<string, string> = {};
@@ -32,7 +34,7 @@ test.beforeAll(async ({ request }) => {
   await resetPaneStore(request, []);
   // The first one is the project in front, and the app reads the chat in front: one of the seven there would lose its
   // number, and with it the weight of its name, in the middle of a measure.
-  for (const name of [SHORT, ...NAMES]) {
+  for (const name of [SHORT, LONG, ...NAMES]) {
     mkdirSync(pathOf(name), { recursive: true });
     chats[name] = (await createTopic(request, `Chat ${name}`, { projectPath: pathOf(name) })).id;
     await seedProjectPane(request, pathOf(name));
@@ -47,16 +49,6 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => {
   for (const [board, id] of cards) await deleteTask(request, board, id).catch(() => {});
   for (const id of Object.values(chats)) await deleteTopic(request, id).catch(() => {});
-});
-
-/** How much of an element is on screen inside its row's clips: `whole`, `gone`, or the sliver in between. */
-const drawn = (l: Locator) => l.evaluate((el) => {
-  const box = el.getBoundingClientRect();
-  const clip = el.closest(".project-yield, .row-tail")!.getBoundingClientRect();
-  const w = Math.min(box.right, clip.right) - Math.max(box.left, clip.left);
-  const h = Math.min(box.bottom, clip.bottom) - Math.max(box.top, clip.top);
-  if (w <= 0.5 || h <= 0.5) return "gone";
-  return w >= box.width - 0.5 && h >= box.height - 0.5 ? "whole" : `sliver ${w.toFixed(1)}x${h.toFixed(1)}`;
 });
 
 for (const view of [
@@ -84,81 +76,69 @@ for (const view of [
       const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
       await goToApp(page);
       const row = (name: string) => page.locator(".row-card", { has: page.getByTestId(`project-toggle-${name}`) });
-      await expect(row(SHORT).getByTestId("project-quota-meter")).toHaveText("52%", { timeout: 30_000 });
+      await expect(row(SHORT)).toBeVisible({ timeout: 30_000 });
+      // Folded, a project says the state of what it hides; open, its rows say it.
+      for (const name of NAMES) {
+        const arrow = page.getByTestId(`project-chevron-${name}`);
+        await expect(async () => {
+          if ((await arrow.getAttribute("aria-expanded")) === "true") await arrow.click();
+          await expect(arrow).toHaveAttribute("aria-expanded", "false", { timeout: 1_000 });
+        }).toPass({ timeout: 20_000 });
+      }
       const linux = await page.evaluate(() => /Linux/.test(navigator.platform));
-      const state = () => Promise.all(NAMES.map(async (name) => {
-        return { name, time: await drawn(row(name).locator(".project-yield-time")), quota: await drawn(row(name).locator(".project-yield-quota")) };
-      }));
       await expect(async () => {
         for (const name of NAMES) await stageAttention(ws, attentionUpdated(`topic:${chats[name]!}`, { state: "finished", unread: 2 }));
         for (const name of NAMES) {
-          await expect(row(name).locator("> .row-tail [data-notification-count]")).toBeVisible({ timeout: 1_000 });
+          await expect(row(name).getByTestId("row-state")).toHaveAttribute("data-state", "unread", { timeout: 1_000 });
           await expect(page.getByTestId(`project-board-${name}`)).toBeVisible({ timeout: 1_000 });
         }
         const cuts = await Promise.all(NAMES.map(async (name) => [name, await row(name).locator('[data-row-name="project"]').evaluate((el) => el.scrollWidth - el.clientWidth)] as const));
-        const seen = await state();
-        // Linux draws with a wider font than any device the app runs on: there a name may still not fit, once all that
-        // gives way is gone (on the phone the quota alone: the end of the row is one fixed column). On a Mac and on Windows
-        // no letter is cut.
-        const roomSpent = (name: string) => linux && seen.some((s) => s.name === name && (view.touch || s.time === "gone") && s.quota === "gone");
-        expect(cuts.filter(([name, cut]) => cut > 0 && !roomSpent(name)), "names with letters cut, in px").toEqual([]);
-        for (const s of seen) {
-          expect([s.time, s.quota].every((d) => d === "whole" || d === "gone"), JSON.stringify(seen)).toBe(true);
-          // The quota goes first: it is never there without the time.
-          if (s.quota === "whole") expect(s.time, JSON.stringify(seen)).toBe("whole");
-        }
+        // Linux draws with a wider font than any device the app runs on, and the air before the first sign (8px) is the
+        // name's to give. On a Mac and on Windows no letter is cut.
+        expect(cuts.filter(([, cut]) => cut > (linux ? 22 : 0)), "names with letters cut, in px").toEqual([]);
       }).toPass({ timeout: 40_000 });
+      for (const name of [SHORT, ...NAMES]) await expect(row(name), "the share of the limit is in the menu alone").not.toContainText("%");
       await page.screenshot({ path: test.info().outputPath(`names-${view.width}.png`) });
-      test.info().annotations.push({ type: "yielded", description: JSON.stringify(await state()) });
-      // Every row ends the same way: the count, then the time at the right edge; the time gone, the count is there.
-      const readEnds = () => page.locator('[aria-label="Topics sidebar"] .row-card:has(> .row-tail)').evaluateAll((rows) => rows.map((row) => {
-        const tail = row.querySelector(":scope > .row-tail")!;
-        const clip = tail.getBoundingClientRect();
-        const seen = (el: Element | null) => { const b = el?.getBoundingClientRect(); return b && b.width > 0 && b.top < clip.bottom - 1 && b.bottom > clip.top + 1 ? b : null; };
-        const [count, time] = [seen(tail.querySelector("[data-notification-count]")), seen(tail.querySelector(".tabular-nums:not([data-notification-count])"))];
+      // The words and the first sign after them never touch: seen at -8px on the live release of 29/12.
+      const air = await page.evaluate((names) => names.map((name) => {
+        const row = document.querySelector(`[data-testid="project-toggle-${name}"]`)!.closest(".row-card")!;
+        const label = row.querySelector('[data-row-name="project"]')!;
+        const words = document.createRange();
+        words.selectNodeContents(label);
+        const end = Math.min(words.getBoundingClientRect().right, label.getBoundingClientRect().right);
+        return { name, air: Math.round((row.querySelector('[data-testid^="project-board-"]')!.getBoundingClientRect().left - end) * 10) / 10 };
+      }), [LONG, ...NAMES]);
+      console.log(`row-air ${view.width} ${JSON.stringify(air)}`);
+      expect(air.filter((a) => a.air < 6), "names with no air before the first sign").toEqual([]);
+      // Every row ends the same way: the sign, then the time at the right edge, both on the row. A time that left for the
+      // name lies under the line: the sign takes the edge.
+      const ends = await page.locator('[aria-label="Topics sidebar"] .row-card:has(> .row-end)').evaluateAll((rows) => rows.map((row) => {
+        const line = row.querySelector(":scope > .row-end")!.getBoundingClientRect();
+        const [sign, time] = [".state-sign", ".row-end-time"].map((s) => row.querySelector(`:scope > .row-end ${s}`)?.getBoundingClientRect()).map((r) => (r && r.width > 0 && r.top < line.bottom - 2 ? r : undefined));
         const edge = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - parseFloat(getComputedStyle(row).borderRightWidth);
-        const circle = [...row.querySelectorAll(":scope > .row-actions button")].at(-1)?.getBoundingClientRect();
-        const plus = row.querySelector(':scope > .project-actions button')?.getBoundingClientRect();
-        return {
-          name: row.querySelector("[data-row-name]")?.textContent, count: !!count, time: !!time,
-          order: !count || !time || count.right <= time.left, off: Math.round(edge - ((time ?? count)?.right ?? 0)),
-          circle: circle && Math.round(circle.x + circle.width / 2), plus: plus && Math.round(plus.x + plus.width / 2),
-        };
+        return { name: row.querySelector("[data-row-name]")?.textContent, sign: !!sign, order: !sign || !time || sign.right <= time.left, off: Math.round(edge - ((time ?? sign)?.right ?? edge)) };
       }));
-      let ends: Awaited<ReturnType<typeof readEnds>> = [];
-      for (const name of NAMES) await stageAttention(ws, attentionUpdated(`topic:${chats[name]!}`, { state: "finished", unread: 2 }));
-      await expect.poll(async () => (ends = await readEnds()).filter((e) => NAMES.includes(e.name ?? "") && e.count).length, { message: "projects with their number", timeout: 20_000 }).toBe(NAMES.length);
-      expect(ends.filter((e) => e.count && e.time).length, "rows with both").toBeGreaterThan(NAMES.length);
+      expect(ends.filter((e) => e.sign).length, "rows with a sign").toBeGreaterThanOrEqual(NAMES.length);
       expect(ends.filter((e) => !e.order || Math.abs(e.off) > 1), "rows whose end is out of order or off the edge").toEqual([]);
-      if (view.touch) {
-        const projects = ends.filter((e) => e.plus !== undefined);
-        expect(projects.length).toBeGreaterThanOrEqual(NAMES.length);
-        expect(new Set(projects.map((e) => e.plus)).size, `one column of «+»: ${JSON.stringify(ends)}`).toBe(1);
-        expect(new Set(ends.flatMap((e) => (e.circle === undefined ? [] : [e.circle]))).size, `one column of circles: ${JSON.stringify(ends)}`).toBe(1);
-      }
-      test.info().annotations.push({ type: "ends", description: JSON.stringify(ends) });
-      // A short name leaves room: both are there.
-      expect(await drawn(row(SHORT).locator(".project-yield-time"))).toBe("whole");
-      expect(await drawn(row(SHORT).locator(".project-yield-quota"))).toBe("whole");
 
-      // The number comes and goes (the chat is read, or finishes): the name turns 500 or 600, and nothing after it moves.
+      // The state comes and goes (the chat is read, or finishes): the name turns 500 or 600, and nothing after it moves.
       const spots = () => page.evaluate((names) => names.map((name) => {
         const el = document.querySelector(`[data-testid="project-toggle-${name}"]`)!.closest(".row-card")!;
         const label = el.querySelector('[data-row-name="project"]')!;
         const [title, chip] = [label, el.querySelector('[data-testid^="project-board-"]')!].map((e) => e.getBoundingClientRect());
-        return { name, count: !!el.querySelector(":scope > .row-tail [data-notification-count]"), weight: getComputedStyle(label).fontWeight, at: [title!.x, title!.width, chip!.x].map((v) => Math.round(v * 10) / 10) };
+        return { name, lit: !!el.querySelector(".state-sign"), weight: getComputedStyle(label).fontWeight, at: [title!.x, title!.width, chip!.x].map((v) => Math.round(v * 10) / 10) };
       }), NAMES);
       const staged = async (lit: boolean) => {
         let seen: Awaited<ReturnType<typeof spots>> = [];
         for (const name of NAMES) await stageAttention(ws, attentionUpdated(`topic:${chats[name]!}`, lit ? { state: "finished", unread: 2 } : { state: "idle" }));
-        await expect.poll(async () => (seen = await spots()).map((s) => [s.count, s.weight]), { timeout: 20_000 }).toEqual(NAMES.map(() => [lit, lit ? "600" : "500"]));
+        await expect.poll(async () => (seen = await spots()).map((s) => [s.lit, s.weight]), { timeout: 20_000 }).toEqual(NAMES.map(() => [lit, lit ? "600" : "500"]));
         return seen.map((s) => ({ name: s.name, at: s.at }));
       };
       const lit = await staged(true);
-      expect(await staged(false), "the names and the chips, with the number and without").toEqual(lit);
+      expect(await staged(false), "the names and the capsules, with the sign and without").toEqual(lit);
 
       if (!view.touch) {
-        // Under the pointer the name and its neighbours stay where they are, and the name says what gave way.
+        // Under the pointer the name and its neighbours stay where they are, and the menu says the share of the limit.
         const name = row("Oscilloscopio3D").locator('[data-row-name="project"]');
         const chip = page.getByTestId("project-board-Oscilloscopio3D");
         const places = async () => Promise.all([name, chip].map(async (l) => { const b = (await l.boundingBox())!; return [b.x, b.width].map(Math.round); }));
@@ -172,7 +152,7 @@ for (const view of [
         expect(await places()).toEqual(before);
         const rail = (await row("Oscilloscopio3D").locator("> .row-actions").boundingBox())!;
         const box = (await chip.boundingBox())!;
-        expect(box.x + box.width, "the commands do not cover the board's chip").toBeLessThanOrEqual(rail.x);
+        expect(box.x + box.width, "the commands do not cover the capsule").toBeLessThanOrEqual(rail.x);
         await name.click({ button: "right" });
         await openProjectUsage(page);
         await expect(page.getByTestId("project-row-facts")).toContainText("52% del limite");

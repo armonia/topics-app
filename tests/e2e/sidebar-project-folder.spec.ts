@@ -13,6 +13,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
+import { attentionUpdated } from "./helpers/attention";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 import { setPins } from "./helpers/pinned-calendar-tile";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
@@ -250,7 +252,7 @@ test.describe("Sidebar folders", () => {
   const projects: Record<string, { id: string; path: string }> = {};
 
   type Tree = {
-    folders: { id: string; name: string; parentId: string | null; open: boolean }[];
+    folders: { id: string; name: string; color: string | null; icon: string | null; parentId: string | null; open: boolean }[];
     items: { key: string; folderId: string; position: number }[];
   };
   const api = `${E2E_BASE}/api/sidebar-folders`;
@@ -325,6 +327,41 @@ test.describe("Sidebar folders", () => {
     await expect(projectRow(page, exactly(one!))).toBeVisible();
   });
 
+  test("TOPIC-FOLDER-03m: two folders made without touching the colour have one each, not the same", async ({ page }) => {
+    const names = ["e2e-hue-one", "e2e-hue-two"];
+    await open(page);
+    for (const [i, name] of names.entries()) {
+      await projectRow(page, exactly(KEPT[i]!)).click({ button: "right" });
+      await page.getByTestId("folder-new").click();
+      await page.getByTestId("folder-dialog-name").fill(name);
+      await page.getByTestId("folder-dialog-save").click();
+      await expect(folderBox(page, name)).toBeVisible();
+    }
+    const colors = async () => (await tree(page.request)).folders.filter((f) => names.includes(f.name)).map((f) => f.color);
+    await expect.poll(async () => new Set((await colors()).filter(Boolean)).size).toBe(2);
+  });
+
+  test("TOPIC-FOLDER-03n: a folder wears the drawing picked for it, then the real icon of a project inside", async ({ page }) => {
+    const [one] = KEPT;
+    writeFileSync(`${projects[one!]!.path}/favicon.svg`, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#0a0"/></svg>');
+    const id = await makeFolder(page.request, "e2e-signed", { items: [`project:${projects[one!]!.path}`] });
+    await open(page);
+    const stored = async () => (await tree(page.request)).folders.find((f) => f.id === id)?.icon;
+    const pick = async (name: string | RegExp) => {
+      await head(page, "e2e-signed").click({ button: "right" });
+      await page.getByTestId("folder-edit").click();
+      await page.getByTestId("folder-dialog-icons").getByRole("radio", { name }).click();
+      await page.getByTestId("folder-dialog-save").click();
+    };
+    const sign = head(page, "e2e-signed").locator('[data-row-glyph-slot="folder"]');
+    await pick("Tavolozza");
+    await expect.poll(stored).toBe("glyph:palette");
+    await expect(sign.locator("svg.lucide-palette")).toBeVisible();
+    await pick(/^Logo di /);
+    await expect.poll(stored).toBe(`project:${projects[one!]!.id.slice(0, 8)}`);
+    await expect(sign.locator("img")).toBeVisible();
+  });
+
   test("TOPIC-FOLDER-03b: a folder goes inside a folder, and a third level is refused", async ({ page }) => {
     const top = await makeFolder(page.request, "e2e-top");
     await makeFolder(page.request, "e2e-other");
@@ -345,6 +382,68 @@ test.describe("Sidebar folders", () => {
     const cycle = await page.request.post(`${api}/move`, { data: { ref: { folder: top }, folderId: inner.id } });
     expect(cycle.status()).toBe(409);
   });
+
+  /** A folder with a project and, inside, a folder with another project. */
+  async function makeWrapped(request: APIRequestContext) {
+    const [one, two] = KEPT.map((name) => `project:${projects[name]!.path}`);
+    const top = await makeFolder(request, "e2e-wrap", { items: [one!] });
+    await makeFolder(request, "e2e-wrap-in", { parentId: top, items: [two!] });
+  }
+
+  for (const [where, size] of [["a desktop", { width: 1360, height: 860 }], ["a phone", { width: 390, height: 844 }]] as const) {
+    test(`TOPIC-FOLDER-03l: an open folder wraps what it holds, at both levels, on ${where}`, async ({ page }) => {
+      const [one, two] = KEPT;
+      await makeWrapped(page.request);
+      await page.setViewportSize(size);
+      await open(page);
+      await expect(within(page, "e2e-wrap-in", two!)).toBeVisible();
+
+      /** The card drawn right around a folder's header: how much it paints, and whether it holds the row. */
+      const card = (folder: string, row: string) => page.evaluate(([f, r]) => {
+        const header = document.querySelector(`[data-testid="sidebar-folder-${f}"] [data-sidebar-folder-head]`)!;
+        const box = header.parentElement!;
+        const held = box.querySelector(`[data-testid="project-toggle-${r}"]`)?.getBoundingClientRect();
+        const own = box.getBoundingClientRect();
+        const ground = getComputedStyle(box, "::before");
+        return {
+          painted: ground.content !== "none" && ground.backgroundColor !== "rgba(0, 0, 0, 0)" ? Number(ground.opacity) : 0,
+          holds: !!held && held.height > 0 && held.top >= own.top && held.bottom <= own.bottom && held.left >= own.left && held.right <= own.right,
+        };
+      }, [folder, row] as const);
+      await expect.poll(() => card("e2e-wrap", one!)).toEqual({ painted: 1, holds: true });
+      await expect.poll(() => card("e2e-wrap-in", two!)).toEqual({ painted: 1, holds: true });
+
+      // Shut, the inner one is a plain row again: a ground says «open».
+      await page.getByTestId("folder-toggle-e2e-wrap-in").click();
+      await expect.poll(async () => (await card("e2e-wrap-in", two!)).painted).toBe(0);
+    });
+  }
+
+  for (const [where, size] of [["a desktop", { width: 1440, height: 900 }], ["a phone", { width: 375, height: 812 }]] as const) {
+    test(`TOPIC-FOLDER-03o: a chat between two projects is drawn as their sibling, at both levels, on ${where}`, async ({ page, request }) => {
+      const [one, two, three] = KEPT;
+      const chats = [await createTopic(request, `own-sibling-${STAMP}`), await createTopic(request, `own-sibling-in-${STAMP}`)];
+      try {
+        const top = await makeFolder(request, "e2e-mixed", { items: [key(one!), chats[0]!.id, key(two!)] });
+        await makeFolder(request, "e2e-mixed-in", { parentId: top, items: [key(three!), chats[1]!.id] });
+        await page.setViewportSize(size);
+        await open(page);
+        /** Where a row's box starts and ends, and where its name starts. */
+        const measure = (entry: string) => page.locator(`[data-folder-entry="${entry}"]`).evaluate((el) => {
+          const row = el.querySelector(".row-card")!;
+          const box = row.getBoundingClientRect();
+          const name = row.querySelector("[data-row-name]")!.getBoundingClientRect();
+          return [box.left, box.right, name.left].map(Math.round);
+        });
+        for (const [project, chat] of [[one, chats[0]], [three, chats[1]]] as const) {
+          await expect(page.locator(`[data-folder-entry="${chat!.id}"]`)).toBeVisible();
+          await expect.poll(async () => [await measure(chat!.id), await measure(key(project!))].map(String)).toEqual(Array(2).fill(String(await measure(key(project!)))));
+        }
+      } finally {
+        for (const chat of chats) await deleteTopic(request, chat.id).catch(() => {});
+      }
+    });
+  }
 
   test("TOPIC-FOLDER-03c: a project with an archived worktree goes into a folder", async ({ page }) => {
     const repo = await register(page.request, "e2e-own-repo", { "README.md": "# repo\n" });
@@ -436,13 +535,43 @@ test.describe("Sidebar folders", () => {
       const row = folderBox(page, "e2e-wait-in").locator(`[data-folder-entry="${chat.id}"]`);
       await expect(row).toBeVisible();
 
+      // The shape of every row (LAYOUT-47, LAYOUT-48): the arrow first, and the whole row in the colour of its state
+      // once shut; open, it stays plain and keeps the number.
+      const header = folderBox(page, "e2e-wait").locator("[data-sidebar-folder-head]").first();
+      const end = header.getByTestId("row-end");
+      await expect(end).toHaveAttribute("data-row-state", "needs-you", { timeout: 20_000 });
+      await expect(end).not.toHaveAttribute("data-fill", /./);
+      await expect(header.locator("[data-fold-arrow]")).toHaveCount(1);
       await head(page, "e2e-wait").click();
       await expect(folderBox(page, "e2e-wait").getByTestId("folder-waiting")).toHaveText("1", { timeout: 20_000 });
+      await expect(end).toHaveAttribute("data-fill", "needs-you");
       await head(page, "e2e-wait").click();
 
       await row.locator("[draggable=true]").first().dragTo(page.getByTestId("sidebar-nav-row"));
       await expect(row).toHaveCount(0);
       await expect.poll(async () => (await tree(request)).items).toEqual([]);
+    } finally {
+      await deleteTopic(request, chat.id).catch(() => {});
+    }
+  });
+
+  test("TOPIC-FOLDER-03k: a shut folder says how many of its chats work", async ({ page, request }) => {
+    const chat = await createTopic(request, `own-busy-${STAMP}`);
+    try {
+      await makeFolder(request, "e2e-busy", { items: [chat.id] });
+      const ws = await interceptWebSocket(page);
+      await open(page);
+      const header = folderBox(page, "e2e-busy").locator("[data-sidebar-folder-head]");
+      await expect(header).toBeVisible();
+      await head(page, "e2e-busy").click();
+      await expect(head(page, "e2e-busy")).toHaveAttribute("aria-expanded", "false");
+      ws.send(attentionUpdated(`topic:${chat.id}`, { state: "working" }));
+      await expect(header.getByTestId("folder-working")).toHaveText("1");
+      await expect(header.getByTestId("row-end")).toHaveAttribute("data-row-state", "working");
+      // Open, its rows say it themselves.
+      await head(page, "e2e-busy").click();
+      await expect(header.getByTestId("folder-working")).toHaveCount(0);
+      await expect(header.getByTestId("row-end")).toHaveAttribute("data-row-state", "still");
     } finally {
       await deleteTopic(request, chat.id).catch(() => {});
     }

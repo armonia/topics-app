@@ -108,6 +108,11 @@ una sua sessione di lavoro figlia.
 Ogni task SHALL avere UNA domanda instradata alla volta, e i tratti successivi
 della stessa domanda NON SHALL riscrivere il commento.
 
+Vale anche dopo un riavvio del server, che dimentica chi aspetta: quando la
+stessa domanda è ancora l'ultima cosa detta nel filo, il server SHALL riprendere
+quel commento invece di scriverne un altro. Una domanda cambiata, risposta,
+chiusa o seguita da altro SHALL essere scritta di nuovo.
+
 La risposta SHALL essere consegnata alla sessione che ha chiesto — che può essere
 una figlia e non il coordinatore — e il registro SHALL essere svuotato COMUNQUE,
 riuscita o no: una domanda che resta appesa dopo che si è risposto è peggio di
@@ -122,6 +127,17 @@ Una sessione che non appartiene a nessun task SHALL restare nella propria scheda
 - **GIVEN** una domanda instradata da una sessione figlia
 - **WHEN** si risponde dalla card
 - **THEN** la risposta SHALL raggiungere la figlia
+
+#### Scenario: il server riparte con la domanda aperta
+- **GIVEN** una domanda nel filo senza risposta e il registro in memoria svuotato
+- **WHEN** la stessa domanda viene riproposta
+- **THEN** il filo SHALL avere un solo commento
+- **AND** la risposta SHALL raggiungere chi aspetta
+
+#### Scenario: la stessa domanda dopo una risposta
+- **GIVEN** una domanda che ha già avuto risposta
+- **WHEN** viene posta di nuovo
+- **THEN** SHALL essere scritta di nuovo nel filo
 
 ### Requirement: ASK-04 — Una domanda si legge in verticale
 

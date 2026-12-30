@@ -12,6 +12,7 @@ pub mod lines;
 mod process;
 mod reattach;
 mod send;
+mod steer;
 mod settings;
 mod stream;
 
@@ -135,6 +136,8 @@ pub(crate) struct Rec {
     pub wake_gen: u64,
     /// Which send is waiting on the turn.
     pub send_gen: u64,
+    /// The send that listens to what the CLI says of the lines steered in.
+    pub lifecycle: Option<tokio::sync::mpsc::UnboundedSender<steer::Lifecycle>>,
 }
 
 pub(crate) struct Waiting {

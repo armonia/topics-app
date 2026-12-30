@@ -17,7 +17,7 @@ use topics_server_core::rusqlite::{self, Connection};
 use crate::ports::ThreadPorts;
 
 pub use reads::{load_history, messages_path, restore_tool_calls_from_blocks, LoadOpts, ThreadWindow, MACHINE_TEXT_PREFIXES};
-pub use streams::{ActiveStream, EndStreamOpts, StreamRegistry};
+pub use streams::{ActiveStream, Ended, EndStreamOpts, StreamRegistry};
 pub use writes::Author;
 
 pub type Message = Map<String, Value>;
@@ -75,18 +75,8 @@ impl<'a> Thread<'a> {
         Self { db, ports }
     }
 
-    /// `db.transaction`: nests like the one of `bun:sqlite`.
+    /// `db.transaction`: nests like the one of `bun:sqlite`, and takes the write lock at once.
     pub(crate) fn transaction<T>(&self, work: impl FnOnce() -> Result<T, ThreadError>) -> Result<T, ThreadError> {
-        self.db.execute_batch("SAVEPOINT thread_tx")?;
-        match work() {
-            Ok(value) => {
-                self.db.execute_batch("RELEASE thread_tx")?;
-                Ok(value)
-            }
-            Err(error) => {
-                self.db.execute_batch("ROLLBACK TO thread_tx; RELEASE thread_tx")?;
-                Err(error)
-            }
-        }
+        topics_server_core::write_transaction(self.db, work)
     }
 }

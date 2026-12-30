@@ -40,6 +40,7 @@ import {
   dropNativeViewOpen,
   isNativeViewOpened,
   movingNativeViews,
+  noteNativeViewAsk,
   settleNativeViewOpen,
   takeNativeViewMove,
   installHideOnPageExit,
@@ -93,11 +94,13 @@ import { createWantedEdge, panePollEnv } from '../lib/shell/windowFocus';
 import { useNativePanePause, type PauseState } from './useNativePanePause';
 import { RELEASE_MEDIA_JS, STOP_MEDIA_JS } from '../lib/shell/paneMedia';
 import { parseNavHistory } from './parseNavHistory';
+import { REBUILD_PANE_EVENT } from '../lib/keepTabSeparate';
 import { NO_FAULT, recordPaneOk, recordPaneError, recreatePane, STRUCTURAL_COMMANDS, type FaultState } from '../lib/shell/browserPaneFault';
 import { attemptNativeOpen, settleOpenedView } from '../lib/shell/nativeBrowserOpen';
 import { normalizeUrl } from '@/lib/browserNavUrl';
 import { openLink } from '../lib/openLink';
-import { createPaneId } from '../state/pane/adapters';
+import { createPaneId, newBrowserContextId } from '../state/pane/adapters';
+import { asAgent, isAgentPage, isPageBornMuted, noteAgentPage, notePageBorn, notePagePlace } from '../state/pageAudio';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 
 /** Off-screen X for parking a hidden native view far outside any display — keeps
@@ -358,8 +361,9 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
    * meaningful recovery. Non-structural commands pass through uncounted.
    */
   const paneInvoke = useCallback(
-    (cmd: string, args: Record<string, unknown>): Promise<boolean> =>
-      tauriInvoke(cmd, args).then(
+    (cmd: string, args: Record<string, unknown>): Promise<boolean> => {
+      noteNativeViewAsk(cmd, args);
+      return tauriInvoke(cmd, args).then(
         () => {
           if (STRUCTURAL_COMMANDS.has(cmd)) commitFault(recordPaneOk(faultRef.current));
           return true;
@@ -374,7 +378,8 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
           }
           return false;
         },
-      ),
+      );
+    },
     [commitFault, id],
   );
 
@@ -1050,7 +1055,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
             const { width, height } = parkedView(pendingRectRef.current, {
               remote: remoteDimsRef.current, device: deviceDimsRef.current, canZoom: !pageZoomMissing, last: lastRealSizeRef.current,
             }).rect;
-            return tauriInvoke('browser_open', { id, url: openUrl, x: -100000, y: 0, width: Math.round(width), height: Math.round(height), isolate: true, windowLabel: currentWindowLabel() ?? 'main' }).then(
+            return tauriInvoke('browser_open', { id, url: openUrl, x: -100000, y: 0, width: Math.round(width), height: Math.round(height), isolate: true, windowLabel: currentWindowLabel() ?? 'main', muted: isPageBornMuted(id) }).then(
               (answer) => { owned = settleNativeViewOpen(open, tauriInvoke); return answer; },
               (e: unknown) => { dropNativeViewOpen(open); throw e; },
             );
@@ -1064,6 +1069,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
             // has been closed already. The pane is going away with that close.
             if (!owned) { setLoading(false); resolve(false); return; }
             const opened = settleOpenedView(answer, openUrl, landOn);
+            notePageBorn(id, answer);
             if (opened.navigate) void paneInvoke('browser_navigate', { id, url: openUrl });
             requestedUrlRef.current = opened.url;
             applyOpened(false, opened.url);
@@ -1581,7 +1587,11 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         .then((events) => {
           if (stop) return;
           for (const e of events) {
-            if (e?.url) openLink(e.url, { nearPaneId: createPaneId('browser', id) });
+            if (!e?.url) continue;
+            const contextId = newBrowserContextId();
+            // A page an agent's page opens is the agent's too: born muted.
+            if (isAgentPage(id)) noteAgentPage(contextId, e.url);
+            openLink(e.url, { nearPaneId: createPaneId('browser', id), contextId });
           }
         })
         .catch(() => {});
@@ -1886,7 +1896,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         try {
           const woke = await setNativeVisible(true);
           if (woke) await new Promise((r) => setTimeout(r, 150));
-          return await executeOnFrontWindow(id, tool, args, tauriInvoke, nativeViewUrlRef.current);
+          return await asAgent(id, tool, args, () => executeOnFrontWindow(id, tool, args, tauriInvoke, nativeViewUrlRef.current));
         } finally {
           agentOpsInFlightRef.current -= 1;
           // Last op out re-hides, unless the pane became genuinely visible or
@@ -1926,6 +1936,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
       else void reload();
     };
   });
+  useEffect(() => { notePagePlace(id, url); }, [id, url]);
   // Where the page is reaches the viewers' address bars.
   useEffect(() => {
     hostRef.current?.notePage({ url: url || 'about:blank', title, canGoBack, canGoForward });
@@ -2137,6 +2148,15 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         console.warn(`[tauri-browser] pane ${id}: the view refused to close, label burned, reopening as a new view`),
     });
   }, [id, applyBounds, requestOpenView]);
+
+  // The tab was moved to a store of its own: only a new view can be on it.
+  useEffect(() => {
+    const rebuild = (e: Event) => {
+      if ((e as CustomEvent<{ contextId?: string }>).detail?.contextId === id && openedRef.current) void recreate();
+    };
+    window.addEventListener(REBUILD_PANE_EVENT, rebuild);
+    return () => window.removeEventListener(REBUILD_PANE_EVENT, rebuild);
+  }, [id, recreate]);
 
   // Derive the arrows' enabled state from the real back-forward list (see
   // `parseNavHistory`). Event-driven, not per poll-tick.

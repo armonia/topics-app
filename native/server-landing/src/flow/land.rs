@@ -8,9 +8,9 @@ use topics_server_core::js;
 use super::conflict::Seen;
 use super::nothing::Empty;
 use super::words::*;
-use super::{filled, head, open_steps, owned, text, Flow, LandRunOpts};
+use super::{filled, head, lock, open_steps, owned, text, Flow, LandRunOpts};
 use crate::api::LandOutcome;
-use crate::auto_merge::{land_fallout, AutoMergeResult, CardStatus, DeliverySnapshot, FalloutContext, LandSkipCode, Merged, Skipped};
+use crate::auto_merge::{land_fallout, AutoMergeResult, WORK_UNCLEAR, CardStatus, DeliverySnapshot, FalloutContext, LandSkipCode, Merged, Skipped};
 use crate::github::land_stall::{bar_not_queued_why, clock, land_hand_to_person, StallAnswer};
 use crate::ports::flow::{FlowCards, FlowHost, FlowNote, Merger, Retraction};
 use crate::ports::{BeforeMerge, Card, CardNote, Cards, LandIntent, Thrown};
@@ -60,6 +60,35 @@ impl Flow {
         land_hand_to_person(&hand, &hand, project_id, task_id, why);
     }
 
+    /// A land that cannot read whether the work is still on main closes nothing and
+    /// drops no decision; past the cap a person decides.
+    pub(super) fn wait_for_git(&self, project_id: &str, task_id: &str, automatic_ask: bool) -> Result<(LandOutcome, String), String> {
+        let reason = WORK_UNCLEAR.to_owned();
+        let task = self.task(task_id, Some(project_id));
+        let in_review = task.as_ref().is_some_and(|c| text(c, "status") == Some("review"));
+        if let StallAnswer::GiveUp { rounds, since } = self.unread_stall.round(task_id, in_review, js::now_ms()) {
+            lock(&self.unread_lands).remove(task_id);
+            self.hand_to_person(project_id, task_id, &format!("{WORK_UNCLEAR} dalle {} ({rounds} giri)", clock(since))); // allow-italian: question on the card
+            return Ok((LandOutcome::Skipped, reason));
+        }
+        let Some(task) = task.filter(|_| in_review) else { return Ok((LandOutcome::Skipped, reason)) };
+        // An automatic land is offered once per commit: forgotten, the next sweep offers it again.
+        if automatic_ask || text(&task, "landIntent") == Some("auto") {
+            if let Some(lander) = self.auto_lander() {
+                lander.forget(task_id);
+            }
+        } else {
+            if filled(&task, "landIntent").is_none() {
+                self.ports.cards.set_land_intent(task_id, Some("human"))?;
+            }
+            lock(&self.unread_lands).insert(task_id.to_owned());
+        }
+        let content = format!("Land in attesa: {WORK_UNCLEAR}. La decisione resta, riprovo al prossimo giro."); // allow-italian: note on the card
+        self.ports.cards.add_comment(&FlowNote { task_id, author: "system", kind: Some("service"), content: &content, once: true, ..FlowNote::default() })?;
+        self.publish(project_id, task_id);
+        Ok((LandOutcome::Waiting, reason))
+    }
+
     /// The commit on main, or nothing proven: a missing or failing check is never a yes.
     pub fn land_proof(&self, repo: &str, commit: &str) -> Option<bool> {
         match self.ports.host.confirm_landed_on_main(repo, commit)? {
@@ -76,7 +105,28 @@ impl Flow {
         if self.repairs_main_ci(task_id) {
             return None;
         }
-        self.ports.host.main_red_stop(project_id).ok().flatten()
+        self.main_red_of(project_id).ok().flatten()
+    }
+
+    /// Reads the CI of main and remembers the answer for the cards in review.
+    fn main_red_of(&self, project_id: &str) -> Result<Option<String>, String> {
+        let stop = self.ports.host.main_red_stop(project_id)?;
+        let mut red = lock(&self.red_mains);
+        if stop.is_some() {
+            red.insert(project_id.to_owned());
+        } else {
+            red.remove(project_id);
+        }
+        Ok(stop)
+    }
+
+    /// Reads again only the mains known red: they turn green with nobody asking for a land.
+    pub(super) fn refresh_red_mains(&self) {
+        let red: Vec<String> = lock(&self.red_mains).iter().cloned().collect();
+        for project_id in red {
+            // An unreadable CI leaves it red.
+            let _ = self.main_red_of(&project_id);
+        }
     }
 
     /// `Err` is what Bun throws: the queue ticket carries it.
@@ -101,8 +151,8 @@ impl Flow {
         let to_merge = owned(&task, "deliveryCommit");
         // Already on main beats the unmeasured-delivery gate: nothing left to measure.
         if let Some(commit) = to_merge.as_deref().filter(|c| !c.is_empty()) {
-            if let Some(reason) = self.settle_if_already_landed(merger.as_ref(), project_id, task_id, commit)? {
-                return Ok(result(LandOutcome::Landed, reason));
+            if let Some((outcome, reason)) = self.settle_if_already_landed(merger.as_ref(), project_id, task_id, commit, opts.recheck.is_some())? {
+                return Ok(result(outcome, reason));
             }
         }
         if let Some(unmeasured) = self.unmeasured_stop(project_id, task_id, opts.force) {
@@ -197,6 +247,10 @@ impl Flow {
             _ => None,
         };
         let code = skipped.and_then(|s| s.code);
+        if code == Some(LandSkipCode::WorkUnclear) {
+            let (outcome, reason) = self.wait_for_git(project, task, run.opts.recheck.is_some())?;
+            return Ok(result(outcome, reason));
+        }
         // The automatic land stopped itself right before the merge: nobody pressed "Landa".
         if code == Some(LandSkipCode::AutoLandStopped) {
             let reason = skipped.map(|s| s.reason.clone()).unwrap_or_default();
@@ -251,10 +305,11 @@ impl Flow {
                 }
                 push_failure = self.close_landed(merger, run, merged, proof)?;
             }
-            AutoMergeResult::Nothing { on_main, .. } => {
-                let verified_empty = on_main.is_some() || self.branch_has_no_own_commits(task);
+            AutoMergeResult::Nothing { on_main, empty_against_main, undone_on_main, .. } => {
+                // A branch delivered by a node has no checkout here: the land's own reading of the repo answers for it.
+                let verified_empty = !undone_on_main && (on_main.is_some() || *empty_against_main || self.branch_has_no_own_commits(task));
                 self.ports.host.reap_after_land(task, "nothing")?;
-                let reason = if on_main.is_some() { "il commit consegnato ha sui suoi file lo stesso contenuto di main" } else { "il ramo non porta commit che main non abbia" }; // allow-italian: reason on the card
+                let reason = if *undone_on_main { "il commit consegnato è entrato su main e poi è stato annullato" } else if on_main.is_some() { "il commit consegnato ha sui suoi file lo stesso contenuto di main" } else { "il ramo non porta commit che main non abbia" }; // allow-italian: reason on the card
                 let empty = Empty { automatic: run.opts.recheck.is_some(), verified_empty, signer: run.opts.signer.as_deref(), landed_on: on_main.as_ref().map(|o| o.commit.as_str()) };
                 self.settle_nothing(project, task, reason, &empty);
                 if let Some(on) = on_main {

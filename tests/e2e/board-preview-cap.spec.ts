@@ -268,7 +268,7 @@ test.describe("Kanban — il tetto dell'anteprima è un rapporto", () => {
       // La stessa forma in una colonna di LAVORO e in REVIEW: sono le due
       // larghezze fra cui il vecchio tetto fisso divergeva di più.
       await seedTask(request, `forma: ${s.key} (todo)`, "todo", file);
-      await seedTask(request, `forma: ${s.key} (review)`, "review", file);
+      await seedTask(request, `forma: ${s.key} (backlog)`, "backlog", file);
     }
   });
 
@@ -385,7 +385,7 @@ test.describe("Kanban — il tetto dell'anteprima è un rapporto", () => {
           `${phase} · ${b.status} · ${b.shape}: ${Math.round(b.boxW)}×${Math.round(b.boxH)} = ${(b.boxH / b.boxW).toFixed(2)}`,
         );
       }
-      for (const col of ["todo", "review"] as const) {
+      for (const col of ["todo", "backlog"] as const) {
         shots[phase][col] = {};
         for (const s of SHAPES) {
           const card = page.locator("[data-task-card]", { hasText: `forma: ${s.key} (${col})` }).first();
@@ -403,7 +403,7 @@ test.describe("Kanban — il tetto dell'anteprima è un rapporto", () => {
     const OUT: Record<string, string> = {};
     for (const [col, size, title] of [
       ["todo", { width: 1400, height: 620 }, "colonna di lavoro (miniatura 248px)"],
-      ["review", { width: 1400, height: 820 }, "colonna review (card 474px, miniatura ferma a 380px)"],
+      ["backlog", { width: 1400, height: 820 }, "colonna backlog (in review l'anteprima sta nella scheda)"],
     ] as const) {
       expect(size.height / size.width).toBeLessThanOrEqual(PREVIEW_CARD_MAX_RATIO);
       const strip = await page.context().newPage();
@@ -417,7 +417,7 @@ test.describe("Kanban — il tetto dell'anteprima è un rapporto", () => {
           ${(["prima", "dopo"] as const).map((phase) => `
             <div style="display:flex;gap:20px;align-items:flex-start;padding:10px 18px">
               <div style="width:58px;font-size:14px;font-weight:600;color:${phase === "prima" ? "#f87171" : "#34d399"};padding-top:16px">${phase.toUpperCase()}</div>
-              ${SHAPES.map((s) => `<div><div style="font-size:11px;color:#9ca3af;margin-bottom:4px">${s.key} ${s.w}×${s.h}</div><img src="${shots[phase][col][s.key]}" style="display:block;width:${col === "review" ? 380 : 250}px"></div>`).join("")}
+              ${SHAPES.map((s) => `<div><div style="font-size:11px;color:#9ca3af;margin-bottom:4px">${s.key} ${s.w}×${s.h}</div><img src="${shots[phase][col][s.key]}" style="display:block;width:${col === "backlog" ? 380 : 250}px"></div>`).join("")}
             </div>`).join("")}
         </body>`,
       );
@@ -443,7 +443,7 @@ test.describe("Kanban — il tetto dell'anteprima è un rapporto", () => {
           ${(["prima", "dopo"] as const).map((phase) => `
             <div style="flex:1">
               <div style="font-size:22px;font-weight:700;color:${phase === "prima" ? "#f87171" : "#34d399"};margin-bottom:8px">${phase.toUpperCase()}</div>
-              <img src="${shots[phase]["review"]["alta"]}" style="display:block;width:100%">
+              <img src="${shots[phase]["backlog"]["alta"]}" style="display:block;width:100%">
             </div>`).join("")}
         </div>
       </body>`,

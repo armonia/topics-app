@@ -118,8 +118,13 @@ impl ReviewDoors for Script {
     fn false_main_claims(&mut self, _: &ScheduledReviewCard) -> Result<Option<Vec<String>>, String> {
         self.door("falseMainClaims")
     }
-    fn on_main(&mut self, _: &ScheduledReviewCard) -> Result<Option<bool>, String> {
-        self.door("onMain")
+    fn on_main(&mut self, _: &ScheduledReviewCard) -> Result<Option<OnMain>, String> {
+        let said: Option<Value> = self.door("onMain")?;
+        Ok(said.as_ref().and_then(OnMain::from_word))
+    }
+    fn outside_main(&mut self, _: &ScheduledReviewCard) -> Result<BranchRest, String> {
+        let said: Value = self.door("outsideMain")?;
+        Ok(BranchRest::from_word(&said))
     }
     fn bounced_before(&mut self, _: &ScheduledReviewCard) -> Option<String> {
         self.trace.push(json!(["bouncedBefore"]));

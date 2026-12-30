@@ -1,0 +1,82 @@
+[
+  {
+    "component": "client/src/components/Browser/PageSoundButton.tsx",
+    "widths": {
+      "375": "tab-on-375-light.jpg",
+      "768": "window-on-768-light.jpg",
+      "1440": "window-on-1440-light.jpg",
+      "3440": "window-on-3440-light.jpg"
+    },
+    "reference": "window-before-1440-light.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/TopicBrowserWindow.tsx",
+    "widths": {
+      "375": "tab-on-375-light.jpg",
+      "768": "window-on-768-light.jpg",
+      "1440": "window-on-1440-light.jpg",
+      "3440": "window-on-3440-light.jpg"
+    },
+    "reference": "window-before-1440-light.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/DomCoBrowse.tsx",
+    "widths": {
+      "375": "tab-on-375-light.jpg",
+      "768": "window-on-768-light.jpg",
+      "1440": "window-on-1440-light.jpg",
+      "3440": "window-on-3440-light.jpg"
+    },
+    "reference": "window-before-1440-light.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/RemoteBrowserPanel.tsx",
+    "widths": {
+      "375": "tab-on-375-light.jpg",
+      "768": "window-on-768-light.jpg",
+      "1440": "window-on-1440-light.jpg",
+      "3440": "window-on-3440-light.jpg"
+    },
+    "reference": "window-before-1440-light.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicItem.tsx",
+    "widths": {
+      "375": "tab-on-375-light.jpg",
+      "768": "window-on-768-light.jpg",
+      "1440": "window-on-1440-light.jpg",
+      "3440": "window-on-3440-light.jpg"
+    },
+    "reference": "window-before-1440-light.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/BrowserTabChrome.tsx",
+    "widths": {
+      "375": "tab-on-375-light.jpg",
+      "768": "tab-on-768-light.jpg",
+      "1440": "tab-on-1440-light.jpg",
+      "3440": "tab-on-3440-light.jpg"
+    },
+    "reference": "tab-before-1440-light.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/PaneTabBar.tsx",
+    "widths": {
+      "375": "tab-on-375-light.jpg",
+      "768": "tab-on-768-light.jpg",
+      "1440": "tab-on-1440-light.jpg",
+      "3440": "tab-on-3440-light.jpg"
+    },
+    "reference": "tab-before-1440-light.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/TabSheetBody.tsx",
+    "widths": {
+      "375": "tab-on-375-light.jpg",
+      "768": "tab-on-768-light.jpg",
+      "1440": "tab-on-1440-light.jpg",
+      "3440": "tab-on-3440-light.jpg"
+    },
+    "reference": "tab-before-1440-light.jpg"
+  }
+]

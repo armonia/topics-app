@@ -99,7 +99,7 @@ pub struct NativeCommand {
     pub command: String,
     pub started_at: i64,
     pub on_freeze: Box<dyn Fn() + Send + Sync>,
-    pub on_thaw: Box<dyn Fn(u64) + Send + Sync>,
+    pub on_thaw: Box<dyn Fn(u64, topics_server_shared::server::freeze_cause::FreezeCause) + Send + Sync>,
 }
 
 pub trait CommandRegistry: Send + Sync {
@@ -186,8 +186,8 @@ pub trait EngineHost: Send + Sync {
     fn is_credit_exhausted(&self, status: u16, body: &str) -> bool;
     /// `detectUserInputRequest` of `providers/ask-user-detector.ts`.
     fn detect_user_input_request(&self, name: &str, input: &serde_json::Value) -> Option<serde_json::Value>;
-    /// `extractPrimaryToolArg(buf, { open: true })` of `providers/partial-tool-input.ts`: key and value.
-    fn extract_primary_tool_arg(&self, buffer: &str) -> Option<(String, String)>;
+    /// `extractPartialToolArgs` of `providers/partial-tool-input.ts`: what a call still being written can show.
+    fn extract_partial_tool_args(&self, name: &str, buffer: &str) -> Option<serde_json::Map<String, serde_json::Value>>;
     /// `PARTIAL_ARGS_EMIT_MS` of `providers/partial-tool-input.ts`.
     fn partial_args_emit_ms(&self) -> u64 {
         50
@@ -289,6 +289,8 @@ pub struct SecurityOutput {
 pub trait SecurityCli: Send + Sync {
     /// 5 s deadline (`spawnSync`).
     fn run_sync(&self, args: &[String]) -> SecurityOutput;
+    /// `run_sync` with `input` on stdin: how a secret stays out of argv.
+    fn run_sync_with_input(&self, args: &[String], input: &str) -> SecurityOutput;
     /// 5 s deadline without blocking the runtime (`server/lib/bounded-spawn.ts`).
     async fn run(&self, args: &[String]) -> SecurityOutput;
 }
@@ -347,6 +349,8 @@ pub struct Attached {
     pub alive: bool,
     pub missing: bool,
     pub exit_code: Option<i64>,
+    /// The bytes the broker has stored, also when it could not read them back.
+    pub end_offset: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -379,6 +383,10 @@ pub trait Broker: Send + Sync {
     fn detach(&self, id: &str);
     /// `attachWhole`: replays the store from `offset` into the sink, then follows.
     async fn attach_whole(&self, id: &str, offset: u64, tries: Option<u32>) -> Result<Attached, String>;
+    /// `attach` in one attempt: a probe, which never recycles the socket every other turn is on.
+    async fn attach_probe(&self, id: &str, offset: u64) -> Result<Attached, String> {
+        self.attach_whole(id, offset, Some(1)).await
+    }
     async fn has_live_session(&self, id: &str) -> Result<bool, String>;
     async fn list(&self) -> Result<Vec<BrokerSession>, String>;
     /// The pid of the process under `id`; `None` where the broker cannot say.
@@ -595,6 +603,12 @@ pub trait NativeHost: Send + Sync {
     }
     fn reopen(&self, _topic: &Topic) -> Option<Result<(), HostError>> {
         None
+    }
+    /// Brings back the checkout of an archived chat, if it was taken away. It
+    /// can take minutes (the project's line of worktrees), so it is called
+    /// BEFORE the sub-agents' turn is taken; [`Self::reopen`] then finds it there.
+    fn restore_folder(&self, _topic: &Topic) -> Result<(), HostError> {
+        Ok(())
     }
     fn background_work(&self, _session_key: &str) -> bool {
         false

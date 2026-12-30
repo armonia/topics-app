@@ -316,6 +316,7 @@ pub(super) struct Host {
     pub consumed_forks: Mutex<Vec<String>>,
     pub ended_asks: Mutex<Vec<String>>,
     pub api_down: Mutex<Vec<&'static str>>,
+    pub steer: Mutex<Option<topics_server_chat::api::TurnSteer>>,
 }
 
 impl Host {
@@ -426,13 +427,16 @@ impl EngineHost for Host {
     fn declared_windows(&self, _: &[String]) -> BTreeMap<String, u64> {
         BTreeMap::new()
     }
+    fn turn_steer(&self) -> Option<topics_server_chat::api::TurnSteer> {
+        lock(&self.steer).clone()
+    }
 }
 
 impl InputHost for Host {
     fn partial_args_emit_ms(&self) -> i64 {
         50
     }
-    fn extract_primary_tool_arg(&self, _: &str) -> Option<(String, String)> {
+    fn extract_partial_tool_args(&self, _: &str, _: &str) -> Option<serde_json::Map<String, Value>> {
         None
     }
     fn detect_user_input_request(&self, name: &str, input: &Value) -> Option<Value> {

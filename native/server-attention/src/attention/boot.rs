@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 
+use super::card_sync::first_question;
 use super::store::BootReader;
 use crate::api::{terminal_id_of_subject, topic_id_of_subject};
 use crate::ports::BootSources;
@@ -27,7 +28,8 @@ impl DbBootReader<'_> {
     fn waiting_cards(&self) -> rusqlite::Result<Vec<Value>> {
         let mut statement = self.db.prepare(
             "SELECT id, project_id, text, status, dispatch_error, review_at, updated_at FROM tasks
-              WHERE archived = 0 AND (status = 'review' OR (status = 'backlog' AND dispatch_state IN ('failed', 'blocked', 'waited_out')))",
+              WHERE archived = 0 AND (status = 'review' OR (status = 'backlog' AND dispatch_state IN ('failed', 'blocked', 'waited_out'))
+                OR (status != 'done' AND id IN (SELECT task_id FROM open_questions WHERE status = 'open')))",
         )?;
         let rows = statement
             .query_map([], |r| {
@@ -72,6 +74,8 @@ impl BootReader for DbBootReader<'_> {
             if r["status"] == "review" {
                 let since = if r["reviewAt"].is_null() { &r["updatedAt"] } else { &r["reviewAt"] };
                 out.push(json!({ "taskId": id, "status": "review", "since": since, "projectId": r["projectId"], "title": title }));
+            } else if let Some((at, asked)) = first_question(self.db, id) {
+                out.push(json!({ "taskId": id, "status": "question", "since": at, "detail": asked, "projectId": r["projectId"], "title": title }));
             } else if reason == "parked" {
                 out.push(json!({ "taskId": id, "status": "parked", "since": r["updatedAt"], "detail": r["dispatchError"], "projectId": r["projectId"], "title": title }));
             }

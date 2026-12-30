@@ -9,6 +9,7 @@ use tokio::sync::{oneshot, watch, Notify};
 use topics_server_core::js;
 
 use super::process::killed_cause;
+use super::steer::Steering;
 use super::{aborted, emit, now, ClaudeCodeProvider, Inner, Queued, Rec, State, Waiting};
 use crate::api::{AbortReason, Error, SendOptions, Sink};
 use crate::provider::events::invoked_command_name;
@@ -253,9 +254,9 @@ impl Inner {
         self.start_heartbeat(rec);
         // A turn in flight is not idle.
         self.clear_inactivity(rec);
+        // The flag stays up until the line is written: a turn that stops first still owes the recap.
         let mut prologue = None;
         if rec.pp.needs_history_replay {
-            rec.pp.needs_history_replay = false;
             prologue = self.recap_prologue(&rec.pp.session_key);
         }
         let content = user_turn::build_user_turn_content(&message.text, prologue.as_deref(), message.slash_context.as_deref());
@@ -305,6 +306,7 @@ impl Inner {
                 rec.pp.pending_send = Some(tx);
                 // A notification seen before this send belongs to no turn of ours.
                 rec.pp.notification_turn_pending = false;
+                rec.pp.needs_history_replay = false;
                 rec.pp.io.write_stdin(&input, message.row_id.as_deref());
                 true
             });
@@ -313,15 +315,33 @@ impl Inner {
             }
 
             let settled = |done: Result<Result<String, Error>, oneshot::error::RecvError>| done.unwrap_or_else(|_| Err(Error("ABORTED".into())));
+            // A message written in this chat from here joins the turn at its next tool boundary.
+            let mut steering = if expired { None } else { Steering::open(self, key, id) };
             let outcome = if expired {
                 Err(Error("TIMEOUT".into()))
             } else {
-                tokio::select! {
-                    biased;
-                    done = rx => settled(done),
-                    () = &mut timeout => Err(Error("TIMEOUT".into())),
+                tokio::pin!(rx);
+                loop {
+                    tokio::select! {
+                        biased;
+                        said = async { steering.as_mut().map(Steering::next).expect("steering").await }, if steering.is_some() => {
+                            if let Some(steering) = &mut steering {
+                                steering.heard(said);
+                            }
+                        }
+                        done = &mut rx => break settled(done),
+                        () = &mut timeout => break Err(Error("TIMEOUT".into())),
+                    }
                 }
             };
+            if let Some(steering) = steering {
+                let stopped = match &outcome {
+                    Err(err) if err.0 == "ABORTED" => self.with(id, |_, rec| rec.pp.abort_reason).flatten(),
+                    Err(_) => Some(AbortReason::Watchdog),
+                    Ok(_) => None,
+                };
+                steering.close(self, id, stopped).await;
+            }
             let failure = match outcome {
                 Ok(_) => None,
                 Err(err) => {

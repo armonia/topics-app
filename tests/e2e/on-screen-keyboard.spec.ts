@@ -103,7 +103,7 @@ test("KEYBOARD-02: a phone turned on its side and back still sees its keyboard",
   await page.setViewportSize({ width: 874, height: 402 });
   await expect(field).toBeVisible();
   await page.setViewportSize({ width: 390, height: 812 });
-  await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible();
+  await expect(page.getByTestId("mobile-pane-title")).toBeVisible();
   await viewport(page, { height: 409 });
   await expect.poll(async () => (await edges(field)).bottom).toBeLessThanOrEqual(409);
 });
@@ -112,10 +112,12 @@ test("KEYBOARD-03: fingers zooming in and a hardware keyboard reserve nothing", 
   const field = await openChat(page);
   const rest = await edges(field);
   await viewport(page, { height: 406, scale: 2 });
-  await expect(page.getByTestId("mobile-chrome-bar"), "zoomed, the bottom row stays").toBeVisible();
+  // Said by the app itself: a chat has no bottom row to look at (MOBILE-CHROME-17).
+  const keyboard = page.locator('html[data-keyboard="open"]');
+  await expect(keyboard, "a zoom is no keyboard").toHaveCount(0);
   expect(await edges(field)).toEqual(rest);
   await viewport(page, { height: 797 });
-  await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible();
+  await expect(keyboard).toHaveCount(0);
   expect(await edges(field)).toEqual(rest);
 });
 

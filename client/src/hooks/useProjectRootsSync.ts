@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { projectsApi } from '../lib/api';
 import { setProjectRootSources } from '../state/projectRoots';
-import { setArchivedProjects, setRegisteredProjects } from '../state/archivedProjects';
+import { setArchivedProjects, setListedProjects, setProjectPaths, setRegisteredProjects } from '../state/archivedProjects';
 import type { Project, Worktree, WSMessage } from '../types';
 
 export function useProjectRootsSync(args: {
@@ -28,7 +28,10 @@ export function useProjectRootsSync(args: {
       .then((r) => {
         if (!alive) return;
         setProjects(r.projects ?? []);
-        setRegisteredProjects((r.projects ?? []).filter((p) => !p.archived).map((p) => p.path));
+        const live = (r.projects ?? []).filter((p) => !p.archived);
+        setRegisteredProjects(live.map((p) => p.path));
+        setListedProjects(live.filter((p) => p.listed).map((p) => p.path));
+        setProjectPaths(Object.fromEntries(live.map((p) => [p.id, p.path])));
       })
       // Without the registry the server's answer and the remembered roots still place the folders.
       .catch((err) => console.warn('[projectRoots] projects unavailable', err));

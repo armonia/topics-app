@@ -47,11 +47,15 @@ export function createLateCommentGate(
   const requeued = new Set<string>();
 
   return {
-    /** Cancels the run and requeues the card after a person's late comment; true when the slot was freed. */
-    async requeue(taskId: string, node: NodeSlot): Promise<boolean> {
+    /**
+     * Cancels the run and requeues the card after a person's late comment, or (`answersWait`) for answers this node
+     * cannot take into the live run; true when the slot was freed.
+     */
+    async requeue(taskId: string, node: NodeSlot, answersWait = false): Promise<boolean> {
       const got = svc.get(taskId);
       // A delegated run is cancelled and relaunched with the same brief, so it would never carry the comment.
-      if (node.delegation || !node.briefedAt || !hasLatePersonComment(got?.comments ?? [], node.briefedAt)) return false;
+      if (node.delegation) return false;
+      if (!answersWait && (!node.briefedAt || !hasLatePersonComment(got?.comments ?? [], node.briefedAt))) return false;
       // A person who pressed Stop parked the card on purpose; a NEW late comment on an already-parked
       // card must not relaunch it either — Stop is a standing decision, not a brief to answer.
       if (isParked(got?.task)) return false;

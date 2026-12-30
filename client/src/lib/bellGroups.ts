@@ -4,12 +4,17 @@
  * `bellLayout`: five rows on top, the rest of what waits in folded groups,
  * everything that asks nothing under «Other», the finished chats in History.
  */
-import type { NeedsYouRow } from '../../../shared/needs-you';
+import { isStaleWait, type NeedsYouRow } from '../../../shared/needs-you';
+import { waitsBesideQuestions, type TurnCard } from '../../../shared/person-turns';
+import type { BoardTask } from './board';
 import type { HealthProblem } from '../../../shared/agents-health';
 import type { OpenQuestion } from '../../../shared/open-questions';
 import { noticeTypeOfSubject } from '../../../shared/notice-routing';
+import type { WaitOnPerson } from '../../../shared/waits-on-person';
+import type { CardReviewPlace } from '../../../shared/review-place-field';
+import { waitsOnPerson } from './waitsOnPerson';
 import type { Topic } from '../types';
-import type { InboxItem } from './inboxModel';
+import { isFailedRound, type InboxItem } from './inboxModel';
 import {
   firingAlerts, quotaLines, servicesDown, waitingItems,
   type AccountEvent, type Contradiction, type FailedJob, type FiringAlert, type QuotaLine, type ServiceDown, type WaitingItem,
@@ -19,9 +24,9 @@ import { machineAlerts, quotaOutlooks, type MachineAlert, type QuotaOutlook } fr
 import type { AutomationWait } from './hubGates';
 
 /** The groups that make the number, in the order they are drawn. */
-export const COUNTED_GROUPS = ['blocked', 'account', 'ask', 'irreversible', 'chat', 'visual', 'recent'] as const;
+export const COUNTED_GROUPS = ['blocked', 'failed', 'account', 'ask', 'irreversible', 'chat', 'visual', 'decisions', 'recent'] as const;
 /** The groups under «Other», which ask nothing now. */
-export const OTHER_GROUPS = ['decisions', 'stale', 'cards', 'broken', 'automations', 'look', 'quota', 'system'] as const;
+export const OTHER_GROUPS = ['stale', 'cards', 'broken', 'automations', 'look', 'quota', 'system'] as const;
 export type OtherGroupKey = (typeof OTHER_GROUPS)[number];
 export type BellGroupKey = (typeof COUNTED_GROUPS)[number] | OtherGroupKey;
 
@@ -46,21 +51,31 @@ export type BellEntry =
   | { source: 'health'; key: string; problem: HealthProblem }
   | { source: 'card'; key: string; card: BellCard }
   | { source: 'needs-you'; key: string; row: NeedsYouRow }
-  | { source: 'open-question'; key: string; question: OpenQuestion; chatName: string; sessionKey: string };
+  | { source: 'open-question'; key: string; question: OpenQuestion; chatName: string; sessionKey: string; card?: { id: string; projectId: string } };
 
-/** An open question with the chat it was asked in: what the bell lists and answers. */
-export interface BellOpenQuestion { question: OpenQuestion; chatName: string; sessionKey: string }
+/** An open question with the chat it was asked in, or the card (`chatName` is then its title): what the bell lists and answers. */
+export interface BellOpenQuestion { question: OpenQuestion; chatName: string; sessionKey: string; card?: { id: string; projectId: string } }
 
 /**
  * The open questions whose chat is still here. The chat is read by its id, the
  * key of the map: searching the map's values copied all of it (16,000 topics,
  * 135 KB) once per question at every topic change.
+ *
+ * The ones of a card come from the card (`questionsOfCards`): its chat can be on another machine.
  */
 export function questionsOfLiveChats(questions: readonly OpenQuestion[], topics: Readonly<Record<string, Topic>>): BellOpenQuestion[] {
   return questions.flatMap((question): BellOpenQuestion[] => {
+    if (question.taskId) return [];
     const chat = topics[question.topicId];
     return chat && !chat.archived ? [{ question, chatName: chat.name, sessionKey: chat.sessionKey }] : [];
   });
+}
+
+/** What the cards ask while their agents work, by the card the board draws them on. */
+export function questionsOfCards(cards: readonly Pick<BoardTask, 'id' | 'projectId' | 'text' | 'archived' | 'assignedTopicId' | 'openQuestions'>[]): BellOpenQuestion[] {
+  return cards.flatMap((c) => (c.archived ? [] : c.openQuestions ?? []).map((question): BellOpenQuestion => ({
+    question, chatName: c.text, sessionKey: c.assignedTopicId ? `topic:${c.assignedTopicId.slice(0, 8)}` : '', card: { id: c.id, projectId: c.projectId },
+  })));
 }
 
 /** What the hub contributes to the bell; every list empty when there is no hub. */
@@ -134,6 +149,10 @@ export interface BellCard {
   archived: boolean;
   humanAsk?: string;
   humanAskClass?: string | null;
+  /** Whether the card is the person's: the server's answer, the one the board and its badge read. */
+  reviewPlace?: CardReviewPlace;
+  waitOnPerson?: WaitOnPerson | null;
+  openQuestions?: TurnCard['openQuestions'];
   reviewAt: string | null;
   assignedTopicId?: string | null;
 }
@@ -150,14 +169,19 @@ export interface BellLayout {
 
 /** How many rows are on top, with their actions. */
 export const BELL_TOP = 5;
-/** A hub item older than this, with no deadline ahead, asks «still valid?» instead of counting. */
-export const STALE_AFTER_MS = 7 * 86_400_000;
 /** A deadline this near goes first. */
 const DUE_SOON_MS = 48 * 3_600_000;
 
-/** The question classes of a card in review that wait for the person, in the order they rank. */
+/** The order of the cards in review that wait for the person, by the class of their question. WHO waits is the field's to say. */
 const CARD_RANK: Record<string, number> = { money: 2, people: 3, public: 4, irreversible: 5, visual: 7 };
-const RANK = { due: 0, blocked: 1, account: 1.5, chat: 6, hub: 8 } as const;
+const RANK = { due: 0, blocked: 1, account: 1.5, chat: 6, decision: 7.5, hub: 8 } as const;
+
+/** Where a card that waits for the person goes, and how early. */
+function placeOfCard(askClass: string | null | undefined): { group: BellGroupKey; rank: number } {
+  const rank = CARD_RANK[askClass ?? ''];
+  if (rank === undefined) return { group: 'decisions', rank: RANK.decision };
+  return { group: rank <= CARD_RANK.public! ? 'ask' : askClass === 'visual' ? 'visual' : 'irreversible', rank };
+}
 
 interface Counted { entry: BellEntry; group: BellGroupKey; rank: number; due: number | null; since: number }
 
@@ -195,16 +219,20 @@ function compareCounted(a: Counted, b: Counted): number {
 /** The waits read from Topics and the hub; each thing once, whatever number of sources says it. */
 function countedOf(
   waiting: readonly InboxItem[],
+  failedRounds: readonly InboxItem[],
   hub: BellHub,
   cards: readonly BellCard[],
   openQuestions: readonly BellOpenQuestion[],
   now: number,
 ): Counted[] {
   const out: Counted[] = [];
-  const blocked = waiting.filter((item) => item.kind !== 'job' && stopsTheTurn(item));
-  const blockedCards = new Set(blocked.filter((item) => item.kind === 'card').map((item) => item.id));
   const cardsById = new Map(cards.map((c) => [c.id, c]));
+  // A card that only asks while it works stops nobody: its questions are the rows, below.
+  const goesOn = (item: InboxItem) => item.kind === 'card' && !!cardsById.get(item.id)?.openQuestions?.some((q) => q.question === item.detail);
+  const blocked = waiting.filter((item) => stopsTheTurn(item) && !goesOn(item));
+  const blockedCards = new Set(blocked.filter((item) => item.kind === 'card').map((item) => item.id));
   for (const item of blocked) out.push({ entry: topicsEntry(item), group: 'blocked', rank: RANK.blocked, due: null, since: item.since });
+  for (const item of failedRounds) out.push({ entry: topicsEntry(item), group: 'failed', rank: RANK.blocked, due: null, since: item.since });
   for (const a of hub.automations.filter((w) => w.gate)) out.push({ entry: automationEntry(a), group: 'blocked', rank: RANK.blocked, due: null, since: a.since ?? LATEST });
 
   // The same words already said for a chat: a blocked row of it, or the question of the card it works on.
@@ -216,30 +244,33 @@ function countedOf(
   for (const event of hub.accounts.filter(asksForLogin)) out.push({ entry: accountEntry(event), group: 'account', rank: RANK.account, due: null, since: event.at });
   const counted = new Set(blockedCards);
   for (const card of cards) {
-    const rank = CARD_RANK[card.humanAskClass ?? ''];
-    if (card.archived || card.status !== 'review' || !card.humanAsk || rank === undefined || blockedCards.has(card.id)) continue;
+    if (card.archived || card.status !== 'review' || !waitsOnPerson(card) || blockedCards.has(card.id)) continue;
     counted.add(card.id);
-    if (card.assignedTopicId) said.add(`${card.assignedTopicId}\n${sameWords(card.humanAsk)}`);
-    const group: BellGroupKey = rank <= CARD_RANK.public! ? 'ask' : card.humanAskClass === 'visual' ? 'visual' : 'irreversible';
-    out.push({ entry: cardEntry(card), group, rank, due: null, since: msOf(card.reviewAt) });
+    if (!waitsBesideQuestions(card)) continue;
+    const asked = (card.reviewPlace?.section === 'you' && card.reviewPlace.reason.vars.question) || card.humanAsk;
+    if (card.assignedTopicId && asked) said.add(`${card.assignedTopicId}\n${sameWords(asked)}`);
+    out.push({ entry: cardEntry(card), ...placeOfCard(card.humanAskClass), due: null, since: msOf(card.reviewAt) });
+  }
+  // A step in review: the board's list holds mother cards only, so its row is what says it waits.
+  for (const item of waiting) {
+    if (item.kind === 'card' && item.reason === 'review' && !cardsById.has(item.id)) out.push({ entry: topicsEntry(item), ...placeOfCard(null), due: null, since: item.since });
   }
   for (const o of openQuestions) {
     if (said.has(`${o.question.topicId}\n${sameWords(o.question.question)}`)) continue;
     out.push({
-      entry: { source: 'open-question', key: `open-question:${o.question.id}`, question: o.question, chatName: o.chatName, sessionKey: o.sessionKey },
-      group: 'chat', rank: RANK.chat, due: null, since: msOf(o.question.createdAt),
+      entry: { source: 'open-question', key: `open-question:${o.question.id}`, ...o },
+      ...(o.card ? placeOfCard(o.question.class) : { group: 'chat', rank: RANK.chat }), due: null, since: msOf(o.question.createdAt),
     });
   }
   for (const item of hub.waiting) {
-    if (isStale(item, now) || (item.taskId && counted.has(item.taskId))) continue;
+    if (isStaleWait(item, now) || (item.taskId && counted.has(item.taskId))) continue;
     out.push({ entry: waitingEntry(item), group: 'recent', rank: RANK.hub, due: item.due, since: item.since ?? LATEST });
   }
   return out.map((c) => (c.due !== null && c.due - now <= DUE_SOON_MS ? { ...c, rank: RANK.due } : c));
 }
 
-export function isStale(item: Pick<WaitingItem, 'since' | 'due'>, now: number): boolean {
-  return item.since !== null && now - item.since > STALE_AFTER_MS && !(item.due !== null && item.due > now);
-}
+/** The phone's badge leaves the same ones out (`countsOnBell`). */
+export { isStaleWait as isStale };
 
 /**
  * THE RULE of the bell, whole: who counts, who is on top, in which group the
@@ -258,9 +289,13 @@ export function bellLayout(input: {
   health?: readonly HealthProblem[];
 }): BellLayout {
   const { model, hub, cards, now = Date.now(), needsYou = null, openQuestions = [], health = [] } = input;
-  let counted = countedOf(needsYou ? [] : model.waiting, needsYou ? NO_HUB : hub, needsYou ? [] : cards, openQuestions, now);
-  if (needsYou) {
-    counted = [...counted, ...needsYou.map((row): Counted => ({
+  // The list has the questions too: here they are the rows one answers from.
+  const listed = needsYou?.filter((row) => !row.key.startsWith('question:'));
+  // An automation stopped on the person's ok is not in the needs-you list: it is read here in either mode.
+  const failedRounds = model.finished.filter(isFailedRound);
+  let counted = countedOf(needsYou ? model.waiting.filter((i) => i.kind === 'job') : model.waiting, failedRounds, needsYou ? NO_HUB : hub, needsYou ? [] : cards, openQuestions, now);
+  if (listed) {
+    counted = [...counted, ...listed.map((row): Counted => ({
       entry: { source: 'needs-you', key: row.key, row }, group: 'blocked', rank: RANK.hub, due: row.due, since: row.since ?? LATEST,
     }))];
   }
@@ -271,18 +306,16 @@ export function bellLayout(input: {
     .filter((g) => g.entries.length > 0);
 
   const review = needsYou ? [] : cards.filter((c) => !c.archived && c.status === 'review' && !counted.some((n) => n.entry.key === `card:${c.id}` || n.entry.key === `task:${c.id}`));
-  const isDecision = (c: BellCard) => !!c.humanAsk && c.humanAskClass === 'decision';
   const budget = hub.alerts.filter((a) => a.source === PROJECT_BUDGET_SOURCE);
   const pace = hub.alerts.filter((a) => a.source !== PROJECT_BUDGET_SOURCE);
-  const broken = (item: InboxItem) => noticeTypeOfSubject(item.subject, 'finished') === 'broken';
+  const broken = (item: InboxItem) => !isFailedRound(item) && noticeTypeOfSubject(item.subject, 'finished') === 'broken';
   const rows: Record<OtherGroupKey, BellEntry[]> = {
-    decisions: review.filter(isDecision).map(cardEntry),
-    stale: needsYou ? [] : hub.waiting.filter((i) => isStale(i, now)).sort((a, b) => a.since! - b.since!).map(waitingEntry),
-    cards: review.filter((c) => !isDecision(c)).map(cardEntry),
+    stale: needsYou ? [] : hub.waiting.filter((i) => isStaleWait(i, now)).sort((a, b) => a.since! - b.since!).map(waitingEntry),
+    cards: review.map(cardEntry),
     broken: [
       ...hub.failed.map((job): BellEntry => ({ source: 'failed', key: `job:${job.key}`, job })),
       // A scheduled job that broke three times in a row (R24) sits with the other failures.
-      ...[...model.waiting.filter((i) => i.kind === 'job'), ...model.finished.filter(broken)].map(topicsEntry),
+      ...model.finished.filter(broken).map(topicsEntry),
       // A parked card (the launch failed) is not a question, but it must be somewhere.
       ...(needsYou ? [] : model.waiting.filter((i) => i.kind === 'card' && i.reason === 'parked').map(topicsEntry)),
       ...hub.services.map((service): BellEntry => ({ source: 'service', key: `service:${service.id}`, service })),
@@ -308,7 +341,7 @@ export function bellLayout(input: {
     top: counted.slice(0, BELL_TOP).map((c) => c.entry),
     groups,
     other: OTHER_GROUPS.map((key) => ({ key, entries: rows[key] })).filter((g) => g.entries.length > 0),
-    finished: model.finished.filter((item) => !broken(item)),
+    finished: model.finished.filter((item) => !isFailedRound(item) && !broken(item)),
     total: counted.length,
   };
 }

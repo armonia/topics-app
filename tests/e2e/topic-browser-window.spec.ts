@@ -147,7 +147,7 @@ function overlaps(a: { x: number; y: number; width: number; height: number }, b:
 async function splitTabRight(page: Page, tab: Locator): Promise<void> {
   await expect(tab).toBeVisible({ timeout: 15000 });
   await tab.click({ button: "right" });
-  // The split commands are in the Layout level of the tab's sheet.
+  // The split commands are in the «This tab» level of the tab's sheet.
   const item = (await findRowInTabSheet(page, "Dividi a destra")) ?? page.getByText("Dividi a destra", { exact: true });
   await expect(item).toBeVisible({ timeout: 5000 });
   await item.click();
@@ -228,6 +228,9 @@ async function waitForConversation(page: Page): Promise<void> {
 test.afterAll(async ({ request }) => {
   await closeAllBrowserContexts(request);
 });
+
+/** The one button at the end of the composer: the microphone while the field is empty, «send» once there is text. */
+const SEND_OR_VOICE = '[aria-label="Invia il messaggio"], [data-testid="composer-voice"]';
 
 test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
   test.beforeEach(async ({ request }, testInfo) => {
@@ -757,13 +760,12 @@ test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
       // Measured here, and it is why this scenario was red three times.
       await expect(page.locator(`[data-browser-pane="${ctx}"]`)).toHaveCount(1, { timeout: 15000 });
 
-      // The tab is the chrome, and its label is the door of its sheet: ONE click,
-      // on a tab that is already the active one. `cursor-text` is how the label
-      // says so, and waiting for it is what replaces the click that would
-      // otherwise open the sheet and be closed again by the next one.
+      // The tab is the chrome, and the right click is the door of its commands;
+      // the click on the label edits the address (TABSHEET-01). `cursor-text` is
+      // how the label says that its panel is there.
       const label = paneTab.getByTestId("pane-tab-label").first();
       await expect(label).toHaveClass(/cursor-text/, { timeout: 10000 });
-      await label.click();
+      await label.click({ button: "right" });
       await expect(page.getByTestId("tab-sheet")).toBeVisible({ timeout: 10000 });
       await page.getByTestId("browser-tab-return-to-window").click();
 
@@ -867,7 +869,7 @@ test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
       // sitting exactly where the old pill sat — over the send button, which it
       // covered by 11 px. What that costs is a click, so a click is what is
       // measured.
-      const send = page.locator('[aria-label="Invia il messaggio"]').first();
+      const send = page.locator(SEND_OR_VOICE).first();
       await expect(send).toBeVisible({ timeout: 10000 });
       expect(
         await reachable(send),
@@ -1186,7 +1188,7 @@ test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
       // higher stacking order: «not overlapping» is a claim about geometry,
       // «clickable» is a claim about the pixel, and the defect was the second
       // one — the send button was there, visible, and belonged to the page.
-      const send = page.locator('[aria-label="Invia il messaggio"]').first();
+      const send = page.locator(SEND_OR_VOICE).first();
       await expect(send).toBeVisible({ timeout: 10000 });
       const coveredBy = await send.evaluate((el) => {
         const r = el.getBoundingClientRect();
@@ -1253,7 +1255,7 @@ test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
      */
     const composerIsReachable = async (where: string, topicId: string): Promise<void> => {
       const area = page.locator(`[data-chat-topic-id="${topicId}"]`).first();
-      const send = area.locator('[aria-label="Invia il messaggio"]').first();
+      const send = area.locator(SEND_OR_VOICE).first();
       const input = area.locator('[data-testid="chat-message-input"]').first();
 
       // The conversation has to be ON SCREEN before anything is measured: the

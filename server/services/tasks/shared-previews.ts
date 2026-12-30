@@ -3,6 +3,7 @@
  */
 
 import type { Database } from "bun:sqlite";
+import { keptStatement } from "../../db/kept-statement";
 import { duplicatePreviewNote } from "../../../shared/person-copy";
 import { readFileSync, statSync } from "node:fs";
 import { PREVIEW_CARD_MAX_RATIO } from "../../../shared/board";
@@ -123,6 +124,7 @@ const VIDEO_MEDIA = /\.(webm|mp4|mov)$/i;
         text?: string | null;
         preview_image?: string | null;
         delivery_branch?: string | null;
+        delivery_commit?: string | null;
         delivery_files_changed?: number | null;
         delivery_insertions?: number | null;
         delivery_deletions?: number | null;
@@ -141,6 +143,7 @@ const VIDEO_MEDIA = /\.(webm|mp4|mov)$/i;
         taskId,
         title: row.text ?? "",
         branch: row.delivery_branch ?? null,
+        commit: row.delivery_commit ?? null,
         filesChanged: row.delivery_files_changed ?? null,
         insertions: row.delivery_insertions ?? null,
         deletions: row.delivery_deletions ?? null,
@@ -391,7 +394,7 @@ function baseName(p: string): string { return p.slice(p.lastIndexOf("/") + 1); }
      * query, like the media above. */
     const rejectedByTask = new Map<string, string[]>();
     try {
-      const rr = db.query(
+      const rr = keptStatement(db,
         `SELECT id, preview_rejected FROM tasks
           WHERE id IN (SELECT value FROM json_each(?)) AND preview_rejected IS NOT NULL`,
       ).all(JSON.stringify(ids)) as Array<{ id: string; preview_rejected: string | null }>;
@@ -408,7 +411,7 @@ function baseName(p: string): string { return p.slice(p.lastIndexOf("/") + 1); }
      * that index handed a card's rows over by rowid, the partial one by media. */
     let rows: Array<{ task_id: string; media: string | null }>;
     try {
-      rows = db.query(
+      rows = keptStatement(db,
         `SELECT task_id, media FROM task_comments
           WHERE task_id IN (SELECT value FROM json_each(?)) AND media IS NOT NULL
           ORDER BY created_at ASC, rowid ASC`,

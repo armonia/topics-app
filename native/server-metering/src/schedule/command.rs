@@ -46,7 +46,8 @@ pub fn normalize_command_action(input: &Value) -> Result<Value, ScheduleError> {
     };
     let cwd = match input.get("cwd") {
         None | Some(Value::Null) => Value::Null,
-        Some(Value::String(cwd)) if std::path::Path::new(cwd).is_absolute() => json!(cwd),
+        // Rooted, as Node's `isAbsolute` reads it: on Windows `/srv` counts.
+        Some(Value::String(cwd)) if std::path::Path::new(cwd).has_root() => json!(cwd),
         Some(_) => return fail("cwd must be an absolute path."),
     };
     // `Object.entries` of whatever was given.
@@ -94,7 +95,7 @@ pub struct CommandEnd<'a> {
 fn open_command_runs(db: &Connection) -> Result<Vec<RunRow>, Fail> {
     all(
         db,
-        "SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND r.status IN ('pending', 'starting', 'running') AND json_extract(j.action_json, '$.kind') = 'command'",
+        "SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND r.status IN ('pending', 'starting', 'running') AND COALESCE(json_extract(r.action_json, '$.kind'), json_extract(j.action_json, '$.kind')) = 'command'",
         [],
         RunRow::read,
     )
@@ -132,7 +133,8 @@ impl CommandAction {
             return Ok(());
         }
         // The counter is the row itself: its key is unique, so the retry exists once.
-        if job.is_some_and(|j| !j.deleted && j.policy["repeatable"] != json!(false)) && !run.occurrence_key.contains("#r") {
+        // A workflow is never started again from the top: the steps before the lost one already ran.
+        if job.is_some_and(|j| j.kind() == "command" && !j.deleted && j.policy["repeatable"] != json!(false)) && !run.occurrence_key.contains("#r") {
             let scheduled = parse_date(&run.scheduled_for, "UTC").ok_or("Invalid time value")?;
             store::run(
                 db,
@@ -146,8 +148,11 @@ impl CommandAction {
 
     fn apply_time_limit(&self, db: &Connection, run: &RunRow, job: Option<&Job>, instant: i64) -> Result<(), Fail> {
         let started = run.started_at.as_deref().and_then(|s| parse_date(s, "UTC"));
-        let Some((started, job)) = started.zip(job.filter(|j| j.kind() == "command")) else { return Ok(()) };
-        if job.action["timeoutSec"].as_f64().is_some_and(|t| (instant - started) as f64 <= t * 1000.0) {
+        // The action the run started with: for a workflow, the step in flight.
+        let step: Option<Value> = run.action_json.as_deref().and_then(|text| serde_json::from_str(text).ok());
+        let action = step.or_else(|| job.map(|j| j.action.clone())).filter(|a| a["kind"] == "command");
+        let Some((started, action)) = started.zip(action) else { return Ok(()) };
+        if action["timeoutSec"].as_f64().is_some_and(|t| (instant - started) as f64 <= t * 1000.0) {
             return Ok(());
         }
         let process = run.process_ref.as_deref().unwrap_or("");

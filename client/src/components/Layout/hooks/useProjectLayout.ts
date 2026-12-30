@@ -14,6 +14,9 @@
  *  - 14 handlers + the file-event handlers (open-file, open-file-diff,
  *    pin-file-pane, reopen-closed-tab) and their `useEffect` listeners.
  *
+ * The close/replace handlers live in `useProjectPaneClose`, the chat-pane ones
+ * in `useProjectChatPanes`; both are called from here and write this state.
+ *
  * Does NOT own:
  *  - The chat-sync effect (Commit 4 — useProjectChatSync).
  *  - The persistence-save effect (Commit 5 — useProjectPersistenceSave).
@@ -23,6 +26,7 @@
  * `applyChatReconciliation` and `reopenChatPane` are exposed for
  * `useProjectChatSync` to consume in Commit 4. They are unused this commit.
  */
+import { UNNAMED_CHAT } from '../../../../../shared/chat-name';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { TerminalAgentType } from '../../../../../shared/terminal-session-types';
 import type {
@@ -43,16 +47,11 @@ import {
   getBrowserContextFromPaneId,
   isArchivedChatBrowserPane,
   PANE_CONFIG,
-  captureClosedTab,
   reopenClosedTab,
-  scheduleTerminalCleanup,
-  closedTerminalCleanup,
-  addTerminalTombstone,
-  addBrowserTombstone,
-  addViewTombstone,
   clearBrowserTombstone,
   clearViewTombstone,
   getViewTombstones,
+  viewTombstoneSubject,
   viewTombstoneKey,
   getBrowserTombstones,
   recordBrowserOrigin,
@@ -62,26 +61,18 @@ import {
 import type { ClosedTabRecord } from '../../../state/pane/adapters/hooks/useClosedTabs';
 import { findPreviewPane, replacePaneInGroup } from '../../../lib/previewTabs';
 import { nestsUnderParent } from '../../../lib/parentRow';
-import { planPreviewChatTab } from '../../../lib/agentTabs';
 import { buildTerminalSessionBody, normalizeTerminalAgent, TERMINAL_AGENT_LABELS } from '../../../lib/terminalAgents';
 import { pushUndo } from '../../../contexts/UndoContext';
-import { rememberedAgentType, rememberedTerminal } from '../../../state/pane/adapters/terminalMemory';
 import { useConfirmTerminalStop } from '../../../lib/subagentStopGuard';
-import { enqueuePendingAction, tickPendingAction, cancelPendingAction } from '../../../contexts/PendingActionContext';
 import { useRefMirror } from '../../../hooks/useRefMirror';
-import { splitColumnWidths, appendColumnWidths } from '../gridWidths';
+import { splitColumnWidths } from '../gridWidths';
 import { notifyPaneReflow } from '../paneReflow';
 import {
   addGroupToColumnStack,
-  allGroupIdsInRows,
   isColumnStackFull,
   locateGroup,
 } from '../groupLayoutStacks';
 import { companionSplitIsFresh } from '../companionSplit';
-import { clearBrowserSpawner } from '../../../state/browserSpawner';
-import { isTauri } from '../../../lib/shell';
-import { tauriInvoke } from '../../../lib/shell/tauri';
-import { closeNativeView } from '../../../lib/shell/nativeBrowserViews';
 import { MAX_COLS_PER_ROW, MAX_ROWS } from '../constants';
 import type { ChatReconciliation, PersistedSnapshot, PersistenceGateRefs } from './types';
 import { stripWrapperPaneId } from './projectPersistence';
@@ -96,6 +87,8 @@ import { reconcileGroupsWithPanes } from './groupPaneReconcile';
 import { useProjectFileOpen } from './useProjectFileOpen';
 import { useProjectBrowserPanes } from './useProjectBrowserPanes';
 import { useProjectTerminalSync } from './useProjectTerminalSync';
+import { useProjectPaneClose } from './useProjectPaneClose';
+import { useProjectChatPanes } from './useProjectChatPanes';
 import { reconcileRowsWithGroups } from './rowLayoutReconcile';
 import { popOutTopic } from '../../../lib/popOutTopic';
 import { usePaneStore } from '../../../state/pane/store';
@@ -104,16 +97,15 @@ import { isWindowSpace, requestTearOff } from '../../../lib/windowTabs';
 import { isProjectTabOut, paneIdInProject, registerProjectPanes, takeAskedInFront } from '../../../lib/projectPanes';
 import { releaseStray } from '../spaceHelpers';
 import { createTerminalSession } from '../../../lib/terminalActions';
-import { dismissSubAgent } from '../../../state/endedSubAgents';
 import { useToast } from '../../Shared/Toast';
 import { useT } from '../../../hooks/useT';
 import { tracePaneAttach } from '../../../lib/paneAttachTrace';
-import { apiFetch } from '../../../lib/shell/net';
 import { createProjectSingletonPaneId, isProjectSingletonPaneType } from '../../../state/pane/adapters/paneConfig';
 import { migrateProjectPaneIdentity } from './projectPaneIdentity';
 import { CLOSE_PROJECT_INNER_PANE_EVENT, type CloseProjectInnerPaneDetail } from '../../../lib/closedRows';
 import { isInProject } from '../../../state/projectRoots';
 import { ADOPT_TABS_EVENT, type AdoptTabsDetail } from './adoptWorktreeTabs';
+import '../../../lib/i18n-surface-words';
 
 // --- Module-local helpers (mirrors of ProjectWindow.tsx helpers) ---
 
@@ -311,7 +303,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
           return !tombstoned;
         }
         if (p.type === 'chat' || p.type === 'terminal') return true;
-        return !viewTombstones.has(viewTombstoneKey(projectPath, p.type));
+        return !viewTombstones.has(viewTombstoneKey(projectPath, viewTombstoneSubject(p)));
       });
     const seenIds = new Set(seed.map(p => p.id));
     for (const topicId of initial?.openChatTopicIds || []) {
@@ -343,7 +335,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
         id,
         type: 'chat',
         topicId,
-        title: topics[topicId]?.name || 'New Chat',
+        title: topics[topicId]?.name || UNNAMED_CHAT,
         preview: false,
       });
     }
@@ -608,7 +600,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
             id: paneId,
             type: 'chat' as PaneType,
             topicId,
-            title: topic?.name || 'New Chat',
+            title: topic?.name || UNNAMED_CHAT,
             preview: false,
           },
         ];
@@ -676,7 +668,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       onPendingFocusConsumed?.();
       return;
     }
-    reopenChatPaneRef.current?.(pendingFocusTopicId, t.name || 'New Chat', pendingFocusTargetGroupId, pendingFocusPreview);
+    reopenChatPaneRef.current?.(pendingFocusTopicId, t.name || UNNAMED_CHAT, pendingFocusTargetGroupId, pendingFocusPreview);
     onPendingFocusConsumed?.();
   }, [pendingFocusTopicId, pendingFocusTargetGroupId, pendingFocusPreview, topics, projectPath, onPendingFocusConsumed]);
 
@@ -697,366 +689,12 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     [onFocusPanel, wrapperPaneId],
   );
 
-  /** Takes a pane out of its group, its row and the focus. */
-  const dropPane = useCallback((groupId: string, paneId: string) => {
-      setPanes(prev => prev.filter(p => p.id !== paneId));
-
-      setGroups(prev => detachPaneFromGroups(prev, groupId, paneId));
-      // ONE change for one close. A group the close dissolves used to leave the
-      // grid in the commit AFTER (the rows-sync effect), and a focus on it moved
-      // in that same second pass: the layout committed twice for one gesture.
-      // The same pure rules, applied here to the groups this close produces,
-      // land in the close's own batch; the effects then find nothing to do.
-      // The groups are read from the ref, not from this closure: a countdown
-      // close runs this callback as it was captured 3 s earlier, and a group
-      // made in the meantime (a split during the countdown) is not in the
-      // closure's `groups`. Rows reconciled against those would drop it from
-      // the grid and move the focus off it.
-      const nextGroups = detachPaneFromGroups(groupsRef.current, groupId, paneId);
-      const nextRows = reconcileRowsWithGroups(rowsRef.current, rowHeightsRef.current, nextGroups);
-      if (nextRows) {
-        setRows(nextRows.rows);
-        if (nextRows.rowHeights) setRowHeights(nextRows.rowHeights);
-      }
-      const nextFocus = fallbackFocusedGroupId(focusedGroupIdRef.current, nextGroups);
-      if (nextFocus !== focusedGroupIdRef.current) setFocusedGroupId(nextFocus);
-  }, [groupsRef, rowsRef, rowHeightsRef, focusedGroupIdRef]);
-
-  /**
-   * A new tab becomes `next` in its own place, or leaves (NEWTAB-ARC-05). A
-   * file or a view already open is shown instead of doubled. A chat or a
-   * terminal was born for this tab: the syncs that adopt every new topic and
-   * session of the project may have given it a tab at the end already, and
-   * that one goes, not this place.
-   */
-  const replacePane = useCallback((paneId: string, next: Pane | null) => {
-    const group = groupsRef.current.find(g => g.paneIds.includes(paneId));
-    if (!group) return;
-    const born = next?.type === 'chat' || next?.type === 'terminal';
-    const open = next && !born && panesRef.current.find(p => p.id === next.id
-      || (next.type === 'file' && p.type === 'file' && p.filePath === next.filePath && !p.diff));
-    if (!next || open) {
-      dropPane(group.id, paneId);
-      const home = open && groupsRef.current.find(g => g.paneIds.includes(open.id));
-      if (open && home) {
-        setGroups(prev => prev.map(g => (g.id === home.id ? { ...g, activePaneId: open.id } : g)));
-        setFocusedGroupId(home.id);
-      }
-      return;
-    }
-    if (isProjectSingletonPaneType(next.type)) clearViewTombstone(projectPath, next.type);
-    setPanes(prev => prev
-      .filter(p => p.id !== next.id)
-      .map(p => (p.id === paneId ? { ...next, stableKey: p.stableKey ?? p.id } : p)));
-    setGroups(prev => prev
-      .map(g => (g.paneIds.includes(next.id) ? detachPaneFromGroups([g], g.id, next.id)[0] : g))
-      .filter((g): g is PaneGroup => !!g)
-      .map(g => (g.id === group.id
-        ? {
-            ...g,
-            type: g.paneIds.length === 1 ? paneTypeToGroupType(next.type) : g.type,
-            paneIds: replacePaneInGroup(g.paneIds, paneId, next.id),
-            activePaneId: next.id,
-          }
-        : g)));
-    setFocusedGroupId(group.id);
-  }, [dropPane, projectPath, panesRef, groupsRef]);
-
-  // Inner workhorse — performs the actual close (state mutations + undo
-  // record). Called either directly (from `handleClosePaneImmediate`, the
-  // bypass path used by right-click "Close now") or by the deferred path
-  // after the 3 s pending-action countdown elapses without cancellation.
-  const handleClosePaneNow = useCallback(
-    (groupId: string, paneId: string) => {
-      // Defuse any deferred close still counting down for this pane —
-      // "Close now" during the 3s window would otherwise close immediately
-      // AND re-fire at T+3s via the enqueue-time commit closure, whose stale
-      // captured state re-runs the whole close against a different layout.
-      cancelPendingAction(`close-tab:${paneId}`);
-      // From the refs, like the rows below: a countdown close runs the callback
-      // captured 3 s earlier, and a reorder in between left the closure's
-      // `groupIndex` stale - ⌘Z then put the tab back in the wrong slot.
-      const pane = panesRef.current.find(p => p.id === paneId);
-      const group = groupsRef.current.find(g => g.id === groupId);
-      const groupIndex = group ? group.paneIds.indexOf(paneId) : 0;
-
-      if (pane) {
-        // The session's own folder and conversation, from the roster: the
-        // project root and a bare type recreated it as an empty shell or an
-        // empty `claude` in the wrong folder once its PTY was retired.
-        const known = pane.type === 'terminal' ? rememberedTerminal(getTerminalSessionFromPaneId(paneId)) : undefined;
-        const record = captureClosedTab(pane, groupId, groupIndex, 'project', {
-          projectPath,
-          terminal:
-            pane.type === 'terminal'
-              ? {
-                  sessionType: pane.terminalType || rememberedAgentType(known) || 'shell',
-                  cwd: known?.cwd || projectPath,
-                  name: pane.title || known?.name || 'Terminal',
-                  skipPermissions: true,
-                  ...(known?.claudeSessionId ? { claudeSessionId: known.claudeSessionId } : {}),
-                }
-              : undefined,
-        });
-
-        // A SINGLETON VIEW closes with a tombstone, like the other two kinds.
-        // Not "just in case": the persisted `nonChatPanes` snapshot outlives a
-        // close committed at unload, and the project hydrate is a UNION - so
-        // without this the board tab came back on the next reload (30/08).
-        if (pane.type !== 'chat' && pane.type !== 'terminal' && pane.type !== 'browser') {
-          addViewTombstone(projectPath, pane.type);
-        }
-
-        if (pane.type === 'terminal') {
-          const sessionId = getTerminalSessionFromPaneId(paneId);
-          if (sessionId) {
-            // The user closed this session's tab: a chat's sub-agent leaves
-            // the chat's strip now, not when the cleanup below retires it
-            // (see state/endedSubAgents.ts).
-            dismissSubAgent(sessionId);
-            // Tombstone the session id IMMEDIATELY (persisted in
-            // localStorage). The mount-time terminal-sync effect skips
-            // tombstoned ids, so a reload before the cleanup timer fires
-            // can no longer resurrect this terminal as a phantom pane.
-            addTerminalTombstone(sessionId);
-            scheduleTerminalCleanup(record.id, 60_000, closedTerminalCleanup(sessionId));
-          }
-        } else if (pane.type === 'browser') {
-          // Tear down the server-side Playwright context that backs this
-          // pane. Without this, the BrowserService context survives the
-          // close and `browser-state-store` keeps its on-disk partition.
-          // Net effect: a subsequent mount of `<RemoteBrowserPanel
-          // contextId={projectPath} />` (e.g. the user re-opens the
-          // project on next load, or the WS browser:navigate listener in
-          // this hook fires again) calls `useNativeBrowser.create`, finds
-          // the persisted context, and the closed tab "comes back" —
-          // exactly the bug the top-level path at
-          // `usePaneLifecycle.handleClosePane:60-79` fixes for the
-          // StandaloneChatGroup case. Mirror that fix here. The contextId
-          // in a project window is always the projectPath (see
-          // `RemoteBrowserPanel contextId={projectPath}` in
-          // ProjectWindow.tsx). No tombstone is needed because the pane
-          // is only re-created via an explicit user action or a new
-          // server-driven `browser:navigate` broadcast.
-          //
-          // Each browser pane now owns the contextId encoded in its pane id
-          // (term-<id> / topic.id / uuid) — no longer a single projectPath shared
-          // across the project (that never matched the agent's contextId and its
-          // slashes broke the cdp-target route). So tear down THIS pane's own
-          // context on a real close.
-          const bctx = getBrowserContextFromPaneId(paneId);
-          if (bctx) {
-            // Tombstone the context id IMMEDIATELY (localStorage, survives
-            // reload). The `panes` useState seed on the next mount skips
-            // tombstoned browser panes — so a reload before the persistence
-            // effect has re-run (e.g. the close committed at unload via
-            // flushPendingActions, where React never re-renders) can no longer
-            // resurrect this browser as a phantom tab from the stale
-            // `nonChatPanes` snapshot. Mirrors addTerminalTombstone above; the
-            // earlier "no tombstone needed" assumption was the resurrection bug.
-            addBrowserTombstone(bctx);
-            // Unregister the native CDP target (clears isNativeBound + agent caches).
-            // useNativeBrowser intentionally no longer does this on React unmount
-            // (that emptied the registry during remounts → phantom); a real close
-            // is the right moment to drop it.
-            apiFetch(`/api/browsers/${encodeURIComponent(bctx)}/cdp-target`, { method: 'DELETE', keepalive: true }).catch(() => {});
-            // Tear down any server-side Playwright context that backed this pane.
-            apiFetch(`/api/browsers/${encodeURIComponent(bctx)}`, { method: 'DELETE', keepalive: true }).catch(() => {});
-            // Drop the spawner relationship so the "opened a browser" tab cue clears.
-            clearBrowserSpawner(bctx);
-            // E la webview NATIVA: si chiude qui, non aspettando che React
-            // smonti la pane. Il commento qui sopra descrive già il caso —
-            // «the close committed at unload via flushPendingActions, where
-            // React never re-renders» — ma la conseguenza era stata vista solo
-            // per il tombstone: in quello stesso scenario non gira nemmeno la
-            // cleanup di useTauriBrowser, che è l'UNICO posto che chiama
-            // `browser_close`. La pane non si rimonta più (è chiusa, col suo
-            // tombstone) e le webview native sopravvivono al reload per
-            // progetto, quindi quella pagina resta dipinta sopra
-            // l'interfaccia finché non si riavvia l'app.
-            if (isTauri) void closeNativeView(bctx, tauriInvoke).catch(() => {});
-          }
-        }
-
-        pushClosedTab(record);
-
-        // 2-state model: closing a project chat sub-tab archives the topic
-        // (closed ⟺ archived). Emitted as a window event because archiveTopic
-        // isn't available here (TopicsContext deliberately omits actions);
-        // the App-level listener in usePanelLifecycle runs it. Mirrors the
-        // existing 'reopen-closed-tab' window-event pattern. Fires at commit
-        // (this fn runs after the 3s countdown / on immediate close), so a
-        // cancelled close never archives.
-        if (pane.type === 'chat' && pane.topicId) {
-          window.dispatchEvent(new CustomEvent('topic-archive-on-close', { detail: { topicId: pane.topicId } }));
-        }
-
-        const capturedRecord = record;
-        // Where the closed pane's GROUP sat in the grid at close time — lets
-        // undo recreate a dissolved split cell at its old location instead of
-        // dumping the restored tab into the arbitrary first group.
-        const capturedLoc = locateGroup(rowsRef.current, groupId);
-        pushUndo({
-          description: tr('editor.tab.close', { name: pane.title || pane.type }),
-          undo: async () => {
-            const restored = await reopenClosedTab(capturedRecord);
-            // Undo of a browser close retracts its tombstone so a later reload
-            // doesn't re-close it via the seed filter (mirrors reopenClosedTab's
-            // clearTerminalTombstone for terminals).
-            if (restored.type === 'browser') {
-              const ctx = getBrowserContextFromPaneId(restored.id);
-              if (ctx) clearBrowserTombstone(ctx);
-            }
-            // Id-dedup guard (same pattern as reopenChatPane /
-            // handleAddPaneToGroup): the pane may have been reopened via the
-            // sidebar between close and ⌘Z — re-adding would duplicate the
-            // id in panes[] and group.paneIds (React key collision).
-            setPanes(prev => (prev.some(p => p.id === restored.id) ? prev : [...prev, restored]));
-            setGroups(prev => {
-              if (prev.some(g => g.paneIds.includes(restored.id))) return prev;
-              const target = prev.find(g => g.id === capturedRecord.groupId);
-              if (target) {
-                const idx = Math.min(capturedRecord.groupIndex, target.paneIds.length);
-                const newIds = [...target.paneIds];
-                newIds.splice(idx, 0, restored.id);
-                return prev.map(g =>
-                  g.id === target.id ? { ...g, paneIds: newIds, activePaneId: restored.id } : g,
-                );
-              }
-              // The group dissolved (the restored pane was its last tab):
-              // recreate it under its ORIGINAL id — the setRows below re-seats
-              // it at the captured grid location, so ⌘Z restores the split
-              // cell instead of splicing the tab into `prev[0]`.
-              return [...prev, {
-                id: capturedRecord.groupId,
-                paneIds: [restored.id],
-                activePaneId: restored.id,
-                type: paneTypeToGroupType(restored.type),
-              }];
-            });
-            setRows(prev => {
-              const gid = capturedRecord.groupId;
-              if (allGroupIdsInRows(prev).includes(gid)) return prev; // still placed
-              if (!capturedLoc) return prev; // unknown location — sync effect appends
-              // Stacked member whose host primary survives → back into that stack.
-              if (!capturedLoc.isPrimary && capturedLoc.primaryId !== gid && locateGroup(prev, capturedLoc.primaryId)) {
-                return addGroupToColumnStack(prev, capturedLoc.primaryId, gid, 'bottom');
-              }
-              if (prev.length === 0) return [{ groupIds: [gid], widths: [1] }];
-              const rowIdx = Math.min(capturedLoc.rowIdx, prev.length - 1);
-              return prev.map((row, i) => {
-                if (i !== rowIdx) return row;
-                const insertAt = Math.min(capturedLoc.colIdx, row.groupIds.length);
-                const donorIdx = Math.max(0, Math.min(insertAt, row.widths.length - 1));
-                const groupIds = [...row.groupIds];
-                groupIds.splice(insertAt, 0, gid);
-                return { ...row, groupIds, widths: splitColumnWidths(row.widths, donorIdx, insertAt) };
-              });
-            });
-            removeClosedTab(capturedRecord.id);
-            // Undo of a chat close also restores open == non-archived.
-            if (capturedRecord.pane.type === 'chat' && capturedRecord.pane.topicId) {
-              window.dispatchEvent(new CustomEvent('topic-unarchive-on-open', { detail: { topicId: capturedRecord.pane.topicId } }));
-            }
-          },
-          // Through the ref: this callback is memoized on stable deps, so the
-          // `handleClosePane` in its closure is the one from an early render,
-          // whose `panes` miss any tab opened since - redo would find no pane.
-          redo: () => {
-            handleClosePaneRef.current?.(capturedRecord.groupId, capturedRecord.pane.id);
-          },
-        });
-      }
-
-      dropPane(groupId, paneId);
-    },
-    [dropPane, projectPath, pushClosedTab, removeClosedTab, tr, panesRef, groupsRef, rowsRef],
-  );
-
-  // RECLAIM: hand a browser pane back to the topic window.
-  // Not a close: no undo record, no tombstone, no context teardown.
-  // The page keeps living, it just stops being drawn here.
-  const reclaimBrowserPane = useCallback((paneId: string): boolean => {
-    let found = false;
-    setPanes(prev => {
-      found = prev.some(p => p.id === paneId);
-      return found ? prev.filter(p => p.id !== paneId) : prev;
-    });
-    setGroups(prev => prev
-      .map(g => (g.paneIds.includes(paneId)
-        ? { ...g, paneIds: g.paneIds.filter(id => id !== paneId) }
-        : g))
-      .filter(g => g.paneIds.length > 0));
-    return found;
-  }, [setPanes, setGroups]);
-
-  // pending forever — icon flips to the check, the L→R bar paints, but
-  // the commit setTimeout is never scheduled and the pane never actually
-  // closes. Right-click "Close now" calls `handleClosePaneNow` directly.
-  const handleClosePane = useCallback(
-    (groupId: string, paneId: string) => {
-      const pane = panes.find(p => p.id === paneId);
-      if (!pane) return;
-      const key = `close-tab:${paneId}`;
-      // Resolve the accent color the progress overlay should tint with.
-      // Chat panes have a per-topic color (matches the chat list dot);
-      // terminal / browser / file panes have no per-pane color, so we
-      // fall through to undefined and the overlay uses `currentColor` at
-      // 14% opacity (still visible because the tab text colour contrasts
-      // the tab background). Mirrors what handleClosePanelDeferred at
-      // App.tsx already does for top-level chat tabs — without this,
-      // terminal/browser closes in the project window painted with the
-      // generic colour and looked "less animated" than chat closes,
-      // which the user reported as "le tab shell non si animano".
-      const topic = pane.topicId ? topics[pane.topicId] : undefined;
-      const color = pane.color || topic?.color;
-
-      // Pre-shift the group's active pane to the tab that handleClosePaneNow
-      // will pick on commit (line 829: same-index, clamped to last remaining).
-      // Lets the user see the destination while the 3s progress runs. Skip
-      // when this isn't the active pane of its group (closing a background
-      // tab must not steal focus), and when the pane is the window's title:
-      // moving the front would take the countdown off screen with it.
-      const targetGroup = groups.find(g => g.id === groupId);
-      const isTitle = frontOnlyOnTop && groups.length === 1;
-      let activeBeforeClose: string | null = null;
-      if (targetGroup && targetGroup.activePaneId === paneId && !isTitle) {
-        const remaining = targetGroup.paneIds.filter(id => id !== paneId);
-        if (remaining.length > 0) {
-          const idx = targetGroup.paneIds.indexOf(paneId);
-          const nextActive = remaining[Math.min(idx, remaining.length - 1)];
-          activeBeforeClose = paneId;
-          setGroups(prev =>
-            prev.map(g => (g.id === groupId ? { ...g, activePaneId: nextActive } : g)),
-          );
-        }
-      }
-
-      enqueuePendingAction({
-        key,
-        kind: 'close-tab',
-        label: pane.title || pane.type,
-        ...(color ? { color } : {}),
-        commit: () => handleClosePaneNow(groupId, paneId),
-        // Restore active pane if the user cancels before the countdown ends.
-        // Only when we actually shifted, otherwise this becomes a spurious
-        // refocus that fights other user navigation during the 3 s window.
-        onCancel: activeBeforeClose
-          ? () => {
-              setGroups(prev =>
-                prev.map(g =>
-                  g.id === groupId && g.paneIds.includes(activeBeforeClose!)
-                    ? { ...g, activePaneId: activeBeforeClose! }
-                    : g,
-                ),
-              );
-            }
-          : undefined,
-      });
-      tickPendingAction(key);
-    },
-    [panes, topics, handleClosePaneNow, groups, frontOnlyOnTop],
-  );
+  // --- Close / replace / reclaim (`useProjectPaneClose`) ---
+  const { replacePane, handleClosePaneNow, reclaimBrowserPane, handleClosePane } = useProjectPaneClose({
+    projectPath, topics, panes, groups, frontOnlyOnTop, pushClosedTab, removeClosedTab, tr,
+    setPanes, setGroups, setRows, setRowHeights, setFocusedGroupId,
+    panesRef, groupsRef, rowsRef, rowHeightsRef, focusedGroupIdRef, handleClosePaneRef,
+  });
 
   const restoreClosedRecord = useCallback(async (record: ClosedTabRecord) => {
     try {
@@ -1204,19 +842,20 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   // the window's own close, so the row and the tab agree (see lib/closedRows).
   useEffect(() => {
     const handler = (e: Event) => {
-      const { projectPath: target, paneIds } = (e as CustomEvent<CloseProjectInnerPaneDetail>).detail ?? {};
+      const { projectPath: target, paneIds, now } = (e as CustomEvent<CloseProjectInnerPaneDetail>).detail ?? {};
       if (target !== projectPath || !paneIds?.length) return;
       for (const paneId of paneIds) {
         const group = groupsRef.current.find(g => g.paneIds.includes(paneId));
         if (!group) continue;
         e.preventDefault();
-        handleClosePaneRef.current?.(group.id, paneId);
+        if (now) handleClosePaneNow(group.id, paneId);
+        else handleClosePaneRef.current?.(group.id, paneId);
         return;
       }
     };
     window.addEventListener(CLOSE_PROJECT_INNER_PANE_EVENT, handler);
     return () => window.removeEventListener(CLOSE_PROJECT_INNER_PANE_EVENT, handler);
-  }, [projectPath, groupsRef]);
+  }, [projectPath, groupsRef, handleClosePaneNow]);
 
   // A project singleton view has one id per project (PANE-AUTH-04): opening it
   // again focuses the open one instead of minting a second pane with that id.
@@ -1858,238 +1497,11 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     [panes, groups],
   );
 
-  // --- applyChatReconciliation (used by useProjectChatSync in Commit 4) ---
-  const applyChatReconciliation = useCallback((recon: ChatReconciliation) => {
-    const { add, remove, retitle, activateInGroup } = recon;
-
-    setPanes(prev => {
-      const removed = remove.length === 0 ? prev : prev.filter(p => !remove.includes(p.id));
-      const retitled =
-        retitle.size === 0
-          ? removed
-          : removed.map(p => (retitle.has(p.id) ? { ...p, title: retitle.get(p.id)! } : p));
-      if (add.length === 0) return retitled;
-      const seen = new Set(retitled.map(p => p.id));
-      const merged = [...retitled];
-      for (const p of add) if (!seen.has(p.id)) merged.push(p);
-      return merged;
-    });
-
-    if (remove.length > 0) {
-      setGroups(prev =>
-        prev
-          .map(g => {
-            const paneIds = g.paneIds.filter(id => !remove.includes(id));
-            if (paneIds.length === g.paneIds.length) return g;
-            // Re-point activePaneId when the removed pane was the active one
-            // (archive-from-sidebar lands here). Every other close path does
-            // this (handleClosePaneNow, handleAddPaneToGroup, reopenChatPane);
-            // skipping it leaves the group rendering "No pane selected" and
-            // the dangling id persists across reload — orphan-sync can't
-            // repair it because paneIds were already filtered in this commit.
-            const activePaneId =
-              g.activePaneId && !paneIds.includes(g.activePaneId)
-                ? paneIds[Math.min(g.paneIds.indexOf(g.activePaneId), paneIds.length - 1)]
-                : g.activePaneId;
-            return { ...g, paneIds, activePaneId };
-          })
-          .filter(g => g.paneIds.length > 0),
-      );
-    }
-
-    if (activateInGroup) {
-      const { groupId, paneId } = activateInGroup;
-      setGroups(prev => {
-        const next = prev.map(g => (g.id === groupId ? { ...g, activePaneId: paneId } : g));
-        return next.some((g, i) => g !== prev[i]) ? next : prev;
-      });
-      // Adopt the active chat's group as focus ONLY when no valid focus is set
-      // yet — otherwise this would steal focus from a restored cell (e.g. the
-      // user was focused on a terminal split, not the chat) on first hydration.
-      const cur = focusedGroupIdRef.current;
-      const curValid = !!cur && groupsRef.current.some(g => g.id === cur);
-      if (!curValid) setFocusedGroupId(groupId);
-    }
-  }, [focusedGroupIdRef, groupsRef]);
-
-  // --- reopenChatPane: add stub + place in group via fallback chain ---
-  // Used by `useProjectChatSync.reopenTopic` in Commit 4. Unused this commit.
-  const reopenChatPane = useCallback(
-    (topicId: string, title: string, targetGroupId?: string, preview?: boolean) => {
-      const paneId = createPaneId('chat', topicId);
-      // An explicit target group (the tab bar the user clicked "+ new chat" on).
-      // Treat empty/missing/closed ids as "no target" → normal fallback chain.
-      const targetGroup = targetGroupId
-        ? groupsRef.current.find(g => g.id === targetGroupId)
-        : undefined;
-
-      // 1) Already exists AND already in a group? Just focus its group.
-      // If it exists in `panes` but not in any group (orphan — happens when
-      // chat-sync added the pane just before this call, before orphan-sync
-      // could place it), fall through to step 3 and place + focus.
-      const existing = panesRef.current.find(p => p.id === paneId);
-      if (existing) {
-        const g = groupsRef.current.find(g => g.paneIds.includes(paneId));
-        // With an explicit target, a pane sitting in the wrong group must be
-        // RELOCATED (covers the race where orphan-sync claimed it into a 'chat'
-        // group first) — fall through to the targeted-placement block below.
-        if (g && !(targetGroup && g.id !== targetGroup.id)) {
-          setFocusedGroupId(g.id);
-          setGroups(prev =>
-            prev.map(gg => (gg.id === g.id ? { ...gg, activePaneId: paneId } : gg)),
-          );
-          return;
-        }
-        // Orphan or needs relocation — fall through (skip step 2 add).
-      }
-
-      // 2) Add the pane stub (skip if it already exists as orphan).
-      if (!existing) {
-        const newPane: Pane = {
-          id: paneId,
-          type: 'chat',
-          topicId,
-          title,
-          preview: !!preview && !targetGroupId,
-        };
-        setPanes(prev => (prev.some(p => p.id === paneId) ? prev : [...prev, newPane]));
-      }
-
-      // 2b) Explicit target group: place (or relocate) the chat there,
-      // regardless of the group's type — this is what lets a chat live in the
-      // same tab bar as terminals. Remove the pane from any other group first.
-      if (targetGroup) {
-        // Tell orphan-sync to leave this pane alone for the current render
-        // burst so type-affinity can't claim it into a 'chat' group; relocation
-        // below is the correctness guarantee, this just avoids a 1-frame flash.
-        pendingTargetedChatRef.current = { paneId };
-        setGroups(prev => {
-          const next = prev
-            .map(g => {
-              if (g.id === targetGroup.id) {
-                return {
-                  ...g,
-                  paneIds: g.paneIds.includes(paneId) ? g.paneIds : [...g.paneIds, paneId],
-                  activePaneId: paneId,
-                };
-              }
-              if (g.paneIds.includes(paneId)) {
-                const filtered = g.paneIds.filter(id => id !== paneId);
-                return {
-                  ...g,
-                  paneIds: filtered,
-                  activePaneId:
-                    g.activePaneId === paneId ? filtered[0] || g.activePaneId : g.activePaneId,
-                };
-              }
-              return g;
-            })
-            .filter(g => g.paneIds.length > 0);
-          return next;
-        });
-        setFocusedGroupId(targetGroup.id);
-        // Clear after the synchronous re-render burst (relocation has landed).
-        setTimeout(() => {
-          if (pendingTargetedChatRef.current?.paneId === paneId) {
-            pendingTargetedChatRef.current = null;
-          }
-        }, 0);
-        return;
-      }
-
-      // 3) Place in a chat group via fallback chain.
-      const curGroups = groupsRef.current;
-      const curFocusedId = focusedGroupIdRef.current;
-      const focusedGroup = curFocusedId ? curGroups.find(g => g.id === curFocusedId) : null;
-
-      // Preview open: the chat takes the place of the group's provisional
-      // chat tab instead of adding one. The replaced chat is only taken off
-      // the bar: its topic stays open in the sidebar, nothing is archived.
-      const previewGroup = preview && !existing
-        ? ((focusedGroup && focusedGroup.type === 'chat') ? focusedGroup : curGroups.find(g => g.type === 'chat'))
-        : undefined;
-      if (previewGroup) {
-        const plan = planPreviewChatTab(previewGroup, panesRef.current, paneId);
-        if (plan.kind === 'replace-preview') {
-          setPanes(prev => prev.filter(p => p.id !== plan.replacedPaneId));
-        }
-        setGroups(prev =>
-          prev.map(g => (g.id === previewGroup.id ? { ...g, paneIds: plan.paneIds, activePaneId: paneId } : g)),
-        );
-        setFocusedGroupId(previewGroup.id);
-        return;
-      }
-
-      if (focusedGroup && focusedGroup.type === 'chat') {
-        setGroups(prev =>
-          prev.map(g =>
-            g.id === focusedGroup.id
-              ? {
-                  ...g,
-                  paneIds: g.paneIds.includes(paneId) ? g.paneIds : [...g.paneIds, paneId],
-                  activePaneId: paneId,
-                }
-              : g,
-          ),
-        );
-        setFocusedGroupId(focusedGroup.id);
-        return;
-      }
-
-      const firstChatGroup = curGroups.find(g => g.type === 'chat');
-      if (firstChatGroup) {
-        setGroups(prev =>
-          prev.map(g =>
-            g.id === firstChatGroup.id
-              ? {
-                  ...g,
-                  paneIds: g.paneIds.includes(paneId) ? g.paneIds : [...g.paneIds, paneId],
-                  activePaneId: paneId,
-                }
-              : g,
-          ),
-        );
-        setFocusedGroupId(firstChatGroup.id);
-        return;
-      }
-
-      // No chat group exists — create one and add it to the first row
-      // (or create a fresh row if rows is empty).
-      const newGroupId = createGroupId();
-      const newGroup: PaneGroup = {
-        id: newGroupId,
-        paneIds: [paneId],
-        activePaneId: paneId,
-        type: 'chat',
-      };
-      // As the window mounts there is no group yet, and the orphan sync of this
-      // same commit places every restored chat in one: a second group would
-      // lose to it as a duplicate, and leave another chat in front.
-      setGroups(prev => prev.some(g => g.paneIds.includes(paneId))
-        ? prev.map(g => (g.paneIds.includes(paneId) ? { ...g, activePaneId: paneId } : g))
-        : [...prev, newGroup]);
-      setRows(prev => {
-        if (prev.length === 0) {
-          return [{ groupIds: [newGroupId], widths: [1] }];
-        }
-        const firstRow = prev[0];
-        // Respect MAX_COLS_PER_ROW (handleSplitGroup enforces it; this
-        // fallback must not bypass it) — overflow into a fresh row.
-        if (firstRow.groupIds.length >= MAX_COLS_PER_ROW) {
-          return [...prev, { groupIds: [newGroupId], widths: [1] }];
-        }
-        const all = [...firstRow.groupIds, newGroupId];
-        return [
-          // Keep the first row's existing columns in proportion; the reopened
-          // chat takes a fair share (was `1/n` — reset the row on reopen).
-          { groupIds: all, widths: appendColumnWidths(firstRow.widths, 1) },
-          ...prev.slice(1),
-        ];
-      });
-      setFocusedGroupId(newGroupId);
-    },
-    [groupsRef, focusedGroupIdRef, panesRef],
-  );
+  // --- Chat panes: sync diff + reopen (`useProjectChatPanes`) ---
+  const { applyChatReconciliation, reopenChatPane } = useProjectChatPanes({
+    setPanes, setGroups, setRows, setFocusedGroupId,
+    panesRef, groupsRef, focusedGroupIdRef, pendingTargetedChatRef,
+  });
 
   // Merge a partial update into a project pane (e.g. persist a browser pane's
   // url so it restores after restart). Change-gated by the caller; the new pane

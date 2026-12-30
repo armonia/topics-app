@@ -8,8 +8,9 @@
  *
  * @covers CCLI-04
  */
+import { freezeWhy } from "../../../shared/freeze-cause";
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
-import { events, startHost, startSingle } from "./turn-host-harness";
+import { events, spec, startHost, startSingle } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync } from "node:fs";
 import { contextWindowFor } from "../../../shared/context-window";
@@ -22,16 +23,9 @@ import { createMcpRouter } from "../../routes/mcp";
 import { withDeferredMcp } from "./tool-deferral";
 import { applyPromptCache } from "../prompt-cache";
 import { spiegaErrore } from "./long-window";
+import { splitHeldLine } from "../../../shared/held-command";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-function spec(key: string): string {
-  return JSON.stringify({
-    v: 1, sessionKey: key, model: "claude-sonnet-4-5",
-    history: [{ role: "user", content: "hi" }], tools: [], mcpTools: [],
-    workspace: tmpdir(), server: { baseUrl: "http://127.0.0.1:1" },
-  });
-}
 
 describe("turn host pool protocol", () => {
   test("a turn answers start first, end last, then the exit frame, every line tagged with its id", async () => {
@@ -610,7 +604,8 @@ describe("turn host pool protocol, compaction", () => {
     const history: AgentMessage[] = [{ role: "user", content: "SCEN:compact-cap" }];
     for (let i = 0; i < 20; i++) history.push({ role: "assistant", content: "x".repeat(1_000) }, { role: "user", content: `row ${i}` });
     const cap = 4_000;
-    const personWords = [{ at: "2026-12-25T18:03:09.000Z", text: "keep the reel" }, { text: "wow" }];
+    const personWords = [{ at: "2026-12-25T18:03:09.000Z", text: "keep the reel" }, { text: "wow" },
+      { text: "(turno 7 · discord · now)\n\n<messaggio da=\"M (2)\">\n[In risposta a questo messaggio: «done»]\nbigger logo\n</messaggio>" }]; // allow-italian: the envelope the channels write
     const { compactAt, compactTo } = compactionThresholds(LONG_MODEL_WINDOW, { calibrated: false, capTokens: cap });
     const want = compact(history, { windowTokens: LONG_MODEL_WINDOW, overheadChars: OVERHEAD, charsPerToken: 4, compactAt, compactTo, clipAt: 0.75, personWords });
     expect(JSON.stringify(want.messages[0])).toContain("[2026-12-25 18:03] keep the reel");
@@ -1521,6 +1516,10 @@ describe("turn host pool protocol, bash", () => {
       ],
       "bash-stop": [{ tools: [bash("echo $$ > pid.txt; exec sleep 60")] }, { text: "never" }],
       "bash-stop-quiet": [{ tools: [bash("trap 'exec >/dev/null 2>&1; sleep 0.5; exit 0' TERM; sleep 60 >/dev/null 2>&1 & echo $$ > pid.txt; wait")] }, { text: "never" }],
+      "eager-refused": [
+        { tools: [bash("echo whole")], failFirst: { status: 400, times: 1, body: JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "tools.3.custom.eager_input_streaming: Extra inputs are not permitted" } }) } },
+        { text: "ran" },
+      ],
       "bash-freeze": [{ tools: [bash("echo begun; sleep 1.2; echo finished", { timeout: 700 })] }, { text: "ran" }],
       "bash-ask": [{ tools: [bash("echo should-not-run > ran.txt"), { name: "read_file", input: { path: "yes.txt" } }] }, { text: "ran" }],
       "bash-rm": [{ tools: [bash("rm -rf /home/topics-contract/project"), bash("rm -rf /tmp/topics-contract-not-there")] }, { text: "ran" }],
@@ -1685,6 +1684,19 @@ describe("turn host pool protocol, bash", () => {
     expect(alive).toBeLessThanOrEqual(6);
   }, 40_000);
 
+  // @covers CHAT-TOOL-17
+  test("a gateway that refuses eager input gets the same request again without it, and the turn goes on", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:eager-refused", "eager-refused", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(ev.find((e) => e.e === "error")).toBeUndefined();
+    expect(resultsOf(ev)[0]!.r).toBe("whole");
+    const eager = fake.requests.filter((r) => r.scen === "eager-refused")
+      .map((r) => (r.body.tools as Array<{ eager_input_streaming?: boolean }>).some((t) => t.eager_input_streaming));
+    // Asked once with it, refused, and never again in this process.
+    expect(eager).toEqual([true, false, false]);
+  }, 40_000);
+
   test("what a command leaves in the background goes on after its answer, also when it still writes to the command's output", async () => {
     const ws = newWorkspace();
     const h = startHost({ fakeApi: fake });
@@ -1766,11 +1778,19 @@ describe("turn host pool protocol, bash", () => {
     // 700 ms of deadline, ~1200 ms of work: only a frozen clock lets it finish.
     h.send(`t1\t${JSON.stringify({ t: "freeze", pid })}`);
     await new Promise((r) => setTimeout(r, 900));
-    h.send(`t1\t${JSON.stringify({ t: "thaw", pid, frozenMs: 900 })}`);
+    h.send(`t1\t${JSON.stringify({ t: "thaw", pid, frozenMs: 900, why: freezeWhy("cpu") })}`);
     const ev = await finishTurn(h);
+    // The row is told while it lasts, under what was already printed, and told when it is over (CHAT-TOOL-16).
+    const tails = ev.filter((e) => e.e === "tool_update").map((e) => splitHeldLine(String(e.r)));
+    const frozen = tails.findIndex((t) => t.held?.state === "frozen");
+    expect(frozen).toBeGreaterThanOrEqual(0);
+    expect(tails.slice(frozen).some((t) => !t.held)).toBe(true);
+    expect(tails.at(-1)!.held).toBeUndefined();
     const r = resultsOf(ev)[0]!;
     expect(r.err).toBeUndefined();
     expect(String(r.r)).toContain("finished");
+    // The host says the cause the server gave it, not one of its own.
+    expect(String(r.r)).toContain(`Topics lo ha congelato ${freezeWhy("cpu")}, poi e' ripreso]`);
   }, 40_000);
 
   test("in ask mode bash is denied with the reason and nothing runs, while a read still does", async () => {
@@ -2138,10 +2158,10 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     }]);
     const r = resultsOf(ev);
     expect(r[0]!.r).toBe("     1\tfine\n\nremember the style guide");
-    expect(r[1]!.r).toBe("scritto w.txt (1 byte)");
+    expect(r[1]!.r).toBe("creato w.txt (1 byte)");
     const res = lastResults(fake, "hook-post");
     expect(resultText(res[0]!.content)).toBe("     1\tfine\n\nremember the style guide");
-    expect(resultText(res[1]!.content)).toBe("scritto w.txt (1 byte)");
+    expect(resultText(res[1]!.content)).toBe("creato w.txt (1 byte)");
   }, 40_000);
 
   test("a pre-tool hook runs after the permission and never for a tool the permission denied", async () => {

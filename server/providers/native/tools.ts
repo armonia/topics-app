@@ -20,13 +20,14 @@
  * between a mistake and an incident.
  */
 
+import { freezeWhy } from "../../../shared/freeze-cause";
 import { BASH_DESCRIPTION, BASH_TIMEOUT_HINT, BASH_TIMEOUT_PROPERTY, DEFAULT_BASH_TIMEOUT_MS, resolveBashTimeoutMs } from "./bash-timeout";
-import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "fs";
+import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, lstatSync } from "fs";
 import { resolve, relative, isAbsolute, dirname } from "path";
 import { spawn } from "child_process";
 import { killProcessTree } from "../../lib/process-tree";
 import { registerNativeCommand } from "../../lib/native-command-registry";
-import { lowPriorityArgv } from "../../lib/low-priority";
+import { lowerPriority, lowPriorityArgv } from "../../lib/low-priority";
 import { agentBaseEnv } from "../../lib/agent-env";
 import { guardedCommand } from "./signal-guard";
 import { readSlashCommandSource } from "../../lib/slash-command-source";
@@ -40,10 +41,12 @@ import { imageCaption, type ToolImage } from "./image-normalize";
 import { MAX_IMAGE_VIEWS, imageContentId, imageRefusal, imageViewNote } from "./image-views";
 import { tmpdir } from "os";
 import { insideAnyRoot, loadWriteRoots } from "./write-roots";
+import { heldLine, receivedLine, withHeldLine } from "../../../shared/held-command";
+import { readCapped, runningNote } from "./running-note";
 
 import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
-import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
+import { acquireHeavySlotForCommand, sayingItIsQueued } from "../../services/heavy-slot-default";
 import { headUnits, tailUnits } from "../../lib/code-points";
 import { KEEP_ENV, chatEnv, leftBehind, newMark, ownedProcesses, recordProcesses } from "../../lib/chat-processes";
 
@@ -51,6 +54,12 @@ export interface ToolSpec {
   name: string;
   description: string;
   input_schema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
+  /**
+   * The API holds each argument back until its value is complete, unless the
+   * tool asks for it as it is written. Set on the tools whose one long argument
+   * the row shows growing: a command (CHAT-TOOL-17), a file (CHAT-TOOL-19).
+   */
+  eager_input_streaming?: boolean;
 }
 
 export interface ToolContext {
@@ -88,7 +97,8 @@ export interface ToolContext {
    *
    * A `bash` at p90 lasts 65-115 s, and without this the chat showed a spinner
    * and the command for all of it: nothing said whether it was working, stuck
-   * on a prompt or failing at test 3 of 400. Only `bash` passes it on. Every
+   * on a prompt or failing at test 3 of 400. `bash` passes it on, and `web_fetch`
+   * says how much of the page has arrived (CHAT-TOOL-20). Every
    * call carries the WHOLE current tail (the last 16 KB, starting at a line
    * start unless one line fills them all), never the new piece: the client
    * replaces the row's `result`, so applying every call or only the last
@@ -293,6 +303,7 @@ export const CODING_TOOLS: ToolSpec[] = [
       },
       required: ["path", "content"],
     },
+    eager_input_streaming: true,
   },
   {
     name: "edit_file",
@@ -307,6 +318,7 @@ export const CODING_TOOLS: ToolSpec[] = [
       },
       required: ["path", "old", "new"],
     },
+    eager_input_streaming: true,
   },
   {
     name: "bash",
@@ -320,6 +332,7 @@ export const CODING_TOOLS: ToolSpec[] = [
       },
       required: ["command"],
     },
+    eager_input_streaming: true,
   },
   {
     name: "grep",
@@ -446,7 +459,7 @@ async function runCommand(
   // A heavy command stands in the machine-wide line first (fail-open: any
   // trouble with the broker and it just starts), and frees its place when it ends.
   const heavyLease = owner?.command && isHeavyCommand(owner.command)
-    ? await acquireHeavySlotForCommand({ label: heavyLabel(owner.command), signal })
+    ? await sayingItIsQueued(acquireHeavySlotForCommand({ label: heavyLabel(owner.command), signal }), onOutput)
     : null;
   // A chat's command is marked, so what it leaves running is recorded as the chat's.
   const chat = owner?.sessionKey && owner.command ? { key: owner.sessionKey, mark: newMark() } : null;
@@ -465,6 +478,8 @@ async function runCommand(
     // A chat's command leads its own group: what it leaves behind stays in it.
     const detached = !!chat && process.platform !== "win32";
     const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env, detached });
+    // Windows has no argv to wrap (lib/low-priority.ts).
+    if (process.platform === "win32" && child.pid) lowerPriority(child.pid);
     if (heavyLease) {
       child.once("exit", () => heavyLease.release());
       child.once("error", () => heavyLease.release());
@@ -482,10 +497,12 @@ async function runCommand(
     let tail = Buffer.alloc(0);
     let tailTimer: ReturnType<typeof setTimeout> | undefined;
     let tailSentAt = Date.now();
+    /** The line the tail ends with while Topics holds the command stopped (CHAT-TOOL-16). */
+    let held: string | undefined;
     const sendTail = () => {
       tailTimer = undefined;
       tailSentAt = Date.now();
-      try { onOutput!(tail.toString()); } catch { /* the viewer's problem, never the command's */ }
+      try { onOutput!(withHeldLine(tail.toString(), held)); } catch { /* the viewer's problem, never the command's */ }
     };
     const cap = (d: Buffer) => {
       // Si tronca MENTRE arriva, non alla fine: un comando che sputa un giga
@@ -512,6 +529,12 @@ async function runCommand(
         tailTimer = setTimeout(sendTail, Math.max(0, tailSentAt + LIVE_TAIL_EVERY_MS - Date.now()));
         tailTimer.unref?.();
       }
+    };
+    const sayHeld = (line: string | undefined) => {
+      held = line;
+      if (!onOutput || closed) return;
+      if (tailTimer) clearTimeout(tailTimer);
+      sendTail();
     };
     child.stdout.on("data", cap);
     child.stderr.on("data", cap);
@@ -579,13 +602,15 @@ async function runCommand(
         command: owner.command ?? `${cmd} ${args.join(" ")}`,
         startedAt: Date.now(),
         onFreeze: () => {
+          sayHeld(heldLine("frozen", Date.now()));
           if (timer) clearTimeout(timer);
           timer = undefined;
           leftMs = Math.max(0, leftMs - (Date.now() - armedAt));
         },
-        onThaw: (frozenMs) => {
-          collected.append(`\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]`);
+        onThaw: (frozenMs, cause) => {
+          collected.append(`\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato ${freezeWhy(cause)}, poi e' ripreso]`);
           arm(leftMs);
+          sayHeld(undefined);
         },
       })
       : null;
@@ -633,7 +658,7 @@ async function runCommand(
  * not text at all comes back as a NAMED refusal ("image/png, 240 kB") rather
  * than as mojibake the model would try to read.
  */
-async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<ToolResult> {
+async function fetchAsText(u: URL, cap: number, signal?: AbortSignal, onOutput?: (tail: string) => void): Promise<ToolResult> {
   // Already cancelled: opening the connection would spend seconds of a shutdown
   // that has none for an answer nobody will read. Same rule as `runCommand`, and
   // it has to be a CHECK, not a listener: `abort` has already fired.
@@ -645,6 +670,7 @@ async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<T
   // would otherwise hold a shutdown for its full timeout.
   const forwardAbort = () => ac.abort();
   signal?.addEventListener("abort", forwardAbort, { once: true });
+  const note = runningNote(onOutput);
   try {
     const res = await fetch(u.toString(), {
       redirect: "follow",
@@ -659,7 +685,7 @@ async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<T
     });
 
     const type = (res.headers.get("content-type") ?? "").toLowerCase();
-    const body = res.body ? await readCapped(res.body, cap * 4) : "";
+    const body = res.body ? await readCapped(res.body, cap * 4, (bytes) => note.say(receivedLine(bytes))) : "";
 
     if (!res.ok) {
       // The status alone sends the model guessing. The first lines of the body
@@ -706,6 +732,7 @@ async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<T
     // DNS, TLS, connection refused: the message is the useful part.
     return { content: `could not fetch ${u.toString()}: ${err instanceof Error ? err.message : String(err)}`, isError: true };
   } finally {
+    note.stop();
     clearTimeout(timer);
     signal?.removeEventListener("abort", forwardAbort);
   }
@@ -721,25 +748,6 @@ function isTextual(contentType: string): boolean {
 /** The body when it is only going into an error line: readable, not pretty. */
 function plainish(type: string, body: string, u: URL): string {
   return type.includes("html") ? htmlToMarkdown(body, u.toString()).markdown : body.trim();
-}
-
-/** Read a stream up to `maxBytes` and stop pulling: the rest is never downloaded. */
-async function readCapped(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<string> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let out = "";
-  let bytes = 0;
-  try {
-    while (bytes < maxBytes) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      out += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.cancel().catch(() => { /* the other end is already gone */ });
-  }
-  return out + decoder.decode();
 }
 
 /**
@@ -812,8 +820,10 @@ export async function executeTool(
       case "write_file": {
         const p = safeWritePath(ctx, String(input.path));
         mkdirSync(dirname(p), { recursive: true });
+        // The first word of the answer proves whether the file was new: "delete forever" removes only those.
+        const said = lstatSync(p, { throwIfNoEntry: false }) ? "scritto" : "creato"; // allow-italian: text the model reads
         writeFileSync(p, String(input.content ?? ""));
-        return { content: `scritto ${input.path} (${String(input.content ?? "").length} byte)` };
+        return { content: `${said} ${input.path} (${String(input.content ?? "").length} byte)` };
       }
 
       case "edit_file": {
@@ -916,7 +926,7 @@ export async function executeTool(
           return { content: `only http and https: ${u.protocol} is not fetched (to read a local file use read_file)`, isError: true };
         }
         const cap = Math.min(Math.max(Number(input.max_chars) || MAX_OUTPUT_CHARS, 1_000), 200_000);
-        return await fetchAsText(u, cap, ctx.signal);
+        return await fetchAsText(u, cap, ctx.signal, ctx.onOutput);
       }
 
       // Il corpo di una skill NON passa da `read_file`: quella è murata dentro

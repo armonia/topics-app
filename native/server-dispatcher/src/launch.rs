@@ -103,6 +103,12 @@ pub fn start_error_text(message: &str) -> String {
     }
 }
 
+/// The worktree was given up while it waited behind a stuck creation: nothing of
+/// this card ever ran (`NEVER_STARTED` in the worktree manager).
+fn is_creation_never_started(message: &str) -> bool {
+    message.contains("never started: the line of creations is stuck")
+}
+
 /// `resolveBranchBaseRef`'s refusal: the branch a run must start from is not on origin.
 pub fn is_base_branch_missing(message: &str) -> bool {
     Regex::new(r"base branch '[^']*' is not on origin").is_ok_and(|re| re.is_match(message))
@@ -417,7 +423,7 @@ impl Engine {
         if let Some(agent) = text(&task, "agentId") {
             agent_cwd = ports.agent_workspace(agent).filter(|p| !p.is_empty());
             if agent_cwd.is_none() {
-                let reason = format!("Auto-dispatch fermato: l'agente \"{agent}\" non è nel registro."); // allow-italian: text a person reads
+                let reason = format!("Avvio automatico fermato: l'agente \"{agent}\" non è nel registro."); // allow-italian: text a person reads
                 self.release_and_emit(json!({ "taskId": task_id, "requeue": false, "parkState": CHIP_BLOCKED, "reason": reason }), true)?;
                 return Ok(());
             }
@@ -428,7 +434,7 @@ impl Engine {
         if reuse.is_none() && agent_cwd.is_none() && flag(&settings, "useWorktree") {
             let store_id = resolved.project_store_id.as_deref().filter(|s| !s.is_empty());
             let Some(store_id) = store_id.filter(|_| ports.has_worktrees()) else {
-                let reason = "Auto-dispatch fermato: worktree richiesto ma il progetto non è un repo git registrato. Disattiva 'worktree isolato' nelle impostazioni del board per eseguire in-place."; // allow-italian: park reason
+                let reason = "Avvio automatico fermato: worktree richiesto ma il progetto non è un repo git registrato. Disattiva 'worktree isolato' nelle impostazioni del board per eseguire in-place."; // allow-italian: park reason
                 self.release_and_emit(json!({ "taskId": task_id, "requeue": false, "parkState": CHIP_BLOCKED, "reason": reason }), true)?;
                 return Ok(());
             };
@@ -464,10 +470,15 @@ impl Engine {
             let _ = ports.add_comment(json!({ "taskId": task_id, "author": "system", "content": content }));
         }
 
+        if let Some(note) = carried.as_ref().and_then(|c| c.card_note.as_deref()) {
+            let _ = ports.add_comment(json!({ "taskId": task_id, "author": "system", "content": note }));
+        }
+
         let branch = carried.as_ref().and_then(|c| c.carried_branch.clone()).filter(|b| !b.is_empty());
         let conflict = carried.as_ref().and_then(|c| c.merge_conflict.clone()).unwrap_or_default();
         let conflict_note = branch.as_deref().filter(|_| !conflict.is_empty()).map(|b| carry::merge_conflict_note(b, &base_branch, &conflict));
-        let mut kickoff = self.build_kickoff(&task);
+        // Answered while the card had no agent: the new one starts with the answer.
+        let (mut kickoff, _) = self.with_owed_answers(task.id(), &self.build_kickoff(&task), Default::default());
         if let Some(branch) = &branch {
             let uncommitted = carried.as_ref().and_then(|c| c.uncommitted.clone()).unwrap_or_default();
             kickoff = carry::carry_over_kickoff_note(branch, &uncommitted) + &kickoff;
@@ -723,6 +734,11 @@ impl Engine {
             }
             return Ok(());
         }
+        if setup.attempt_id.is_none() && is_creation_never_started(&err.message) {
+            let reason = format!("La cartella di lavoro è rimasta in fila dietro una creazione bloccata: rimesso in coda, il tentativo non conta. Motivo: {}", start_error_text(&err.message)); // allow-italian: requeue reason
+            self.release_and_emit(json!({ "taskId": task_id, "requeue": true, "rollbackAttempt": true, "reason": reason }), true)?;
+            return Ok(());
+        }
         if let Some(attempt) = setup.attempt_id.as_deref().filter(|_| self.ports.has_attempts()) {
             let _ = self.ports.attempt_finish(attempt, json!({ "state": "failed", "error": err.message }));
         }
@@ -843,6 +859,23 @@ mod engine_tests {
             assert_eq!(fake.attempts()[0]["state"], "failed");
             assert_eq!(fake.attempts()[1]["idx"], 2);
             running.abort();
+        });
+    }
+
+    /// @covers WORKTREE-24
+    #[test]
+    fn a_creation_that_never_started_charges_no_attempt_and_parks_no_card() {
+        let fake = Fake::new();
+        fake.add_card("c1", "p", json!({}));
+        let stuck = json!({ "message": "Worktree w never started: the line of creations is stuck" });
+        fake.state().script = json!({ "createWorktree": [stuck.clone(), stuck.clone(), stuck] });
+        with_engine(fake, |engine, fake| async move {
+            for _ in 0..3 {
+                fake.claim(json!({ "taskId": "c1", "cap": 3, "maxAttempts": 2 })).expect("claim");
+                engine.launch("c1", settings(), project()).await;
+                let card = fake.card("c1");
+                assert_eq!((&card["status"], &card["dispatchAttempts"]), (&json!("todo"), &json!(0)), "{card}");
+            }
         });
     }
 }

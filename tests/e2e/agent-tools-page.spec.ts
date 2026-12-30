@@ -8,11 +8,12 @@
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu, openUserMenuLevel } from "./helpers/user-menu";
 import { openProfileMenu } from "./helpers/open-perf-panel";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -56,10 +57,11 @@ test("dal menu utente si apre Strumenti: autorizza, parcheggia, rimonta, aggiorn
   await goToApp(page);
   const card = page.getByTestId("identity-me-profile");
   await expect(card).toBeVisible({ timeout: 20_000 });
-  await card.click();
+  await pressUserCard(card);
   const menu = page.getByTestId("profile-menu");
   await expect(menu).toBeVisible({ timeout: 10_000 });
-  await menu.getByTestId("topics-menu-agent-tools").click();
+  await menu.getByTestId("topics-menu-settings-agents").click();
+  await page.getByTestId("topics-menu-agent-tools").click();
 
   const pageEl = page.getByTestId("agent-tools-page");
   await expect(pageEl).toBeVisible({ timeout: 10_000 });
@@ -136,7 +138,7 @@ test("screenshots: Strumenti accanto a Dispositivi a 375, 768, 1440 e 3440", asy
     await expect(await openUserMenuLevel(page, "devices")).toBeVisible();
     await page.screenshot({ path: join(SHOT_DIR, `dispositivi-${width}.png`) });
     await goToApp(page);
-    await openProfileMenu(page);
+    await openSettingsFromMenu(page, "agents");
     await page.getByTestId("topics-menu-agent-tools").click();
     const tools = page.getByTestId("agent-tools-page");
     await expect(tools).toBeVisible({ timeout: 10_000 });

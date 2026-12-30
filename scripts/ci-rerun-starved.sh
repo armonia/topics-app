@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Re-runs a run (CI, Sidecar smoke, channels) whose ONLY red is a job that judged nothing: GitHub
+# Re-runs a run (a pull request check, or the app release) whose ONLY red is a job that judged nothing: GitHub
 # never gave it a runner, or its checkout hung until the job's time limit.
 # Measured 10/12 on 245 macOS jobs: 16 were cancelled by GitHub itself after ~43 min in
 # the queue ("The job was not acquired by Runner of type hosted even after multiple
@@ -27,7 +27,8 @@ red_jobs() { jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "
 # `failure` with no annotation of their own, which is not a second red (run 51309209216,
 # `changes` never placed, `verdict` red). Only a failure is set aside: a cancelled one is
 # judged like any other job. A real red behind a summary is still in the list itself.
-drop_derived() { jq '[.[] | select((.conclusion == "failure" and (.name == "verdict" or .name == "check" or .name == "unit")) | not)]'; }
+# `release / publish` counts the installers: with no Mac build one is missing, and that is its red.
+drop_derived() { jq '[.[] | select((.conclusion == "failure" and (.name == "verdict" or .name == "check" or .name == "unit" or .name == "release / publish")) | not)]'; }
 
 # True when the checkout is the one step the cancel cut: an expiry inside any other step, or
 # next to a failed one, may be the code's own doing.
@@ -35,6 +36,15 @@ only_checkout_cut() {
   jq -e --argjson id "$1" '.[] | select(.id == $id)
     | [.steps[]? | select(.conclusion == "cancelled" or .conclusion == "failure")]
     | length == 1 and .[0].conclusion == "cancelled" and (.[0].name | startswith("Run actions/checkout@"))' >/dev/null
+}
+
+# The newest run after this one that started a release, if any. A tick with nothing to ship
+# skips the release as a whole, so none of its nested jobs exists.
+newer_release() {
+  local id
+  for id in $(gh_api "actions/workflows/$1/runs?branch=main&per_page=50" | jq -r --argjson me "$2" '.workflow_runs[] | select(.id > $me) | .id'); do
+    if gh_api "actions/runs/$id/jobs?per_page=100" | jq -e '[.jobs[] | select(.name | startswith("release / "))] | length > 0' >/dev/null; then echo "$id"; return 0; fi
+  done
 }
 
 main() {
@@ -55,7 +65,14 @@ main() {
   # A newer run on the same branch already judges the code. On a pull request re-running
   # the old one would also cancel the new one (same concurrency group, cancel-in-progress);
   # on main the newer commit contains this one, and main judges only its tip.
-  latest=$(gh_api "actions/workflows/$workflow/runs?branch=$branch&event=$event&per_page=1" | jq -r '.workflow_runs[0].id')
+  # A release is different: the next tick is always newer and ships nothing. Only a newer
+  # release supersedes it, and then for good: publishing the older one would make it the latest.
+  if [ "$(jq -r '.name' <<<"$run")" = "Auto-bump" ]; then
+    latest=$(newer_release "$workflow" "$run_id")
+    latest=${latest:-$run_id}
+  else
+    latest=$(gh_api "actions/workflows/$workflow/runs?branch=$branch&event=$event&per_page=1" | jq -r '.workflow_runs[0].id')
+  fi
   if [ "$latest" != "$run_id" ]; then echo "run $run_id superseded by $latest: no re-run"; return 0; fi
 
   jobs=$(gh_api "actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")

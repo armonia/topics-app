@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 use topics_server_chat::api::TurnSource;
 use topics_server_chat::resume::question_outlives_asker;
 use topics_server_chat_around::answer_relay::AnswerRelay;
-use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::slash_command_source::is_known_slash_command;
 use topics_server_shared::server::subagent_store;
@@ -237,6 +236,10 @@ impl IntakePort for Ports {
         if let Some(Some(count)) = count {
             self.publish(json!({ "type": "unread:updated", "topicId": id, "unreadCount": count }));
         }
+    }
+
+    fn chat_deleted(&self, session_key: &str) -> bool {
+        self.db("deleted chat", |db| Ok(topics_server_chat_api::deletion::is_deleted_chat(db, session_key))).unwrap_or(false)
     }
 
     fn worktree_archived(&self, worktree_id: &str) -> bool {
@@ -536,17 +539,17 @@ impl IntakePort for Ports {
         around::gate_allows(self, origin, project_id)
     }
 
-    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
-        around::hold(&self.app, project_id, hold_key, session_key, payload, sender);
+    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) -> Result<(), String> {
+        around::hold(&self.app, project_id, hold_key, session_key, payload, sender)
     }
 
     fn machine_has_room(&self, session_key: &str) -> bool {
         crate::wire::turn_ceiling::has_place(&self.app, session_key)
     }
 
-    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> bool {
+    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> Result<bool, String> {
         crate::wire::turn_ceiling::door(&self.app)
-            .is_some_and(|door| door.hold(session_key, key, payload, Some(sender.clone()), crate::wire::turn_ceiling::held_sender(&self.app)))
+            .map_or(Ok(false), |door| door.hold(session_key, key, payload, Some(sender.clone()), crate::wire::turn_ceiling::held_sender(&self.app)))
     }
 
     fn gated_turn_opens(&self, session_key: &str) {
@@ -560,20 +563,7 @@ impl IntakePort for Ports {
     }
 
     fn saving_intercept(&self, key: &str, text: &str, body: &Value, author: Option<&Value>) -> Option<Value> {
-        let Some(hold) = self.app.services.find::<SavingHold>() else {
-            skipped("server-chat-around::SavingHold (no message is held in a saving phase)");
-            return None;
-        };
-        let (verdict, release) = around::blocking(|| hold.intercept(key, text, body, author));
-        if let Some(release) = release {
-            tokio::spawn(async move { hold.deliver(release).await });
-        }
-        match verdict {
-            Intercept::Nothing => None,
-            Intercept::Held { until } => Some(json!({ "held": true, "until": until })),
-            Intercept::Pass { stored_row } => Some(json!({ "pass": true, "storedRow": stored_row })),
-            Intercept::Released => Some(json!({ "released": true })),
-        }
+        around::saving_intercept(&self.app, key, text, body, author)
     }
 
     fn has_answer_relay(&self) -> bool {
@@ -616,8 +606,20 @@ impl IntakePort for Ports {
         Some(self.steer()?.state(key, id)?.to_json())
     }
 
+    fn takes_steer(&self, key: &str) -> bool {
+        self.steer().is_some_and(|steer| steer.takes(key))
+    }
+
     fn offer_steer(&self, key: &str, text: &str, meta: Value) -> Option<String> {
         self.steer()?.offer(key, text, meta).map(|item| item.id)
+    }
+
+    fn waiting_in_line(&self, key: &str, id: &str) {
+        self.steer().inspect(|steer| steer.in_line(key, id));
+    }
+
+    fn waiting_taken(&self, key: &str, id: &str, row_id: &str) {
+        self.steer().inspect(|steer| steer.carried(key, id, row_id));
     }
 
     fn note_steer_message(&self, key: &str, id: &str, row_id: &str) {
@@ -652,9 +654,7 @@ impl IntakePort for Ports {
     }
 
     async fn turn_ended(&self, key: &str) {
-        while self.prompt.streams().is_streaming(key).is_some() {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
+        super::next_turn_end(&self.app, key).await
     }
 
     fn resume_attempt_of(&self, body: &Value) -> i64 {
@@ -711,7 +711,7 @@ impl IntakePort for Ports {
         let choice = topic.map(|t| TopicChoice { provider: text("provider"), model: text("model"), topics_routing: t["topicsRouting"].as_bool() });
         let snapshots = self.app.services.find::<SnapshotManager>();
         let lookup = RegistryLookup { registry: &registry, snapshot: || snapshots.as_ref().map_or(Value::Null, |s| s.snapshot()) };
-        let provider = resolve_topic_provider(choice.as_ref(), &lookup, &crate::wire::providers::ChatRouting).map_err(|error| match error {
+        let provider = registry.retry_after_boot(crate::wire::chat::PROVIDERS_BOOT, || resolve_topic_provider(choice.as_ref(), &lookup, &crate::wire::providers::ChatRouting)).map_err(|error| match error {
             RouteError::TopicsRoutingIncompatible { provider, reason } => {
                 ResolveError::RoutingIncompatible { message: reason, code: "topics_routing_incompatible".into(), provider: Some(provider) }
             }
@@ -926,4 +926,3 @@ impl IntakePort for Ports {
         }
     }
 }
-

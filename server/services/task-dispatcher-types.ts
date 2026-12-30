@@ -20,11 +20,12 @@ import type { StopCause } from "../lib/abort-cause";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
 import type { WorkHoldReason } from "../../shared/work-measure";
+import type { CardReads } from "./answer-reads";
 
 interface SessionActivity { name: string; input?: unknown; since: number }
 
 /** What the dispatcher needs from the outside world — all injected. */
-export interface DispatcherDeps {
+export interface DispatcherDeps extends CardReads {
   /** False on a server that is not the primary: tick, resume, reconcile and the todo go-ahead act only on mirror cards (`node-run:`). */
   isActive?: () => boolean;
   svc: TaskService;
@@ -340,7 +341,7 @@ export interface DispatcherDeps {
    * absent/throwing = zeros. The dispatcher records the PER-TURN DELTA on the
    * task, so totals survive retries on fresh sessions.
    */
-  getSessionUsage?: (sessionKey: string) => SessionUsage;
+  getSessionUsage?: (sessionKey: string) => SessionUsage | null;
   /**
    * What the session is doing RIGHT NOW: the tool it is running, its input and
    * when it started; `null` when no tool is running or the host cannot tell.
@@ -355,9 +356,8 @@ export interface DispatcherDeps {
    * The agent's LAST assistant prose in the session (trimmed), or null. Used to
    * GUARANTEE a delivery carries the agent's own words: when a turn ends and the
    * agent never called comment_task, the dispatcher mirrors this text into a task
-   * comment so the reviewer always reads "what I did" — instead of landing on a
-   * bare system note (or losing a worked task to `failed`). Synchronous (reads
-   * the local message store). Absent (tests/degraded) ⇒ no mirror, old behaviour.
+   * comment so the reviewer always reads "what I did" — instead of landing on a bare system note (or losing a worked
+   * task to `failed`). Synchronous (reads the local message store). Absent (tests/degraded) ⇒ no mirror, old behaviour.
    */
   getLastAgentText?: (sessionKey: string) => { text: string; id: string } | null;
   /**
@@ -641,9 +641,9 @@ export interface TaskDispatcher {
    * tick re-dispatches once the window elapses. Returns the updated task.
    * `source: "machine"` is a wait no agent declared (a silent node): its retry
    * opens no turn, so it keeps the wide streak cap, while an agent's wait parks
-   * only after its window ladder is spent and repeated (`AGENT_WAIT_STREAK_CAP`).
+   * only after its ladder is spent and repeated. `keepBranch`: the answer of `svc.branchToKeep`.
    */
-  deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string): Task;
+  deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string, keepBranch?: string | null): Task;
   /**
    * Lo stato della modalità notturna della board, per l'interfaccia. Sola
    * lettura, e passa dallo STESSO calcolo del gate del `tick`: la card delle
@@ -686,10 +686,10 @@ export interface TaskDispatcher {
    * `in_progress` (via reviewDecision); this resumes the same agent tab so the
    * conversation continues instead of spawning a fresh one.
    *
-   * `origin: PERSON` marks a message a person wrote: a paused project never
-   * holds it. Every other caller is automated and waits for "Continua".
+   * `origin: PERSON`: a paused project never holds a person's message.
    */
   resume(taskId: string, humanMessage: string, opts?: { commentIds?: string[]; origin?: TurnOrigin }): Promise<void>;
+  deliverAnswers(taskId: string): Promise<void>; // the answers given on the card, to its agent; safe to call twice
   /**
    * Boot + periodic sweep. Three passes:
    *  0. LIVENESS: a turn we still believe is running but whose agent process is

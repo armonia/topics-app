@@ -1,16 +1,22 @@
 import { createElement, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { FoldIcon } from '../../ui/primitives/FoldArrow';
 import { useT, useLocale } from '../../hooks/useT';
-import { ChevronDown, ChevronRight, Clock, HelpCircle, PenLine, ShieldOff, X } from 'lucide-react';
+import { HelpCircle, ShieldOff, X } from 'lucide-react';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForTool } from '../Layout/loaderState';
 import type { ToolCall, ToolUserResponse } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
-import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
-import { runningShellOutput } from './runningShellTail';
+import { resolveToolDetail, buildToolDisplayLabel, rowSentence } from './toolDetail';
+import { callSaysItRuns, heldCommandOf, receivedBytesOf, runningShellOutput, withoutHeldLine } from './runningShellTail';
 import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
 import { ToolCardBody } from './ToolCards';
 import { toolCardHasBody } from './toolCardBody';
+import { RunningCallStatus } from './RunningCallStatus';
+import { RowPhaseChip } from './RowPhaseChip';
+import { ElapsedTimer } from './ElapsedTimer';
+import { hasFileText, hasNothingWritten } from './callBeingWritten';
+import { shellPhaseOf } from './silentShell';
 import { iconForCall } from './toolIcons';
 import { isEmptySubAgent, workKindOf } from './workKind';
 import { ToolPermissionRow } from './ToolPermissionRow';
@@ -38,9 +44,9 @@ import { DisclosureBody } from './DisclosureBody';
 import { isCommandCall } from '../../../../shared/agent-action';
 import { FindToolIdContext, useFindFocusTool } from '../../state/chatFindFocus';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY } from './useComposerDock';
-import { startVisibleInterval } from '../../state/documentVisibility';
 import { useLearnedPhrases } from '../../state/toolPhraseFallback';
 import { useCardNamedByTitle } from '../../lib/boardTasksStore';
+import '../../lib/i18n-surface-words';
 
 /**
  * Where a `scrollIntoView` of the row lands (the row a failure badge opened):
@@ -65,39 +71,6 @@ const ToolInputForm = lazy(async () => {
   const { ToolInputForm: C } = await import('./ToolInputForm');
   return { default: C };
 });
-
-/**
- * Live elapsed readout for a call that hasn't settled — ticks every second
- * from `since`. The "hot" signal that time is really passing inside this
- * tool. Hidden for the first ~second so instant tools don't blink a "0.9s"
- * in and out.
- *
- * It also runs while the tool is `waiting_for_input`: there the clock is
- * measuring the HUMAN, and that number is the most useful thing in the row
- * ("this agent has been blocked on me for 4m"). `tone` recolours it so the
- * two readings aren't confused.
- */
-export function ElapsedTimer({ since, tone, title }: { since: number; tone?: string; title?: string }) {
-  // Elapsed lives in state and is advanced by the interval — render stays
-  // pure (no Date.now() during render, react-hooks/purity).
-  const [ms, setMs] = useState(0);
-  useEffect(() => {
-    const update = () => setMs(Date.now() - since);
-    update();
-    return startVisibleInterval(update, 1000);
-  }, [since]);
-  if (ms < 900) return null;
-  return (
-    <span
-      className={`text-mini tabular-nums ${tone ?? 'text-app-text-muted'}`}
-      data-testid="tool-elapsed"
-      title={title}
-    >
-      {formatDurationMs(ms)}
-    </span>
-  );
-}
-
 
 interface Props {
   toolCall: ToolCall;
@@ -193,13 +166,15 @@ function useIsTextCut(ref: RefObject<HTMLElement | null>, text: string | undefin
   return cut;
 }
 
+const isQuestion = (name: string): boolean => name === 'AskUserQuestion' || name === 'ask_user_question' || name.endsWith('__ask_user_question');
+
 export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
   const tr = useT(), locale = useLocale();
   const usageText = useUsageText();
   const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const rowRef = useRef<HTMLDivElement>(null);
-  const settledMetricClass = useSettledMetricClass('tool');
+  const settledMetricClass = useSettledMetricClass();
   // The row the failure badge opened the group on opens itself, so the error
   // reads without a second click. Two cases: mounted highlighted (the group
   // was closed, its rows are born with that click) or highlighted later (the
@@ -250,11 +225,14 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const bridging = strippedBytes > 0 && !fetched && lastWhole !== null && lastWhole.id === toolCall.id;
   const shownCall = bridging ? { ...toolCall, args: lastWhole.args, detail: lastWhole.detail, result: lastWhole.result } : toolCall;
   const wholeCall = fetched?.args ? { ...shownCall, args: fetched.args } : shownCall;
-  const baseDetail = resolveToolDetail(wholeCall);
+  const baseDetail = resolveToolDetail(withoutHeldLine(wholeCall));
   const detail = fetched?.detail ? { ...baseDetail, ...fetched.detail } : baseDetail;
   const display = useCardNamedByTitle(detail, buildToolDisplayLabel(detail, toolCall.name));
+  // The row says what the call does, in words; the command, the folder or the address stays beside it, quieter.
+  const sentence = label || isQuestion(toolCall.name) ? null : rowSentence(tr, toolCall, detail, display.summary);
+  const beside = sentence ? sentence.beside : display.summary;
   const summaryRef = useRef<HTMLSpanElement>(null);
-  const summaryCut = useIsTextCut(summaryRef, display.summary);
+  const summaryCut = useIsTextCut(summaryRef, beside);
   const Icon = iconForCall(toolCall.name, detail);
   const workKind = workKindOf(toolCall.name, detail);
   const status = toolCall.status ?? 'pending';
@@ -264,10 +242,15 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // call queued behind a long shell reads as stuck on a command that never
   // ran. A row with no status at all (old rows) keeps reading as running.
   const isQueued = toolCall.status === 'pending';
-  // A shell call with no command yet is not waiting for its turn: it is being
-  // written, even before the first piece of the command has arrived.
-  const isWriting = isQueued && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command));
+  // Claude Code announces a call `running` while the model still writes it: same words there.
   const isRunning = status === 'running' || toolCall.status === undefined;
+  const isWriting = (isQueued || isRunning) && (!!toolCall.inputStreaming || hasNothingWritten(detail));
+  // A file fills its card while it is written, and stays open through the
+  // moment it waits for its turn (CHAT-TOOL-19).
+  const showsFile = isQueued && hasFileText(detail);
+  const held = heldCommandOf(toolCall);
+  const shellPhase = shellPhaseOf({ isQueued, isRunning, isWriting, held, hasOutput: !!runningShellOutput(toolCall) || (detail.type === 'shell' && !!detail.output), toolName: toolCall.name });
+  const saysItRuns = isRunning && !isWriting && callSaysItRuns(detail);
   // A row born during the live turn fades in where it stands; a row from the
   // history (already settled when it mounts) just is there.
   const [enteredLive] = useState(() => isQueued || (status === 'running' && !!toolCall.startedAt));
@@ -286,9 +269,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // server/providers/ask-user-detector.ts, which matches the same three names.
   // For those the args and the form are the same content, so the row shows
   // the form alone; every other suspended tool keeps its card too.
-  const isQuestionTool = toolCall.name === 'AskUserQuestion'
-    || toolCall.name === 'ask_user_question'
-    || toolCall.name.endsWith('__ask_user_question');
+  const isQuestionTool = isQuestion(toolCall.name);
   // A send confirmation that expired, or was answered without the yes.
   const sendOutcome = sendOutcomeOf(toolCall);
   const askIsTheWholeCall = toolCall.userInputSchema?.kind === 'questions' && isQuestionTool;
@@ -342,7 +323,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     // the model reading the answer: opening its body would swap the one-line
     // recap for the full card, and a window that was not the one answering
     // (slower, or in the background) never got to read the choice.
-    const plan = autoOpenSchedule(isRunning && !answer, autoOpen, autoOpenedAtRef.current, Date.now());
+    const plan = autoOpenSchedule((isRunning || showsFile) && !answer, autoOpen, autoOpenedAtRef.current, Date.now());
     if (!plan) return;
     const t = setTimeout(() => {
       if (plan.action === 'open') {
@@ -353,7 +334,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       }
     }, plan.delayMs);
     return () => clearTimeout(t);
-  }, [isRunning, answer, autoOpen]);
+  }, [isRunning, showsFile, answer, autoOpen]);
   const effectiveOpen = bodyIsOpen({
     userToggled,
     open,
@@ -421,8 +402,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     if (!waitFor) {
       setUserToggled(true);
       // What is SHOWN flips, not the stored click: a sub-agent row is open
-      // by default with `open` still false, and flipping `open` made the first
-      // click on it a no-op.
+      // by default with `open` still false, and flipping `open` made the first click on it a no-op.
       setOpen(opening);
       return;
     }
@@ -430,8 +410,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     const bound = new Promise<void>((resolve) => { setTimeout(resolve, DETAIL_REVEAL_WAIT_MS); });
     void Promise.race([waitFor, bound]).then(() => {
       setRevealing(false);
-      // Held again from the moment the body really changes: the wait may have
-      // outlasted the first hold.
+      // Held again from the moment the body really changes: the wait may have outlasted the first hold.
       if (anchor.isConnected) disclose(anchor);
       setUserToggled(true);
       setOpen(true);
@@ -455,7 +434,9 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     // Una decisione presa su un permesso è la traccia che si va a rileggere:
     // la riga si richiude (la palla non è più tua) ma deve restare APRIBILE,
     // come già fa una domanda a cui hai risposto.
-    || !!toolCall.permissionOutcome;
+    || !!toolCall.permissionOutcome
+    // A call with no arguments has at least this to say while it works.
+    || saysItRuns;
 
   // Una riga che non si apre e non dice perché si legge come una riga ROTTA —
   // tanto più dopo che si apriva (su un riquadro vuoto, ma si apriva). Il
@@ -485,7 +466,13 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
         {/* `Icon` is a stable Lucide component from iconForDetail()'s static
             lookup, not one defined during render; createElement is the
             lint-clean equivalent of `<Icon/>` (react-hooks/static-components). */}
-        {createElement(Icon, { size: 13, className: `flex-shrink-0 ${isRunning ? 'text-primary' : 'text-app-text-muted'}` })}
+        {hasBody ? (
+          <FoldIcon open={effectiveOpen}>
+            {revealing
+              ? <SparkLoader className="flex-shrink-0" activity={loaderActivityForTool(toolCall.name, { command: isCommandCall(toolCall.name, toolCall.args) })} />
+              : createElement(Icon, { size: 13, className: `flex-shrink-0 ${isRunning ? 'text-primary' : 'text-app-text-muted'}` })}
+          </FoldIcon>
+        ) : createElement(Icon, { size: 13, className: `flex-shrink-0 ${isRunning ? 'text-primary' : 'text-app-text-muted'}` })}
         {/* Claude Code-style header: `Shell(bun test)` / `Read(App.tsx)` — la
             COSA sta dentro le parentesi a pieno contrasto, non come ripensamento
             smorto accanto.
@@ -503,11 +490,11 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isError && <X size={11} className="flex-shrink-0 text-red-500 self-center" aria-label={tr('tool.failed')} />}
           <span
             data-testid="tool-call-name"
-            className={`flex-shrink-0 truncate font-medium ${display.summary ? 'max-w-[55%]' : ''} ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
+            className={`${sentence ? 'min-w-0' : `flex-shrink-0 ${display.summary ? 'max-w-[55%]' : ''}`} truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
-            {label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
+            {sentence?.text ?? label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
           </span>
-          {display.summary && isSubAgent && (
+          {display.summary && isSubAgent && !sentence && (
             <span
               className="ml-1 min-w-0 flex items-baseline text-mini text-app-text-secondary"
               title={`${toolNameLabel(display.name, tr)}${display.tooltip ? ` · ${display.tooltip}` : ''}`}
@@ -517,24 +504,10 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               <span ref={summaryRef} className="min-w-0 truncate">{display.summary}</span>
             </span>
           )}
-          {display.summary && !isSubAgent && (
-            <RowSummary detail={detail} display={display} summaryRef={summaryRef} streaming={!!toolCall.inputStreaming} />
+          {/* An open page has its address as the link in the card, and once is enough. */}
+          {beside && !isSubAgent && !(detail.type === 'fetch' && effectiveOpen) && (
+            <RowSummary detail={detail} text={beside} tooltip={display.tooltip} plain={!!sentence} summaryRef={summaryRef} streaming={!!toolCall.inputStreaming} />
           )}
-        </span>
-        {/* The chevron is a hover/focus cue, hidden until the row is hovered or
-            focused, but its 12px slot is always reserved so nothing shifts when
-            it appears and the rows with no body keep the same columns. Touch
-            (`coarse:`) shows it always. It sits AFTER the text, as in the
-            Thinking row: no empty column on the left. The `revealing` spinner
-            is a state and always shows. */}
-        <span className="w-3 flex-shrink-0 inline-flex justify-center" aria-hidden={hasBody && revealing ? undefined : true}>
-          {hasBody && revealing ? (
-            <SparkLoader className="flex-shrink-0" activity={loaderActivityForTool(toolCall.name, { command: isCommandCall(toolCall.name, toolCall.args) })} />
-          ) : hasBody ? (
-            effectiveOpen
-              ? <ChevronDown size={12} className="text-app-text-muted opacity-0 transition-opacity group-hover/tool:opacity-100 group-focus-within/tool:opacity-100 coarse:opacity-100" />
-              : <ChevronRight size={12} className="text-app-text-muted opacity-0 transition-opacity group-hover/tool:opacity-100 group-focus-within/tool:opacity-100 coarse:opacity-100" />
-          ) : null}
         </span>
         <span className="flex-shrink-0 inline-flex items-center gap-1.5">
           {/* Cronometro vivo SOLO mentre l'agente è davvero dentro al tool.
@@ -548,17 +521,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isRunning && typeof toolCall.startedAt === 'number' && (
             <ElapsedTimer since={toolCall.startedAt} />
           )}
-          {/* Not started yet: what it is waiting for, in words, and no clock. */}
-          {isQueued && (
-            <span
-              data-testid="tool-queued"
-              data-phase={isWriting ? 'writing' : 'queued'}
-              className="inline-flex items-center gap-1 text-mini text-app-text-muted"
-            >
-              {isWriting ? <PenLine size={11} aria-hidden="true" /> : <Clock size={11} aria-hidden="true" />}
-              {tr(isWriting ? 'tool.writingInput' : 'tool.queued')}
-            </span>
-          )}
+          {/* Not started yet: what it is waiting for, in words. */}
+          {(isQueued || isWriting) && <RowPhaseChip isWriting={isWriting} detail={detail} />}
           {!isRunning && !isHumanTurn && typeof toolCall.startedAt === 'number' && typeof toolCall.endedAt === 'number' && toolCall.endedAt >= toolCall.startedAt && (
             <span className={`text-mini tabular-nums whitespace-nowrap text-app-text-muted ${settledMetricClass}`} data-testid="tool-duration">
               {formatDurationMs(toolCall.endedAt - toolCall.startedAt, locale)}
@@ -645,12 +609,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           onPointerDown={onPointerDown}
           aria-expanded={effectiveOpen}
           aria-busy={revealing || undefined}
-          className="group/tool w-full flex items-center gap-2 py-1 text-left text-app-text-secondary hover:text-app-text transition-colors coarse:min-h-11"
+          className="group/fold w-full flex items-center gap-2 py-1 text-left text-app-text-secondary hover:text-app-text transition-colors coarse:min-h-11"
         >
           {headerInner}
         </button>
       ) : (
-        <div className="group/tool w-full flex items-center gap-2 py-1 text-left text-app-text-secondary" title={emptyReason} data-empty="true">
+        <div className="group/fold w-full flex items-center gap-2 py-1 text-left text-app-text-secondary" title={emptyReason} data-empty="true">
           {headerInner}
         </div>
       )}
@@ -768,11 +732,13 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             <QuestionAnswerCard toolCallId={toolCall.id} asked={askedQuestions} response={answer} schema={toolCall.userInputSchema} />
           ) : (
             <>
-            <ToolCardBody detail={detail} isError={isError} error={toolCall.error} isRunning={isRunning} sessionKey={sessionKey} liveResult={runningShellOutput(toolCall)} preview={autoOpen && !userToggled && !open} summaryCut={summaryCut} />
-            {/* CHAT-TOOL-13: a running command with nothing printed yet says for how long. */}
-            {detail.type === 'shell' && isRunning && !detail.output && !runningShellOutput(toolCall) && typeof toolCall.startedAt === 'number' && (
-              <SilentShellStatus since={toolCall.startedAt} command={detail.command} />
+            <ToolCardBody detail={detail} isError={isError} error={toolCall.error} isRunning={isRunning} sessionKey={sessionKey} liveResult={runningShellOutput(toolCall)} isWriting={isWriting} preview={autoOpen && !userToggled && !open} summaryCut={summaryCut} />
+            {/* CHAT-TOOL-13/16: a command with nothing to show says what is happening. */}
+            {detail.type === 'shell' && shellPhase && (
+              <SilentShellStatus phase={shellPhase} since={held?.since ?? toolCall.startedAt} command={detail.command} />
             )}
+            {/* CHAT-TOOL-20: any other call says what has arrived, unless it says it itself (the partial above). */}
+            {saysItRuns && !runningShellOutput(toolCall) && <RunningCallStatus received={receivedBytesOf(toolCall)} />}
             {/* A tool that asked something mid-work (the plan on a `Write`, an
                 MCP elicitation) keeps its card, with the answer and the options
                 it was chosen from underneath. */}
@@ -787,7 +753,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               printed anything has only the error to say why (CHAT-TOOL-10). */}
           {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && sendOutcome !== 'expired' && (
             <div className="mt-1.5">
-              <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">Error</div>
+              <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">{tr('chat.tool.error')}</div>
               <pre data-testid="tool-call-error" className="text-mini font-mono text-red-500 whitespace-pre-wrap overflow-auto max-h-40 bg-red-500/5 rounded px-2 py-1.5">
                 {toolCall.error}
               </pre>

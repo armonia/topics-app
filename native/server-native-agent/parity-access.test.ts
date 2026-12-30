@@ -128,6 +128,8 @@ function securityScript(): string {
   const path = join(root, "bin", "security");
   put(path, `#!/bin/sh
 cmd=$1; shift
+# \`security -i\`: the command is one quoted line on stdin.
+if [ "$cmd" = -i ]; then IFS= read -r line; eval "set -- $(printf '%s' "$line" | sed 's/[$\`]/\\\\&/g')"; cmd=$1; shift; fi
 acct=""; secret=0; value=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -583,7 +585,8 @@ function mcpServer(mode: McpMode = {}) {
     const answer = (body: object) => {
       const headers = { "mcp-session-id": `s${session}` };
       if (!mode.sse) return Response.json({ jsonrpc: "2.0", id: msg.id, ...body }, { headers });
-      const data = `: ping\r\n\r\ndata: {"jsonrpc":"2.0","method":"progress"}\r\n\r\ndata: not json\r\n\r\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...body })}\r\n\r\n`;
+      const said = msg.params?._meta ? `data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { ...msg.params._meta, progress: 1, message: " page one " } })}\r\n\r\n` : "";
+      const data = `: ping\r\n\r\n${said}data: {"jsonrpc":"2.0","method":"progress"}\r\n\r\ndata: not json\r\n\r\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...body })}\r\n\r\n`;
       return new Response(data, { headers: { ...headers, "content-type": "text/event-stream" } });
     };
     switch (msg.method) {
@@ -605,33 +608,9 @@ function mcpServer(mode: McpMode = {}) {
   return { url: `${url}/mcp`, log, reset: () => { session = 0; forgotten = false; tools = ["echo", "mount", "boom"]; log.length = 0; } };
 }
 
-function stdioServer(): string {
-  const path = join(root, "stdio-server.mjs");
-  put(path, `
-let buf = "";
-process.stdin.setEncoding("utf-8");
-const mode = process.argv[2];
-process.stdout.write("noise on stdout\\n");
-process.stdin.on("data", (c) => {
-  buf += c; let nl;
-  while ((nl = buf.indexOf("\\n")) !== -1) {
-    const m = JSON.parse(buf.slice(0, nl)); buf = buf.slice(nl + 1);
-    if (m.id === undefined) continue;
-    const send = (body) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...body }) + "\\n");
-    if (mode === "refuse") send({ error: { code: -1, message: "no thanks" } });
-    else if (m.method === "initialize") send({ result: { capabilities: { tools: {} }, serverInfo: { name: "pipe" } } });
-    else if (m.method === "tools/list") send(mode === "nolist" ? { error: { message: "cannot" } } : { result: { tools: [{ name: "env" }, { name: "die" }] } });
-    else if (m.params.name === "die") process.exit(3);
-    else send({ result: { content: [{ type: "text", text: [process.env.FROM_DEF, process.env.GATEWAY_TOKEN ?? "no-token", process.env.USER].join(" ") }] } });
-  }
-});
-`);
-  return path;
-}
-
 describe("MCP", () => {
   test("stdio: handshake, environment, a dying server, refusals", async () => {
-    const script = stdioServer();
+    const script = join(import.meta.dir, "fake-stdio-mcp.mjs");
     const def = (mode: string) => ({ type: "stdio", command: process.execPath, args: [script, mode], env: { FROM_DEF: "yes" } });
     await pair(() => ({ GATEWAY_TOKEN: "leak" }), async (d) => {
       const out: unknown[] = [await d.call("connect", { name: "ok", def: def("ok") }), await d.call("call", { name: "ok", tool: "env" }),
@@ -666,10 +645,10 @@ describe("MCP", () => {
   }
 
   test("fleet: states, specs, execute, re-list, exclusions", async () => {
-    const good = mcpServer({ listChanged: true });
+    const good = mcpServer({ listChanged: true, sse: true });
     const locked = mcpServer({ auth: () => "Bearer never" });
-    const script = stdioServer();
-    const [, status, specs, first] = await pair((home) => ({ TOPICS_MCP_CONFIG_FILE: join(home, "config.json") }), async (d, home, side) => {
+    const script = join(import.meta.dir, "fake-stdio-mcp.mjs");
+    const [, status, specs, first, , , , , , , piped] = await pair((home) => ({ TOPICS_MCP_CONFIG_FILE: join(home, "config.json") }), async (d, home, side) => {
       good.reset();
       put(join(home, "config.json"), { mcpServers: {
         "Good one": { type: "http", url: good.url },
@@ -691,7 +670,7 @@ describe("MCP", () => {
       for (const s of status.servers) if (s.name === "Zeta_1") s.reason = Boolean(s.reason);
       out.push(status, await d.call("specs"));
       for (const [tool, input] of [["mcp__Good_one__echo", { text: "x" }], ["mcp__Good_one__echo", { fail: true }], ["mcp__Good_one__boom", {}],
-        ["mcp__Good_one__mounted", {}], ["mcp__Good_one__mount", {}], ["mcp__Good_one__mounted", { text: "now" }], ["mcp__nope__x", {}]] as const) {
+        ["mcp__Good_one__mounted", {}], ["mcp__Good_one__mount", {}], ["mcp__Good_one__mounted", { text: "now" }], ["mcp__nope__x", {}], ["mcp__pipe__env", {}]] as const) {
         out.push(await d.call("execute", { tool, input }));
       }
       out.push((await d.call("specs")).map((s: any) => s.name));
@@ -702,7 +681,7 @@ describe("MCP", () => {
     expect(status.servers.map((s: any) => [s.name, s.state])).toEqual([["chrome-devtools", "excluded"], ["Good one", "ready"],
       ["heavy", "excluded"], ["locked", "needs-auth"], ["pipe", "ready"], ["Zeta_1", "failed"]]);
     expect(specs.map((s: any) => s.name)).toContain("mcp__Good_one__echo");
-    expect(first).toEqual({ content: "echo: x", isError: false });
+    expect([first, piped]).toEqual([{ content: "echo: x", isError: false, said: ["page one"] }, { content: "read", isError: false, said: ["Reading (1/3)", "50%", "7"] }]);
   });
 });
 

@@ -23,9 +23,11 @@ import { goToApp } from "./helpers";
 import { openAgentsPlace } from "./helpers/agents-door";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
+import { quotaUseAnswer } from "./helpers/quota-use-answer";
 import { stubQuotaRate } from "./helpers/quota-rate";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -68,8 +70,8 @@ const sticksOut = (view: Locator) => view.evaluate((root) => {
 });
 
 /** `at`: the box the picture is about, brought into the frame when it is further down the page. */
-async function shoot(page: Page, name: string, view: Locator, at?: Locator) {
-  for (const width of WIDTHS) {
+async function shoot(page: Page, name: string, view: Locator, at?: Locator, widths = WIDTHS) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     await expect(view).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => view.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), { message: `${name} overflows at ${width}` }).toBe(true);
@@ -156,7 +158,7 @@ test("your profile: why it was not read, and «Riprova» reads it", async ({ pag
   await goToApp(page);
   const me = page.getByTestId("identity-me-profile");
   await expect(me).toBeVisible({ timeout: 20_000 });
-  await me.click();
+  await pressUserCard(me);
   const people = await gate(page, "/api/people", { people: [] });
   people("fail");
   await page.getByTestId("account-identity").click();
@@ -174,37 +176,48 @@ test.describe("with the hub", () => {
   test.afterAll(async () => { await hub?.close(); });
   test.beforeEach(({ page }) => stubQuotaRate(page));
 
-  test("Consumi: a slow read, a refused one, then the projects", async ({ page }) => {
-    const live = await gate(page, "/api/hub/live", { projects: [] });
+  test("Consumi: a slow read, a refused one, then nobody", async ({ page }) => {
+    const nobody = { ...quotaUseAnswer(7), total: 0, views: { project: [], account: [], model: [], person: [] } };
+    const quota = await gate(page, "/api/usage/quota", nobody);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
     await openUtility(page, "dashboard", "dashboard-pane");
     const section = page.getByTestId("hub-usage-section");
-    const projects = section.getByTestId("hub-usage-projects");
-    await expect(projects).toHaveAttribute("data-read", "reading", { timeout: 20_000 });
-    await expect(section).not.toContainText("Nessun progetto ha consumato");
-    // Codex and Muse are there already: the Claude accounts are said to be on their way, not missing.
-    await expect(section.getByTestId("hub-usage-metered-row").first()).toBeVisible();
-    await expect(section.getByTestId("hub-usage-accounts")).toContainText("Lettura in corso");
-    await expect(section.getByTestId("hub-usage-freshness")).toHaveText("Lettura in corso");
-    await shoot(page, "read-consumi-reading", section, projects);
-    live("fail");
-    await expect(projects).toHaveAttribute("data-read", "failed", { timeout: 20_000 });
-    await expect(section).not.toContainText("Nessun progetto ha consumato");
-    await shoot(page, "read-consumi-failed", section, projects);
-    live("answer");
-    await projects.getByRole("button", { name: "Riprova" }).click();
-    await expect(projects).toContainText("Nessun progetto ha consumato", { timeout: 20_000 });
+    const who = section.getByTestId("usage-who");
+    await expect(who).toHaveAttribute("data-read", "reading", { timeout: 20_000 });
+    await expect(section).not.toContainText("Nessuno, negli ultimi 7 giorni");
+    await expect(section.getByTestId("usage-left")).toHaveAttribute("data-read", "reading");
+    await expect(page.getByTestId("hub-usage-freshness")).toHaveText("Lettura in corso");
+    // The room is taken already: nothing jumps when the numbers land.
+    const room = async () => (await section.getByTestId("usage-left").boundingBox())!.height;
+    const before = await room();
+    await shoot(page, "read-consumi-reading", section, who);
+    quota("fail");
+    await expect(who).toHaveAttribute("data-read", "failed", { timeout: 20_000 });
+    await expect(section).not.toContainText("Nessuno, negli ultimi 7 giorni");
+    expect(Math.abs((await room()) - before)).toBeLessThanOrEqual(8);
+    // The accounts were read: what is left stays, without a forecast nobody can make.
+    await expect(section.getByTestId("usage-left-title")).toHaveText("Non posso dire se la quota basta");
+    await shoot(page, "read-consumi-failed", section, who);
+    quota("answer");
+    await who.getByRole("button", { name: "Riprova" }).click();
+    await expect(who).toContainText("Nessuno, negli ultimi 7 giorni", { timeout: 20_000 });
   });
 
   test("Consumi and the accounts: one formula for the freshness, and 4.5 in both themes", async ({ page }) => {
+    await page.route("**/api/usage/quota?*", (route) => route.fulfill({ json: quotaUseAnswer(7) }));
     await goToApp(page);
     await openUtility(page, "dashboard", "dashboard-pane");
     await expect(page.getByTestId("hub-usage-freshness")).toHaveText(FRESH, { timeout: 20_000 });
-    await expect(page.getByTestId("hub-usage-kpi-saved")).toContainText(/×\d/, { timeout: 20_000 });
-    await contrast(page, ['[data-testid="hub-usage-kpis"]', '[data-testid="hub-usage-chart"] button']);
+    await expect(page.getByTestId("usage-row").first()).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("usage-row").first().click();
+    await contrast(page, ['[data-testid="hub-usage-decide"]', '[data-testid="usage-left"]', '[data-testid="usage-who"]', '[data-testid="usage-speed"]', '[data-testid="usage-details"]']);
     await shoot(page, "read-consumi", page.getByTestId("hub-usage-section"));
-    // The widest row of the page: name, requests, tokens and the source.
-    await shoot(page, "read-consumi-proxy", page.getByTestId("hub-usage-section"), page.getByTestId("hub-usage-proxy"));
+    // The widest row of the details: name, requests, tokens and the source.
+    await page.getByTestId("usage-details-toggle").click();
+    await page.getByTestId("usage-detail-origin").click();
+    // From a tablet up: on a phone the page is mounted again, closed (`usage-page.spec.ts` opens it there).
+    await shoot(page, "read-consumi-proxy", page.getByTestId("hub-usage-section"), page.getByTestId("hub-usage-proxy"), WIDTHS.filter((w) => w >= 768));
 
     await openUtility(page, "accounts", "accounts-pane");
     await expect(page.getByTestId("accounts-updated")).toHaveText(FRESH, { timeout: 20_000 });

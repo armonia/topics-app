@@ -45,6 +45,8 @@ import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { openProfileMenu } from "./helpers/open-perf-panel";
 import { removeTmpDir } from "./helpers/file-project";
 import { videoIfAllowed } from "./helpers/recording";
+import { openChatWork } from "./helpers/chat-work";
+import { fetchWhole } from "./helpers/whole-answer";
 
 hermetic(test);
 test.use({ video: videoIfAllowed("on") });
@@ -108,8 +110,8 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
 
     // The feed as the server sends it, with the dispatch and checks of the two
     // cards in progress set as the server writes them.
-    await page.route("**/api/all-boards/tasks", async (route) => {
-      const res = await route.fetch();
+    await page.route((url) => url.pathname === "/api/all-boards/tasks", async (route) => {
+      const res = await fetchWhole(route);
       const body = (await res.json()) as { tasks: Record<string, unknown>[] };
       body.tasks = body.tasks.map((t) => {
         if (t.id === atWork.id) return { ...t, dispatchState: "working" };
@@ -174,12 +176,12 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     const rowOf = (name: string) => page.getByRole("treeitem", { name: new RegExp(name) }).first();
     // Rows and tabs: one state each.
     await expect(rowOf(NAME.working).locator('[data-loader-state="working"]')).toBeVisible({ timeout: 15_000 });
-    await expect(rowOf(NAME.pending).locator('[data-loader-state="pending"][data-waiting-on="subagent"]')).toBeVisible({ timeout: 15_000 });
-    await expect(rowOf(NAME.waiting).locator('[data-loader-state="waiting"]')).toBeVisible({ timeout: 15_000 });
+    await expect(rowOf(NAME.pending).locator(".state-sign[data-waiting-on]")).toHaveAttribute("data-waiting-on", "subagent", { timeout: 15_000 });
+    await expect(rowOf(NAME.waiting)).toHaveAttribute("data-row-state", "needs-you", { timeout: 15_000 });
     await expect(tabOf(NAME.working).locator('[data-loader-state="working"]')).toBeVisible();
     await expect(tabOf(NAME.pending).locator('[data-loader-state="pending"]')).toBeVisible();
-    // The chat that waits is never drawn as one that writes.
-    await expect(rowOf(NAME.pending).locator('[data-loader-state="working"]')).toHaveCount(0);
+    // Something of it runs: the row is at work, and its words say it is not the chat that writes.
+    await expect(rowOf(NAME.pending)).toHaveAttribute("data-row-state", "working");
 
     // The Board tab: three numbers, no generic loader.
     const boardTab = page.locator('[role="tab"][data-pane-id="__board__"]');
@@ -194,7 +196,8 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     }
 
     // The strip: working, pending (no grey clock), needs you.
-    const strip = page.locator('[data-testid="subagent-row"]');
+    const work = await openChatWork(page);
+    const strip = work.locator('[data-testid="subagent-row"]');
     await expect(strip.filter({ hasText: "Verifica render" })).toHaveAttribute("data-loader-state", "working", { timeout: 15_000 });
     const awaitingRow = strip.filter({ hasText: "Build release" });
     await expect(awaitingRow).toHaveAttribute("data-loader-state", "pending");
@@ -203,7 +206,7 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     await expect(strip.filter({ hasText: "Migrazione" })).toHaveAttribute("data-loader-state", "waiting");
 
     // The line of the work B's closed turn left running: the turn is closed, so it waits (indigo).
-    await expect(page.getByTestId("background-work-line").locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 15_000 });
+    await expect(work.getByTestId("chat-work-waits").locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 15_000 });
 
     await boardTab.screenshot({ path: test.info().outputPath("loader-states-board-tab-1440.png") });
     // The active tab, once the pointer leaves it, draws its loader like its sidebar row, not the close ring.
@@ -384,12 +387,15 @@ test("loader states in a project window: the process log at work beside a chat t
     await row.click();
     await expect(page.getByTestId("process-log-output").last()).toContainText("compilo il client", { timeout: 10_000 });
     // The log's liveness mark is the working loader, next to its Stop.
-    const log = page.getByTestId("process-log-output").last().locator("..");
-    await expect(log.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
+    const head = win.getByTestId("cell-page-commands");
+    await expect(head.getByRole("button", { name: "Ferma" })).toBeVisible();
+    await expect(head.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('[data-loader-state="pending"]:visible').first()).toBeVisible({ timeout: 15_000 });
 
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });
+      // On a phone the bar has room for the name alone: the log's state is in the sheet of its commands.
+      if (width < 768) await page.getByTestId("process-log-commands-open").click();
       await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
       await shoot(page, width, height, `loader-states-process-${width}.jpg`);
     }

@@ -80,7 +80,7 @@ pub(crate) struct Stream<'a> {
     blocks: BTreeMap<u64, Map<String, Value>>,
     partial_json: HashMap<u64, String>,
     /// Per tool block: when its primary argument was last looked at, and what went out.
-    partial_args: HashMap<u64, (Instant, Option<String>)>,
+    partial_args: HashMap<u64, (Instant, Option<Map<String, Value>>)>,
     open_thinking: HashSet<u64>,
     /// Per text block, the bytes the handler was given: the handler is the only
     /// door to the stored row, so every text block is delivered whole.
@@ -231,6 +231,7 @@ impl<'a> Stream<'a> {
                 }
             }
             "input_json_delta" => {
+                let name = block.as_ref().and_then(|b| b.get("name")?.as_str()).unwrap_or_default().to_owned();
                 let id = block.and_then(|b| b.get("id")?.as_str()).filter(|id| !id.is_empty()).map(str::to_owned);
                 let Some(index) = index else { return };
                 // Fragments are concatenated; parsing happens at the block's end.
@@ -241,18 +242,18 @@ impl<'a> Stream<'a> {
                 self.handler.event("onToolActivity", vec![id.clone().into()]);
                 let now = Instant::now();
                 let seen = self.partial_args.get(&index);
-                let every = u128::from(self.host.partial_args_emit_ms());
+                // Every look sends the whole argument again: a long one is looked at less often, 20 KB/s at most.
+                let shown: usize = seen.and_then(|(_, args)| args.as_ref()).into_iter().flat_map(Map::values).filter_map(Value::as_str).map(str::len).sum();
+                let every = u128::from(self.host.partial_args_emit_ms()).max((shown / 20) as u128);
                 if seen.is_some_and(|(at, _)| now.duration_since(*at).as_millis() < every) {
                     return;
                 }
-                let last = seen.and_then(|(_, value)| value.clone());
-                let primary = self.host.extract_primary_tool_arg(buffer);
-                let value = primary.as_ref().map(|(_, v)| v.clone());
-                self.partial_args.insert(index, (now, value.clone().or_else(|| last.clone())));
-                // The command shows while it is being written.
-                if let Some((key, value)) = primary.filter(|(_, v)| Some(v) != last.as_ref()) {
-                    let args = Value::Object(Map::from_iter([(key, Value::from(value))]));
-                    self.handler.event("onToolArgsUpdate", vec![id.into(), args, json!({ "partial": true })]);
+                let last = seen.and_then(|(_, args)| args.clone());
+                let args = self.host.extract_partial_tool_args(&name, buffer);
+                self.partial_args.insert(index, (now, args.clone().or_else(|| last.clone())));
+                // The command, or the file, shows while it is being written.
+                if let Some(args) = args.filter(|args| Some(args) != last.as_ref()) {
+                    self.handler.event("onToolArgsUpdate", vec![id.into(), Value::Object(args), json!({ "partial": true })]);
                 }
             }
             _ => {}

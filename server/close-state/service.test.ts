@@ -143,6 +143,14 @@ describe("with no declaration", () => {
     expect(["quiet", "needs"].map((id) => w.of(id))).toEqual([{ phase: "undeclared", waits: [], handoff: null }, { phase: "undeclared", waits: [], handoff: null }]);
     expect(w.swept()).toEqual([]);
   });
+  test("undeclared is never archived by itself nor handed over, even with another chat open beside it", () => {
+    const w = world();
+    w.chat("quiet", ["user", "Which port?"], ["assistant", "It listens on 3001."]);
+    w.chat("other", ["user", "x"], ["assistant", "ok"]);
+    expect([w.of("quiet"), w.archivable("quiet"), w.swept()]).toEqual([{ phase: "undeclared", waits: [], handoff: null }, false, []]);
+    expect(() => w.states.handOff("quiet", "other")).toThrow("does not follow");
+    expect(w.of("quiet")?.phase).toBe("undeclared");
+  });
   test("a card it opened and never named leaves it undeclared when it is done, not closable", () => {
     const w = world();
     w.chat("a", ["user", "Open a card"], ["assistant", "Opened."]);
@@ -185,6 +193,13 @@ describe("with no declaration", () => {
     w.chat("pinned", ["user", "x"], ["assistant", "Done."]);
     w.db.run("INSERT INTO open_questions (id, topic_id, question, created_at) VALUES ('q', 'pinned', 'Keep the cache?', '2026-12-22T09:00:00Z')");
     expect(["asks", "cut", "goal", "pinned"].map((id) => w.of(id)?.waits.map((x) => x.kind))).toEqual([["question"], ["answer"], ["goal"], ["question"]]);
+  });
+  // @covers CHAT-QUEUE-11
+  test("a message steered into the turn that answered it is not an unanswered one", () => {
+    const w = world();
+    w.chat("steered", ["user", "x"], ["assistant", "Done."]);
+    w.say("steered", "user", "use port 2222", JSON.stringify([{ kind: "steered", into: "steered-1" }]));
+    expect(w.of("steered")?.waits.map((x) => x.kind)).not.toContain("answer");
   });
   test("a chat at work says so, and a chat nobody used has no verdict", () => {
     const w = world();

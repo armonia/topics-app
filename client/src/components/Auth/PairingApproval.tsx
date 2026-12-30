@@ -1,3 +1,4 @@
+import { Select } from '../Shared/Select';
 import { useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { Monitor, Smartphone, ShieldAlert } from 'lucide-react';
@@ -276,18 +277,17 @@ export function PairingApproval() {
                       onKeyDown={(event) => { if (event.key === 'Escape') setAltrui(null); }}
                       placeholder={tr('pair.newPersonName')}
                       aria-label={tr('pair.personName')}
-                      className="w-full rounded-lg border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text outline-none focus:border-primary"
+                      className="w-full rounded-lg border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text"
                     />
                   ) : (
-                    <select
+                    <Select
                       autoFocus
                       value={altrui.personId}
-                      onChange={(event) => setAltrui({ ...altrui, personId: event.target.value })}
-                      aria-label={tr('pair.choosePerson')}
-                      className="w-full rounded-lg border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text outline-none focus:border-primary"
-                    >
-                      {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-                    </select>
+                      onChange={(personId) => setAltrui({ ...altrui, personId })}
+                      ariaLabel={tr('pair.choosePerson')}
+                      className="w-full"
+                      options={people.map((person) => ({ value: person.id, label: person.name }))}
+                    />
                   )}
                   <div className="flex flex-wrap justify-between gap-1.5">
                     <button

@@ -23,7 +23,8 @@ async function setup(proof: string | null, times = 1, outside: string | null = n
   const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
     autoMerge,
     alreadyLandedProof: async () => proof,
-    branchOutsideMain: async () => outside,
+    workOnMain: async () => "there",
+    branchOutsideMain: async () => (outside === "unknown" ? undefined : outside),
     stampLanding: async (taskId, verdict) => {
       createTaskService(db).recordLandingState({ taskId, state: verdict as any, checkedAt: new Date().toISOString() });
     },
@@ -69,6 +70,15 @@ describe("il land chiude senza misura quando il commit è già su main", () => {
     expect(after.task.status).toBe("review");
     expect(after.task.landingState).not.toBe("landed");
     expect(said).toContain("a11fee0000");
+    expect(merges).toEqual([]);
+  });
+
+  test("git non risponde sul resto del ramo → si aspetta e la decisione di land resta", async () => {
+    const { after, said, merges } = await setup("bdfcf0cbaa0011", 1, "unknown");
+    expect(after.task.status).toBe("review");
+    expect(after.task.landingState).not.toBe("landed");
+    expect(after.task.landIntent).toBe("human");
+    expect(said).not.toContain("non si chiude");
     expect(merges).toEqual([]);
   });
 

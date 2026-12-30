@@ -7,7 +7,8 @@ use super::big_cards::save_big_card;
 use super::browser::{blank_pane_failure, settled_url};
 use super::forecast::{blocks_at_90, eta_90_of, read_stored, Forecaster};
 use super::panes::{canonical_pane_snapshot, compute_cascade, project_pane_id};
-use super::plan_store::{create_area, create_milestone, delete_area, link_task, PlanError, PLAN_TABLES};
+use super::plan_comments::keep_allowed_media;
+use super::plan_store::{create_area, create_milestone, delete_area, link_task, unlink_task, PlanError, PLAN_TABLES};
 use super::png::{decode_png, encode_png, Raster};
 use super::ports::PlanRules;
 use super::projects::{locale_compare, project_path_tokens_in};
@@ -16,7 +17,8 @@ use super::text::*;
 const PLAN_SCHEMA: &str = concat!(
     include_str!("../../../../server/db/migrations/20261107200000-plan-hierarchy.sql"),
     include_str!("../../../../server/db/migrations/20261224151301-plan-big-cards.sql"),
-    include_str!("../../../../server/db/migrations/20261227010000-plan-version-state.sql")
+    include_str!("../../../../server/db/migrations/20261227010000-plan-version-state.sql"),
+    include_str!("../../../../server/db/migrations/20261229090000-plan-version-comments.sql")
 );
 
 #[test]
@@ -216,6 +218,26 @@ fn a_pass_writes_one_row_per_big_card_and_says_only_what_is_new() {
     assert_eq!(read_stored(&db, "p", " ship ").unwrap().unwrap()["total"], 1);
 }
 
+/// The writer is one for the whole server: the seconds of reading are not spent on it.
+#[test]
+fn the_figures_are_computed_without_a_write() {
+    let db = big_card_board();
+    save_big_card(&db, &Plain, "p", &json!({ "title": "Ship", "branches": [{ "area": "A", "cards": ["d1", "d2", "d3", "w", "q"] }] })).unwrap();
+    let noon = super::js::date_parse("2026-06-20T12:00:00Z").unwrap();
+    let rows = |db: &Connection| db.query_row("SELECT COUNT(*) FROM plan_forecasts", [], |r| r.get::<_, i64>(0)).unwrap();
+    db.execute_batch("PRAGMA query_only = ON").unwrap();
+    let one = Forecaster::compute_one(&db, &Plain, noon, "p", "Ship").unwrap().unwrap();
+    let pass = Forecaster::compute_pass(&db, &Plain, noon);
+    assert!(pass.is_ok());
+    assert_eq!((rows(&db), &one.forecast["failed"]), (0, &json!(false)));
+    db.execute_batch("PRAGMA query_only = OFF").unwrap();
+    assert!(one.store(&db).unwrap(), "the first figures are news");
+    db.execute_batch("UPDATE plan_forecasts SET first_eta90 = '2026-07-01'").unwrap();
+    assert!(Forecaster::default().store(&db, pass).len() <= 1);
+    let first: String = db.query_row("SELECT first_eta90 FROM plan_forecasts", [], |r| r.get(0)).unwrap();
+    assert_eq!((rows(&db), first.as_str()), (1, "2026-07-01"), "a pass computed before the first date was kept does not replace it");
+}
+
 #[test]
 fn a_card_with_one_blocker_done_and_another_open_is_forecast_as_blocked() {
     let db = big_card_board();
@@ -249,4 +271,41 @@ fn a_version_of_cards_with_no_area_takes_a_date_and_closes_like_the_others() {
     assert!(matches!(save(json!({ "title": "Free", "targetDate": "soon" })), Err(PlanError::Invalid(_))));
     save(json!({ "title": "Free", "closed": true, "branches": [{ "area": null, "remove": true }] })).unwrap();
     assert_eq!((count("plan_closed_versions"), count("plan_version_dates")), (0, 0));
+}
+
+#[test]
+fn an_attachment_outside_the_allowed_folders_is_dropped_before_the_write() {
+    let mut body = json!({ "content": "key", "media": ["/home/me/.ssh/id_rsa", 3, "/media/ok.png"] });
+    keep_allowed_media(&mut body, |path| path.starts_with("/media/"));
+    assert_eq!(body["media"], json!(["/media/ok.png"]));
+}
+
+#[test]
+fn the_comments_of_a_version_that_went_away_never_show_under_another() {
+    let db = big_card_board();
+    let save = |body: Value| save_big_card(&db, &Plain, "p", &body).unwrap();
+    let left = || db.query_row("SELECT COUNT(*) FROM plan_version_comments", [], |r| r.get::<_, i64>(0)).unwrap();
+    // A version with no area, held by one card, with something said on it.
+    let talk = |title: &str| {
+        save(json!({ "title": title, "branches": [{ "area": null, "cards": ["q"] }] }));
+        db.execute("INSERT INTO plan_version_comments (id, project_id, title_key, author, content, created_at) VALUES (?1, 'p', ?1, 'user', 'old talk', 'now')", [title]).unwrap();
+    };
+    let area = create_area(&db, &json!({ "projectId": "p", "name": "A" })).unwrap();
+    let other = create_milestone(&db, &json!({ "areaId": area["id"], "title": "other" })).unwrap();
+
+    talk("linked");
+    link_task(&db, "q", other.get("id")).unwrap();
+    assert_eq!(left(), 0, "moved into a milestone of another title");
+
+    talk("unlinked");
+    unlink_task(&db, "q").unwrap();
+    assert_eq!(left(), 0, "unlinked");
+
+    talk("taken");
+    save(json!({ "title": "other", "branches": [{ "area": null, "cards": ["q"] }] }));
+    assert_eq!(left(), 0, "taken by another version with no area");
+
+    db.execute("INSERT INTO plan_version_comments (id, project_id, title_key, author, content, created_at) VALUES ('stray', 'p', 'renamed', 'user', 'left over', 'now')", []).unwrap();
+    save(json!({ "title": "other", "newTitle": "Renamed" }));
+    assert_eq!(left(), 0, "a rename does not adopt what was left under the new title");
 }

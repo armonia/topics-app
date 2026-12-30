@@ -5,6 +5,7 @@
 //! other parts of the server: [`ports`].
 
 pub mod api;
+mod asked_at_work;
 pub mod bounce_rounds;
 pub mod fake;
 #[doc(hidden)]
@@ -20,4 +21,5 @@ pub mod step_log;
 pub use api::*;
 pub use service::triage::{Choice, Decision, Mode, Modes, Request as TriageRequest, TRIAGE_AUTHOR};
 pub use service::owner_request::owner_words_of;
+pub use service::status::{WaitBranch, WaitSeat};
 pub use topics_server_core::rusqlite;

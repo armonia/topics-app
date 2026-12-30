@@ -37,7 +37,7 @@ import { normalizeImage, pathFromImageCaption } from "../../server/providers/nat
 import { decide } from "../../server/providers/native/permissions";
 import { applyPromptCache } from "../../server/providers/prompt-cache";
 import { detectUserInputRequest } from "../../server/providers/ask-user-detector";
-import { extractPrimaryToolArg, PARTIAL_ARGS_EMIT_MS } from "../../server/providers/partial-tool-input";
+import { extractPartialToolArgs, PARTIAL_ARGS_EMIT_MS } from "../../server/providers/partial-tool-input";
 import { modelMaxOutputTokens, thinkingConfigFor } from "../../server/lib/native-parity";
 import { redactDeep, redactSecrets } from "../../server/lib/secret-redaction";
 import { liftApiDownHold, providerHold } from "../../server/lib/provider-hold";
@@ -75,7 +75,7 @@ const outside: Outside = {
   toolCallResultText: (tc) => toolCallResultText(tc),
   isCreditExhausted: (s, b) => isCreditExhausted(s, b),
   detectUserInputRequest: (name, input) => detectUserInputRequest({ name, input }),
-  extractPrimaryToolArg: (buf) => extractPrimaryToolArg(buf, { open: true }),
+  extractPartialToolArgs: (name, buf) => extractPartialToolArgs(name, buf),
   partialArgsEmitMs: () => PARTIAL_ARGS_EMIT_MS,
   providerHeld: () => providerHold() != null,
   liftApiDownHold: () => liftApiDownHold(),
@@ -244,7 +244,7 @@ describe("long window, user words, repair", () => {
     // Past the budget, past one message's own ceiling, with and without a date.
     const many = Array.from({ length: 40 }, (_, k) => ({ ...(k % 2 ? { at: "2026-12-25T18:03:09.000Z" } : {}), text: `${k} ${"è😀".repeat(k === 39 ? 3_000 : 300)}` }));
     for (const [n, w] of [[1, []], [12, [{ text: "a" }, { at: "2026-12-25T18:03:09.000Z", text: "b\nc" }]], [3, many]] as const) {
-      for (const budget of [words.PERSON_WORDS_BUDGET, 0]) expect(await rust("droppedNotice", n, w, budget)).toBe(words.droppedNotice(n, w, budget));
+      for (const budget of [words.PERSON_WORDS_BUDGET, 2_000, 0]) expect(await rust("droppedNotice", n, w, budget)).toBe(words.droppedNotice(n, w, budget));
     }
     const msgs: Msg[] = [
       { role: "user", content: "  first  " }, { role: "assistant", content: "no" }, { role: "user", content: "x".repeat(299) + "😀😀" },
@@ -254,6 +254,26 @@ describe("long window, user words, repair", () => {
     for (const m of [msgs, msgs.slice(0, 2), [], ...HISTORIES]) expect(await rust("wordsInHistory", m)).toEqual(words.wordsInHistory(m));
     const said = [{ text: "first" }, { text: "a" }, { text: "a" }, { text: "gone", at: "2026-01-01T00:00:00Z" }];
     expect(await rust("wordsNotIn", said, msgs)).toEqual(words.wordsNotIn(said, msgs));
+    // The channels' envelope: a reply, a voice note with a picture, a guest, a job, an errand, an empty one.
+    const channel = (place: string, from: string, text: string, before = "") =>
+      `${before}(turno 7 · ${place} · now)\n\n<messaggio da=${from}>\n${text}\n</messaggio>`; // allow-italian: the envelope the channels write
+    const relayed = [
+      channel("discord · g", '"A (1)" proprietario="sì"', `[In risposta a questo messaggio: «${"q😀".repeat(200)}»]\n said `, "<chat-recente>\nx\n</chat-recente>\n\n"), // allow-italian: the envelope the channels write
+      channel("whatsapp · p", '"A (1)" proprietario="sì"', "", "<allegati>\n- vocale /a.ogg\n  trascrizione: one\ntwo\n- immagine /b.png\n</allegati>\n\n"), // allow-italian: the envelope the channels write
+      channel("discord · g", '"M (2)"', "logo"), channel("discord · g", '"(2)"', "x"), channel("discord · g", '"-"', "x"),
+      channel("lavoro programmato, x", '"A (1)"', "x"), channel("discord · g", '"M (2)"', "(lavoro finito: x"), // allow-italian: the envelope the channels write
+      "(turno 7 · discord · now)\n\n<messaggio da=\"M (2)\">\n</messaggio>", // allow-italian: the envelope the channels write
+      channel("discord · g", '"M (2)"', "a\n2. b", `<conversazione-precedente>\n[user] ${channel("d", '"N (3)"', "old")}\n</conversazione-precedente>\n\n`), // allow-italian: the envelope the channels write
+      channel("discord · g", '"M (2)"', "Il lavoro «x» che avevi lanciato è fallito."), // allow-italian: the errands the channels write
+      channel("discord · g", '"M (2)"', "📞 (dalla telefonata con Jarvis) call Anna"), // allow-italian: the errands the channels write
+      channel("discord · g", '"M (2)"', "[Ripresa di sistema, non scritto] go on"), // allow-italian: the errands the channels write
+    ];
+    const envelopes = relayed.map((content) => ({ role: "user", content, blocks: [{ kind: "dispatched-envelope" }] }));
+    expect(await rust("personWordsOfThread", envelopes)).toEqual(words.personWordsOfThread(envelopes));
+    const marked = relayed.map((content) => ({ role: "user", content, blocks: [{ kind: "dispatched-envelope", byPerson: true }] }));
+    expect(await rust("personWordsOfThread", marked)).toEqual(words.personWordsOfThread(marked));
+    const texts = relayed.map((text) => ({ text }));
+    for (const budget of [words.PERSON_WORDS_BUDGET, 500, 0]) expect(await rust("droppedNotice", 1, texts, budget)).toBe(words.droppedNotice(1, texts, budget));
     const rows = [
       { role: "user", content: " typed ", timestamp: "2026-12-25T18:03:09.000Z" }, { role: "assistant", content: "no" },
       { role: "user", content: "report", blocks: [{ kind: "subagent-result", results: [] }] },

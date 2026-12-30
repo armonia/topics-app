@@ -23,6 +23,7 @@
  * Pure: no db, no git, no timers. The router reads the card and executes.
  */
 import { HUMAN_AUTHOR, parseStatusEvent } from "../../shared/board";
+import { NO_BRANCH_REQUEUE_NOTE } from "../../shared/person-copy";
 import { NO_PICTURES_NOTE } from "./cloud-visual-proof";
 
 export const MAX_AUTO_BOUNCES = 3;
@@ -39,14 +40,21 @@ export const SCHEDULED_BOUNCE_NOTE = "Rimandata dal ripasso a orario";
 export const REVIEWER_ANSWER_NOTE = "Risposta del revisore alla tua domanda"; // allow-italian: the agent-facing wording is the data
 
 /**
+ * How the two notes of a conflict met by the land END (`tasks-land-conflict.ts`). They open with what was
+ * found, which varies, so the ending is the mark.
+ */
+const CONFLICT_SEND_BACK_ENDS = ["Rimando all'agent per risolvere.", "Rimando all'agent per riconciliare."]; // allow-italian: the agent-facing wording is the data
+
+/**
  * Is this `system` comment a send-back the agent must read (red bar, a node delivery refused before review,
- * scheduled review, reviewer's answer)? The node refusal was missing: on 18/12 eight node cards were refused
+ * scheduled review, reviewer's answer, a conflict at land, a node run with no branch)? The node refusal was missing: on 18/12 eight node cards were refused
  * three times each by the work-ref check and every rerun started blind, two minutes later, with the same work.
  */
 export function isSystemSendBack(content: string): boolean {
   return content.startsWith(RED_BOUNCE_NOTE) || content.startsWith(NODE_PRE_REVIEW_RED_NOTE)
     || content.startsWith(SCHEDULED_BOUNCE_NOTE) || content.startsWith(REVIEWER_ANSWER_NOTE)
-    || content.startsWith(DELIVERY_REFUSED_NOTE) || content.startsWith(NO_PICTURES_NOTE);
+    || content.startsWith(DELIVERY_REFUSED_NOTE) || content.startsWith(NO_PICTURES_NOTE)
+    || content.startsWith(NO_BRANCH_REQUEUE_NOTE) || CONFLICT_SEND_BACK_ENDS.some((end) => content.endsWith(end));
 }
 
 /** What the agent reads when its node delivery is refused before review: the round and the check's own text. */

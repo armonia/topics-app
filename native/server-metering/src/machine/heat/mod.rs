@@ -3,7 +3,7 @@
 //!
 //!   1. compiles and static checks move to the efficiency cores (never tests);
 //!   2. new cards wait, or go to another machine;
-//!   3. turns that start by themselves wait (the turn ceiling);
+//!   3. turns that start by themselves go one at a time (the turn ceiling);
 //!   4. work that can resume is paused, hobby projects first.
 //!
 //! Nothing here kills, and a person's message is never asked anything. When the
@@ -15,6 +15,7 @@
 mod jobs;
 mod ladder;
 mod sensors;
+mod weight;
 mod words;
 
 #[cfg(test)]
@@ -26,19 +27,23 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 pub use jobs::{
-    agent_processes, cause_kind_of, classify_command, heat_targets, tool_name, CauseKind, HeatKind, HeatOwners, HeatProcess, HeatRow, PausableJob,
-    PersonalShells, TargetsInput,
+    agent_processes, cause_kind_of, classify_command, heat_targets, tool_name, weighing_commands, CauseKind, HeatKind, HeatOwners, HeatProcess, HeatRow, PausableJob,
+    PersonalShells, ShellProcesses, TargetsInput,
 };
 pub use ladder::{judge_heat, HeatSample, OwnShare, Verdict};
 pub use sensors::{parse_gpu_percent, parse_thermal_state};
+pub use weight::{weighs_most, GoneCpu, Heaviest, Weight};
 pub use words::heat_signal_it;
 
 use super::util::{js_round, lock};
+use jobs::{loads_this_computer, ON_CPU_PCT};
+use weight::STANDS_OUT_CPU_PCT;
 use ladder::{step_heat, HeatAverage, HeatState, MAX_PAUSE_MS, RESUME_PER_TICK, STUCK_AFTER_MS};
 
 /// Shorter runs teach nothing about when the next one ends.
 const MIN_RECORDED_MS: i64 = 30_000;
-const ON_CPU_PCT: f64 = 20.0;
+/// A reading older than this says nothing about now: the beat is every ten seconds.
+const READING_KEPT_MS: i64 = 60_000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeatCause {
@@ -63,8 +68,15 @@ pub struct HeatSnapshot {
     pub level: u8,
     /// When the current episode began.
     pub since: Option<i64>,
-    /// The work that weighs most right now.
+    /// The one piece of agents' work that weighs most, when nothing else on the
+    /// computer weighs more.
     pub cause: Option<HeatCause>,
+    /// Since when the cause has been running.
+    pub cause_since: Option<i64>,
+    /// What weighs most on the whole computer, Topics included.
+    pub heaviest: Option<Heaviest>,
+    /// Paused jobs plus turns in line for the computer to cool.
+    pub waiting: usize,
     /// When the cause is expected to end, from its past durations.
     pub resume_at: Option<i64>,
     pub paused: Vec<PausedJob>,
@@ -76,7 +88,7 @@ pub struct HeatSnapshot {
 
 impl HeatSnapshot {
     pub fn calm(machine: &'static str) -> Self {
-        HeatSnapshot { level: 0, since: None, cause: None, resume_at: None, paused: Vec::new(), stuck_since: None, machine }
+        HeatSnapshot { level: 0, since: None, cause: None, cause_since: None, heaviest: None, waiting: 0, resume_at: None, paused: Vec::new(), stuck_since: None, machine }
     }
 
     pub fn to_json(&self) -> Value {
@@ -85,10 +97,17 @@ impl HeatSnapshot {
         });
         let paused: Vec<Value> =
             self.paused.iter().map(|p| json!({ "name": p.name, "project": p.project, "sessionKey": p.session_key })).collect();
-        json!({
+        let mut body = json!({
             "level": self.level, "since": self.since, "cause": cause, "resumeAt": self.resume_at, "paused": paused,
             "stuckSince": self.stuck_since, "machine": self.machine,
-        })
+        });
+        // A calm computer has nothing to explain.
+        if self.level > 0 {
+            body["causeSince"] = self.cause_since.into();
+            body["heaviest"] = self.heaviest.as_ref().map(|h| json!({ "kind": h.kind.as_str(), "name": h.name })).into();
+            body["waiting"] = self.waiting.into();
+        }
+        body
     }
 }
 
@@ -113,6 +132,14 @@ pub trait HeatHost: Send + Sync {
     /// The switch in the settings; off, every remedy is undone and nothing is read.
     fn enabled(&self) -> bool {
         true
+    }
+    /// What weighs most on the whole computer; `None` when it cannot tell.
+    fn heaviest(&self) -> Option<Heaviest> {
+        None
+    }
+    /// Turns in line for the computer to cool.
+    fn turns_waiting(&self) -> usize {
+        0
     }
     /// Commands that survive a pause.
     fn pausable(&self) -> Vec<PausableJob>;
@@ -162,9 +189,11 @@ struct Seen {
     view: HeatSnapshot,
     level: u8,
     paused_ids: Vec<String>,
+    /// The mean the ladder judged last, and when.
+    reading: Option<(i64, HeatSample)>,
 }
 
-/// Blocking: call `tick`, `choose`, `resume_session` and `restore` from a blocking thread.
+/// Blocking: call `tick`, `choose`, `resume_session`, `resume_all` and `restore` from a blocking thread.
 pub struct MachineHeat {
     host: Arc<dyn HeatHost>,
     /// One beat, answer or undo at a time.
@@ -189,7 +218,7 @@ fn paused_jobs(state: &State) -> Vec<PausedJob> {
 impl MachineHeat {
     pub fn new(host: Arc<dyn HeatHost>) -> Self {
         let view = HeatSnapshot::calm(host.machine());
-        Self { host, state: Mutex::default(), seen: Mutex::new(Seen { view, level: 0, paused_ids: Vec::new() }) }
+        Self { host, state: Mutex::default(), seen: Mutex::new(Seen { view, level: 0, paused_ids: Vec::new(), reading: None }) }
     }
 
     pub fn snapshot(&self) -> HeatSnapshot {
@@ -198,6 +227,13 @@ impl MachineHeat {
 
     pub fn level(&self) -> u8 {
         lock(&self.seen).level
+    }
+
+    /// The machine as the last beat measured it; `None` with the ladder off or
+    /// when the beats have stopped coming.
+    pub fn reading(&self) -> Option<HeatSample> {
+        let (at, sample) = lock(&self.seen).reading?;
+        (self.host.now_ms() - at < READING_KEPT_MS).then_some(sample)
     }
 
     /// The jobs this ladder holds stopped: no other brake may take them, or its
@@ -240,7 +276,7 @@ impl MachineHeat {
         self.note_paused(state);
     }
 
-    fn resume_all(&self, state: &mut State, which: impl Fn(&Paused) -> bool) {
+    fn resume_where(&self, state: &mut State, which: impl Fn(&Paused) -> bool) {
         let ids: Vec<String> = state.paused.iter().filter(|p| which(p)).map(|p| p.job.id.clone()).collect();
         for id in ids {
             self.resume(state, &id);
@@ -258,8 +294,15 @@ impl MachineHeat {
         true
     }
 
+    /// What a pause would cool: stopping a wait or a launch elsewhere frees nothing and costs its time.
+    fn weighing(&self) -> Vec<PausableJob> {
+        let mut jobs = self.host.pausable();
+        jobs.retain(|j| loads_this_computer(j.cpu_pct));
+        jobs
+    }
+
     fn pause_one(&self, state: &mut State, at: i64) {
-        let mut candidates = self.host.pausable();
+        let mut candidates = self.weighing();
         candidates.retain(|j| {
             !state.paused.iter().any(|p| p.job.id == j.id)
                 && !state.exempt_jobs.contains(&j.id)
@@ -305,7 +348,7 @@ impl MachineHeat {
         } else {
             self.speed_up_all(state);
             Self::forget_episode(state);
-            self.resume_all(state, |p| p.chosen);
+            self.resume_where(state, |p| p.chosen);
         }
         let over: Vec<String> = state.paused.iter().filter(|p| at - p.at >= MAX_PAUSE_MS).map(|p| p.job.id.clone()).collect();
         for id in over {
@@ -345,6 +388,16 @@ impl MachineHeat {
             let project = p.root.as_deref().and_then(|r| r.rsplit('/').next()).filter(|n| !n.is_empty()).map(str::to_string);
             (p.pid, HeatCause { name: p.name.clone(), kind: cause_kind_of(p), project, session_key: p.session_key.clone() })
         });
+        // Named only when it is what weighs: a small build beside a busy browser is not why the computer is slow.
+        let heaviest = self.host.heaviest();
+        let chosen = chosen.filter(|p| match (&heaviest, cause_kind_of(p)) {
+            (None, _) => true,
+            (Some(most), Some(kind)) => most.kind == Weight::Work(kind),
+            (Some(most), None) => most.kind == Weight::Agents && p.cpu_pct * 2.0 >= most.cpu_pct,
+        });
+        if chosen.is_none() {
+            state.cause = None;
+        }
         let running = chosen.and_then(|p| state.timed.iter().find(|t| t.pid == p.pid));
         let ends = running.and_then(|t| Some(t.since + median(self.host.durations(&t.key))?));
         let heat = state.heat;
@@ -354,6 +407,10 @@ impl MachineHeat {
             since: heat.since,
             cause: state.cause.as_ref().map(|(_, cause)| cause.clone()),
             // Past its usual length the estimate is wrong: nothing rather than a stale time.
+            cause_since: running.map(|t| t.since),
+            // Tenths of a core move at every beat: only whose it is counts as a change.
+            heaviest: heaviest.filter(|most| most.cpu_pct >= STANDS_OUT_CPU_PCT).map(|most| Heaviest { cpu_pct: 0.0, ..most }),
+            waiting: state.paused.len() + self.host.turns_waiting(),
             resume_at: ends.filter(|end| *end > at),
             paused: paused_jobs(state),
             stuck_since: stuck.map(|since| since + STUCK_AFTER_MS),
@@ -378,7 +435,7 @@ impl MachineHeat {
     }
 
     fn undo(&self, state: &mut State) {
-        self.resume_all(state, |_| true);
+        self.resume_where(state, |_| true);
         self.speed_up_all(state);
         Self::forget_episode(state);
         state.average = HeatAverage::default();
@@ -391,6 +448,7 @@ impl MachineHeat {
     pub fn tick(&self) {
         let state = &mut *lock(&self.state);
         if !self.host.enabled() {
+            lock(&self.seen).reading = None;
             if state.heat.level > 0 || !state.paused.is_empty() || !state.demoted.is_empty() {
                 self.undo(state);
                 self.announce(state);
@@ -405,6 +463,7 @@ impl MachineHeat {
         let ours = processes.iter().map(|p| p.cpu_pct).sum::<f64>() + state.paused.iter().map(|p| p.job.cpu_pct).sum::<f64>();
         let (mean, own_pct) = state.average.add(sample, ours / self.host.cores().max(1.0), at);
         let matters = state.own_share.judge(own_pct, at) || sample.memory_pressure;
+        lock(&self.seen).reading = Some((at, mean));
         let before = state.heat.level;
         state.heat = step_heat(state.heat, judge_heat(&mean), at, if matters { 4 } else { 1 });
         if state.heat.level != before {
@@ -434,8 +493,24 @@ impl MachineHeat {
     pub fn resume_session(&self, session_key: &str) {
         let state = &mut *lock(&self.state);
         state.exempt_sessions.insert(session_key.to_string());
-        self.resume_all(state, |p| p.job.session_key.as_deref() == Some(session_key));
+        self.resume_where(state, |p| p.job.session_key.as_deref() == Some(session_key));
         self.say_again(state, |view| view.paused.retain(|p| p.session_key.as_deref() != Some(session_key)));
+    }
+
+    /// The same for everything that is held.
+    pub fn resume_all(&self) {
+        let state = &mut *lock(&self.state);
+        for p in &state.paused {
+            match &p.job.session_key {
+                Some(key) => state.exempt_sessions.insert(key.clone()),
+                None => state.exempt_jobs.insert(p.job.id.clone()),
+            };
+        }
+        self.resume_where(state, |_| true);
+        self.say_again(state, |view| {
+            view.paused.clear();
+            view.waiting = 0;
+        });
     }
 
     /// The owner's answer after ten minutes: pause what weighs most, or leave it.
@@ -444,7 +519,7 @@ impl MachineHeat {
         let state = &mut *lock(&self.state);
         let Some((_, target)) = state.cause.clone().filter(|_| self.snapshot().stuck_since.is_some()) else { return false };
         if choice == Choice::Pause {
-            let candidates = self.host.pausable();
+            let candidates = self.weighing();
             let same = |j: &&PausableJob| j.session_key == target.session_key;
             let job = candidates.iter().find(|j| same(j) && j.name == target.name).or_else(|| {
                 target.session_key.as_ref()?;

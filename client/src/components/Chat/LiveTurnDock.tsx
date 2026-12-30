@@ -1,8 +1,9 @@
-import { aboveChatNotice } from '../../lib/selectionStyles';
+import { aboveChatRow } from '../../lib/selectionStyles';
 import { useLayoutEffect, useState, type RefObject } from 'react';
 import type { ChatMessage, WSMessage } from '../../types';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { TurnActivityIndicator } from '../MessageParts';
+import { useT } from '../../hooks/useT';
 import { runningToolLabel } from './runningToolLabel';
 import { liveAssistantRow } from './liveTurnRow';
 
@@ -70,6 +71,7 @@ export function LiveTurnDock({
   provider?: string | null;
   onMessage?: (handler: (msg: WSMessage) => void) => () => void;
 }) {
+  const tr = useT();
   // Read before the first paint (layout effect): a live row in view never sees the dock flash.
   const [rowShown, setRowShown] = useState(false);
   useLayoutEffect(() => {
@@ -103,10 +105,9 @@ export function LiveTurnDock({
     <div
       data-testid={DOCK_TEST_ID}
       className="pointer-events-none absolute left-0 right-0 z-10 chat-measure"
-      style={{ bottom: aboveChatNotice(bottomInset) }}
+      style={{ bottom: aboveChatRow(bottomInset) }}
     >
-      <div aria-hidden="true" className="h-3 bg-linear-to-t from-surface to-transparent" />
-      <div data-testid="live-turn-dock-band" className="flex justify-start bg-surface px-4 pb-1.5">
+      <div data-testid="live-turn-dock-band" className="flex justify-start bg-surface px-4 py-1.5">
       <div className="pointer-events-auto max-w-full overflow-x-auto scrollbar-none whitespace-nowrap rounded-md border border-app-border-light bg-elevated dark:bg-app-surface px-2 py-0.5 text-mini shadow-sm">
         <TurnActivityIndicator
           testId="live-turn-dock-indicator"
@@ -123,7 +124,7 @@ export function LiveTurnDock({
           cacheCreationTokens={live?.cacheCreationTokens}
           cacheCreation1hTokens={live?.cacheCreation1hTokens}
           model={live?.model}
-          runningTool={live ? runningToolLabel(live) : null}
+          runningTool={live ? runningToolLabel(live, tr) : null}
         />
       </div>
       </div>

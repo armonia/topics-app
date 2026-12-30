@@ -1,4 +1,5 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { FoldIcon } from '../../ui/primitives/FoldArrow';
 import { FlatToolRowsContext, TurnHeaderContext } from './turnHeaderContext';
 import { useUsageText } from '../../state/quotaRate';
 import { useT, useLocale } from '../../hooks/useT';
@@ -8,7 +9,8 @@ import { SparkLoader } from '../Layout/StreamingIndicator';
 import type { ToolCall } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { SentMessages } from './SentMessages';
-import { ToolCallRow, ElapsedTimer } from './ToolCallRow';
+import { ToolCallRow } from './ToolCallRow';
+import { ElapsedTimer } from './ElapsedTimer';
 import { BrowserOpenMarker } from './BrowserOpenMarker';
 import { ViewBlock } from '../Views/ViewBlock';
 import { useSettledMetricClass } from './settledMetrics';
@@ -26,6 +28,7 @@ import {
   partitionToolGroup,
   summarizeToolGroup,
 } from './toolGrouping';
+import '../../lib/i18n-surface-words';
 
 /**
  * One collapsed summary row for a run of ≥GROUP_MIN consecutive tool calls
@@ -43,7 +46,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
   const locale = useLocale();
   const usageText = useUsageText();
   const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
-  const settledMetricClass = useSettledMetricClass('toolgroup');
+  const settledMetricClass = useSettledMetricClass();
   const [open, setOpen] = useState(false);
   const summary = useMemo(() => summarizeToolGroup(tools), [tools]);
   const firstFailure = useMemo(() => (summary.errors > 0 ? firstFailedTool(tools) : null), [summary.errors, tools]);
@@ -122,7 +125,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
         {...groupMenu.target}
         ref={summaryRef}
         onClick={toggle}
-        className="group/toolgroup w-full py-0.5 text-left text-app-text-secondary hover:text-app-text transition-colors cursor-pointer coarse:py-0"
+        className="group/fold w-full py-0.5 text-left text-app-text-secondary hover:text-app-text transition-colors cursor-pointer coarse:py-0"
         data-testid="tool-group-summary"
       >
         <span className="flex items-center gap-2">
@@ -140,7 +143,9 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
               azioni», non «veloce». Il lampo in questa app ha un significato
               solo — velocità — ed è del Fast Mode, che sta nel composer sotto
               questa stessa colonna. */}
-          <Workflow size={13} className={`flex-shrink-0 ${live ? 'text-primary' : 'text-app-text-muted'}`} />
+          <FoldIcon open={expanded} testId="tool-group-chevron">
+            <Workflow size={13} className={live ? 'text-primary' : 'text-app-text-muted'} />
+          </FoldIcon>
           {/* Il titolo conta le azioni, e il suo colore dice l'esito della
               CORSA, non l'esistenza di un incidente: rosso solo se non se ne
               è salvata nemmeno una (`isWhollyFailed`). Con `errors > 0` una
@@ -152,18 +157,8 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
             className={`flex-shrink-0 font-medium ${live ? 'text-primary' : whollyFailed ? 'text-red-500' : 'text-app-text'}`}
           >
             {live
-              ? `${settledCount}/${summary.total} azioni`
-              : `${summary.total} azioni`}
-          </span>
-          {/* 12px slot always reserved, AFTER the title like the Thinking row (no empty
-              column on the left); the chevron appears on hover and focus of the
-              group, and always on touch (`coarse:`). See ToolCallRow. */}
-          <span data-testid="tool-group-chevron" data-open={expanded ? 'true' : 'false'} className="w-3 flex-shrink-0 inline-flex justify-center">
-            {expanded ? (
-              <ChevronDown size={12} className="text-app-text-muted opacity-0 transition-opacity group-hover/toolgroup:opacity-100 group-focus-within/toolgroup:opacity-100 coarse:opacity-100" />
-            ) : (
-              <ChevronRight size={12} className="text-app-text-muted opacity-0 transition-opacity group-hover/toolgroup:opacity-100 group-focus-within/toolgroup:opacity-100 coarse:opacity-100" />
-            )}
+              ? tr('toolgroup.actionsLive', { done: settledCount, total: summary.total })
+              : tr('toolgroup.actions', { n: summary.total })}
           </span>
           </button>
           {/* L'esito si dice SOLO quando è cattivo, e si dice qui, accanto al
@@ -186,7 +181,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
               }}
               className="flex-shrink-0 inline-flex items-center gap-0.5 text-mini tabular-nums text-red-500 rounded px-0.5 -mx-0.5 hover:bg-red-500/10 hover:underline"
             >
-              <X size={11} /> {summary.errors} {summary.errors === 1 ? 'fallita' : 'fallite'}
+              <X size={11} /> {tr(summary.errors === 1 ? 'toolgroup.failed.one' : 'toolgroup.failed.many', { n: summary.errors })}
             </button>
           )}
           <span className="min-w-0 flex-1 text-mini text-app-text-muted truncate">

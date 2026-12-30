@@ -78,6 +78,7 @@ import { emptyRunBlocks } from "../services/task-dispatcher-remote-node-empty";
 import { dispatchTopicIsLive } from "../services/dispatch-topic-live";
 import { cloudPaceHoldReason } from "../usage/cloud-pace";
 import { decodeCol } from "../../shared/message-blob";
+import { READ_TAIL_MESSAGES, taskReadsOf } from "../services/answer-reads";
 
 /** Project id -> GitHub owner/repo, filled by the overflow's origin lookup: the cloud's per-repository refusals are read through it. */
 const projectSlugs = new Map<string, string>();
@@ -554,6 +555,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       // The cloud's only attachments are the Mac bridge's own files (screenshots taken here).
       fetchMedia: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.fetchMedia(input) : nodeClient.fetchMedia(input),
       cancelRun: remoteNodeRoad.cancelRun,
+      // A cloud session has no road for an answer into its live run: it starts over with it in the brief.
+      answerRun: async (input) => isCloudBaseUrl(input.baseUrl) || !nodeClient.answerRun ? "no_road" : nodeClient.answerRun(input),
       baseUrlOf: remoteNodeRoad.baseUrlOf,
       tokenOf: remoteNodeRoad.tokenOf,
       delegatedTokenOf: (machineId, capabilityId) =>
@@ -629,7 +632,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // cioe' tutte quelle lavorate dal nativo. `readNativeUsage` torna `null` (non
     // zero) quando il nativo non ha mai girato su quella sessione: e' cio' che
     // lascia intatto il ripiego per le sessioni CLI.
-    getSessionUsage: (sessionKey: string) => readNativeUsage(sessionKey) ?? dispatchUsageReader.read(sessionKey),
+    getSessionUsage: (sessionKey: string) => readNativeUsage(sessionKey) ?? dispatchUsageReader.tryRead(sessionKey),
     // What the session is running RIGHT NOW, for the card's «Bash · bun run
     // test:unit · 3m» line. The tracker learns it from the CLI hooks (PreToolUse
     // sets `lastTool`, PostToolUse clears it); a runtime that posts no hooks
@@ -641,6 +644,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Last assistant prose in the session — the dispatcher mirrors it into a task
     // comment at delivery when the agent forgot comment_task, so a review always
     // carries the agent's own summary. Reads the local message store (sync).
+    /** What the agent read of its card: the results that show its answers, bodies loaded for the last messages only. */
+    getTaskReads: (sessionKey: string) => taskReadsOf(ctx.hydrateMessageBodies(ctx.loadLocalMessages(sessionKey, { withBlocks: false }).slice(-READ_TAIL_MESSAGES))),
     getLastAgentText: (sessionKey: string) => {
       try {
         const msgs = ctx.loadLocalMessages(sessionKey, { withBlocks: false });

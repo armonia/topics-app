@@ -1,8 +1,9 @@
 /**
- * sidebar-work-line.spec.ts - twenty pieces of work in the column, each with its line.
+ * sidebar-work-line.spec.ts - twenty pieces of work in the column: each chat says its time, each card its line.
  *
- * WHY. The line is there on EVERY row with an estimate, not only on the late
- * ones: twenty of them must stay readable and cost nothing. What only a real
+ * WHY. A chat's row is one line of words, so it says how long it has worked and
+ * no more; the line is on every CARD under the chat that opened it, on time or
+ * late. Twenty of them must stay readable and cost nothing. What only a real
  * page can say is here: a row keeps its height, a name does not move when the
  * line comes, a stopped line asks for no drawing, a running one for one small
  * step per tick. The pictures are the proof for the eye, at the four widths.
@@ -16,13 +17,12 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
-import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { E2E_BASE } from "./helpers/test-server";
-import { interceptWebSocket } from "./helpers/ws-helpers";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectIdForPath } from "../../shared/board";
+import { fetchWhole } from "./helpers/whole-answer";
 
 hermetic(test);
 
@@ -87,7 +87,7 @@ test.describe("the column with twenty pieces of work", () => {
   async function open(page: Page, request: APIRequestContext, o: { working: boolean; clocks?: boolean; openedBy?: string; minutes?: Record<number, number> }): Promise<Locator> {
     await page.unroute(/\/api\/all-boards\/tasks(\?|$)/);
     await page.route(/\/api\/all-boards\/tasks(\?|$)/, async (route) => {
-      const body = (await (await route.fetch()).json()) as { tasks: Array<Record<string, unknown>> };
+      const body = (await (await fetchWhole(route)).json()) as { tasks: Array<Record<string, unknown>> };
       const model = body.tasks.find((t) => t.id === cardId);
       const now = Date.now();
       const cards = o.working && model ? WORKS.map((w, i) => ({
@@ -101,8 +101,15 @@ test.describe("the column with twenty pieces of work", () => {
     await goToApp(page);
     const sidebar = page.locator('[aria-label="Topics sidebar"]');
     await expect(sidebar.locator(`[data-order-id="${topics[0]}"]`)).toBeVisible({ timeout: 20_000 });
-    // Every work with an estimate draws its line, but for the two that wait: they say what for.
-    if (o.working) await expect(sidebar.getByTestId("work-line")).toHaveCount(WORKS.filter((w) => w.first && !w.still).length, { timeout: 20_000 });
+    if (o.openedBy) {
+      const chip = sidebar.locator(`[data-order-id="${o.openedBy}"]`).getByTestId("topic-cards-chip");
+      await expect(chip).toBeVisible({ timeout: 20_000 });
+      if ((await chip.getAttribute("aria-expanded")) !== "true") await chip.click();
+      // Every card with an estimate draws its line, but for the two that wait: they say what for. A failed one is not nested.
+      await expect(sidebar.getByTestId("work-line")).toHaveCount(WORKS.filter((w) => w.first && !w.still && !w.failed).length, { timeout: 20_000 });
+    } else if (o.working) {
+      await expect(sidebar.getByTestId("row-work-time").first()).toBeVisible({ timeout: 20_000 });
+    }
     return sidebar;
   }
 
@@ -131,32 +138,25 @@ test.describe("the column with twenty pieces of work", () => {
     });
   }
 
-  test("the line is on every work with an estimate, and only there", async ({ page, request }) => {
+  test("a chat's row says how long it has worked and stays on one line", async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const sidebar = await open(page, request, { working: true });
     const row = (i: number) => sidebar.locator(`[data-order-id="${topics[i]}"]`);
-    const plain = WORKS.findIndex((w) => !w.first);
-    await expect(row(plain).getByTestId("work-line")).toHaveCount(0);
-    await expect(row(plain).getByTestId("row-work-time")).toHaveText("14 min");
-    await expect(row(3).getByTestId("work-line")).toHaveAttribute("data-over", "true");
-    await expect(row(3).locator('[data-part="late"]')).toBeVisible();
-    // A wait is read in words, with no pointer: the phone has none.
-    await expect(row(4).getByTestId("work-line")).toHaveCount(0);
-    await expect(row(4).getByTestId("topic-held")).toHaveText("Fermo su una domanda da 12 min");
-    await expect(row(14).getByTestId("topic-held")).toHaveText("Fermo per carico da 12 min");
-    const failed = WORKS.findIndex((w) => w.failed);
-    await expect(row(failed).getByTestId("work-line")).toHaveAttribute("data-state", "failed");
-    expect(await inkOf(row(failed).locator('[data-part="now"]')), "the dot of a failed work is red").toBe("red");
-    expect(await inkOf(row(3).locator('[data-part="now"]')), "the dot of a late one is amber").toBe("amber");
-    // On time and re-estimated is not late: no amber.
-    await expect(row(0).locator('[data-part="late"]')).toHaveCount(0);
+    for (const i of [0, 3, WORKS.findIndex((w) => !w.first)]) await expect(row(i).getByTestId("row-work-time")).toHaveText(`${WORKS[i].min} min`.replace("112 min", "1 h 52"));
+    await expect(sidebar.getByTestId("work-line")).toHaveCount(0);
+    expect(new Set((await boxes(sidebar)).map((b) => b.height)).size, "one height").toBe(1);
   });
 
   test("a card under the chat that opened it has the same line, and its name stays in the middle", async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const sidebar = await open(page, request, { working: true, openedBy: topics[0] });
-    await sidebar.locator(`[data-order-id="${topics[0]}"]`).getByTestId("topic-cards-chip").click();
     const rows = sidebar.getByTestId("topic-card-row");
+    const card = (i: number) => rows.filter({ hasText: WORKS[i].name });
+    await expect(card(3).getByTestId("work-line")).toHaveAttribute("data-over", "true");
+    await expect(card(3).locator('[data-part="late"]')).toBeVisible();
+    expect(await inkOf(card(3).locator('[data-part="now"]')), "the dot of a late one is amber").toBe("amber");
+    // On time and re-estimated is not late: no amber.
+    await expect(card(0).locator('[data-part="late"]')).toHaveCount(0);
     // A failed card is not nested under its chat: the board keeps it.
     await expect(rows).toHaveCount(WORKS.filter((w) => !w.failed).length);
     await expect(rows.first().getByTestId("work-line")).toBeVisible();
@@ -182,7 +182,6 @@ test.describe("the column with twenty pieces of work", () => {
     const context = await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
     try {
       const sidebar = await open(await context.newPage(), request, { working: true, openedBy: topics[0] });
-      await sidebar.locator(`[data-order-id="${topics[0]}"]`).getByTestId("topic-cards-chip").tap();
       const rows = sidebar.getByTestId("topic-card-row");
       await expect(rows.first().getByTestId("work-line")).toBeVisible();
       await rows.first().scrollIntoViewIfNeeded();
@@ -190,16 +189,18 @@ test.describe("the column with twenty pieces of work", () => {
         const box = (e: Element) => e.getBoundingClientRect();
         const row = box(el); const name = box(el.querySelector(".truncate")!); const time = box(el.querySelector('[data-testid="row-work-time"]')!); const mark = el.querySelector('[data-part="mark"]'); const held = el.querySelector('[data-testid="card-held"]');
         // The name's letters end 7px under its middle, tails included: the marks start below them.
-        return { height: Math.round(row.height), nameOverTime: name.right > (held ? box(held) : time).left + 0.5 || (!!held && box(held).right > time.left + 0.5), lineOut: !!mark && (box(mark).bottom > row.bottom || box(mark).top < name.y + name.height / 2 + 7) };
+        // A time that does not fit whole beside the name leaves the line: then nothing can lie over it.
+        const end = time.top < row.top + row.height / 2 ? time.left : row.right;
+        return { height: Math.round(row.height), nameOverTime: name.right > (held ? box(held).left : end) + 0.5 || (!!held && box(held).right > end + 0.5), lineOut: !!mark && (box(mark).bottom > row.bottom || box(mark).top < name.y + name.height / 2 + 7) };
       }));
-      expect(seen).toEqual(seen.map(() => ({ height: 44, nameOverTime: false, lineOut: false })));
+      expect(seen).toEqual(seen.map(() => ({ height: 40, nameOverTime: false, lineOut: false })));
       await sidebar.screenshot({ path: `${SHOTS}/column-cards-under-chat-375-touch.png` });
     } finally {
       await context.close();
     }
   });
 
-  test("work of days keeps its figure whole beside the name", async ({ page, request }) => {
+  test("work of days says its figure whole beside the name, or leaves the row to the name", async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const sidebar = await open(page, request, { working: true, minutes: { 5: 12 * 1440 + 23 * 60, 6: 28 * 60, 7: 23 * 60 + 59 } });
     for (const [i, text] of [[5, "12 g 23 h"], [6, "1 g 4 h"], [7, "23 h 59"]] as const) {
@@ -210,32 +211,17 @@ test.describe("the column with twenty pieces of work", () => {
         const ink = document.createRange(); ink.selectNodeContents(time);
         const name = el.querySelector('[data-row-name="chat"]')!.getBoundingClientRect();
         const card = el.querySelector(".row-card")!.getBoundingClientRect();
-        return { afterName: ink.getBoundingClientRect().left >= name.right, inRow: ink.getBoundingClientRect().right <= card.right };
+        const t = ink.getBoundingClientRect();
+        // The name wins (LAYOUT-47): a time it leaves no room for goes out whole, never in part.
+        const out = t.top >= card.top + card.height / 2 + 9;
+        return { whole: out || (t.left >= name.right && t.right <= card.right), nameCut: !out && el.querySelector('[data-row-name="chat"]')!.scrollWidth > name.width + 1 };
       });
-      expect(fit, text).toEqual({ afterName: true, inRow: true });
+      expect(fit, text).toEqual({ whole: true, nameCut: false });
     }
     await sidebar.screenshot({ path: `${SHOTS}/column-days.png` });
   });
 
-  test("on a row filled by its attention the line takes the row's ink, in the dark too", async ({ page, request }) => {
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
-    const sidebar = await open(page, request, { working: true });
-    const row = sidebar.locator(`[data-order-id="${topics[3]}"] .row-card`);
-    for (const colorScheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme });
-      // Staged at each try: the real server knows of no such end and takes a staged one back.
-      await expect(async () => {
-        await stageAttention(ws, attentionUpdated(`topic:${topics[3]}`, { state: "finished" }));
-        await expect(row).toHaveAttribute("data-attention-fill", "done", { timeout: 1_000 });
-        const [late, name] = await row.evaluate((el) => [getComputedStyle(el.querySelector('[data-part="late"]')!).backgroundColor, getComputedStyle(el.querySelector("[data-row-name]")!).color]);
-        expect(late, `${colorScheme}: the late stretch`).toBe(name);
-        await sidebar.screenshot({ path: `${SHOTS}/column-filled-${colorScheme}.png` });
-      }).toPass({ timeout: 15_000 });
-    }
-  });
-
-  test("a sub-agent's row under its chat has its own line", async ({ page, request }) => {
+  test("a sub-agent's row under its chat says its own time", async ({ page, request }) => {
     const child = await createTopic(request, "Revisore dei testi");
     try {
       // The same link a spawned agent has with the chat that launched it.
@@ -253,18 +239,15 @@ test.describe("the column with twenty pieces of work", () => {
       const sidebar = await open(page, request, { working: false });
       await sidebar.locator(`[data-order-id="${topics[7]}"]`).getByTestId("subagents-accordion").click();
       const row = sidebar.locator(".row-card", { hasText: "Revisore dei testi" });
-      const line = row.getByTestId("work-line");
-      await expect(line).toHaveAttribute("data-state", "working");
-      await expect(line).toHaveAttribute("aria-label", /^4 min di 12 min, ancora ~8 min$/);
+      await expect(row).toHaveAttribute("data-row-state", "working");
       await expect(row.getByTestId("row-work-time")).toHaveText("4 min");
       await sidebar.screenshot({ path: `${SHOTS}/column-sub-agent.png` });
 
-      // Its turn closed, it waits on work of its own: the words come back in place of the line.
+      // Its turn closed, it waits on work of its own: still at work, for whoever looks at the column.
       waiting = true;
       const again = await open(page, request, { working: false });
       if (!(await row.isVisible())) await again.locator(`[data-order-id="${topics[7]}"]`).getByTestId("subagents-accordion").click();
-      await expect(row.getByTestId("topic-waiting-on")).toHaveText("1 sottoagente al lavoro");
-      await expect(row.getByTestId("work-line")).toHaveCount(0);
+      await expect(row).toHaveAttribute("data-row-state", "working");
       await sidebar.screenshot({ path: `${SHOTS}/column-sub-agent-waiting.png` });
     } finally {
       await deleteTopic(request, child.id).catch(() => {});
@@ -300,10 +283,10 @@ test.describe("the column with twenty pieces of work", () => {
     // The first window is the boot's own work: measured and thrown away.
     await cost(page, page.locator('[aria-label="Topics sidebar"]'), 3_000);
     const without = await cost(page, page.locator('[aria-label="Topics sidebar"]'), WINDOW);
-    const stopped = await open(page, request, { working: true, clocks: false });
+    const stopped = await open(page, request, { working: true, clocks: false, openedBy: topics[0] });
     await cost(page, stopped, 3_000);
     const still = await cost(page, stopped, WINDOW);
-    const running = await open(page, request, { working: true });
+    const running = await open(page, request, { working: true, openedBy: topics[0] });
     await cost(page, running, 3_000);
     const moving = await cost(page, running, WINDOW);
     console.log(`[sidebar-work-line] in ${WINDOW} ms\n  no work  ${JSON.stringify(without)}\n  stopped  ${JSON.stringify(still)}\n  running  ${JSON.stringify(moving)}`);
@@ -320,7 +303,7 @@ test.describe("the column with twenty pieces of work", () => {
       test(`twenty rows at ${width}px, ${scheme}`, async ({ page, request }) => {
         await page.emulateMedia({ colorScheme: scheme });
         await page.setViewportSize({ width, height: width < 800 ? 1180 : 1000 });
-        const sidebar = await open(page, request, { working: true });
+        const sidebar = await open(page, request, { working: true, openedBy: topics[0] });
         await page.evaluate(() => document.fonts.ready);
         await sidebar.screenshot({ path: `${SHOTS}/column-${width}-${scheme}.png` });
         await page.screenshot({ path: `${SHOTS}/column-page-${width}-${scheme}.png` });

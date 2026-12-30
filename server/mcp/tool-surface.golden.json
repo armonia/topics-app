@@ -3,7 +3,7 @@
     "default/darwin": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1414,7 +1414,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1524,7 +1524,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1730,7 +1730,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1782,7 +1782,7 @@
       },
       {
         "name": "review_task",
-        "description": "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs.",
+        "description": "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs. If after the diff and the acceptance bar only checks are still running, call wait_for_pr with until=checks_done and end your turn: never sleep or wait repeatedly. To run a single test file of the branch, use the review-test command, if present on this machine.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2709,7 +2709,7 @@
             },
             "project_path": {
               "type": "string",
-              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project."
+              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project. With 'under' (its present parent, for a chat still at work) it keeps that parent and shows in the project too, if the project is registered."
             },
             "detach": {
               "type": "boolean",
@@ -3027,7 +3027,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -3071,7 +3071,7 @@
     "default/win32": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4444,7 +4444,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4554,7 +4554,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4760,7 +4760,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4812,7 +4812,7 @@
       },
       {
         "name": "review_task",
-        "description": "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs.",
+        "description": "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs. If after the diff and the acceptance bar only checks are still running, call wait_for_pr with until=checks_done and end your turn: never sleep or wait repeatedly. To run a single test file of the branch, use the review-test command, if present on this machine.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -5739,7 +5739,7 @@
             },
             "project_path": {
               "type": "string",
-              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project."
+              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project. With 'under' (its present parent, for a chat still at work) it keeps that parent and shows in the project too, if the project is registered."
             },
             "detach": {
               "type": "boolean",
@@ -6057,7 +6057,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -6101,7 +6101,7 @@
     "dispatch/darwin": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6997,6 +6997,99 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question",
+            "class"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -7186,7 +7279,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7296,7 +7389,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7502,7 +7595,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -8579,7 +8672,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -8623,7 +8716,7 @@
     "dispatch/win32": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9481,6 +9574,99 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question",
+            "class"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -9670,7 +9856,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9780,7 +9966,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9986,7 +10172,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -11063,7 +11249,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -11107,7 +11293,7 @@
     "codex-dispatch/darwin": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12003,6 +12189,99 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question",
+            "class"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -12192,7 +12471,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12302,7 +12581,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12508,7 +12787,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -13501,7 +13780,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -13545,7 +13824,7 @@
     "codex-dispatch/win32": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14403,6 +14682,99 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. A choice you leave to the person goes through this tool or ask_user_question, never only in the text of your report; once it is overtaken, withdraw it with withdraw_open_question. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question",
+            "class"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -14592,7 +14964,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14702,7 +15074,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14908,7 +15280,7 @@
       },
       {
         "name": "comment_task",
-        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. To ask the human a decision, pass `options`: content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
+        "description": "Add a comment to a task's discussion thread (progress notes, questions, handoff). Signed as this agent server-side. A decision you STOP for: pass `options` (when you go on working meanwhile, use ask_open_question instead: a question written here waits for you to stop). Content becomes the question and the board renders one quick-reply button per option — then move the task to status 'review' so the human sees it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -15901,7 +16273,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -16535,6 +16907,7 @@
     ],
     "dispatch": [
       "approval_prompt",
+      "ask_open_question",
       "ask_user_question",
       "big_card",
       "browser_act",
@@ -16592,10 +16965,12 @@
       "wait_for_local",
       "wait_for_mail",
       "wait_for_pr",
-      "wait_for_process"
+      "wait_for_process",
+      "withdraw_open_question"
     ],
     "codex-dispatch": [
       "approval_prompt",
+      "ask_open_question",
       "ask_user_question",
       "big_card",
       "browser_act",
@@ -16652,7 +17027,8 @@
       "wait_for_local",
       "wait_for_mail",
       "wait_for_pr",
-      "wait_for_process"
+      "wait_for_process",
+      "withdraw_open_question"
     ],
     "global-orchestrator": [
       "comment_global_task",

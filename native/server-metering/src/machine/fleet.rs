@@ -301,6 +301,8 @@ pub struct FleetTable {
     pub instant_cpu: std::collections::HashMap<i64, f64>,
     /// What the registered probe read at the same instant (`setFleetTableProbe`).
     pub probed: Option<TableProbe>,
+    /// The CPU of what was born and gone since the previous reading.
+    pub gone: super::heat::GoneCpu,
 }
 
 /// What a reader that must see the machine at the same instant as `ps` asks for
@@ -513,7 +515,8 @@ impl Fleet {
         drop(instant);
         let cores = number(&usage, "cpuCores");
         // The same for what the sidecars and the agents' CLIs reaped: their children are not ours to wait for.
-        let cpu = number(&usage, "cpuPercent") + self.short_lived_percent(&mut state, now, cores) + reaped;
+        let short_lived = self.short_lived_percent(&mut state, now, cores);
+        let cpu = number(&usage, "cpuPercent") + short_lived + reaped;
         // `/proc` and Mach ticks give a floor for what the others take.
         let other = match self.host.machine_cpu_percent().filter(|m| m.is_finite()) {
             Some(machine) => number(&usage, "otherCpuPercent").max(machine - cpu - number(&usage, "scriptsCpuPercent")),
@@ -525,7 +528,8 @@ impl Fleet {
             map.insert("otherCpuPercent".into(), other.into());
         }
         let probed = state.probe.clone().map(|probe| probe(&rows));
-        state.last_table = Some(FleetTable { at: now, rows, instant_cpu, probed });
+        let gone = super::heat::GoneCpu { server: short_lived * cores.max(1.0), agents: reaped * self.host.machine_cores().max(1.0) };
+        state.last_table = Some(FleetTable { at: now, rows, instant_cpu, probed, gone });
         state.cached = Some(usage.clone());
         state.cached_at = (self.now)();
         usage
@@ -539,22 +543,27 @@ impl Fleet {
         })
     }
 
-    fn fresh(&self) -> Option<Value> {
+    fn fresh(&self, max_age_ms: f64) -> Option<Value> {
         let state = lock(&self.state);
-        state.cached.clone().filter(|_| (self.now)() - state.cached_at < FLEET_TTL_MS)
+        state.cached.clone().filter(|_| (self.now)() - state.cached_at < max_age_ms)
     }
 
     /// `getFleetUsage`. Blocking: call it from a blocking thread.
     pub fn usage(&self) -> Value {
+        self.usage_within(FLEET_TTL_MS)
+    }
+
+    /// `usage`, with a reading no older than `max_age_ms`.
+    pub fn usage_within(&self, max_age_ms: f64) -> Value {
         if cfg!(windows) {
             return self.unsupported();
         }
-        if let Some(cached) = self.fresh() {
+        if let Some(cached) = self.fresh(max_age_ms) {
             return cached;
         }
         let projects = self.known_projects();
         let _one = lock(&self.reading);
-        if let Some(cached) = self.fresh() {
+        if let Some(cached) = self.fresh(max_age_ms) {
             return cached;
         }
         self.read(projects).unwrap_or_else(|_| lock(&self.state).cached.clone().unwrap_or_else(|| self.unsupported()))

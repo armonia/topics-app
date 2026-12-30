@@ -10,6 +10,7 @@
    "jobs": [
     {
      "enabled": true,
+     "engineEnabled": null,
      "id": "nightly",
      "lastRunAt": null,
      "lastStatus": "ok",
@@ -18,7 +19,8 @@
      "schedule": {
       "expr": "0 3 * * *",
       "kind": "cron"
-     }
+     },
+     "source": null
     }
    ]
   }
@@ -146,6 +148,7 @@
     "stdin": "null",
     "timeoutSec": "number"
    },
+   "asks": "null",
    "contentDigest": "string",
    "createdAt": "string",
    "createdBy": "string",
@@ -175,7 +178,7 @@
    "cache-control": "no-store"
   },
   "body": {
-   "error": "Only the command and agent actions can be created here for now."
+   "error": "A job runs an agent, a command or a workflow."
   }
  },
  "POST create a scheduled job without a name": {
@@ -269,6 +272,28 @@
   },
   "body": {
    "error": "Job contract-job runs in Topics: manage it at /api/scheduled-jobs/contract-job."
+  }
+ },
+ "PATCH cron switch off the other copy of a job on in Topics": {
+  "request": "PATCH /api/cron/jobs/contract-job",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST cron run a job whose Topics copy is off": {
+  "request": "POST /api/cron/jobs/contract-job/run",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
   }
  },
  "GET cron run history, then the stub scheduler goes down": {
@@ -2015,6 +2040,13 @@
    "reopenedBy": "null",
    "reuseBlockerContext": "boolean",
    "reviewAt": "string",
+   "reviewPlace": {
+    "at": {
+     "key": "string"
+    },
+    "lands": "boolean",
+    "section": "string"
+   },
    "status": "string",
    "stayLocal": "boolean",
    "subtaskCount": "number",
@@ -2502,6 +2534,13 @@
    "reopenedBy": "null",
    "reuseBlockerContext": "boolean",
    "reviewAt": "string",
+   "reviewPlace": {
+    "at": {
+     "key": "string"
+    },
+    "lands": "boolean",
+    "section": "string"
+   },
    "status": "string",
    "stayLocal": "boolean",
    "subtaskCount": "number",
@@ -3514,6 +3553,7 @@
    "icon": "null",
    "id": "string",
    "incognito": "boolean",
+   "listed": "boolean",
    "mergeMode": "string",
    "name": "string",
    "orgId": "string",

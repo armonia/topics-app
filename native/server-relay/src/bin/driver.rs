@@ -379,6 +379,9 @@ impl PhoneEnv for FakePhone {
     fn sleep(&self, seconds: f64) {
         log(&self.journal, json!(["sleep", seconds]));
     }
+    fn load_per_core(&self) -> Option<f64> {
+        self.q["load"].as_f64()
+    }
     fn now(&self) -> u64 {
         1
     }

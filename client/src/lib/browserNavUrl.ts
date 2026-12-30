@@ -76,6 +76,20 @@ export function resolveBrowserNavigateUrl(raw: string): string {
 }
 
 /**
+ * The address a pane hands to WHOEVER LOADS THE PAGE, which is not always this
+ * device: a phone drives the pane of the Mac's app, or the server's browser.
+ *
+ * A file resolved on the phone's own origin (`https://macbook:3333/api/media?…`)
+ * is right only where the phone's session is. The Mac's pane has none for that
+ * host and showed "device not paired" instead of the file. So a file of ours
+ * leaves as the relative reference, and each loader resolves it on its own.
+ */
+export function toLoaderUrl(url: string): string {
+  const origin = servedOrigin();
+  return origin && url.startsWith(`${origin}/api/media?path=`) ? url.slice(origin.length) : url;
+}
+
+/**
  * Best-effort URL/search normalisation for the address bar.
  *
  * Full URLs (any `scheme://…`) and `about:` pass through untouched; a bare host

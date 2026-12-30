@@ -6,6 +6,7 @@ import type { WSMessage } from '../../types';
 import { durationText } from '../../../../shared/duration';
 import { stripAnsi } from '../../lib/stripAnsi';
 import { useT } from '../../hooks/useT';
+import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 
 /**
  * Tetto al log tenuto in memoria dal pannello.
@@ -208,10 +209,10 @@ export function ProcessLogPane({ processId, scriptName, onMessage, onClose }: Pr
   }, [processId]);
 
   const statusColor = status === 'running'
-    ? 'text-green-500'
+    ? 'text-green-700 dark:text-green-400'
     : status === 'done'
     ? 'text-app-text-muted'
-    : 'text-red-500';
+    : 'text-red-700 dark:text-red-400';
 
   const statusLabel = status === 'running'
     ? tr('processlog.running')
@@ -219,20 +220,13 @@ export function ProcessLogPane({ processId, scriptName, onMessage, onClose }: Pr
     ? tr('processlog.done', { code: exitCode ?? 0 })
     : tr('processlog.failed', { code: exitCode ?? 1 });
 
-  return (
-    <div className="flex flex-col h-full bg-app-bg">
-      {/* Header */}
-      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-app-border bg-elevated flex-shrink-0">
-        <span className="text-compact font-medium text-app-text truncate">
-          {scriptName || processId.slice(0, 8)}
-        </span>
+  const commands = <>
         <span className={`text-mini ${statusColor}`}>
           {statusLabel}
         </span>
         <span className="text-mini text-app-text-muted">
           {formatDuration(startedAt, completedAt)}
         </span>
-        <div className="flex-1" />
         {/* THE LIVENESS SIGNAL LIVES HERE, not in a bar under the log.
             It used to be a strip below the `pre`, mounted only while the
             process ran: the moment the process finished, that strip unmounted
@@ -248,7 +242,7 @@ export function ProcessLogPane({ processId, scriptName, onMessage, onClose }: Pr
           </span>
         )}
         {status === 'running' && stopError && (
-          <span data-testid="process-log-stop-error" className="text-mini text-red-500" role="alert">
+          <span data-testid="process-log-stop-error" className="text-mini text-red-700 dark:text-red-400" role="alert">
             {tr('processlog.stopFailed')}
           </span>
         )}
@@ -256,13 +250,26 @@ export function ProcessLogPane({ processId, scriptName, onMessage, onClose }: Pr
           <button
             data-testid="process-log-stop"
             onClick={handleStop}
-            className="flex items-center gap-1 px-2 py-0.5 text-mini text-red-500 hover:bg-red-500/10 rounded transition-colors"
+            className="flex items-center gap-1 px-2 py-0.5 text-mini text-red-700 dark:text-red-400 hover:bg-red-500/10 rounded transition-colors"
             title={tr('processlog.stopTitle')}
           >
             <Square size={10} />
             {tr('processlog.stop')}
           </button>
         )}
+  </>;
+
+  return (
+    <div className={`flex flex-col bg-app-bg ${onClose ? 'h-full' : 'under-chrome flex-1 min-h-0'}`}>
+      {/* In its own tab the name is the title and the commands are on its bar;
+          inside a chat (`onClose`) it is a box with a head of its own. */}
+      {onClose ? (
+      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-app-border bg-elevated flex-shrink-0">
+        <span className="text-compact font-medium text-app-text truncate">
+          {scriptName || processId.slice(0, 8)}
+        </span>
+        {commands}
+        <div className="flex-1" />
         {onClose && (
           <button
             type="button"
@@ -276,13 +283,20 @@ export function ProcessLogPane({ processId, scriptName, onMessage, onClose }: Pr
           </button>
         )}
       </div>
+      ) : (
+        <PaneCommands tiers={[560]}>
+          {(tier) => tier > 0 ? commands : (
+            <CommandsMenu testId="process-log-commands"><div className="flex flex-wrap items-center gap-3 px-3 py-2">{commands}</div></CommandsMenu>
+          )}
+        </PaneCommands>
+      )}
 
       {/* Output */}
       <pre
         ref={preRef}
         data-testid="process-log-output"
         onScroll={handleScroll}
-        className="flex-1 overflow-auto p-3 text-compact leading-relaxed text-app-text font-mono whitespace-pre-wrap break-words select-text"
+        className="under-chrome-scroll flex-1 overflow-auto p-3 text-compact leading-relaxed text-app-text font-mono whitespace-pre-wrap break-words select-text"
       >
         {output || pending
           ? (pending ? (output ? output + '\n' + pending : pending) : output)

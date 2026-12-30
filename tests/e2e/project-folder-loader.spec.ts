@@ -18,9 +18,8 @@
  *   3. closing it again brings them back, so what drives the gate is the
  *      accordion state and not the passing of time;
  *   4. the project TAB does the same against selection;
- *   5. the glyph is the ORBIT (a ring with a travelling sweep), and the live
- *      number wears the live voice (`.time-live`, `data-time-voice="live"`) that
- *      tells it apart from the grey receipt next to it.
+ *   5. the glyph is the square loader, and the number beside it is how long the
+ *      turn has been going, with no «fa»: that word is the receipt's.
  *
  * HOW THE WORK IS FAKED, and why this way. Two server snapshots are mocked and
  * nothing else:
@@ -63,6 +62,7 @@ import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { topicSubject } from "../../shared/attention";
 import { VIDEO_ON } from "./video-evidence";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 
@@ -264,7 +264,7 @@ test.describe("Project folder loader", () => {
     const header = projectHeader(page);
     await expect(header).toBeVisible({ timeout: 15_000 });
     const rollupLoader = header.locator("[data-loader-state]");
-    const rollupClock = header.getByTestId("project-elapsed");
+    const rollupClock = header.getByTestId("row-end").locator(".row-end-time");
     const childRow = page.getByRole("treeitem", { name: CHILD_NAME });
 
     // 1. SHUT: the folder speaks. The glyph says "working" (not the frozen
@@ -307,18 +307,13 @@ test.describe("Project folder loader", () => {
     expect(orbit!.layers.length, "one canvas").toBe(1);
     expect(orbit!.layers[0].tag, "the squares are drawn on a canvas").toBe("canvas");
 
-    // The live number wears the live voice, so it cannot be read as the grey
-    // "agg. X fa" receipt sitting on the same row.
-    await expect(rollupClock).toHaveAttribute("data-time-voice", "live");
-    await expect(rollupClock).toHaveClass(/time-live/);
-
     // 2. OPEN: the folder goes quiet and the child speaks for itself.
     await didascalia(page, "Si apre: il padre tace, parla il figlio (niente doppione)");
     await header.getByRole("button", { name: `Espandi ${PROJECT_NAME}` }).click();
     await expect(header.getByRole("button", { name: `Comprimi ${PROJECT_NAME}` })).toBeVisible();
     await expect(childRow).toBeVisible({ timeout: 15_000 });
     await expect(rollupLoader, "the parent must not repeat the child").toHaveCount(0);
-    await expect(rollupClock, "nor repeat its clock").toHaveCount(0);
+    await expect(header.getByTestId("row-end"), "nor repeat its clock").toHaveAttribute("data-row-state", "still");
     await expect(childRow.locator("[data-loader-state]")).toBeVisible({ timeout: 15_000 });
     await beat(page);
 
@@ -351,7 +346,7 @@ test.describe("Project folder loader", () => {
 
     // SELECTED: the glyph is not gated on the tab being open, it is the same
     // one the sidebar row draws.
-    await projectTab.click();
+    await bringTabForward(projectTab);
     await expect(projectTab).toHaveAttribute("data-active", "true");
     await expect(projectTab.locator("[data-loader-state]")).toBeVisible({ timeout: 15_000 });
 
@@ -366,7 +361,7 @@ test.describe("Project folder loader", () => {
     );
   });
 
-  test("a chat waiting on background work: the shut folder draws the working ring and no clock", async ({
+  test("a chat waiting on background work: the shut folder says it is at work, and counts no turn", async ({
     page,
     request,
   }) => {
@@ -380,12 +375,12 @@ test.describe("Project folder loader", () => {
       await expect(header).toBeVisible({ timeout: 15_000 });
       await expect(header.getByRole("button", { name: `Espandi ${PROJECT_NAME}` })).toBeVisible();
 
-      // SHUT, only background work inside: the pending loader (it waits on
-      // that work), and no running clock, because no turn is running.
+      // SHUT, only background work inside: something runs in there, so the row
+      // is at work; there is no turn, so there are no minutes of one.
       await didascalia(page, "Cartella CHIUSA, solo lavoro in background: in attesa, niente tempo vivo");
       const rollupLoader = header.locator("[data-loader-state]");
-      await expect(rollupLoader).toHaveAttribute("data-loader-state", "pending", { timeout: 15_000 });
-      await expect(header.getByTestId("project-elapsed")).toHaveCount(0);
+      await expect(rollupLoader).toHaveAttribute("data-loader-state", "working", { timeout: 15_000 });
+      await expect(header.getByTestId("row-end")).not.toContainText(`${TURN_AGE_MS / 60_000} min`);
       await beat(page);
     } finally {
       await deleteTopic(request, siblingId).catch(() => {});

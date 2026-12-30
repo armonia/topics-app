@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
-import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
+import { CHAT_STRIP_NEUTRAL, CHAT_STRIP_ROW } from '../../lib/chatStripStyles';
 import { addCatalogue } from '../../lib/i18n';
 import BRAKES_IT from '../../lib/i18n-brakes-it';
 import BRAKES_EN from '../../lib/i18n-brakes-en';
@@ -21,14 +21,18 @@ export function TurnQueuedStrip({ sessionKey, title = '' }: { sessionKey: string
   const [failed, setFailed] = useState(false);
   const paused = !!sessionKey && heat.paused.some((p) => p.sessionKey === sessionKey);
   if (!sessionKey || (!queuedOn && !paused)) return null;
-  const text = heat.level > 0 ? heatWait(heat, now, tr) : tr('chat.turnQueued', { machine: queuedOn ?? heat.machine });
+  // A turn in line does not wait for the job that weighs: it starts as soon as there is room.
+  const text = paused ? heatWait(heat, now, tr) : tr('chat.turnQueued', { machine: queuedOn ?? heat.machine });
   return (
-    <div data-testid="turn-queued-strip" className={`${CHAT_STRIP_NEUTRAL} flex items-center gap-2 px-3 py-1.5 text-mini flex-shrink-0`} role="status">
-      <span className="min-w-0 flex-1">{failed ? tr('heat.resumeFailed') : text}</span>
-      <Button variant="outline" size="sm" testId="turn-queued-resume" className="coarse:h-11" label={tr('heat.resumeNamed', { title })}
-        onClick={() => { void resumeNow(sessionKey).then((ok) => setFailed(!ok)); }}>
-        {tr('heat.resume')}
-      </Button>
+    <div data-testid="turn-queued-strip" className={`${CHAT_STRIP_NEUTRAL} flex-shrink-0`} role="status">
+      <div className={`${CHAT_STRIP_ROW} text-mini`}>
+        <span className="min-w-0 flex-1 truncate" title={failed ? undefined : text}>{failed ? tr('heat.resumeFailed') : text}</span>
+        {/* Its height is inside the row's own padding: the strip is as tall as the others of the chat. */}
+        <Button variant="ghost" size="sm" testId="turn-queued-resume" className="-my-1.5 flex-none coarse:h-11" label={tr('heat.resumeNamed', { title })}
+          onClick={() => { void resumeNow(sessionKey).then((ok) => setFailed(!ok)); }}>
+          {tr('heat.resume')}
+        </Button>
+      </div>
     </div>
   );
 }

@@ -114,6 +114,7 @@ test.describe("Open question pinned in chat", () => {
     const question = page.getByTestId("open-question").first();
     await expect(question).toBeInViewport({ timeout: 10_000 });
     const options = question.getByTestId("open-question-option");
+    await expect(options, "the recommended one first, asked second").toHaveText([/^Postgres/, "SQLite"]);
     expect((await question.boundingBox())!.height).toBeLessThan(844 / 2);
     await expect(options.first()).toBeVisible();
     await expect(options.first()).toBeInViewport();
@@ -179,7 +180,9 @@ test.describe("Open question pinned in chat", () => {
     await page.reload();
     await page.keyboard.press("Escape");
     const row = page.getByRole("treeitem", { name: new RegExp(topicName) }).first();
-    await expect(row).toContainText("Ship it today? → Yes", { timeout: 10_000 });
+    // Just answered and read: nothing new to tell, so its row is its name alone (two lines only for a
+    // question, news or an error). Never the raw answer, and the words are read in the search below.
+    await expect(row).toContainText(topicName, { timeout: 10_000 });
     await expect(row).not.toContainText("Answer to open question");
     // The search of the palette reads the same row the same way.
     await page.keyboard.press("Meta+k");

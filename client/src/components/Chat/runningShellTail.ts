@@ -6,8 +6,9 @@
  * the end of it, at a fixed height, so the chat does not jump on every frame;
  * the complete output comes back, as before, once the command closes.
  */
-import type { ToolCall } from '../../types';
+import type { ToolCall, ToolCallDetail } from '../../types';
 import { isActiveTool } from './toolGrouping';
+import { splitHeldLine, type HeldCommand } from '../../../../shared/held-command';
 
 /** How many lines of a running command the open row shows. */
 export const RUNNING_TAIL_LINES = 8;
@@ -35,6 +36,25 @@ export function liveShellTail(output: string, maxLines = RUNNING_TAIL_LINES): Sh
   return { lines: lines.slice(-maxLines), hiddenAbove: lines.length > maxLines };
 }
 
+/** What Topics says about a command it keeps waiting, on the last line of its running tail (CHAT-TOOL-16). */
+export function heldCommandOf(tc: ToolCall): HeldCommand | undefined {
+  return isActiveTool(tc) && typeof tc.result === 'string' ? splitHeldLine(tc.result).held : undefined;
+}
+
+/** How much of a page a running fetch says it has received, on that same line (CHAT-TOOL-20). */
+export function receivedBytesOf(tc: ToolCall): number | undefined {
+  return isActiveTool(tc) && typeof tc.result === 'string' ? splitHeldLine(tc.result).received : undefined;
+}
+
+/** The call with its output alone: that line is words for the row, never output. */
+export function withoutHeldLine(tc: ToolCall): ToolCall {
+  return heldCommandOf(tc) || receivedBytesOf(tc) !== undefined ? { ...tc, result: splitHeldLine(tc.result!).output } : tc;
+}
+
+/** The cards that say in words that their call is running: the others draw their own state. */
+const SAYS_IT_RUNS: ReadonlySet<ToolCallDetail['type']> = new Set(['mcp', 'unknown', 'fetch', 'search', 'browser', 'read', 'lsp', 'artifact', 'skill']);
+export const callSaysItRuns = (detail: ToolCallDetail): boolean => SAYS_IT_RUNS.has(detail.type);
+
 /**
  * The partial output a shell row still running should show as a tail, or
  * `undefined` when the row shows its output as it always has.
@@ -48,5 +68,5 @@ export function liveShellTail(output: string, maxLines = RUNNING_TAIL_LINES): Sh
 export function runningShellOutput(tc: ToolCall): string | undefined {
   if (!isActiveTool(tc) || typeof tc.result !== 'string' || tc.result === '') return undefined;
   if (tc.detail?.type === 'shell' && tc.detail.output) return undefined;
-  return tc.result;
+  return splitHeldLine(tc.result).output || undefined;
 }

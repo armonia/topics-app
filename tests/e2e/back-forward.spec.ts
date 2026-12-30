@@ -33,7 +33,11 @@ const forward = (page: Page) => page.getByTestId("nav-forward").locator("visible
 const tab = (page: Page, id: string) => page.locator(`[data-testid^="pane-tab-"][data-pane-id="${id}"]`).locator("visible=true").first();
 const front = (page: Page, id: string) => expect(tab(page, id)).toHaveAttribute("data-focused", "true", { timeout: 10_000 });
 async function visit(page: Page, ...list: string[]) {
-  for (const id of list) { await tab(page, id).click(); await front(page, id); }
+  for (const id of list) {
+    // The tab already in front is a place reached: a click on it writes its path (TABSHEET-01).
+    if ((await tab(page, id).getAttribute("data-focused")) !== "true") await tab(page, id).click();
+    await front(page, id);
+  }
 }
 const boxes = (page: Page) => page.evaluate(() => Object.fromEntries(["sidebar-collapse", "inbox-button", "nav-back", "nav-forward", "new-tab-button"].map((id) => {
   const r = document.querySelector(`.sidebar-header [data-testid="${id}"]`)!.getBoundingClientRect();
@@ -160,6 +164,40 @@ test("a tab taken to another window is stepped over, and is there again when it 
   await expect(tabOf(main, ids[1])).toBeAttached();
   await forward(main).click();
   await front(main, ids[1]);
+});
+
+/** The pair beside the command that reopens the column: the header's own is still
+ *  in the page, cut away with the column. */
+const arrowsOutside = (page: Page) => ["nav-back", "nav-forward"].map((id) => page.locator(`#main-content [data-testid="${id}"]`).locator("visible=true"));
+
+test("with the column closed the arrows are beside the command that reopens it", async ({ page }) => {
+  await goToApp(page);
+  await visit(page, ids[0], ids[1]);
+  await page.getByTestId("sidebar-collapse").click();
+  const reopen = page.getByTestId("sidebar-reopen").locator("visible=true").first();
+  await expect(reopen).toBeVisible();
+  const [before, after] = arrowsOutside(page);
+  const [a, b, c, first] = await Promise.all([reopen, before, after, tab(page, ids[1])].map(async (l) => (await l.boundingBox())!));
+  expect(Math.round(b.x - (a.x + a.width))).toBe(6);
+  expect(Math.round(c.x - b.x)).toBe(28);
+  expect(first.x, "no tab under the arrows").toBeGreaterThanOrEqual(c.x + c.width);
+  await before.click();
+  await front(page, ids[0]);
+  await expect(before).toBeDisabled();
+  await expect(before, "it goes dim, it does not go away").toBeVisible();
+  await after.click();
+  await front(page, ids[1]);
+});
+
+test("a torn-off window has the arrows from the start", async ({ context }) => {
+  test.setTimeout(90_000);
+  const main = await openWindow(context, "main", {}, MAC);
+  await goToApp(main);
+  await expect(rowOf(main, NAMES[0])).toBeVisible({ timeout: 15_000 });
+  await dragRow(main, NAMES[1], { kind: "outside", x: 1200, y: 300 });
+  const { page: torn } = await openAsked(context, main);
+  await expect(tabOf(torn, ids[1]).first()).toBeAttached({ timeout: 15_000 });
+  for (const arrow of arrowsOutside(torn)) await expect(arrow).toBeInViewport({ ratio: 1 });
 });
 
 test.describe("on a phone", () => {

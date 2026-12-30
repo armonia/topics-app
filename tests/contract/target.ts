@@ -49,6 +49,8 @@ export interface Target {
   pid: number;
   /** Runs the same command again with the same environment: a supervisor's restart. */
   relaunch(): number;
+  /** Kills the server with every process it started, runs it again, and waits for it to answer. `between` runs while it is down. */
+  restart(between?: () => void): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -177,7 +179,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
   const scheme = options.tls ? "https" : "http";
   const base = `${scheme}://127.0.0.1:${port}`;
   const stop = async () => {
-    const exited = child.exitCode !== null ? Promise.resolve() : new Promise<void>((done) => child.once("exit", () => done()));
+    const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise<void>((done) => child.once("exit", () => done()));
     const groups = [child, ...relaunched].map((c) => -c.pid!);
     // Windows has no process groups: each tree is ended while its root still names it.
     if (process.platform === "win32") for (const one of [child, ...relaunched]) try { execFileSync("taskkill", ["/pid", String(one.pid), "/T", "/F"], { stdio: "ignore" }); } catch { /* already gone */ }
@@ -194,6 +196,33 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
     for (const kind of ["pty", "ai"]) for (const ext of ["sock", "pid", "log"]) rmSync(`/tmp/contract-${kind}-${port}.${ext}`, { force: true });
     // A process that outlived its tree still holds a file there: Windows refuses the removal.
     try { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (err) { if (process.platform !== "win32") throw err; }
+  };
+
+  const relaunch = (): number => {
+    const next = launch();
+    drain(next);
+    relaunched.push(next);
+    return next.pid!;
+  };
+  const answers = () => fetch(`${base}/api/topics`, anyCertificate).then((r) => r.ok || r.status === 501, () => null);
+  const restart = async (between?: () => void) => {
+    const pid = (relaunched.at(-1) ?? child).pid!;
+    // taskkill exits non-zero when one process of the tree is already gone: the
+    // wait below is what says the server stopped.
+    if (process.platform === "win32") try { execFileSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" }); } catch { /* see above */ }
+    else process.kill(-pid, "SIGKILL");
+    const gone = Date.now() + 15_000;
+    while ((await answers()) !== null) {
+      if (Date.now() > gone) throw new Error("the server did not stop");
+      await Bun.sleep(100);
+    }
+    between?.();
+    relaunch();
+    const back = Date.now() + 90_000;
+    while (!(await answers())) {
+      if (Date.now() > back) throw new Error(`the server did not come back:\n${log.slice(-4000)}`);
+      await Bun.sleep(150);
+    }
   };
 
   const stateFile = join(root, "topics-home/daemon-state.json");
@@ -228,11 +257,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
     stop,
     log: () => log,
     pid: child.pid!,
-    relaunch: () => {
-      const next = launch();
-      drain(next);
-      relaunched.push(next);
-      return next.pid!;
-    },
+    relaunch,
+    restart,
   };
 }

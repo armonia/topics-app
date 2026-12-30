@@ -177,6 +177,51 @@ export interface BootThawDeps {
   log: (line: string) => void;
 }
 
+type ThawIo = Pick<BootThawDeps, "lstartOf" | "signal">;
+
+/** SIGCONT to everything recorded for these trees whose identity still matches, to all of it when `ps` did not answer. */
+async function continueRecorded(trees: readonly LedgerTree[], deps: ThawIo): Promise<{ live: Map<number, string> | null; continued: number; skipped: number }> {
+  const recorded = new Map<number, string>();
+  for (const tree of trees) {
+    for (const batch of tree.batches) {
+      for (const p of batch.pids) recorded.set(p.pid, p.lstart);
+      for (const g of batch.groups) recorded.set(g.pgid, g.leaderLstart);
+    }
+  }
+  const live = await deps.lstartOf([...recorded.keys()]).catch(() => null);
+  const matches = (pid: number, lstart: string): boolean => live === null || live.get(pid) === lstart;
+  let continued = 0;
+  let skipped = 0;
+  for (const tree of trees) {
+    for (const batch of [...tree.batches].reverse()) {
+      // Leaves first INSIDE the batch as well, which is what the ordinary thaw
+      // does (`swap-freeze.ts`): two ways of undoing one list is how the two
+      // start disagreeing.
+      for (const p of [...batch.pids].reverse()) {
+        if (!matches(p.pid, p.lstart)) { skipped++; continue; }
+        try { deps.signal(p.pid, "SIGCONT"); continued++; } catch { /* gone between the read and the signal */ }
+      }
+      for (const g of batch.groups) {
+        if (!matches(g.pgid, g.leaderLstart)) { skipped++; continue; }
+        try { deps.signal(-g.pgid, "SIGCONT"); } catch { /* the group is gone */ }
+      }
+    }
+  }
+  return { live, continued, skipped };
+}
+
+/**
+ * Continues each process recorded for one tree, then releases it. A walk from the
+ * root misses what outlived a root that died while the tree was stopped: a child
+ * with a session of its own is nobody's descendant by then, and releasing the
+ * tree takes its guard away too.
+ */
+export async function thawRecordedTree(treeId: string, deps: ThawIo & { ledger: Pick<SwapFreezeLedger, "snapshot" | "release"> }): Promise<void> {
+  const trees = deps.ledger.snapshot().active.filter((t) => t.treeId === treeId);
+  if (trees.length > 0) await continueRecorded(trees, deps);
+  deps.ledger.release(treeId);
+}
+
 /**
  * EVERY TREE THE PREVIOUS SERVER LEFT STOPPED IS CONTINUED BEFORE ANYTHING ELSE
  * STARTS, and only where the identity still matches. Batches are undone in
@@ -203,31 +248,7 @@ export async function thawLedgerAtBoot(deps: BootThawDeps): Promise<{ continued:
     }
   }
   if (active.length === 0) return { continued: 0, skipped: 0 };
-  const recorded = new Map<number, string>();
-  for (const tree of active) {
-    for (const batch of tree.batches) {
-      for (const p of batch.pids) recorded.set(p.pid, p.lstart);
-      for (const g of batch.groups) recorded.set(g.pgid, g.leaderLstart);
-    }
-  }
-  const live = await deps.lstartOf([...recorded.keys()]).catch(() => null);
-  const matches = (pid: number, lstart: string): boolean => live === null || live.get(pid) === lstart;
-  let continued = 0;
-  let skipped = 0;
-  for (const tree of active) {
-    for (const batch of [...tree.batches].reverse()) {
-      // Leaves first INSIDE the batch as well, which is what the ordinary thaw
-      // does (`swap-freeze.ts`): the claim above is only true if both walks are.
-      for (const p of [...batch.pids].reverse()) {
-        if (!matches(p.pid, p.lstart)) { skipped++; continue; }
-        try { deps.signal(p.pid, "SIGCONT"); continued++; } catch { /* gone between the read and the signal */ }
-      }
-      for (const g of batch.groups) {
-        if (!matches(g.pgid, g.leaderLstart)) { skipped++; continue; }
-        try { deps.signal(-g.pgid, "SIGCONT"); } catch { /* the group is gone */ }
-      }
-    }
-  }
+  const { live, continued, skipped } = await continueRecorded(active, deps);
   if (live !== null) deps.ledger.clearActive();
   deps.log(
     `[freeze] boot: continued ${continued} pids of ${active.length} tree(s) left by the previous server` +

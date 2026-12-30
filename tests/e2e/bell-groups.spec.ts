@@ -32,6 +32,7 @@
  * @covers HUBBR-06
  * @covers HUBBR-07
  */
+import { showPhoneBar } from "./helpers/phone-column";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -214,11 +215,11 @@ test.describe("the bell in groups", () => {
     const page = await ctx.newPage();
     try {
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       // The bell and its pill sit at the head of the Profile pane (MOBILE-CHROME-07).
       await openPhoneHomeTools(page);
-      // The hub's 9 rows, and (with the socket) the question, the permission, the review and the finished turn of Topics.
-      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(HUB_COUNTED + (withTopics ? 2 : 0)), { timeout: 20_000 });
+      // The hub's rows, and (with the socket) the question, the permission and the card in review of Topics.
+      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(HUB_COUNTED + (withTopics ? 3 : 0)), { timeout: 20_000 });
       await page.getByTestId("inbox-button").click();
       await expect(panel(page)).toBeVisible();
       // The sheet lists what the pill says.
@@ -257,8 +258,8 @@ test.describe("the bell in groups", () => {
       await goToApp(page);
       await openMainChat(page, shot!);
       await expect(page.getByTestId("inbox-button")).toBeVisible({ timeout: 15_000 });
-      // The pill is how many rows «Ora» lists: the hub's 9, and Topics' 3 waits and 1 finished turn.
-      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(HUB_COUNTED + (withTopics ? 2 : 0)), { timeout: 20_000 });
+      // The pill is how many rows «Ora» counts: the hub's, and Topics' 3 waits.
+      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(HUB_COUNTED + (withTopics ? 3 : 0)), { timeout: 20_000 });
 
       // The button is amber: something waits for the person.
       const button = page.getByTestId("inbox-button");
@@ -312,7 +313,7 @@ test.describe("the bell in groups", () => {
       const pill = (await page.getByTestId("inbox-count").getAttribute("data-notification-count")) ?? "";
       await expect(panel(page).getByTestId("inbox-now-count")).toHaveText(pill);
       expect(await rowsListed(page)).toBe(pill);
-      for (const key of ["broken", "quota", "look", ...(withTopics ? ["cards"] : [])]) await openOther(page, key);
+      for (const key of ["broken", "quota", "look"]) await openOther(page, key);
       // A service switched off on purpose or asleep on demand is not broken.
       const broken = panel(page).getByTestId("bell-group-broken");
       await expect(broken).toHaveAttribute("data-count", "2");
@@ -454,12 +455,12 @@ test.describe("the bell in groups", () => {
     await expect(band).toBeVisible({ timeout: 30_000 });
     await expect(band).toContainText("Hub non raggiungibile: vedi solo Topics");
     await expect(band.getByTestId("bell-hub-retry")).toHaveText("Riprova");
-    // Only Topics: the question counts (the permission was answered above, the review asks nothing).
+    // Only Topics: the question and the card in review nobody else will look at (the permission was answered above).
     const rows = panel(page).getByTestId("inbox-waiting").locator("li");
-    await expect(rows).toHaveCount(1, { timeout: 15_000 });
+    await expect(rows).toHaveCount(2, { timeout: 15_000 });
     await expect(panel(page).getByTestId("inbox-waiting").locator('[data-source="waiting"]')).toHaveCount(0);
-    await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "1");
-    expect(await rowsListed(page)).toBe("1");
+    await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "2");
+    expect(await rowsListed(page)).toBe("2");
     const foot = panel(page).locator('[data-hub="down"]');
     await expect(foot).toBeVisible();
     await expect(foot.getByTestId("bell-footer-hub")).toHaveText(/^hub fermo (ora|da \d+ (min|h))$/);

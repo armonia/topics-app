@@ -20,6 +20,7 @@ import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectIdForPath } from "../../shared/board";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -93,6 +94,7 @@ test.describe("the strip of a chat on a worktree", () => {
     for (const [name, width, height] of [["1440", 1440, 900], ["390", 390, 844]] as const) {
       await page.setViewportSize({ width, height });
       expect((await page.goto(`/tab/chat/${topic.id}`))?.status()).toBe(200);
+      await openChatWork(page);
       const summary = page.getByTestId("chat-changes-summary");
       await expect(summary).toContainText("main", { timeout: 20_000 });
       await expect(page.getByTestId("chat-changes-merge")).toContainText("main");

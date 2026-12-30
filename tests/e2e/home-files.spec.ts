@@ -22,7 +22,7 @@ const list = (page: Page) => page.getByTestId("home-files-list");
 
 async function start(page: Page): Promise<void> {
   await page.goto("/");
-  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first()).toBeVisible({ timeout: 15_000 });
   await openPage(page);
 }
 
@@ -193,14 +193,14 @@ test.describe("in the app on this computer", () => {
     const file = page.getByTestId("home-file").filter({ visible: true });
     await file.locator(".cm-content").click();
     await page.keyboard.type("Half a thought. ");
-    await expect(file.getByTestId("home-file-unsaved")).toBeVisible();
+    await expect(page.getByTestId("home-file-unsaved")).toBeVisible();
     await page.reload();
     await expect(file.locator(".cm-content")).toContainText("Half a thought.", { timeout: 15_000 });
     await expect(file.getByTestId("unsaved-notice")).toHaveAttribute("data-kind", "restored");
     expect(readFileSync(path, "utf8")).toBe(before);
     await file.getByTestId("unsaved-notice").getByRole("button", { name: /^(discard|scarta)$/i }).click();
     await expect(file.locator(".cm-content")).not.toContainText("Half a thought.");
-    await expect(file.getByTestId("home-file-unsaved")).toHaveCount(0);
+    await expect(page.getByTestId("home-file-unsaved")).toHaveCount(0);
   });
 
   for (const name of [".env", "innocent.txt"]) {
@@ -266,7 +266,7 @@ test.describe("in the app on this computer", () => {
     await expect(compare).toContainText("the bowls are ready.");
     await expect(compare).not.toContainText("a line of mine");
     await page.screenshot({ path: "test-results/visual-proof/home-files-unfinished-unsaved.png" });
-    const use = notice.getByRole("button", { name: /use this text|usa questo testo/i });
+    const use = notice.getByRole("button", { name: /use text|usa testo/i });
     const question = page.getByRole("dialog").or(page.getByRole("alertdialog")).filter({ hasText: /unsaved changes|modifiche non salvate/i });
     await use.click();
     await expect(question).toBeVisible();
@@ -277,7 +277,7 @@ test.describe("in the app on this computer", () => {
     await expect(editor).toContainText("a line of mine");
     await notice.getByRole("button").click();
     await use.click();
-    await question.getByRole("button", { name: /use this text|usa questo testo/i }).click();
+    await question.getByRole("button", { name: /use text|usa testo/i }).click();
     await expect(editor).toContainText("the bowls are ready.");
     expect(readFileSync(path, "utf8")).toBe("");
     await editor.click();

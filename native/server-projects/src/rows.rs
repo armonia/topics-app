@@ -36,6 +36,7 @@ pub fn project(row: &Row<'_>) -> rusqlite::Result<Value> {
     out.insert("orgId".into(), optional(row, "org_id"));
     out.insert("ownerPersonId".into(), optional(row, "owner_person_id"));
     out.insert("incognito".into(), flag(row, "incognito").into());
+    out.insert("listed".into(), flag(row, "listed").into());
     out.insert("parentId".into(), optional(row, "parent_id"));
     out.insert("mergeMode".into(), if text_is(row, "merge_mode", "separa") { "separa" } else { "accorpa" }.into());
     let publish = ["publish-script", "none"].into_iter().find(|m| text_is(row, "publish_mode", m)).unwrap_or("github");

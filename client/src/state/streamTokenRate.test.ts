@@ -50,6 +50,31 @@ describe('stream token rate', () => {
     expect(getStreamTokenRate(SESSION).tokensPerSecond).toBe(0);
   });
 
+  test('once the text stops the rate falls to zero and then nothing is redrawn', () => {
+    beginStreamTokenRate(SESSION);
+    recordStreamText(SESSION, 'a'.repeat(400), 0);
+    let notifications = 0;
+    const stopListening = subscribeStreamTokenRate(SESSION, () => { notifications += 1; });
+
+    for (let at = 250; at <= 3_000; at += 250) refreshStreamTokenRate(SESSION, at);
+    expect(getStreamTokenRate(SESSION).tokensPerSecond).toBe(0);
+    const settled = notifications;
+    for (let at = 3_250; at <= 15_000; at += 250) refreshStreamTokenRate(SESSION, at);
+    expect(notifications).toBe(settled);
+    stopListening();
+  });
+
+  test('its clock stops with the text and starts again with the next one', () => {
+    const start = Date.now();
+    beginStreamTokenRate(SESSION);
+    recordStreamText(SESSION, 'a'.repeat(400), start - 60_000);
+    expect(jest.getTimerCount()).toBe(1);
+    jest.advanceTimersByTime(1_000);
+    expect(jest.getTimerCount()).toBe(0);
+    recordStreamText(SESSION, 'b'.repeat(400), start);
+    expect(jest.getTimerCount()).toBe(1);
+  });
+
   test('replaces a text estimate with output usage after a tool-heavy turn', () => {
     beginStreamTokenRate(SESSION);
     recordStreamText(SESSION, 'x'.repeat(100), 1_000);

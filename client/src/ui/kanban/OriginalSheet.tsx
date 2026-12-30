@@ -78,7 +78,7 @@ export function OriginalSheet({ original, marks, active, onMark, size = 'inline'
           aria-pressed={on}
           data-tip={markLabel?.(s.mark) ?? s.mark.label}
           onClick={() => onMark(s.mark.id)}
-          className={clsx(cls, 'inline cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60')}
+          className={clsx(cls, 'inline cursor-pointer text-left')}
         >
           {line.slice(s.start, s.end)}
         </button>

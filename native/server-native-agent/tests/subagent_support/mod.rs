@@ -31,7 +31,7 @@ CREATE TABLE subagents (id TEXT PRIMARY KEY, parent_session_key TEXT NOT NULL, n
 CREATE TABLE subagent_reported_turns (subagent_id TEXT, turn_id TEXT, status TEXT, reported_at TEXT, PRIMARY KEY (subagent_id, turn_id));
 CREATE TABLE subagent_started_turns (subagent_id TEXT, turn_id TEXT, started_at TEXT, PRIMARY KEY (subagent_id, turn_id));
 CREATE TABLE subagent_cap_raise (parent_session_key TEXT PRIMARY KEY, steps INTEGER NOT NULL, raised_at INTEGER NOT NULL);
-CREATE TABLE subagent_remote_spend (subagent_id TEXT NOT NULL, at INTEGER NOT NULL, cents INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE subagent_remote_spend (subagent_id TEXT NOT NULL, at INTEGER NOT NULL, cents INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, run_id TEXT);
 CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, blocks TEXT, timestamp TEXT, cost_cents REAL,
   usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER);
 CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT);
@@ -271,6 +271,9 @@ pub struct World {
     pub dormant: Vec<(String, Option<String>)>,
     pub deleted_rows: Vec<String>,
     pub handler: bool,
+    /// An archived chat whose checkout is gone: whoever brings it back waits on this.
+    pub restore_waits: Option<std::sync::mpsc::Receiver<()>>,
+    pub restoring: bool,
 }
 
 pub struct Fake {
@@ -315,6 +318,19 @@ impl Fake {
             &[&row.id, &session_key, &now, &cents],
         );
         lock(&self.world).messages.entry(session_key.into()).or_default().extend([user, row]);
+    }
+}
+
+impl Fake {
+    fn bring_back(&self) {
+        let waits = {
+            let mut world = lock(&self.world);
+            world.restoring |= world.restore_waits.is_some();
+            world.restore_waits.take()
+        };
+        if let Some(waits) = waits {
+            let _ = waits.recv();
+        }
     }
 }
 
@@ -388,6 +404,15 @@ impl NativeHost for Fake {
     }
     fn background_work(&self, session_key: &str) -> bool {
         lock(&self.world).background.contains(session_key)
+    }
+    /// As the server's reopen: a folder nobody brought back yet is waited for here.
+    fn reopen(&self, _topic: &Topic) -> Option<Result<(), HostError>> {
+        self.bring_back();
+        None
+    }
+    fn restore_folder(&self, _topic: &Topic) -> Result<(), HostError> {
+        self.bring_back();
+        Ok(())
     }
     fn stop_orphan_servers(&self, session_key: &str) {
         lock(&self.world).orphans_stopped.push(session_key.into());

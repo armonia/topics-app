@@ -141,7 +141,7 @@ beforeEach(() => {
   localTurns.length = 0;
   // The parent's own turn is the one open: enough for the heat to hold the next one.
   ceiling = createTurnCeiling(
-    { activeSessions: () => [PARENT], loadPerCore: () => null, heat: () => (hot ? "the computer is too hot" : null) },
+    { activeSessions: () => [PARENT], loadPerCore: () => null, heat: () => ({ cpuPct: null, busy: hot, atLimit: hot ? "the computer is too hot" : null }) },
     { ...turnCeilingDefaults(8, {}), pollMs: 50, maxWaitMs: 60 * 60_000 },
   );
   setSharedTurnCeiling(ceiling);

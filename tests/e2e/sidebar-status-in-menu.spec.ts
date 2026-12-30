@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -76,7 +77,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     await goToApp(page);
     const card = page.getByTestId("identity-me-profile");
     await expect(card).toBeVisible({ timeout: 15_000 });
-    await card.click();
+    await pressUserCard(card);
 
     // ONE MENU, and the state is IN IT, as ROWS. Asked for on 31/08: the stats
     // had to look like the dropdowns above them, one fact per row.
@@ -127,7 +128,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    to 79.8px) because the dot was unmounted with the menu open. The
     //    card spans the column and keeps its size either way.
     const before = (await card.boundingBox())!;
-    await card.click();
+    await pressUserCard(card);
     await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
     const after = (await card.boundingBox())!;
     expect(Math.round(after.width), `width ${before.width} -> ${after.width}`).toBe(Math.round(before.width));
@@ -165,7 +166,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    popover opens from a row inside that menu. Neither may leave the
     //    viewport: a panel against the ceiling or past the floor is the
     //    defect measured on 31/08 (a 226px panel landing at y=2).
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     // The menu is its own chunk (`profileMenuLazy.ts`): a human's hover warms
     // it before the click, Playwright's click hovers for zero milliseconds, so
     // on this path the menu mounts a frame later. `rect` reads the DOM in one
@@ -230,43 +231,43 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     // each row spans the menu's width and starts where the others start, which
     // is what "one per row" means when you look at it.
     await goToApp(page);
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
 
     const rows = await page.evaluate(() => {
       const ids = ["menu-system-status", "menu-version"];
-      const history = document.querySelector('[data-testid="topics-menu-view"]')!.getBoundingClientRect();
+      const history = document.querySelector('[data-testid="topics-menu-settings-row"]')!.getBoundingClientRect();
       return ids.map((id) => {
         const el = document.querySelector(`[data-testid="${id}"]`);
         if (!el) return { id, missing: true as const };
         const r = el.getBoundingClientRect();
         return { id, missing: false as const, left: Math.round(r.left), width: Math.round(r.width), top: Math.round(r.top) };
-      }).concat([{ id: "topics-menu-view", missing: false as const, left: Math.round(history.left), width: Math.round(history.width), top: Math.round(history.top) }]);
+      }).concat([{ id: "topics-menu-settings-row", missing: false as const, left: Math.round(history.left), width: Math.round(history.width), top: Math.round(history.top) }]);
     });
 
     const missing = rows.filter((r) => r.missing).map((r) => r.id);
     expect(missing, `rows missing from the menu: ${missing.join(", ")}`).toHaveLength(0);
     const present = rows as Array<{ id: string; left: number; width: number; top: number }>;
-    const history = present.find((r) => r.id === "topics-menu-view")!;
+    const history = present.find((r) => r.id === "topics-menu-settings-row")!;
     for (const row of present) {
       expect(row.left, `${row.id} starts at ${row.left}, history at ${history.left}`).toBe(history.left);
       expect(row.width, `${row.id} is ${row.width}px wide, history is ${history.width}px`).toBe(history.width);
     }
     // STACKED, not side by side: every row on its own line, in this order.
-    const stats = present.filter((r) => r.id !== "topics-menu-view");
+    const stats = present.filter((r) => r.id !== "topics-menu-settings-row");
     for (let i = 1; i < stats.length; i++) {
       expect(stats[i].top, `${stats[i].id} at ${stats[i].top} vs ${stats[i - 1].id} at ${stats[i - 1].top}`)
         .toBeGreaterThan(stats[i - 1].top);
     }
 
     // AND BELOW THE COMMANDS, which is the half nobody was asserting: the rect
-    // of «View» was read and then only its left and width were used, so
+    // of «Sidebar» was read and then only its left and width were used, so
     // moving the whole block above the commands left all six tests green. The
     // reading order is the requirement — above, the things that DO something;
     // below, the things that SAY — and a menu that opens with a report makes
     // you hunt for the commands underneath the report.
     for (const row of stats) {
-      expect(row.top, `${row.id} at ${row.top} must sit below «View» at ${history.top}`)
+      expect(row.top, `${row.id} at ${row.top} must sit below «Sidebar» at ${history.top}`)
         .toBeGreaterThan(history.top);
     }
   });

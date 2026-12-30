@@ -3,7 +3,9 @@ import { useCallback, useMemo } from 'react';
 import { useT } from './useT';
 import { useToast } from '../components/Shared/Toast';
 import { errMessage } from '../lib/errMessage';
-import { openFolderDialog } from '../lib/folderDialog';
+import { openFolderDialog, suggestFolderColor, type FolderLogo } from '../lib/folderDialog';
+import { getProjectLabel } from '../lib/projectLabel';
+import { getProjectPaths } from '../state/archivedProjects';
 import {
   createSidebarFolder,
   deleteSidebarFolder,
@@ -18,7 +20,9 @@ import {
   isFolderRef,
   MAX_FOLDER_DEPTH,
   nextEntry,
+  projectItemKey,
   type FolderEntryRef,
+  type SidebarFolderTree,
 } from '../../../shared/sidebar-folders';
 
 const UNDO_MS = 8000;
@@ -33,6 +37,18 @@ function stays(ref: FolderEntryRef, folderId: string | null, before: FolderEntry
   const order = folderEntries(tree, folderId);
   const same = (a: FolderEntryRef | null, b: FolderEntryRef | null) => JSON.stringify(a) === JSON.stringify(b);
   return same(before, ref) || same(before, next) || (before === null && same(order[order.length - 1]?.ref ?? null, ref));
+}
+
+/** The rows a folder holds, those of the folders inside it included. */
+function itemsUnder(tree: SidebarFolderTree, id: string): string[] {
+  return tree.items.filter((i) => folderPath(tree.folders, i.folderId).some((f) => f.id === id)).map((i) => i.key);
+}
+
+/** The registered projects among those rows. */
+function logosOf(keys: readonly string[]): FolderLogo[] {
+  return Object.entries(getProjectPaths())
+    .filter(([, path]) => keys.includes(projectItemKey(path)))
+    .map(([id, path]) => ({ id, path, name: getProjectLabel(path) }));
 }
 
 export function useFolderActions() {
@@ -59,16 +75,17 @@ export function useFolderActions() {
     const newFolderWith = (ref: FolderEntryRef) => {
       const tree = getSidebarFolders();
       const from = folderOfEntry(tree, ref);
+      const above = folderPath(tree.folders, from);
+      const holds = !isFolderRef(ref);
+      // For a folder row the new one goes inside it; for a project or chat it takes the row.
+      const parentId = holds ? (above.length < MAX_FOLDER_DEPTH ? from : above[above.length - 2]?.id ?? null) : ref.folder;
       openFolderDialog({
         title: tr('folders.new'),
         name: '',
-        color: null,
+        color: suggestFolderColor(tree.folders, parentId),
         icon: null,
+        logos: holds ? logosOf([ref.item]) : [],
         submit: ({ name, color, icon }) => {
-          const above = folderPath(tree.folders, from);
-          const holds = !isFolderRef(ref);
-          // For a folder row the new one goes inside it; for a project or chat it takes the row.
-          const parentId = holds ? (above.length < MAX_FOLDER_DEPTH ? from : above[above.length - 2]?.id ?? null) : ref.folder;
           const next = holds && from !== null ? nextEntry(tree, ref) : null;
           createSidebarFolder({ name, parentId, ...(holds ? { items: [ref.item] } : {}) })
             .then(async (id) => {
@@ -91,6 +108,7 @@ export function useFolderActions() {
         name: folder.name,
         color: folder.color,
         icon: folder.icon,
+        logos: logosOf(itemsUnder(getSidebarFolders(), id)),
         submit: (answer) => { patchSidebarFolder(id, answer).catch(failed); },
       });
     };

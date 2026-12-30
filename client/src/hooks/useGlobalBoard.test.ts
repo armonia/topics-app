@@ -25,7 +25,7 @@ import { createElement, useEffect } from 'react';
 import { mount } from '../test/reactHarness';
 import { boardApi, type BoardTask } from '../lib/board';
 import { dispatchLifecycle } from '../lib/wsFrameBus';
-import { __resetBoardTasks, applyBoardTaskFrame, getBoardTasks, getBoardTasksError, hasLoadedBoardTasks, setBoardTasks } from '../lib/boardTasksStore';
+import { __resetBoardTasks, applyBoardFrame, getBoardTasks, getBoardTasksError, hasLoadedBoardTasks, setBoardTasks } from '../lib/boardTasksStore';
 import { useGlobalBoard } from './useGlobalBoard';
 import type { WSMessage } from '../types';
 
@@ -82,6 +82,35 @@ function mountBoard() {
 function flushCoalescer(): void {
   jest.advanceTimersByTime(500);
 }
+
+/**
+ * First in the file on purpose: only the module's FIRST socket open is a boot
+ * open, every later one is a reconnect and reads fresh anyway.
+ * @covers FEEDCOST-07
+ */
+describe('useGlobalBoard: the boot second read never undoes a frame', () => {
+  test('a card born between the socket open and the waiting read stays on the board', async () => {
+    const card = (id: string): BoardTask => ({ id, projectId: 'p1', text: id, status: 'review', kanbanOrder: 0, parentTaskId: null }) as unknown as BoardTask;
+    const settle = async (): Promise<void> => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
+    __resetBoardTasks();
+    // The shared window answers with the board of the mount read, the server with today's.
+    boardApi.listAll = ((_status?: unknown, read?: { ttlMs: number }) => {
+      reads++;
+      return Promise.resolve(read ? [card('old')] : [card('old'), card('born')]);
+    }) as typeof boardApi.listAll;
+    const b = mountBoard();
+    await settle();
+    dispatchLifecycle('open');
+    b.send({ type: 'task:created', projectId: 'p1', task: card('born') });
+    expect(getBoardTasks().map((t) => t.id)).toEqual(['old', 'born']);
+    flushCoalescer();
+    await settle();
+    expect(reads).toBe(2);
+    expect(getBoardTasks().map((t) => t.id)).toEqual(['old', 'born']);
+    b.unmount();
+    __resetBoardTasks();
+  });
+});
 
 describe('useGlobalBoard: the hidden window does not read the feed', () => {
   test('a task:updated on a hidden window costs zero reads', () => {
@@ -220,67 +249,65 @@ describe('useGlobalBoard: only the boot reads may share the coalescer window', (
  * A FRAME THAT CARRIES ITS ROW IS NOT A REASON TO RE-READ THE FEED.
  *
  * Measured on the live log (2026-09-07, 95 minutes, ONE client): 1194 reads of
- * `/api/all-boards/tasks` against 152 HTTP writes on tasks, 73 KB each, 112 s
- * of the server's single loop. The other thousand came from the dispatcher
- * re-emitting the same row every few seconds while an agent works, and every
- * one of those frames already contained the row the read went to fetch.
- *
- * What still reads: an id the store does not have, a status that moved, a
- * creation, a deletion, a reconnect, a return to view - and, rarely, a timer,
- * because `queueReason` of the SIBLING cards is computed over the whole batch.
- * @covers KANBAN-06
+ * `/api/all-boards/tasks` against 152 HTTP writes on tasks. The frame carries
+ * the row, so it is written in: a status that moved, a creation and a deletion
+ * included. What the frame cannot say (the queue reason of the SIBLING cards)
+ * is read two minutes after the last read at the soonest.
+ * @covers KANBAN-06 FEEDCOST-07
  */
 describe('useGlobalBoard: the frame is the answer', () => {
   const row = (id: string, over: Partial<BoardTask> = {}): BoardTask =>
     ({ id, projectId: 'p1', text: id, status: 'todo', kanbanOrder: 0, parentTaskId: null, ...over } as BoardTask);
-  const realNow = Date.now;
 
   /** Lets the mount read land in the store (it resolves on the microtask queue). */
-  const settle = async (): Promise<void> => { await Promise.resolve(); await Promise.resolve(); };
+  const settle = async (): Promise<void> => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
 
   beforeEach(() => {
     __resetBoardTasks();
     boardApi.listAll = (() => { reads++; return Promise.resolve([row('a'), row('b')] as BoardTask[]); }) as typeof boardApi.listAll;
   });
-  afterEach(() => { Date.now = realNow; __resetBoardTasks(); });
+  afterEach(() => { __resetBoardTasks(); });
 
-  test('N updates of a known row at an unchanged status cost ZERO reads', async () => {
+  test('updates, moves, creations and deletions are written in at no read', async () => {
     const b = mountBoard();
     await settle();
     expect(reads, 'the mount read').toBe(1);
 
     b.send({ type: 'task:updated', projectId: 'p1', task: row('a', { text: 'agent at work' }) });
-    b.send({ type: 'task:updated', projectId: 'p1', task: row('a', { text: 'still at work' }) });
-    b.send({ type: 'task:updated', projectId: 'p1', task: row('b') });
+    b.send({ type: 'task:updated', projectId: 'p1', task: row('a', { status: 'in_progress' }) });
+    b.send({ type: 'task:created', projectId: 'p1', task: row('cc') });
+    b.send({ type: 'task:deleted', projectId: 'p1', taskId: 'b' });
     flushCoalescer();
     await settle();
-    expect(reads, 'the store absorbed all three').toBe(1);
-    expect(getBoardTasks().map((t) => t.text)).toEqual(['still at work', 'b']);
+    expect(reads).toBe(1);
+    expect(getBoardTasks().map((t) => [t.id, t.status])).toEqual([['a', 'in_progress'], ['cc', 'todo']]);
     b.unmount();
   });
 
-  test('a status that moved, and an id nobody has, still read', async () => {
+  test('a move owes ONE read, two minutes after the last one', async () => {
     const b = mountBoard();
     await settle();
     b.send({ type: 'task:updated', projectId: 'p1', task: row('a', { status: 'in_progress' }) });
-    flushCoalescer();
+    b.send({ type: 'task:updated', projectId: 'p1', task: row('b', { status: 'review' }) });
+    jest.advanceTimersByTime(119_000);
+    expect(reads).toBe(1);
+    jest.advanceTimersByTime(2_000);
     await settle();
-    expect(reads, 'a card that changed column moves other cards too').toBe(2);
+    expect(reads).toBe(2);
+    jest.advanceTimersByTime(600_000);
+    expect(reads, 'no frame, no further read').toBe(2);
+    b.unmount();
+  });
 
-    b.send({ type: 'task:updated', projectId: 'p1', task: row('zz') });
-    flushCoalescer();
+  test('a row updated in place owes one read at five minutes', async () => {
+    const b = mountBoard();
     await settle();
-    expect(reads, 'an unknown id can only be read in').toBe(3);
-
-    b.send({ type: 'task:created', projectId: 'p1', task: row('cc') });
-    flushCoalescer();
+    b.send({ type: 'task:updated', projectId: 'p1', task: row('a', { text: 'still at work' }) });
+    jest.advanceTimersByTime(299_000);
+    expect(reads).toBe(1);
+    jest.advanceTimersByTime(2_000);
     await settle();
-    expect(reads, 'a creation is a read').toBe(4);
-
-    b.send({ type: 'task:deleted', projectId: 'p1', taskId: 'a' });
-    flushCoalescer();
-    await settle();
-    expect(reads, 'so is a deletion').toBe(5);
+    expect(reads).toBe(2);
     b.unmount();
   });
 
@@ -299,7 +326,7 @@ describe('useGlobalBoard: the frame is the answer', () => {
     const shown = box.board;
 
     // A title and a dispatch chip: the store takes them, the summary does not move.
-    applyBoardTaskFrame(row('a', { text: 'agent at work', dispatchState: 'working' } as Partial<BoardTask>));
+    applyBoardFrame({ type: 'task:updated', task: row('a', { text: 'agent at work', dispatchState: 'working' } as Partial<BoardTask>) });
     expect(getBoardTasks()[0]!.text).toBe('agent at work');
     expect(box.board, 'App got a new board object for a title').toBe(shown);
 
@@ -310,20 +337,6 @@ describe('useGlobalBoard: the frame is the answer', () => {
     h.unmount();
   });
 
-  test('after a minute of absorbed frames one read leaves anyway', async () => {
-    const b = mountBoard();
-    await settle();
-    expect(reads).toBe(1);
-    b.send({ type: 'task:updated', projectId: 'p1', task: row('a') });
-    expect(reads).toBe(1);
-
-    Date.now = () => realNow() + 61_000;
-    b.send({ type: 'task:updated', projectId: 'p1', task: row('a') });
-    flushCoalescer();
-    await settle();
-    expect(reads, 'the waiting reason of the OTHER cards has an expiry').toBe(2);
-    b.unmount();
-  });
 });
 
 /**

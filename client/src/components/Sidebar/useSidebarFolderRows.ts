@@ -1,14 +1,17 @@
 /**
  * The column's side of `lib/sidebarFolderRows.ts`: feeds it the folders, makes
- * the row of a filed thing that has none, and counts what a shut folder says.
+ * the row of a filed thing that has none, and counts what a folder says.
  */
 import { useCallback, useMemo } from 'react';
 import { buildFolderRows, type FolderRows } from '../../lib/sidebarFolderRows';
 import { emptyProject } from '../../lib/sidebarProjectFamilies';
 import { useSidebarFolders } from '../../lib/sidebarFoldersStore';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
-import { projectChildSubjects } from '../../state/attentionRollups';
-import { attentionOf, type AttentionRows } from '../../state/attention';
+import { askedOf, boardLitCards, projectChildSubjects } from '../../state/attentionRollups';
+import { attentionOf, rollupAttention, type AttentionRows, type SubjectAttention } from '../../state/attention';
+import { useQuestionsByChat } from '../../state/chatQuestions';
+import { useBoardTasks } from '../../lib/boardTasksStore';
+import { boardIdForPath } from '../../lib/board';
 import { topicSubject } from '../../../../shared/attention';
 import type { Topic, TerminalSessionInfo } from '../../types';
 import type { FolderCounts } from './SidebarFolders';
@@ -28,26 +31,44 @@ export function useSidebarFolderRows(
     },
   }), [items, tree, query, topics]);
 
+  const questions = useQuestionsByChat();
+  const tasks = useBoardTasks();
   const countsOf = useCallback((inside: SidebarItem[]): FolderCounts => {
-    const subjects = new Set<string>();
+    const subjects = new Map<string, string | null>(); // subject, and the chat it is when it is one
+    const boards = new Set<string>();
+    let lastActivity = 0;
     const walk = (list: readonly SidebarItem[]) => {
       for (const item of list) {
-        if (item.type === 'chat') subjects.add(topicSubject(item.id));
+        lastActivity = Math.max(lastActivity, Number(item.lastActivity) || 0);
+        if (item.type === 'chat') {
+          subjects.set(topicSubject(item.id), item.id);
+          walk(item.subAgents ?? []);
+        }
         if (item.type !== 'project' || !item.projectPath) continue;
-        for (const child of projectChildSubjects(item.projectPath, topics, terminalSessions)) subjects.add(child.subject);
+        boards.add(boardIdForPath(item.projectPath));
+        for (const child of projectChildSubjects(item.projectPath, topics, terminalSessions)) subjects.set(child.subject, child.kind === 'chat' ? child.id : null);
         walk((item.children ?? []).filter((c) => c.type === 'project'));
       }
     };
     walk(inside);
+    const views: SubjectAttention[] = [];
+    const chats: string[] = [];
     let waiting = 0;
     let working = 0;
-    for (const subject of subjects) {
-      const { tier } = attentionOf(attention, subject);
-      if (tier === 'needs-you') waiting++;
-      else if (tier === 'working') working++;
+    let ringing = 0;
+    for (const [subject, chat] of subjects) {
+      const view = attentionOf(attention, subject);
+      views.push(view);
+      if (chat) chats.push(chat);
+      const asks = !!chat && questions.has(chat);
+      if (asks || (view.lit && view.tier === 'needs-you')) waiting++;
+      else if (view.tier === 'working') working++;
+      if (asks || view.lit) ringing++;
     }
-    return { waiting, working };
-  }, [topics, terminalSessions, attention]);
+    const open = tasks.filter((t) => t.status !== 'done' && boards.has(t.projectId));
+    const cardsWaiting = boards.size ? askedOf(boardLitCards(attention, tasks, [...boards]).map((c) => c.attention)) : 0;
+    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length, cardsWaiting, lastActivity };
+  }, [topics, terminalSessions, attention, questions, tasks]);
 
   return { ...rows, countsOf };
 }

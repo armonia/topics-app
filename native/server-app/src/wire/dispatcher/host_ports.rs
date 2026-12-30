@@ -329,9 +329,8 @@ impl HostPorts for DispatcherHost {
         }))
     }
 
-    fn slim_worktree(&self, _task_id: &str) -> Option<PortFuture<PortResult<()>>> {
-        not_wired("server-worktrees::cleanup::slim_worktree_of_task (no collector is installed)");
-        None
+    fn slim_worktree(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        self.slim_delivered_worktree(task_id)
     }
 
     // Delivery.
@@ -417,15 +416,14 @@ impl HostPorts for DispatcherHost {
         }))
     }
 
-    /// Only a commit that main contains is a proof; anything else is unknown.
-    fn delivery_landed(&self, repo_path: &str, commit: &str) -> Option<PortFuture<PortResult<Option<bool>>>> {
-        let (repo, commit) = (PathBuf::from(repo_path), commit.to_string());
-        Some(on_thread(move || {
-            let landed = ["main", "origin/main"].iter().any(|main| worktrees::commit_is_ancestor(&repo, &commit, main) == Some(true));
-            if !landed {
-                not_wired("server-worktrees::commit_status_from_repo (squash lands are not recognised)");
-            }
-            Ok(landed.then_some(true))
+    /// `deliveryIsOnMain`, squash lands included, and with a branch every tip of it
+    /// too. Anything git cannot tell is unknown, which closes no card.
+    fn delivery_landed(&self, repo_path: &str, commit: &str, branch: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
+        let app = self.app.clone();
+        let (repo, commit, branch) = (PathBuf::from(repo_path), commit.to_string(), branch.map(str::to_string));
+        Some(on_main(async move {
+            let asked = tokio::task::spawn_blocking(move || crate::wire::worktrees::delivery_landed(&app, &repo, &commit, branch.as_deref()));
+            asked.await.map_err(|e| PortError::new(e.to_string()))
         }))
     }
 
@@ -463,8 +461,7 @@ impl HostPorts for DispatcherHost {
     }
 
     fn memory_consumers(&self) -> Option<Value> {
-        not_wired("server-prompt::memory_gate owners sampler");
-        None
+        self.memory_owners()
     }
 
     fn live_local_subagents(&self) -> Option<u32> {
@@ -473,8 +470,7 @@ impl HostPorts for DispatcherHost {
     }
 
     fn recent_subagents(&self) -> Option<u32> {
-        not_wired("server-subagents::count_child_births");
-        None
+        self.children_just_born()
     }
 
     fn is_cli_runtime(&self) -> bool {
@@ -648,7 +644,7 @@ impl HostPorts for DispatcherHost {
     fn get_last_agent_text(&self, session_key: &str) -> Option<(String, String)> {
         self.last_agent_text(session_key)
     }
-
+    fn get_task_reads(&self, session_key: &str) -> Vec<String> { self.task_reads(session_key) }
     fn topic_exists(&self, topic_id: &str) -> Option<bool> {
         self.topic_archived(topic_id).map(|row| row == Some(false))
     }
@@ -657,8 +653,10 @@ impl HostPorts for DispatcherHost {
         self.topic_archived(topic_id).map(|row| row.is_some())
     }
 
-    fn archive_topic(&self, _topic_id: &str) -> PortResult<()> {
-        Err(PortError::new(not_wired("server-chat::archive_topic_fully")))
+    fn archive_topic(&self, topic_id: &str) -> PortResult<()> {
+        let (app, id) = (self.app.clone(), topic_id.to_string());
+        let done = wait(async move { tokio::task::spawn_blocking(move || crate::wire::shared::release_topic(&app, &id, "task-release")).await });
+        done.map_err(refused)?.map_err(|e| PortError::new(e.to_string()))?.map_err(refused)
     }
 
     fn awaits_command_wake(&self, session_key: &str) -> bool {

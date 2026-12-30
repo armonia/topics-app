@@ -182,6 +182,10 @@ pub trait EngineHost: Send + Sync {
     fn live_model_ids(&self) -> Task<'_, Vec<String>>;
     /// `declaredWindows(cachedClaudeModels, cachedLiveModels())`.
     fn declared_windows(&self, cli_models: &[String]) -> BTreeMap<String, u64>;
+    /// The chat's queue of messages for the running turn; `None`: no turn takes them.
+    fn turn_steer(&self) -> Option<topics_server_chat::api::TurnSteer> {
+        None
+    }
 }
 
 /// The server's answer to a turn the CLI opened by itself.

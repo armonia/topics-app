@@ -19,8 +19,10 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerChats, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
+import { restDragAt } from "./helpers/rest-drag";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 // The tabs at the side, the default a person gets: the suite runs with both
@@ -33,26 +35,7 @@ const cells = (page: Page) => page.locator("[data-split-card]");
 const TITLE = '[data-testid="cell-title-tab"] [role="tab"]';
 const row = (page: Page, name: string) => page.locator(`[role="treeitem"][aria-label="${name}"]`).first();
 
-/**
- * Brings a real drag to rest at (x, y): the pointer goes there, then one more
- * step over the same element and back.
- *
- * Measured with a capture listener on window (12 pointer steps, main and this
- * branch alike, 12/12): under Playwright each pointer step that crosses into a
- * new element delivers dragenter/dragleave and no dragover, and a drag at rest
- * fires none of the periodic dragovers a person's drag does. The overlay is
- * decided on dragover, so the step that arrives on the target can leave the
- * previous one (or none) on screen. A second step inside the target is the
- * dragover a hand resting there owes the page: one deterministic move, no
- * synthetic event, no retry.
- */
-async function restDragAt(page: Page, x: number, y: number): Promise<void> {
-  await page.mouse.move(x, y);
-  await page.mouse.move(x + 2, y + 2);
-  await page.mouse.move(x, y);
-}
-
-/** The row menu's Layout level, then one side. */
+/** The Layout level of the row's menu, then one side. */
 async function openBeside(page: Page, name: string, side: RegExp): Promise<void> {
   await row(page, name).click({ button: "right" });
   await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
@@ -431,15 +414,20 @@ test.describe("split, from zero", () => {
         return null;
       });
       expect(cut, "badge cut by an ancestor").toBeNull();
-      // The body starts under the title, with no empty band where the bar was.
+      // The body starts BEHIND the title, at the top of the window, and its pane
+      // clears exactly the bar: no empty band, and what scrolls passes under it
+      // (CHROME-UNDER-01).
       const gap = await page.evaluate((name) => {
         const handle = [...document.querySelectorAll<HTMLElement>('[data-testid="cell-title-crumb"] [role="tab"]')].find((el) => el.textContent?.includes(name));
         const bar = handle?.closest<HTMLElement>(".pane-chrome-bar");
         const body = document.querySelector<HTMLElement>('[data-testid="project-window"] [data-pane-content]');
         if (!bar || !body) return Number.NaN;
-        return body.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+        const cell = body.querySelector<HTMLElement>('[data-pane-shell][data-pane-visible="1"]');
+        if (!cell) return Number.NaN;
+        const box = bar.getBoundingClientRect();
+        return Math.max(Math.abs(body.getBoundingClientRect().top - box.top), Math.abs(parseFloat(getComputedStyle(cell).paddingTop) - box.height));
       }, projectName);
-      expect(Math.abs(gap), `band between title and body: ${gap}px`).toBeLessThan(2);
+      expect(gap, `body and bar apart by ${gap}px`).toBeLessThan(2);
 
       // At rest a title; under the pointer the tab's fill.
       await page.mouse.move(700, 600);
@@ -598,12 +586,11 @@ test.describe("split, from zero", () => {
       const [t, k] = await Promise.all([title.boundingBox(), tools.boundingBox()]);
       if (!t || !k) throw new Error("no geometry for the title row");
       // 25/11, the owner: "the tab in the top bar should be bigger, now it is
-      // tiny". A row's height, at least as wide as the active browser tab of a
-      // strip (300), and the address beside the name, always on.
+      // tiny". A row's height, and the address beside the name. As wide as what
+      // it says (26/12): its commands come right after the words.
       expect(Math.round(t.height), "the title tab is a row tall").toBe(34);
-      expect(t.width, "the title tab is as wide as an active browser tab").toBeGreaterThanOrEqual(300);
       // As a strip shows it (`prettyUrl`): https is dropped, http is said.
-      await expect(title.getByTestId("cell-title-tab-address")).toHaveText("http://gtm.sito-vetrina.test/container");
+      await expect(title.getByTestId("pane-tab-address")).toHaveText("http://gtm.sito-vetrina.test/container");
       expect(Math.abs((t.y + t.height / 2) - (k.y + k.height / 2)), "title and project commands on one row").toBeLessThan(2);
       expect(k.x, "the project commands at the right of the title").toBeGreaterThan(t.x + t.width);
       // Its menu and commands under the pointer, as on a cell's title.
@@ -724,19 +711,20 @@ test.describe("split, from zero", () => {
           island: box(proc?.closest("[data-section-island]")),
         };
       }, inner.name) as Promise<Record<string, Box>>;
-      // Since LAYOUT-43 Board is a tile of the nav row: 44 high, the tile's own
-      // 4px inset, and no ground at rest like every row here.
-      const row = (ground: string) => ({ h: 34, pl: "8px", pr: "8px", ground });
+      // Since LAYOUT-43 Board is a tile of the nav row: one line, 32 with a mouse and
+      // 44 under a finger, the tile's own 4px inset, and no ground at rest.
+      const row = (h: number, ground: string) => ({ h, pl: "8px", pr: "8px", ground });
       // Pointer parked on the page, colours settled (`transition-colors`).
       await page.mouse.move(900, 500);
       await expect.poll(measure, { timeout: 5_000 }).toEqual({
         // The reference: an open tab has its ground, it is active. Since LAYOUT-43 a chat inside an open project's
         // card is drawn 4px in from the card, and those 4px come off its own padding (it was 8, with the row 6 + 16px
-        // in), so its name stays on the project name's column. Same 34px box as every other row.
+        // in), so its name stays on the project name's column. A chat at rest is one line of text (LAYOUT-47),
+        // 32 plus the card's hairline on each side.
         tab: { h: 34, pl: "4px", pr: "4px", ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
-        board: { h: 44, pl: "4px", pr: "4px", ground: NONE }, me: row(NONE), header: row(NONE),
-        // A closed island is only its header: no ground of its own either.
-        island: { h: 34, pl: "0px", pr: "0px", ground: NONE },
+        board: { h: 32, pl: "4px", pr: "4px", ground: NONE }, me: row(34, NONE), header: row(32, NONE),
+        // A closed island is only its header, a row's 32 (LAYOUT-47): no ground of its own either.
+        island: { h: 32, pl: "0px", pr: "0px", ground: NONE },
       });
 
       // Active in some way: an open island is the card, the header stays a
@@ -748,7 +736,7 @@ test.describe("split, from zero", () => {
         return { island: m.island?.ground !== NONE, header: m.header?.ground };
       }, { timeout: 5_000 }).toEqual({ island: true, header: NONE });
       await processes.click();
-      await page.getByTestId("identity-me-profile").click();
+      await pressUserCard(page.getByTestId("identity-me-profile"));
       await page.mouse.move(900, 500);
       await expect.poll(async () => (await measure()).me?.ground, { timeout: 5_000 }).not.toBe(NONE);
       // The menu is lazy: an Escape sent before it mounts is lost, and the

@@ -11,7 +11,7 @@ import { promptText, type PromptEntry } from '../../../../shared/prompt-index';
 import type { ChatMessage } from '../../types';
 import { PromptList } from './PromptList';
 import { PromptRail } from './PromptRail';
-import { promptEdge, promptLineHeight, promptLineRise, promptLineTop } from './promptLanding';
+import { promptEdge, promptLineHeight, promptLineTop } from './promptLanding';
 import { usePromptIndex } from './usePromptIndex';
 import { useReadingPrompt } from './useReadingPrompt';
 
@@ -76,7 +76,9 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
 
   const n = at?.n ?? reading.n;
   const current = prompts[n - 1];
-  const shown = !hidden && !!current?.id && (at !== null || reading.out);
+  const shown = !hidden && !!current?.id && (at !== null || reading.gone);
+  // After a jump the arrows stay under the hand, and the message is right below them: its number is enough.
+  const quoted = at === null || (reading.n === n && reading.gone);
 
   // From the keyboard the first ⌥↑ goes to the top of the answer being read,
   // which is what «my last message» means at the end of a long one.
@@ -97,7 +99,6 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
     if (!list || !nav) return;
     const place = () => {
       nav.style.top = `${promptLineTop(list)}px`;
-      nav.style.setProperty('--prompt-line-rise', `${promptLineRise(list)}px`);
       nav.style.left = `${list.offsetLeft}px`;
       nav.style.width = `${list.offsetWidth}px`;
       nav.style.height = `${list.offsetTop + list.offsetHeight - promptLineTop(list)}px`;
@@ -142,25 +143,22 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
       {/* Mounted only while it shows: hidden, it would say every message twice to whoever reads the page. */}
       {shown && (
         <div className="transition-opacity duration-instant starting:opacity-0 motion-reduce:transition-none">
-          {/* The transcript goes on under the title bar: above the line it would show as a strip of cut text. The
-              chat's own ground covers it, short of the scroll bar. On the phone the fade at the top already does. */}
-          <div aria-hidden data-testid="my-prompt-ground" className="absolute left-0 right-1.5 bottom-full h-(--prompt-line-rise) bg-surface max-md:hidden" />
           <div
             data-testid="my-prompt-line"
             data-prompt-number={current.n}
-            className="pointer-events-auto chat-measure bg-surface border border-t-0 border-app-border rounded-b-md max-md:border-x-0 max-md:rounded-none overflow-hidden"
+            className="pointer-events-auto chat-measure bg-surface border border-app-border rounded-md max-md:border-t-0 max-md:border-x-0 max-md:rounded-none overflow-hidden"
           >
             <div className="flex items-stretch" style={{ height: promptLineHeight(isMobile) }}>
               <Button
                 variant="ghost"
                 testId="my-prompt-go"
                 title={tr('chat.prompts.goTo', { n: current.n })}
-                className="h-full! flex-1 min-w-0 shrink! justify-start! rounded-none! px-4! max-md:px-2! text-compact! font-normal! focus-visible:ring-inset"
+                className="h-full! flex-1 min-w-0 shrink! justify-start! rounded-none! px-4! max-md:px-2! text-compact! font-normal!"
                 onClick={() => goTo(current)}
               >
                 {/* New nodes for a new message: «#9» becoming «#10» would push the text beside it. */}
                 <span key={`n-${current.id}`} className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">#{current.n}</span>
-                <span key={current.id} className="truncate">{current.text}</span>
+                <span key={current.id} className="truncate">{quoted ? current.text : tr('chat.prompts.position', { total: prompts.length })}</span>
                 {at && partial && !rowOf.has(at.id) && <Spinner size={12} />}
               </Button>
               <LineButton icon={ArrowUp} label={tr('chat.prompts.prev')} testId="my-prompt-prev" onClick={before && (() => goTo(before))} />
@@ -202,7 +200,7 @@ function LineButton({ icon: Icon, label, testId, expanded, onClick }: { icon: Lu
       testId={testId}
       expanded={expanded}
       title={onClick && label}
-      className={`h-full! w-7 coarse:w-11 rounded-none! p-0! focus-visible:ring-inset ${onClick ? '' : 'bg-transparent! opacity-40'}`}
+      className={`h-full! w-7 coarse:w-11 rounded-none! p-0! ${onClick ? '' : 'bg-transparent! opacity-40'}`}
       onClick={onClick ?? false}
     >
       <Icon size={14} aria-hidden />

@@ -34,6 +34,51 @@ pub trait ReviewPolicy {
     fn newest_claude_id(&self, family: &str) -> String;
 }
 
+/// What main says of a delivery: in words, the two that close and stop nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnMain {
+    No,
+    Yes,
+    /// In main's history, and the work was taken back since.
+    Undone,
+    /// In main's history, and git cannot say whether the work is still there.
+    Unclear,
+}
+
+impl OnMain {
+    /// The door's answer as a script writes it: `true`, `false`, `"undone"`, `"unclear"`.
+    pub fn from_word(said: &Value) -> Option<Self> {
+        match (said.as_bool(), said.as_str()) {
+            (Some(true), _) => Some(Self::Yes),
+            (Some(false), _) => Some(Self::No),
+            (_, Some("undone")) => Some(Self::Undone),
+            (_, Some("unclear")) => Some(Self::Unclear),
+            _ => None,
+        }
+    }
+}
+
+/// What of a delivery's whole branch main does not have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BranchRest {
+    Nothing,
+    Commit(String),
+    /// Git or GitHub did not answer.
+    Unknown,
+}
+
+impl BranchRest {
+    /// The door's answer as a script writes it: `null`, a sha, or `"unknown"`.
+    pub fn from_word(said: &Value) -> Self {
+        match said.as_str() {
+            Some("unknown") => Self::Unknown,
+            Some(sha) => Self::Commit(sha.to_string()),
+            None if said.is_null() => Self::Nothing,
+            None => Self::Unknown,
+        }
+    }
+}
+
 /// What keeps a reviewer from starting: the CI of the delivery's pull request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrCi {
@@ -54,7 +99,8 @@ pub trait ReviewDoors {
     /// `unit_ran_in_ci`: the pull request CI ran the unit suite green on this very commit.
     fn inspect(&mut self, card: &ScheduledReviewCard, files: &[String], unit_ran_in_ci: bool) -> Result<InspectionReport, String>;
     fn false_main_claims(&mut self, card: &ScheduledReviewCard) -> Result<Option<Vec<String>>, String>;
-    fn on_main(&mut self, card: &ScheduledReviewCard) -> Result<Option<bool>, String>;
+    fn on_main(&mut self, card: &ScheduledReviewCard) -> Result<Option<OnMain>, String>;
+    fn outside_main(&mut self, card: &ScheduledReviewCard) -> Result<BranchRest, String>;
     fn bounced_before(&mut self, card: &ScheduledReviewCard) -> Option<String>;
     fn sense(&mut self, card: &ScheduledReviewCard, files: &[String], options: Option<&SenseOptions>) -> Result<SenseVerdict, String>;
     fn covers(&mut self, _project_id: &str) -> Vec<String> {

@@ -75,7 +75,7 @@ export function Table({ columns, rows, empty, ariaLabel, dense, className }: {
                 'col-span-full grid grid-cols-subgrid items-center border-b border-app-border last:border-b-0',
                 dense ? 'min-h-8' : 'min-h-11',
                 r.selected ? 'bg-sky-500/[0.08]' : r.onOpen && 'hover:bg-app-hover',
-                r.onOpen && 'cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60',
+                r.onOpen && 'cursor-pointer transition-colors',
                 r.muted && 'text-app-text-tertiary',
               )}
             >

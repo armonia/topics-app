@@ -17,6 +17,7 @@ import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
 import { videoIfAllowed } from "./helpers/recording";
+import { boardCommand, closeBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
@@ -36,17 +37,18 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
 }
 
-/** The goals' commands are in the «Group by» menu at any width; the bar shows them only where they fit. */
+/** The goals' commands are in the «Group by» menu at any width, on the bar or in its sheet; the bar has their buttons only where they fit. */
 async function openGoalCommands(page: Page) {
-  await page.getByTestId("board-group-by").click();
+  await (await boardCommand(page, "board-group-by")).click();
   await expect(page.getByTestId("goal-menu-new")).toBeVisible();
 }
 
 /** How far the bar's content runs past its right edge, and how far it would without the goals. */
 const barOverflow = (page: Page) => page.getByTestId("board-toolbar").evaluate((el) => {
   const past = () => el.scrollWidth - el.clientWidth;
-  const slot = el.querySelector<HTMLElement>('[data-testid="board-goal-slot"]')!;
+  const slot = el.querySelector<HTMLElement>('[data-testid="board-goal-slot"]');
   const now = past();
+  if (!slot) return { now, added: 0 };
   slot.style.display = "none";
   const without = past();
   slot.style.display = "";
@@ -118,6 +120,7 @@ test.describe("Goal card", () => {
           await info.attach(`bar-${scope}-${width}-${theme}`, { body: await page.screenshot({ path: info.outputPath(`bar-${scope.replaceAll(" ", "-")}-${width}-${theme}.png`) }), contentType: "image/png" });
           await page.keyboard.press("Escape");
           await expect(page.getByTestId("goal-menu-new")).toHaveCount(0);
+          await closeBoardSheet(page);
         }
         await page.setViewportSize({ width: 3440, height: 1300 });
       }
@@ -141,6 +144,36 @@ test.describe("Goal card", () => {
       await page.screenshot({ path: info.outputPath(`bar-global-1440-${theme}.png`) });
     });
   }
+
+  test("the menu of a row waits for the pointer that walks to it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(E2E_BASE);
+    await openBoard(page);
+    await page.getByTestId("kanban-board").getByTestId("goal-card").click();
+    const panel = page.getByTestId("goal-panel");
+    const label = /Sposta in un altro gruppo|Move to another group/;
+
+    const moveCard = async (from: string, to: string) => {
+      const group = panel.getByRole("button", { name: new RegExp(`^${from}`) });
+      if ((await group.getAttribute("aria-expanded")) !== "true") await group.click();
+      const row = panel.getByTestId("goal-group").getByTestId("goal-row").filter({ hasText: "Write the endpoint" });
+      await row.hover();
+      await row.getByRole("button", { name: label }).click();
+      const entry = page.getByRole("menu", { name: label }).getByRole("menuitem", { name: to });
+      const box = (await entry.boundingBox())!;
+      // The buttons of a row are there only under the pointer: this one goes away on the way.
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
+      await expect(row.getByRole("button", { name: label })).toBeHidden();
+      expect(await entry.boundingBox()).toEqual(box);
+      const saved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/plan/links/"));
+      await page.mouse.down();
+      await page.mouse.up();
+      expect((await saved).ok()).toBe(true);
+    };
+    await moveCard("Server", "Screens");
+    // And back, so the goal is as the next test expects it.
+    await moveCard("Screens", "Server");
+  });
 
   test("gathers its cards, opens on the right and is edited there", async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -167,6 +200,7 @@ test.describe("Goal card", () => {
     await openGoalCommands(page);
     await expect(page.getByTestId("goal-menu-other")).toContainText("An empty goal");
     await page.keyboard.press("Escape");
+    await closeBoardSheet(page);
 
     await goal.click();
     const panel = page.getByTestId("goal-panel");
@@ -186,8 +220,8 @@ test.describe("Goal card", () => {
     await goal.click();
 
     await panel.getByTestId("goal-rename").click();
-    await panel.locator("input").fill("Ship version one");
-    await panel.locator("input").press("Enter");
+    await panel.locator("input:not([type=file])").fill("Ship version one");
+    await panel.locator("input:not([type=file])").press("Enter");
     await expect(goal).toContainText("Ship version one");
 
     await panel.getByTestId("goal-dissolve").click();

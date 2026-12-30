@@ -41,7 +41,7 @@ pub enum Control {
     Steer(Value),
     /// The swap freezer stopped the command with this pid: hold its deadline.
     Freeze(u64),
-    Thaw(u64, u64),
+    Thaw(u64, u64, String),
 }
 
 /// The journal sink of one turn: gets each event whole.
@@ -89,9 +89,9 @@ impl Ctl {
                     let _ = tx.send(crate::bash::CmdControl::Freeze(pid));
                 }
             }
-            Control::Thaw(pid, ms) => {
+            Control::Thaw(pid, ms, why) => {
                 if let Some(tx) = &self.cmd_tx {
-                    let _ = tx.send(crate::bash::CmdControl::Thaw(pid, ms));
+                    let _ = tx.send(crate::bash::CmdControl::Thaw(pid, ms, why));
                 }
             }
         }
@@ -446,6 +446,9 @@ async fn agent_loop(
                 if denied.is_none() && name == "bash" {
                     denied = ctl.pumped(gate.bash(&t["input"], &autonomy, bash_cwd(&t["input"], Path::new(&workspace)), &created)).await.unwrap_or_else(|e| Some(e.to_string()));
                 }
+                if denied.is_none() && matches!(name, "write_file" | "edit_file") {
+                    denied = gate.file_write(&t["input"], Path::new(&workspace));
+                }
                 let hooked = denied.is_none() && !hooks::is_route_hooked(name);
                 let pre = if hooked {
                     ctl.pumped(hooks::run(hooks::Event::PreTool, &session, &workspace.to_string_lossy(), Some((name, &t["input"])))).await
@@ -473,7 +476,8 @@ async fn agent_loop(
                         tools::ToolOut::new(out.content, out.is_error)
                     }
                     (None, None) if crate::mcp::is_mcp(name) => {
-                        let work = crate::mcp::call(spec, name, &t["input"], ctl.abort_tx.subscribe());
+                        let mut say = |text: String| emit(json!({"e":"tool_update","id":id,"r":text}));
+                        let work = crate::mcp::call(spec, name, &t["input"], ctl.abort_tx.subscribe(), &mut say);
                         let out = ctl.pumped(work).await;
                         if let Some(specs) = out.specs {
                             spec["mcpTools"] = specs;
@@ -504,7 +508,8 @@ async fn agent_loop(
                         }
                     }
                     (None, None) if name == "web_fetch" => {
-                        let work = crate::web::fetch(&input, ctl.abort_tx.subscribe());
+                        let mut say = |text: String| emit(json!({"e":"tool_update","id":id,"r":text}));
+                        let work = crate::web::fetch(&input, ctl.abort_tx.subscribe(), &mut say);
                         let out = ctl.pumped(work).await;
                         tools::ToolOut::new(out.content, out.is_error)
                     }

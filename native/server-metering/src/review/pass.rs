@@ -7,7 +7,7 @@ use topics_server_core::js::iso_time;
 
 use super::js;
 use super::nocode::{judge_no_code, NoCodeDecision, NoCodeInput};
-use super::ports::{PrCi, ReviewDoors, ReviewPolicy};
+use super::ports::{BranchRest, OnMain, PrCi, ReviewDoors, ReviewPolicy};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -410,9 +410,22 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
 
     // `None` is "could not tell", never "no".
     let on_main = deps.0.on_main(card).ok().flatten();
-    if on_main == Some(true) && !card.sent_back_on_commit {
+    // Neither a green row nor a close on work main may not have any more.
+    match on_main {
+        Some(OnMain::Undone) => return verdict(Outcome::Person, "the delivered work was taken back from main"),
+        Some(OnMain::Unclear) => return verdict(Outcome::Unmeasured, "git could not say whether the delivered work is still on main"),
+        _ => {}
+    }
+    if on_main == Some(OnMain::Yes) && !card.sent_back_on_commit {
         if open_question(card, policy).is_some() {
             return verdict(Outcome::Person, "the card carries a question");
+        }
+        // The delivered commit on main is not the delivery: the same question about the whole branch the land asks.
+        let outside = if card.delivery_branch.as_deref().is_some_and(|b| !b.is_empty()) { deps.0.outside_main(card).unwrap_or(BranchRest::Unknown) } else { BranchRest::Nothing };
+        match outside {
+            BranchRest::Unknown => return verdict(Outcome::Held, "git could not say whether the whole branch is on main"),
+            BranchRest::Commit(sha) => return verdict(Outcome::Person, &format!("the branch also has commit {}, not on main", short(&sha))),
+            BranchRest::Nothing => {}
         }
         deps.clear(card, "il commit consegnato è già contenuto in origin/main (git merge-base --is-ancestor)");
         let proof = format!("`{}` è già contenuto in origin/main (git merge-base --is-ancestor): niente da fondere", short(commit));

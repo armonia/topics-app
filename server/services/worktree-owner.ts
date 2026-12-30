@@ -21,7 +21,7 @@
  * registered and is never lifted here.
  */
 import { existsSync, readFileSync, realpathSync, writeFileSync, statSync } from "node:fs";
-import { join, posix, win32 } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import type { GitRunner } from "./own-commits";
 import type { Worktree, WorktreeSource } from "../../shared/types";
 
@@ -354,6 +354,20 @@ export async function unlockOwned(
   if (!(await mayLift(entry))) return false;
   const r = await git(repoPath, ["worktree", "unlock", absPath]);
   return r.code === 0;
+}
+
+/**
+ * Makes git forget the checkout of `branch` whose folder is gone, so the branch can be checked out again.
+ * Only when the place it lived in is there: a missing disk is not a deleted folder. A foreign lock stays.
+ */
+export async function forgetGoneCheckout(
+  git: GitRunner,
+  repoPath: string,
+  branch: string,
+  mayLift: (w: ListedWorktree) => boolean | Promise<boolean> = lockedByTopics,
+): Promise<void> {
+  const gone = (await listRepoWorktrees(git, repoPath))?.find((w) => w.branch === branch && !existsSync(w.path) && existsSync(dirname(w.path)));
+  if (gone && (await unlockOwned(git, repoPath, gone.path, mayLift))) await git(repoPath, ["worktree", "remove", gone.path]);
 }
 
 /**

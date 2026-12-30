@@ -113,7 +113,7 @@ async function same(op: string, input: Json, label: unknown = ""): Promise<Json>
   return ours;
 }
 
-const A = "a1".repeat(20), M = "d4".repeat(20);
+const A = "a1".repeat(20), M = "d4".repeat(20), R = "e5".repeat(20);
 const card = (over: Json = {}): Json => ({
   id: "t1", projectId: "p1", text: "A title", description: "about", status: "review", doneActor: null, deliveryBranch: "topics/x", deliveryCommit: A,
   priorBranch: null, assignedTopicId: null, dispatchState: null, checksState: "pass", checksCommit: A, checks: [{ name: "unit", cmd: "bun test", ok: true }],
@@ -131,7 +131,7 @@ const base = (answers: Json = {}, over: Json = {}): Json => ({
 const CODES = ["no-branch", "branch-missing", "repo-unresolved", "unisolable", "foreign-commits", "dirty-checkout", "dirty-overlap", "untracked-collision",
   "worktree-add-failed", "base-diverged", "realign-blocked", "realign-needed", "realign-gates-red", "realign-gates-red-kept", "realign-gates-unmeasured",
   "branch-stale", "delivery-absent", "not-as-measured", "auto-land-stopped", "pull-request-land-failed", "pull-request-waiting-ci", "merge-group-red",
-  "merge-queue-ejected-red", "attribution", "base-unrefreshed", "not-on-main", "internal-error", undefined];
+  "merge-queue-ejected-red", "attribution", "base-unrefreshed", "not-on-main", "internal-error", "work-unclear", undefined];
 
 function mergeResult(d: ReturnType<typeof dice>): Json {
   return d.one<() => Json>([
@@ -159,7 +159,9 @@ function landScript(d: ReturnType<typeof dice>): Json {
     sight: [d.one([null, null, null, null, "nobody looked"])],
     repoPath: [d.one([ROOT, ROOT, null])],
     alreadyProof: [d.one([null, null, null, null, M, { throw: "no" }])],
+    workThere: [d.one([true, true, true, false, "unclear"])],
     prProof: [d.one([null, null, null, M])],
+    outside: [d.one([null, null, R, { throw: "no git" }])],
   };
   if (d.chance(0.25)) answers.streams = d.one([[], ["topic:abcdefgh"]]);
   if (d.chance(0.3)) answers.attempts = [{ id: "at1", state: "running", topicId: d.one([null, "abcdefgh-1"]) }, { id: "at2", state: "failed" }];
@@ -191,6 +193,19 @@ describe("the land", () => {
     }
     expect([...results].sort()).toEqual(["error", "landed", "skipped", "unlanded", "unverifiable", "waiting"]);
   }, 60_000);
+
+  test("a delivery on main with a commit left on its branch holds the card, and says which", async () => {
+    for (const proof of [{ alreadyProof: [M] }, { alreadyProof: [null], prProof: [M] }]) {
+      const held = await same("land", base({ repoPath: [ROOT], outside: [R], ...proof }, { landIntent: "human" }));
+      expect([held.value.outcome, held.task.status, held.task.landIntent]).toEqual(["skipped", "review", null]);
+      expect(held.calls.some((c: Json) => c[0] === "comment" && c[3].startsWith("La card non si chiude: "))).toBe(true);
+      // A git that does not answer says nothing about the branch: the approval stays and the land waits.
+      const silent = await same("land", base({ repoPath: [ROOT], outside: [{ throw: "no git" }], ...proof }, { landIntent: "human" }));
+      expect([silent.value.outcome, silent.task.status, silent.task.landIntent]).toEqual(["waiting", "review", "human"]);
+      const whole = await same("land", base({ repoPath: [ROOT], outside: [null], ...proof }));
+      expect([whole.value.outcome, whole.task.status]).toEqual(["landed", "done"]);
+    }
+  });
 
   test("a land that waits on a measure or a silent CI says so, one that was never measured queues the bar", async () => {
     const silent = { name: "ci", cmd: "github-ci:unit", ok: false, notMeasured: true };

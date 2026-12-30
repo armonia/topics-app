@@ -13,7 +13,7 @@ use tokio::task::{spawn_local, JoinHandle, LocalSet};
 use topics_server_core::js;
 
 use crate::api::{AdmissionHolds, Dispatch, NightStatus, Resume, Run, StartAnyway, Task, Wait};
-use crate::ports::Ports;
+use crate::ports::{PortError, PortResult, Ports};
 use crate::state::Core;
 use crate::types::ResumeOpts;
 
@@ -339,6 +339,12 @@ impl Handle {
         async move { answer.await.flatten() }
     }
 
+    /// [`Dispatch::defer_wait`] with the code of a refusal, which the routes answer by.
+    pub fn defer_wait_coded(&self, task_id: &str, wait: Wait) -> PortResult<Task> {
+        let task = task_id.to_string();
+        self.call(move |e| e.defer_wait(&task, wait)).unwrap_or_else(|| Err(PortError::new("dispatcher stopped")))
+    }
+
     /// `onProjectResumed`: a person pressed "Continua" on a paused project.
     pub fn project_resumed(&self, project_id: &str) {
         let id = project_id.to_string();
@@ -383,9 +389,7 @@ impl Dispatch for Handle {
     }
 
     fn defer_wait(&self, task_id: &str, wait: Wait) -> Result<Task, String> {
-        let task = task_id.to_string();
-        self.call(move |e| e.defer_wait(&task, wait).map_err(|error| error.message))
-            .unwrap_or_else(|| Err("dispatcher stopped".into()))
+        self.defer_wait_coded(task_id, wait).map_err(|error| error.message)
     }
 
     fn admission_holds(&self) -> AdmissionHolds {
@@ -437,6 +441,18 @@ impl Dispatch for Handle {
             if !e.quiet() {
                 let comment_ids = (!options.comment_ids.is_empty()).then_some(options.comment_ids);
                 e.resume(&task, &message, ResumeOpts { continuation: false, comment_ids, from_person: options.from_person }).await;
+            }
+        });
+        async move {
+            done.await;
+        }
+    }
+
+    fn deliver_answers(&self, task_id: &str) -> impl std::future::Future<Output = ()> + Send {
+        let task = task_id.to_string();
+        let done = self.run(move |e| async move {
+            if !e.quiet() {
+                e.deliver_answers(&task).await;
             }
         });
         async move {

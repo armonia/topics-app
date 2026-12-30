@@ -348,25 +348,19 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     const frozenCard = page.locator(`[data-task-card="${congelato.id}"]`);
     await expect(frozenCard).toBeVisible({ timeout: 10000 });
 
-    // A) la card ferma DICE perché, e col tono che significa «non riparte da sé».
-    await expect(chipOf(page, congelato.id)).toHaveAttribute("data-kind", "checklist_frozen", { timeout: 10000 });
-    await expect(chipOf(page, congelato.id)).toHaveAttribute("data-tone", "stalled");
-    await expect(chipOf(page, congelato.id)).toHaveText("ferma · 1 sottotask aperto");
+    // A) la card ferma DICE perché, e dal 28/12 lo dice come domanda: niente chip su una card che chiede
+    // (KANBAN-REVIEW-CARD-01), la frase è quella che il server le dà.
+    await expect(frozenCard.getByTestId("review-ask")).toHaveText("Restano passi aperti: la chiudi lo stesso?");
+    await expect(chipOf(page, congelato.id)).toHaveCount(0);
 
-    // B) la card che chiede tiene la sua mossa E dice quanti step ha sotto: i
-    // sottotask non compaiono in nessuna colonna (la board fetcha `rootsOnly`),
-    // quindi «serve te» da solo lasciava invisibile TUTTO il lavoro fermo —
-    // sette padri e ventuno card il 13/08. Il numero è la parte che si legge
-    // dalla colonna senza aprire il drawer; «ferma» resta fuori, perché la
-    // mossa da fare è sullo schermo e cancellarla sarebbe la bugia di prima.
+    // B) la card che chiede tiene la sua mossa: i due bottoni della domanda del sistema.
     const cardChiede = page.locator(`[data-task-card="${chiede.id}"]`);
     await expect(cardChiede).toBeVisible({ timeout: 10000 });
-    await expect(chipOf(page, chiede.id)).toHaveAttribute("data-kind", "children_parked", { timeout: 10000 });
-    await expect(chipOf(page, chiede.id)).toHaveText("serve te · 1 step fermo");
+    await expect(cardChiede.getByTestId("review-ask")).not.toBeEmpty();
     await expect(cardChiede.getByRole("button", { name: "Rimetti in coda i sottotask" })).toBeVisible();
     await expect(cardChiede.getByRole("button", { name: "Archivia i sottotask" })).toBeVisible();
 
-    await didascalia(page, "«ferma · 1 sottotask aperto» ≠ «serve te · 1 step fermo» — la domanda porta il suo numero");
+    await didascalia(page, "I passi aperti sono una domanda; chi già chiede tiene i suoi due bottoni");
     await beat(page, 2600);
 
     // Lo scatto delle due card insieme: è la prova che si legge senza il video.

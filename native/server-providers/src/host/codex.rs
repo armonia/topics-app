@@ -162,8 +162,12 @@ impl Server {
 
     /// `demoteAgentCli` with `lowerPriority`: an agent's CLI gives way to the person's work.
     pub fn demote_agent_cli(&self, session_key: &str, workspace: &str, pid: u32) {
-        if pid == 0 || cfg!(windows) || !(self.is_dispatched(session_key) || self.is_agent_cwd(workspace)) {
+        if pid == 0 || !(self.is_dispatched(session_key) || self.is_agent_cwd(workspace)) {
             return;
+        }
+        if cfg!(windows) {
+            use topics_server_shared::server::low_priority;
+            return low_priority::lower_priority(i64::from(pid), low_priority::platform(), low_priority::knobs());
         }
         let run = |bin: &str, args: &[&str]| {
             if !Path::new(bin).exists() {
@@ -207,12 +211,10 @@ impl Server {
             flags.push(format!("--profile={profile}"));
         }
         flags.push(format!("--topics-home={}", home.to_string_lossy()));
-        // The bridge of a checkout is a script Bun runs; without either there is none.
-        let bun = topics_server_agents_around::machine::cli_bin::which("bun", &env).ok_or("no bun on PATH to run the bridge script")?;
-        let (command, args) = topics_server_mcp::topics_mcp_bridge_launch(&flags, &self.ctx.root.join("server").join("lib"), &bun, |p| p.exists());
-        if args.first().map(String::as_str) != Some("run") {
-            return Err("not wired: the server binary cannot be the MCP bridge".into());
-        }
+        // Bun runs the script of a checkout; without either, this program is the bridge.
+        let bun = topics_server_agents_around::machine::cli_bin::which("bun", &env);
+        let module_dir = self.ctx.root.join("server").join("lib");
+        let (command, args) = topics_server_mcp::bridge_launch_or_own(&flags, &module_dir, bun.as_deref(), std::env::current_exe().ok(), |p| p.exists());
         Ok(McpBridge { command, args })
     }
 

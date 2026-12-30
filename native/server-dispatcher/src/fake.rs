@@ -261,6 +261,22 @@ impl Fake {
 }
 
 impl TaskStore for Fake {
+    fn owed_answers(&self, task_id: &str) -> Option<Value> {
+        Some(self.answer("owed", task_id)).filter(|owed| !owed.is_null())
+    }
+    fn answers_handed_over(&self, task_id: &str, answers: &[Value]) -> PortResult<Option<Value>> {
+        self.note("answersHandedOver", json!([task_id, answers]));
+        let mut state = self.state();
+        let owed = &mut state.script["owed"][task_id];
+        let left: Vec<Value> = owed["answers"].as_array().into_iter().flatten().filter(|a| !answers.iter().any(|b| b["id"] == a["id"])).cloned().collect();
+        if left.is_empty() {
+            *owed = Value::Null;
+        } else {
+            owed["text"] = left.iter().filter_map(|a| a["answer"].as_str()).collect::<Vec<_>>().join("\n").into();
+            owed["answers"] = left.into();
+        }
+        Ok(None)
+    }
     fn get(&self, task_id: &str, project_id: Option<&str>) -> PortResult<Option<Value>> {
         let state = self.state();
         Ok(state.cards.get(task_id).filter(|c| project_id.is_none_or(|p| arg(c, "projectId") == p)).map(|card| {
@@ -411,7 +427,16 @@ impl TaskStore for Fake {
     fn claim_interruption(&self, args: Value) -> PortResult<Option<Value>> {
         let id = arg(&args, "taskId").to_string();
         let note = json!({ "author": "system", "content": arg(&args, "note") });
-        Ok(Some(self.state().comment(&id, &note)))
+        let mut state = self.state();
+        // A slot holds one row, as in the task service.
+        let openings: Vec<&str> = match args.get("slot") {
+            Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).collect(),
+            slot => slot.and_then(Value::as_str).into_iter().collect(),
+        };
+        if let Some(thread) = state.comments.get_mut(&id) {
+            thread.retain(|c| !(arg(c, "author") == "system" && openings.iter().any(|o| arg(c, "content").starts_with(o))));
+        }
+        Ok(Some(state.comment(&id, &note)))
     }
     fn claim_nudge(&self, args: Value) -> PortResult<String> {
         Ok(arg(&args, "text").to_string())
@@ -442,8 +467,9 @@ impl TaskStore for Fake {
         unless_thrown(self.rule("overflowToMachine", json!([args])).unwrap_or_default())?;
         self.state().edit(arg(&args, "taskId"), |c| set(c, "machineId", args.get("machineId").cloned().unwrap_or(Value::Null))).map(Some)
     }
-    fn pending_reopen(&self, _args: Value) -> PortResult<Option<Value>> {
-        Ok(None)
+    fn pending_reopen(&self, args: Value) -> PortResult<Option<Value>> {
+        // A test states the rejection still to deliver on the card itself.
+        Ok(self.state().cards.get(arg(&args, "taskId")).and_then(|c| c.get("pendingReopen")).filter(|r| !r.is_null()).cloned())
     }
     fn raise_agent_usage(&self, args: Value) -> PortResult<Value> {
         self.note("raiseAgentUsage", args.clone());
@@ -626,6 +652,9 @@ impl TaskStore for Fake {
 }
 
 impl HostPorts for Fake {
+    fn has_open_question(&self, session_key: &str) -> bool {
+        self.other::<crate::ports_resume::FakeResume>().open_questions.lock().unwrap_or_else(PoisonError::into_inner).contains(session_key)
+    }
     fn log(&self, message: &str, error: Option<&str>) {
         let line = match error {
             Some(error) => format!("{message}: {error}"),
@@ -816,6 +845,9 @@ impl HostPorts for Fake {
             later(Ok(()))
         })
     }
+    fn get_task_reads(&self, session_key: &str) -> Vec<String> {
+        self.answer("taskReads", session_key).as_array().into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string)).collect()
+    }
     fn get_last_agent_text(&self, session_key: &str) -> Option<(String, String)> {
         let words = self.answer("lastAgentText", session_key);
         Some((words.get("text")?.as_str()?.to_string(), words.get("id")?.as_str()?.to_string()))
@@ -955,7 +987,7 @@ impl HostPorts for Fake {
     fn has_delivery_landed(&self) -> bool {
         self.rule("hasDeliveryLanded", json!([])).and_then(|v| v.as_bool()) == Some(true)
     }
-    fn delivery_landed(&self, repo_path: &str, commit: &str) -> Option<PortFuture<PortResult<Option<bool>>>> {
+    fn delivery_landed(&self, repo_path: &str, commit: &str, _branch: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
         let answer = unless_thrown(self.rule("deliveryLanded", json!([repo_path, commit]))?);
         Some(Box::pin(async move {
             tokio::task::yield_now().await;

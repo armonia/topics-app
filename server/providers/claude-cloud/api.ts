@@ -3,6 +3,8 @@
 // depends on its shape lives in this file, so if it changes only one place is touched.
 // Shape measured on 26/10/2026 on real sessions (payloads from the CLI's --debug-file).
 
+import { forgetRefusedSecrets } from "../native/auth";
+
 export const CLOUD_BETA = "ccr-byoc-2025-07-29";
 const DEFAULT_API = "https://api.anthropic.com";
 
@@ -104,6 +106,7 @@ export class CloudApi {
       // A token the API refuses is the account, not a silent service: retrying in
       // five minutes gets the same answer (30/10/2026, a Keychain login switched).
       if (res.status === 401 || res.status === 403) {
+        forgetRefusedSecrets();
         throw new CloudSetupError(`l'API del cloud rifiuta l'account (${res.status} su ${path.split("?")[0]})`, { account, refused: true });
       }
       // A 400 on the repository access check is an answer about THIS repository for THIS account

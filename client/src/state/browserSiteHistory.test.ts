@@ -5,11 +5,12 @@
  * un ricarico), e soprattutto l'ordine: un sito di ieri visitato tre volte deve
  * stare davanti a uno di due mesi fa visitato dieci, altrimenti la griglia
  * racconta il passato invece del presente.
-  * @covers BROWSER-STATE-03
+  * @covers BROWSER-STATE-03, BROWSER-HISTORY-01
  */
 import { describe, test, expect, beforeEach } from 'bun:test';
 import {
   recordSiteVisit, noteSiteMeta, forgetSite, rankSites, frecency, siteKeyOf, sitesSnapshot, subscribeSites, MAX_SITES, MAX_PAGES, VISIT_DEDUPE_MS, pagesSnapshot, __resetSiteHistory,
+  hideAgentPages, lastPageOf, MAX_AGENT_PAGES,
 } from './browserSiteHistory';
 
 const T0 = Date.parse('2026-05-10T12:00:00Z');
@@ -162,5 +163,75 @@ describe('cronologia di navigazione (pagine)', () => {
     recordSiteVisit('https://b.dev/due', T0 + 60_000);
     expect(forgetSite('a.dev')).toBe(true);
     expect(pagesSnapshot().map((p) => p.url)).toEqual(['https://b.dev/due']);
+  });
+});
+
+describe('the pages agents open', () => {
+  const T = 1_800_000_000_000;
+  const HOUR = 3_600_000;
+  beforeEach(() => __resetSiteHistory());
+
+  test('they are in the history, with whose they are', () => {
+    recordSiteVisit('https://a.dev/mine', T);
+    recordSiteVisit('https://b.dev/its', T + 1, 'chat-1');
+    expect(pagesSnapshot().map((p) => [p.url, p.agent])).toEqual([['https://b.dev/its', 'chat-1'], ['https://a.dev/mine', undefined]]);
+    expect(lastPageOf('chat-1')).toBe('https://b.dev/its');
+  });
+
+  test('an agent never moves what the person did', () => {
+    recordSiteVisit('https://a.dev/mine', T);
+    recordSiteVisit('https://a.dev/mine', T + HOUR, 'chat-1');
+    recordSiteVisit('https://a.dev/its', T + HOUR, 'chat-1');
+    expect(pagesSnapshot().find((p) => p.url === 'https://a.dev/mine')).toMatchObject({ at: T });
+    expect(pagesSnapshot().find((p) => p.url === 'https://a.dev/mine')?.agent).toBeUndefined();
+    expect(sitesSnapshot()[0]).toMatchObject({ url: 'https://a.dev/mine', visits: 1, lastVisit: T });
+  });
+
+  test('a page the person then opens is the person\'s', () => {
+    recordSiteVisit('https://a.dev/x', T, 'chat-1');
+    recordSiteVisit('https://a.dev/x', T + HOUR);
+    expect(pagesSnapshot()).toHaveLength(1);
+    expect(pagesSnapshot()[0]!.agent).toBeUndefined();
+  });
+
+  test('they weigh less in the grid', () => {
+    for (let i = 0; i < 3; i++) recordSiteVisit(`https://agent.dev/${i}`, T + i * HOUR, 'chat-1');
+    recordSiteVisit('https://person.dev/', T);
+    expect(rankSites(sitesSnapshot(), 8, T + 3 * HOUR).map((s) => s.host)).toEqual(['person.dev', 'agent.dev']);
+  });
+
+  test('hidden, they leave every list and come back', () => {
+    recordSiteVisit('https://a.dev/mine', T);
+    recordSiteVisit('https://b.dev/its', T, 'chat-1');
+    hideAgentPages(true);
+    expect([pagesSnapshot().length, sitesSnapshot().length]).toEqual([1, 1]);
+    hideAgentPages(false);
+    expect([pagesSnapshot().length, sitesSnapshot().length]).toEqual([2, 2]);
+  });
+
+  test('a hundred of them do not push the person\'s out', () => {
+    recordSiteVisit('https://a.dev/mine', T);
+    for (let i = 0; i < MAX_PAGES + 50; i++) recordSiteVisit(`https://b.dev/${i}`, T + i, 'chat-1');
+    expect(pagesSnapshot().some((p) => p.url === 'https://a.dev/mine')).toBe(true);
+    expect(pagesSnapshot()).toHaveLength(MAX_AGENT_PAGES + 1);
+  });
+
+  test('their title arrives also on a site that is the person\'s', () => {
+    recordSiteVisit('https://a.dev/mine', T);
+    recordSiteVisit('https://a.dev/its', T + 1, 'chat-1');
+    noteSiteMeta('https://a.dev/its', { title: 'Its' });
+    expect(pagesSnapshot()[0]!.title).toBe('Its');
+    expect(sitesSnapshot()[0]!.title).toBe('');
+  });
+});
+
+describe('an address with a secret', () => {
+  beforeEach(() => __resetSiteHistory());
+
+  test('leaves no page, whoever opened it, and its site keeps its front door', () => {
+    recordSiteVisit('https://a.dev/callback?code=abc');
+    recordSiteVisit('https://b.dev/?token=abc', undefined, 'chat-1');
+    expect(pagesSnapshot()).toEqual([]);
+    expect(sitesSnapshot().map((s) => s.url)).toEqual(['https://b.dev/', 'https://a.dev/']);
   });
 });

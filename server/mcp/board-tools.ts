@@ -1,6 +1,7 @@
 /** Board tools: the task tools of a project session and the global coordinator task tools. */
 import { PARKED_WAITED_OUT, acceptanceBarLine } from "../../shared/board";
 import { questionAsksHuman } from "../../shared/board-questions";
+import { cardAnswerLines } from "../../shared/open-questions";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { archivedSentence } from "../../shared/card-merge-note";
 import { pickFeedback } from "../services/delivery-feedback";
@@ -203,7 +204,7 @@ export async function callGetTask(
   const who = t.assignedTo ?? t.assigned_to;
   const head = `[${t.status}] ${t.text} (id=${t.id}${who ? ` @${who}` : ""})`;
   const gone = t.archived ? [`ARCHIVED: this card is off the board (${archivedSentence(res?.comments)}). Do not update it.`] : [];
-  const parts = [head, ...gone, ...(t.bar ? [acceptanceBarLine(t.bar)] : [])];
+  const parts = [head, ...gone, ...(t.bar ? [acceptanceBarLine(t.bar)] : []), ...cardAnswerLines(t.owedAnswers)];
   const children = Array.isArray((res as { children?: TaskRow[] })?.children) ? (res as { children?: TaskRow[] }).children! : [];
   if (children.length) {
     parts.push("subtasks:");
@@ -243,6 +244,10 @@ export async function callWaitForCondition(
   // riparta da solo, e quello resta fermo in backlog senza che nessuno lo sappia.
   if (res?.dispatchState === PARKED_WAITED_OUT) {
     return `task ${toolArgs.task_id} has already waited on this same condition, so it is now PARKED in the backlog for a human to decide. It will NOT be re-dispatched automatically. Your turn is done: do not move it to review, and do not call wait_for_condition again.`;
+  }
+  // Moved, or taken by a person, while the wait was being written: nothing waits.
+  if (res?.dispatchState !== "waiting") {
+    return `task ${toolArgs.task_id} is NOT waiting: somebody moved it or took it while you asked, and it stays as they left it. This wait will not re-dispatch it. Your turn is done: do not move it, and do not call wait_for_condition again.`;
   }
   const until = res?.dispatchDeferredUntil ? ` until ${res.dispatchDeferredUntil}` : "";
   return `task ${toolArgs.task_id} released to the queue, waiting${until}. It will be re-dispatched automatically. Your turn is done — do not move it to review.`;
@@ -285,6 +290,9 @@ export async function callWaitForMail(
   const res = await httpJson<{ waitId?: string; status?: string; parked?: boolean; expiresAt?: string }>(args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/mail-waits`, body, fetchImpl);
   if (res?.status === "matched") {
     return `The mail had ALREADY arrived (wait ${res.waitId}). Nothing to wait for: carry on.`;
+  }
+  if (res?.status === "cancelled") {
+    return `The task is NOT waiting for the mail: somebody moved it or took it while you asked, and it stays as they left it. The wait ${res.waitId} was withdrawn. Your turn is done: do not move the task, and do not wait for this mail again.`;
   }
   const tail = res?.parked
     ? "The task is parked on this wait until the mail arrives or the deadline passes. Your turn is done: do not move it to review, and do not call wait_for_condition."

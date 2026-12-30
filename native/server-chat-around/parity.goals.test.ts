@@ -245,6 +245,22 @@ const THREADS: Array<{ rows: Row[]; resends?: Array<[string, string]> }> = [
   { rows: [["u1", "user", "exit", wakeMark], ["s", "user", "steer", [{ kind: "steered", byAgent: true }]]] },
   { rows: [["w", "user", "exit", wakeMark], ["c", "user", "exit", null], ["cc", "user", "exit", null]], resends: [["w", "c"], ["c", "cc"]] },
   { rows: [["u1", "user", "retry", [{ kind: "goal-nudge", byPerson: true }]], ["a1", "assistant", "x", [{ kind: "goal-stop" }]]] },
+  // An outside event opens a new round of the hook chain (HOOKS-04); a continuation does not.
+  ...[
+    [{ kind: "subagent-result", results: [], wake: true }],
+    [{ kind: "subagent-result", results: [] }],
+    [{ kind: "process-exit", processId: "p", wake: true }],
+    [{ kind: "dispatched-envelope", wake: true }],
+    [{ kind: "dispatched-envelope" }],
+    [{ kind: "dispatched-envelope", route: { from: { kind: "chat" } } }],
+    [{ kind: "dispatched-envelope", byPerson: true }],
+    [{ kind: "scheduled-job", jobId: "j", runId: "r" }],
+    [{ kind: "agent-message", route: { from: { kind: "chat" } } }],
+    [{ kind: "goal-nudge", attempt: 1 }],
+    [{ kind: "tool-budget-resume" }],
+  ].flatMap((mark) => [null, [{ kind: "ripreso" }]].map((answer) => (
+    { rows: [["u1", "user", "h", hook], ["u2", "user", "event", mark], ["a2", "assistant", "x", answer, "u2"]] as Row[] }
+  ))),
   { rows: [["u1", "user", "bad", "not json"], ["a1", "assistant", "x", "also not json"]] },
 ];
 
@@ -267,11 +283,44 @@ test("hook chain, last row, repeated marks and wake rows", async () => {
   expect(await rust("chain", empty, "s", [])).toEqual(hookChainLength(new Database(empty), "s"));
 });
 
+test("a nudge and a result, 12 times over: the total ceiling is the same on both", async () => {
+  const result = [{ kind: "subagent-result", results: [], wake: true }];
+  const rows: Row[] = [["u", "user", "go", null]];
+  const kinds = [...MACHINE_ROW_KINDS];
+  const count = async (extra: Row[] = []) => {
+    const { path, db } = thread([...rows, ...extra]);
+    const got = await rust<number>("chain", path, "s", kinds);
+    expect(got).toBe(hookChainLength(db, "s"));
+    return got;
+  };
+  const sent: boolean[] = [];
+  for (let i = 0; i < 12; i++) {
+    const chain = await count();
+    const goes = chain < 3;
+    sent.push(goes);
+    if (goes) rows.push([`h${i}`, "user", "again", hook]);
+    rows.push([`r${i}`, "user", "result", result]);
+  }
+  expect(sent).toEqual([...Array(10).fill(true), false, false]);
+  expect(await count([["p", "user", "carry on", null]])).toBe(0);
+  expect(await count([["p", "user", "steer", [{ kind: "steered", byAgent: true }]]])).toBe(10);
+  expect(await count([["p", "user", "relayed", [{ kind: "dispatched-envelope", byPerson: true }]]])).toBe(0);
+  // Events past one page must not push older continuations out of the total.
+  for (let i = 0; i < 60; i++) rows.push([`e${i}`, "user", "result", result]);
+  expect(await count()).toBe(10);
+});
+
 test("the turn-end hook under its brakes", async () => {
   const base = { sessionKey: "s", subagentChat: false, text: "do the retro", chainLength: 0, turnLastRowId: "a1", endedCleanly: true, pendingAsk: false, goalOwnsTurn: false };
   const inputs = [
     base, { ...base, endedCleanly: false }, { ...base, pendingAsk: true }, { ...base, subagentChat: true }, { ...base, goalOwnsTurn: true },
-    { ...base, chainLength: 3 }, { ...base, turnLastRowId: "old" }, { ...base, turnLastRowId: null },
+    { ...base, chainLength: 3 }, { ...base, chainLength: 10 }, { ...base, turnLastRowId: "old" }, { ...base, turnLastRowId: null },
+    // What is owed: merged, replaced by the same hook, sent late with no new request.
+    { ...base, turnLastRowId: "old", askedBy: { hook: "retro" } }, { ...base, turnLastRowId: "old", text: "file the card", askedBy: { hook: "defer" } },
+    { ...base, turnLastRowId: "old", text: "file it now", askedBy: { hook: "defer" } }, { ...base, text: "" }, { ...base, text: "" },
+    // Two hooks in one turn end, one entry each; then one of them alone.
+    { ...base, turnLastRowId: "old", text: "when\n\ncard", requests: [{ text: "when", askedBy: { hook: "eta", endOfWork: true } }, { text: "card", askedBy: { hook: "defer" } }] },
+    { ...base, text: "card now", askedBy: { hook: "defer" } },
   ];
   const { path, db } = thread([["u1", "user", "go", null], ["a1", "assistant", "done", null]]);
   for (const input of inputs) {
@@ -645,6 +694,7 @@ async function bunWake(script: Step[]): Promise<unknown[]> {
     log: (l) => log.push({ log: l }),
     debounceMs: 1,
     pollMs: 1,
+    busyRetryMs: 1,
   });
   for (const step of script) {
     Object.assign(set, step.set);

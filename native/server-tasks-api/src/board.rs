@@ -3,23 +3,24 @@
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, Connection};
-use topics_server_core::{js, step_owners};
+use topics_server_core::{js, page, step_owners};
 
 use crate::api::Reply;
 use crate::board_list::{board_list_body, parse_done_limit, ListQuery};
 use crate::call::{
-    either, field, flag, match_route, not_found, object, ok, param, refuse, reply, reply_text, spread, status, str_of, string, strings, task_not_found, truthy,
+    either, field, flag, match_route, not_found, object, ok, param, refuse, reply, reply_text, revalidate, spread, status, str_of, string, strings, task_not_found, truthy,
     utf16_head, Call, Detached, Routed,
 };
 use crate::guards::{checks_red_gate, filter_media, follow_status, parse_patch, refuse_archived, reject_delivery_patch};
 use crate::{owner_archive, shared::open_ticket};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
+use crate::routed_answer::{bound_root, root_or};
 
 /// Who signs the writes of one request, and where the gesture came from.
-struct Board {
-    signer: String,
-    origin: &'static str,
+pub(crate) struct Board {
+    pub(crate) signer: String,
+    pub(crate) origin: &'static str,
 }
 
 fn invalid(message: &str) -> Routed {
@@ -63,7 +64,7 @@ fn card_tree_ids(call: &Call, root: &str) -> Result<Vec<String>, PortError> {
 }
 
 /// Back to `todo` with the fresh-session note: a reject with nobody to resume.
-fn requeue_unbound_reject(call: &Call, board: &Board, task_id: &str, project_id: &str) -> Result<(Value, bool), PortError> {
+pub(crate) fn requeue_unbound_reject(call: &Call, board: &Board, task_id: &str, project_id: &str) -> Result<(Value, bool), PortError> {
     let back = call.ports.svc_update(json!({
         "taskId": task_id, "actor": "human", "by": board.signer, "projectId": project_id,
         "patch": { "status": "todo" }, "origin": board.origin,
@@ -210,8 +211,8 @@ fn list_cards(call: &mut Call, project_id: &str) -> Routed {
     let done_limit = parse_done_limit(call.req.param("doneLimit"));
     call.tried(|call| {
         let status = crate::guards::as_task_status(call, status.as_deref())?;
-        let body = board_list_body(call, ListQuery { project_id, status, labels, archived, done_limit })?;
-        Ok(Some(reply_text(body, 200)))
+        let body = board_list_body(call, ListQuery { project_id, status, labels, archived, done_limit, from: page::parse_from(call.req.param("from")) })?;
+        Ok(Some(revalidate(call, reply_text(body, 200))))
     })
 }
 
@@ -747,6 +748,9 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
             let queued = call.task(task_id, Some(project_id))?.unwrap_or_else(|| gated["task"].clone());
             return with_warning(spread(&queued, json!({ "landing": ticket })), &warning, 202);
         }
+        if let Some(told) = crate::routed_answer::from_review(call, &board.signer, board.origin, (project_id, task_id), comment.as_deref().filter(|_| !approve))? {
+            return with_warning(told, &warning, 200);
+        }
         // The quick replies the system itself offers are board actions, not a verdict.
         let archive_gate = owner_archive::board_gate(call, &body)?;
         let intercepted = call.ports.intercept_board_action(object([
@@ -964,18 +968,6 @@ fn persons_approval(call: &mut Call, project_id: &str, task_id: &str) -> Result<
 fn owners_read(call: &Call, task_id: &str, read: fn(&Connection, &str) -> rusqlite::Result<bool>) -> Result<bool, PortError> {
     let id = task_id.to_string();
     call.ports.db().read_blocking(move |db| read(db, &id)).map_err(|e| PortError::new(e.to_string()))
-}
-
-/// `svc.boundRootOf(id)` when there is a dispatcher.
-fn bound_root(call: &Call, task_id: &str) -> Result<Value, PortError> {
-    if !call.has("dispatcher")? {
-        return Ok(Value::Null);
-    }
-    call.ports.svc_bound_root_of(json!(task_id))
-}
-
-fn root_or(root: &Value, task_id: &str) -> String {
-    str_of(root, "id").unwrap_or(task_id).to_string()
 }
 
 /// A line the board writes under a comment that did not do what was clicked. Best effort.
@@ -1475,6 +1467,7 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
     card_route!("/api/boards/:projectId/tasks/:taskId/deploy", m == "POST", |project, task| deploy(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/preview", m == "POST", |project, task| preview(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/retitle", m == "POST", |project, task| retitle(call, project, task));
+    card_route!("/api/boards/:projectId/tasks/:taskId/answers", m == "POST", |project, task| crate::card_answers::answer(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/comments", m == "POST", |project, task| comment(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId", true, |project, task| match m {
         "GET" => get_card(call, project, task),

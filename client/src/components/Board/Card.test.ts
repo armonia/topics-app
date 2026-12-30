@@ -32,7 +32,7 @@ describe('il corpo della colonna', () => {
     // Offscreen ids stay as lightweight sortable nodes, so keyboard and collision still have targets.
     const idsKey = src.slice(src.indexOf('const idsKey'), src.indexOf('\n', src.indexOf('const idsKey')));
     expect(idsKey).toContain('sortableRows');
-    expect(src).toContain('const sortableRows = virtualized ? [...readyTasks, ...waitingTasks] : slice.rows;');
+    expect(src).toContain('const sortableRows = virtualized ? [...(working?.yours ?? []), ...readyTasks, ...waitingTasks] : slice.rows;');
     expect(virtualized).toContain('function SortablePlaceholder');
     expect(virtualized).toContain('visibleVirtualIds(rows, viewport.top');
   });
@@ -262,10 +262,14 @@ describe('la misura del turno sulla card', () => {
     expect(src).toContain('{measureLine}</span>');
   });
 
-  // Il lato destro (durata e consumo) non va mai a capo né si taglia: si accorcia il sinistro.
-  test('a 300 px durata e consumo restano interi: il lato destro non va a capo né si taglia', () => {
+  // No figure is ever cut nor broken in two: where they do not all fit, a whole one goes under the others.
+  // The widths are measured in the browser, `board-card-measure.spec.ts`.
+  test('a 300 px durata e consumo restano interi: vanno sotto, non si tagliano né si spezzano', () => {
     const start = src.indexOf('data-testid="card-measure"');
-    expect(src.slice(start, start + 1200)).toContain('<span className="flex shrink-0 items-center gap-2 whitespace-nowrap">');
+    const band = src.slice(start, src.indexOf("updatedAgo('')}", start));
+    expect(band).toContain('<span className="flex min-w-0 flex-wrap items-center gap-x-2 whitespace-nowrap">');
+    expect(band).not.toContain('truncate');
+    expect(band).not.toContain('overflow-hidden');
   });
 
   // The last update sits INSIDE the band («ora» on a line of its own under it was a second row).
@@ -275,7 +279,9 @@ describe('la misura del turno sulla card', () => {
     const band = src.slice(start, src.indexOf("updatedAgo('')}", start) + 20);
     // While the card works the countdown speaks for the time: a bare «ora» next to the clock said nothing.
     expect(band).toContain("{task.status !== 'in_progress' && updatedAgo('')}");
-    expect(src).toContain("{!measureShown && updatedAgo('ml-auto text-app-text-muted')}");
+    expect(src).toContain("{!measureShown && !agoUp && updatedAgo('ml-auto text-app-text-muted')}");
+    // On a phone it closes the chips' row, and only without a band: the same time is never drawn twice.
+    expect(src).toContain("const agoUp = isMobile && density === 'full' && !measureShown;");
   });
 
   // The band text is the secondary token: the muted one falls under 4.5:1 on the band
@@ -400,10 +406,11 @@ describe('the card is the containing block of its frost', () => {
  * back mute.
  */
 describe('la riga delle scelte e il menu', () => {
-  const row = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'TaskChoiceRow.tsx'), 'utf8');
+  const read = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), name), 'utf8');
+  const row = read('TaskChoiceRow.tsx');
 
   test('il runner legge exclude, e lo passano sia la riga sia il menu', () => {
-    expect(row).toContain('const choices = taskChoices(task, { exclude, t: tr });');
+    expect(read('useTaskChoiceRunner.tsx')).toContain('const choices = taskChoices(task, { exclude, t: tr });');
     expect(row.split('useTaskChoiceRunner(task, { exclude, onDone, onError, onNeedText, pendingText, onLanding })').length - 1).toBe(2);
   });
 });

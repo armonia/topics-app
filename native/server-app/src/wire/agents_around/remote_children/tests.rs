@@ -35,6 +35,24 @@ struct Node {
     reads: u32,
     fetches: u32,
     cancelled: Vec<String>,
+    /// The node answers and does not know the run.
+    forgot: bool,
+    /// Held answers: the next bundle or cancel tells `arrived` and waits for `release`.
+    bundle_gate: Option<Gate>,
+    cancel_gate: Option<Gate>,
+}
+
+#[derive(Default, Clone)]
+struct Gate {
+    arrived: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+}
+
+impl Gate {
+    async fn hold(&self) {
+        self.arrived.notify_one();
+        self.release.notified().await;
+    }
 }
 
 struct Json(Value);
@@ -64,8 +82,11 @@ async fn create(Shared(node): Shared<Fake>, headers: HeaderMap, body: Bytes) -> 
 }
 
 /// The comments at or after `since`, as a paired Topics answers.
-async fn report(Shared(node): Shared<Fake>, Query(query): Query<HashMap<String, String>>) -> Json {
+async fn report(Shared(node): Shared<Fake>, Query(query): Query<HashMap<String, String>>) -> Response {
     let mut node = lock(&node);
+    if node.forgot {
+        return (StatusCode::NOT_FOUND, Json(json!({ "error": "run not found", "code": "not_found" }))).into_response();
+    }
     node.reads += 1;
     let since = query.get("since").map_or("", String::as_str);
     let comments: Vec<&Value> = node.comments.iter().filter(|c| c["createdAt"].as_str().is_some_and(|at| at >= since)).collect();
@@ -73,13 +94,20 @@ async fn report(Shared(node): Shared<Fake>, Query(query): Query<HashMap<String, 
         "status": node.status, "dispatchState": node.dispatch, "dispatchError": null, "comments": comments,
         "deliveryBranch": node.delivery_branch, "usage": node.usage,
     }))
+    .into_response()
 }
 
 async fn bundle(Shared(node): Shared<Fake>) -> Response {
-    let mut node = lock(&node);
-    node.fetches += 1;
-    match &node.bundle {
-        Some(bytes) => ([(header::CONTENT_TYPE, "application/octet-stream")], bytes.clone()).into_response(),
+    let (bytes, gate) = {
+        let mut node = lock(&node);
+        node.fetches += 1;
+        (node.bundle.clone(), node.bundle_gate.take())
+    };
+    if let Some(gate) = gate {
+        gate.hold().await;
+    }
+    match bytes {
+        Some(bytes) => ([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response(),
         None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
@@ -88,7 +116,14 @@ async fn cancel(Shared(node): Shared<Fake>, Segments(id): Segments<String>, head
     if !paired(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    lock(&node).cancelled.push(id);
+    let gate = {
+        let mut node = lock(&node);
+        node.cancelled.push(id);
+        node.cancel_gate.take()
+    };
+    if let Some(gate) = gate {
+        gate.hold().await;
+    }
     Json(json!({ "ok": true })).into_response()
 }
 
@@ -231,13 +266,15 @@ impl World {
     fn work_on_the_node(&self, fake: &Fake, branch: &str) {
         let node = self.base.join(format!("node-{branch}"));
         git(&self.base, &["clone", "-q", &self.base.join("origin.git").to_string_lossy(), &node.to_string_lossy()]);
-        let sent = lock(fake).runs[0].clone();
+        let sent = lock(fake).runs.last().expect("a run").clone();
         let file = node.join("sent.bundle");
         std::fs::write(&file, decoded(&sent)).expect("bundle");
         let base = sent["baseBranch"].as_str().expect("branch");
         git(&node, &["fetch", "-q", &file.to_string_lossy(), &format!("refs/heads/{base}:refs/heads/{branch}")]);
         git(&node, &["checkout", "-q", branch]);
-        std::fs::write(node.join("b.txt"), "from the child\n").expect("file");
+        // A follow-up finds the earlier run's line already there, and adds its own.
+        let earlier = std::fs::read_to_string(node.join("b.txt")).unwrap_or_default();
+        std::fs::write(node.join("b.txt"), format!("{earlier}from the child\n")).expect("file");
         git(&node, &["add", "b.txt"]);
         git(&node, &["commit", "-q", "-m", "child work"]);
         let out = node.join("out.bundle");
@@ -375,6 +412,7 @@ async fn a_burst_takes_no_more_seats_than_the_node_has() {
         app: w.app.clone(),
         road: NodeRoad::of(&w.app).expect("road"),
         only: None,
+        prefer: None,
         parent_session_key: PARENT.into(),
         held: Mutex::default(),
     };
@@ -660,3 +698,5 @@ async fn an_isolated_child_on_a_node_is_born_from_origin_and_publishes_its_branc
     assert_eq!(w.row(&id).await.state, "retired");
     assert_eq!(git(&w.base.join("origin.git"), &["show", &format!("{branch}:b.txt")]), "from the child");
 }
+
+mod runs;

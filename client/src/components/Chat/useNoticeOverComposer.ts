@@ -11,21 +11,27 @@
  */
 import { useLayoutEffect, type RefObject } from 'react';
 import { NOTICE_LIFT_PROPERTY, NOTICE_RESERVE_PROPERTY } from '../../lib/selectionStyles';
+import { useLayoutMobile } from '../../hooks/useMobile';
+import { usePaneAlive } from '../../state/paneLiveness';
 import type { ComposerResizeHandler } from './useComposerDock';
 
 /** Two notices, one on the other: the most the band shows. */
 const NOTICES_MAX_PX = 150;
 
 /** Returns whether the notices cover the end of the transcript. */
-export function useNoticeOverComposer({ composerResizeRef, inFront, inputAreaHeight, composerOffset }: {
+export function useNoticeOverComposer({ composerResizeRef, isMobile, isFocused, inputAreaHeight, composerOffset }: {
   /** The list's re-pin, the one a growing composer calls. */
   composerResizeRef: RefObject<ComposerResizeHandler | null>;
-  /** On a phone, and the pane in front. */
-  inFront: boolean;
+  isMobile: boolean;
+  isFocused: boolean;
   inputAreaHeight: number;
   /** How far the centred composer stands off the bottom; 0 when docked. */
   composerOffset: number;
 }): boolean {
+  // The pane in front. On a phone that is the one on screen, even before anything has the focus (a new device).
+  const alive = usePaneAlive();
+  const onePane = useLayoutMobile();
+  const inFront = isMobile && (isFocused || (onePane && alive));
   const above = inFront && composerOffset < NOTICES_MAX_PX;
   useLayoutEffect(() => {
     if (!inFront) return;

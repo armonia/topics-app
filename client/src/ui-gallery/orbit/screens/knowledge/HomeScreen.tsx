@@ -17,7 +17,6 @@ import { Chip, Count } from '../../../../ui/primitives/Chip';
 import { EmptyState } from '../../../../ui/primitives/EmptyState';
 import { Table } from '../../../../ui/primitives/Table';
 import { PaneHeader } from '../../../../ui/shell/PaneHeader';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import { formatDay } from '../../../../ui/fixtures/org/clock';
 import { world } from '../../world';
 import type { ScreenCtx } from '../../../app/kit';
@@ -65,7 +64,7 @@ function RowCard({ title, icon, empty, children }: { title: string; icon: typeof
 function OpenRow({ label, detail, trailing, onOpen }: { label: string; detail?: string; trailing?: ReactNode; onOpen: () => void }) {
   return (
     <li>
-      <button type="button" onClick={onOpen} className={clsx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-app-hover', FOCUS_RING)}>
+      <button type="button" onClick={onOpen} className={clsx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-app-hover')}>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-prose font-medium text-app-text">{label}</span>
           {detail && <span className="block truncate text-compact text-app-text-tertiary">{detail}</span>}
@@ -188,7 +187,7 @@ export function HomeScreen({ ctx, section }: { ctx: ScreenCtx; section: Extract<
             const Icon = COLLECTION_ICON[d.doc.collection];
             return (
               <li key={d.doc.id}>
-                <button type="button" data-doc={d.doc.id} onClick={() => open(d.doc.id)} className={clsx('flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left hover:bg-app-hover', FOCUS_RING)}>
+                <button type="button" data-doc={d.doc.id} onClick={() => open(d.doc.id)} className={clsx('flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left hover:bg-app-hover')}>
                   <Icon size={14} className="mt-0.5 shrink-0 text-app-text-tertiary" aria-hidden="true" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-prose font-semibold text-app-text">{d.doc.label}</span>
@@ -248,7 +247,7 @@ export function HomeScreen({ ctx, section }: { ctx: ScreenCtx; section: Extract<
       <PaneHeader
         crumbs={crumbs}
         status={drafts.length > 0 && (
-          <button type="button" onClick={() => open(drafts[0].doc.id)} data-tip={drafts[0].doc.label} className={clsx('rounded', FOCUS_RING)}>
+          <button type="button" onClick={() => open(drafts[0].doc.id)} data-tip={drafts[0].doc.label} className={clsx('rounded')}>
             <Chip tone="amber" icon={Sparkles}>{h.drafts(drafts.length)}</Chip>
           </button>
         )}

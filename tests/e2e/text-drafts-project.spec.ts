@@ -70,7 +70,7 @@ test.describe("Drafts of a project across other projects and a reload", () => {
     // The sidebar tree comes first; the one of the "Files" tab is the last.
     const editor = home.getByTestId("editor-tabs").locator(".cm-content");
     // The tree draws before the editor's chunk: a click in between selects the row and opens nothing.
-    await expect(home.getByTestId("editor-tabs").or(home.getByText("Select a file to view its content")).first()).toBeVisible({ timeout: 15_000 });
+    await expect(home.getByTestId("editor-tabs").or(home.getByText("Scegli un file per vederne il contenuto")).first()).toBeVisible({ timeout: 15_000 });
     await home.getByTestId("file-tree").last().getByRole("treeitem", { name: /newfile\.txt/ }).click();
     await expect(editor).toContainText("new content", { timeout: 10_000 });
     await editor.click();

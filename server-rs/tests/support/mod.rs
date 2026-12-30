@@ -32,6 +32,10 @@ impl Server {
         for dir in ["home/.local/bin", "topics", "data", "app", "public"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
+        // The temp folder of macOS is a link (`/var` to `/private/var`) and git
+        // answers with where it leads: a path written in the database must match.
+        #[cfg(unix)]
+        let root = std::fs::canonicalize(&root).unwrap();
         Self { child: None, root, tag, checkout, port: 0, env: Vec::new() }
     }
 
@@ -40,8 +44,13 @@ impl Server {
         let _ = std::fs::remove_file(&state);
         let front = if self.checkout { Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf() } else { self.root.clone() };
         let log = std::fs::OpenOptions::new().create(true).append(true).open(self.root.join("server.log")).unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_topics-server-rs"))
-            .env_clear()
+        let mut command = Command::new(env!("CARGO_BIN_EXE_topics-server-rs"));
+        command.env_clear();
+        // Windows opens no socket in a process that was not told where the system is.
+        if let Some(system) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", system);
+        }
+        let child = command
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("SHELL", "/bin/sh")
             .env("TOPICS_RUST_SOLO", "1")

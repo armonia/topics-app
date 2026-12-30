@@ -28,6 +28,7 @@ import { ProjectPickerBody } from './ProjectPicker';
 import { formatProjectFamilyLabel, type ProjectFamilyLabel } from '../../../../shared/project-family';
 import { ProjectFamilyLabelText } from './ProjectFamilyLabel';
 import type { RefObject, Dispatch, SetStateAction } from 'react';
+import '../../lib/i18n-card-words';
 
 export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, currentProject, doCreateProject, doMove, doOpenProject, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, setBlockerMenuOpen, setProjMenuOpen, task, titleEdit, tr, turnChip }: {
   /** Whose turn the card is, on the identity row. */
@@ -162,7 +163,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
               onChange={(e) => { titleEdit.edit(e.target.value); autoGrow(e.currentTarget); }}
               onBlur={() => { void titleEdit.save(false); }}
               onKeyDown={titleEdit.onKeyDown}
-              className="-mx-1.5 block max-h-24 w-[calc(100%+0.75rem)] resize-none overflow-y-auto rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-body-lg leading-5 text-app-text outline-none"
+              className="-mx-1.5 block max-h-24 w-[calc(100%+0.75rem)] resize-none overflow-y-auto rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-body-lg leading-5 text-app-text"
             />
             {titleEdit.changedTo !== null && (
               <div data-testid="task-title-changed" role="status" className="mt-1 flex flex-wrap items-center gap-1.5 text-compact text-app-text-secondary">

@@ -78,6 +78,10 @@ impl Answer {
     fn error(status: u16, message: impl Into<String>) -> Self {
         Answer { status, body: json!({ "error": message.into() }) }
     }
+    /// A refusal that ends by itself: whoever holds a message waits it out.
+    fn busy(message: impl Into<String>) -> Self {
+        Answer { status: 409, body: json!({ "error": message.into(), "code": CHILD_BUSY }) }
+    }
 }
 
 impl From<Refusal> for Answer {
@@ -93,8 +97,13 @@ const PAUSED_MESSAGE_WAIT: &str = "its project is paused: the message to it is h
 const PAUSED_IN_LINE_WAIT: &str = "its project is paused; it was already in line for this machine and starts when a place frees, stop it if it must not spend";
 
 /// A resume that meets a child still busy (409) is tried again: its turn ends by itself.
-const HELD_SEND_TRIES: u32 = 6;
-const HELD_SEND_RETRY: Duration = Duration::from_secs(5);
+const CHILD_BUSY: &str = "child_busy";
+const HELD_SEND_RETRY: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 5_000 });
+
+/// What the parent reads when a message held for its child cannot be delivered.
+fn not_delivered(agent_id: &str, why: &str, input: &str) -> String {
+    format!("[send_to_agent] The message you sent to sub-agent {agent_id} while the project was paused was not delivered: {why}\n\n{input}")
+}
 
 const PROJECT_PAUSED_SPAWN_REFUSAL: &str = "Refused: the project this sub-agent would work in is paused because it went over its 24-hour usage limit. \
 Nothing was started. Wait for the window to fall back under the limit, or ask the person to press Continue or raise the limit in the project's menu.";
@@ -693,7 +702,11 @@ impl Subagents {
             if remote.is_none() || live.iter().any(|a| a["agentId"] == r.id.as_str()) {
                 continue;
             }
-            live.push(json!({ "agentId": r.id, "machine": machine_of(remote), "name": r.name, "cwd": r.cwd, "branch": r.branch, "claudeSessionId": null, "busy": true, "state": "running", "phase": null }));
+            let mut entry = json!({ "agentId": r.id, "machine": machine_of(remote), "name": r.name, "cwd": r.cwd, "branch": r.branch, "claudeSessionId": null, "busy": true, "state": "running", "phase": null });
+            if let Some(since) = inner.read(|c| Ok(rows::remote_silent_since(c, &r.id))).flatten() {
+                entry["waiting"] = crate::waiting_for_node(&machine_of(remote), since, js::now_ms()).into();
+            }
+            live.push(entry);
         }
         // Ended children stay listed for 24 hours: `send_to_agent` brings them back.
         let alive: Vec<String> = live.iter().filter_map(|a| a["agentId"].as_str().map(str::to_string)).collect();
@@ -776,22 +789,45 @@ impl Subagents {
                     return Err(inner.not_found(agent_id));
                 }
                 // The unblock a ceiling refusal points at: a chat whose children all ran on nodes has no other id.
+                let mut raised = None;
                 if body.get("raiseCap") == Some(&Value::Bool(true)) {
                     let Some(natives) = inner.server.natives() else { return Err(not_wired("server-native-agent::NativeSubagents").into()) };
                     let steps = natives.spend().raise(key).await.map_err(|e| Answer::error(500, e.to_string()))?;
-                    return Ok(Answer::json(json!({ "ok": true, "sent": 0, "raised": steps > 0 })));
+                    raised = Some(steps > 0);
+                    if input.is_empty() || row.state == "running" {
+                        return Ok(Answer::json(json!({ "ok": true, "sent": 0, "raised": steps > 0 })));
+                    }
                 }
-                return Err(Answer::error(409, format!("sub-agent \"{}\" runs on a paired node: it cannot take more input mid-run, stop it and spawn a new one", row.name)));
+                if input.is_empty() {
+                    return Err(Answer::error(400, "input (string) is required"));
+                }
+                // A node run takes no input mid-run; once over, a follow-up starts a new one.
+                if row.state != "running" {
+                    // The run is the node's: its slots hold it, not this machine's memory.
+                    if let Some(refusal) = inner.limit_refusal(&inner.terminals.list()?, key, true) {
+                        return Err(refusal);
+                    }
+                }
+                let Some(remote) = inner.server.remote_children() else { return Err(not_wired("server-fleet::machines (the node client)").into()) };
+                let (machine, note) = remote.follow_up(row.clone(), input.to_string()).await.map_err(|(status, error)| Answer::error(status, format!("cannot resume sub-agent \"{}\": {error}", row.name)))?;
+                let mut out = json!({ "ok": true, "sent": input.len(), "resumed": true, "machine": machine });
+                if let Some(note) = note {
+                    out["note"] = note.into();
+                }
+                if let Some(raised) = raised {
+                    out["raised"] = raised.into();
+                }
+                return Ok(Answer::json(out));
             }
             if row.runtime == "topics" {
                 // Any session may resume it: a native child is a chat anyone can write into.
                 if input.is_empty() {
                     return Err(Answer::error(400, "input (string) is required"));
                 }
-                let Some(natives) = inner.server.natives() else { return Err(not_wired("server-native-agent::NativeSubagents").into()) };
                 if let Some(waiting) = row.session_key.as_deref().and_then(|s| inner.server.load_wait(s)) {
-                    return Err(Answer::error(409, format!("sub-agent \"{}\" is {waiting}", row.name)));
+                    return Err(Answer::busy(format!("sub-agent \"{}\" is {waiting}", row.name)));
                 }
+                let Some(natives) = inner.server.natives() else { return Err(not_wired("server-native-agent::NativeSubagents").into()) };
                 let owner = row.parent_session_key.as_str();
                 let adopted = inner.read(|c| Ok(rows::is_adopted_subagent(c, &row.id))).unwrap_or(false);
                 if row.state != "running" && !adopted {
@@ -805,7 +841,10 @@ impl Subagents {
                         return Err(Answer::error(500, error.to_string()));
                     }
                 }
-                let sent = natives.send_to_native_child(row, input, call.sender.as_ref()).await.map_err(|(status, error)| Answer::error(status, error))?;
+                let sent = natives.send_to_native_child(row, input, call.sender.as_ref()).await.map_err(|(status, error)| match status {
+                    409 => Answer::busy(error),
+                    _ => Answer::error(status, error),
+                })?;
                 let mut out = json!({ "ok": true, "sent": input.len() });
                 if sent.resumed {
                     out["resumed"] = true.into();
@@ -848,18 +887,21 @@ impl Subagents {
             handle.spawn(async move {
                 let Some(inputs) = lock(&me.inner.held_sends).remove(&agent_id) else { return };
                 let joined = inputs.join("\n\n");
-                for _ in 0..HELD_SEND_TRIES {
+                // A busy child ends its turn by itself: the message waits for it,
+                // however long. Any other refusal is told to the parent.
+                loop {
                     let call = Call { verb: Verb::Send, parent_key: parent_key.clone(), agent_id: agent_id.clone(), query: HashMap::new(), body: Some(json!({ "input": joined })), authorized, sender: sender.clone() };
                     let answer = me.answer(call).await;
-                    if answer.status != 409 {
-                        if answer.status >= 400 {
-                            eprintln!("[held-child-send] {agent_id}: the resumed message was refused (HTTP {})", answer.status);
-                        }
-                        return;
+                    if answer.status == 409 && answer.body["code"] == CHILD_BUSY {
+                        tokio::time::sleep(HELD_SEND_RETRY).await;
+                        continue;
                     }
-                    tokio::time::sleep(HELD_SEND_RETRY).await;
+                    if answer.status >= 400 {
+                        eprintln!("[held-child-send] {agent_id}: the resumed message was refused (HTTP {})", answer.status);
+                        me.inner.server.tell_parent(&parent_key, not_delivered(&agent_id, answer.body["error"].as_str().unwrap_or_default(), &joined));
+                    }
+                    return;
                 }
-                eprintln!("[held-child-send] {agent_id}: still busy after {HELD_SEND_TRIES} tries, the message was not delivered");
             });
         });
         if !inner.server.hold_until_resumed(project_id, &format!("child-send:{}", call.agent_id), again) {
@@ -896,7 +938,7 @@ impl Subagents {
         }
         // One resume at a time: two racing would bring the child back twice.
         if !lock(&inner.resuming).insert(row.id.clone()) {
-            return Err(Answer::error(409, format!("sub-agent \"{}\" is already being resumed: its result will arrive by itself", row.name)));
+            return Err(Answer::busy(format!("sub-agent \"{}\" is already being resumed: its result will arrive by itself", row.name)));
         }
         let answer = self.bring_back(call, &row, input, send.data, send.sent, &sessions).await;
         lock(&inner.resuming).remove(&row.id);

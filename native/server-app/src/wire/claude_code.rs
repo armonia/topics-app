@@ -89,7 +89,7 @@ use topics_server_claude_code::provider::events;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_fleet::processes::executable::probe_binary_path;
 use topics_server_mcp::gateway::gateway_server_spec;
-use topics_server_mcp::topics_mcp_bridge_launch;
+use topics_server_mcp::bridge_launch_or_own;
 use topics_server_metering::machine::session_token::issue_session_token_file;
 use topics_server_metering::money::pricing::model_price;
 use topics_server_native_agent::access::usage_window::{Usage, Window};
@@ -105,7 +105,7 @@ use topics_server_providers::host::codex::Server;
 use topics_server_providers::host::{HostContext, Plugs};
 use topics_server_providers::openai::ask_user::detect_user_input_request;
 use topics_server_providers::openai::handoff::handoff_from_store;
-use topics_server_providers::openai::partial_tool_input::{extract_primary_tool_arg, PARTIAL_ARGS_EMIT_MS};
+use topics_server_providers::openai::partial_tool_input::{extract_partial_tool_args, PARTIAL_ARGS_EMIT_MS};
 use topics_server_providers::openai::ports::ApproveTaskIds;
 use topics_server_providers::registry::small::{fast_mode_command, read_fast_mode, FastModeStatus};
 use topics_server_providers::registry::snapshot::SnapshotManager;
@@ -658,9 +658,13 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
             }),
         );
     let judge = wired.clone();
+    let live = std::env::var("TOPICS_LIVE_CHECKOUT").ok();
+    let live_root = topics_server_worktrees::git::production_checkout_root(live.as_deref(), &app.root);
     router = router.route(
         guard::PATH,
-        post(move |headers: HeaderMap, body: Bytes| async move { blocking(move || guard::answer(&headers, &body, judge.hook_token.get().map(String::as_str))).await }),
+        post(move |headers: HeaderMap, body: Bytes| async move {
+            blocking(move || guard::answer(&headers, &body, judge.hook_token.get().map(String::as_str), live_root.as_deref())).await
+        }),
     );
     // `routes/e2e.ts`: one reaper pass with its clock in the future.
     if std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1") {
@@ -884,6 +888,10 @@ impl PromptHost for Prompt<'_> {
 }
 
 impl EngineHost for Around {
+    fn turn_steer(&self) -> Option<topics_server_chat::api::TurnSteer> {
+        self.app.upgrade()?.services.find::<topics_server_chat::api::TurnSteer>().map(|steer| (*steer).clone())
+    }
+
     fn is_global_coordinator(&self, session_key: &str) -> bool {
         self.read("global coordinator", |c| Ok(is_global_orchestrator_session(c, session_key)))
     }
@@ -1060,8 +1068,8 @@ impl InputHost for Around {
     fn partial_args_emit_ms(&self) -> i64 {
         PARTIAL_ARGS_EMIT_MS as i64
     }
-    fn extract_primary_tool_arg(&self, buf: &str) -> Option<(String, String)> {
-        extract_primary_tool_arg(buf, true).map(|(k, v)| (k.to_owned(), v))
+    fn extract_partial_tool_args(&self, name: &str, buf: &str) -> Option<serde_json::Map<String, Value>> {
+        extract_partial_tool_args(name, buf)
     }
     fn detect_user_input_request(&self, name: &str, input: &Value) -> Option<Value> {
         detect_user_input_request(name, input, &ApproveIds).and_then(|s| serde_json::to_value(s).ok())
@@ -1098,15 +1106,9 @@ impl McpHost for Around {
     fn bridge_launch(&self, flags: &[String]) -> (String, Vec<String>) {
         let env = |name: &str| std::env::var(name).ok();
         let root = &self.server.ctx.root;
-        if let Some(bun) = which("bun", &env) {
-            let (command, args) = topics_mcp_bridge_launch(flags, &root.join("server").join("lib"), &bun, |p| p.exists());
-            if args.first().map(String::as_str) == Some("run") {
-                return (command, args);
-            }
-        }
-        // The CLI reports a server that does not start: better than a second Topics server.
-        not_wired("the Topics MCP bridge without bun: server-rs/src/main.rs must answer --topics-mcp-bridge with topics_server_mcp::run_stdio");
-        ("topics-mcp-bridge-not-wired".into(), flags.to_vec())
+        let bun = which("bun", &env);
+        // No Bun or no source tree: this program is the bridge itself.
+        bridge_launch_or_own(flags, &root.join("server").join("lib"), bun.as_deref(), std::env::current_exe().ok(), |p| p.exists())
     }
     fn resolve_inherited_mcp(&self) -> InheritedMcp {
         let found = Inheritance.resolve();

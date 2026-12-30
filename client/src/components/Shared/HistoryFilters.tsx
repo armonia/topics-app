@@ -1,5 +1,7 @@
 import type { HistoryRange, HistoryRowKind } from '../../lib/historyRows';
+import { useSyncExternalStore } from 'react';
 import { useT } from '../../hooks/useT';
+import { agentPagesHidden, hideAgentPages, subscribeSites } from '../../state/browserSiteHistory';
 
 /**
  * The two filters on top of the full history (HISTORY-03): what kind of row,
@@ -13,7 +15,7 @@ import { useT } from '../../hooks/useT';
  * The shape is the mode switch of `Project/FileSearch.tsx` (a bordered
  * `role="group"`, `aria-pressed`, the active button in `text-primary
  * bg-primary/10`), so no colour or token is new here. Under 768 px the two
- * groups stack, one per row, and every button is a 44 px `flex-1` target: three
+ * groups and the agents' switch stack, one per row, and every button is a 44 px `flex-1` target: three
  * buttons in 343 px are 114 px each, four are 85 px, and the longest labels fit.
  */
 export interface HistoryFiltersValue {
@@ -40,6 +42,8 @@ export function HistoryFilters({ kind, range, isMobile, onChange }: HistoryFilte
   onChange: (next: HistoryFiltersValue) => void;
 }) {
   const t = useT();
+  // Kept by the history itself: the choice holds for the new tab's sites too.
+  const agentsHidden = useSyncExternalStore(subscribeSites, agentPagesHidden, agentPagesHidden);
   const group = `flex items-center rounded border border-app-spinner overflow-hidden ${isMobile ? 'w-full' : 'flex-shrink-0'}`;
   const button = (pressed: boolean) =>
     `${isMobile ? 'flex-1 h-11 px-1 text-prose justify-center' : 'px-1.5 py-0.5 text-mini'} flex items-center whitespace-nowrap ${
@@ -77,6 +81,17 @@ export function HistoryFilters({ kind, range, isMobile, onChange }: HistoryFilte
             {t(r.label)}
           </button>
         ))}
+      </div>
+      <div className={group}>
+        <button
+          type="button"
+          data-testid="history-filter-agents"
+          aria-pressed={!agentsHidden}
+          onClick={() => { hideAgentPages(!agentsHidden); onChange({ kind, range }); }}
+          className={button(!agentsHidden)}
+        >
+          {t('palette.historyAgents')}
+        </button>
       </div>
     </div>
   );

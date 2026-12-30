@@ -2,6 +2,7 @@
  * Row to Task: the batched reads, the queue reason and the mappers every list and update goes through.
  */
 
+import { keptStatement } from "../../db/kept-statement";
 import { readOwnership } from "../step-owners";
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts } from "../tasks";
@@ -12,6 +13,7 @@ import { machineNoun } from "../turn-ceiling";
 import { cloudPaceHoldOf, cloudRefusalHoldOf, MACHINE_HOT, MACHINE_TURNS_FULL, type DispatchBlock, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
 import { type Task } from "../task-shapes";
 import { waitOnPerson, type WaitOnPerson } from "../../../shared/waits-on-person";
+import { cardQuestionsFor, type CardQuestions } from "../card-questions";
 import { readWorkflowRules } from "../board-workflow";
 import { resolveOwnerNames } from "../app-settings";
 import { awaitsHumanSql } from "../../../shared/workflow";
@@ -25,6 +27,8 @@ import type { SharedCore } from "./shared-core";
 import type { SharedPreviews } from "./shared-previews";
 import type { SharedCardRead } from "./shared-card-read";
 import { requiresFromColumn } from "../machine-capabilities";
+import { readReviewPlaces, type ReviewRow, type ThreadRow } from "./review-facts";
+import type { CardReviewPlace } from "../../../shared/review-place-field";
 
 
 export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, workCutsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
@@ -51,6 +55,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
     // `reasonsOnly`: the caller reads only `queueReasonOf`, so the facts a card face draws (labels,
     // comments, the open question, preview images) are not paid for.
     const light = opts.reasonsOnly === true;
+    const lastWords = new Map<string, ThreadRow[]>();
     const b: TaskBatch = {
       nowIso: new Date().toISOString(),
       labels: light ? new Map() : labelsFor(ids),
@@ -61,7 +66,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       parentStatus: new Map(),
       retryCap: new Map(),
       openChildren: new Map(),
-      comments: light ? new Map() : cardCommentsFor(rows.filter(drawsCardComments).map((r) => r.id as string)),
+      comments: light ? new Map() : cardCommentsFor(rows.filter(drawsCardComments).map((r) => r.id as string), lastWords),
       // Only the two columns where a hold can be open, so a board of closed
       // cards pays nothing: a review card already carries its comments and the
       // client reads the question straight out of those.
@@ -73,6 +78,8 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       previewImages: light ? new Map() : previewImagesFor(ids),
       queue: null,
       ownership: new Map(),
+      questions: light ? new Map() : cardQuestionsFor(db, rows.filter((r) => r.status !== "done").map((r) => r.id as string)),
+      reviewPlaces: new Map(),
       nodeNames: new Map(),
       // Only the In-progress cards no agent is in: the `no_agent` branch.
       elsewhere: readElsewhere(db, rows.filter((r) => r.status === "in_progress" && !isAgentWorking(r.dispatch_state))),
@@ -85,7 +92,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
 
     // Quanti task VIVI aspettano ciascuno di questi. Una GROUP BY sull'indice
     // `idx_tasks_blocked_by` (migration 042) al posto di una COUNT per riga.
-    for (const r of db.query(
+    for (const r of keptStatement(db,
       `SELECT blocked_by_task_id AS bid, COUNT(*) AS n FROM tasks
         WHERE blocked_by_task_id IN (SELECT value FROM json_each(?))
           AND archived = 0 AND status != 'done'
@@ -96,7 +103,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
     if (blockerIds.length) {
       // Anche ARCHIVIATI: un bloccante archiviato non blocca più, ma dirlo è
       // compito del client (`archived: true`), non di un `null` muto.
-      for (const r of db.query(
+      for (const r of keptStatement(db,
         "SELECT id, text, status, archived FROM tasks WHERE id IN (SELECT value FROM json_each(?))",
       ).all(idParam(blockerIds)) as any[]) {
         b.blockers.set(r.id, { id: r.id, text: r.text, status: r.status, archived: !!r.archived });
@@ -111,7 +118,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       // spegne il modello sulla card per una colonna che serviva all'altro
       // campo. Erano due letture separate, ciascuna col suo try/catch, apposta.
       try {
-        for (const t of db.query(
+        for (const t of keptStatement(db,
           `SELECT id${topicsHasModel() ? ", model" : ""}${topicsHasEffort() ? ", effort" : ""}
              FROM topics WHERE id IN (SELECT value FROM json_each(?))`,
         ).all(idParam(topicIds)) as any[]) {
@@ -121,12 +128,14 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
     }
 
     const open = light ? [] : rows.filter((r) => r.status !== "done");
+    const autoMergeBoards = new Set<string>();
+    let ownership = b.ownership;
     if (open.length) {
-      const autoMergeBoards = new Set<string>();
       try {
-        for (const s of db.query("SELECT project_id FROM board_settings WHERE dispatch_auto_merge = 1").all() as { project_id: string }[]) autoMergeBoards.add(s.project_id);
+        for (const s of keptStatement(db,"SELECT project_id FROM board_settings WHERE dispatch_auto_merge = 1").all() as { project_id: string }[]) autoMergeBoards.add(s.project_id);
       } catch { /* a reduced schema: no board merges by itself */ }
-      for (const [id, o] of readOwnership(db, open as { id: string; project_id: string }[], (projectId) => autoMergeBoards.has(projectId))) {
+      ownership = readOwnership(db, open as { id: string; project_id: string }[], (projectId) => autoMergeBoards.has(projectId));
+      for (const [id, o] of ownership) {
         // The default ("the AI works, a person approves") travels as nothing: the list stays light.
         const chosen = o.hold || o.boardAutoMerge || o.reviewOkCommit || o.conflictStuckCommit || Object.keys(o.board).length || Object.keys(o.card).length || Object.keys(o.changed).length;
         if (chosen) b.ownership.set(id, o);
@@ -137,12 +146,12 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       b.autoDispatch = readGlobalDispatch();
       // Tutta la tabella in una lettura: `board_settings` ha una riga per board
       // più la riga globale, e il JOIN per riga costava più della tabella intera.
-      for (const s of db.query("SELECT project_id, dispatch_retry_cap FROM board_settings").all() as any[]) {
+      for (const s of keptStatement(db,"SELECT project_id, dispatch_retry_cap FROM board_settings").all() as any[]) {
         if (s.dispatch_retry_cap != null) b.retryCap.set(s.project_id, s.dispatch_retry_cap);
       }
       const parentIds = rows.map((r) => r.parent_task_id).filter(Boolean) as string[];
       if (parentIds.length) {
-        for (const p of db.query(
+        for (const p of keptStatement(db,
           "SELECT id, status FROM tasks WHERE id IN (SELECT value FROM json_each(?))",
         ).all(idParam(parentIds)) as Array<{ id: string; status: string }>) b.parentStatus.set(p.id, p.status);
       }
@@ -151,7 +160,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       // nessuno.
       const reviewIds = rows.filter((r) => r.status === "review").map((r) => r.id as string);
       if (reviewIds.length) {
-        for (const c of db.query(
+        for (const c of keptStatement(db,
           `SELECT parent_task_id AS pid, COUNT(*) AS n FROM tasks
             WHERE parent_task_id IN (SELECT value FROM json_each(?))
               AND archived = 0 AND status != 'done'
@@ -165,7 +174,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       const machineIds = [...new Set(rows.map((r) => r.machine_id).filter(Boolean) as string[])];
       if (machineIds.length) {
         try {
-          for (const m of db.query(
+          for (const m of keptStatement(db,
             "SELECT id, name FROM machines WHERE id IN (SELECT value FROM json_each(?))",
           ).all(idParam(machineIds)) as Array<{ id: string; name: string }>) b.nodeNames.set(m.id, m.name);
         } catch { /* no `machines` table: the chip says the id, which still points at something */ }
@@ -173,14 +182,14 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       const personIds = [...new Set(rows.map((r) => r.run_initiator_person_id).filter(Boolean) as string[])];
       if (personIds.length) {
         try {
-          for (const p of db.query("SELECT id, display_name FROM people WHERE id IN (SELECT value FROM json_each(?))")
+          for (const p of keptStatement(db,"SELECT id, display_name FROM people WHERE id IN (SELECT value FROM json_each(?))")
             .all(idParam(personIds)) as Array<{ id: string; display_name: string }>) b.peopleNames.set(p.id, p.display_name);
         } catch { /* Reduced task harnesses do not model collaborator identities. */ }
       }
       const deviceIds = [...new Set(rows.map((r) => r.run_initiator_device_id).filter(Boolean) as string[])];
       if (deviceIds.length) {
         try {
-          for (const d of db.query("SELECT id, name FROM devices WHERE id IN (SELECT value FROM json_each(?))")
+          for (const d of keptStatement(db,"SELECT id, name FROM devices WHERE id IN (SELECT value FROM json_each(?))")
             .all(idParam(deviceIds)) as Array<{ id: string; name: string }>) b.deviceNames.set(d.id, d.name);
         } catch { /* Reduced task harnesses do not model collaborator identities. */ }
       }
@@ -192,6 +201,14 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       if (inCoda.some((r) => r.dispatch_state === DISPATCH_CHIP_QUEUED)) b.heavy = heavyInFlight();
     } catch {
       b.queueReadable = false;
+    }
+    if (!light) {
+      try {
+        b.reviewPlaces = readReviewPlaces(db, rows as ReviewRow[], { labels: b.labels, ownership, openChildren: b.openChildren, ownerNames: b.owners, lastWords, autoMergeBoards, questions: b.questions });
+      } catch (err) {
+        // The card keeps `waitOnPerson` from its own columns: it can ask once too often, never vanish from the count.
+        if (tasksHaveStage()) console.warn("[review-place] not readable:", err);
+      }
     }
     return b;
   }
@@ -302,7 +319,10 @@ function queueReasonOf(r: any, b: TaskBatch): QueueReason | null {
  * (`description_waits`), the single-row paths carry all of it.
  */
 function waitFieldsOf(r: Record<string, any>, // allow-any: a raw SQL row
-   b: TaskBatch, description: string | null): { waitOnPerson?: WaitOnPerson } {
+   b: TaskBatch, description: string | null): { waitOnPerson?: WaitOnPerson; reviewPlace?: CardReviewPlace } {
+    // In review ONE decision answers for both fields.
+    const reading = b.reviewPlaces.get(r.id);
+    if (reading) return { reviewPlace: reading.place, ...(reading.wait ? { waitOnPerson: reading.wait } : {}) };
     const w = waitOnPerson({
       status: r.status,
       stage: r.stage,
@@ -312,12 +332,18 @@ function waitFieldsOf(r: Record<string, any>, // allow-any: a raw SQL row
       dispatch_state: r.dispatch_state,
       dispatch_error: r.dispatch_error,
       awaitingAnswer: b.awaiting.has(r.id),
+      openQuestion: b.questions.get(r.id)?.open[0]?.question,
       reviewAt: r.review_at,
       lastPassAt: r.ai_review_reminded_at,
       reviewIntervalMinutes: b.reviewMinutes.get(r.project_id) ?? 0,
       reviewVerdictPerson: !!r.ai_review_person_commit && r.ai_review_person_commit === r.delivery_commit,
     }, (b.comments.get(r.id) ?? []).map((c) => ({ content: c.content, kind: c.kind, author: c.author, messageId: c.messageId })), { ownerNames: b.owners });
     return w ? { waitOnPerson: w } : {};
+  }
+
+/** Only what there is: most cards ask nothing, and the list travels whole. */
+function questionFieldsOf(q: CardQuestions | undefined): Pick<Task, "openQuestions" | "owedAnswers"> {
+    return { ...(q?.open.length ? { openQuestions: q.open } : {}), ...(q?.owed.length ? { owedAnswers: q.owed } : {}) };
   }
 
 function mapRow(r: any, b: TaskBatch): Task {
@@ -498,6 +524,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       waitingOnCount: b.waitingOn.get(r.id) ?? 0,
       awaitingAnswer: b.awaiting.has(r.id),
       ...waitFieldsOf(r, b, description),
+      ...questionFieldsOf(b.questions.get(r.id)),
       queueReason: queueReasonOf(r, b),
       deliveryBranch: r.delivery_branch ?? null,
       deliveryCommit: r.delivery_commit ?? null,
@@ -606,7 +633,7 @@ function withSubtaskCounts(tasks: Task[]): Task[] {
     if (tasks.length === 0) return tasks;
     const ids = idParam(tasks.map((t) => t.id));
     const byParent = new Map<string, { total: number; done: number }>();
-    const rows = db.query(
+    const rows = keptStatement(db,
       `SELECT parent_task_id AS pid,
               COUNT(*) AS total,
               SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done
@@ -620,7 +647,7 @@ function withSubtaskCounts(tasks: Task[]): Task[] {
     // says it, and the Review count adds it to the roots (Kanban equals Plan).
     const reviewByParent = new Map<string, number>();
     try {
-      const reviewRows = db.query(
+      const reviewRows = keptStatement(db,
         `WITH RECURSIVE d(root, id) AS (
            SELECT parent_task_id, id FROM tasks
             WHERE parent_task_id IN (SELECT value FROM json_each(?)) AND archived = 0
@@ -636,7 +663,7 @@ function withSubtaskCounts(tasks: Task[]): Task[] {
     // Human message count per task: comments the user sent (kind='comment'),
     // excluding the AI/agent, system notes and auto status events.
     const byTask = new Map<string, number>();
-    const mrows = db.query(
+    const mrows = keptStatement(db,
       `SELECT task_id AS tid, COUNT(*) AS n
          FROM task_comments
         WHERE task_id IN (SELECT value FROM json_each(?))
@@ -659,7 +686,7 @@ function withSubtaskCounts(tasks: Task[]): Task[] {
     // rowid, the order that lookup read them in.
     const byActor = new Map<string, { personName: string | null; deviceName: string | null }>();
     try {
-      const arows = db.query(
+      const arows = keptStatement(db,
         `WITH guest AS MATERIALIZED (
            SELECT rowid AS rid FROM task_comments
             WHERE task_id IN (SELECT value FROM json_each(?)) AND author LIKE 'guest:%'

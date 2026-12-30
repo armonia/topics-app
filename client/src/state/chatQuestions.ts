@@ -23,7 +23,7 @@ export const NO_QUESTIONS: QuestionCount = { open: 0, blocking: 0 };
 /** The chats with a question, the ones whose agent is stopped first. Archived and unknown chats never count. */
 export function questionsByChat(
   /** The chats of the questions still to answer (`useQuestionsToAnswer`). */
-  asked: readonly { question: { topicId: string } }[],
+  asked: readonly { question: { topicId: string; taskId?: string; question?: string } }[],
   rows: AttentionRows,
   isLive: (topicId: string) => boolean,
   /** The board's cards: a card's agent stops on the `task:` subject, not on its chat's. */
@@ -40,6 +40,8 @@ export function questionsByChat(
     if (row.subject.startsWith(TOPIC_SUBJECT_PREFIX)) add(row.subject.slice(TOPIC_SUBJECT_PREFIX.length), 'blocking');
     else if (row.subject.startsWith(TASK_SUBJECT_PREFIX)) {
       const id = row.subject.slice(TASK_SUBJECT_PREFIX.length);
+      // The card is lit by a question its agent did not stop on: that one is in the list already.
+      if (asked.some(({ question }) => question.taskId === id && question.question === row.detail)) continue;
       add(cards.find((c) => c.id === id)?.assignedTopicId, 'blocking');
     }
   }

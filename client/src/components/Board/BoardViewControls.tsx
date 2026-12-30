@@ -9,21 +9,22 @@ import { useRef, type ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
 import { BOARD_DENSITIES, type BoardDensity, type BoardGroupBy } from './boardGeometry';
 import { groupKeysFor } from './boardGrouping';
-import { TOOLBAR_CONTROL_H, TOOLBAR_ICON_W } from './constants';
+import { TOOLBAR_CONTROL_H, toolbarGlyphClass } from './constants';
 import { Select } from '../Shared/Select';
 import { COLUMNS_MODES, type ColumnsMode } from './columnsMode';
 import { DETAIL_LEVELS, type DetailLevel } from './detailLevel';
 import { densityStopForDrag, densityStopForPress } from './densityStops';
+import '../../lib/i18n-card-words';
 
 const VIEW_ICON = { grid: SquareKanban, list: List, table: Table2, plan: UsersRound, workflow: Workflow } as const;
 
 /** ONE selector with the five views, each with its name and a tooltip that says what it shows. Arrow keys move along it (a radio group). */
-export function ViewSelector({ value, onChange }: { value: DetailLevel; onChange: (next: DetailLevel) => void }) {
+export function ViewSelector({ value, onChange, named = false }: { value: DetailLevel; onChange: (next: DetailLevel) => void; named?: boolean }) {
   const tr = useT();
   return (
     <div
       role="radiogroup" data-testid="board-view-selector" aria-label={tr('board.view.label')}
-      className="mx-0.5 flex shrink-0 items-center gap-px rounded bg-black/5 dark:bg-white/5"
+      className={named ? 'flex w-full flex-wrap gap-1' : 'mx-0.5 flex shrink-0 items-center gap-px rounded bg-black/5 dark:bg-white/5'}
       onKeyDown={(e) => {
         const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
         if (!step) return;
@@ -41,7 +42,7 @@ export function ViewSelector({ value, onChange }: { value: DetailLevel; onChange
             data-testid={`board-view-${level}`} title={tr(`board.view.${level}Title`)} aria-label={tr(`board.view.${level}`)}
             onClick={() => onChange(level)}
             className={`flex ${TOOLBAR_CONTROL_H} items-center gap-1 rounded px-1.5 text-compact leading-4 coarse:min-w-11 coarse:justify-center ${on ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
-          ><Icon className="h-3.5 w-3.5" aria-hidden="true" /><span className="hidden @7xl:inline">{tr(`board.view.${level}`)}</span></button>
+          ><Icon className="h-3.5 w-3.5" aria-hidden="true" /><span className={named ? '' : 'hidden @min-wide-bar:inline'}>{tr(`board.view.${level}`)}</span></button>
         );
       })}
     </div>
@@ -111,7 +112,7 @@ export function DensitySlider({ value, onChange }: { value: BoardDensity; onChan
       onPointerUp={() => { dragAt.current = null; }}
       onPointerCancel={() => { dragAt.current = null; }}
       // `touch-none`: a finger moving on the knob drags it instead of scrolling the toolbar.
-      className={`mx-0.5 flex ${TOOLBAR_CONTROL_H} shrink-0 cursor-pointer touch-none select-none items-center gap-1 rounded px-1 text-app-text-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary coarse:min-h-11`}
+      className={`mx-0.5 flex ${TOOLBAR_CONTROL_H} shrink-0 cursor-pointer touch-none select-none items-center gap-1 rounded px-1 text-app-text-secondary coarse:min-h-11`}
     >
       <span aria-hidden="true" title={tr('board.density.less')} className="grid place-items-center hover:text-app-text"><Equal className="h-3.5 w-3.5" /></span>
       <span ref={track} className="relative flex h-4 w-10 items-center">
@@ -130,7 +131,7 @@ export function DensitySlider({ value, onChange }: { value: BoardDensity; onChan
 }
 
 // h-6 like every other control of the bar; the shared Select's own vertical padding is cancelled.
-const selectClass = `${TOOLBAR_CONTROL_H} min-w-0 max-w-32 shrink !py-0 text-compact`;
+const selectClass = `${TOOLBAR_CONTROL_H} min-w-0 max-w-32 shrink max-xl:max-w-48 !py-0 text-compact`;
 
 /** «Group by» and, once the first is chosen, «then by»: two levels at most. */
 export function GroupSelectors({ view, hasProjects, groupBy, thenBy, onGroupBy, onThenBy, commands }: {
@@ -164,22 +165,23 @@ export function GroupSelectors({ view, hasProjects, groupBy, thenBy, onGroupBy, 
   </>;
 }
 
-export function DoneToggle({ showDone, onShowDone }: { showDone: boolean; onShowDone: (next: (v: boolean) => boolean) => void }) {
+export function DoneToggle({ showDone, onShowDone, named = false }: { showDone: boolean; onShowDone: (next: (v: boolean) => boolean) => void; named?: boolean }) {
   const tr = useT();
   return (
     <button
       type="button" data-testid="board-done-toggle" aria-pressed={showDone}
       onClick={() => onShowDone((v) => !v)}
-      className={`grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded ${showDone ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
+      className={`${toolbarGlyphClass(named)} shrink-0 ${showDone ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
       title={tr(showDone ? 'board.toolbar.done.hide' : 'board.toolbar.done.show')}
-    ><CheckCircle2 className="h-3.5 w-3.5" /></button>
+      aria-label={named ? tr('board.toolbar.done.show') : undefined}
+    ><CheckCircle2 className="h-3.5 w-3.5" />{named && tr('board.toolbar.done.label')}</button>
   );
 }
 
 const COLUMNS_ICON = { split: Columns3, single: RectangleVertical } as const;
 
 /** «Columns»: the status columns side by side, or ONE column holding every status. A toggle that shows the mode it leads to. */
-export function ColumnsToggle({ value, onChange }: { value: ColumnsMode; onChange: (next: ColumnsMode) => void }) {
+export function ColumnsToggle({ value, onChange, named = false }: { value: ColumnsMode; onChange: (next: ColumnsMode) => void; named?: boolean }) {
   const tr = useT();
   const next = COLUMNS_MODES[(COLUMNS_MODES.indexOf(value) + 1) % COLUMNS_MODES.length]!;
   const Icon = COLUMNS_ICON[value];
@@ -188,7 +190,7 @@ export function ColumnsToggle({ value, onChange }: { value: ColumnsMode; onChang
       type="button" data-testid="board-columns-toggle" data-columns={value} aria-pressed={value === 'single'}
       aria-label={tr('board.columns.label')} title={`${tr('board.columns.label')}: ${tr(`board.columns.${value}`)} (${tr(`board.columns.${next}Title`)})`}
       onClick={() => onChange(next)}
-      className={`grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded ${value === 'single' ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
-    ><Icon className="h-3.5 w-3.5" aria-hidden="true" /></button>
+      className={`${toolbarGlyphClass(named)} shrink-0 ${value === 'single' ? 'bg-black/10 dark:bg-white/15 text-primary' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
+    ><Icon className="h-3.5 w-3.5" aria-hidden="true" />{named && tr('board.columns.singleLabel')}</button>
   );
 }

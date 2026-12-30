@@ -25,10 +25,13 @@ export const ERROR_STATUS: Record<string, number> = {
   // look at, so it delivers with a preview. 409 like the other review gates:
   // the delivery is refused for its state, not for a missing permission.
   review_needs_preview: 409,
+  review_needs_published_branch: 409,
   // The task was taken away from the agent (park/requeue): 409 like the other
   // ownership refusals, not 403. This is not a permissions problem, it is a
   // state that changed underneath in the meantime.
   task_not_yours: 409,
+  // The card is already parked on another mail wait, and holds one at a time.
+  already_waiting: 409,
   // The card was closed by a human: reopening it would override that decision.
   // 409 like the other state refusals, not 403. It is not a missing permission,
   // it is a decision that already exists on the card.

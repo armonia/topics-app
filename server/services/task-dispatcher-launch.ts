@@ -9,6 +9,7 @@ import { DEFAULT_RETRY_CAP, DEFAULT_AUTO_EFFORT, ATTEMPT_STATS_DEADLINE_MS, with
 import { isNodeMirror } from "./node-child-run";
 import { resolveFreeSelection } from "./task-dispatcher-free";
 import type { DispatcherCtx } from "./task-dispatcher-context";
+import { NEVER_STARTED } from "./worktree-manager";
 
 export function createLaunch(ctx: DispatcherCtx) {
   const { attemptCap, beginDelegated, clock, delegatedPolicy, deps, log, noCheckExemptions, recordDelegated } = ctx.core;
@@ -73,6 +74,7 @@ export function createLaunch(ctx: DispatcherCtx) {
     let carriedUncommitted: string[] = [];
     let carriedConflict: string[] = [];
     let freshReason: string | null = null;
+    let cardNote: string | null = null;
     // LO STORICO DEL TENTATIVO. `task_attempts` esisteva con diciannove colonne
     // e ZERO righe: la scriveva solo il fan-out, e il dispatch normale — cioe'
     // la quasi totalita' dei lanci — non lasciava traccia. Il costo si e' visto
@@ -205,7 +207,7 @@ export function createLaunch(ctx: DispatcherCtx) {
         if (!agentCwd) {
           ctx.queue.releaseAndEmit({
             taskId, requeue: false, parkState: CHIP_BLOCKED,
-            reason: `Auto-dispatch fermato: l'agente "${task.agentId}" non è nel registro.`, // allow-italian: text a person reads
+            reason: `Avvio automatico fermato: l'agente "${task.agentId}" non è nel registro.`, // allow-italian: text a person reads
           });
           return;
         }
@@ -220,7 +222,7 @@ export function createLaunch(ctx: DispatcherCtx) {
             requeue: false,
             parkState: CHIP_BLOCKED,
             reason:
-              "Auto-dispatch fermato: worktree richiesto ma il progetto non è un repo git registrato. " +
+              "Avvio automatico fermato: worktree richiesto ma il progetto non è un repo git registrato. " +
               "Disattiva 'worktree isolato' nelle impostazioni del board per eseguire in-place.",
           });
           return;
@@ -238,6 +240,7 @@ export function createLaunch(ctx: DispatcherCtx) {
         carriedUncommitted = carried.uncommitted ?? [];
         carriedConflict = carried.mergeConflict ?? [];
         freshReason = carried.freshReason ?? null;
+        cardNote = carried.cardNote ?? null;
         if (ctx.hold.deferHeldLaunch(task, chosenModel)) {
           await releaseDeferredWorktree(carried, (id) => ctx.fanout.cleanupWorktree(id, { preserveWork: true }));
           return;
@@ -252,7 +255,10 @@ export function createLaunch(ctx: DispatcherCtx) {
         try { deps.svc.addComment({ taskId, author: "system", content: `${pinFallbackNote} Modello partito: ${started}.` }); } catch { /* the note never blocks the launch */ }
       }
 
-      let kickoff = ctx.kickoff.buildKickoff(task);
+      if (cardNote) try { deps.svc.addComment({ taskId, author: "system", content: cardNote }); } catch { /* the note never blocks the launch */ }
+
+      // Answered while the card had no agent: the new one starts with the answer.
+      let kickoff = ctx.resume.withOwedAnswers(task.id, ctx.kickoff.buildKickoff(task)).message;
       if (carriedBranch) kickoff = carryOverKickoffNote(carriedBranch, carriedUncommitted) + kickoff;
       if (carriedBranch && carriedConflict.length) kickoff = mergeConflictNote(carriedBranch, task.baseBranch || "main", carriedConflict) + "\n\n" + kickoff;
       else if (freshReason) kickoff = freshStartKickoffNote(freshReason) + kickoff;
@@ -524,6 +530,10 @@ export function createLaunch(ctx: DispatcherCtx) {
       // nato, si chiude come fallito invece di restare `running` per sempre —
       // una riga eternamente in corso e' peggio di nessuna riga, perche'
       // `runningCount` la conta e il fan-out gate ci crede.
+      if (!attemptId && isCreationNeverStarted(err)) {
+        ctx.queue.releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true, reason: `La cartella di lavoro è rimasta in fila dietro una creazione bloccata: rimesso in coda, il tentativo non conta. Motivo: ${startErrorText(err)}` });
+        return;
+      }
       if (attemptId && attemptStore) {
         try { attemptStore.finish(attemptId, { state: "failed", error: err instanceof Error ? err.message : String(err) }); }
         catch { /* la traccia non fa fallire il recupero */ }
@@ -564,6 +574,15 @@ export function createLaunch(ctx: DispatcherCtx) {
     }
   }
   return { launch };
+}
+
+/**
+ * The worktree was given up while it waited behind a stuck creation: nothing of
+ * this card ever ran (`NEVER_STARTED` in the worktree manager).
+ */
+function isCreationNeverStarted(err: unknown): boolean {
+  const text = err instanceof Error ? err.message : String(err);
+  return text.includes(NEVER_STARTED);
 }
 
 /** `resolveBranchBaseRef`'s refusal: the branch a run must start from is not on origin. */

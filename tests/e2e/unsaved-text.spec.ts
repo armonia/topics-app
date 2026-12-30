@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
-import { closeAsked, openAsked, openWindow, shot, tabOf } from "./helpers/two-windows";
+import { calls, closeAsked, openAsked, openWindow, shot, tabOf } from "./helpers/two-windows";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -81,11 +81,10 @@ async function showFile(page: Page, tab = FILE_TAB): Promise<void> {
 const isKept = (page: Page, text: string) =>
   page.evaluate((t) => Object.values({ ...localStorage }).some((v) => v.includes(t)), text);
 /** Read, and past the question of who holds its unsaved text. */
-const ready = (page: Page) => expect(editorOf(page)).toHaveAttribute("contenteditable", "true", { timeout: 15_000 });
+const ready = (page: Page) => expect(editorOf(page)).not.toHaveAttribute("aria-readonly", "true", { timeout: 15_000 });
 
-/** Typed at the end of the file on show, once it can be written in. */
+/** Typed at the end of the file on show: an editor on screen takes every letter. */
 async function type(page: Page, text: string): Promise<void> {
-  await expect(editorOf(page)).toHaveAttribute("contenteditable", "true");
   await editorOf(page).click();
   await page.keyboard.press("Meta+ArrowDown");
   await page.keyboard.type(text);
@@ -289,6 +288,32 @@ test("the window goes the moment after the last key, and the app quits: the text
   await shot(back, "restored-1440");
 });
 
+for (const changed of [false, true]) test(`letters typed while the file is still being read stay${changed ? ", and a file changed meanwhile asks" : ""}`, async ({ context }) => {
+  const main = await openMain(context);
+  await showFile(main);
+  await tearOff(main, FILE_TAB);
+  // The new window draws the copy kept on the device, and its reading of the file is held.
+  let answer = () => {};
+  const held = new Promise<void>((go) => { answer = go; });
+  await context.route(/\/api\/files\/content/, async (route) => { await held; await route.continue(); });
+  const { page: torn } = await openAsked(context, main);
+  await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
+  await editorOf(torn).click();
+  await torn.keyboard.press("Meta+ArrowDown");
+  await torn.keyboard.type("ulti");
+  if (changed) writeFileSync(FILE, "scritta da un agente\n");
+  const read = torn.waitForResponse(/\/api\/files\/content/);
+  answer();
+  await (await read).finished();
+  await expect(editorOf(torn)).not.toHaveAttribute("aria-readonly", "true");
+  await torn.keyboard.type("ma riga prima di uscire");
+  await expect(editorOf(torn)).toContainText("Prima rigaultima riga prima di uscire");
+  const notice = torn.getByTestId("unsaved-notice");
+  if (changed) await expect(notice).toHaveAttribute("data-kind", "conflict");
+  else await expect(notice).toHaveCount(0);
+  expect(readFileSync(FILE, "utf8")).toBe(changed ? "scritta da un agente\n" : ON_DISK);
+});
+
 test("a file closed with its text unsaved gives it back when it opens again, until it is thrown away", async ({ context, request }) => {
   await withTwin(request);
   const main = await openMain(context);
@@ -298,7 +323,8 @@ test("a file closed with its text unsaved gives it back when it opens again, unt
   await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
   await type(torn, "da non perdere");
   await torn.keyboard.press("Meta+w");
-  await expect(tabOf(torn, FILE_TAB)).toHaveCount(0);
+  // Its last tab stays drawn until the window is gone (WINDOW-10): what says it is closed is the window asking to be.
+  await expect.poll(async () => (await calls(torn, "window_close_self")).length).toBeGreaterThan(0);
   await closeAsked(main, torn, spaceId);
   await inProject(main, TWIN_TAB).click();
   await expect(editorOf(main)).toContainText("da non perdere", { timeout: 15_000 });

@@ -120,6 +120,12 @@ ports! {
     fn svc_set_delivery_branch(task_id, branch);
     fn svc_record_landing_state(input);
     fn svc_begin_deploy(input);
+    /// `readGivenAnswers(raw) !== null` (`services/card-answers.ts`).
+    fn answers_are_given(raw);
+    /// `questionsAnswered(db, taskId, given)` (`services/card-questions.ts`): the questions, or `null` when one is no longer open.
+    fn svc_questions_answered(task_id, given);
+    /// `recordAnswers(db, given, commentId)`: the id its comment takes, or `null` when somebody answered first.
+    fn svc_record_answers(task_id, given);
     fn svc_propose_deploy(input);
     fn svc_finish_deploy(input);
     fn svc_assert_archivable(input);
@@ -160,6 +166,8 @@ ports! {
     fn dispatcher_on_enter_review(task_id);
     /// `dispatcher.resume(id, message, opts)`: STARTS it and returns, never waits for the turn.
     fn dispatcher_resume(task_id, message, opts);
+    /// `dispatcher.deliverAnswers(id)`: STARTS it and returns.
+    fn dispatcher_deliver_answers(task_id);
     /// `dispatcher.deferWait(id, reason, minutes, by, deadline, untilTaskId)`.
     fn dispatcher_defer_wait(task_id, reason, minutes, by, deadline, until_task_id);
     /// `cancelRemoteRun`: STARTS the cancel of the run on another machine and returns.
@@ -191,9 +199,6 @@ ports! {
     /// `stopCardProcesses`, `teardownPreview`, `stopTopicProcesses`, `after_delivery` and
     /// `prepare_preview` of a fan-out pick are started by the port, which returns at once.
     fn stop_card_processes(card_id);
-    fn stop_topic_processes(topic_id);
-    /// `stopChatProcesses`: what a chat's commands left running. Started, not awaited.
-    fn stop_session_processes(session_key);
     fn teardown_task_browser_state(task_id);
     fn teardown_preview(task_id);
     /// `opts.stepTimeoutMs`, `null` for the default.
@@ -210,6 +215,8 @@ ports! {
     fn task_stray_branches(task_id, timeout_ms);
     fn task_work_ref(task_id, timeout_ms);
     fn task_publish_branch(task_id, timeout_ms);
+    /// `svc.unpublishedDelivery`: the refusal, `null` or `"timeout"`.
+    fn task_unpublished_delivery(task_id, project_id, summary, timeout_ms);
     fn task_worktree_dirt_probe(task_id, timeout_ms);
     fn task_has_branch_attempt(task_id);
     fn task_released_delivery_safe(task_id, project_id, timeout_ms);
@@ -248,7 +255,9 @@ ports! {
     // ── Topics, streams, stores (`ctx`) ──
     fn topic_by_session_key(session_key);
     fn topic_by_id(topic_id);
-    fn archive_topic(topic);
+    /// `archiveTopicFully` for a discarded attempt, under the `attempt-reap` reason,
+    /// with its turn checkpoints: every step of an archive, never a list of its own.
+    fn archive_topic_fully(topic_id);
     fn stream_of(session_key);
     fn message_by_id(message_id);
     /// `ctx.isStreaming(sk)?.messageId ?? null`.
@@ -336,8 +345,6 @@ ports! {
     fn capture_delivery(task_id);
     /// `captureDelivery` bounded to `ms`: `false` while it is still running.
     fn capture_delivery_within(task_id, ms);
-    fn set_closed_topic(topic_id);
-    fn record_retirement(topic_id, at);
     fn clamp_leg_ms(raw);
     fn run_checks_gate(task_id, project_id, leg_ms);
     fn remember_delivery(task_id, pathname, body);

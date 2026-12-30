@@ -52,6 +52,7 @@ import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort, type GithubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
+import { takenBackOnMain, WORK_UNCLEAR } from "./work-on-main";
 import { contentProof, type OnMainProof } from "./task-landing-content-proof";
 import { mergeQueueHold, readCardPullRequest, type CardPullRequestReader, type EjectionPorts, type Rearm } from "./card-pull-request";
 import { landViaPullRequest, MERGE_GROUP_RED_INSTRUCTION, requeueNote } from "./land-via-pull-request";
@@ -114,7 +115,7 @@ export type AutoMergeResult =
        */
       realignConflict?: { behind: number; files: string[] };
     }
-  | { status: "nothing"; branch: string; deliveryDrift?: string | null; onMain?: OnMainProof }
+  | { status: "nothing"; branch: string; deliveryDrift?: string | null; onMain?: OnMainProof; emptyAgainstMain?: boolean; undoneOnMain?: boolean }
   | { status: "skipped"; reason: string; code?: LandSkipCode; /** A sentence for the card's thread even though nothing failed (a pull request put back in the merge queue). */ note?: string };
 
 /**
@@ -130,7 +131,7 @@ export type AutoMergeResult =
  */
 export type LandSkipCode =
   /** Niente worktree/branch: non c'era proprio niente da atterrare. L'unico che lascia la card chiusa. */
-  | "no-branch"
+  | "no-branch" | "work-unclear"
   /** Il branch non esiste più o non è confrontabile con l'integrazione. */
   | "branch-missing"
   /** The integration branch exists neither locally nor on origin: nothing to compare the card with. Not the card's fault. */
@@ -1305,6 +1306,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       if (choice.code === "no-branch" && sha) {
         const missing = repo ? await notOnMain(repo, sha, await comparableMain(repo, deps.defaultBranchOf?.(repo) ?? "main"), declared?.branch?.trim() || delivery?.branch?.trim() || undefined) : `il checkout del progetto non si trova, quindi non so se il commit \`${sha.slice(0, 8)}\` sia su main`;
         if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
+        // A reverted commit is still an ancestor of main: "no branch" would close the card without its code.
+        const taken = repo ? await takenBackOnMain(runGit, repo, sha, await comparableMain(repo, deps.defaultBranchOf?.(repo) ?? "main")) : null;
+        if (taken === "unclear") return { status: "skipped", code: "work-unclear", reason: WORK_UNCLEAR };
+        if (taken) return { status: "nothing", branch: declared?.branch?.trim() || delivery?.branch?.trim() || "", undoneOnMain: true };
       }
       return { status: "skipped", code: choice.code, reason: choice.reason };
     }
@@ -1329,7 +1334,14 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       const sha = delivery?.commit?.trim() ?? "";
       const missing = sha ? await notOnMain(repoPath, sha, mainRef, branch) : null;
       const onMain = missing ? await contentProof(runGit, repoPath, sha, mainRef, taskId) : null;
-      return missing && !onMain ? { status: "skipped", code: "not-on-main", reason: missing } : { status: "nothing", branch, deliveryDrift: drift, ...(onMain && { onMain }) };
+      if (missing && !onMain) return { status: "skipped", code: "not-on-main", reason: missing };
+      // Ancestry outlives a revert (`change-undone.ts`): such a commit is neither empty nor landed.
+      const taken = sha && !onMain ? await takenBackOnMain(runGit, repoPath, sha, mainRef) : null;
+      if (taken === "unclear") return { status: "skipped", code: "work-unclear", reason: WORK_UNCLEAR };
+      if (taken) return { status: "nothing", branch, deliveryDrift: drift, undoneOnMain: true };
+      // Verified against main itself, never deduced from the empty merge: a delivery with no commit proves nothing.
+      const empty = !!sha && ((await commitIsIn(repoPath, sha, mainRef, { runGit })) === true || await branchContentIsOnMain(repoPath, sha, mainRef, runGit));
+      return { status: "nothing", branch, deliveryDrift: drift, ...(onMain && { onMain }), ...(empty && { emptyAgainstMain: true }) };
     }
 
     /** The full sha the bar measured (`noRealign` only), set by the pin check below. The merge takes THIS, never the branch name: a name is read again at the merge. */

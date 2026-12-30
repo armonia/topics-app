@@ -26,6 +26,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/auth/account": "owner",
   "POST /api/auth/account/code": "owner",
   "POST /api/auth/account/verify": "owner",
+  // server/routes/agent-config.ts
+  "POST /api/agent-config/chat": "owner",
+  "POST /api/agent-config/job": "owner",
+  "POST /api/agent-config/persona": "owner",
+  "POST /api/agent-config/route": "owner",
   // server/routes/agents.ts
   "POST /api/agents": "owner",
   // server/routes/app-settings.ts
@@ -109,6 +114,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/sessions/:sessionKey/move-chat": "agent",
   "POST /api/topics/:id/move": "owner",
   "PUT /api/sessions/:sessionKey/move-grant": "owner",
+  // server/routes/delete-chat.ts
+  "POST /api/topics/:id/deletion": "owner",
   // server/routes/chat.ts
   "POST /api/chat": "owner",
   // server/routes/checkpoints.ts
@@ -265,6 +272,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   // server/routes/history.ts
   "POST /api/history-find": "owner",
   "POST /api/history-prompts": "owner",
+  // Reads a session's history, never writes.
+  "POST /api/history/*": "owner",
   // server/routes/hub.ts
   "POST /api/hub/attesa": "owner",
   // server/routes/license.ts
@@ -333,7 +342,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/nodes/worktrees/gc": "owner",
   // server/routes/nodes.ts
   "ANY /api/nodes/runs/:id": "owner",
+  "ANY /api/nodes/runs/:id/answers": "owner",
   "ANY /api/nodes/runs/:id/bundle": "owner",
+  "ANY /api/nodes/runs/:id/media": "owner",
   "DELETE /api/nodes/delegated-requests/:id": "public",
   "DELETE /api/nodes/delegated-requests/:id/owner-revoke": "owner",
   "DELETE /api/nodes/delegated-runs/:id": "agent",
@@ -345,6 +356,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/nodes/delegated-requests/:id/deny": "owner",
   "POST /api/nodes/delegated-runs": "agent",
   "POST /api/nodes/runs": "owner",
+  "POST /api/nodes/runs/:id/answers": "owner",
   // server/routes/notice-preferences.ts
   [String.raw`ANY /^\/api\/notifications\/preferences\/([^/]+)$/`]: "person",
   [String.raw`ANY /^\/api\/notifications\/test\/([^/]+)\/answer$/`]: "person",
@@ -397,6 +409,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "PATCH /api/plan/areas/:id": "owner",
   "PATCH /api/plan/milestones/:id": "owner",
   "POST /api/plan/areas": "owner",
+  "POST /api/plan/comments": "owner",
   "POST /api/plan/milestones": "owner",
   "POST /api/plan/sources": "owner",
   "PUT /api/plan/big-cards": "owner",
@@ -453,6 +466,10 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   // server/routes/static-files.ts
   "ANY /": "owner",
   "ANY /index.html": "owner",
+  // server/routes/tasks-board-feedback.ts
+  "POST /api/boards/:projectId/tasks/:taskId/answers": "owner",
+  "POST /api/boards/:projectId/tasks/:taskId/comments": "owner",
+  "POST /api/boards/:projectId/tasks/:taskId/review": "owner",
   // server/routes/tasks-board-settings.ts
   "PATCH /api/boards/:projectId/settings": "owner",
   "PUT /api/boards/:projectId/reconciler": "owner",
@@ -465,7 +482,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/boards/:projectId/intake/suggest": "owner",
   "POST /api/boards/:projectId/scheduled-cards": "owner",
   "POST /api/boards/:projectId/tasks": "owner",
-  "POST /api/boards/:projectId/tasks/:taskId/comments": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/deploy": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/land": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/merge": "owner",
@@ -473,7 +489,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/boards/:projectId/tasks/:taskId/preview": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/restore": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/retitle": "owner",
-  "POST /api/boards/:projectId/tasks/:taskId/review": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/start-anyway": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/stop": "owner",
   // server/routes/tasks-checks-delivery.ts
@@ -635,7 +650,6 @@ export const INDIRECT_ACCESS: Readonly<Record<string, readonly [Caller | "none",
   [String.raw`server-rs/src/files_slice.rs :: router.route(path, on(*method, move |ctx: Ctx, req: Request| answer(shared, ctx, req)))`]: ["owner", "the file routes of Bun, behind the same gate"],
   [String.raw`server-rs/src/metering_slice.rs :: .fold(Router::new(), |router, path| router.route(path, get(answer)))`]: ["none", "reads only"],
   [String.raw`server-rs/src/tasks_api_slice.rs :: router.route(path, on(filter, move |ctx: Ctx, req: Request| answer(api, ctx, req)))`]: ["owner", "the task routes of Bun, behind the same gate"],
-  [String.raw`server/routes/agent-config.ts :: if (method !== "POST") return null;`]: ["owner", "POST /api/agent-config/{chat,job,persona,route}"],
   [String.raw`server/routes/agent-start-capabilities.ts :: if (method === "POST") {`]: ["owner", "POST /api/auth/agent-start-capabilities, owner role checked by the handler"],
   [String.raw`server/routes/agent-start-capabilities.ts :: if (method === "DELETE") {`]: ["owner", "DELETE /api/auth/agent-start-capabilities, owner role checked by the handler"],
   [String.raw`server/routes/free-router.ts :: if (method === "POST" && rest === "/import-keys") {`]: ["owner", "POST <free router>/import-keys"],

@@ -60,6 +60,8 @@ export interface AutomationsData {
   hubDown: boolean;
   /** jarvis-channels did not list the Jarvis jobs: their commands are off. */
   gatewayDown: boolean;
+  /** The Jarvis jobs are on screen: until then nobody knows which copies Jarvis runs. */
+  jobsListed: boolean;
   calendar: CalendarEntry[] | null;
   /** Who runs each dated reminder, by its key, from the hub's model. */
   fixing: ReadonlySet<string>;
@@ -81,8 +83,13 @@ export interface AutomationsData {
   fixFromRow(key: string): Promise<void>;
 }
 
-/** Nothing is read while the hub is not part of the installation (`enabled`). `describe` words the schedule of a Jarvis job the hub leaves out (a switched-off one). */
-export function useAutomationsData(enabled: boolean, describe?: (job: CronJob) => string | null): AutomationsData {
+/**
+ * Nothing of the hub is read while it is not part of the installation
+ * (`enabled`); the Jarvis jobs are read anyway when Topics holds a copy of one
+ * (`askJarvis`), since jarvis-channels answers without the hub. `describe`
+ * words the schedule of a Jarvis job the hub leaves out (a switched-off one).
+ */
+export function useAutomationsData(enabled: boolean, describe?: (job: CronJob) => string | null, askJarvis = false): AutomationsData {
   const summary = useHubLive().automations;
   const [model, setModel] = useState<AutomationsModel | null>(null);
   const [readAt, setReadAt] = useState<number | null>(null);
@@ -131,6 +138,12 @@ export function useAutomationsData(enabled: boolean, describe?: (job: CronJob) =
     void readSide();
     return () => { alive.current = false; };
   }, [enabled, readModel, readJobs, readSide]);
+
+  useEffect(() => {
+    if (enabled || !askJarvis) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once the copy is known: the state is set after the fetch resolves
+    void readJobs();
+  }, [enabled, askJarvis, readJobs]);
 
   // The hub pushes its summary only when it changes: a new one means the model changed too.
   const summaryData = summary?.data;
@@ -199,5 +212,5 @@ export function useAutomationsData(enabled: boolean, describe?: (job: CronJob) =
   const clearRefusal = useCallback(() => setRefusal(null), []);
   const clearFixRefusal = useCallback(() => setFixRefusal(null), []);
 
-  return { rows, model, readAt, hubDown, gatewayDown, calendar, fixing, ranAt, refusal, clearRefusal, fixRefusal, clearFixRefusal, retry, command, feedback, undo, fix, fixFromRow };
+  return { rows, model, readAt, hubDown, gatewayDown, jobsListed: jobs !== null, calendar, fixing, ranAt, refusal, clearRefusal, fixRefusal, clearFixRefusal, retry, command, feedback, undo, fix, fixFromRow };
 }

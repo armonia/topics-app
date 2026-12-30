@@ -232,13 +232,15 @@ export function harness(nodeOverrides: NodeFakeOptions = {}, depOverrides: Parti
     ...depOverrides,
   };
   const dispatcher = createTaskDispatcher(deps);
+  /** What the node says to answers for its live run; absent = a node with no such road. */
+  const answers = (answerRun: NonNullable<NonNullable<DispatcherDeps["node"]>["answerRun"]>): void => { fake.node.answerRun = answerRun; };
 
   // `auto` said out loud: the global preference of whoever runs the suite must not reach the body.
   svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true, dispatchFanOut: 1, language: "auto" });
   svc.setGlobalCap({ auto: false, max: 9 });
 
   return {
-    db, svc, dispatcher, worktrees, topics, turns, savedMedia,
+    db, svc, dispatcher, answers, worktrees, topics, turns, savedMedia,
     calls: fake.calls, created: fake.created, plantedWith: fake.plantedWith,
     advance: (ms: number) => { now += ms; },
     nowMs: () => now,

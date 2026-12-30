@@ -512,7 +512,7 @@ serie. Spenta, il ramo NON SHALL esserci; riaccesa, SHALL tornare senza ricarica
 
 #### Scenario: spegnere e riaccendere
 
-- **WHEN** spengo l'opzione in Vista
+- **WHEN** spengo l'opzione nella pagina Colonna
 - **THEN** il menu «+» non ha più il ramo, e riaccesa lo ritrova
 
 ### Requirement: LIVETERM-03 — Gli agenti pilotano gli stessi terminali

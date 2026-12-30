@@ -77,7 +77,7 @@ impl McpConnection for Mounted {
 
     async fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
         let args: Map<String, Value> = args.as_object().cloned().unwrap_or_default();
-        let answer = self.conn.call_tool(tool, &args).await.map_err(|e| e.to_string())?;
+        let answer = self.conn.call_tool(tool, &args, None).await.map_err(|e| e.to_string())?;
         let mut out = json!({ "content": answer.content });
         if let Some(images) = answer.images {
             out["images"] = serde_json::to_value(images).map_err(|e| e.to_string())?;
@@ -291,6 +291,7 @@ impl TopicsHandlers for TopicsTable {
                 name: t["name"].as_str().unwrap_or("").to_string(),
                 description: t["description"].as_str().unwrap_or("").to_string(),
                 input_schema: t["inputSchema"].clone(),
+                eager_input_streaming: false,
             })
             .collect()
     }

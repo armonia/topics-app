@@ -135,7 +135,7 @@ pub trait RelayHost: Send + Sync {
 /// The door back into the chat route for a `turn-end` hook
 /// (`GoalContinuation::resend` is one implementation).
 pub trait HookResend: Send + Sync {
-    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>>;
+    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str, asked_by: Option<Value>) -> PortFuture<'a, Result<(), String>>;
     fn log(&self, line: &str);
 }
 
@@ -524,6 +524,16 @@ pub trait AutoNameHost: Send + Sync {
     fn readable_answers(&self, content: &str) -> String;
     fn slugify(&self, name: &str) -> String;
     fn save_topic(&self, topic: &Value) -> Result<(), Thrown>;
+    /// Reads the topic, applies `change` and writes what it returns; `None`
+    /// writes nothing. A host with a shared database does it in one write, so no
+    /// rename lands between the read and the save.
+    fn rewrite_topic(&self, id: &str, change: impl FnOnce(Value) -> Option<Value> + Send + 'static) -> Result<Option<Value>, Thrown> {
+        let Some(topic) = self.topic_by_id(id).and_then(change) else { return Ok(None) };
+        self.save_topic(&topic)?;
+        Ok(Some(topic))
+    }
+    /// The names being asked right now, one set for the whole server.
+    fn naming_claims(&self) -> &crate::autoname::NamingClaims;
     fn broadcast(&self, frame: Value);
     fn now_ms(&self) -> i64;
     /// One completion by the topic's provider, purpose `chat-name`.

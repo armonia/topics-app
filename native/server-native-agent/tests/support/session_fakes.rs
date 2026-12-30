@@ -93,6 +93,14 @@ struct Table {
     exit_after: Option<Option<i64>>,
     refuse: Option<String>,
     no_pid: bool,
+    /// The next line dies with the socket it was written to.
+    lose_next: bool,
+    /// The spawn is acknowledged late, and the session unknown until then.
+    slow_spawn: bool,
+    /// The store cannot be read back: an attach replays nothing.
+    unreadable: bool,
+    /// How many times the sessions were listed.
+    listed: usize,
     unreachable: Option<String>,
 }
 
@@ -115,6 +123,18 @@ impl MemoryBroker {
         let mut t = self.0.lock().unwrap();
         t.refuse = None;
         t.no_pid = true;
+    }
+    pub fn lose_next_line(&self) {
+        self.0.lock().unwrap().lose_next = true;
+    }
+    pub fn slow_spawn(&self) {
+        self.0.lock().unwrap().slow_spawn = true;
+    }
+    pub fn unreadable(&self) {
+        self.0.lock().unwrap().unreadable = true;
+    }
+    pub fn listed(&self) -> usize {
+        self.0.lock().unwrap().listed
     }
     pub fn unreachable(&self, why: &str) {
         self.0.lock().unwrap().unreachable = Some(why.into());
@@ -204,6 +224,10 @@ impl Broker for MemoryBroker {
         self.0.lock().unwrap().sinks.remove(id);
     }
     async fn spawn(&self, id: &str, _request: SpawnRequest) -> Result<Option<u32>, SpawnError> {
+        let slow = self.0.lock().unwrap().slow_spawn;
+        if slow {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
         let mut t = self.0.lock().unwrap();
         if let Some(why) = &t.refuse {
             return Err(SpawnError::Refused(why.clone()));
@@ -218,6 +242,9 @@ impl Broker for MemoryBroker {
         let answer = {
             let mut t = self.0.lock().unwrap();
             t.lines.push(line.into());
+            if std::mem::take(&mut t.lose_next) {
+                return Ok(());
+            }
             let spec = line.starts_with("{\"v\":1");
             spec.then(|| t.answers.pop_front()).flatten().map(|a| (a, t.exit_after.take()))
         };
@@ -242,11 +269,11 @@ impl Broker for MemoryBroker {
     async fn attach_whole(&self, id: &str, offset: u64, _tries: Option<u32>) -> Result<Attached, String> {
         let (sink, bytes, attached) = {
             let mut t = self.0.lock().unwrap();
-            let sink = t.sinks.get(id).cloned();
-            let Some(s) = t.sessions.get_mut(id) else { return Ok(Attached { alive: false, missing: true, exit_code: None }) };
+            let sink = t.sinks.get(id).filter(|_| !t.unreadable).cloned();
+            let Some(s) = t.sessions.get_mut(id) else { return Ok(Attached { alive: false, missing: true, exit_code: None, end_offset: 0 }) };
             s.attached = true;
             let bytes = s.store.get(offset as usize..).unwrap_or_default().to_vec();
-            (sink, bytes, Attached { alive: s.alive, missing: false, exit_code: s.exit_code })
+            (sink, bytes, Attached { alive: s.alive, missing: false, exit_code: s.exit_code, end_offset: s.store.len() as u64 })
         };
         if let Some(sink) = sink.filter(|_| !bytes.is_empty()) {
             sink.on_data(&bytes, offset);
@@ -257,7 +284,8 @@ impl Broker for MemoryBroker {
         Ok(self.0.lock().unwrap().sessions.get(id).is_some_and(|s| s.alive))
     }
     async fn list(&self) -> Result<Vec<BrokerSession>, String> {
-        let t = self.0.lock().unwrap();
+        let mut t = self.0.lock().unwrap();
+        t.listed += 1;
         Ok(t.sessions.iter().map(|(id, s)| BrokerSession { id: id.clone(), alive: s.alive, end_offset: s.store.len() as u64, created_at: None }).collect())
     }
     fn on_reconnect(&self, hook: Box<dyn Fn() + Send + Sync>) -> Box<dyn FnOnce() + Send> {
@@ -508,7 +536,7 @@ impl EngineHost for Nothing {
     fn detect_user_input_request(&self, _: &str, _: &Value) -> Option<Value> {
         None
     }
-    fn extract_primary_tool_arg(&self, _: &str) -> Option<(String, String)> {
+    fn extract_partial_tool_args(&self, _: &str, _: &str) -> Option<serde_json::Map<String, Value>> {
         None
     }
     fn provider_held(&self) -> bool {

@@ -13,6 +13,8 @@ import { acquireHeavySlot, resolveHeavyBase } from "../../scripts/heavy-slot-cli
 import { availableMemGB } from "./dispatch-capacity";
 import { machineCpuPct } from "../lib/machine-cpu";
 import { machineCores } from "../lib/machine-cores";
+import { heldLine } from "../../shared/held-command";
+import { machineSimulatorWatch } from "./simulator-boot";
 
 function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
@@ -22,6 +24,7 @@ export function createDefaultHeavySlotBroker(): HeavySlotBroker {
   return createHeavySlotBroker({
     now: () => Date.now(),
     alive: pidAlive,
+    simulators: machineSimulatorWatch(),
     pressure: () => {
       // The contract tests compare one answer on every machine: a CI runner at 1.9 load per core would
       // answer "waiting" for as long as it is asked.
@@ -101,4 +104,21 @@ export async function acquireHeavySlotForCommand(opts: {
   }
   if (!first) return null;
   return { release: () => { void first.release(); } };
+}
+
+/** A wait in the heavy line shorter than this is not shown. */
+const QUEUE_SHOWN_AFTER_MS = 1_000;
+
+/** Waits for a place in the heavy line and, past a second, says so on the row: it reads "running" already. */
+export async function sayingItIsQueued<T>(place: Promise<T>, onOutput?: (tail: string) => void): Promise<T> {
+  if (!onOutput) return place;
+  const say = (tail: string) => { try { onOutput(tail); } catch { /* the viewer's problem, never the command's */ } };
+  const askedAt = Date.now();
+  let said = false;
+  const timer = setTimeout(() => { said = true; say(heldLine("queued", askedAt)); }, QUEUE_SHOWN_AFTER_MS);
+  try { return await place; }
+  finally {
+    clearTimeout(timer);
+    if (said) say("");
+  }
 }

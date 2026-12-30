@@ -3,11 +3,15 @@
 
 pub(in crate::wire::chat_api) mod host;
 mod extra;
+#[cfg(test)]
+mod name_tests;
 mod ports;
 mod respawn;
 pub(crate) use respawn::{post_closed_work, post_owed_changes, refresh_and_say_change};
 mod seed;
 mod slash;
+#[cfg(test)]
+mod create_tests;
 
 use std::sync::Arc;
 
@@ -126,6 +130,8 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
     let (head, body) = req.into_parts();
     let Ok(body) = axum::body::to_bytes(body, 16 * 1024 * 1024).await else { return Reply::error(413, "body too large") };
     let request = read(&head, &body);
+    // The thread of a chat is revalidated: whoever waits for an answer re-reads it every few seconds.
+    let held = (request.method == "GET" && request.path.ends_with("/messages")).then(|| request.header("if-none-match").map(String::from));
     let guest = head.extensions.get::<Caller>().filter(|c| c.role == Some(Role::Guest)).map(|c| c.device.clone().unwrap_or_default());
     let done = tokio::task::spawn_blocking(move || {
         let host = Host::new(&app, ctx);
@@ -154,6 +160,7 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
     match done {
         Ok((_, Some((status, why)))) => Reply::error(status, &why),
         Ok((Some(Answer { status, body: Body::Json(body) }), None)) if slash && status >= 400 => Reply::error(status, body["error"].as_str().unwrap_or_default()),
+        Ok((Some(Answer { status: 200, body: Body::Json(body) }), None)) if held.is_some() => Reply::conditional(&body, held.flatten().as_deref()),
         Ok((Some(answer), None)) => respond(answer),
         Ok((None, None)) => Reply::error(404, "Not found"),
         Err(error) => Reply::error(500, &error.to_string()),

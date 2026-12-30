@@ -426,6 +426,32 @@ export function TabLabel({
   );
 }
 
+/**
+ * A browser tab's words: the page's name, then its address in the quieter ink
+ * (BROWSER-TAB-ADDRESS-01). Short of room the address is the first to give, and
+ * under a few letters it leaves whole (`.tab-words`, index.css); the name is cut
+ * only after. Without an address there is no box at all.
+ */
+export function TabWords({ address, hint, grow, onClick, children }: {
+  address: string;
+  /** The name's own hint, on the address too: resting anywhere on the words says the whole address. */
+  hint?: string;
+  /** In the strip the words take the tab's width, in a title only their own. */
+  grow: boolean;
+  onClick?: (e: React.MouseEvent) => void;
+  children: ReactNode;
+}) {
+  if (!address) return children;
+  return (
+    <span className={`tab-words ${grow ? 'flex-1' : 'flex-initial'}`}>
+      {children}
+      <span data-testid="pane-tab-address" data-sheet-door="" title={hint} className={`truncate font-normal text-app-text-secondary ${onClick ? 'cursor-text' : ''}`} onClick={onClick}>
+        {address}
+      </span>
+    </span>
+  );
+}
+
 /** The label, or its field while the tab is being renamed. The text keeps its
  *  place, unseen, under the field: it gives the box its width, so nothing jumps
  *  as the field opens and a title's grows with what is typed. */

@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { NoticeSources } from '../components/System/NoticeSources';
+import { SystemNoticeBar } from '../components/System/SystemNoticeBar';
 import { ErrorBoundary } from '../components/Shared/ErrorBoundary';
 import { NewTabButton } from '../components/Shared/NewTabButton';
 import { openNewTab } from '../lib/openNewTab';
 import { SidebarStatusBar, MobileTransportBand } from '../components/Sidebar/SidebarStatusBar';
-import { MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
+import { MOBILE_BAR_HEIGHT, MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
 import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
-import type { useSidebarState } from '../hooks/useSidebarState';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import { useOnScreenKeyboard } from '../lib/onScreenKeyboard';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
@@ -30,14 +31,14 @@ interface AppSidebarProps {
   wsStatus: ReturnType<typeof useWebSocket>['status'];
   topicsError: string | null;
   onWSMessage: ReturnType<typeof useWebSocket>['onMessage'];
-  sidebar: ReturnType<typeof useSidebarState>;
   menuPreferences: ReturnType<typeof useMenuPreferences>;
-  splitLayoutAvailable: boolean;
   setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
   handleQuickCreateTopic: () => unknown;
   boardInFront: boolean;
+  /** Phone: the screen behind the drawer is a chat, which has no row of buttons (MOBILE-CHROME-17). */
+  chatInFront: boolean;
   handleMobileBoardToggle: () => void;
   waitingCount: number;
   /** The topic tree (or its skeleton), drawn inside the scrolling list slot. */
@@ -50,10 +51,10 @@ interface AppSidebarProps {
  */
 export function AppSidebar({
   sidebarRef, sidebarContentRef, isMobile, tabStrip, sidebarCollapsed, onToggleSidebar, sidebarWidth, floatingSplits,
-  topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
-  splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
+  topicsMenu, wsStatus, topicsError, onWSMessage, menuPreferences,
+  setSearchScope, setShowSearch, setShowChangelogFromMenu,
   handleQuickCreateTopic,
-  boardInFront, handleMobileBoardToggle, waitingCount, children,
+  boardInFront, chatInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
   const keyboardUp = useOnScreenKeyboard();
   // The foot floats over the end of the list, and its height changes with what
@@ -183,7 +184,9 @@ export function AppSidebar({
           // on the edge.
           paddingBottom: 0,
           [SIDEBAR_SCROLL_BOTTOM_PROPERTY as string]: isMobile
-            ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))'
+            // While the drawer is away its room stays the one it had: a chat takes
+            // the row off the screen, and a list left at its end would come back moved.
+            ? `calc(${sidebarCollapsed ? MOBILE_BAR_HEIGHT : 'var(--mobile-chrome-h, 0px)'} + var(--mobile-transport-h, 0px))`
             : 'var(--sidebar-foot-h, 0px)',
           // The ground of the header and of the foot is drawn as a tab: the rows' side inset, and a tab's
           // height inside the header's row (`.sidebar-float` in index.css).
@@ -222,14 +225,11 @@ export function AppSidebar({
             centre of the reload button landed on the search button. */}
         <div ref={footRef} className={isMobile ? 'contents' : 'sidebar-float sidebar-float-bottom bottom-0'}>
         {!isMobile && <span aria-hidden className={SIDEBAR_FLOAT_GROUND} />}
-        <div
-          data-update-slot
-          className="flex flex-shrink-0 flex-col gap-1.5 empty:hidden"
-          style={{
-            paddingInline: ROW_INSET,
-            paddingBottom: isMobile ? `calc(${ROW_INSET}px + var(${SIDEBAR_SCROLL_BOTTOM_PROPERTY}, 0px))` : ROW_INSET,
-          }}
-        />
+        {!isMobile && (
+          <div data-update-slot className="empty:hidden" style={{ paddingInline: ROW_INSET, paddingBottom: ROW_INSET }}>
+            {!sidebarCollapsed && <SystemNoticeBar />}
+          </div>
+        )}
 
         {/* THE FOOT OF THE COLUMN KEEPS THE IDENTITY, and nothing else.
 
@@ -247,19 +247,12 @@ export function AppSidebar({
         {!isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.identityBand">
           <SidebarStatusBar
-            wsStatus={wsStatus}
-            dataNotice={topicsError}
             // THE COMMANDS OF THE COLUMN COME DOWN HERE. On the desktop the
             // user card is the only door of the chrome: archived, view,
-            // panels, history, settings and the state of the machine live in
+            // history, settings and the state of the machine live in
             // its menu, not in a dropdown hanging off the title.
             commands={{
-              showArchived: sidebar.showArchived,
-              onToggleArchived: () => { sidebar.toggleShowArchived(); },
-              viewMode: sidebar.viewMode,
-              onViewModeChange: sidebar.setViewMode,
               preferences: menuPreferences,
-              splitLayoutAvailable,
               onOpenChangelog: (version) => setShowChangelogFromMenu(version),
             }}
           />
@@ -281,9 +274,12 @@ export function AppSidebar({
           the device that actually loses the network. Here they are outside the
           drawer, like the bottom row: visible without opening anything. The
           identity band stays desktop-only, which is the other half. */}
+      <ErrorBoundary fallbackMessageKey="crash.transportBand">
+        <NoticeSources wsStatus={wsStatus} dataNotice={topicsError} />
+      </ErrorBoundary>
       {isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.transportBand">
-          <MobileTransportBand wsStatus={wsStatus} dataNotice={topicsError} keyboardVisible={keyboardUp} drawerOpen={!sidebarCollapsed} />
+          <MobileTransportBand keyboardVisible={keyboardUp} drawerOpen={!sidebarCollapsed} />
         </ErrorBoundary>
       )}
 
@@ -298,6 +294,7 @@ export function AppSidebar({
         // be two different predicates, and between 768 and 1023 on touch the
         // row lit up over a desktop layout with its switch stuck one-way.
         mobile={isMobile}
+        hidden={chatInFront && sidebarCollapsed}
         // THE Profile PANE, no longer the Settings modal.
         //
         // It led to Settings → Profile, i.e. into a panel that opens

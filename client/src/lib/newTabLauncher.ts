@@ -143,8 +143,8 @@ async function openChat(target: Extract<NewTabTarget, { kind: 'chat' }>, seat: N
 }
 
 async function openTerminal(target: Extract<NewTabTarget, { kind: 'terminal' }>, seat: NewTabSeat): Promise<boolean> {
-  const { projectPath, agent, command, title } = target;
-  const body = buildTerminalSessionBody(agent, { cwd: projectPath, skipPermissions: at().skipPermissions });
+  const { projectPath, agent, command, title, cwd } = target;
+  const body = buildTerminalSessionBody(agent, { cwd: cwd ?? projectPath, skipPermissions: at().skipPermissions });
   const release = holdArrivals();
   try {
     const data = await createTerminalSession(body, at().toast, at().tr);

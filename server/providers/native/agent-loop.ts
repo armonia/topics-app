@@ -30,7 +30,7 @@ import { saturationHold, releaseHoldIfFreed } from "./usage-window";
 import { liftApiDownHold, providerHold } from "../../lib/provider-hold";
 import { CODING_TOOLS, executeTool, type ToolContext, type ToolResult, type ToolSpec } from "./tools";
 import { detectUserInputRequest } from "../ask-user-detector";
-import { PARTIAL_ARGS_EMIT_MS, extractPrimaryToolArg } from "../partial-tool-input";
+import { extractPartialToolArgs, partialArgsEvery, partialArgsLength, samePartialArgs } from "../partial-tool-input";
 import type { ProviderUsage } from "../types";
 import { decide, DEFAULT_AUTONOMY, turnTempDir, watchTurnCreations, type TurnScope } from "./permissions";
 import { worktreeRootDir } from "../../services/worktree-root";
@@ -596,7 +596,7 @@ async function streamOnce(
   const blocks: Block[] = [];
   const partialJson = new Map<number, string>();
   /** Per streaming tool block: when its primary argument was last looked at, and what went out. */
-  const partialArgs = new Map<number, { at: number; value?: string }>();
+  const partialArgs = new Map<number, { at: number; value?: Record<string, string | number> }>();
   /** Indexes of the reasoning blocks announced and not closed yet, to close the right one. */
   const openThinking = new Set<number>();
   /**
@@ -712,7 +712,7 @@ async function streamOnce(
               // only been ANNOUNCED. The turn is alive; the call has not started.
               if (block?.id) handler.onToolActivity?.(block.id);
               // THE COMMAND SHOWS WHILE IT IS WRITTEN, the way the CLI path
-              // does it (`claude-code.ts`): every 500 ms at most, the primary
+              // does it (`claude-code.ts`): every 50 ms at most, the primary
               // argument so far goes out as a PARTIAL update. Without it the
               // row read `Shell` and an empty `$ ` until `content_block_stop`:
               // 22 calls out of 62 in twenty minutes of live sampling
@@ -721,11 +721,11 @@ async function streamOnce(
               if (block?.id) {
                 const now = Date.now();
                 const seen = partialArgs.get(ev.index);
-                if (!seen || now - seen.at >= PARTIAL_ARGS_EMIT_MS) {
-                  const primary = extractPrimaryToolArg(partialJson.get(ev.index)!, { open: true });
-                  partialArgs.set(ev.index, { at: now, value: primary?.value ?? seen?.value });
-                  if (primary && primary.value !== seen?.value) {
-                    handler.onToolArgsUpdate?.(block.id, { [primary.key]: primary.value }, { partial: true });
+                if (!seen || now - seen.at >= partialArgsEvery(partialArgsLength(seen.value))) {
+                  const args = extractPartialToolArgs(String(block.name ?? ""), partialJson.get(ev.index)!);
+                  partialArgs.set(ev.index, { at: now, value: args ?? seen?.value });
+                  if (args && !samePartialArgs(seen?.value, args)) {
+                    handler.onToolArgsUpdate?.(block.id, args, { partial: true });
                   }
                 }
               }
@@ -1393,7 +1393,7 @@ export async function runAgentTurn(
       const bashCwd = t.name === "bash"
         ? resolve(opts.toolContext.workspace, String(bashInput.cwd ?? opts.toolContext.workspace))
         : undefined;
-      const verdict = decide(t.name!, bashInput, opts.autonomy ?? DEFAULT_AUTONOMY, bashCwd ? { ...turnScope, cwd: bashCwd } : turnScope);
+      const verdict = decide(t.name!, bashInput, opts.autonomy ?? DEFAULT_AUTONOMY, { ...turnScope, cwd: bashCwd ?? opts.toolContext.workspace });
       // THE USER'S HOOK SPEAKS AFTER THE PERMISSION, never instead of it
       // (HOOKS-02): a tool the verdict denied is not offered to the hook, and
       // a tool the verdict allowed can still be refused by the user's own
@@ -1429,7 +1429,7 @@ export async function runAgentTurn(
         : t.name === TOOL_SEARCH_NAME
           ? runToolSearch((t.input ?? {}) as Record<string, unknown>, (offeredTools?.() ?? []).filter((x) => isDeferrableTool(x.name)))
         : isMcpTool(t.name!)
-          ? await executeMcpTool(t.name!, (t.input ?? {}) as Record<string, unknown>)
+          ? await executeMcpTool(t.name!, (t.input ?? {}) as Record<string, unknown>, (tail) => handler.onToolUpdate?.(t.id!, tail))
           : opts.topics && isTopicsTool(t.name!)
             ? await executeTopicsTool(t.name!, (t.input ?? {}) as Record<string, unknown>, opts.topics, opts.signal)
             // The context is per CALL: the running output goes out under this

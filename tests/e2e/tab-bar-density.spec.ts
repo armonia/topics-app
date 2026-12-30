@@ -249,17 +249,26 @@ async function expectMode(page: Page, paneId: string, mode: string): Promise<Str
   return measureStrip(page, paneId);
 }
 
-test("DENS-01: a wide group keeps today's tab widths", async ({ page, request }) => {
+test("DENS-01: a wide group gives every tab its whole name", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
+  // Room for six whole names at the 320 px cap, the other cell included.
+  await page.setViewportSize({ width: 2600, height: 900 });
   const ids = await seedDensityGrid(page, request);
-  await setGroupWidth(page, ids[0]!, 1200);
+  await setGroupWidth(page, ids[0]!, 2000);
 
   const strip = await expectMode(page, ids[0]!, "full");
   expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
   expect(strip.tabs).toHaveLength(FULL_TAB_COUNT);
   for (const measured of strip.tabs) {
-    expect(measured.width, measured.id).toBe(measured.id === browserPaneId ? 200 : 150);
+    // LAYOUT-TABS-01: between 96 and 320, a browser never under 200.
+    expect(measured.width, measured.id).toBeGreaterThanOrEqual(measured.id === browserPaneId ? 200 : 96);
+    expect(measured.width, measured.id).toBeLessThanOrEqual(320);
   }
+  // Only a name too long for the widest tab may be cut (the terminal's folder).
+  await expect.poll(() => densityBar(page, ids[0]!).getByTestId("pane-tab-label").evaluateAll((labels) =>
+    labels.filter((l) => l.scrollWidth > l.clientWidth + 1
+      && l.closest("[data-pane-id]")!.getBoundingClientRect().width < 319.5).map((l) => l.textContent),
+  )).toEqual([]);
 });
 
 test("DENS-02: compact tabs fit and keep every label present", async ({ page, request }) => {
@@ -301,10 +310,23 @@ test("DENS-08: a bar that went square grows back when the room comes back", asyn
   await setGroupWidth(page, ids[0]!, 340);
   await expectMode(page, ids[0]!, "square");
   await setGroupWidth(page, ids[0]!, 1200);
-  const strip = await expectMode(page, ids[0]!, "full");
+  // Six whole names want more than 1200 px (LAYOUT-TABS-01): back to names, not full.
+  const strip = await expectMode(page, ids[0]!, "compact");
   for (const measured of strip.tabs) {
-    expect(measured.width, measured.id).toBe(measured.id === browserPaneId ? 200 : 150);
+    expect(measured.width, measured.id).toBeGreaterThanOrEqual(96);
   }
+});
+
+test("DENS-09: with room to spare a long name is whole, from the first frame", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
+  const ids = await seedDensityGrid(page, request, true);
+  await setGroupWidth(page, ids[0]!, 900);
+  await expectMode(page, ids[0]!, "full");
+  const label = densityBar(page, ids[0]!).getByTestId("pane-tab-label").first();
+  await expect.poll(() => label.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "the name is not cut" }).toBeLessThanOrEqual(0);
+  const width = (await measureStrip(page, ids[0]!)).tabs[0]!.width;
+  expect(width, "wider than a tab at rest").toBeGreaterThan(150);
+  expect(width).toBeLessThanOrEqual(320);
 });
 
 test("DENS-04: one tab fits at 160px without horizontal scrolling", async ({ page, request }) => {

@@ -22,7 +22,7 @@ import { useT } from '@/hooks/useT';
 import { useMobile } from '@/hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
-import { sidebarRowCard, ROW_CARD, ROW_ACTIONS, ROW_ACTION_BOX, ROW_PX, ROW_H, ROW_INSET, NAV_TILE } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_CARD, ROW_ACTIONS, ROW_ACTION_BOX, ROW_PX, ROW_ONE, ROW_INSET, NAV_TILE, rowIndent } from '@/lib/selectionStyles';
 import { TabStateRail } from './TabStateRing';
 import { RowMenuItem } from './RowMenuItem';
 import { ElsewhereGlyph } from './ElsewhereGlyph';
@@ -38,7 +38,7 @@ export interface DoorRowMenuExtra {
 // A tile's closing circle is a smaller glyph in the full-size button, so it clears the name without shrinking the target (card 76c69af7).
 const TILE_CLOSE_GLYPH = 12;
 
-export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, onClose, menuExtra = [], rowProps, tile = false, ariaLabel, children }: {
+export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, onClose, menuExtra = [], rowProps, tile = false, depth, ariaLabel, children }: {
   paneId: string;
   /** The tab's name, for the circle's and the menu's labels. */
   name: string;
@@ -56,6 +56,8 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
   rowProps?: HTMLAttributes<HTMLDivElement> & Record<string, unknown>;
   /** A tile of the nav row (LAYOUT-43): glyph over name, the row owns inset and gap. */
   tile?: boolean;
+  /** A row under another one: how many steps in (`rowIndent`). */
+  depth?: number;
   ariaLabel?: string;
   children: ReactNode;
 }) {
@@ -91,11 +93,11 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
         setMenu({ x: e.clientX, y: e.clientY });
       }}
       className={tile
-        ? `group relative ${ROW_CARD} ${NAV_TILE} cursor-default outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${sidebarRowCard({ focused, tab: open ? 'open' : 'closed', inline: true })}`
-        : `group ${ROW_CARD} flex flex-shrink-0 cursor-default items-center gap-2 leading-none ${ROW_PX} ${ROW_H} select-none outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+        ? `group relative ${ROW_CARD} ${NAV_TILE} cursor-default ${sidebarRowCard({ focused, tab: open ? 'open' : 'closed', inline: true })}`
+        : `group ${ROW_CARD} flex flex-shrink-0 cursor-default items-center gap-2 leading-none ${ROW_PX} ${ROW_ONE} select-none ${
           sidebarRowCard({ focused, tab: open ? 'open' : 'closed' })
         }`}
-      style={tile ? undefined : { width: `calc(100% - ${ROW_INSET * 2}px)` }}
+      style={tile ? undefined : depth !== undefined ? { marginLeft: rowIndent(depth) } : { width: `calc(100% - ${ROW_INSET * 2}px)` }}
     >
       {children}
       {open && <span className={tile ? 'absolute left-1 top-1' : 'flex-shrink-0'}><ElsewhereGlyph paneId={paneId} /></span>}

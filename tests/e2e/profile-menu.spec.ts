@@ -25,6 +25,8 @@
  * fact to the digit on the card.
  *
  * @covers STATUSLINE-05
+ *
+ * @covers USERMENU-01
  */
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -33,6 +35,7 @@ import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { presenceSummary, type PresenceCounts } from "../../shared/presence-phrase";
 import { attentionUpdated } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -40,7 +43,7 @@ hermetic(test);
 async function openProfileMenu(page: Page): Promise<Locator> {
   const card = page.getByTestId("identity-me-profile");
   await expect(card).toBeVisible({ timeout: 20_000 });
-  await card.click();
+  await pressUserCard(card);
   const menu = page.getByTestId("profile-menu");
   await expect(menu).toBeVisible({ timeout: 10_000 });
   // The account block used to be a lazy chunk that landed after the panel
@@ -95,7 +98,7 @@ test.describe("il menu utente si apre intero", () => {
         if (menu && !menu.querySelector('[data-testid="account-identity"]')) w.__menuWithoutHeader += 1;
       }).observe(document.body, { childList: true, subtree: true });
     });
-    await card.click();
+    await pressUserCard(card);
     await expect(page.getByTestId("profile-menu").getByTestId("account-identity")).toBeVisible({ timeout: 10_000 });
     const without = await page.evaluate(() => (window as unknown as { __menuWithoutHeader: number }).__menuWithoutHeader);
     expect(without, "batches of DOM changes in which the menu stood without its header").toBe(0);
@@ -359,37 +362,26 @@ test.describe("il menu utente apre i livelli di lato", () => {
     expect(own.right - own.left).toBe(320);
   });
 
-  test("nessuna riga Impostazioni né Provider, Strumenti, Calendario: il menu tiene chi sei e com'è l'app", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "SETHOME-01" });
+  test("il menu è corto: queste righe e nessun'altra, una sola porta alle Impostazioni", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "SETHOME-01" }, { type: "spec", description: "USERMENU-01" });
     await goToApp(page);
     const menu = await openProfileMenu(page);
 
-    // THE MENU KEEPS WHO YOU ARE AND HOW THE APP LOOKS (SETHOME-01). The
-    // Settings row went on 02/10; on 03/10 the forms that are not the account
-    // left too, each for where it is used. What this pins: no settings rows,
-    // and the groups by what the menu is opened for (18/12): the plan under
-    // the account, the people, the look, then the system (the System page,
-    // performance and agents, the devices), the app's own rows and the
-    // version last.
-    await expect(menu.getByTestId("topics-menu-settings")).toHaveCount(0);
-    await expect(page.getByTestId("settings-panel")).toHaveCount(0);
-    for (const gone of ["topics-menu-providers", "topics-menu-tools", "topics-menu-calendar", "topics-menu-nodes"]) {
-      await expect(menu.getByTestId(gone)).toHaveCount(0);
-    }
-    for (const word of ["Provider AI", "Strumenti", "Calendario", "Impostazioni"]) {
-      await expect(menu.getByRole("menuitem", { name: word, exact: true })).toHaveCount(0);
-    }
-    const expected = [
-      "account-identity", "topics-menu-plan", "profile-menu-friends", "topics-menu-appearance",
-      "menu-system-page", "menu-system-status", "profile-menu-devices", "open-first-run-settings",
-      "menu-support", "menu-version",
+    // THE EXACT LIST, written out: a row added to the menu has to be added here
+    // by hand. No usage hub and no live-terminals setting off: the rows of this
+    // installation. The account block is the head, not a row.
+    const rows = [
+      "menu-usage", "profile-menu-friends", "profile-menu-orgs",
+      "topics-menu-settings-row", "live-terminals",
+      "menu-system-status", "profile-menu-devices", "menu-version",
     ];
-    const order = await menu.locator("[data-testid]").evaluateAll((els, ids) => els
-      .map((el) => el.getAttribute("data-testid") ?? "")
-      .filter((id) => ids.includes(id)), expected);
-    expect(order).toEqual(expected);
-    // The plan says itself without opening anything: the label names it.
-    await expect(menu.getByTestId("topics-menu-plan")).toHaveText("Piano Gratuito", { timeout: 10_000 });
+    await expect(menu.getByTestId("topics-menu-settings-row")).toBeVisible();
+    const found = await menu.evaluate((panel) => Array.from(panel.querySelectorAll('button, [data-testid="topics-menu-settings-row"]'))
+      // Outside the account block, and the marks of the one Settings row are that row.
+      .filter((el) => !el.closest('[data-testid="account-identity"]') && !el.parentElement?.closest('[data-testid="topics-menu-settings-row"]'))
+      .map((el) => el.getAttribute("data-testid")));
+    expect(found).toEqual(rows);
+    await expect(menu.getByRole("menuitem", { name: "Impostazioni", exact: true })).toHaveCount(1);
   });
 
   test("il pulsante mostra quanti agenti stanno lavorando, ed è il numero della lista", async ({ page, request }) => {

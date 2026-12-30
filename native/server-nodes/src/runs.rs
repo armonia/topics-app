@@ -321,6 +321,7 @@ fn report(db: &Connection, env: &Env, req: &Request, task: Task, confined: bool)
     // The delegated report does not carry the card's needs.
     if !confined {
         put("requires", task.requires);
+        put("questions", json!(questions(db, &task.id)));
     }
     put("usage", task.usage);
     put("aliveAt", json!(alive));
@@ -393,14 +394,26 @@ fn mime_type(path: &Path) -> String {
     }
 }
 
+/// What the run's agent asks while it works.
+fn questions(db: &Connection, id: &str) -> Vec<Value> {
+    topics_server_core::card_questions::card_questions_for(db, &[id.to_string()]).remove(id).unwrap_or_default().open
+}
+
+/// Does one of these questions show this picture?
+fn asks_with(questions: &[Value], wanted: &str) -> bool {
+    questions.iter().any(|q| {
+        let of_question = q["images"].as_array().into_iter().flatten();
+        let of_options = q["options"].as_array().into_iter().flatten().map(|o| &o["image"]);
+        of_question.chain(of_options).any(|image| image == wanted)
+    })
+}
+
 /// One attachment of the run's own thread, by its exact path. `None`: Bun's.
 fn media(db: &Connection, req: &Request, task: Option<&Task>, cwd: Option<&Path>) -> rusqlite::Result<Option<Answer>> {
     let Some(task) = task else { return Ok(Some(not_found())) };
     let wanted = query_value(req.query, "path").unwrap_or_default();
-    let attached = !wanted.is_empty()
-        && comments(db, &task.id)?
-            .iter()
-            .any(|c| c.media.as_array().is_some_and(|list| list.iter().any(|m| m.as_str() == Some(&wanted))));
+    let named = comments(db, &task.id)?.iter().any(|c| c.media.as_array().is_some_and(|list| list.iter().any(|m| m.as_str() == Some(&wanted))));
+    let attached = !wanted.is_empty() && (named || asks_with(&questions(db, &task.id), &wanted));
     if !attached {
         return Ok(Some(coded(403, "not attached to this run", "forbidden")));
     }

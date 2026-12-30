@@ -246,19 +246,18 @@ add("create_task", [
 add("get_task", [
   { args: {} }, { args: { task_id: "t" }, replies: [ok({})] },
   { args: { task_id: "t" }, replies: [ok({ task: card({ bar: "cargo test", assigned_to: "bot", archived: true }), comments, children: [{ id: "c", text: "step", status: "todo" }] })] },
-  { args: { task_id: "t" }, replies: [ok({ task: card(), comments: [] })] },
+  { args: { task_id: "t" }, replies: [ok({ task: card(), comments: [] })] }, { args: { task_id: "t" }, replies: [ok({ task: card({ bar: "b", owedAnswers: [{ id: "q", question: "Warm\nor «cool»?", answer: 'Say "è" \n\t\\ 🎨', commentId: "0123456789" }, { id: "r", question: "Size?", answer: "Big", commentId: "" }] }), comments, children: [{ id: "c", text: "step", status: "todo" }] })] },
 ]);
 add("get_global_task", [{ args: {} }, { args: { task_id: "t" }, replies: [ok({ task: card({ assignedTo: "me" }), comments })] }, { args: { task_id: "t" }, replies: [ok({ task: card() })] }]);
 add("list_global_tasks", [{ args: {}, replies: [ok({ tasks: [] })] }, { args: { status: "review" }, replies: [ok({ tasks: [card({ parent_task_id: "z" }), { id: "2", status: "todo", text: "b" }] })] }]);
 add("create_global_task", [{ args: {} }, { args: { board_id: "b" } }, { args: { board_id: " b ", text: "t", bar: "x", priority: 2, allow_duplicate: true }, replies: [ok({ id: "n" })] }]);
 add("comment_global_task", [{ args: {} }, { args: { task_id: "t", content: " " } }, { args: { task_id: "t", content: "c", options: ["a", " ", 2] }, replies: [ok({ id: "m" })] }]);
 add("wait_for_condition", [
-  { args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", reason: "r", minutes: 3, until_task_id: " u " }, replies: [ok({ dispatchDeferredUntil: "2030-01-01T00:00:00Z" })] },
-  { args: { task_id: "t", reason: "r" }, replies: [ok({ dispatchState: "waited_out" })] },
-]);
+  { args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", reason: "r", minutes: 3, until_task_id: " u " }, replies: [ok({ dispatchState: "waiting", dispatchDeferredUntil: "2030-01-01T00:00:00Z" })] },
+  { args: { task_id: "t", reason: "r" }, replies: [ok({ dispatchState: "waited_out" })] }, { args: { task_id: "t", reason: "r" }, replies: [ok({ status: "review", dispatchState: null })] }]);
 add("wait_for_mail", [
   { args: {} }, { args: { mailbox: "m" } }, { args: { mailbox: "m", from: "f" } },
-  { args: { mailbox: "m", from: "f", expires_in_minutes: 5, task_id: "t" }, replies: [ok({ waitId: "w", parked: true })] },
+  { args: { mailbox: "m", from: "f", expires_in_minutes: 5, task_id: "t" }, replies: [ok({ waitId: "w", parked: true })] }, { args: { mailbox: "m", from: "f", expires_in_minutes: 5, task_id: "t" }, replies: [ok({ waitId: "w", status: "cancelled", parked: false })] },
   { args: { mailbox: "m", from: "f", expires_at: "2030-01-01", since: "s" }, replies: [ok({ waitId: "w", status: "matched" })] },
 ]);
 add("wait_for_pr", [
@@ -515,6 +514,8 @@ describe("the protocol", () => {
     for (const profile of [undefined, "dispatch", "codex-dispatch", "global-orchestrator", "other"]) {
       test(`tools/list ${profile ?? "chat"} on ${platform}: the same bytes`, async () => {
         const answer = await driver.ask({ op: "mcp", message: { jsonrpc: "2.0", id: 1, method: "tools/list" }, platform, ...bridgeContext(profile) });
+        // Rust only, on purpose: a card can wait for several others (`add_blocker_list`).
+        for (const tool of answer.response.result.tools) if (/^(create|update)_task$/.test(tool.name)) delete tool.inputSchema.properties.blockedByTaskIds;
         expect(JSON.stringify(answer.response.result.tools)).toBe(JSON.stringify(toolsForProfile(profile, platform)));
       });
     }

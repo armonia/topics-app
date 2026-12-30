@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use super::js;
 use super::nocode::{touches_people_or_money, ThreadLine};
 use super::pass::{review_scheduled, ChecksState, InspectionReport, OutcomeRecord, ScheduledReviewCard, ScheduledReviewOutcome, SenseOptions, SenseVerdict};
-use super::ports::{ReviewDoors, ReviewPolicy};
+use super::ports::{BranchRest, OnMain, ReviewDoors, ReviewPolicy};
 use super::sense::thread_lines_of;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -112,8 +112,11 @@ impl<P: ReviewPolicy + ?Sized> ReviewDoors for Simulated<'_, P> {
     fn false_main_claims(&mut self, _: &ScheduledReviewCard) -> Result<Option<Vec<String>>, String> {
         Ok(Some(Vec::new()))
     }
-    fn on_main(&mut self, _: &ScheduledReviewCard) -> Result<Option<bool>, String> {
-        Ok(Some(false))
+    fn on_main(&mut self, _: &ScheduledReviewCard) -> Result<Option<OnMain>, String> {
+        Ok(Some(OnMain::No))
+    }
+    fn outside_main(&mut self, _: &ScheduledReviewCard) -> Result<BranchRest, String> {
+        Ok(BranchRest::Nothing)
     }
     fn bounced_before(&mut self, _: &ScheduledReviewCard) -> Option<String> {
         None

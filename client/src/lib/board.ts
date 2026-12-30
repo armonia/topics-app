@@ -11,7 +11,7 @@
 // Il contratto della board sta in `shared/board.ts`, dichiarato UNA volta e
 // letto dai due lati del filo: `export … from` ri-esporta ma non porta i nomi
 // in scope locale, e qui sotto servono, quindi l'import gemello non è ridondante.
-export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, showsLandingDebt, showsDeployProposal, splitDeliverySummary } from '../../../shared/board';
+export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, parseQuestionBlocks, showsLandingDebt, showsDeployProposal, splitDeliverySummary } from '../../../shared/board';
 import type { MachinePayment } from '../../../shared/usage-amount';
 // The board's columns (`shared/workflow.ts`): which ones, and which a card is in.
 import type { CardWorkFields } from '../../../shared/work-measure';
@@ -68,8 +68,9 @@ export type {
 // Le etichette: stessa cartella condivisa, stesso vocabolario chiuso. Il client
 // non ne tiene una copia — un'etichetta in più qui e non lì è un filtro che non
 // filtra niente, sullo stesso modello di `BoardSettings`.
-export { CLOSER_LABELS, KIND_LABELS, whoCloses } from '../../../shared/task-labels';
+export { CLOSER_LABELS, KIND_LABELS } from '../../../shared/task-labels';
 export type { TaskLabel, TaskLabelRow } from '../../../shared/task-labels';
+import type { CheckStep } from '../../../shared/check-steps';
 import type { ChannelKind, ChannelPlace } from '../../../shared/channel-origin';
 import type { TaskLabel, TaskLabelRow } from '../../../shared/task-labels';
 import type {
@@ -99,6 +100,8 @@ import { uiGet, uiPutDebounced } from './boardDraftsIO';
 import { serverHttpBase, apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
 import type { CardOwnership, Step, StepChoices, StepOwner } from '../../../shared/step-owners';
+import type { CardReviewPlace } from '../../../shared/review-place-field';
+import type { CardAsks } from '../../../shared/open-questions';
 import type { DiffRevs } from '../../../shared/diff-revs';
 import type { ChangeSet, ChangeSetFile } from '../../../shared/change-set';
 
@@ -576,7 +579,7 @@ export interface CardWait {
   holding?: CardWait & { id: string; text: string };
 }
 
-export interface BoardTask extends CardWorkFields {
+export interface BoardTask extends CardWorkFields, CardAsks {
   /** Every card this one comes after. */
   blockers?: ChainCard[];
   /** The cards that come after this one. */
@@ -672,7 +675,7 @@ export interface BoardTask extends CardWorkFields {
    *  sulla card, servito via /api/media. */
   /** A che punto e' la corsa dei controlli, mentre `checksState` e' `running`.
    *  Assente da un server piu' vecchio: la card torna a dire «check in corso». */
-  checksProgress?: { done: number; total: number } | null;
+  checksProgress?: { done: number; total: number; steps?: CheckStep[] } | null;
   /** The pull request and the run a `github-ci:` row is waiting on, while it
    *  waits. Absent from an older server: the card stays without links. */
   checksCi?: { prUrl: string; runUrl?: string } | null;
@@ -799,6 +802,11 @@ export interface BoardTask extends CardWorkFields {
    * it waits for no one. Read it, never recompute it from `descriptionPreview`.
    */
   waitOnPerson?: { reason: 'question' | 'human_ask' | 'waits' | 'review' | 'parked'; detail?: string };
+  /**
+   * Where a card IN REVIEW stands, decided by the server: a person's turn (`reason`) or going on by itself (`at`),
+   * as i18n keys. Read it through `lib/reviewPlace.ts`; absent in any other column.
+   */
+  reviewPlace?: CardReviewPlace;
   /**
    * PERCHÉ questa card è ferma in `todo`, in una frase GIÀ SCRITTA dal server.
    * `null` fuori da `todo`, o con un agente già in volo.
@@ -928,36 +936,21 @@ async function parseOrThrow<T>(resp: Response): Promise<T> {
 }
 
 /**
- * The global feed as the last 200 delivered it, with its ETag.
+ * The global feed, page by page, each page held with its ETag (`readBoardPages`).
  *
- * A network read of the whole feed sends the ETag back, and on 304 hands out
- * these same rows again: nothing to download, parse or diff. A window re-reads
- * this feed on task events, reconnects and returns to view, up to 70 times an
- * hour of ~155 KB (server log 13-14/10). The boot's reads come through here
- * too, so the first one seeds the ETag and the first re-read after a boot is
- * already a 304. They never SEND it: `read` puts them on the app-wide
- * coalescer, which shares one request among callers by method and URL, and a
- * 304 answering another caller's tag would be read against this caller's rows
- * (reproduced by the review of 14/10).
+ * The boot's reads come through here too, so the first one seeds the ETags and
+ * the first re-read after a boot is already a 304. They never SEND them: `read`
+ * puts them on the app-wide coalescer, which shares one request among callers by
+ * method and URL (reproduced by the review of 14/10).
  */
-let lastFeed: { tag: string; tasks: BoardTask[] } | null = null;
-
-async function readFeedIfChanged(read?: { ttlMs: number }): Promise<BoardTask[]> {
-  const held = read ? null : lastFeed;
-  const init = interfaceInit(held ? { headers: { 'If-None-Match': held.tag } } : undefined);
-  const resp = read
-    ? await coalescedFetch('/api/all-boards/tasks', init, read)
-    : await apiFetch('/api/all-boards/tasks', init);
-  if (resp.status === 304 && held) return held.tasks;
-  const { tasks } = await parseOrThrow<{ tasks: BoardTask[] }>(resp);
-  const tag = resp.headers.get('ETag');
-  lastFeed = tag ? { tag, tasks } : null;
-  return tasks;
+async function readFeed(read?: { ttlMs: number }): Promise<BoardTask[]> {
+  return (await readBoardPages('/api/all-boards/tasks', 0, read)).tasks;
 }
 
-/** @internal Tests only: forget the held feed. */
+/** @internal Tests only: forget the held pages. */
 export function __resetFeedRevalidation(): void {
-  lastFeed = null;
+  heldPages.clear();
+  joined.clear();
 }
 
 export interface CreateTaskBody {
@@ -1305,19 +1298,81 @@ export interface NightStatus {
 
 /** One project board's rows. `doneLimit` = only the N most recently closed
  *  cards (the other statuses stay whole), and then `doneTotal` says how many
- *  closed ones the board has; without it the list is complete. */
+ *  closed ones the board has; without it the list is complete. With it,
+ *  `olderPages` asks for that many pages of the closed cards past the cap
+ *  (`Infinity` = all of them). */
 function listBoardPage(
   projectId: string,
-  opts: { status?: TaskStatus; labels?: readonly TaskLabel[]; archived?: boolean; doneLimit?: number },
+  opts: { status?: TaskStatus; labels?: readonly TaskLabel[]; archived?: boolean; doneLimit?: number; olderPages?: number },
 ): Promise<{ tasks: BoardTask[]; doneTotal: number | null }> {
   const qs = new URLSearchParams();
   if (opts.status) qs.set('status', opts.status);
   if (opts.labels?.length) qs.set('labels', opts.labels.join(','));
   if (opts.archived) qs.set('archived', '1');
   if (opts.doneLimit !== undefined) qs.set('doneLimit', String(opts.doneLimit));
-  const q = qs.toString();
-  return req<{ tasks: BoardTask[]; doneTotal?: number }>(`/boards/${enc(projectId)}/tasks${q ? `?${q}` : ''}`)
-    .then(r => ({ tasks: r.tasks, doneTotal: r.doneTotal ?? null }));
+  return readBoardPages(`/api/boards/${enc(projectId)}/tasks?${qs}`, opts.olderPages ?? 0);
+}
+
+type BoardPage = { tasks: BoardTask[]; doneTotal: number | null };
+
+/** The body of one page of a board list. `next` and `headEnd`: `shared/list-page.ts`. */
+interface ListPageBody { tasks: BoardTask[]; doneTotal?: number; next?: number | null; headEnd?: number }
+
+/** The pages as last delivered, by URL, with their ETag. A board is re-read on
+ *  reconnects and to repair what no frame carried, and mostly gets the same
+ *  answer: on 304 the same page is handed out, with nothing to parse. */
+const heldPages = new Map<string, { tag: string; body: ListPageBody }>();
+/** Room for the pages of a few boards and their filters; the oldest leaves. */
+const HELD_PAGES = 64;
+/** The rows of a list put together last, so that pages that did not change give back the same array. */
+const joined = new Map<string, { pages: ListPageBody[]; page: BoardPage }>();
+const JOINED_LISTS = 8;
+
+async function readPageIfChanged(url: string, read?: { ttlMs: number }): Promise<ListPageBody> {
+  // A boot read never SENDS the tag: the coalescer shares one request among
+  // callers, and a 304 would answer somebody else's rows.
+  const held = read ? undefined : heldPages.get(url);
+  const init = interfaceInit(held ? { headers: { 'If-None-Match': held.tag } } : undefined);
+  const resp = read ? await coalescedFetch(url, init, read) : await apiFetch(url, init);
+  if (resp.status === 304 && held) return held.body;
+  const body = await parseOrThrow<ListPageBody>(resp);
+  const tag = resp.headers.get('ETag');
+  heldPages.delete(url);
+  if (tag) heldPages.set(url, { tag, body });
+  if (heldPages.size > HELD_PAGES) heldPages.delete(heldPages.keys().next().value!);
+  return body;
+}
+
+/**
+ * Every page of a list up to its head, then `olderPages` of what comes after.
+ * One list is read a page at a time, so that no answer is large enough to stall
+ * the app while it is parsed (FEEDCOST-06). A server that does not page answers
+ * the whole list to the first request.
+ */
+async function readBoardPages(url: string, olderPages: number, read?: { ttlMs: number }): Promise<BoardPage> {
+  const pages: ListPageBody[] = [];
+  let from: number | null = 0;
+  let older = 0;
+  while (from !== null) {
+    const body: ListPageBody = await readPageIfChanged(`${url}${url.endsWith('?') ? '' : url.includes('?') ? '&' : '?'}from=${from}`, read);
+    pages.push(body);
+    const next: number | null = body.next ?? null;
+    if (body.headEnd !== undefined && from >= body.headEnd) older++;
+    if (next !== null && body.headEnd !== undefined && next >= body.headEnd && older >= olderPages) break;
+    // A page that does not move forward would be read for ever.
+    from = next !== null && next > from ? next : null;
+  }
+  const key = `${url}#${olderPages}`;
+  const last = joined.get(key);
+  if (last && last.pages.length === pages.length && pages.every((body, i) => body === last.pages[i])) return last.page;
+  // A card that moved while the pages travelled can show on two of them: the later one wins.
+  const byId = new Map<string, BoardTask>();
+  for (const body of pages) for (const task of body.tasks) byId.set(task.id, task);
+  const page = { tasks: [...byId.values()], doneTotal: pages[pages.length - 1]?.doneTotal ?? null };
+  joined.delete(key);
+  joined.set(key, { pages, page });
+  if (joined.size > JOINED_LISTS) joined.delete(joined.keys().next().value!);
+  return page;
 }
 
 /** One delegated sight-ok close, as the server lists it. */
@@ -1365,7 +1420,7 @@ export const boardApi = {
   listAll: (status?: TaskStatus, read?: { ttlMs: number }) =>
     status
       ? req<{ tasks: BoardTask[] }>(`/all-boards/tasks?status=${status}`, undefined, read).then(r => r.tasks)
-      : readFeedIfChanged(read),
+      : readFeed(read),
   sessionPeek: (taskId: string) =>
     req<{ peek: import('../../../shared/task-session-peek').TaskSessionPeek | null }>(`/all-boards/tasks/${enc(taskId)}/peek`).then(r => r.peek),
   /**
@@ -1420,6 +1475,10 @@ export const boardApi = {
    *  for a message nobody read. */
   comment: (projectId: string, taskId: string, content: string, opts?: { mentions?: string[]; media?: string[]; quiet?: boolean; answerTo?: string }) =>
     req<import('../../../shared/task-comment-ack').TaskCommentAcknowledgement>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/comments`, { method: 'POST', body: JSON.stringify({ content, mentions: opts?.mentions, media: opts?.media, quiet: opts?.quiet, answerTo: opts?.answerTo }) }),
+  /** The answers to what a card asks while its agent works, all in one call. `change`: it replaces the answer already given.
+   *  409 `question_closed` when one is gone. */
+  answer: (projectId: string, taskId: string, answers: readonly { id: string; answer: string; change?: boolean }[]) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/answers`, { method: 'POST', body: JSON.stringify({ answers }) }),
   /** `force` scavalca il gate sui checks rossi: è una scelta esplicita dell'umano,
    *  mai il default (il server risponde 409 `checks_failed` senza). */
   review: (projectId: string, taskId: string, decision: 'approve' | 'reject', comment?: string, opts?: { force?: boolean }) =>

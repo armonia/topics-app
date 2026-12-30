@@ -35,6 +35,7 @@ import { deleteTopic } from "./helpers/api-fixtures";
 import { E2E_BASE, E2E_DATA_DIR, E2E_HOME, daemonAuthHeaders } from "./helpers/test-server";
 import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic } from "./helpers/fake-anthropic-api";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -119,6 +120,7 @@ test("with the provider held, a finished child is not working and its result is 
     const doneId = await spawnNativeChild(request, sessionKey, DONE_NAME, "SCEN:kiddone report at once");
     agents.push(doneId);
 
+    await openChatWork(page);
     const strip = page.getByTestId("subagents-strip");
     const waitingRow = strip.locator(`[data-testid="subagent-row"][data-subagent-id="${waitingId}"]`);
 

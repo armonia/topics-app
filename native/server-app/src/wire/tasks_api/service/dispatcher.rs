@@ -26,6 +26,8 @@ fn absent(method: &str, args: &[Value]) -> Answer {
             eprintln!("[tasks] not wired: server-dispatcher::engine::Handle (card {} is queued, nothing will launch it)", card(1));
             Ok(Value::Null)
         }
+        // The answer is on its row: whoever starts the card again hands it over.
+        "deliver_answers" => Ok(Value::Null),
         // `dispatcher?.x?.() ?? null`: Bun's own answer without a dispatcher.
         "on_leave_todo" | "on_blocker_done" | "on_enter_review" | "dispatch_work" | "memory_queue_snapshot" | "night_status" | "admission_holds" | "heat_holds" | "start_anyway" => {
             eprintln!("[tasks] not wired: server-dispatcher::engine::Handle ({method})");
@@ -33,6 +35,16 @@ fn absent(method: &str, args: &[Value]) -> Answer {
         }
         _ => Err(not_wired(&format!("server-dispatcher::engine::Handle ({method})"))),
     }
+}
+
+/// A refusal of the card service that crossed the dispatcher, with the code its status comes from.
+fn service_error(error: topics_server_dispatcher::ports::PortError) -> PortError {
+    let name = match error.code.as_deref() {
+        None => "Error",
+        Some("database") => "SQLiteError",
+        Some(_) => "TaskServiceError",
+    };
+    PortError { name: name.into(), message: error.message, code: error.code, status: None }
 }
 
 fn live(dispatcher: &Handle, method: &str, args: &[Value]) -> Answer {
@@ -64,7 +76,12 @@ fn live(dispatcher: &Handle, method: &str, args: &[Value]) -> Answer {
             drop(dispatcher.resume(text(0), text(1), resume_options(arg(args, 2))));
             Value::Null
         }
-        "defer_wait" => dispatcher.defer_wait(text(0), wait_of(args)).map_err(PortError::new)?,
+        "deliver_answers" => {
+            // As `resume`: posted at the call.
+            drop(dispatcher.deliver_answers(text(0)));
+            Value::Null
+        }
+        "defer_wait" => dispatcher.defer_wait_coded(text(0), wait_of(args)).map_err(service_error)?,
         "busy_count" => json!(dispatcher.busy_count()),
         "admission_preview" => json!(dispatcher.admission_preview(arg(args, 0).as_str())),
         "node_status" => Value::Array(dispatcher.node_status()),
@@ -113,5 +130,19 @@ mod tests {
         assert!(!resume_options(&Value::Null).from_person);
         let wait = wait_of(&[json!("t"), json!("mail"), Value::Null, json!("agent"), json!({ "until": "u", "waitId": "w" }), Value::Null]);
         assert_eq!((wait.reason.as_str(), wait.minutes, wait.by_machine, wait.mail), ("mail", None, false, Some(("u".into(), "w".into()))));
+    }
+
+    /// A refusal keeps its status when the wait goes through the dispatcher.
+    #[test]
+    fn a_wait_refused_behind_the_dispatcher_keeps_its_code() {
+        let refused = |code: Option<&str>| {
+            let error = topics_server_dispatcher::ports::PortError { message: "no".into(), code: code.map(Into::into), name: None };
+            service_error(error)
+        };
+        let moved = refused(Some("card_moved"));
+        assert_eq!((moved.name.as_str(), moved.code.as_deref()), ("TaskServiceError", Some("card_moved")));
+        assert_eq!(topics_server_tasks_api::error_status("card_moved"), 409);
+        assert_eq!(refused(Some("database")).name, "SQLiteError");
+        assert_eq!(refused(None).name, "Error");
     }
 }
