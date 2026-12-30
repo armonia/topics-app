@@ -16,6 +16,9 @@ export function registerProjectPanes(projectPath: string, read: () => readonly P
   return () => { if (mounted.get(projectPath) === read) mounted.delete(projectPath); };
 }
 
+/** The tabs a mounted project holds now, or nothing when it is not mounted here. */
+export const mountedProjectPanes = (projectPath: string): readonly Pane[] | undefined => mounted.get(projectPath)?.();
+
 function savedPanes(projectPath: string): readonly Pane[] {
   try {
     const saved = JSON.parse(localStorage.getItem(projectPanesLocalKey(projectPath)) ?? '{}') as { nonChatPanes?: Pane[] };

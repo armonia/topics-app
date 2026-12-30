@@ -5,7 +5,7 @@
  * @covers CHAT-SCROLL-02
  */
 import { describe, expect, test } from 'bun:test';
-import { dropOf, staysInSight } from './useSteadyTail';
+import { dropOf, sameRow, staysInSight } from './useSteadyTail';
 
 describe('dropOf', () => {
   test('a row that came down is a loss, one that went up or trembled is not', () => {
@@ -25,5 +25,20 @@ describe('staysInSight', () => {
   test('a loss that would leave the reader over empty room is not held', () => {
     expect(staysInSight(600, 300, VIEW)).toBe(false);
     expect(staysInSight(600, 2_800, VIEW)).toBe(false);
+  });
+});
+
+describe('sameRow', () => {
+  const el = (shows: string, isConnected = true) => ({ shows, isConnected }) as unknown as Element;
+  const key = (row: Element) => (row as unknown as { shows: string }).shows;
+
+  // A report written again takes the hook's row out of the list (CHAT-REWRITE-01):
+  // the element that drew that row then draws the report, lower than the row was.
+  test('follows the message, not the element that drew it', () => {
+    const reused = el('new report');
+    const rows = [el('old reply'), reused];
+    expect(sameRow({ row: el('new report', false), key: 'new report' }, rows, key)).toBe(reused);
+    expect(sameRow({ row: reused, key: 'hook row' }, rows, key)).toBeNull();
+    expect(sameRow({ row: rows[0]!, key: 'old reply' }, rows, key)).toBe(rows[0]!);
   });
 });

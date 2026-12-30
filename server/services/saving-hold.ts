@@ -81,7 +81,7 @@ export interface SavingHoldDeps {
   /** Marks the panel answered (or ended) on its row. */
   settlePanel: (sessionKey: string, panel: { toolCallId: string; rowId: string | null; question: string | null }, answer: string) => void;
   /** Sends a held body again through the chat route and resolves when its turn is over. */
-  resend: (sessionKey: string, payload: string) => Promise<void>;
+  resend: (sessionKey: string, payload: string) => Promise<unknown>;
   /** Tells the sidebar/others nothing, but logs. */
   log?: (line: string) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;

@@ -193,6 +193,11 @@ function UserCard({ identity, commands }: {
   // The card is always mounted, so it is the window's one reader of the load.
   const load = useLoadSampler();
 
+  const openProcesses = () => {
+    setOpen(false);
+    window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'processes' } }));
+  };
+
   useEffect(() => {
     const onRequest = (e: Event) => {
       const level = (e as CustomEvent<OpenUserMenuDetail>).detail?.level ?? null;
@@ -297,7 +302,7 @@ function UserCard({ identity, commands }: {
           data-testid="metrics-total"
           className="ml-auto flex flex-shrink-0 items-center gap-1 text-app-text-secondary tabular-nums"
         >
-          <LoadFigureChips load={load} />
+          <LoadFigureChips load={load} onMemory={openProcesses} />
           <FpsFigureChip />
         </span>
         {/* AGENTS AT WORK, as a pill. Last on the row, after the

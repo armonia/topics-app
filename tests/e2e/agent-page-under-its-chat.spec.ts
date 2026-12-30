@@ -138,7 +138,7 @@ test.describe("an agent's page under its chat", () => {
     await goToApp(page);
     const shell = page.locator(`[data-find-pane="${paneId}"]`);
     await page.locator(`[data-pane-id="${paneId}"]`).first().click({ button: "right" });
-    await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
+    await page.getByRole("menuitem", { name: /^(Questa tab|This tab)$/ }).click();
     await page.getByRole("menuitem", { name: /^(Dividi a destra|Split right)$/ }).click();
     await expect(page.locator("[data-split-card]")).toHaveCount(2, { timeout: 10_000 });
     await page.locator('[data-testid="chat-panel"] textarea').first().click();

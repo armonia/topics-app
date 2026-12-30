@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { LAYOUT_MOBILE_WIDTH } from "../../../client/src/hooks/useMobile";
+import { showPhoneBar } from "./phone-column";
 
 /**
  * The phone home has no top row (MOBILE-CHROME-07): the Topics menu and the
@@ -21,6 +22,8 @@ export async function openPhoneHomeTools(page: Page): Promise<Locator> {
   const tools = page.getByTestId("profile-home-tools");
   const drawer = page.locator('[data-sidebar][data-drawer="open"]');
   if (await tools.isVisible() && await drawer.count() === 0) return tools;
+  // In a chat the door is behind the column (MOBILE-CHROME-17).
+  await showPhoneBar(page);
   const door = page.getByTestId("mobile-chrome-profile");
   const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
   if (touch) await door.tap();
