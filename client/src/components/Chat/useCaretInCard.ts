@@ -8,25 +8,12 @@
  * only once the press is over and its click has been given.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { afterPress } from '../../lib/pointerPress';
 
 export function useCaretInCard() {
   const [inside, setInside] = useState(false);
-  const pressedRef = useRef(false);
   const pendingRef = useRef<(() => void) | null>(null);
-
-  useEffect(() => {
-    const down = () => { pressedRef.current = true; };
-    const up = () => { pressedRef.current = false; };
-    window.addEventListener('pointerdown', down, true);
-    window.addEventListener('pointerup', up, true);
-    window.addEventListener('pointercancel', up, true);
-    return () => {
-      window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('pointerup', up, true);
-      window.removeEventListener('pointercancel', up, true);
-      pendingRef.current?.();
-    };
-  }, []);
+  useEffect(() => () => pendingRef.current?.(), []);
 
   const onFocus = useCallback((e: React.FocusEvent<HTMLElement>) => {
     // A portalled menu bubbles here through React without being in the row.
@@ -39,18 +26,7 @@ export function useCaretInCard() {
     const row = e.currentTarget;
     if (!row.contains(e.target) || row.contains(e.relatedTarget)) return;
     pendingRef.current?.();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // A task later: after the click of the press that took the focus.
-    const fold = () => { timer = setTimeout(() => { if (!row.contains(document.activeElement)) setInside(false); }, 0); };
-    const released = () => { stop(); fold(); };
-    const stop = () => {
-      window.removeEventListener('pointerup', released);
-      window.removeEventListener('pointercancel', released);
-    };
-    pendingRef.current = () => { stop(); clearTimeout(timer); };
-    if (!pressedRef.current) { fold(); return; }
-    window.addEventListener('pointerup', released);
-    window.addEventListener('pointercancel', released);
+    pendingRef.current = afterPress(() => { if (!row.contains(document.activeElement)) setInside(false); });
   }, []);
 
   return { inside, onFocus, onBlur };
