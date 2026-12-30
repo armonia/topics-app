@@ -9,7 +9,7 @@ use topics_server_core::js;
 use super::output::remember_end;
 use super::persist::{pid_start_time, readopt_verdict};
 use super::process::parse_iso_ms;
-use super::state::{Commands, Effect, Effects, ForgottenEnd, ScriptProcess, State, Status, MAX_OUTPUT_BYTES};
+use super::state::{CommandMeta, Commands, Effect, Effects, Follow, ForgottenEnd, ScriptProcess, State, Status, MAX_OUTPUT_BYTES};
 
 const SEVEN_DAYS_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
@@ -31,6 +31,38 @@ impl Commands {
         row.output = lines;
         row.output_bytes = text.encode_utf16().count() as u64;
         Some(size)
+    }
+
+    /// `recallScript`: a run the list has dropped, rebuilt from its remembered
+    /// end and its log on disk (CMDRUN-08). For reading only: it is not put back.
+    pub fn recalled_row(&self, process_id: &str) -> Option<ScriptProcess> {
+        let end = self.forgotten_end(process_id)?;
+        let owner = end.owner?;
+        let cmd = CommandMeta {
+            origin: owner.origin,
+            timed_out: owner.cap_stop_minutes.map(|_| true),
+            cap_minutes: owner.cap_stop_minutes,
+            follow: owner.follows.map(|path| Follow { path, from: 0 }),
+            ..Default::default()
+        };
+        let mut row = ScriptProcess {
+            process_id: end.process_id,
+            script_name: owner.script_name,
+            project_path: owner.project_path,
+            status: end.status,
+            exit_code: end.exit_code,
+            stopped: end.stopped == Some(true),
+            started_at: end.started_at,
+            completed_at: end.completed_at,
+            cmd: Some(cmd),
+            ..Default::default()
+        };
+        if self.load_log_file(&mut row).is_none() {
+            row.output = vec!["[log no longer on disk: only the outcome is known]".into()];
+            row.output_bytes = row.output[0].len() as u64;
+        }
+        self.flush_pending_line(&mut row);
+        Some(row)
     }
 
     /// `loadProcessRegistry`: once per process.
@@ -161,7 +193,13 @@ impl Commands {
             if state.running(id).is_some() || closed_now.contains(id) || self.groups.get(id).is_some() {
                 continue;
             }
-            let completed = state.recent.iter().find(|r| r.process_id == id).and_then(|r| r.completed_at.as_deref()).filter(|c| !c.is_empty());
+            let completed = state
+                .recent
+                .iter()
+                .find(|r| r.process_id == id)
+                .map(|r| r.completed_at.as_deref())
+                .unwrap_or_else(|| state.forgotten.iter().find(|e| e.process_id == id).and_then(|e| e.completed_at.as_deref()))
+                .filter(|c| !c.is_empty());
             if completed.and_then(parse_iso_ms).is_some_and(|at| now - at < SEVEN_DAYS_MS) {
                 continue;
             }
