@@ -12,6 +12,7 @@
  * reads the environment at import time, so each case imports it in a fresh `bun`.
  *
  * @covers E2E-VIDEO-01
+ * @covers GATE-47
  */
 import { describe, it, expect } from "bun:test";
 import { resolve } from "path";
@@ -68,8 +69,16 @@ describe("e2e clip size", () => {
     expect(probe.topVideo).toMatchObject({ size: { width: 1280, height: 800 } });
   }, 60_000);
 
-  it("without evidence the clip is kept only on failure, still at the viewport's size", () => {
+  it("without evidence no project films a first attempt: only the retry, at the viewport's size", () => {
     const probe = readConfig({});
-    expect(probe.topVideo).toMatchObject({ mode: "retain-on-failure", size: probe.topViewport });
+    expect(probe.topVideo).toMatchObject({ mode: "on-first-retry", size: probe.topViewport });
+    for (const p of probe.projects) {
+      const video = p.video as { mode: string; size?: Size };
+      expect({ project: p.name, mode: video.mode, size: video.size }).toEqual({
+        project: p.name,
+        mode: "on-first-retry",
+        size: p.viewport,
+      });
+    }
   }, 60_000);
 });

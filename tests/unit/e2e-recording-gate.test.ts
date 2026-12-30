@@ -99,7 +99,7 @@ describe("the config under the decision", () => {
 
   it("records as before when the run may", () => {
     const plain = readConfig({ TOPICS_E2E_RECORDING: "1" });
-    expect(new Set(plain.video)).toEqual(new Set(["retain-on-failure"]));
+    expect(new Set(plain.video)).toEqual(new Set(["on-first-retry"]));
     expect(plain.screenshots).toBe(true);
     const on = readConfig({ ...asked, TOPICS_E2E_RECORDING: "1" });
     expect(new Set(on.video)).toEqual(new Set(["on"]));
