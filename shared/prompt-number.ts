@@ -57,7 +57,7 @@ export const MACHINE_TEXT_PREFIXES: readonly string[] = [
   "<system-reminder>",
 ];
 
-const opensLikeMachine = (content: string): boolean => MACHINE_TEXT_PREFIXES.some((p) => content.startsWith(p));
+export const opensLikeMachine = (content: string): boolean => MACHINE_TEXT_PREFIXES.some((p) => content.startsWith(p));
 
 /** A row another session wrote (an agent, a channel): shown as a message, but not the person's. */
 const isAgentBlock = (b: { kind?: unknown; byAgent?: unknown; route?: unknown }): boolean =>

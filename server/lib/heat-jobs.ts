@@ -11,6 +11,8 @@
  * slow machine into a red result that means nothing.
  */
 
+import type { HeatWeight } from "../../shared/machine-heat";
+
 export interface HeatRow {
   pid: number;
   ppid: number;
@@ -144,21 +146,46 @@ export function classifyCommand(command: string): HeatKind {
 }
 
 /** Below this share of a core an app is not what heats the computer. */
-const APP_MIN_CPU_PCT = 50;
+export const STANDS_OUT_CPU_PCT = 50;
+
+/** What comes with the operating system. */
+const SYSTEM_FOLDER = /^\/(?:System\/(?!Applications\/)|usr\/libexec\/|usr\/sbin\/|sbin\/|usr\/lib\/systemd\/)/;
+
+/** CPU of processes born and gone between two readings, percent of one core: short commands are in no row. */
+export interface GoneCpu { server: number; agents: number }
+
+export interface Heaviest extends HeatWeight { cpuPct: number }
+
+/** Whose a process that is no agent's is. */
+function ownerOf(command: string): HeatWeight {
+  if (SYSTEM_FOLDER.test(command)) return { kind: "system", name: "" };
+  // The tools inside Xcode are not the Xcode a person has open.
+  const app = command.includes("/Contents/Developer/") ? undefined : /\/([^/]+)\.app\//.exec(command)?.[1];
+  if (app === "Topics") return { kind: "topics", name: "" };
+  // «Google Chrome» is Chrome to everybody.
+  return { kind: "program", name: app?.replace(/^(?:Google|Microsoft|Adobe) /, "") ?? toolName(command) };
+}
 
 /**
- * The app that weighs most, by the name a person knows it by, with every process of it counted together: a browser is
- * thirty processes and none of them stands out alone. Null when none does.
+ * What weighs most over the whole table, every process of a group counted together: a browser is thirty processes and
+ * none of them stands out alone. Topics and its agents are weighed like everybody else.
  */
-export function heaviestApp(rows: readonly HeatRow[]): string | null {
-  const byApp = new Map<string, number>();
-  for (const { command, cpuPct } of rows) {
-    const app = /\/([^/]+)\.app\//.exec(command)?.[1];
-    if (app) byApp.set(app, (byApp.get(app) ?? 0) + cpuPct);
+export function heaviest(rows: readonly HeatRow[], agents: readonly HeatProcess[], serverPid: number, gone: GoneCpu): Heaviest | null {
+  const ours = new Map(agents.map((p) => [p.pid, p]));
+  const groups = new Map<string, Heaviest>();
+  const add = ({ kind, name }: HeatWeight, cpuPct: number) => {
+    const group = groups.get(`${kind}|${name}`);
+    if (group) group.cpuPct += cpuPct; else groups.set(`${kind}|${name}`, { kind, name, cpuPct });
+  };
+  add({ kind: "topics", name: "" }, gone.server);
+  add({ kind: "agents", name: "" }, gone.agents);
+  for (const row of rows) {
+    const p = ours.get(row.pid);
+    // Below the server and of no chat: the server's own.
+    if (p) add({ kind: causeKindOf(p) ?? (p.sessionKey ? "agents" : "topics"), name: "" }, row.cpuPct);
+    else add(row.pid === serverPid ? { kind: "topics", name: "" } : ownerOf(row.command), row.cpuPct);
   }
-  const [name, cpu] = [...byApp].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
-  // «Google Chrome» is Chrome to everybody.
-  return cpu >= APP_MIN_CPU_PCT ? name.replace(/^(?:Google|Microsoft|Adobe) /, "") : null;
+  return [...groups.values()].reduce<Heaviest | null>((best, group) => (best && best.cpuPct >= group.cpuPct ? best : group), null);
 }
 
 /** What a person would call this process, or null when there is no word for it. */

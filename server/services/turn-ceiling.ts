@@ -7,11 +7,18 @@
  * turns open on this machine, chats included.
  *
  * - A person's message never asks: it always starts.
- * - A turn that starts BY ITSELF asks `admit` and waits in line (FIFO) while
- *   the machine is over the ceiling: too many turns open, or too much load per
- *   core. The chat says so (`onQueued`).
- * - Admissions go out in GROUPS (`waveSize` every `waveMs`): after a restart
- *   the chats come back a few at a time, not all in the same second.
+ * - A turn that starts BY ITSELF asks `admit` and starts at once while the
+ *   machine is easy, in GROUPS (`waveSize` every `waveMs`): after a restart the
+ *   chats come back a few at a time, not all in the same second.
+ * - On a busy machine (many turns open, much load per core, the heat ladder)
+ *   the line moves ONE AT A TIME, with `pauseMs` between two starts to see what
+ *   the first one weighs; the chat says it waits (`onQueued`). The load average
+ *   alone proves nothing: it counts processes that live for a moment, and stays
+ *   high for a whole night with a third of the CPU free.
+ * - There it stops only when no room is left: CPU measured full, memory or
+ *   temperature at their limit, `mostActive` turns open. A machine that cannot
+ *   be measured lets turns through.
+ * - Who has a person waiting goes first, then who has waited longest.
  *
  * PROGRESS IS GUARANTEED: with nothing open the head of the line starts whatever
  * the load says (an outside load must not stall everything), and a waiter older
@@ -25,10 +32,16 @@
  */
 
 export interface TurnCeilingConfig {
-  /** Turns open together above which self-started ones wait. */
+  /** Turns open together from which self-started ones start one at a time. */
   maxActive: number;
-  /** 1-minute load per core, as a percentage, above which self-started ones wait. */
+  /** Turns open together from which none starts by itself. */
+  mostActive: number;
+  /** 1-minute load per core, as a percentage, above which they start one at a time. */
   loadCeilingPct: number;
+  /** CPU of the whole machine from which none starts by itself. */
+  cpuFullPct: number;
+  /** Between two starts on a busy machine. */
+  pauseMs: number;
   /** Self-started turns admitted per group. */
   waveSize: number;
   /** Length of a group's window. */
@@ -46,10 +59,15 @@ export function turnCeilingDefaults(cores: number, env: Record<string, string | 
   const c = Math.max(1, Math.floor(cores) || 1);
   const raw = env.TOPICS_MAX_ACTIVE_TURNS;
   const asked = raw == null || raw.trim() === "" ? NaN : Number(raw);
-  const maxActive = Number.isFinite(asked) && asked > 0 ? Math.floor(asked) : Math.max(2, c);
+  const limit = Number.isFinite(asked) && asked > 0 ? Math.floor(asked) : null;
+  const maxActive = limit ?? Math.max(2, c);
   return {
     maxActive,
+    // A number somebody asked for is a limit; ours only slows the line down.
+    mostActive: limit ?? 2 * maxActive,
     loadCeilingPct: 150,
+    cpuFullPct: 90,
+    pauseMs: 20_000,
     waveSize: Math.max(2, Math.round(c / 3)),
     waveMs: 30_000,
     maxWaitMs: 20 * 60_000,
@@ -58,14 +76,26 @@ export function turnCeilingDefaults(cores: number, env: Record<string, string | 
   };
 }
 
+/** The machine as the heat ladder last saw it, answered from memory. Nothing known: nothing held. */
+export interface HeatReading {
+  /** CPU of the whole machine, 0-100, on the mean of the last readings. */
+  cpuPct: number | null;
+  /** The ladder asks self-started turns to slow down. */
+  busy: boolean;
+  /** Memory or temperature at their limit: no CPU left over makes room. */
+  atLimit: string | null;
+}
+
 export interface TurnCeilingDeps {
   now?: () => number;
   /** Sessions with a turn open right now, a person's and a machine's alike. */
   activeSessions: () => Iterable<string>;
   /** 1-minute load divided by the cores, or null when not measured (never blocks). */
   loadPerCore: () => number | null;
-  /** Why the machine is too hot for self-started turns (`machine-heat.ts`), or null. */
-  heat?: () => string | null;
+  /** What the heat ladder last measured (`machine-heat.ts`). */
+  heat?: () => HeatReading;
+  /** Is a person waiting for what this session is about to do? */
+  personWaits?: (sessionKey: string) => boolean;
   /** When each session got in line, on disk: the next server process counts from there. */
   lineMarks?: LineMarks;
   /** A session entered or left the line. */
@@ -104,7 +134,7 @@ export interface TurnCeiling {
   stop(): void;
 }
 
-interface Waiter { sessionKey: string; since: number; resolve: () => void; promise: Promise<void> }
+interface Waiter { sessionKey: string; person: boolean; since: number; resolve: () => void; promise: Promise<void> }
 
 export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConfig): TurnCeiling {
   const now = deps.now ?? (() => Date.now());
@@ -119,6 +149,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
    */
   const waited = new Map<string, number>();
   let wave: number[] = [];
+  let lastStart: number | null = null;
   let timer: unknown = null;
 
   /** A disk that fails costs a wait its age, never a turn. */
@@ -152,12 +183,16 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   function full(): string | null {
     const n = takenPlaces().size;
     if (n === 0) return null;
-    const hot = deps.heat?.();
-    if (hot) return hot;
-    if (n >= config.maxActive) return `${n} turns already working (ceiling ${config.maxActive})`;
+    const heat = deps.heat?.();
     const load = deps.loadPerCore();
-    if (load != null && load * 100 > config.loadCeilingPct) return `load ${load.toFixed(1)} per core`;
-    return null;
+    const busy = heat?.busy ? "the computer is busy"
+      : n >= config.maxActive ? `${n} turns already working`
+        : load != null && load * 100 > config.loadCeilingPct ? `load ${load.toFixed(1)} per core` : null;
+    if (!busy) return null;
+    if (heat?.atLimit) return heat.atLimit;
+    if (heat?.cpuPct != null && heat.cpuPct >= config.cpuFullPct) return `the CPU is ${heat.cpuPct.toFixed(0)}% busy`;
+    if (n >= config.mostActive) return `${n} turns already working (ceiling ${config.mostActive})`;
+    return lastStart != null && now() - lastStart < config.pauseMs ? `${busy}: one turn at a time` : null;
   }
 
   function waveRoom(): boolean {
@@ -169,6 +204,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   function grant(sessionKey: string): void {
     reserved.set(sessionKey, now());
     wave.push(now());
+    lastStart = now();
   }
 
   /** A session already open or already admitted takes no new place. */
@@ -188,10 +224,12 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
     const working = takenPlaces();
     for (let at = line.length - 1; at >= 0; at--) if (working.has(line[at]!.sessionKey)) leave(at);
     while (line.length > 0) {
-      const head = line[0]!;
-      if (!waveRoom() || (full() != null && now() - head.since < config.maxWaitMs)) break;
-      grant(head.sessionKey);
-      leave(0);
+      const overdue = now() - line[0]!.since >= config.maxWaitMs;
+      if (!waveRoom() || (!overdue && full() != null)) break;
+      // Overdue comes before a person waiting, or a line of those would hold it for ever.
+      const next = overdue ? 0 : Math.max(0, line.findIndex((w) => w.person));
+      grant(line[next]!.sessionKey);
+      leave(next);
     }
     arm();
   }
@@ -240,7 +278,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
       inherited.delete(sessionKey);
       // By age, not by arrival: after a restart the sessions come back in any order.
       const later = line.findIndex((w) => w.since > since);
-      line.splice(later < 0 ? line.length : later, 0, { sessionKey, since, resolve, promise });
+      line.splice(later < 0 ? line.length : later, 0, { sessionKey, person: deps.personWaits?.(sessionKey) ?? false, since, resolve, promise });
       marks((m) => m.put(sessionKey, since));
       deps.onQueued?.(sessionKey, true);
       arm();

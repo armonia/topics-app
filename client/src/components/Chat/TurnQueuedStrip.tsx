@@ -21,7 +21,8 @@ export function TurnQueuedStrip({ sessionKey, title = '' }: { sessionKey: string
   const [failed, setFailed] = useState(false);
   const paused = !!sessionKey && heat.paused.some((p) => p.sessionKey === sessionKey);
   if (!sessionKey || (!queuedOn && !paused)) return null;
-  const text = heat.level > 0 ? heatWait(heat, now, tr) : tr('chat.turnQueued', { machine: queuedOn ?? heat.machine });
+  // A turn in line does not wait for the job that weighs: it starts as soon as there is room.
+  const text = paused ? heatWait(heat, now, tr) : tr('chat.turnQueued', { machine: queuedOn ?? heat.machine });
   return (
     <div data-testid="turn-queued-strip" className={`${CHAT_STRIP_NEUTRAL} flex-shrink-0`} role="status">
       <div className={`${CHAT_STRIP_ROW} text-mini`}>
