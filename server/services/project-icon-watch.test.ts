@@ -62,6 +62,22 @@ function project(name: string): string {
   return p;
 }
 
+describe("a request that sees a change before the poll does", () => {
+  test("an icon written, read by a request and removed before the next round still leaves", async () => {
+    const dir = project("quick");
+    const iw = createProjectIconWatch({ push: (f) => frames.push(f), debounceMs: 0 });
+    watches.push(iw);
+    iw.observe(dir, dir, resolveProjectIcon(dir));
+
+    // No await in between: no poll round can list the folder while the icon is there.
+    writeFileSync(join(dir, "favicon.svg"), svg(16));
+    iw.observe(dir, dir, resolveProjectIcon(dir));
+    unlinkSync(join(dir, "favicon.svg"));
+
+    expect(await until(() => frames.at(-1)?.version === null)).toBe(true);
+  });
+});
+
 /** A watch whose folder events are fired by hand: `fire(dir, entryName)`. */
 function seamWatch() {
   const handlers = new Map<string, (name: string | null) => void>();

@@ -171,6 +171,10 @@ export function createProjectIconWatch(deps: ProjectIconWatchDeps): ProjectIconW
       if (known.version !== version) {
         known.version = version;
         announce(realDir, known);
+        // New pictures of every folder: the poll's last one may predate this change, and a file
+        // that goes away again before the next round would then be no change at all to it.
+        for (const h of known.dirs.values()) h.close();
+        known.dirs.clear();
         arm(realDir, known);
       }
       return version;
