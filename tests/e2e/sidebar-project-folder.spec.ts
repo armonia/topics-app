@@ -413,6 +413,14 @@ test.describe("Sidebar folders", () => {
       await expect.poll(() => card("e2e-wrap", one!)).toEqual({ painted: 1, holds: true });
       await expect.poll(() => card("e2e-wrap-in", two!)).toEqual({ painted: 1, holds: true });
 
+      // At any depth the ends of the rows stand on one line: a box inside a box moved its times off the others.
+      const ends = () => page.evaluate(() => {
+        const rows = [...document.querySelectorAll('[data-testid="sidebar-folder-e2e-wrap"] .row-card > .row-end')].filter((e) => e.getClientRects().length > 0);
+        const at = rows.map((e) => Math.round(e.getBoundingClientRect().right * 10) / 10);
+        return { rows: at.length >= 4, lines: new Set(at).size };
+      });
+      await expect.poll(ends).toEqual({ rows: true, lines: 1 });
+
       // Shut, the inner one is a plain row again: a ground says «open».
       await page.getByTestId("folder-toggle-e2e-wrap-in").click();
       await expect.poll(async () => (await card("e2e-wrap-in", two!)).painted).toBe(0);
