@@ -2605,7 +2605,6 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
   // server morto di cui il sistema ha riciclato il numero.
   if (opts.sweepOrphansAtBoot) reapOrphanBrowsersAtBoot();
 
-  // A page nobody watches and nobody drives stops running.
   restUnwatchedPages(service, contexts, touchActivity, (id) => screencastSessions.has(id) || (opts.resolveContextOwner?.(id).watchers ?? 0) > 0, opts.pageRest);
   return service;
 }
