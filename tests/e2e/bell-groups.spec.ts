@@ -32,6 +32,7 @@
  * @covers HUBBR-06
  * @covers HUBBR-07
  */
+import { showPhoneBar } from "./helpers/phone-column";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -214,7 +215,7 @@ test.describe("the bell in groups", () => {
     const page = await ctx.newPage();
     try {
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       // The bell and its pill sit at the head of the Profile pane (MOBILE-CHROME-07).
       await openPhoneHomeTools(page);
       // The hub's rows, and (with the socket) the question, the permission and the card in review of Topics.
@@ -346,6 +347,7 @@ test.describe("the bell in groups", () => {
       await login.getByTestId("bell-renew").click();
       await expect(login.getByTestId("bell-renewed")).toBeVisible();
       expect(hub!.posts).toContainEqual({ path: "refresh", name: "prof-c" });
+      await decideRows.first().hover();
       await decideRows.first().getByTestId("bell-done").click();
       await expect(panel(page).getByTestId("inbox-now-count")).toHaveText(String(Number(pill) - 1));
       await expect(decide).not.toContainText("Passare studio-x al piano Launch");

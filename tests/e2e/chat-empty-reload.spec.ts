@@ -205,9 +205,11 @@ for (const [label, viewport] of Object.entries({ desktop: { width: 1440, height:
  * went up by 69 px (half of it in an empty chat) when it came and down when it
  * left. The socket is refused here, then let through: the notice comes and goes.
  */
-test.describe("reload on a phone while the link is down", () => {
+// Twice: a narrow window with a mouse, where the app hands over the caret (two
+// rows, CHAT-FIELD-03), and a finger, where the empty field waits on one row.
+for (const finger of [false, true]) test.describe(`reload on a phone while the link is down${finger ? ", with a finger" : ""}`, () => {
   const PHONE = { width: 375, height: 740 };
-  test.use({ viewport: PHONE });
+  test.use({ viewport: PHONE, hasTouch: finger, isMobile: finger });
   const BAND = '[data-testid="mobile-transport-band"]';
 
   for (const [label, rows] of [["an empty chat", 0], ["a chat with messages", 12]] as const) {

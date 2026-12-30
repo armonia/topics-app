@@ -33,6 +33,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { populated, setSidebarWidth, stubIdentity, withMachineNumbers } from "./helpers/identity-stub";
 import { openOther } from "./helpers/bell-panel";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -94,7 +95,7 @@ test.describe("the user bar", () => {
     const card = await stage(page, PROBLEMS);
     await expect(page.getByTestId("sidebar-system")).toHaveCount(0);
 
-    await card.click();
+    await pressUserCard(card);
     const menu = page.getByTestId("profile-menu");
     await expect(menu).toBeVisible({ timeout: 10_000 });
     await expect(menu.getByTestId("menu-system-page")).toHaveCount(0);
@@ -139,7 +140,7 @@ test.describe("the user bar", () => {
       const name = page.getByTestId("identity-me-profile").getByTestId("identity-name");
       const cut = await name.evaluate((n) => n.scrollWidth - n.clientWidth);
       expect(cut, `at ${width}: the first name is cut by ${cut}px`).toBeLessThanOrEqual(0);
-      await page.getByTestId("identity-me-profile").click();
+      await pressUserCard(page.getByTestId("identity-me-profile"));
       const menu = page.getByTestId("profile-menu");
       await expect(menu).toBeVisible({ timeout: 10_000 });
       await expect(menu.getByTestId("menu-system-status")).toBeVisible({ timeout: 10_000 });
@@ -217,7 +218,7 @@ for (const scheme of ["light", "dark"] as const) {
       const box = (await column.boundingBox())!;
       const footTop = Math.max(0, box.y + box.height - 160);
       await page.screenshot({ path: join(SHOTS_DIR!, `foot-1440-${scheme}.png`), clip: { x: box.x, y: footTop, width: box.width, height: box.y + box.height - footTop } });
-      await card.click();
+      await pressUserCard(card);
       const menu = page.getByTestId("profile-menu");
       await expect(menu).toBeVisible({ timeout: 10_000 });
       await settled(page);

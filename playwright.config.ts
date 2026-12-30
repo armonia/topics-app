@@ -504,6 +504,7 @@ export default defineConfig({
         "**/door-sheets.spec.ts",
         "**/mobile-no-horizontal-scroll.spec.ts",
         "**/mobile-composer-row-fit.spec.ts",
+        "**/phone-composer-voice.spec.ts",
         "**/mobile-no-tab-strip.spec.ts",
         "**/chat-stream-phone-still.spec.ts",
         "**/mobile-list-under-chrome.spec.ts",
@@ -614,7 +615,7 @@ export default defineConfig({
       // Due spec, stesso telefono: la prima misura la CHROME (cosa c'è in alto e
       // in basso), la seconda il BORDO (chi si prende il trascinamento che parte
       // dal margine dello schermo, il cassetto o la cronologia).
-      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/door-sheets.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts", "**/mobile-composer-row-fit.spec.ts"],
+      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/door-sheets.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts", "**/mobile-composer-row-fit.spec.ts", "**/phone-composer-voice.spec.ts"],
       use: {
         browserName: "chromium",
         // GPU on the PC under pw-remote, nothing elsewhere: tests/e2e/helpers/remote-gpu.ts
@@ -702,6 +703,8 @@ export default defineConfig({
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
       testMatch: [
+        // A report written again: the new one must not move under the reader (no scroll anchoring here).
+        "**/chat-rewritten-report.spec.ts",
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
@@ -710,12 +713,16 @@ export default defineConfig({
         "**/board-decide-on-card.spec.ts",
         // The glass of the board's field and a line that wraps its figures: both are the shell's engine to draw.
         "**/board-composer-ground.spec.ts",
+        // The choices of a new card and the search of the bar are fitted on the words, which this engine draws at its own width.
+        "**/board-at-a-glance.spec.ts",
         "**/board-card-measure.spec.ts",
         "**/board-ask-while-working.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.
         // An open command says what is happening, and the title row with no «+».
         "**/chat-command-never-empty.spec.ts",
+        // Hold to talk and the phone's two rows: the phone is Safari.
+        "**/phone-composer-voice.spec.ts",
         // What is being written, fetched or checked grows on screen: no scroll anchoring here, so what moves shows.
         "**/chat-file-being-written.spec.ts",
         "**/chat-call-progress.spec.ts",
@@ -740,8 +747,12 @@ export default defineConfig({
         "**/hub-off.spec.ts",
         // The bell panel: the desktop shell draws it with WebKit.
         "**/bell-panel.spec.ts",
+        // Links on the phone, the bell's rows and «back» on a board: the phone and the desktop shell are WebKit.
+        "**/bell-and-back.spec.ts",
         // The anatomy of a row, to the tenth of a point: the desktop shell, the iPad and the iPhone draw it with WebKit.
         "**/sidebar-row-anatomy.spec.ts",
+        // The files of a project as rows, at 1440 and with a finger at 390: the desktop shell and the phone are WebKit.
+        "**/sidebar-open-files.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
         // Drafts live in browser storage and are read back after a reload: the engine that ships.
@@ -814,6 +825,8 @@ export default defineConfig({
         // The phone list under the header and the button row: WebKit is what ships.
         "**/mobile-list-under-chrome.spec.ts",
         "**/mobile-screens-under-chrome.spec.ts",
+        "**/phone-chat-no-bar.spec.ts",
+        "**/mobile-edge-fade.spec.ts",
         "**/mobile-bottom-bar-geometry.spec.ts",
         // The board on a phone: the bar that does not scroll, the 44px search,
         // the columns that fill and the room under the last card (05/10).
@@ -886,6 +899,10 @@ export default defineConfig({
         // The tab sheet grows out of its tab: the seam, the shared fill and the
         // levels beside it are painted and focused by the engine that ships.
         "**/tab-sheet.spec.ts",
+        // The address edited on its tab: a field drawn over the text it replaces, to the half pixel.
+        "**/tab-address-field.spec.ts",
+        // The menu of each kind of tab, and the path edited on it: focus and placement on the engine that ships.
+        "**/tab-kind-menus.spec.ts",
         // The title sizes itself to its content inside nested flex boxes and a
         // container query: the engine of the desktop shell has the last word.
         "**/window-title.spec.ts",
@@ -1072,6 +1089,8 @@ export default defineConfig({
         "**/pane-unsaved-work.spec.ts",
         // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
         "**/sidebar-work-line.spec.ts", "**/consumption-tree.spec.ts",
+        // Reading, not read and empty, and a figure that is a target inside a button: read on the engine that ships.
+        "**/read-states.spec.ts", "**/truthful-pages.spec.ts", "**/profile-read-states.spec.ts",
         // The folder's drag and drop (TOPIC-FOLDER-02, 02b): WKWebView reads a drop with no `dropEffect` as refused.
         "**/sidebar-project-folder.spec.ts",
       ],

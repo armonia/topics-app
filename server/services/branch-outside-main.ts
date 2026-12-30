@@ -9,6 +9,9 @@
  * A merge that only brings main into the branch (the board's realign before a
  * land) is no work of the card: its first parent is judged instead.
  */
+import { publishedMainRef, publishMainDisabled } from "./branch-status";
+import { integrationBranch } from "./integration-branch";
+
 export type GitCall = (argv: string[], cwd: string) => Promise<{ code: number; out: string; err: string }>;
 
 /** Rewritten by the board itself inside a realign merge (`refreshMigrationsManifest`). */
@@ -30,6 +33,25 @@ async function behindMainMerge(run: GitCall, repoPath: string, sha: string, main
   if (differs.code !== 0) return null;
   const own = [...conflicted, ...differs.out.split("\n")].map((f) => f.trim()).filter(Boolean);
   return own.every((f) => REGENERATED_IN_MERGE.has(f)) ? first : null;
+}
+
+/**
+ * `commitOutsideMain` against the published main, read from origin first: a train
+ * may have brought the rest of the branch since the last fetch. A commit found
+ * outside a main that could not be refreshed proves nothing: undefined.
+ */
+export async function outsidePublishedMain(
+  run: GitCall,
+  repoPath: string,
+  branch: string,
+  delivered: string | null,
+): Promise<string | null | undefined> {
+  const fetched = (await publishMainDisabled(repoPath))
+    || (await run(["git", "fetch", "--quiet", "--no-tags", "origin", await integrationBranch(repoPath)], repoPath)).code === 0;
+  const mainRef = await publishedMainRef(repoPath);
+  const outside = await commitOutsideMain(run, repoPath, branch, delivered, mainRef);
+  // A local main is not fetched from anywhere: what it lacks, it lacks.
+  return outside && !fetched && mainRef.startsWith("refs/remotes/") ? undefined : outside;
 }
 
 /** The first commit found outside main; null = all of it is on main; undefined = cannot tell. */

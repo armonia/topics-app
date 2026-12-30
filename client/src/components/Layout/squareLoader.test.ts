@@ -56,6 +56,15 @@ describe("square loader clock", () => {
     expect(perFrame).toBeLessThan(2);
   });
 
+  test("a loader born while the window is hidden shows one still frame, and asks for none", () => {
+    const { clients, clock, counter, setHidden, isScheduled } = setup(10);
+    setHidden(true);
+    clients.forEach((c) => clock.add(c));
+    expect(clock.stats.draws).toBe(10);
+    expect(counter.fills).toBeGreaterThan(0);
+    expect(isScheduled()).toBe(false);
+  });
+
   test("a hidden window draws nothing and stops asking for frames", () => {
     const { clients, clock, frame, counter, setHidden, isScheduled } = setup(50);
     clients.forEach((c) => clock.add(c));

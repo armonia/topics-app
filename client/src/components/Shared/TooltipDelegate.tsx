@@ -129,6 +129,8 @@ export function TooltipDelegate() {
     let visible = false;
     let warmUntil = 0;
     let keyboard = false;
+    /** Where the last press was, until the pointer rests elsewhere. */
+    let pressed: { x: number; y: number } | null = null;
 
     /** The lines on their way to the end, or there. */
     let sliding: HTMLElement[] = [];
@@ -280,6 +282,13 @@ export function TooltipDelegate() {
         if (moved) { Object.assign(same, next); arm(same); }
         return;
       }
+      // What a press opened, come under a pointer that has not moved: nobody went to it, so it says nothing until one does.
+      if (pressed && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < REST_PX) {
+        settleOn({ ...next, muted: true });
+        take();
+        return;
+      }
+      pressed = null;
       settleOn(next);
       take();
       // With a button held down the pointer is dragging something.
@@ -304,7 +313,7 @@ export function TooltipDelegate() {
       keyboard = NAVIGATION_KEYS.has(e.key);
       dismiss();
     };
-    const onPress = () => { keyboard = false; dismiss(); };
+    const onPress = (e: PointerEvent) => { keyboard = false; pressed = { x: e.clientX, y: e.clientY }; dismiss(); };
 
     /** Said at once, by whoever got a key it does not take (`lib/sayHint.ts`); the next key or press sends it away. */
     const onSay = (e: CustomEvent<{ anchor: Element; text: string }>) => {

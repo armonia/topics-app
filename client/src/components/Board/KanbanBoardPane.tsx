@@ -39,6 +39,7 @@ import {
   STAGE_CI, STATUS_LABEL, taskDetailBump, WORKFLOW_COLUMNS, columnOfTask,
   type BoardTask, type TaskStatus, type BoardSettings, type BoardWorkflowView,
 } from '../../lib/board';
+import { PhoneBoardHead } from './PhoneBoardHead';
 import { applyPendingWrites, groupByStatus, manualStatusTarget, type OrderScope } from '../../lib/boardOrder';
 import { useBoardMotion } from './useBoardMotion';
 import { useBoardLiveEvents } from './useBoardLiveEvents';
@@ -827,7 +828,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
 
   // Deep-link promotion, the off-feed task and the `/task/<id>` URL: `useBoardDrawerSync`.
   useBoardDrawerSync({
-    global, tasks, selected, selectedId, setSelectedId, pendingSelect, setPendingSelect, promote, setOutsider, toast,
+    global, projectPath, tasks, selected, selectedId, setSelectedId, pendingSelect, setPendingSelect, promote, setOutsider, toast,
   });
 
   const goalCommands: GoalCommands | undefined = goalsShown ? {
@@ -988,10 +989,14 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         goals={goalCommands && <GoalToolbar {...goalCommands} />} load={loadControls} more={moreControls} gear={gear}
       />
       {/* On a phone the search keeps a row of its own, a finger high and nearly as
-          wide as the screen (KANBAN-MOBILE-02): the title's row has no room for it,
-          and there nothing passes behind the bar. */}
-      {narrow && <div data-testid="board-phone-search" className="flex shrink-0 px-2 py-1.5"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly /></div>}
-      <div className="shrink-0 px-2 pb-1.5 empty:hidden md:hidden"><BrakeChip band /></div>
+          wide as the screen (KANBAN-MOBILE-02): the title's row has no room for it.
+          It stands still, and the cards go behind it and the bar alike. */}
+      {narrow && (
+        <PhoneBoardHead>
+          <div data-testid="board-phone-search" className="flex shrink-0 px-2 py-1.5"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly /></div>
+          <div className="shrink-0 px-2 pb-1.5 empty:hidden"><BrakeChip band /></div>
+        </PhoneBoardHead>
+      )}
       <div className="under-chrome-strips shrink-0">
       {error && <div className="shrink-0 bg-rose-500/10 px-3 py-1.5 text-compact leading-4 text-rose-800 dark:text-rose-300">{error}</div>}
       {/* La striscia dice DUE cose, e la seconda è quella che mancava: dove sta

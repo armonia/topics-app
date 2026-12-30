@@ -49,8 +49,8 @@ type BirthStatus = Extract<TaskStatus, 'todo' | 'backlog'>;
 /** What a chip says: its value on a wide row; on a narrow one the value if somebody chose it, or else the name of the choice. */
 function ChipWord({ long, short }: { long: string; short: string }) {
   return <>
-    <span className="truncate @max-md:hidden">{long}</span>
-    <span className="hidden w-full truncate text-center text-mini leading-none @max-md:block">{short}</span>
+    <span className="truncate @max-[41rem]:hidden">{long}</span>
+    <span className="hidden w-full truncate text-center text-mini leading-none @max-[41rem]:block">{short}</span>
   </>;
 }
 
@@ -768,7 +768,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               title={prio !== null ? tr('board.composer.priorityNamedTitle', { label: priorityLabel(tr, prio)! }) : tr('board.composer.priorityAutoTitle')}
               className={`flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 ${CHIP_STACK}`}
             >
-              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${prio !== null ? PRIORITY_DOT[prio] : 'border border-app-text-faint'}`} />
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full @max-[41rem]:my-0.75 ${prio !== null ? PRIORITY_DOT[prio] : 'border border-app-text-faint'}`} />
               <ChipWord long={prio !== null ? priorityLabel(tr, prio)! : tr('board.composer.priorityAutoChip')} short={prio !== null ? priorityLabel(tr, prio)! : tr('board.task.priority')} />
               <ChevronDown className={CHIP_CHEVRON} />
             </button>

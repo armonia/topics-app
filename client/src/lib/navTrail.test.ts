@@ -58,3 +58,43 @@ describe('the places visited', () => {
     for (const bad of [null, '', '{}', '{"places":[],"at":3}', '{"places":[1],"at":0}']) expect(parseTrail(bad)).toEqual(EMPTY_TRAIL);
   });
 });
+
+describe('a card open on a board is a place of its own', () => {
+  const board = p('board');
+  const card = (id: string): Place => ({ paneId: 'board', card: id });
+  const at = (t: Trail) => t.places[t.at];
+  const step = (t: Trail, way: 'back' | 'forward') => ({ ...t, at: reachable(t, way, all)[0]!.at });
+
+  test('back closes it and stays on the board, then leaves the board', () => {
+    let t = walk('chat', board, card('1'));
+    t = step(t, 'back');
+    expect(at(t)).toEqual(board);
+    expect(at(step(t, 'back'))).toEqual(p('chat'));
+    expect(at(step(t, 'forward'))).toEqual(card('1'));
+  });
+  test('closed by hand, one is where back would have led, with the card still ahead', () => {
+    const t = walk('chat', board, card('1'), board);
+    expect(at(t)).toEqual(board);
+    expect(names(t, 'back')).toEqual(['chat']);
+    expect(at(step(t, 'forward'))).toEqual(card('1'));
+  });
+  test('from one card to the next, back is the one before; closing leaves them all', () => {
+    const t = walk('chat', board, card('1'), card('2'));
+    expect(at(step(t, 'back'))).toEqual(card('1'));
+    expect(names(visit(t, board), 'back')).toEqual(['chat']);
+  });
+  test('a card a link opened goes back to where the link was', () => {
+    const t = walk('chat', card('1'));
+    expect(at(step(t, 'back'))).toEqual(p('chat'));
+    expect(visit(t, board).places).toEqual([p('chat'), board]);
+  });
+  test('a card opened the moment the board appears still has the board behind it', () => {
+    const t = visit(visit(walk('chat'), board), card('1'), 30);
+    expect(t.places).toEqual([p('chat'), board, card('1')]);
+  });
+  test('the board of a project, inside its window', () => {
+    const inner = p('project:x', 'kanban:x');
+    const t = walk('chat', p('project:x', 'chat:1'), inner, { ...inner, card: '1' });
+    expect(at(step(t, 'back'))).toEqual(inner);
+  });
+});

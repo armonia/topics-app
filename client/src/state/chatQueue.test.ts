@@ -12,8 +12,9 @@ import { describe, expect, test, beforeEach } from 'bun:test';
 import {
   __setQueueStorage, adoptLegacyQueue, claimBatch, clearQueue, decideSend, dropStoredTurns, enqueueTurn,
   getQueue, holdQueue, isHeld, legacyQueueKey, mergeBatch, parseQueue, queueKey, releaseClaim,
-  liftedStop, releaseHold, removeTurn, requeueFront, updateTurn, BATCH_SEPARATOR, CLAIM_LEASE_MS,
+  liftedStop, releaseHold, removeTurn, requeueFront, updateTurn, CLAIM_LEASE_MS,
 } from './chatQueue';
+import { BATCH_SEPARATOR } from './chatQueueBatch';
 import { __resetServerTurns, noteServerTurn } from './serverTurn';
 import type { QueueStorage } from '../hooks/outboundQueue';
 
@@ -180,6 +181,15 @@ describe('la coda parte tutta insieme, non uno alla volta', () => {
     expect(claimBatch(SK, 'w1', 1_000).map(i => i.content)).toEqual(['normale', 'ancora normale']);
     releaseClaim(SK, 'w1');
     expect(claimBatch(SK, 'w1', 1_100).map(i => i.content)).toEqual(['ma questo in fast']);
+  });
+
+  test('a slash command leaves alone, whatever waits before and after it', () => {
+    enqueueTurn(SK, 'first this');
+    enqueueTurn(SK, '/compact');
+    enqueueTurn(SK, 'then this');
+    enqueueTurn(SK, '/tmp/a.log is empty');
+    const next = () => { const batch = claimBatch(SK, 'w1', 1_000).map(i => i.content); releaseClaim(SK, 'w1'); return batch; };
+    expect([next(), next(), next()]).toEqual([['first this'], ['/compact'], ['then this', '/tmp/a.log is empty']]);
   });
 
   test('opzioni assenti e opzioni vuote sono la stessa cosa: non spezzano niente', () => {

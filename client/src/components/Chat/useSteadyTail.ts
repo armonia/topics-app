@@ -27,7 +27,17 @@ const TURN_END_GRACE_MS = 1_000;
 /** How many rows are remembered: the window that sent the message reads the history again at the end of the turn, and its last rows are drawn anew. */
 const REMEMBERED_ROWS = 6;
 
-interface Rest { rows: Array<{ row: Element; top: number }>; viewHeight: number; width: number }
+interface Rest { rows: Array<{ row: Element; top: number; key: string | null }>; viewHeight: number; width: number }
+
+/** The message a row draws. A virtual row's element shows another one once a row above it leaves the list. */
+const keyOf = (row: Element) => row.querySelector('[data-row-key]')?.getAttribute('data-row-key') ?? null;
+
+/** The element that now draws what `rest` drew, or null when it is not on screen any more. */
+export function sameRow(rest: { row: Element; key: string | null }, rows: ArrayLike<Element>, key: (row: Element) => string | null): Element | null {
+  const { row } = rest;
+  if (row.isConnected && key(row) === rest.key) return row;
+  return rest.key === null ? null : Array.from(rows).find((r) => key(r) === rest.key) ?? null;
+}
 
 /** How far the view must go to put a row back where it was painted; a row that went up is output, not a loss. */
 export function dropOf(before: number, now: number): number {
@@ -61,7 +71,7 @@ export function useSteadyTail(): SteadyTail {
       const rows: Rest['rows'] = [];
       if (el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_RELEASE_PX) {
         let row = el.querySelector('[data-testid="virtuoso-item-list"]')?.lastElementChild;
-        for (; row && rows.length < REMEMBERED_ROWS; row = row.previousElementSibling) rows.push({ row, top: topOf(row) });
+        for (; row && rows.length < REMEMBERED_ROWS; row = row.previousElementSibling) rows.push({ row, top: topOf(row), key: keyOf(row) });
       }
       restRef.current = rows.length ? { rows, viewHeight: el.clientHeight, width: el.clientWidth } : null;
     };
@@ -71,10 +81,14 @@ export function useSteadyTail(): SteadyTail {
       const rest = restRef.current;
       const topOf = topIn(el);
       if (held && rest && rest.viewHeight === el.clientHeight && rest.width === el.clientWidth) {
+        const list = el.querySelector('[data-testid="virtuoso-item-list"]');
         // The lowest row still there: every row above the loss came down by the same amount.
-        const kept = rest.rows.find(({ row }) => row.isConnected);
-        const drop = kept ? dropOf(kept.top, topOf(kept.row)) : 0;
-        const last = el.querySelector('[data-testid="virtuoso-item-list"]')?.lastElementChild;
+        let drop = 0;
+        for (const was of rest.rows) {
+          const now = sameRow(was, list?.children ?? [], keyOf);
+          if (now) { drop = dropOf(was.top, topOf(now)); break; }
+        }
+        const last = list?.lastElementChild;
         if (drop > 0 && last && staysInSight(last.getBoundingClientRect().bottom - el.getBoundingClientRect().top, drop, el.clientHeight)) moveTo(el, el.scrollTop + drop);
       }
       record(el);

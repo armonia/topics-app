@@ -27,6 +27,7 @@ import { quotaUseAnswer } from "./helpers/quota-use-answer";
 import { stubQuotaRate } from "./helpers/quota-rate";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -157,7 +158,7 @@ test("your profile: why it was not read, and «Riprova» reads it", async ({ pag
   await goToApp(page);
   const me = page.getByTestId("identity-me-profile");
   await expect(me).toBeVisible({ timeout: 20_000 });
-  await me.click();
+  await pressUserCard(me);
   const people = await gate(page, "/api/people", { people: [] });
   people("fail");
   await page.getByTestId("account-identity").click();
