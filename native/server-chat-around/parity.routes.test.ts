@@ -112,6 +112,7 @@ mod("routes/browser-open-pane-flow", {
   },
 });
 mod("routes/browser-auto-open", {
+  nativePageDeps: () => ({}),
   maybeOpenPaneForPageOp: async (d: Json, a: Json) => {
     const isTask = d.isTaskTopic(a.topic);
     log.push(["autoOpen", a.toolName, a.contextId, isTask, d.attempts.has(a.contextId)]);
@@ -395,16 +396,34 @@ describe("control tools", () => {
 });
 
 describe("auto-name", () => {
-  const topic = { id: "t1", name: "New Chat", icon: "i", sessionKey: "topic:t1" };
+  const topic = { id: "t1", name: "Nn trovo la stessa ui", nameSource: "auto", nameRounds: 0, icon: "i", sessionKey: "topic:t1" };
   const messages = [{ role: "user", content: "hi ".repeat(100) }, { role: "assistant", content: "ok" }];
-  const answer = '{"title": "Trip Plan", "icon": "x"}';
+  const long = Array.from({ length: 6 }, (_, i) => [{ role: "user", content: `ask ${i} ${"é".repeat(800)}` }, { role: "assistant", content: `done ${i} \n` + "```\ncode\n```" }]).flat();
+  const wrapped = [
+    { role: "user", content: "> quoted\n\n[Attached file: /a.png]\n[Context files]\nx\n[/Context files]\nfix [@Plan](/tab/chat/t2) «q»" },
+    { role: "user", content: "```\nonly code\n```" }, { role: "user", content: "and this" }, { role: "user", content: "and that" },
+    { role: "assistant", content: "ok" },
+  ];
+  const named = "<chat-name>Trip to the lake</chat-name>";
   const worlds: Json[] = [
     {}, { topicById: topic, messages: [] }, { topicById: topic, messages: messages.slice(1) }, { topicById: topic, orchestratorTopic: true },
-    { topicById: topic, messages, complete: answer }, { topicById: topic, messages, complete: `Sure: ${answer} done`, detectProjectPath: "/p" },
-    { topicById: { ...topic, projectPath: "/q", name: "Mine" }, messages, complete: answer, detectProjectPath: "/p" },
-    { topicById: { id: "t1", sessionKey: "topic:t1" }, messages, complete: "no json" }, { topicById: topic, messages, complete: "{broken}" },
-    { topicById: topic, messages, complete: '{"title": ""}' }, { topicById: topic, messages, complete: '{"title": 5}' }, { topicById: topic, messages, complete: { __throw: "down" } },
-    { topicById: { ...topic, name: "New idea" }, messages: [...messages, ...messages, ...messages], complete: '{"title":"T"}' },
+    { topicById: topic, messages, complete: named }, { topicById: topic, messages, complete: `Sure: ${named} done`, detectProjectPath: "/p" },
+    // The person's name, and a chat with no answer yet: the model is not asked.
+    { topicById: { id: "t1", name: "Mine", icon: "i", projectPath: "/q", sessionKey: "topic:t1" }, messages, complete: named, detectProjectPath: "/p" },
+    { topicById: topic, messages: [messages[0], messages[0]], complete: named },
+    // No usable name: one try is spent, the second is the last.
+    { topicById: { id: "t1", nameSource: "auto", sessionKey: "topic:t1" }, messages, complete: "service error HTTP 500" },
+    { topicById: { ...topic, nameRounds: -1 }, messages, complete: "<chat-name>SAME</chat-name>" },
+    { topicById: topic, messages, complete: "<chat-name>Error: CLI exited with code 1</chat-name>" },
+    { topicById: topic, messages, complete: { __throw: "down" } },
+    { topicById: topic, messages, complete: '<chat-name>🚀 **"Fix login on iPad".**</chat-name>' },
+    // The second look, and what is past it.
+    { topicById: { ...topic, nameRounds: 1 }, messages, complete: named },
+    { topicById: { ...topic, nameRounds: 1 }, messages: long, complete: named },
+    { topicById: { ...topic, nameRounds: 1 }, messages: long, complete: "<chat-name>SAME</chat-name>" },
+    { topicById: { ...topic, nameRounds: 2 }, messages: long, complete: named },
+    { topicById: topic, messages: long, complete: named },
+    { topicById: topic, messages: wrapped, complete: named },
   ];
   test("answer, naming and writes", async () => {
     const quiet = { log: console.log, warn: console.warn };
@@ -415,12 +434,13 @@ describe("auto-name", () => {
           reset(w);
           const router = bun.createAutoNameRouter(ctx, {
             detectProjectPathFromMessages: () => call("detectProjectPath"),
+            bindTopicToProject: (id: string, dir: string) => { call("bind", id, dir); return true; },
             resolveProvider: () => ({ complete: async (m: Json) => ({ content: call("complete", m[0].content) ?? "" }) }),
           });
           const out = await ask(router, r);
           await Bun.sleep(5);
           const got = await rust("autoName", w, r);
-          // Bun reads the topic once more before resolving the provider.
+          // How often each side reads the topic is its own business.
           const reads = (l: Json[]) => l.filter((e) => e[0] !== "topicById");
           expect({ i, ...got, log: reads(got.log) }).toEqual(plain({ i, ...out, log: reads(log) }));
         }
