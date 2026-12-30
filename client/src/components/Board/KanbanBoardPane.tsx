@@ -44,6 +44,7 @@ import { applyPendingWrites, groupByStatus, manualStatusTarget, type OrderScope 
 import { useBoardMotion } from './useBoardMotion';
 import { useBoardLiveEvents } from './useBoardLiveEvents';
 import { useBoardLanding } from './useBoardLanding';
+import { forYouColumn, useForYouLanding } from './useForYouLanding';
 import { useBoardDrawerSync } from './useBoardDrawerSync';
 import { useDrawerPresence } from './useDrawerPresence';
 import { useRowSnapHold } from './useRowSnapHold';
@@ -734,6 +735,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // «For you» leaves most columns empty and Review is where one approves: the empty ones fold to their head and
   // Review gets the room. With every column empty there is nobody to give it to, and the words stay.
   const foldEmpty = !narrow && !!filters.forYou && !showArchived && shownColumns.some((c) => (byColumn.get(c.id)?.length ?? 0) > 0);
+  // On a phone a column is a whole slide and nothing folds: there the row opens on the one that has something.
+  const slides = narrow && !loading && !showArchived && !grouped && !single && detail === 'grid';
+  const landing = useMemo(() => forYouColumn(shownColumns, byColumn), [shownColumns, byColumn]);
+  useForYouLanding({ rowRef: columnsScrollRef, forYou: !!filters.forYou, slides, column: landing });
   // One workflow column, on the flat board or inside a project lane.
   const renderColumn = (
     { id: columnKey, base: status, label: columnLabel }: (typeof boardColumns)[number],

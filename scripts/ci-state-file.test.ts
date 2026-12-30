@@ -94,4 +94,7 @@ test("every reader of the shard durations takes them from ci-state first", () =>
   for (const [name, count] of [["ci.yml", 1], ["e2e-nightly.yml", 2]] as const) {
     expect(workflow(name).split("ci-state-file.sh get e2e-durations.json").length - 1).toBeGreaterThanOrEqual(count);
   }
+  // The queue writes its own times and the plan of the next group reads them (GATE-46).
+  expect(workflow("ci.yml")).toContain("ci-state-file.sh put e2e-durations-queue.json");
+  expect(workflow("ci.yml").split("ci-state-file.sh get e2e-durations-queue.json").length - 1).toBe(2);
 });

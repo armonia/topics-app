@@ -549,6 +549,10 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   col mouse e 40 col dito: le due righe di testo di chi chiede o ha una novità stanno dentro la stessa (LAYOUT-47).
 - 29/12 «mettiamo anche colori autosuggeriti magari dal sistema» → una cartella nuova parte già con un colore, quello che
   le sue vicine usano meno; ambra e rosso, che sono stati, non si propongono mai ma si possono scegliere (TOPIC-FOLDER-03).
+- 30/12 «le cartelle aperte potrebbero essere colorate come la cartella / colori progetto» → il riquadro di una cartella
+  aperta è velato del suo colore, quello di un progetto aperto fuori dalle cartelle del colore del suo logo; senza colore
+  resta grigio. È un velo: scelta, novità e attesa sono colori delle righe e restano i più forti, perciò arancione,
+  rosso e rosa velano meno degli altri (TOPIC-FOLDER-03).
 - 28/12 «la card della milestone non mi sembra completa come quella di un task» → una milestone aperta dice
   quando è finita, chi ci lavora adesso, le prove delle consegne e cosa è successo, con le stesse due larghezze
   della scheda di un task.

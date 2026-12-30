@@ -18,7 +18,7 @@ import { useNoticeOverComposer } from './useNoticeOverComposer';
 import { useComposerFieldHeight } from './useComposerFieldHeight';
 import { wasBornSending } from '../../state/composerHandoff';
 import { forgetKnownEmpty, knownEmpty } from '../../state/knownEmpty';
-import { composerMayTakeFocus, phoneWaitsForTheFinger } from './composerFocus';
+import { useCaretOnArrival } from './useCaretOnArrival';
 import { forgetProjectNewChat, isProjectNewChat, setDraftDirty } from '../../state/draftPane';
 import { ChatEmptyState } from './ChatEmptyState';
 import { readDraft, saveDraft } from './chatDraft';
@@ -570,39 +570,7 @@ function ChatPaneComponent({
       .finally(() => { if (alive) setHistoryProbed(true); });
     return () => { alive = false; };
   }, [topic.sessionKey, topic.id, loadHistory]);
-  // `preventScroll` perché il composer è ancorato in fondo alla pane ed è già
-  // in vista: lo scroll-into-view implicito di `focus()` non lo sposta di un
-  // pixel, ma per stabilirlo il browser deve calcolare il layout di tutti gli
-  // antenati scrollabili — inclusa la lista virtualizzata dei messaggi. A ogni
-  // cambio di tab era lavoro buttato, e sulla lista poteva pure strattonare la
-  // posizione di scroll.
-  // …e soprattutto: il fuoco al composer si dà solo se NESSUNO se l'è preso nel
-  // frattempo. Questo `setTimeout` arrivava buono per tutti, e 50 ms dopo il
-  // click strappava il fuoco a qualunque cosa l'utente avesse appena aperto:
-  // misurato sul picker del modello, il campo di ricerca del popover lo prendeva
-  // a 25 ms e il composer se lo riprendeva a 29 ms, quindi le frecce finivano
-  // nella textarea e la navigazione da tastiera del picker NON FUNZIONAVA
-  // (`picker-keyboard-nav.spec.ts` lo dava «flaky»: era rotto, e passava solo
-  // quando la corsa andava per il verso giusto).
-  // La regola è "non rubare": si fotografa chi ha il fuoco quando la pane
-  // diventa attiva e, allo scadere, si procede solo se non è cambiato nulla.
-  // Copre il caso voluto (clic sulla tab o sull'area messaggi ⇒ scrivi subito,
-  // il fuoco lì non l'ha spostato nessuno) senza toccare quello in cui l'utente
-  // ha deliberatamente messo il fuoco altrove.
-  useEffect(() => {
-    if (!isFocused) return;
-    const at = document.activeElement;
-    // A control of this pane that already holds the focus (a fold header
-    // toggled from the keyboard, whose click activated the pane) keeps it.
-    if (phoneWaitsForTheFinger() || !composerMayTakeFocus(at, paneRootRef.current)) return;
-    const t = setTimeout(() => {
-      if (document.activeElement !== at) return;
-      textareaRef.current?.focus({ preventScroll: true });
-    }, 50);
-    // Il timer non veniva nemmeno annullato: cambiando tab in fretta restavano
-    // in volo focus() diretti a una pane che non è più quella davanti.
-    return () => clearTimeout(t);
-  }, [isFocused]);
+  const caretDue = useCaretOnArrival({ isFocused, textareaRef, paneRootRef });
 
   // Where the composer sits (centred when the chat is empty) and how it moves:
   // `useComposerDock`.
@@ -1300,7 +1268,7 @@ function ChatPaneComponent({
         {commandAnswer && <CommandAnswerCard answer={commandAnswer} isMobile={isMobile} onDismiss={() => { if (commandAnswer.kind === 'running') compactWatchRef.current = null; setCommandAnswer(null); }} />}
         {sideQuestion.state && <SideQuestionPanel state={sideQuestion.state} onClose={sideQuestion.close} tr={tr} />}
         </div>
-        <ChatInput fieldHeight={composerField} onRunCommand={(text) => { void handleSendMessage(undefined, text); }} onPermissionPolicyChange={handlePermissionPolicyChange} isMobile={isMobile} isFocused={isFocused} topic={topic} currentMessages={currentMessages} currentStreaming={currentStreaming} stoppedByUser={currentStoppedByUser} message={message} setMessage={setMessage} pendingFiles={pendingFiles} pendingImages={pendingImages} setPendingImages={setPendingImages} uploading={isUploading} replyingTo={replyingTo} setReplyingTo={setReplyingTo} isRecording={isRecording} recordingTime={recordingTime} fileInputRef={fileInputRef} textareaRef={textareaRef} onSubmit={handleSendMessage} onStop={() => { void stopSession(topic.sessionKey); }} onKeyDown={handleKeyDown} onFileSelect={handleFileSelect} removePendingFile={removePendingFile} onPaste={handlePaste} startRecording={startRecording} stopRecording={stopRecording} cancelRecording={cancelRecording} formatRecordingTime={formatRecordingTime} isImageFile={isImageFile} chatError={chatError[topic.sessionKey] ?? null} sendMessageDirect={async (c: string, options?: SendMessageOptions) => {
+        <ChatInput fieldHeight={composerField} onRunCommand={(text) => { void handleSendMessage(undefined, text); }} onPermissionPolicyChange={handlePermissionPolicyChange} isMobile={isMobile} isFocused={isFocused} caretDue={caretDue} topic={topic} currentMessages={currentMessages} currentStreaming={currentStreaming} stoppedByUser={currentStoppedByUser} message={message} setMessage={setMessage} pendingFiles={pendingFiles} pendingImages={pendingImages} setPendingImages={setPendingImages} uploading={isUploading} replyingTo={replyingTo} setReplyingTo={setReplyingTo} isRecording={isRecording} recordingTime={recordingTime} fileInputRef={fileInputRef} textareaRef={textareaRef} onSubmit={handleSendMessage} onStop={() => { void stopSession(topic.sessionKey); }} onKeyDown={handleKeyDown} onFileSelect={handleFileSelect} removePendingFile={removePendingFile} onPaste={handlePaste} startRecording={startRecording} stopRecording={stopRecording} cancelRecording={cancelRecording} formatRecordingTime={formatRecordingTime} isImageFile={isImageFile} chatError={chatError[topic.sessionKey] ?? null} sendMessageDirect={async (c: string, options?: SendMessageOptions) => {
           // Through the slash door: typed, from the button or from the ring, a
           // command does the same thing and shows its status and its outcome.
           if (c.startsWith('/') && (await handleSlashCommand(c))) return true;

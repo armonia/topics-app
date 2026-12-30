@@ -106,7 +106,8 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
         const zoomOnBar = !!zoom && take(ZOOM_ROOM);
         // One word in the search must not push the first project out: there the way to clear it is in the sheet.
         const resetInSheet = withProjects && tier === 3;
-        const searchWidth = Math.min(SEARCH_WHOLE, from + spare);
+        // On the third step a board of every project leaves its place for the first project filter: until that comes in, the search has it.
+        const searchWidth = mode === 'all' && tier === 3 ? SEARCH_WHOLE : Math.min(SEARCH_WHOLE, from + spare);
         const rowWidth = withProjects ? SEARCH_WHOLE + FIRST_PROJECT + PROJECT_MENU + left : searchWidth;
         const search = <div ref={searchBox} className="flex w-full" style={tier ? { width: rowWidth } : undefined}><InlineFilters filters={filters} onFiltersChange={onFiltersChange} tasks={tasks} mode={mode} searchOnly={!withProjects} resetInSheet={resetInSheet} /></div>;
         // The button says what is on where the bar does not show it: the projects, «For you», the cards of no version.
