@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use tempfile::TempDir;
+use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::Db;
 use topics_server_worktrees::api::*;
@@ -200,6 +201,162 @@ fn over_the_disk_cap_the_oldest_finished_folders_go_and_the_others_stay() {
     assert_eq!(runner.enforce_cap(None), 2);
     let there: Vec<&str> = made.iter().map(|m| m.0).filter(|name| at(name).exists()).collect();
     assert_eq!(there, ["new", "open", "busy", "dirty"]);
+}
+
+/// Folders of done cards, `f00` the oldest, for the weights of the disk cap.
+struct Shelf {
+    b: Bench,
+    names: Vec<String>,
+}
+
+impl Shelf {
+    /// Saved checkouts of 1 MB: every one of them may go.
+    fn saved(count: usize) -> Shelf {
+        let shelf = Shelf { b: Bench::new(), names: (0..count).map(|i| format!("f{i:02}")).collect() };
+        for name in &shelf.names {
+            let wt = shelf.at(name);
+            sh(&shelf.b.repo, &["worktree", "add", "-q", "-b", name, &text(&wt)]);
+            fs::write(wt.join("big.bin"), vec![7u8; 1 << 20]).expect("write");
+            sh(&wt, &["add", "-A"]);
+            sh(&wt, &["commit", "-qm", "big"]);
+        }
+        let mut push = vec!["push", "-q", "origin"];
+        push.extend(shelf.names.iter().map(String::as_str));
+        sh(&shelf.b.repo, &push);
+        shelf
+    }
+
+    /// Plain folders, enough where nothing is meant to go.
+    fn plain(count: usize) -> Shelf {
+        let shelf = Shelf { b: Bench::new(), names: (0..count).map(|i| format!("f{i:02}")).collect() };
+        for name in &shelf.names {
+            write(shelf.at(name).join("file"), "x");
+        }
+        shelf
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.b.base.join("worktrees/app").join(name)
+    }
+
+    /// A runner of its own, as after a restart: only the files are shared.
+    fn round(&self, max_bytes: u64) -> usize {
+        let rows: Vec<_> = self
+            .names
+            .iter()
+            .enumerate()
+            .map(|(born, name)| json!({ "id": name, "projectId": "p", "absPath": text(&self.at(name)), "branchName": name, "mode": "branch", "status": "ready", "createdAtMs": born }))
+            .collect();
+        let tasks: serde_json::Map<String, serde_json::Value> =
+            self.names.iter().map(|name| (name.clone(), json!({ "taskId": name, "status": "done" }))).collect();
+        let host: ScriptedHost = serde_json::from_value(json!({
+            "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 100, "quarantineDays": 7, "savedOnly": true, "maxBytes": max_bytes },
+            "roots": { "root": text(&self.b.base.join("worktrees")), "extraRoots": [] },
+            "projects": [{ "id": "p", "slug": "app", "path": text(&self.b.repo) }],
+            "rows": rows,
+            "trash": text(&self.b.base.join("trash")),
+            "reportDir": text(&self.b.base.join("reports")),
+        }))
+        .expect("host");
+        let ports: StandIn = serde_json::from_value(json!({ "tasks": tasks })).expect("ports");
+        GcRunner::new(Arc::new(host), Arc::new(ports), Db::new(Some(self.b.base.join("topics.db")), [])).enforce_cap(None)
+    }
+
+    fn there(&self) -> usize {
+        self.names.iter().filter(|name| self.at(name).exists()).count()
+    }
+
+    /// Writes the file of the weights: (folder, bytes, when).
+    fn weigh_as(&self, entries: impl IntoIterator<Item = (usize, u64, i64)>) {
+        let all: serde_json::Map<String, serde_json::Value> =
+            entries.into_iter().map(|(i, bytes, at)| (text(&self.at(&self.names[i])), json!({ "bytes": bytes, "at": at }))).collect();
+        write(self.b.base.join("reports/disk-weights.json"), &serde_json::Value::Object(all).to_string());
+    }
+
+    /// (bytes, when) of each folder in the file, `None` where it has no weight.
+    fn weights(&self) -> Vec<Option<(u64, i64)>> {
+        let file: serde_json::Value = serde_json::from_str(&self.b.read("disk-weights.json")).expect("a readable file of weights");
+        let entry = |name: &String| file.get(text(&self.at(name))).map(|w| (w["bytes"].as_u64().expect("bytes"), w["at"].as_i64().expect("at")));
+        self.names.iter().map(entry).collect()
+    }
+}
+
+const ROOMY: u64 = 1 << 40;
+
+#[test]
+fn a_restart_does_not_weigh_again_what_the_file_holds() {
+    let shelf = Shelf::plain(3);
+    shelf.round(ROOMY);
+    let first = shelf.weights();
+    assert!(first.iter().all(Option::is_some), "{first:?}");
+    for name in &shelf.names {
+        fs::write(shelf.at(name).join("more"), vec![7u8; 1 << 20]).expect("write");
+    }
+    shelf.round(ROOMY);
+    assert_eq!(shelf.weights(), first);
+}
+
+#[test]
+fn a_round_weighs_twenty_at_most_the_never_weighed_first_then_the_oldest() {
+    // 3 never weighed and 22 old weights, the older the higher the folder.
+    let shelf = Shelf::plain(25);
+    let start = now_ms();
+    let stale = |i: usize| start - 10 * HOUR - i as i64 * 60_000;
+    shelf.weigh_as((3..25).map(|i| (i, 1, stale(i))));
+    shelf.round(ROOMY);
+    let weighed: Vec<usize> = (0..25).filter(|i| shelf.weights()[*i].is_some_and(|(_, at)| at >= start)).collect();
+    let expected: Vec<usize> = (0..3).chain(8..25).collect();
+    assert_eq!(weighed, expected);
+
+    // More never weighed than a round takes: the old weights wait.
+    let shelf = Shelf::plain(25);
+    shelf.weigh_as((22..25).map(|i| (i, 1, stale(i))));
+    shelf.round(ROOMY);
+    let weights = shelf.weights();
+    assert_eq!(weights.iter().flatten().filter(|(_, at)| *at >= start).count(), 20);
+    assert!(weights[22..].iter().all(|w| w.is_some_and(|(bytes, _)| bytes == 1)), "{weights:?}");
+}
+
+#[test]
+fn nothing_goes_while_one_folder_has_no_weight() {
+    let shelf = Shelf::saved(22);
+    assert_eq!(shelf.round(1), 0);
+    assert_eq!((shelf.there(), shelf.weights().iter().flatten().count()), (22, 20));
+    // All weighed now. Two weighings went to the last folders, 18 are left to read again before a removal.
+    assert_eq!(shelf.round(1), 18);
+    assert_eq!(shelf.there(), 4);
+}
+
+#[test]
+fn a_broken_file_of_weights_is_no_weight_and_the_round_goes_on() {
+    let shelf = Shelf::saved(22);
+    let cut = format!("{{\"{}\":{{\"bytes\":999999999999,\"at\":1}},", text(&shelf.at("f00")));
+    write(shelf.b.base.join("reports/disk-weights.json"), &cut);
+    assert_eq!(shelf.round(1), 0);
+    assert_eq!((shelf.there(), shelf.weights().iter().flatten().count()), (22, 20));
+}
+
+#[test]
+fn a_folder_is_weighed_again_right_before_the_cap_removes_it() {
+    let shelf = Shelf::saved(3);
+    // The file remembers the oldest as ten times what it holds now.
+    let at = now_ms() - HOUR;
+    shelf.weigh_as([(0, 10 << 20, at), (1, 1 << 20, at), (2, 1 << 20, at)]);
+    assert_eq!(shelf.round(5 << 20), 0);
+    assert_eq!(shelf.there(), 3);
+    assert!(shelf.weights()[0].is_some_and(|(bytes, _)| bytes < 2 << 20));
+}
+
+#[test]
+fn folders_that_stay_do_not_use_up_the_weighings() {
+    let shelf = Shelf::saved(22);
+    for name in &shelf.names[..21] {
+        write(shelf.at(name).join("draft.txt"), "not saved");
+    }
+    let at = now_ms() - HOUR;
+    shelf.weigh_as((0..22).map(|i| (i, 1 << 20, at)));
+    assert_eq!(shelf.round(1), 1);
+    assert!(!shelf.at("f21").exists());
 }
 
 #[test]
