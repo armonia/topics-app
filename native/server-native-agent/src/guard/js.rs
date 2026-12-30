@@ -26,9 +26,7 @@ macro_rules! re {
 }
 pub(crate) use re;
 
-pub fn is_space(c: char) -> bool {
-    u16::try_from(c as u32).is_ok_and(crate::shell::js_space)
-}
+pub use topics_server_js::is_space;
 
 pub use topics_server_js::js_trim as trim;
 

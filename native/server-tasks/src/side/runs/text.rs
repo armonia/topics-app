@@ -1,13 +1,10 @@
 //! Strings as JavaScript counts and trims them.
 
 
-use topics_server_js::is_space as is_js_space;
 
 pub(crate) use topics_server_js::js_trim as trim;
 
-pub(crate) fn is_space(c: char) -> bool {
-    is_js_space(c)
-}
+pub(crate) use topics_server_js::is_space;
 
 /// `s.length`.
 pub(crate) fn len(s: &str) -> usize {
