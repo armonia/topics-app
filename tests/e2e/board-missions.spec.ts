@@ -29,6 +29,7 @@ import { mkdirSync, writeFileSync } from "fs";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { boardCommand, closeBoardSheet, openBoardSheet } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -98,9 +99,8 @@ test.describe("Board: missions to the side session", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
-    const missions = page.getByTestId("missions-button");
-    await expect(missions, "in a development install the command is there").toBeVisible({ timeout: 10000 });
-    await missions.click();
+    // In a development install the command is there: on the bar, or in its sheet when the bar is narrow.
+    await (await boardCommand(page, "missions-button")).click();
 
     // The bar is readable BEFORE choosing: that line is what makes a menu entry
     // a mission instead of a prompt with a nice name.
@@ -132,8 +132,10 @@ test.describe("Board: missions to the side session", () => {
     await openProjectBoard(page);
 
     // Not `toBeHidden`: hidden means rendered. This internal surface must not be
-    // there at all.
+    // there at all, the sheet of a narrow bar included.
+    await openBoardSheet(page);
     await expect(page.getByTestId("missions-button")).toHaveCount(0);
+    await closeBoardSheet(page);
     // ...and the rest of the board chrome is intact, so the count above is not
     // vacuous.
     await expect(page.locator('[data-testid^="kanban-column-body-"]').first()).toBeVisible({ timeout: 10000 });
@@ -157,7 +159,7 @@ test.describe("Board: missions to the side session", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
-    await page.getByTestId("missions-button").click();
+    await (await boardCommand(page, "missions-button")).click();
     await page.getByTestId("mission-inbox-zero").click();
 
     const composer = page.getByRole("textbox", {
