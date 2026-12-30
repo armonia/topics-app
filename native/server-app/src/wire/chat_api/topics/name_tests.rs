@@ -120,6 +120,7 @@ async fn soon(mut done: impl FnMut() -> bool) -> bool {
     false
 }
 
+/// @covers CHAT-NAME-02
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_provisional_name_is_replaced_once() {
     let (app, namer) = server("name-once");
@@ -139,6 +140,7 @@ async fn a_provisional_name_is_replaced_once() {
     assert!(!soon(|| namer.asked.load(Ordering::SeqCst) > 1).await, "a second request at the next turn");
 }
 
+/// @covers CHAT-NAME-01
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_name_the_person_wrote_is_never_changed() {
     let (app, namer) = server("name-person");
@@ -150,6 +152,7 @@ async fn a_name_the_person_wrote_is_never_changed() {
     assert_eq!(stored(&app, &id), ("Mia".into(), "user".into(), 0));
 }
 
+/// @covers CHAT-NAME-01
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_rename_during_the_call_wins() {
     let (app, namer) = server("name-meanwhile");
