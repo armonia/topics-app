@@ -166,8 +166,6 @@ export async function asAgent<T>(contextId: string, tool: string, args: unknown,
   // Before it loads: the other ways to another site are seen once they are there.
   if (tool === 'browser_open' && typeof url === 'string' && isAgentPage(contextId)) noteAgentPage(contextId, url);
   if (!MOVING_TOOLS.has(tool)) return run();
-  // The next page to arrive may be the agent's: not the one the person asked for.
-  if (recordOf(contextId).next) write(contextId, (r) => ({ ...r, next: undefined }));
   noteAgentActing(contextId, true);
   try {
     return await run();
@@ -179,7 +177,16 @@ export async function asAgent<T>(contextId: string, tool: string, args: unknown,
 /** An agent started or finished acting on a page. A viewer of a page of the
  *  server hears of it from the server (`agent_active`). */
 export function noteAgentActing(contextId: string, active: boolean): void {
+  // The next page to arrive may be the agent's: not the one the person asked for.
+  if (active) write(contextId, (r) => ({ ...r, next: undefined }));
   acted.set(contextId, active ? Infinity : Date.now());
+}
+
+/** The socket that reports the agent died: the end of its command will not be
+ *  heard. Only for one still acting, or the person's own next move would count
+ *  as the agent's. */
+export function noteAgentReportLost(contextId: string): void {
+  if (acted.get(contextId) === Infinity) noteAgentActing(contextId, false);
 }
 
 /** Where a page is. An agent that clicked its way to another site is silent

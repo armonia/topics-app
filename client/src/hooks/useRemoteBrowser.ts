@@ -10,7 +10,7 @@ import { attachViewerChannel, pushViewerCount } from '../lib/viewerCountBus';
 import { mapCoordinates } from './browserCoords';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 import { appendStreamConsole, tallyConsole } from '../components/Browser/streamConsole';
-import { noteAgentActing } from '../state/pageAudio';
+import { noteAgentActing, noteAgentReportLost } from '../state/pageAudio';
 import { applyContextInfo, applyNavMessage, startNavigation, type RemoteNavFields } from './remoteNavState';
 import { apiFetch } from '../lib/shell/net';
 import { boxUnderKeyboard } from '../lib/browserFit';
@@ -1024,6 +1024,7 @@ export function useRemoteBrowser(contextId: string, isVisible = true, urlHint?: 
       // a turn nobody was driving. Same reading as the native pane's executor
       // socket (see nativeExecutorSocket `onDead`).
       setState(s => (s.agentActive ? { ...s, agentActive: false, agentAction: null } : s));
+      noteAgentReportLost(contextId);
       // The WebRTC signaling rode this WS — drop the PC so a reconnect renegotiates.
       teardownWebrtc();
       // (a) Floor: after a 2s grace, degrade to HTTP polling so the pane stays

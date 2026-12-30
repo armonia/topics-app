@@ -54,6 +54,11 @@ A page the person opened SHALL sound as before, with the same speaker.
 - **WHEN** the agent clicks its way to another site
 - **THEN** the copy is muted again
 
+#### Scenario: a phone loses the server while the agent acts
+- **GIVEN** a phone's copy of an agent's page, with the sound turned on there
+- **WHEN** the connection drops in the middle of the agent's command, and later the person goes to another site
+- **THEN** the sound stays on
+
 #### Scenario: nobody told the window who opened the page
 - **GIVEN** a page of a terminal's agent, or a card's tab an agent opened while the app was closed, or that tab's copy in the project
 - **WHEN** a window draws it
@@ -63,6 +68,7 @@ A page the person opened SHALL sound as before, with the same speaker.
 - **WHEN** the person types `/browser` with an address in a chat whose page an agent opened
 - **THEN** the agent's page stays muted while it is still there
 - **AND** the page that arrives is the person's, and is heard
+- **BUT** if the agent acts before it arrives, the page stays the agent's and muted, on a phone too
 
 #### Scenario: a page of the person
 - **GIVEN** a page the person opened

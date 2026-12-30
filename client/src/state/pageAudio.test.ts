@@ -6,8 +6,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { dispatchFrame } from '../lib/wsFrameBus';
 import {
-  __resetPageAudio, asAgent, isAgentPage, isPageBornMuted, isPageMuted, noteAgentActing, noteAgentPage, noteMirrorShows, notePageBorn,
-  notePagePlace, notePersonPage, togglePageAudio,
+  __resetPageAudio, asAgent, isAgentPage, isPageBornMuted, isPageMuted, noteAgentActing, noteAgentPage, noteAgentReportLost, noteMirrorShows,
+  notePageBorn, notePagePlace, notePersonPage, togglePageAudio,
 } from './pageAudio';
 
 const stored = new Map<string, string>();
@@ -136,5 +136,30 @@ describe('the sound of a page', () => {
     noteAgentActing('a', false);
     notePagePlace('a', 'https://two.test/');
     expect(isPageMuted('a')).toBe(true);
+  });
+
+  test('a page of the server: the agent that acts takes back the page the person was waiting for', () => {
+    noteAgentPage('a', 'https://one.test/');
+    notePersonPage('a', 'https://two.test');
+    noteAgentActing('a', true);
+    noteMirrorShows('a', 'https://three.test/');
+    expect([isAgentPage('a'), isPageMuted('a')]).toEqual([true, true]);
+  });
+
+  test('the socket dies while the agent acts: later moves are the person\'s, and keep the sound on', () => {
+    noteAgentPage('a', 'https://one.test/');
+    noteAgentActing('a', true);
+    togglePageAudio('a');
+    noteAgentReportLost('a');
+    notePagePlace('a', 'https://two.test/', Date.now() + 60_000);
+    expect(isPageMuted('a')).toBe(false);
+  });
+
+  test('the socket dies with no agent acting: the person\'s next move is still theirs', () => {
+    noteAgentPage('a', 'https://one.test/');
+    togglePageAudio('a');
+    noteAgentReportLost('a');
+    notePagePlace('a', 'https://two.test/');
+    expect(isPageMuted('a')).toBe(false);
   });
 });
