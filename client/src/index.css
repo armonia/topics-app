@@ -4388,6 +4388,8 @@ html.native-frost:not(.dark) .chrome-glass {
  * a dark block into a grey halo, which is a fade under the header by another road (30/12). 2px: WebKit scales the radius
  * with the display, and 4px is already a smear on Retina. */
 :root { --bar-veil: 94%; --bar-blur: blur(2px); --bar-ground: var(--bg); --bar-pane: var(--bg-surface); }
+/* On a phone the bar is as wide as the text, and even a trace of a dark block reads as a grey box under the title. */
+@media (max-width: 767px) { :root { --bar-veil: 100%; --bar-blur: none; } }
 /* Over the translucent window `--bg` lets the desktop through: a veil made of it would let the lines through too, so it
  * is the same colour whole. The panes have no ground of their own there: one in the surface's white was a slab. */
 html.native-frost.dark { --bar-ground: hsl(224 26% 4.5%); --bar-pane: var(--bar-ground); }
