@@ -162,9 +162,11 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
     if (shouldFetch) load(path);
     else if (isHtmlFile(name) && hasUnsavedText(path)) {
       setHtmlPreviewTabs(prev => ({ ...prev, [path]: false }));
+      // Until it is read there is no editor: one that is empty and drops the letters is worse.
+      if (!tabsRef.current.find(t => t.path === path)?.source) patchTab(path, { loading: true });
       load(path, true);
     }
-  }, [projectPath, load, tabsRef]);
+  }, [projectPath, load, tabsRef, patchTab]);
 
   const pinTab = useCallback((path: string) => {
     setTabs(prev => prev.map(t => t.path === path ? { ...t, preview: false } : t));

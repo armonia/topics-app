@@ -297,6 +297,21 @@ describe('text not saved yet', () => {
     editor.settle(env);
   });
 
+  test('typed here while asking for what was left is not covered by it, and learns the real path', async () => {
+    const other = createUnsavedText();
+    const gone = other.hold();
+    other.typed(FILE, FILE, 'a', 'left');
+    gone();
+    const editor = createUnsavedText();
+    editor.hold();
+    // Its owner is not marked as gone: it has to be asked for.
+    for (const [k, v] of store) store.set(k, v.replace('"free":true', '"free":false'));
+    const asked = editor.takeOver(FILE, '/link.txt');
+    editor.typed('/link.txt', '/link.txt', 'a', 'mine');
+    expect(await asked).toMatchObject({ text: 'mine', file: FILE });
+    expect(entries().map((e) => e.text).sort()).toEqual(['left', 'mine']);
+  });
+
   test('says so when there is no room, after giving up the copies kept for speed', () => {
     const editor = createUnsavedText();
     editor.hold();

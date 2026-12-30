@@ -11,6 +11,12 @@ opened again SHALL show it, and say so. While an editor holds it, another window
 opens the same file SHALL show the file and SHALL NOT take that text, however slow the
 window that holds it is to answer.
 
+An editor that shows the text of a file SHALL take every letter, also while the file is
+still being read and what it shows is the copy kept on the device. A reading of the file
+SHALL NOT replace a text the person began to change: if the file holds another one, the
+person SHALL be told as for a file that changed. While a file has text not saved, its copy
+SHALL NOT be shown before that text.
+
 A save SHALL say which text it started from. If the file on disk holds another one,
 nothing SHALL be overwritten: the person SHALL see that it changed, SHALL be able to
 compare the two versions, each under its name and without the editor repeating one of
@@ -55,6 +61,12 @@ there is text not saved, that only a save keeps it, and the browser SHALL ask be
 - **GIVEN** a file written by an agent after the person began to type
 - **WHEN** the person saves
 - **THEN** the file SHALL stay as the agent left it until the person chooses
+
+#### Scenario: letters typed while the file is being read
+- **GIVEN** a file opened from the copy kept on the device, its reading not ended yet
+- **WHEN** the person types, and the reading ends
+- **THEN** every letter SHALL be in the editor
+- **AND** if the file holds another text, it SHALL stay as it is until the person chooses
 
 #### Scenario: a window made narrow and wide again
 - **GIVEN** text not saved in a file
