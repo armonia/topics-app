@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { heavyLabel, isHeavyCommand, simulatorBootTarget } from "../lib/heavy-command";
 import { createHeavySlotBroker } from "./heavy-slot";
-import { createSimulatorBootWatch, parseEtime, parseSimulatorRows, type SimulatorRow } from "./simulator-boot";
+import { createSimulatorBootWatch, parseElapsed, parseSimulatorRows, type SimulatorRow } from "./simulator-boot";
 
 const AGENT = "11111111-2222-3333-4444-555555555555";
 const PERSON = "99999999-8888-7777-6666-555555555555";
@@ -100,7 +100,7 @@ describe("a simulator booted by an agent", () => {
   });
 
   test("the process table is read", () => {
-    expect([parseEtime("00:07"), parseEtime("01:00:02"), parseEtime("2-00:00:01")]).toEqual([7, 3602, 172_801]);
+    expect([parseElapsed("00:07"), parseElapsed("01:00:02"), parseElapsed("2-00:00:01")]).toEqual([7, 3602, 172_801]);
     expect(parseSimulatorRows("  7     1  12,5 00:03 launchd_sim /x\n")).toEqual([{ pid: 7, ppid: 1, cpuPct: 12.5, ageSec: 3, command: "launchd_sim /x" }]);
   });
 });
