@@ -14,6 +14,11 @@ senza altro nome SHALL conservarlo per i lettori di schermo.
 - **WHEN** il puntatore ci si ferma
 - **THEN** NON SHALL comparire niente
 
+#### Scenario: qualcosa si apre sotto il puntatore fermo
+- **GIVEN** un clic che apre un campo coi suoi tasti proprio lì sotto
+- **WHEN** il puntatore non si muove
+- **THEN** NON SHALL comparire il suggerimento di quei tasti finché non ci si va
+
 #### Scenario: un gesto lo manda via
 - **GIVEN** il suggerimento aperto su un'icona
 - **WHEN** si preme un tasto e il puntatore si muove restando sull'icona
