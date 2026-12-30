@@ -178,6 +178,17 @@ export interface WorktreeManagerGcDeps {
 }
 
 /**
+ * A creation waiting its turn is given up after this many timeouts in which no
+ * other creation of its project began: whatever holds the line is stuck.
+ */
+const STALLED_LINE = 3;
+/**
+ * What a creation given up before it began says; the dispatcher knows it by
+ * these words and charges the card no attempt for it.
+ */
+export const NEVER_STARTED = "never started: the line of creations is stuck";
+
+/**
  * A project path's fitness for `git worktree add`, by inspecting the resolved
  * `.git` entry: a real repo has `<root>/.git/` as a directory; a worktree
  * checkout has `<root>/.git` as a file pointing at the parent repo's
@@ -258,8 +269,10 @@ export function createWorktreeManager(
     }
   }
 
-  /** Ids whose materialise closure is queued or running in this process. */
-  const buildInFlight = new Set<string>();
+  /** Ids whose materialise closure is queued (`beganAt` null) or running in this process. */
+  const buildInFlight = new Map<string, { projectId: string; beganAt: number | null }>();
+  /** When the last build of each project began. */
+  const lastBegan = new Map<string, number>();
   const setupResults = new Map<string, WorktreeSetupResult>();
 
   // Per-project async serialization (task e33820da: shared safe helper).
@@ -392,8 +405,13 @@ export function createWorktreeManager(
     markFolderOwned(currentRoot(), absPath, { worktreeId: row.id, projectId: input.projectId });
     // Caller broadcasts `worktree:new` with `row` immediately.
     // Materialise asynchronously, serialised per project.
-    buildInFlight.add(row.id);
+    buildInFlight.set(row.id, { projectId: input.projectId, beganAt: null });
     chainOnProjectQueue(input.projectId, async () => {
+      const build = buildInFlight.get(row.id);
+      // Whoever waited gave the creation up while it stood in line.
+      if (!build) return;
+      build.beganAt = Date.now();
+      lastBegan.set(input.projectId, build.beganAt);
       try {
         const result = await materialiseOnDisk(project.path, absPath, branchName, input, row.id);
         setupResults.set(row.id, result);
@@ -689,18 +707,29 @@ export function createWorktreeManager(
     }));
   }
 
+  /** `timeoutMs` runs from when the build begins: standing in line behind other creations is no failure. */
   async function awaitMaterialisation(
     id: string,
     timeoutMs = 10_000,
   ): Promise<Worktree> {
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
+    const asked = Date.now();
+    for (;;) {
       const wt = deps.worktreeStore.get(id);
       if (!wt) throw new Error(`Worktree ${id} not found`);
       if (wt.status !== "pending") return wt;
+      const build = buildInFlight.get(id);
+      const inLine = build?.beganAt === null;
+      const since = inLine ? Math.max(asked, lastBegan.get(build.projectId) ?? 0) : (build?.beganAt ?? asked);
+      if (Date.now() - since >= (inLine ? timeoutMs * STALLED_LINE : timeoutMs)) {
+        if (!inLine) throw new Error(`Worktree ${id} did not materialise within ${timeoutMs}ms`);
+        buildInFlight.delete(id);
+        const why = `Worktree ${id} ${NEVER_STARTED}`;
+        const updated = deps.worktreeStore.update(id, { status: "error", errorMessage: why });
+        if (updated) ctx.broadcastToAll({ type: "worktree:updated", worktree: updated, payload_version: 1 });
+        throw new Error(why);
+      }
       await new Promise((r) => setTimeout(r, 50));
     }
-    throw new Error(`Worktree ${id} did not materialise within ${timeoutMs}ms`);
   }
 
   return {

@@ -69,8 +69,8 @@ async function setup() {
     take: async () => (await call(router, "POST", `/api/boards/${card.projectId}/tasks/${card.id}/take`, {}, { "X-Topics-Action-Origin": "interface" }))!.status,
     stop: () => { db.prepare("UPDATE tasks SET status = 'backlog', dispatch_state = 'stopped', assigned_topic_id = NULL WHERE id = ?").run(card.id); },
     defer: async () => (await call(router, "POST", `/api/sessions/s1/tasks/${card.id}/defer`, { reason: "the CI is running", minutes: 15 }))!,
-    waitForMail: async () => (await call(router, "POST", "/api/sessions/s1/mail-waits", {
-      task_id: card.id, mailbox: BOX.name, from: "sender@example.test", expires_at: "2026-11-30T10:00:00.000Z",
+    waitForMail: async (from = "sender@example.test") => (await call(router, "POST", "/api/sessions/s1/mail-waits", {
+      task_id: card.id, mailbox: BOX.name, from, expires_at: "2026-11-30T10:00:00.000Z",
     }))!,
   };
 }
@@ -121,7 +121,29 @@ test("a card stopped while git answers gets no wait for a mail", async () => {
   expect(s.db.query("SELECT COUNT(*) AS n FROM mail_waits").get()).toEqual({ n: 0 });
 });
 
-for (const [name, ask] of [["a declared wait", "defer"], ["a wait for a mail", "waitForMail"]] as const) {
+test("a card archived while git answers is not put to wait", async () => {
+  const s = await setup();
+  s.hook.whileGitAnswers = () => { s.db.run("UPDATE tasks SET archived = 1"); };
+  const answer = await s.defer();
+  expect(answer.status).toBe(409);
+  expect((await answer.json()).code).toBe("card_changed");
+  expect(s.row()).toMatchObject({ status: "in_progress", wait_reason: null, assigned_topic_id: "top-wait" });
+});
+
+test("a second mail wait on a card is refused and names the one it already has", async () => {
+  const s = await setup();
+  const first = await (await s.waitForMail()).json();
+  const second = await s.waitForMail("other@example.test");
+  expect(second.status).toBe(409);
+  const refusal = await second.json();
+  expect(refusal.code).toBe("already_waiting");
+  expect(refusal.error).toContain("sender@example.test");
+  expect(refusal.error).toContain(first.waitId);
+  expect(s.row()).toMatchObject({ wait_reason: `mail-wait:${first.waitId}` });
+  expect(s.db.query("SELECT from_match, status FROM mail_waits").all()).toEqual([{ from_match: "sender@example.test", status: "open" }]);
+});
+
+for (const [name, ask] of [["a declared wait", "defer"],["a wait for a mail", "waitForMail"]] as const) {
   test(`a card a person takes while git answers stays theirs, with its conversation: ${name}`, async () => {
     const s = await setup();
     let taken: Promise<number> | undefined;

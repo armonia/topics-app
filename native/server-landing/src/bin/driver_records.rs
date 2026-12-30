@@ -90,6 +90,7 @@ impl Link {
                     task_id: id.into(),
                     title: text(a, "title"),
                     branch: opt("branch").map(str::to_string),
+                    commit: opt("commit").map(str::to_string),
                     files_changed: a["filesChanged"].as_i64(),
                     subtasks_done: a["subtasksDone"].as_i64().unwrap_or(0),
                     subtasks_total: a["subtasksTotal"].as_i64().unwrap_or(0),

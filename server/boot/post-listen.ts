@@ -31,6 +31,7 @@ import { getFleetSessionRefs } from "../routes/terminal-queries";
 import { getListeningPorts } from "../lib/listening-ports";
 import { quietSkip } from "../lib/quiet-mode";
 import { startChatLeftoverSweep } from "./chat-leftovers-wiring";
+import { spareFromChatStop } from "../lib/chat-processes";
 import { pinMissedWaits } from "../services/declared-wait";
 import { listOpenQuestions } from "../services/open-questions";
 import { nativeDetachedEnabled, nativeTurnsInServer } from "../providers/native/detached-turn";
@@ -254,6 +255,7 @@ export function bootPostListen(scope: AfterRelay) {
     startMemoryWatch(dispatcherSvc, (t) => taskDispatcher.emitTask(t));
   }
 
+  spareFromChatStop(listRunningScriptPids);
   // What a stopped chat left listening, unused for 12 hours, is closed with a line in the chat.
   if (process.env.TOPICS_E2E !== "1" && !quietSkip("closing previews left by chats")) {
     startChatLeftoverSweep(ctx, (sk) => scope.activeStreams.has(sk) || scope.turnLedger.isOpen(sk));
