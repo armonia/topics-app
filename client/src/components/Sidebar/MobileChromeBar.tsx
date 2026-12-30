@@ -109,7 +109,7 @@ import { useLoadSampler } from '@/hooks/useLoadSampler';
  * delle cinque porte serve.
  *
  * ── NOR INSIDE A CHAT (MOBILE-CHROME-17) ───────────────────────────────────
- * «From mobile it is useless to show the bottom bar in a chat» (30/12). A chat
+ * Since 30/12. A chat
  * is for reading and writing, and the row took 84 px from both: with a chat in
  * front and the drawer closed it leaves the way it leaves for the keyboard, and
  * the field takes its place. The doors are one tap away, on the button that
