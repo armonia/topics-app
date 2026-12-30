@@ -335,6 +335,46 @@ Both arms were refused by the model on `break-filter-js-from-html` and
 without retries included. The plan's weekly usage peaked at 81%: the guard is
 checked before each task, so the task already running can cross 80%.
 
+## What the model receives from a card, a chat and a channel
+
+Read from the code on 2026-12-30, not measured on a live request. A channel turn
+is a Topics chat that the channels service creates and writes to.
+
+| what | card | chat | channel | meant to differ? |
+| --- | --- | --- | --- | --- |
+| own instructions | role prompt on the topic (`native/server-dispatcher/src/launch.rs:514`), full context on the first turn (`launch.rs:580`), lean on a resume (`resume.rs:585`) | the topic's prompt, full unless the request says lean (`native/server-app/src/wire/chat_api/turn.rs:331`) | the service's prompt on the topic (`services/channels/src/engine.rs:1393`) | yes, each has its own role |
+| user rules, project `AGENTS.md`, chat list, goal hint | rules in; goal hint out under `bridge-only` (`native/server-prompt/src/context/assemble.rs:340`) | all in (`assemble.rs:346`) | the four left out (`engine.rs:782-784`) | yes, the reason is in the code comment |
+| skills and memory index | in, when not lean (`assemble.rs:346-361`) | same | same: not in the list of left-out sources | same |
+| Topics tools | narrow `dispatch` profile unless the board sets `mcp: inherit` (`launch.rs:522`, `native/server-mcp/src/catalog.rs:54-65`), and no external tool fleet (`native/server-native-agent/src/session/provider.rs:865`) | every tool | every tool; side chats get none (`engine.rs:898`); guests run the Claude Code CLI behind a wall hook (`engine.rs:2726-2729`) | card: yes (`openspec/specs/muse/spec.md:80-86`); guests: yes |
+| effort | the board's setting, `medium` out of the box (`launch.rs:823`); `auto` asks a classifier (`launch.rs:392-407`) | topic, then session default (`native/server-app/src/wire/chat_api/topics/ports.rs:627`), then the engine's fallback, `xhigh` (`native/server-native-agent/src/host/facts.rs:80-93`) | the channel config, `medium` out of the box (`engine.rs:76-77`) | **not shown to be meant**: a chat with no setting runs higher than a card or a channel |
+| model | the card's or the board's, else picked per card (`launch.rs:392-410`) | topic, then session default, then the provider's | the channel config, `claude-sonnet-5-5` out of the box (`engine.rs:70-71`) | yes, each is configurable |
+
+## Entering a public leaderboard
+
+Checked on 2026-12-30. **Topics cannot be entered today.**
+
+- Terminal-Bench 2.0: the submission repository says `SUBMISSIONS CLOSED`
+  ([README](https://huggingface.co/datasets/harborframework/terminal-bench-2-leaderboard)).
+- The current leaderboard is Terminal-Bench 4.1, and it accepts only runs made
+  by the maintainers. The open issue
+  [harbor-framework/terminal-bench#1507](https://github.com/harbor-framework/terminal-bench/issues/1507)
+  says "currently only accepting submissions from runs we made ourselves" and
+  only floats, for later, supported non-custom agents.
+- SWE-bench Verified accepts only entries with a public paper or report and an
+  author at an academic institution or established lab; Lite and Full are open to
+  everyone ([registry](https://github.com/SWE-bench/experiments)).
+
+What can be done without anyone's approval: run 4.1 ourselves and publish the
+numbers, or `harbor upload` the job (private by default). The documented command
+is `harbor run -d terminal-bench/terminal-bench@4.1.0 -a <agent> -m <model> -k 5`,
+on a sandbox with GPUs ([how to run](https://www.tbench.ai/run)).
+
+Plan cost, an estimate with wide margins: for the 89 tasks of 2.0 with 5 trials
+each (445 trials), **at most about 125% of one account's weekly quota**. It comes
+from the run of 2026-12-23, where the weekly figure rose 19 points over 68 trials
+while other work was also spending that account. 4.1 is not estimated: its tasks
+are longer and none has been run here.
+
 ## Where each number comes from
 
 Four harnesses measure, and each one has a lever that makes it go visibly wrong.
