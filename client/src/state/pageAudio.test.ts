@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { dispatchFrame } from '../lib/wsFrameBus';
 import {
-  __resetPageAudio, isAgentPage, isPageBornMuted, isPageMuted, noteAgentPage, notePageBorn, notePersonPage, togglePageAudio,
+  __resetPageAudio, asAgent, isAgentPage, isPageBornMuted, isPageMuted, noteAgentPage, notePageBorn, notePagePlace, notePersonPage,
+  togglePageAudio,
 } from './pageAudio';
 
 const stored = new Map<string, string>();
@@ -30,6 +31,41 @@ describe('the sound of a page', () => {
     dispatchFrame({ type: 'browser:open-task-tab', taskId: 'k', contextId: 'b', url: 'https://one.test/' });
     __resetPageAudio();
     expect([isPageBornMuted('a'), isPageMuted('a'), isPageMuted('b')]).toEqual([true, true, true]);
+  });
+
+  test("a terminal's agent, and a page filed under another chat: muted like the others", () => {
+    dispatchFrame({ type: 'browser:open-near-pane', paneId: 'terminal:9', contextId: 'term-9', url: 'https://one.test/' });
+    dispatchFrame({ type: 'browser:file-sheet', contextId: 'child', url: 'https://one.test/', hostTopicId: 't' });
+    expect([isPageBornMuted('term-9'), isPageBornMuted('child')]).toEqual([true, true]);
+  });
+
+  test('a page the window was never told about, known by its name alone', () => {
+    // A card's tab saved while the app was closed, its copy in the project, a terminal's page.
+    const agents = ['task-1a2b3c4d-a9f8e7d6c', 'task-1a2b3c4d-nreport-2', 'task-1a2b3c4d-nreport-2_ws', 'term-9'];
+    expect(agents.map(isPageBornMuted)).toEqual(agents.map(() => true));
+    // The person's own tab in the card, and the page a card with no tab opens.
+    const persons = ['task-1a2b3c4d-2', 'task-1a2b3c4d-2_ws', 'task-1a2b3c4d-a111-4bcd-8000-112233445566'];
+    expect(persons.map(isPageBornMuted)).toEqual(persons.map(() => false));
+    togglePageAudio('term-9');
+    expect(isPageMuted('term-9')).toBe(false);
+  });
+
+  test('an agent that clicks its way to another site: muted again', async () => {
+    noteAgentPage('a', 'https://one.test/');
+    togglePageAudio('a');
+    await asAgent('a', 'browser_act', { ref: 'e1' }, async () => {});
+    notePagePlace('a', 'https://one.test/next');
+    expect(isPageMuted('a')).toBe(false);
+    notePagePlace('a', 'https://two.test/');
+    expect(isPageMuted('a')).toBe(true);
+  });
+
+  test('the person who walks to another site keeps the sound on', async () => {
+    noteAgentPage('a', 'https://one.test/');
+    await asAgent('a', 'browser_act', { ref: 'e1' }, async () => {});
+    togglePageAudio('a');
+    notePagePlace('a', 'https://two.test/', Date.now() + 60_000);
+    expect(isPageMuted('a')).toBe(false);
   });
 
   test("the person's page plays, and stays muted once they mute it", () => {
@@ -58,7 +94,7 @@ describe('the sound of a page', () => {
     expect(isPageMuted('a')).toBe(true);
   });
 
-  test('the person opens a page where an agent had one', () => {
+  test('the person asks for a page where an agent had one', () => {
     noteAgentPage('a', 'https://one.test/');
     notePersonPage('a');
     expect([isAgentPage('a'), isPageMuted('a')]).toEqual([false, false]);

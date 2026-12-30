@@ -15,6 +15,7 @@ import {
   taskTabContextId,
   workspaceTwinContextId,
   taskTabContextIdOf,
+  isAgentContextId,
   isTaskContextId,
   WORKSPACE_TWIN_SUFFIX,
 } from "./task-tab-context";
@@ -67,6 +68,16 @@ describe("taskTabContextId", () => {
   it("un secondo agente sullo stesso task ha la SUA tab senza nome", () => {
     const other = "999aaaaa-0000-0000-0000-000000000000";
     expect(taskTabContextId(TASK, TOPIC)).not.toBe(taskTabContextId(TASK, other));
+  });
+});
+
+describe("isAgentContextId", () => {
+  it("knows an agent's page by its name, and no page of the person", () => {
+    const agents = [taskTabContextId(TASK, TOPIC), taskTabContextId(TASK, TOPIC, "Report 2"), workspaceTwinContextId(taskTabContextId(TASK, TOPIC)), "term-9"];
+    expect(agents.map(isAgentContextId)).toEqual(agents.map(() => true));
+    // The "+" of the card carries a number; a card with no tab opens under its whole id.
+    const persons = [`task-${TASK.slice(0, 8)}-1`, "task-1a2b3c4d-a111-4bcd-8000-112233445566", TOPIC, ""];
+    expect(persons.map(isAgentContextId)).toEqual(persons.map(() => false));
   });
 });
 

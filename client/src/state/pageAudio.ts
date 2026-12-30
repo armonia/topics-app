@@ -5,8 +5,10 @@
  * choice belongs to the tab, not to the site: it ends when the page is born
  * again, and when the agent takes the tab to another site.
  *
- * Who opened a page is written down here because no surface knows it for all of
- * them: a tab of the layout carries no `openedBy`, and a page keeps its context
+ * Who opened a page is read from its name where the name says it
+ * (`isAgentContextId`), so that no way of learning of the page can forget it. It
+ * is written down here for the page of a chat, which the agent and the person
+ * share: a tab of the layout carries no `openedBy`, and a page keeps its context
  * when it goes from the chat's window to the layout. `localStorage` so that the
  * other windows of the app hear of a choice, and a reload keeps it.
  *
@@ -19,6 +21,7 @@
  * chunk that draws the page is asked for.
  */
 import { useSyncExternalStore } from 'react';
+import { isAgentContextId } from '../../../shared/task-tab-context';
 import { isTauri } from '../lib/shell';
 import { tauriInvoke } from '../lib/shell/tauri';
 import { subscribeFrames } from '../lib/wsFrameBus';
@@ -42,11 +45,15 @@ type PageSound = Omit<PageAudio, 'muted'>;
 const KEY = 'topics:page-audio';
 /** Far more pages than anybody keeps; the oldest go first. */
 const MAX_RECORDS = 300;
+/** A page that moves this soon after an agent's command was moved by it. */
+const AGENT_MOVE_MS = 10_000;
 
 let records = readRecords();
 /** By the shell, all at once; by the mirrors of this document, one each. */
 let native: ReadonlyMap<string, PageSound> = new Map();
 const mirrored = new Map<string, PageSound>();
+/** When an agent last acted on a page. */
+const acted = new Map<string, number>();
 let shown: ReadonlyMap<string, PageAudio> = new Map();
 const listeners = new Set<() => void>();
 
@@ -58,18 +65,22 @@ function readRecords(): Map<string, PageRecord> {
   }
 }
 
-function mutedIn(record: PageRecord | undefined): boolean {
-  return record?.on === undefined ? !!record?.agent : !record.on;
+function recordOf(contextId: string): PageRecord {
+  return records.get(contextId) ?? (isAgentContextId(contextId) ? { agent: true } : {});
+}
+
+function mutedIn(record: PageRecord): boolean {
+  return record.on === undefined ? !!record.agent : !record.on;
 }
 
 export function isPageMuted(contextId: string): boolean {
-  return mutedIn(records.get(contextId));
+  return mutedIn(recordOf(contextId));
 }
 
 /** How a new view starts: what the person turned on was the page before it. */
 export function isPageBornMuted(contextId: string): boolean {
-  const record = records.get(contextId);
-  return !!record?.agent || record?.on === false;
+  const record = recordOf(contextId);
+  return !!record.agent || record.on === false;
 }
 
 function publish(): void {
@@ -93,7 +104,7 @@ function publish(): void {
 }
 
 function write(contextId: string, change: (record: PageRecord) => PageRecord): void {
-  const before = records.get(contextId) ?? {};
+  const before = recordOf(contextId);
   const after = change(before);
   if (before.agent === after.agent && before.origin === after.origin && before.on === after.on) return;
   records.delete(contextId);
@@ -130,17 +141,33 @@ export function noteAgentPage(contextId: string, url?: string): void {
   }));
 }
 
-/** An agent's command on its own page: another site is silent again until asked. */
-export function noteAgentOp(contextId: string, tool: string, args: unknown): void {
+/** Runs an agent's command on its page: where the page goes meanwhile is its doing. */
+export async function asAgent<T>(contextId: string, tool: string, args: unknown, run: () => Promise<T>): Promise<T> {
   const url = (args as { url?: unknown } | null)?.url;
+  // Before it loads: the other ways to another site are seen once they are there.
   if (tool === 'browser_open' && typeof url === 'string' && isAgentPage(contextId)) noteAgentPage(contextId, url);
+  acted.set(contextId, Date.now());
+  try {
+    return await run();
+  } finally {
+    acted.set(contextId, Date.now());
+  }
+}
+
+/** Where a page is. An agent that clicked its way to another site is silent
+ *  again until asked; the person who walks there keeps the sound on. */
+export function notePagePlace(contextId: string, url: string, now = Date.now()): void {
+  const origin = siteOf(url);
+  if (!origin || !isAgentPage(contextId)) return;
+  const byAgent = now - (acted.get(contextId) ?? -Infinity) < AGENT_MOVE_MS;
+  write(contextId, (r) => ({ ...r, origin, on: byAgent && r.origin && r.origin !== origin ? undefined : r.on }));
 }
 
 export function isAgentPage(contextId: string): boolean {
-  return !!records.get(contextId)?.agent;
+  return !!recordOf(contextId).agent;
 }
 
-/** The person opened a page under a context an agent had used. */
+/** The person asked for a page under a context an agent had used. */
 export function notePersonPage(contextId: string): void {
   if (isAgentPage(contextId)) write(contextId, () => ({}));
 }
@@ -148,7 +175,7 @@ export function notePersonPage(contextId: string): void {
 /** `browser_open` answered. A page made anew is not the one the person had turned on. */
 export function notePageBorn(contextId: string, answer?: unknown): void {
   if ((answer as { reused?: boolean } | null | undefined)?.reused) return;
-  if (records.get(contextId)?.on) write(contextId, (r) => ({ ...r, on: undefined }));
+  if (recordOf(contextId).on) write(contextId, (r) => ({ ...r, on: undefined }));
 }
 
 /** The speaker, and nothing else: no agent reaches this. */
@@ -182,10 +209,12 @@ export function useAudiblePages(contextIds: readonly string[]): string[] {
   return ids ? ids.split('\n') : [];
 }
 
+// Not `browser:force-open`: it repeats one of these, or brings to the front a
+// page that may be the person's.
 subscribeFrames((frame) => {
   const { contextId, url } = frame as { contextId?: string; url?: string };
   if (contextId) noteAgentPage(contextId, url);
-}, { types: ['browser:navigate', 'browser:open-task-tab'] });
+}, { types: ['browser:navigate', 'browser:open-task-tab', 'browser:open-near-pane', 'browser:file-sheet'] });
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
@@ -218,5 +247,6 @@ export function __resetPageAudio(): void {
   records = readRecords();
   native = new Map();
   mirrored.clear();
+  acted.clear();
   shown = new Map();
 }

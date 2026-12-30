@@ -100,7 +100,7 @@ import { attemptNativeOpen, settleOpenedView } from '../lib/shell/nativeBrowserO
 import { normalizeUrl } from '@/lib/browserNavUrl';
 import { openLink } from '../lib/openLink';
 import { createPaneId, newBrowserContextId } from '../state/pane/adapters';
-import { isAgentPage, isPageBornMuted, noteAgentOp, noteAgentPage, notePageBorn } from '../state/pageAudio';
+import { asAgent, isAgentPage, isPageBornMuted, noteAgentPage, notePageBorn, notePagePlace } from '../state/pageAudio';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 
 /** Off-screen X for parking a hidden native view far outside any display — keeps
@@ -1896,8 +1896,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         try {
           const woke = await setNativeVisible(true);
           if (woke) await new Promise((r) => setTimeout(r, 150));
-          noteAgentOp(id, tool, args);
-          return await executeOnFrontWindow(id, tool, args, tauriInvoke, nativeViewUrlRef.current);
+          return await asAgent(id, tool, args, () => executeOnFrontWindow(id, tool, args, tauriInvoke, nativeViewUrlRef.current));
         } finally {
           agentOpsInFlightRef.current -= 1;
           // Last op out re-hides, unless the pane became genuinely visible or
@@ -1937,6 +1936,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
       else void reload();
     };
   });
+  useEffect(() => { notePagePlace(id, url); }, [id, url]);
   // Where the page is reaches the viewers' address bars.
   useEffect(() => {
     hostRef.current?.notePage({ url: url || 'about:blank', title, canGoBack, canGoForward });
