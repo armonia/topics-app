@@ -2,6 +2,14 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.187 — 2026-12-29
+
+### Novità
+- **app,server** · tabs as wide as their name, one automations panel, one dialog, keyboard answers, clearer Usage (one train) (#6513)
+
+### Correzioni
+- **board** · an open version is again as complete as the card of a task (#6569)
+
 ## 2.5.186 — 2026-12-29
 
 ### Correzioni
