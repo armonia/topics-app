@@ -435,7 +435,8 @@ test.describe("Sidebar folders", () => {
           const name = row.querySelector("[data-row-name]")!.getBoundingClientRect();
           return [box.left, box.right, name.left].map(Math.round);
         });
-        for (const [project, chat] of [[one, chats[0]], [three, chats[1]]] as const) {
+        // Not the first project: TOPIC-FOLDER-03n gives it an icon, and a name behind an icon starts further in.
+        for (const [project, chat] of [[two, chats[0]], [three, chats[1]]] as const) {
           await expect(page.locator(`[data-folder-entry="${chat!.id}"]`)).toBeVisible();
           await expect.poll(async () => [await measure(chat!.id), await measure(key(project!))].map(String)).toEqual(Array(2).fill(String(await measure(key(project!)))));
         }
