@@ -11,7 +11,15 @@ cat > "$t/bin/ps" <<PS
 [ "\$*" = "-e -o euid=,comm=" ] || exec $real_ps "\$@"
 $real_ps -e -o pid=,euid=,comm= | awk -v mine="\$(cat "$t/cargo.pid" 2>/dev/null)" '\$3 !~ /^(cargo|rustc|rustdoc|clippy|build-script)/ || \$1 == mine {print \$2, \$3}'
 PS
-chmod +x "$t/bin/ps"; export PATH="$t/bin:$PATH"
+# The first `du` after "$t/du.starts-cargo" appears starts a fake cargo before it answers.
+cat > "$t/bin/du" <<DU
+#!/bin/sh
+if mv "$t/du.starts-cargo" "$t/du.started" 2>/dev/null; then
+  "$t/bin/cargo" 300 >/dev/null 2>&1 & echo \$! > "$t/cargo.pid"; sleep 1
+fi
+exec $(command -v du) "\$@"
+DU
+chmod +x "$t/bin/ps" "$t/bin/du"; export PATH="$t/bin:$PATH"
 mk() {  # path under $t, MB, minutes old
   local d=$t/$1; mkdir -p "$d/debug/deps"; : > "$d/CACHEDIR.TAG"
   fallocate -l "$2M" "$d/debug/deps/bin" 2>/dev/null || dd if=/dev/zero of="$d/debug/deps/bin" bs=1M count="$2" status=none
@@ -73,6 +81,11 @@ real() { NODE_DISK_LIB=1 NODE_DISK_CARGO_SHARED=$t/em NODE_DISK_FREE_GB=5 NODE_D
 out=$(real)
 said "^keeping cargo-shared .*quiet: cargo lock not taken" "a held cargo lock keeps the folder"
 stop
+: > "$t/du.starts-cargo"
+out=$(real); holder=$(cat "$t/cargo.pid")
+said "^keeping cargo-shared .*quiet: cargo or rustc is running" "a cargo born while du measures keeps the folder"
+[ -f "$t/em/quiet/debug/deps/bin" ] && echo "ok   its files are still there" || { echo "FAIL files deleted under a live cargo"; fail=1; }
+stop; : > "$t/cargo.pid"
 out=$(real)
 chk cargo-shared quiet drop "free lock"
 [ ! -e "$t/em/quiet/debug/deps/bin" ] && [ -f "$t/em/quiet/debug/.cargo-lock" ] && [ -f "$t/em/quiet/CACHEDIR.TAG" ] &&
