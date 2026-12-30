@@ -55,7 +55,7 @@ import { stripMarkdown } from '../../lib/stripMarkdown';
 import { EASE, MOTION } from '../../lib/motion';
 import { COLUMN_FRAME, COLUMN_FRAME_BARE, COLUMN_WIDTH, columnWidthClass, type BoardDensity } from './boardGeometry';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
-import { PRIORITY_DOT, PRIORITY_LABEL, DISPATCH_CHIP, COMPACT_MD_CLS, COMMENTO_PIEGA_CHARS, RICHIESTA_PIEGA_CHARS, mediaPaneIdFor, type LiveUsage, type OpenTask } from './constants';
+import { PRIORITY_DOT, priorityLabel, DISPATCH_CHIP, COMPACT_MD_CLS, COMMENTO_PIEGA_CHARS, RICHIESTA_PIEGA_CHARS, mediaPaneIdFor, type LiveUsage, type OpenTask } from './constants';
 import { canOpenTaskSession, shouldExplainMissingSession, type TaskSessionState } from '../../lib/taskSession';
 import { CardWork } from './CardWork';
 import { cardIsMetered, cardWork } from '../../lib/meterReading';
@@ -1382,13 +1382,13 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
         <span className="mr-1.5 inline-flex h-[1.375em] shrink-0 items-center gap-1.5 align-top">
           {showPriority && (
             <span
-              title={tr('board.card.priorityTitle', { label: PRIORITY_LABEL[task.priority] ?? task.priority })}
+              title={tr('board.card.priorityTitle', { label: priorityLabel(tr, task.priority) ?? task.priority })}
               className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${
                 task.priority >= 3 ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300' : 'bg-black/5 dark:bg-white/10 text-app-text-secondary'
               }`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${PRIORITY_DOT[task.priority] ?? PRIORITY_DOT[2]}`} />
-              {PRIORITY_LABEL[task.priority] ?? task.priority}
+              {priorityLabel(tr, task.priority) ?? task.priority}
             </span>
           )}
           <TaskIdChip id={task.id} />

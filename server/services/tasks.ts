@@ -248,6 +248,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     ...createWorkClockMethods(db, opts, shared),
     ...createStatusMethods(db, opts, shared),
     ...createDispatchSettingsMethods(db, shared),
+    unpublishedDelivery: shared.unpublishedDelivery,
     create(input: CreateTaskInput): Task {
       const text = (input.text ?? "").trim();
       if (!text) throw new TaskServiceError("invalid_input", "task text is required");

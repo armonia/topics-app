@@ -92,6 +92,7 @@ export interface TaskService extends CardQuestionsService {
    * Counts in SQL: `get` loads every comment of the thread, and this is asked every few seconds per live turn.
    */
   framingMark(taskId: string): { text: string; priorityAuto: boolean; marks: number } | null;
+  /** Why it cannot enter review yet: work on a branch never published. */ unpublishedDelivery(taskId: string, projectId: string | undefined, summary: string | null): Promise<string | null>;
   list(input: ListTasksInput): Task[];
   /** How many `done` rows `list` would return without its `doneLimit`. */
   countDone(input: ListTasksInput): number;

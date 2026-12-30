@@ -6,6 +6,7 @@
  *
  * Tabs at the side, the default.
  */
+import WebSocket from "ws";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

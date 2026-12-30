@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 use topics_server_landing::ports::{BoardRules, BoardWrite, BounceVerdict, NewComment, ReportRoots, StatusEvent, TaskBoard};
-use topics_server_landing::records::Records;
+use topics_server_landing::records::{Records, UnpublishedQuestion};
 use topics_server_tasks::ports::{Clock, WritePorts};
 use topics_server_tasks::pure::{board_base, comment_author};
 use topics_server_tasks::AddCommentArgs;
@@ -160,6 +160,15 @@ impl ReportRoots for Roots {
 }
 
 impl Board {
+    /// `unpublishedDelivery`, up to the point where git is asked.
+    pub(in crate::wire) fn unpublished_question(&self, db: &Connection, task_id: &str, project_id: Option<&str>, summary: Option<&str>) -> Option<UnpublishedQuestion> {
+        let slot = Slot::default();
+        let rules = Rules(comment_author::agent_author_sql("author"));
+        let now = || self.now();
+        let roots = Roots(self.detached());
+        Records { db, board: &slot, rules: &rules, now: &now }.unpublished_question(task_id, project_id, summary, &roots)
+    }
+
     /// The `addComment` arguments of the note, when git has nothing to say. A note
     /// that needs git is written later, on a thread of its own.
     pub(super) fn claim_notes(&self, db: &Connection, task_id: &str, project_id: Option<&str>) -> Vec<Value> {

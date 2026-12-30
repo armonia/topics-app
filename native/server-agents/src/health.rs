@@ -10,13 +10,41 @@ const DEADLINE: Duration = Duration::from_secs(10);
 pub struct Health {
     pub ok: bool,
     pub text: String,
+    /// The links the service says are down, empty for none. Absent when it did not answer.
+    pub lost: Option<String>,
+}
+
+/// The service's word for a dropped link. Its other problems name a service too, with the link still up.
+const DROPPED: &str = "scollegat"; // allow-italian: the channel service's wire word
+
+impl Health {
+    /// The shape the Bun server hands to a client: `lost` only when there is one.
+    pub(crate) fn json(&self) -> serde_json::Value {
+        let mut value = serde_json::json!({ "text": self.text, "ok": self.ok });
+        if let Some(lost) = &self.lost {
+            value["lost"] = lost.clone().into();
+        }
+        value
+    }
 }
 
 /// The program is the channel engine's own command, the one Bun runs.
 pub fn check() -> Health {
     let (code, out) = run("jarvis-channels", &["health"], DEADLINE);
+    read(code, out)
+}
+
+/// What a run says. A command that did not start, ran past its deadline or failed
+/// without a word is no answer (`services/channel-health.ts`).
+pub(crate) fn read(code: i32, out: String) -> Health {
+    let ok = code == 0 && !out.starts_with('\u{26a0}');
+    let lost = (!ok && code != 127 && !out.is_empty()).then(|| {
+        let report = out.trim_start_matches(|c: char| !c.is_alphanumeric());
+        let items = report.strip_prefix("Canali:").unwrap_or(report).trim_start().split("; "); // allow-italian: the service's report header
+        items.filter(|item| item.to_lowercase().contains(DROPPED)).collect::<Vec<_>>().join("; ")
+    });
     let text = if out.is_empty() { "ok".to_string() } else { out };
-    Health { ok: code == 0 && !text.starts_with('\u{26a0}'), text }
+    Health { ok, text, lost }
 }
 
 /// What a finished program printed, errors after the rest, trimmed.

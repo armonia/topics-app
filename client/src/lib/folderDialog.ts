@@ -16,11 +16,16 @@ export function suggestFolderColor(folders: readonly Pick<SidebarFolder, 'id' | 
   return OFFERED.reduce<string>((best, color) => (cost(color) < cost(best) ? color : best), OFFERED[0]);
 }
 
+/** A project whose real icon the folder can wear. */
+export interface FolderLogo { id: string; path: string; name: string }
+
 export interface FolderDialogRequest {
   title: string;
   name: string;
   color: string | null;
   icon: string | null;
+  /** The projects the folder holds, at any level. */
+  logos: readonly FolderLogo[];
   submit: (answer: { name: string; color: string | null; icon: string | null }) => void;
 }
 

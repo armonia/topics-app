@@ -95,6 +95,11 @@ fn move_widens(db: &Connection, chat: &Value, before: Option<&str>, after: Optio
     !widened_chats(&effective_policies(db, &row(before)), &effective_policies(db, &row(after))).is_empty()
 }
 
+/// Is this folder a live row of `projects`?
+fn is_live_project(db: &Connection, path: &str) -> topics_server_core::rusqlite::Result<bool> {
+    db.query_row("SELECT EXISTS (SELECT 1 FROM projects WHERE path = ? AND archived = 0)", [path], |r| r.get(0))
+}
+
 /// `now` is `new Date().toISOString()`. `may_widen`: a verified person asked.
 pub fn move_chat(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, topic_id: &str, to: &ChatDestination, may_widen: bool, now: &str) -> Result<Moved, MoveError> {
     let Some(chat) = host.topic_by_id(topic_id).or_else(|| host.topic_by_session_key(topic_id)) else {
@@ -128,7 +133,9 @@ pub fn move_chat(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, to
         if is_within(host, str_of(&found, "sessionKey"), &chat_key) {
             return Err(refuse(400, "circular", "a chat cannot be placed under a chat that is below it"));
         }
-        if truthy(found.get("archived")) {
+        // Staying under the parent it has asks nothing of that parent, closed or not.
+        let stays = host.subagent_row(&chat_key).is_some_and(|r| r.parent_session_key == str_of(&found, "sessionKey"));
+        if truthy(found.get("archived")) && !stays {
             return Err(refuse(409, "parent_archived", format!("the chat \"{}\" is archived: restore it before placing chats under it", str_of(&found, "name"))));
         }
         parent = Some(found);
@@ -187,7 +194,12 @@ pub fn move_chat(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, to
     if leaves_parent && archived {
         host.reopen(&chat_id);
     }
-    if project_changes || leaves_parent {
+    // A child placed in a registered project by name is that project's row, its parent kept or not.
+    let asked = match new_path.as_ref().and_then(|p| p.as_deref()) {
+        Some(path) if row.is_some() && !archived && !truthy(chat.get("listed")) && !truthy(chat.get("standalone")) => is_live_project(db, path).map_err(|e| failed(e.to_string()))?,
+        _ => false,
+    };
+    if project_changes || leaves_parent || asked {
         let mut next = host.topic_by_id(&chat_id).unwrap_or_else(|| chat.clone());
         if let Some(topic) = next.as_object_mut() {
             if project_changes {
@@ -200,7 +212,7 @@ pub fn move_chat(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, to
                     }
                 }
             }
-            if leaves_parent {
+            if leaves_parent || asked {
                 topic.insert("listed".into(), true.into());
             }
             topic.insert("updatedAt".into(), json!(now));
@@ -211,7 +223,7 @@ pub fn move_chat(db: &Connection, host: &dyn ChatMoveHost, actor: &MoveActor, to
         host.save_topic(&next).map_err(failed)?;
     }
 
-    let changed = parent_changes || project_changes;
+    let changed = parent_changes || project_changes || asked;
     if changed {
         host.announce(&chat_id);
     }

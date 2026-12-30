@@ -2709,7 +2709,7 @@
             },
             "project_path": {
               "type": "string",
-              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project."
+              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project. With 'under' (its present parent, for a chat still at work) it keeps that parent and shows in the project too, if the project is registered."
             },
             "detach": {
               "type": "boolean",
@@ -5739,7 +5739,7 @@
             },
             "project_path": {
               "type": "string",
-              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project."
+              "description": "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project. With 'under' (its present parent, for a chat still at work) it keeps that parent and shows in the project too, if the project is registered."
             },
             "detach": {
               "type": "boolean",

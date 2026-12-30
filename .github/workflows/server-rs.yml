@@ -23,6 +23,10 @@ on:
   merge_group:
     types: [checks_requested]
 
+  # By hand on any branch, all three systems: how a cure for Windows or macOS is
+  # proved before it is merged.
+  workflow_dispatch:
+
 concurrency:
   group: server-rs-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}

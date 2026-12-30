@@ -52,9 +52,14 @@ export const PRIORITY_DOT: Record<number, string> = {
 };
 // 4-first: the dispatch queue serves higher priorities first.
 export const PRIORITY_ORDER = [4, 3, 2, 1, 0] as const;
-export const PRIORITY_LABEL: Record<number, string> = {
-  4: 'Urgente', 3: 'Alta', 2: 'Media', 1: 'Bassa', 0: 'Minima',
+const PRIORITY_LABEL_KEY: Record<number, string> = {
+  4: 'task.priority.urgent', 3: 'task.priority.high', 2: 'task.priority.medium', 1: 'task.priority.low', 0: 'task.priority.minimal',
 };
+/** The priority's name in the reader's language; undefined for a number out of range. */
+export function priorityLabel(tr: (key: string) => string, priority: number): string | undefined {
+  const key = PRIORITY_LABEL_KEY[priority];
+  return key ? tr(key) : undefined;
+}
 
 /**
  * The colour of a kanban column, on its glyph.

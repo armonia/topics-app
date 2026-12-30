@@ -12,7 +12,7 @@ export async function carryTerminals(page: Page): Promise<void> {
     const early: (string | Uint8Array<ArrayBuffer>)[] = [];
     inPage.onMessage((said) => { const m = typeof said === "string" ? said : new Uint8Array(said); if (server.readyState === WebSocket.OPEN) server.send(m); else early.push(m); });
     server.onopen = () => { for (const m of early.splice(0)) server.send(m); };
-    server.onmessage = (e: MessageEvent<string | ArrayBuffer>) => inPage.send(typeof e.data === "string" ? e.data : Buffer.from(e.data));
+    server.onmessage = ({ data }) => inPage.send(typeof data === "string" ? data : Buffer.from(data as ArrayBuffer));
     server.onclose = () => { void inPage.close(); };
     inPage.onClose(() => server.close());
   });

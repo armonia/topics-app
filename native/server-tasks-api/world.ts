@@ -265,6 +265,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     task_stray_branches: (id) => opts.taskStrayBranches(id),
     task_work_ref: (id) => opts.taskWorkRef(id),
     task_publish_branch: (id) => opts.taskPublishBranch(id),
+    task_unpublished_delivery: (id, project, summary) => svc.unpublishedDelivery(id, project, summary),
     task_worktree_dirt_probe: (id) => opts.taskWorktreeDirtProbe(id),
     task_has_branch_attempt: (id) => opts.taskHasBranchAttempt?.(id) === true,
     preview_forget: () => null,

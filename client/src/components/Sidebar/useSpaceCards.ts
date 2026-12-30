@@ -19,10 +19,11 @@ import { DEFAULT_SPACE_ID, type SpaceMeta, type Pane } from '../../state/pane/ty
 import { useAttentionRows } from '../../state/attention';
 import { spaceAttention } from '../../state/attentionRollups';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
+import { useT } from '../../hooks/useT';
 import { useSpaceWindows } from '../../state/windowPresence';
 import { focusSpaceWindow, claimSpaceLocally } from '../../lib/popOutSpace';
 import { isWindowSpace } from '../../lib/windowTabs';
-import { DEFAULT_SPACE_LABEL, liveSpacesOrdered } from '../Layout/spaceHelpers';
+import { liveSpacesOrdered } from '../Layout/spaceHelpers';
 import { repinSpaceWindow, spaceWindowId } from '../../lib/windowRole';
 import type { AttentionTier, Topic, TerminalSessionInfo } from '../../types';
 import type { AttentionRows } from '../../state/attention';
@@ -84,6 +85,7 @@ export function useSpaceCards(): SpaceCard[] {
   const panes = usePaneStore((s) => s.panes);
   const topics = useTopics();
   const terminalSessions = useTerminalSessions();
+  const tr = useT();
   const spaceWindows = useSpaceWindows();
   const attention = useAttentionRows();
 
@@ -111,8 +113,8 @@ export function useSpaceCards(): SpaceCard[] {
 
   return useMemo(() => {
     const rows: { id: string; name: string }[] = [
-      { id: DEFAULT_SPACE_ID, name: DEFAULT_SPACE_LABEL },
-      ...ordered.map((s) => ({ id: s.id, name: s.name || 'Gruppo' })),
+      { id: DEFAULT_SPACE_ID, name: tr('tab.group.main') },
+      ...ordered.map((s) => ({ id: s.id, name: s.name || tr('tab.group.fallback') })),
     ];
     // TUTTI i gruppi, in OGNI finestra — anche in una finestra-gruppo. Prima
     // lì se ne vedeva uno solo: una finestra che non sa dire cosa c'è nelle
@@ -140,7 +142,7 @@ export function useSpaceCards(): SpaceCard[] {
       // atterrare. E un gruppo che vive in una finestra sua resta anche a zero:
       // è da qui che lo si porta davanti o lo si richiama indietro.
       .filter((c) => c.id === DEFAULT_SPACE_ID || c.count > 0 || !!c.detachedLabel);
-  }, [ordered, pinnedSpace, activeSpaceId, countBySpace, panes, spaces, attention, topics, terminalSessions, spaceWindows]);
+  }, [ordered, pinnedSpace, activeSpaceId, countBySpace, panes, spaces, attention, topics, terminalSessions, spaceWindows, tr]);
 }
 
 /** Porta la finestra sul gruppo `spaceId` — o, se quel gruppo vive in una
