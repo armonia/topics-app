@@ -1,0 +1,5 @@
+# Shorter Italian words (I18N-06): the profile says «Senza GitHub», also behind the plan sheet.
+visual-phone/profile.png
+visual-phone/settings-plan.png
+# The permissions fold on the phone's tools sheet is titled «Permessi», without the mode name.
+visual-phone/settings-tools.png

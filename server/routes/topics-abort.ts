@@ -15,6 +15,7 @@ import { stopNativeChildrenOf } from "../lib/native-subagents";
 import { releaseHumanHold } from "../lib/human-hold";
 import { recordTurnEnd } from "../providers/turn-end-registry";
 import { cancelled } from "../providers/stop-reason";
+import { dropTakenLine } from "../lib/waiting-messages";
 
 /** POST /api/chat/abort. */
 export function createChatAbortRoutes(
@@ -174,6 +175,9 @@ export function createChatAbortRoutes(
         abortProvider.abort?.(sessionKey, undefined, cause)?.catch((err: any) => console.warn(`[Abort] Provider abort failed:`, err));
         abortProvider.unregisterStreamHandler?.(sessionKey);
       }
+
+      // Stopped by hand: the waiting messages this turn holds are not sent again.
+      dropTakenLine(sessionKey);
 
       // Abort the gateway request (HTTP fallback)
       if (stream.abortController) {
