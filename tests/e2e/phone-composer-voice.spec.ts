@@ -107,8 +107,10 @@ async function finger(page: Page) {
   };
 }
 
-// DELIBERATE FIXED WAIT: the gesture is measured in time. These are the durations of a finger, not waits for the app.
-const hold = (page: Page, ms: number) => page.waitForTimeout(ms);
+/** Speaking: until the recording's own clock says a second has gone by. */
+const spoken = (page: Page) => expect(page.getByTestId("recording-bar")).toContainText(/0:0[1-9]/);
+// DELIBERATE FIXED WAIT: the claim is that for this long nothing happens (or that a finger was down this long).
+const forAWhile = (page: Page, ms: number) => page.waitForTimeout(ms);
 
 const shot = async (page: Page, name: string) => {
   const dir = process.env.WORK_SHOT_DIR;
@@ -126,7 +128,7 @@ for (const [width, height] of [[390, 844], [375, 812]] as const) {
       const f = await finger(page);
       await f.down();
       await expect(page.getByTestId("recording-bar")).toBeVisible();
-      await hold(page, 1500);
+      await spoken(page);
       await shot(page, "tenuto");
       await f.up();
       await expect.poll(() => chat.sent.length, { timeout: 15_000 }).toBe(1);
@@ -142,7 +144,7 @@ for (const [width, height] of [[390, 844], [375, 812]] as const) {
       await openChat(page);
       const f = await finger(page);
       await f.down();
-      await hold(page, 900);
+      await spoken(page);
       await f.slide(-40);
       await expect(page.getByTestId("recording-bar")).not.toHaveAttribute("data-slid-away");
       await f.slide(-130);
@@ -152,7 +154,7 @@ for (const [width, height] of [[390, 844], [375, 812]] as const) {
       await f.up();
       await expect(page.getByTestId("recording-bar")).toHaveCount(0);
       await expect.poll(async () => (await mic(page)).live).toBe(0);
-      await hold(page, 600);
+      await forAWhile(page, 600);
       expect(chat.sent).toHaveLength(0);
     });
 
@@ -166,7 +168,7 @@ for (const [width, height] of [[390, 844], [375, 812]] as const) {
       await expect(voice).toHaveAttribute("data-voice-mode", "latched");
       await expect(voice).toHaveText("Ferma");
       await expect(page.getByTestId("composer-voice-cancel")).toBeVisible();
-      await hold(page, 800);
+      await forAWhile(page, 800);
       await expect(voice, "the tap's own click does not stop it").toHaveAttribute("data-voice-mode", "latched");
       await shot(page, "mani-libere");
       await page.getByTestId("composer-voice-cancel").tap();
@@ -176,7 +178,7 @@ for (const [width, height] of [[390, 844], [375, 812]] as const) {
 
       await voice.tap();
       await expect(voice).toHaveAttribute("data-voice-mode", "latched");
-      await hold(page, 500);
+      await spoken(page);
       await voice.tap();
       await expect.poll(() => chat.sent.length, { timeout: 15_000 }).toBe(1);
       expect((await mic(page)).live).toBe(0);
@@ -189,7 +191,7 @@ for (const [width, height] of [[390, 844], [375, 812]] as const) {
       await page.evaluate(() => { (window as unknown as { __mic: Mic }).__mic.delay = 1500; });
       const f = await finger(page);
       await f.down();
-      await hold(page, 700);
+      await forAWhile(page, 700);
       await f.up();
       await expect(page.getByText("Il microfono non era ancora pronto. Riprova.")).toBeVisible();
       await expect(page.getByTestId("recording-bar")).toHaveCount(0);
@@ -204,7 +206,7 @@ for (const [width, height] of [[390, 844], [375, 812]] as const) {
       await openChat(page);
       const f = await finger(page);
       await f.down();
-      await hold(page, 900);
+      await spoken(page);
       await page.evaluate(() => {
         Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
         document.dispatchEvent(new Event("visibilitychange"));
@@ -212,7 +214,7 @@ for (const [width, height] of [[390, 844], [375, 812]] as const) {
       await expect(page.getByText("Registrazione interrotta, non inviata.")).toBeVisible();
       await expect.poll(async () => (await mic(page)).live).toBe(0);
       await f.up();
-      await hold(page, 600);
+      await forAWhile(page, 600);
       expect(chat.sent).toHaveLength(0);
     });
 
@@ -223,7 +225,7 @@ for (const [width, height] of [[390, 844], [375, 812]] as const) {
       const voice = page.getByTestId("composer-voice");
       await voice.press("Enter");
       await expect(voice).toHaveAttribute("data-voice-mode", "latched");
-      await hold(page, 500);
+      await spoken(page);
       await voice.press("Space");
       await expect.poll(() => chat.sent.length, { timeout: 15_000 }).toBe(1);
       expect((await mic(page)).live).toBe(0);

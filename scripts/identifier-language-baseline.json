@@ -217,9 +217,7 @@
       "tentativo"
     ],
     "client/src/components/Chat/MessageBubble.tsx": [
-      "EMOJI_REGEX",
-      "emojiMsg",
-      "isEmojiOnly"
+      "emojiMsg"
     ],
     "client/src/components/Chat/MessageList.tsx": [
       "apertura",
@@ -314,8 +312,7 @@
       "primoCapoverso"
     ],
     "client/src/components/Chat/useVoiceRecording.ts": [
-      "SondaLivello",
-      "sondaRef"
+      "SondaLivello"
     ],
     "client/src/components/Context/CostProbePanel.tsx": [
       "milioni"
