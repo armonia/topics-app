@@ -9,6 +9,12 @@ Il modello SHALL comparire nella card solo quando non è quello abituale (o camb
 velocità o strada) e la card è larga almeno 30rem. `/model`, `/effort` e la scorciatoia aprono lo
 stesso pannello di prima.
 
+Microfono e invio SHALL dividersi un posto solo, l'ultimo della riga: a campo vuoto c'è il microfono,
+appena c'è qualcosa da mandare (testo, file, immagine) c'è l'invio, e cancellando torna il microfono.
+Un turno aperto col campo vuoto mostra solo «ferma»; se in sottofondo resta del lavoro e nessun turno è
+aperto, «ferma» SHALL stare accanto al microfono. Con del testo già scritto la voce resta raggiungibile
+con la dettatura, nel «+».
+
 Vuoto, il campo SHALL essere alto una riga a ogni larghezza e in ogni lingua: il segnaposto (messaggio,
 risposta, progetto) NON SHALL andare a capo, qualunque cosa gli stia accanto. Su una card più stretta di
 32rem il modello SHALL cedere spazio per primo (senza il segno della strada, il nome accorciato ma
@@ -16,8 +22,17 @@ leggibile); se non basta, il segnaposto si accorcia sulla sua riga.
 
 #### Scenario: il modello abituale
 - **GIVEN** una chat col modello predefinito
-- **THEN** la card mostra «+», il testo, l'anello, il microfono e l'invio
+- **THEN** la card mostra «+», il testo, l'anello e il microfono
 - **AND** il «+» dice il nome del modello, e da lì si apre il pannello che lo cambia
+
+#### Scenario: microfono o invio
+- **GIVEN** una chat ferma col campo vuoto
+- **THEN** in fondo alla riga c'è il microfono e non l'invio
+- **WHEN** si scrive un carattere
+- **THEN** al suo posto, senza che la riga si sposti, c'è l'invio
+- **AND** cancellando il testo torna il microfono
+
+> Prove: `tests/e2e/composer-one-row.spec.ts`, `client/src/components/Chat/composerAction.test.ts`.
 
 #### Scenario: il modello accanto al campo sul telefono
 - **GIVEN** una chat con un modello non abituale, a 390 e a 360

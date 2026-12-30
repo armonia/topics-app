@@ -342,7 +342,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/nodes/worktrees/gc": "owner",
   // server/routes/nodes.ts
   "ANY /api/nodes/runs/:id": "owner",
+  "ANY /api/nodes/runs/:id/answers": "owner",
   "ANY /api/nodes/runs/:id/bundle": "owner",
+  "ANY /api/nodes/runs/:id/media": "owner",
   "DELETE /api/nodes/delegated-requests/:id": "public",
   "DELETE /api/nodes/delegated-requests/:id/owner-revoke": "owner",
   "DELETE /api/nodes/delegated-runs/:id": "agent",
@@ -354,6 +356,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/nodes/delegated-requests/:id/deny": "owner",
   "POST /api/nodes/delegated-runs": "agent",
   "POST /api/nodes/runs": "owner",
+  "POST /api/nodes/runs/:id/answers": "owner",
   // server/routes/notice-preferences.ts
   [String.raw`ANY /^\/api\/notifications\/preferences\/([^/]+)$/`]: "person",
   [String.raw`ANY /^\/api\/notifications\/test\/([^/]+)\/answer$/`]: "person",
@@ -475,6 +478,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/boards/:projectId/intake/suggest": "owner",
   "POST /api/boards/:projectId/scheduled-cards": "owner",
   "POST /api/boards/:projectId/tasks": "owner",
+  "POST /api/boards/:projectId/tasks/:taskId/answers": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/comments": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/deploy": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/land": "owner",
