@@ -1,7 +1,7 @@
 // T5: i lavori che un turno lancia su Topics entrano in bg_jobs a fine turno. I turni girano per la coda vera
 // (TurnQueue) con un Topics finto in locale: la lettura passa dal vero HttpProbe, come in produzione.
 use jarvis_channels::channel::Inbound;
-use jarvis_channels::launch::{HttpProbe, launches_from};
+use jarvis_channels::launch::{HttpProbe, Probe, launches_from};
 use jarvis_channels::outbox::Outbox;
 use jarvis_channels::rules::{Group, Rules};
 use jarvis_channels::store::{self, Db};
@@ -468,6 +468,24 @@ async fn a_launch_announced_and_never_read_is_noted_and_a_silent_turn_is_not() {
     assert_eq!(eventually(&h, "SELECT COUNT(*) FROM log WHERE what = 'bg_non_letto_definitivo'", 1).await, 1);
     assert_eq!(h.query::<i64>("SELECT COUNT(*) FROM log WHERE what = 'lavoro_annunciato_non_seguito'"), 0);
     h.done();
+}
+
+/// 29/12: 100 messages of a long chat weighed 13 MB, over the 10 MB ureq reads by default.
+///
+/// @covers CHANNELS-LAUNCH-READ-01
+#[test]
+fn a_chat_heavier_than_ten_megabytes_is_still_read() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    let server = std::thread::spawn(move || {
+        let mut c = l.accept().unwrap().0;
+        read_request(&mut c);
+        let body = json!({"messages": [{"role": "assistant", "content": "x".repeat(13 * 1024 * 1024)}]}).to_string();
+        let _ = write!(c, "HTTP/1.1 200 X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    });
+    let got = HttpProbe::at(std::env::temp_dir(), &base, "tok-di-prova").messages("T1").unwrap();
+    assert_eq!(got["messages"].as_array().unwrap().len(), 1);
+    server.join().unwrap();
 }
 
 #[tokio::test]

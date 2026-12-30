@@ -133,6 +133,28 @@ test.describe("the usage page", () => {
     });
   }
 
+  test("several accounts end one after the other: the one that reaches its renewal is named and in sight", async ({ browser }, info) => {
+    const accounts = hub!.proxy.accounts;
+    const before = [...accounts];
+    const week = (label: string, used: number, priority: number) => ({ ...before[1]!, name: `prof-${label}`, label: `${label}@example.com`, week: used, priority, isActive: label === "primo", modelBlocks: [] });
+    accounts.splice(0, accounts.length, week("primo", 98, 9), week("secondo", 95, 8), week("terzo", 94, 7), week("quarto", 10, 6), week("vuoto", 100, 5));
+    try {
+      for (const size of [{ ...SIZES[3]!, name: "in-fila-390" }, { ...SIZES[0]!, name: "in-fila-1440" }]) {
+        const ctx = await context(browser, size);
+        const page = await ctx.newPage();
+        await stub(page, good);
+        try {
+          await openPage(page);
+          await expect(page.getByTestId("usage-left-title")).toHaveText("La quota basta fino al rinnovo", { timeout: 30_000 });
+          await expect(page.getByTestId("usage-left-body")).toHaveText(/^primo@example\.com finisce .+, poi Topics passa da solo agli altri: quarto@example\.com arriva al rinnovo\.$/, { timeout: 30_000 });
+          await expect(page.getByTestId("usage-account").filter({ hasText: "quarto@example.com" }), "in sight with nothing opened").toBeVisible();
+          await expect(page.getByTestId("usage-other-accounts")).toHaveText(/Altri 4 account\s*3 con quota/);
+          await page.screenshot({ path: info.outputPath(`${size.name}.png`) });
+        } finally { await ctx.close(); }
+      }
+    } finally { accounts.splice(0, accounts.length, ...before); }
+  });
+
   test("the four views say the same total, and every row percent adds up to it", async ({ browser }) => {
     const ctx = await context(browser, SIZES[0]!);
     const page = await ctx.newPage();

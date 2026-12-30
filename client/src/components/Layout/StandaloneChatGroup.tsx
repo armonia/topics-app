@@ -1,6 +1,6 @@
 import { UNNAMED_CHAT } from '../../../../shared/chat-name';
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject } from 'react';
-import { NavArrow } from '../Shared/NavArrows';
+import { NavArrow, NavArrows } from '../Shared/NavArrows';
 import { useT } from '../../hooks/useT';
 import { Search } from 'lucide-react';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
@@ -1235,6 +1235,9 @@ export function StandaloneChatGroup({
               {...NO_DRAG_REGION}
             >
               <SidebarToggleButton onClick={onToggleSidebar} size={titleRow ? 'tab' : 'action'} testId="sidebar-reopen" surface={STRIP_TOGGLE_SURFACE} />
+              {/* The arrows left with the column, and a torn-off window starts
+                  without it (NAV-TRAIL-02). The phone has back in its title. */}
+              <div className="max-md:hidden" style={{ marginLeft: ROW_INSET }}><NavArrows size={titleRow ? 'tab' : 'action'} /></div>
             </div>
           )}
         </div>

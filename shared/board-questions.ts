@@ -354,7 +354,7 @@ export function isLandedWork(task: { landingState?: string | null }): boolean {
 /**
  * CAN THE COMPOSER ACTUALLY REACH THE AGENT.
  *
- * `/comments` keeps ANY message on a landed card a note (see tasks-board.ts,
+ * `/comments` keeps ANY message on a landed card a note (see tasks-board-feedback.ts,
  * same reasoning as `isLandedWork`): re-kicking the agent over content
  * already on main would reopen a cycle the merge already closed. A box that
  * still offered to send to the agent on that card promised a turn the server was

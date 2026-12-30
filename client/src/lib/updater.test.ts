@@ -231,8 +231,8 @@ describe('the keys exist in both dictionaries', () => {
   // a `new URL(…, import.meta.url)` as a module edge, and a catalogue reached
   // that way counts as "used whole" - every dead key in it goes blind
   // (`check:deadcode-blindspots` flagged both catalogues the day this landed).
-  const it = readFileSync(join(import.meta.dir, 'i18n-it.ts'), 'utf8');
-  const en = readFileSync(join(import.meta.dir, 'i18n-en.ts'), 'utf8');
+  const it = readFileSync(join(import.meta.dir, 'i18n-app-workspace-it.ts'), 'utf8');
+  const en = readFileSync(join(import.meta.dir, 'i18n-app-workspace-en.ts'), 'utf8');
   for (const k of KEYS) {
     test(`${k} is translated in it and en`, () => {
       expect(it).toContain(`'${k}':`);

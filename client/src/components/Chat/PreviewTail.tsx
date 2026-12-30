@@ -26,7 +26,7 @@ export const PreviewTail = memo(function PreviewTail({ topicId, isMobile, fontSi
         <div
           data-preview-words
           className={`text-prose leading-relaxed text-app-text ${mine ? 'max-w-[85%] rounded-2xl px-3 py-2 user-bubble bg-app-user-bubble' : 'max-w-full'}`}
-          style={{ fontSize: `${fontSize}px`, overflowWrap: 'break-word', wordBreak: 'break-word' }}
+          style={{ fontSize, overflowWrap: 'break-word', wordBreak: 'break-word' }}
         >
           {preview.text}
         </div>

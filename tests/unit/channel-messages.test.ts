@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01, CHANNELS-LATE-01, CHANNELS-JOINED-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01, CHANNELS-LATE-01, CHANNELS-JOINED-01, CHANNELS-LAUNCH-READ-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -126,4 +126,9 @@ test("a silent address of Discord and the late messages keep their Rust tests", 
 test("the answer to a message joined to another turn keeps its Rust test", () => {
   const file = readFileSync(join(SRC, "../tests/joined_send.rs"), "utf8");
   expect(file).toContain("fn an_answer_to_a_joined_message_reaches_the_chat_under_the_turn_that_took_it");
+});
+
+test("a chat heavier than 10 MB keeps its Rust test", () => {
+  const file = readFileSync(join(SRC, "../tests/launch.rs"), "utf8");
+  expect(file).toContain("fn a_chat_heavier_than_ten_megabytes_is_still_read");
 });
