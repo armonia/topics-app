@@ -49,6 +49,15 @@ pub(crate) fn worktree_root_in(db: &topics_server_core::Db) -> PathBuf {
     wt::worktree_root_dir(&process_env, root_setting_in(db).as_deref())
 }
 
+/// Most the worktrees may hold in blocks of their own, in GB.
+/// `TOPICS_WORKTREES_MAX_GB` changes it, 0 switches it off.
+const DISK_CAP_GB: u64 = 40;
+
+fn disk_cap(written: Option<String>) -> Option<u64> {
+    let gb = written.and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(DISK_CAP_GB);
+    (gb > 0).then(|| gb.saturating_mul(1 << 30))
+}
+
 /// A chat that spoke within this window still holds its worktree.
 const CHAT_QUIET_MS: f64 = 10.0 * 60_000.0;
 
@@ -152,6 +161,7 @@ impl Neighbours {
             first_round: cleanup.first_round,
             abandon_days: self.abandon_days(),
             gc_foreign: if foreign == "off" { wt::GcForeign::Off } else { wt::GcForeign::Merged },
+            max_bytes: disk_cap(process_env("TOPICS_WORKTREES_MAX_GB")),
             max_per_project: clamp_into(settings.worktree_max_per_project.as_ref().and_then(Value::as_f64), wt::MAX_PER_PROJECT) as usize,
             quarantine_days: clamp_into(settings.worktree_quarantine_days.as_ref().and_then(Value::as_f64), wt::QUARANTINE_DAYS),
         }
