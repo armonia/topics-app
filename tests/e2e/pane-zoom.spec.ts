@@ -801,7 +801,8 @@ test.describe("Ingrandimento della sola cella", () => {
     expect(await cellKeys(page)).toEqual(["standalone"]);
 
     await tab(page, t1).click({ button: "right" });
-    await expect(page.getByText("Chiudi le altre", { exact: true })).toBeVisible({ timeout: 5_000 });
+    const others = await findRowInTabSheet(page, "Chiudi le altre");
+    expect(others, "the sheet is the one of a tab with a neighbour").not.toBeNull();
     // Absent from every level, each one looked into while open.
     expect(await findInTabSheet(page, "tab-menu-zoom")).toBeNull();
     expect(await findInTabSheet(page, "tab-menu-zoom-cell")).toBeNull();

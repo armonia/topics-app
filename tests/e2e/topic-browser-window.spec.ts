@@ -757,13 +757,12 @@ test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
       // Measured here, and it is why this scenario was red three times.
       await expect(page.locator(`[data-browser-pane="${ctx}"]`)).toHaveCount(1, { timeout: 15000 });
 
-      // The tab is the chrome, and its label is the door of its sheet: ONE click,
-      // on a tab that is already the active one. `cursor-text` is how the label
-      // says so, and waiting for it is what replaces the click that would
-      // otherwise open the sheet and be closed again by the next one.
+      // The tab is the chrome, and the right click is the door of its commands;
+      // the click on the label edits the address (TABSHEET-01). `cursor-text` is
+      // how the label says that its panel is there.
       const label = paneTab.getByTestId("pane-tab-label").first();
       await expect(label).toHaveClass(/cursor-text/, { timeout: 10000 });
-      await label.click();
+      await label.click({ button: "right" });
       await expect(page.getByTestId("tab-sheet")).toBeVisible({ timeout: 10000 });
       await page.getByTestId("browser-tab-return-to-window").click();
 

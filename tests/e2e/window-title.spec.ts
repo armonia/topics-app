@@ -316,9 +316,10 @@ test.describe("the window's title", () => {
       expect(Math.round((await title.boundingBox())!.x - (toggle.x + toggle.width)), "the arrow's own box is the step: 2 px more and the name begins").toBe(2);
       await shot(page, "telefono-60-375");
       await openTabSheet(page, page.getByTestId("mobile-pane-title"));
-      const whole = page.getByTestId("tab-sheet-title");
-      await expect(whole).toHaveText("Foto del cantiere di Bari per il sito nuovo, prima e dopo ora");
-      expect(await cut(whole), "held, the title is read whole").toBeLessThanOrEqual(1);
+      // Sixty letters are all there, on two lines: the sheet does not say them again.
+      // A name that is cut it says whole (`breadcrumb-file-name-visible.spec.ts`).
+      expect(await title.evaluate((el) => el.scrollHeight - el.clientHeight), "the title is read whole").toBeLessThanOrEqual(1);
+      await expect(page.getByTestId("tab-sheet-title")).toHaveCount(0);
       await (await revealInTabSheet(page, "tab-sheet-rename")).click();
       const field = page.getByTestId("rename-field");
       await expect(field).toBeFocused();
