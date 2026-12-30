@@ -14,6 +14,7 @@
 
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -22,6 +23,8 @@ struct Sound {
     playing: bool,
     /// The page played while muted, since its last navigation.
     tried: bool,
+    /// Which document the view committed last; 0 before the first.
+    page: u64,
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -30,6 +33,7 @@ pub(crate) struct SoundMsg {
     pub(crate) muted: bool,
     pub(crate) playing: bool,
     pub(crate) tried: bool,
+    pub(crate) page: u64,
 }
 
 static SOUNDS: LazyLock<Mutex<HashMap<String, Sound>>> = LazyLock::new(Default::default);
@@ -84,9 +88,16 @@ pub(crate) fn note_playing(id: &str, playing: bool) {
     update(id, |s| s.playing = playing);
 }
 
-/// Another document: what the one before tried to play is not its business.
+/// One count for every view: a view made again never repeats a number.
+static PAGES: AtomicU64 = AtomicU64::new(0);
+
+/// Another document: what the one before tried to play is not its business, and
+/// a window waiting for it (the person typed `/browser`) learns it is there.
 pub(crate) fn note_new_page(id: &str) {
-    update(id, |s| s.tried = false);
+    update(id, |s| {
+        s.tried = false;
+        s.page = PAGES.fetch_add(1, Ordering::Relaxed) + 1;
+    });
 }
 
 pub(crate) fn forget(id: &str) {
@@ -100,7 +111,7 @@ pub(crate) fn states() -> Vec<SoundMsg> {
     let Ok(sounds) = SOUNDS.lock() else { return Vec::new() };
     sounds
         .iter()
-        .map(|(id, s)| SoundMsg { id: id.clone(), muted: s.muted, playing: s.playing, tried: s.tried })
+        .map(|(id, s)| SoundMsg { id: id.clone(), muted: s.muted, playing: s.playing, tried: s.tried, page: s.page })
         .collect()
 }
 
@@ -310,6 +321,19 @@ mod tests {
         note_new_page("a");
         assert_eq!(of("a"), Some((true, false, false)));
         assert!(is_muted("a"));
+    }
+
+    #[test]
+    fn each_new_page_counts_higher_than_any_before() {
+        let page = |id: &str| states().into_iter().find(|s| s.id == id).map(|s| s.page);
+        note_muted("e", true);
+        assert_eq!(page("e"), Some(0));
+        note_new_page("e");
+        let first = page("e").unwrap_or(0);
+        assert!(first > 0);
+        forget("e");
+        note_new_page("e");
+        assert!(page("e").unwrap_or(0) > first, "a view made again does not start over");
     }
 
     #[test]

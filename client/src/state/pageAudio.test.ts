@@ -6,8 +6,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { dispatchFrame } from '../lib/wsFrameBus';
 import {
-  __resetPageAudio, asAgent, isAgentPage, isPageBornMuted, isPageMuted, noteAgentPage, notePageBorn, notePagePlace, notePersonPage,
-  togglePageAudio,
+  __resetPageAudio, asAgent, isAgentPage, isPageBornMuted, isPageMuted, noteAgentActing, noteAgentPage, noteMirrorShows, notePageBorn,
+  notePagePlace, notePersonPage, togglePageAudio,
 } from './pageAudio';
 
 const stored = new Map<string, string>();
@@ -104,9 +104,37 @@ describe('the sound of a page', () => {
     expect(isPageMuted('a')).toBe(true);
   });
 
-  test('the person asks for a page where an agent had one', () => {
+  test("the person asks for a page where an agent had one: the agent's stays muted until theirs is there", () => {
     noteAgentPage('a', 'https://one.test/');
-    notePersonPage('a');
+    noteMirrorShows('a', 'https://one.test/');
+    notePersonPage('a', 'https://two.test');
+    noteMirrorShows('a', 'https://one.test/');
+    expect([isAgentPage('a'), isPageMuted('a')]).toEqual([true, true]);
+    noteMirrorShows('a', 'https://two.test/');
     expect([isAgentPage('a'), isPageMuted('a')]).toEqual([false, false]);
+  });
+
+  test('theirs has arrived also when the address answers from elsewhere', () => {
+    noteAgentPage('a', 'https://one.test/');
+    notePersonPage('a', 'https://two.test');
+    noteMirrorShows('a', 'https://www.two.test/home');
+    expect(isAgentPage('a')).toBe(false);
+  });
+
+  test("an agent that acts before theirs arrives keeps the page its own", async () => {
+    noteAgentPage('a', 'https://one.test/');
+    notePersonPage('a', 'https://two.test');
+    await asAgent('a', 'browser_act', { ref: 'e1' }, async () => {});
+    noteMirrorShows('a', 'https://two.test/');
+    expect([isAgentPage('a'), isPageMuted('a')]).toEqual([true, true]);
+  });
+
+  test('a page of the server: muted again when the server says the agent moved it', () => {
+    noteAgentPage('a', 'https://one.test/');
+    togglePageAudio('a');
+    noteAgentActing('a', true);
+    noteAgentActing('a', false);
+    notePagePlace('a', 'https://two.test/');
+    expect(isPageMuted('a')).toBe(true);
   });
 });

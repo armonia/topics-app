@@ -10,6 +10,7 @@
  */
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/browser-v2.fixture";
+import { ChatPage } from "./fixtures/chat.fixture";
 import { goToApp } from "./helpers";
 import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore, seedPaneStore, waitForTopicVisible } from "./helpers/api-fixtures";
 import { beat, didascalia } from "./helpers/evidence";
@@ -20,7 +21,7 @@ import { hermetic } from "./fixtures/hermetic";
 hermetic(test);
 
 const SITE = "https://example.com/tree";
-interface Engine { [id: string]: { muted: boolean; playing: boolean; tried: boolean } }
+interface Engine { [id: string]: { muted: boolean; playing: boolean; tried: boolean; page?: number } }
 type Shell = Window & { __engine: Engine; __born: Record<string, boolean>; __tell: () => void };
 
 async function fakeEngine(page: Page): Promise<void> {
@@ -156,6 +157,32 @@ test.describe("the sound of an agent's page", () => {
     await expect.poll(() => muted(page, topicId), { timeout: 15_000 }).toBe(true);
   });
 
+  test("/browser where the agent had a page: muted until the person's page is there", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "MEDIA-07" });
+    await resetPaneStore(request, []);
+    topicId = (await createTopic(request, "Galassia animata")).id;
+    await seedWindow(request, topicId, "Just a simple tree");
+    await fakeEngine(page);
+    await openChat(page, topicId);
+    await expect.poll(() => bornMuted(page, topicId), { timeout: 20_000 }).toBe(true);
+    await play(page, topicId, true);
+
+    const input = new ChatPage(page).messageInput;
+    await input.fill("/browser https://example.org/mine");
+    await input.press("Control+Enter");
+    // Answered, and not there yet: the agent's page is still the one playing.
+    await expect(input).toHaveValue("", { timeout: 10_000 });
+    await beat(page, 500);
+    expect(await muted(page, topicId)).toBe(true);
+    // The new document is committed, as the shell numbers it.
+    await page.evaluate((id) => {
+      const w = window as unknown as Shell;
+      Object.assign(w.__engine[id]!, { page: 1, tried: false });
+      w.__tell();
+    }, topicId);
+    await expect.poll(() => muted(page, topicId)).toBe(false);
+  });
+
   test("a page of the person plays as before; its speaker mutes it and moves no name", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "MEDIA-07" });
     await seedPersonTab(request, "person-radio");
@@ -269,7 +296,8 @@ test.describe("the mirror of a page of the server, as a phone or a tablet draws 
       const topic = await createTopic(request, "Specchio con audio");
       try {
         await page.addInitScript(([id, by]) => {
-          if (by) localStorage.setItem("topics:page-audio", JSON.stringify({ [id as string]: { agent: true } }));
+          // Once, in the app's own window: the mirror's frame shares its storage.
+          if (by && window === window.top) localStorage.setItem("topics:page-audio", JSON.stringify({ [id as string]: { agent: true } }));
         }, [topic.id, agent] as const);
         await goToApp(page);
         await waitForTopicVisible(page, topic.id);
@@ -287,6 +315,20 @@ test.describe("the mirror of a page of the server, as a phone or a tablet draws 
         await expect(speaker).toHaveAttribute("data-sound", "tried", { timeout: 10_000 });
         await speaker.click();
         await expect.poll(isMuted).toBe(false);
+        // And muted again by the same speaker, while it plays.
+        await speaker.click();
+        await expect.poll(isMuted).toBe(true);
+        await speaker.click();
+        await expect.poll(isMuted).toBe(false);
+
+        // The agent clicks its way to another site: the server says it is acting,
+        // and the page it recorded next is somewhere else.
+        browserProcessPageV2.sendAgentActive(true);
+        browserProcessPageV2.sendAgentActive(false);
+        const [meta, full] = AUDIO_PAGE as Array<{ data: Record<string, unknown>; timestamp: number }>;
+        browserProcessPageV2.sendDomEvent({ ...meta, data: { ...meta!.data, href: "https://elsewhere.test/" }, timestamp: Date.now() });
+        browserProcessPageV2.sendDomEvent({ ...full, timestamp: Date.now() });
+        await expect.poll(isMuted).toBe(true);
       } finally {
         await deleteTopic(request, topic.id).catch(() => {});
       }
