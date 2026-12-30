@@ -28,6 +28,9 @@ const REVIEWED = [
   "**Cosa e perché** Analisi: la migrazione non è stata fatta perché non serve.", // allow-italian: the delivery the gate reads
   "**Cosa e perché** La correzione è nell'altro repository, qui non è cambiato niente.", // allow-italian: the delivery the gate reads
   "**Cosa e perché** Il lavoro era già su main: qui nulla è cambiato.", // allow-italian: the delivery the gate reads
+  "**Cosa e perché** La parte X non è stata fatta perché fuori dalla card.", // allow-italian: the delivery the gate reads
+  "**Cosa e perché** Ho corretto il codice in jarvis: qui nulla è cambiato.", // allow-italian: the delivery the gate reads
+  "**Cosa e perché** Il benchmark non è stato eseguito: nulla è cambiato.\n**Decisione** chiudere la card come superata.", // allow-italian: the delivery the gate reads
 ];
 
 const root = mkdtempSync(join(tmpdir(), "tasks-not-done-"));
@@ -47,12 +50,12 @@ function takenAgain(id: string): void {
   world.db.run("UPDATE tasks SET status = 'in_progress', assigned_topic_id = 'top-s1', dispatch_state = 'running' WHERE id = ?", [id]);
 }
 
-async function deliver(id: string, summary: string) {
+async function deliver(id: string, summary: string, extra: Record<string, string> = {}) {
   const path = `/api/sessions/s1/tasks/${id}`;
   const reply = await driver.request({
     method: "PATCH", path, query: [],
     headers: Object.entries(Object.fromEntries(new Headers(withOwnSessionToken(path)))),
-    body: JSON.stringify({ status: "review", summary }),
+    body: JSON.stringify({ status: "review", summary, ...extra }),
   });
   return { status: reply!.status, body: JSON.parse(reply!.body) as { code?: string } };
 }
@@ -86,6 +89,24 @@ describe.skipIf(!existsSync(DRIVER))("a delivery of no work", () => {
     expect((await deliver(id, NOT_DONE[0]!)).status).toBe(409);
     expect(row(id).status).toBe("backlog");
     expect(thread(id)).toContain("non riparte da sola"); // allow-italian: the note the person reads
+    // What the agent wrote stays on the card, since the delivery is refused.
+    expect(thread(id)).toContain(NOT_DONE[0]!);
+  });
+
+  test("a long delivery is quoted only in part", async () => {
+    leftNothing = true;
+    const id = working("A long account of nothing");
+    await deliver(id, `${NOT_DONE[1]} ${"x".repeat(2000)} tail-marker`);
+    expect(thread(id)).toContain(`${NOT_DONE[1]} xxx`);
+    expect(thread(id)).toContain("x…»");
+    expect(thread(id)).not.toContain("tail-marker");
+  });
+
+  test("a delivery that asks a person something reaches that person", async () => {
+    leftNothing = true;
+    const id = working("A question with no commit");
+    expect((await deliver(id, NOT_DONE[1]!, { human_ask: "Which disk may be freed?", human_ask_class: "decision" })).status).toBe(200);
+    expect(row(id).status).toBe("review");
   });
 
   test.each(NOT_DONE)("is recognised in the words of a real delivery: %s", async (summary) => {

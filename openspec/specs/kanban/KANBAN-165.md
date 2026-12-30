@@ -2,9 +2,13 @@
 
 When an agent delivers a card whose branch worktree is clean and holds no commit
 of its own, and the delivery summary (what changed, or the decision asked) says
-the work was not done (not done, nothing changed, back to the queue), and names
-no analysis, other repository or work already on main, the Rust server SHALL send the card back to the queue with
-the reason on its thread, without a review and without a question to a person.
+the work was not done, the Rust server SHALL send the card back to the queue with
+the reason and the agent's own text (cut when long) on its thread, without a
+review and without a question to a person. The work counts as not done when the
+summary says so outright (work not done, back to the queue), or says both that
+something was not done and that nothing changed. A summary that names an
+analysis, another repository or work already on main, or asks to close the card,
+and a delivery that carries `human_ask`, SHALL be reviewed as before.
 After two such returns the next one SHALL park the card in backlog and say so.
 Any other delivery without commits SHALL stay as it was.
 
@@ -18,6 +22,12 @@ Any other delivery without commits SHALL stay as it was.
 
 - **GIVEN** the same branch
 - **WHEN** the delivery describes an analysis, work in another repository or work already on main
+- **THEN** the card goes to review
+
+#### Scenario: a part left out, a closure asked, a question
+
+- **GIVEN** the same branch
+- **WHEN** the delivery says only that a part was not done or only that nothing changed here, asks to close the card, or carries `human_ask`
 - **THEN** the card goes to review
 
 #### Scenario: the returns are spent

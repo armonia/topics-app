@@ -268,7 +268,8 @@ async fn a_delivery_of_no_work_goes_back_to_the_queue_and_then_stops() {
             db.write_blocking(|db| db.execute_batch("UPDATE tasks SET status = 'in_progress', dispatch_state = 'working', assigned_topic_id = 'abcdef12-0000' WHERE id = 't1'"))
                 .expect("claim");
         };
-        let not_done = "**Cosa e perché** Lavoro non fatto: nessun codice.\n**Prova** nessuna.\n**Decisione** rimettere in coda.";
+        // A real delivery, as the card quotes it.
+        let not_done = "**Cosa e perché** Il lavoro per far consumare meno lo strumento di lettura non è stato fatto: non è cambiato niente, e la card va rimessa in coda."; // allow-italian: a real delivery
 
         for round in 1..=2 {
             let (status, code, body) = deliver(not_done);
