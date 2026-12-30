@@ -173,8 +173,9 @@ test.describe("un resoconto riscritto, dal vivo", () => {
     await toggleFromMenu(row);
     await expect(page.getByTestId("previous-versions")).toContainText(ONLY_OLD);
     await expect(page.getByTestId("previous-versions").getByTestId("hook-nudge-row")).toContainText("troppo lungo");
-    // It opens above: the report the reader is on stays where it was.
-    await expect.poll(async () => Math.abs((await topY(newReport)) - after)).toBeLessThanOrEqual(2);
+    // It opens from its first line, under the button that was pressed.
+    await expect(page.getByTestId("previous-versions").getByText("Versione precedente")).toBeInViewport();
+    await expect(row.getByTestId("previous-versions-toggle")).toBeInViewport();
     await toggleFromMenu(row);
     await expect(oldWords(page)).toHaveCount(0);
     await expect.poll(async () => Math.abs((await topY(newReport)) - after)).toBeLessThanOrEqual(2);
@@ -315,14 +316,10 @@ test.describe("un resoconto riscritto, le foto", () => {
         await toggle.click();
         await expect(page.getByTestId("previous-versions")).toContainText(ONLY_OLD);
         await page.mouse.move(0, 0);
+        await expect(page.getByText("Versione precedente")).toBeInViewport();
         await page.screenshot({ path: join(dir, `${width}-${theme}-open.png`) });
-        // It opened above the report, so the message's menu is now further up:
-        // the reader scrolls to it, and closes from there.
-        await page.mouse.move(width / 2, height / 2);
-        await expect(async () => {
-          await page.mouse.wheel(0, -200);
-          await expect(toggle).toBeInViewport({ timeout: 500 });
-        }).toPass({ timeout: 10_000 });
+        // The same button, still where it was, closes it.
+        await expect(toggle).toBeInViewport();
         await toggle.click();
         await expect(page.getByTestId("previous-version")).toHaveCount(0);
       }

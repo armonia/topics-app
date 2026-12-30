@@ -23,11 +23,11 @@ export function PreviousVersionsButton({ messageId, count, className }: { messag
   const disclose = useDisclosureToggle();
   const button = useRef<HTMLButtonElement>(null);
   const toggle = () => {
-    // The old words open above the new report: it is the report that must stay
-    // where the reader has it, so it is what the transcript holds. The report's
-    // own box, not the empty marker before it: the paragraph's margin passes
-    // through the marker and left it 3-4 px above the words.
-    disclose(button.current?.closest('[data-row-body]')?.querySelector('[data-report-start] + *'));
+    // Like every fold of the chat, what was pressed stays put: the old words
+    // open under it from their first line, and the same button closes them.
+    // Holding the new report instead pushed them out of the top of a short
+    // chat, over half a screen of nothing.
+    disclose(button.current);
     setPreviousVersionsOpen(messageId, !open);
   };
   const label = tr(open ? 'chat.message.hidePrevious' : count > 1 ? 'chat.message.showPreviousMany' : 'chat.message.showPrevious');
@@ -51,7 +51,6 @@ export function PreviousVersions({ messageId, versions }: { messageId: string; v
   }, [found, messageId]);
 
   return (
-    <>
     <DisclosureBody open={open} testId="previous-versions" className="ml-2.25 mb-2 pl-3 border-l border-app-border/50 text-app-text-secondary" onMotion={onRowResize ?? undefined}>
       {() => (
         <>
@@ -67,7 +66,5 @@ export function PreviousVersions({ messageId, versions }: { messageId: string; v
         </>
       )}
     </DisclosureBody>
-    <div data-report-start />
-    </>
   );
 }
