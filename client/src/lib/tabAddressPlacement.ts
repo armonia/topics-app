@@ -56,7 +56,8 @@ function rowOf(tab: HTMLElement): Span & { top: number; height: number } {
     ?? tab;
   const r = row.getBoundingClientRect();
   return {
-    left: r.left + (Number.parseFloat(getComputedStyle(row).paddingLeft) || 0),
+    // The same air on both sides: grown to the left it stops where the first tab does.
+    left: r.left + Math.max(row === tab ? 0 : 6, Number.parseFloat(getComputedStyle(row).paddingLeft) || 0),
     right: r.right - (row === tab ? 0 : 6),
     top: r.top,
     height: r.height,

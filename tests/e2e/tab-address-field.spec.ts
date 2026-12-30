@@ -124,7 +124,7 @@ test.describe("tabs on top: the field is over the row", () => {
       const field = await settledField(addressField(page));
       expect(field.width, "wide enough to write in").toBeGreaterThanOrEqual(420);
       expect(field.x + field.width, "inside the window").toBeLessThanOrEqual(width);
-      expect(field.x, "the column is not covered").toBeGreaterThanOrEqual(await columnEdge(page));
+      expect(field.x, "the column is not covered, nor touched").toBeGreaterThanOrEqual(await columnEdge(page) + 5);
       expect(cutTabs(field, rest, TWELVE[TWELVE.length - 1]!.id), "no neighbour is cut in two").toEqual([]);
       expect(await rowBoxes(page), "no neighbour moved").toEqual(rest);
       await photos(page, `last-${width}-edit`);
