@@ -50,8 +50,15 @@ fn update(id: &str, change: impl FnOnce(&mut Sound)) {
     }
 }
 
+/// Not in the tests: calling the windows links the whole webview runtime into
+/// their program, which on Windows then does not start (0xc0000139, it carries
+/// no manifest for the common controls the runtime imports).
+#[cfg(test)]
+fn tell_windows() {}
+
 /// The whole list goes to every window of the app at each change, so that none
 /// has to ask in between. Reads `SOUNDS`: the caller has let go of it.
+#[cfg(not(test))]
 fn tell_windows() {
     use tauri::Manager;
     let Some(app) = crate::window_chrome::SHELL_APP.get() else { return };
