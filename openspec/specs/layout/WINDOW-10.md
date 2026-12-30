@@ -15,13 +15,17 @@ without a bounce, as the system's Quick Look panel goes back to the icon of its 
   most: raising it first kept the shell busy, and the picture was laid too late to fly;
 - the picture SHALL have a light edge, as a dark window of the system: a dark one is
   otherwise lost on the dark window it flies over;
-- the picture SHALL wait for the tab 1000 ms at most, then leave;
+- the picture SHALL wait for the tab 1000 ms at most, then leave, and a window that went
+  out of sight under it SHALL be there again at once: the main window did not take the tab;
 - a window that gives up its last tab SHALL go out of sight under its picture, before it
   sets off, SHALL NOT be drawn empty, and SHALL close when the flight is over: closing it
   meanwhile kept the main window from drawing the chat;
+- the end of a flight SHALL free its own window only: two can be brought back half a
+  second apart;
 - every flight SHALL leave one line in `topics-window.log`: how long after the click each
   step came, and why there was no flight;
-- the tab in the strip SHALL be out of sight 900 ms at most;
+- the tab in the strip SHALL be out of sight 900 ms at most, and never when there is no
+  picture to wait for;
 - the tab can still move while the picture is on the way, as the strip of its project
   opens up: the picture SHALL bend towards it, without stopping and without a jerk;
 - a window with other tabs SHALL stay where it is, and its picture SHALL go all the same;
