@@ -828,7 +828,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
 
   // Deep-link promotion, the off-feed task and the `/task/<id>` URL: `useBoardDrawerSync`.
   useBoardDrawerSync({
-    global, tasks, selected, selectedId, setSelectedId, pendingSelect, setPendingSelect, promote, setOutsider, toast,
+    global, projectPath, tasks, selected, selectedId, setSelectedId, pendingSelect, setPendingSelect, promote, setOutsider, toast,
   });
 
   const goalCommands: GoalCommands | undefined = goalsShown ? {
