@@ -292,7 +292,7 @@ fn a_technical_card_with_a_green_bar_lands_alone() {
 /// One line per protection of the verdict and of the paths.
 #[test]
 fn every_protection_alone_keeps_the_card_in_review() {
-    let refusals: [(&str, Change); 36] = [
+    let refusals: [(&str, Change); 37] = [
         ("not in review", |b| b.card.status = "in_progress".into()),
         ("archived", |b| b.card.archived = Some(true)),
         ("the card says no", |b| b.card.auto_merge_intent = Some("no".into())),

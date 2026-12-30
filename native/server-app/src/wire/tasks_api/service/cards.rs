@@ -212,7 +212,7 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
         "record_answers" => {
             let given = card_questions::read_given_answers(arg(args, 1)).unwrap_or_default();
             write(env, move |s| {
-                let comment = uuid::Uuid::new_v4().to_string();
+                let comment = topics_server_metering::schedule::time::uuid();
                 Ok(if card_questions::record_answers(s.db, &given, &comment)? { json!(comment) } else { Value::Null })
             })
         }
