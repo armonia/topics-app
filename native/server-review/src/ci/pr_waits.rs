@@ -4,6 +4,8 @@
 //! This is the writer of the table; a chat that hands its waits over moves its
 //! rows in the transaction of `server-tasks` (`side/cards/close_handoff.rs`).
 
+use regex::Regex;
+use std::sync::LazyLock;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -44,6 +46,8 @@ pub struct PrSnapshot {
     pub checks: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check_notes: Option<String>,
+    /// Closed without a merge, and its maintainers named the pull request that collected it.
+    pub successor: Option<i64>,
 }
 
 #[async_trait]
@@ -465,7 +469,21 @@ impl Drop for PrWaits {
     }
 }
 
-const QUERY: &str = "query($o:String!,$n:String!,$num:Int!){repository(owner:$o,name:$n){pullRequest(number:$num){state mergeCommit{oid} mergeQueueEntry{state position} commits(last:1){nodes{commit{statusCheckRollup{state}}}} timelineItems(last:10,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}";
+const QUERY: &str = "query($o:String!,$n:String!,$num:Int!){repository(owner:$o,name:$n){pullRequest(number:$num){state mergeCommit{oid} mergeQueueEntry{state position} comments(last:10){nodes{body authorAssociation}} commits(last:1){nodes{commit{statusCheckRollup{state}}}} timelineItems(last:10,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}";
+
+/// The newest comment of a maintainer that names where a closed pull request went.
+fn successor_of(pr: &Value) -> Option<i64> {
+    static COLLECTED_INTO: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:superseded by|replaced by|included in|folded into|collected in(?:to)?|inside|dentro)\s+#(\d+)").expect("static pattern") // allow-italian: the word the maintainers write
+    });
+    pr["comments"]["nodes"].as_array()?.iter().rev().find_map(|comment| {
+        // Anyone can comment on a public repository.
+        if !matches!(comment["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR")) {
+            return None;
+        }
+        COLLECTED_INTO.captures(comment["body"].as_str()?)?[1].parse().ok()
+    })
+}
 
 /// The production reader: one GraphQL call; the checks are read one by one only
 /// when the rollup cannot be trusted.
@@ -533,6 +551,7 @@ impl PrReader for GhPrReader {
             ejected_reason: ejected.map(|e| text(&e["reason"]).unwrap_or_default()),
             checks,
             check_notes,
+            successor: if state == "CLOSED" { successor_of(pr) } else { None },
         }))
     }
 }

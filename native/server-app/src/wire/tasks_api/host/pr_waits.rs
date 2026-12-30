@@ -3,14 +3,18 @@
 //!
 //! Armed at boot, and again (a no-op) when the routes ask about their doors.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
 
 use topics_server_attention::api::{ChatWakeTarget, Wake};
+use serde_json::Value;
 use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::Db;
-use topics_server_review::api::ci::{GhPrReader, PrWaits};
+use topics_server_dispatcher::ports::{PortError, PortFuture, PortResult};
+use topics_server_review::api::ci::{argv, repo_from_remote, GhPrReader, PrReader, PrSnapshot, PrWaits, Spawn, CALL_TIMEOUT_MS};
 use topics_server_review::ports::ci::{Chats, Got, Wake as Woken};
 use topics_server_shared::server::quiet_mode::quiet_skip;
 
@@ -103,4 +107,47 @@ pub(in crate::wire::tasks_api) fn arm(app: &Arc<App>) {
     if !quiet("pull request waits") {
         waits.start();
     }
+}
+
+/// The dispatcher asks on every pass, GitHub once a minute for each pull request.
+const CARD_PR_EVERY: Duration = Duration::from_secs(60);
+
+type CardPrSeen = Mutex<HashMap<(String, i64), (Instant, Got<Option<PrSnapshot>>)>>;
+
+/// The reader of the pull requests the cards wait for, with what it answered in the last minute.
+pub(in crate::wire) struct CardPrReads {
+    pub reader: Arc<dyn PrReader>,
+    seen: CardPrSeen,
+}
+
+impl CardPrReads {
+    pub fn new(reader: Arc<dyn PrReader>) -> Self {
+        Self { reader, seen: Mutex::default() }
+    }
+
+    async fn read(&self, repo: &str, pr: i64) -> Got<Option<PrSnapshot>> {
+        let key = (repo.to_string(), pr);
+        let held = self.seen.lock().unwrap_or_else(|p| p.into_inner()).get(&key).filter(|(at, _)| at.elapsed() < CARD_PR_EVERY).map(|(_, got)| got.clone());
+        if let Some(got) = held {
+            return got;
+        }
+        // Failures are kept too: an unreachable GitHub is not asked harder.
+        let got = self.reader.read(repo, pr).await;
+        self.seen.lock().unwrap_or_else(|p| p.into_inner()).insert(key, (Instant::now(), got.clone()));
+        got
+    }
+}
+
+/// `HostPorts::read_card_pr`.
+pub(in crate::wire) fn read_card_pr(app: Arc<App>, path: String, pr: i64) -> PortFuture<PortResult<Option<Value>>> {
+    Box::pin(async move { card_pr(app, path, pr).await.map_err(PortError::new) })
+}
+
+async fn card_pr(app: Arc<App>, path: String, pr: i64) -> Got<Option<Value>> {
+    let origin = super::card::spawner().run(&argv(&["git", "remote", "get-url", "origin"]), &path, CALL_TIMEOUT_MS).await;
+    let Some(repo) = (origin.code == 0).then(|| repo_from_remote(&origin.out)).flatten() else { return Ok(None) };
+    let cwd = app.root.to_string_lossy().into_owned();
+    let reads = app.services.get_or_put(|| CardPrReads::new(Arc::new(GhPrReader { spawn: super::card::spawner(), cwd })));
+    let found = reads.read(&repo, pr).await?;
+    serde_json::to_value(found).map(Some).map_err(|e| e.to_string())
 }

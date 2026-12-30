@@ -337,7 +337,8 @@ export function createBoardFeedbackRoutes(deps: BoardFeedbackRouteDeps) {
         // it again on its node with the thread (the comments route already does this for the same card).
         // The bounce cap can refuse the reject: the card stays in review, with nothing to resume or requeue.
         const sentBack = decision === "reject" && task.status === "in_progress";
-        if (dispatcher && sentBack && task.assignedTopicId && !isNodeCard(ctx.machineStore, task)) {
+        // Nor is a card that waits for a pull request: resuming it starts the very round the wait exists to stop.
+        if (dispatcher && sentBack && task.assignedTopicId && !task.blockedByPr && !isNodeCard(ctx.machineStore, task)) {
           dispatcher.resume(bReview.taskId, comment ?? "", rejectCommentId ? { commentIds: [rejectCommentId], origin: PERSON } : { origin: PERSON })
             .catch((err) => console.warn(`[Tasks] resume after reject failed for ${bReview.taskId}:`, err));
         } else if (dispatcher && sentBack) {
@@ -641,11 +642,12 @@ export function createBoardFeedbackRoutes(deps: BoardFeedbackRouteDeps) {
           // `assignedTopicId`). `reviewDecision` settles the pending approval
           // as `rejected` — not the `expired` a plain status patch leaves —
           // and `requeueUnboundReject` is the SAME function the explicit
-          // reject calls, so the two paths read the same in the thread. ROOT
+          // reject calls, so the two paths read the same in the thread. A card
+          // that waits for a pull request goes the same way: no resume. ROOT
           // ONLY: see the `else` below for why a STEP never takes this
           // branch.
           if (dispatcher && !isStep && task && task.status === "review" && !isLandedWork(task) && !task.archived
-              && (isNodeCard(ctx.machineStore, task) || (!task.assignedTopicId && hasPendingDelivery(task.id)))) {
+              && (isNodeCard(ctx.machineStore, task) || !!task.blockedByPr || (!task.assignedTopicId && hasPendingDelivery(task.id)))) {
             const rejected = svc.reviewDecision({
               taskId: task.id, by: signer, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
             });

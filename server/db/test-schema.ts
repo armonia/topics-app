@@ -248,7 +248,9 @@ export const TASKS_TABLE_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   auto_merge_intent TEXT NOT NULL DEFAULT 'board' CHECK (auto_merge_intent IN ('board', 'yes', 'no', 'ai_ask')),
   -- 20261224131445: the ceiling of the wait before review of a node delivery.
   review_wait_key TEXT,
-  review_wait_until TEXT
+  review_wait_until TEXT,
+  -- 20261230094510: the pull request the card waits for.
+  blocked_by_pr INTEGER
 )`;
 
 /** `task_work_marks`, verbatim from its migration: every turn a harness runs writes here. */

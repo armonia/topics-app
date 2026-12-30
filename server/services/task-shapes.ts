@@ -11,9 +11,9 @@
  * implements that contract. Keeping them at the same address meant a branch
  * adding one column met a branch rewriting dispatch logic, for no reason other
  * than the filename.
- *
  * `tasks.ts` re-exports all four, so every existing import keeps working.
  */
+import type { PrWaitField } from "./tasks/pr-blocker";
 import type { CardWorkFields } from "../../shared/work-measure";
 import type { AutoMergeIntent, CardOwnership } from "../../shared/step-owners";
 import type { WaitOnPerson } from "../../shared/waits-on-person";
@@ -33,7 +33,7 @@ import type {
   DispatchMemoryQueueCard,
 } from "../../shared/board";
 
-export interface Task extends CardWorkFields, CardAsks {
+export interface Task extends CardWorkFields, CardAsks, PrWaitField {
   id: string;
   projectId: string;
   text: string;
@@ -452,7 +452,7 @@ export interface Task extends CardWorkFields, CardAsks {
   deliveredBy: "agent" | "human" | "system" | null;
   /** Why, in a form code can read. Only for `deliveredBy === 'system'`; the
    *  full prose stays in the thread's system comment. */
-  deliveredReason: "retries_exhausted" | "model_refused" | "fanout" | "parked_children" | null;
+  deliveredReason: "retries_exhausted" | "model_refused" | "fanout" | "parked_children" | "pr_closed" | null;
   /**
    * Who last brought the card to `done`. `'human'` = a decision of the person
    * who owns the board
@@ -521,7 +521,7 @@ export interface Task extends CardWorkFields, CardAsks {
   archived: boolean;
 }
 
-export interface CreateTaskInput {
+export interface CreateTaskInput extends PrWaitField {
   projectId: string;
   text: string;
   description?: string | null;
@@ -602,7 +602,7 @@ export interface CreateTaskInput {
   autoMergeIntent?: AutoMergeIntent;
 }
 
-export interface UpdateTaskPatch {
+export interface UpdateTaskPatch extends PrWaitField {
   text?: string;
   description?: string | null;
   status?: TaskStatus;

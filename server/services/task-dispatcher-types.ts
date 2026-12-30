@@ -1,4 +1,5 @@
 /** Dispatcher contract: the injected dependencies and the public surface, split out of task-dispatcher.ts (types only). */
+import type { PrGateDeps } from "./task-dispatcher-pr-gate";
 import type { RepoRefusal } from "../providers/claude-cloud/repo-refusals";
 import type { DispatchCapacity } from "../../shared/board-contract";
 import { type Task, type TaskService } from "./tasks";
@@ -23,9 +24,8 @@ import type { WorkHoldReason } from "../../shared/work-measure";
 import type { CardReads } from "./answer-reads";
 
 interface SessionActivity { name: string; input?: unknown; since: number }
-
 /** What the dispatcher needs from the outside world — all injected. */
-export interface DispatcherDeps extends CardReads {
+export interface DispatcherDeps extends CardReads, PrGateDeps {
   /** False on a server that is not the primary: tick, resume, reconcile and the todo go-ahead act only on mirror cards (`node-run:`). */
   isActive?: () => boolean;
   svc: TaskService;

@@ -19,6 +19,7 @@ import type { createLaunch } from "./task-dispatcher-launch";
 import type { createFanOut } from "./task-dispatcher-fanout";
 import type { createTurnEnd } from "./task-dispatcher-turn-end";
 import type { createResume } from "./task-dispatcher-resume";
+import type { createPrGate } from "./task-dispatcher-pr-gate";
 import type { createTick } from "./task-dispatcher-tick";
 import type { createClaim } from "./task-dispatcher-claim";
 import type { createReconcile } from "./task-dispatcher-reconcile";
@@ -126,6 +127,8 @@ export interface DispatcherCtx {
   turnEnd: ReturnType<typeof createTurnEnd>;
   /** Published by createResume. */
   resume: ReturnType<typeof createResume>;
+  /** Published by createPrGate. */
+  prGate: ReturnType<typeof createPrGate>;
   /** Published by createTick. */
   tick: ReturnType<typeof createTick>;
   /** Published by createClaim. */

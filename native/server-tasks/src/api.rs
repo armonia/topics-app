@@ -230,6 +230,9 @@ pub struct Task {
     pub run_initiator_device_name: Option<String>,
     pub effort: Option<String>,
     pub blocked_by_task_id: Option<String>,
+    /// The pull request the card waits to see merged; absent on a card that waits for none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked_by_pr: Option<i64>,
     /// `{ id, text, status, archived }`: the first blocker still open, else the first.
     pub blocked_by: Option<Value>,
     /// Every card this one comes after, with `done` on each.
@@ -347,6 +350,7 @@ pub struct CreateTaskInput {
     pub blocked_by_task_id: Option<String>,
     /// The whole list; wins over `blocked_by_task_id`.
     pub blocked_by_task_ids: Option<Vec<String>>,
+    pub blocked_by_pr: Option<i64>,
     pub reuse_blocker_context: Option<bool>,
     pub created_by_topic_id: Option<String>,
     pub created_by: Option<String>,
@@ -409,6 +413,9 @@ pub struct UpdateTaskPatch {
     pub blocked_by_task_id: Patch<String>,
     /// The whole list of blockers; wins over `blocked_by_task_id`.
     pub blocked_by_task_ids: Option<Vec<String>>,
+    /// `Some(None)` takes the wait away.
+    #[serde(deserialize_with = "present")]
+    pub blocked_by_pr: Patch<i64>,
     pub reuse_blocker_context: Option<bool>,
     pub plan_first: Option<bool>,
     #[serde(deserialize_with = "present")]

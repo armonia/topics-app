@@ -904,6 +904,10 @@
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it."
+            },
             "requires": {
               "type": "array",
               "items": {
@@ -1302,6 +1306,10 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it. 0 clears it. For your own card, then call wait_for_condition."
             },
             "requires": {
               "type": "array",
@@ -3934,6 +3942,10 @@
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it."
+            },
             "requires": {
               "type": "array",
               "items": {
@@ -4332,6 +4344,10 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it. 0 clears it. For your own card, then call wait_for_condition."
             },
             "requires": {
               "type": "array",
@@ -6955,6 +6971,10 @@
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it."
+            },
             "requires": {
               "type": "array",
               "items": {
@@ -7167,6 +7187,10 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it. 0 clears it. For your own card, then call wait_for_condition."
             },
             "requires": {
               "type": "array",
@@ -9532,6 +9556,10 @@
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it."
+            },
             "requires": {
               "type": "array",
               "items": {
@@ -9744,6 +9772,10 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it. 0 clears it. For your own card, then call wait_for_condition."
             },
             "requires": {
               "type": "array",
@@ -12147,6 +12179,10 @@
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it."
+            },
             "requires": {
               "type": "array",
               "items": {
@@ -12359,6 +12395,10 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it. 0 clears it. For your own card, then call wait_for_condition."
             },
             "requires": {
               "type": "array",
@@ -14640,6 +14680,10 @@
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it."
+            },
             "requires": {
               "type": "array",
               "items": {
@@ -14852,6 +14896,10 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "blocked_by_pr": {
+              "type": "number",
+              "description": "Number of a pull request (project's repository) that must be merged before this card starts; the dispatcher checks it. 0 clears it. For your own card, then call wait_for_condition."
             },
             "requires": {
               "type": "array",

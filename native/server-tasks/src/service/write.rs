@@ -199,6 +199,9 @@ pub(crate) fn create(svc: &TaskService, input: &CreateTaskInput) -> Result<Task>
             ..Default::default()
         });
     }
+    if let Some(pr) = input.blocked_by_pr.filter(|pr| *pr != 0) {
+        run(svc.db, "UPDATE tasks SET blocked_by_pr = ? WHERE id = ?", &[&crate::service::status::assert_pr_number(pr)?, &id])?;
+    }
     if let Some(stage) = birth_stage {
         run(svc.db, "UPDATE tasks SET stage = ? WHERE id = ?", &[&stage, &id])?;
     }

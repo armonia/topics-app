@@ -4,7 +4,8 @@
 import { sharedTurnCeiling } from "../services/turn-ceiling";
 import { sharedMachineHeat } from "../services/machine-heat";
 import { commitOutsideMain } from "../services/branch-outside-main";
-import { spawnCapped } from "../services/ci-evidence";
+import { repoFromRemote, spawnCapped } from "../services/ci-evidence";
+import { cachedPrReader, ghPrReader } from "../pr-waits/service";
 import { lastPointsPerUsd } from "../usage/project-quota";
 import { folderTrash } from "../services/topics-trash";
 import { isClientFolder } from "../usage/hub-project-budget";
@@ -316,6 +317,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Don't drop an agent into a repo somebody is already working by hand.
     externalSessionsAt: (path) =>
       externalSessions.activeAt(path).map((s) => ({ cwd: s.cwd, branch: s.branch })),
+    // A card that waits for a pull request (`blocked_by_pr`): one look a minute per pull request is enough.
+    readPr: cachedPrReader(ghPrReader()),
+    prRepo: async (projectPath) => {
+      const origin = await spawnCapped(["git", "remote", "get-url", "origin"], projectPath);
+      return origin.code === 0 ? repoFromRemote(origin.out.trim()) : null;
+    },
     resolveProject: (projectId) => {
       const found = resolveProjectPath(
         projectId,
