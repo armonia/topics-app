@@ -148,6 +148,11 @@ impl TurnSteer {
         self.lock().sink = sink;
     }
 
+    /// Whether the turn running on `session_key` takes messages.
+    pub fn takes(&self, session_key: &str) -> bool {
+        self.lock().targets.contains_key(session_key)
+    }
+
     /// Hands `text` to the turn running on the session. `None`: no turn there
     /// takes messages, the caller goes the usual way.
     pub fn offer(&self, session_key: &str, text: &str, meta: Value) -> Option<SteerItem> {

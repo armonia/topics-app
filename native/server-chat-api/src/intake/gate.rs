@@ -84,6 +84,10 @@ pub enum Outcome {
 
 /// `GET /api/chat/steer`.
 pub fn steer_status(port: &impl IntakePort, session_key: Option<&str>, id: Option<&str>) -> Answer {
+    // Without an id the question is whether the running turn takes messages at all.
+    if id.unwrap_or("").is_empty() {
+        return Answer::json(200, json!({ "accepting": port.takes_steer(session_key.unwrap_or("")) }));
+    }
     match port.steer_state(session_key.unwrap_or(""), id.unwrap_or("")) {
         Some(state) => Answer::json(200, state),
         None => Answer::error(404, "unknown steer id", "steer_unknown"),
