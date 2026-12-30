@@ -9,8 +9,9 @@ use tokio::sync::{oneshot, watch};
 
 use super::process::killed_cause;
 use super::send::Hold;
+use super::steer::Steering;
 use super::{aborted, emit, now, Inner, Rec, State, TurnState};
-use crate::api::{AttachResult, Error, Reattach, SessionInfo, Sink};
+use crate::api::{AbortReason, AttachResult, Error, Reattach, SessionInfo, Sink};
 use crate::provider::row_turn::row_turn;
 use crate::turn::background_work::closed_work;
 use crate::turn::persistent_process::{background_alive, date_replay};
@@ -423,15 +424,35 @@ impl Inner {
             (held, parked.is_some())
         };
         let id = held.id;
+        // What the last server wrote on this child's stdin: heard in the replay, taken back at the turn's end.
+        let mut carried = Steering::resume(self, key, id);
+        let drive = self.reattach_drive(key, id, &handler, parked, row_id.as_deref());
+        tokio::pin!(drive);
+        let driven = loop {
+            tokio::select! {
+                biased;
+                said = async { carried.as_mut().map(Steering::next).expect("steering").await }, if carried.is_some() => {
+                    if let Some(carried) = &mut carried {
+                        carried.heard(said);
+                    }
+                }
+                driven = &mut drive => break driven,
+            }
+        };
+        let mut stopped = None;
         // The one net: a failure here must still close the row.
-        let outcome = match self.reattach_drive(key, id, &handler, parked, row_id.as_deref()).await {
+        let outcome = match driven {
             Ok(outcome) => outcome,
             Err(err) => {
+                stopped = Some(self.with(id, |_, rec| rec.pp.abort_reason).flatten().unwrap_or(AbortReason::Watchdog));
                 self.with(id, |_, rec| self.finalize_failed_reattach(key, rec, &handler, &err));
                 Reattach::Dead
             }
         };
         self.with(id, |_, rec| rec.pp.readopting = false);
+        if let Some(carried) = carried {
+            carried.close(self, id, stopped).await;
+        }
         outcome
     }
 

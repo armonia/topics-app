@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { goToApp } from "./helpers";
 import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic, expectProjectTookBack, getTerminalSessionBuffer, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { bringTabForward } from "./helpers/tab-front";
 import { chooseInTabSheet } from "./helpers/tab-sheet";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { E2E_BASE } from "./helpers/test-server";
@@ -178,25 +179,23 @@ for (const kind of KINDS) {
 
       // Back: one row, where it was, one tab, nothing marked as elsewhere.
       await expect(sidebar(main).locator("[data-elsewhere]")).toHaveCount(0, { timeout: 30_000 });
-      // A file has a row only while it is out: at home its project lists it.
-      const rows = kind === "file" ? 0 : 1;
       if (!asked) {
         // A window that just closes brings nothing to the front: go and look.
-        await expect(s.row(main)).toHaveCount(rows, { timeout: 15_000 });
-        await (kind === "file" ? rowOf(main, IN_PROJECT) : s.row(main)).click();
+        await expect(s.row(main)).toHaveCount(1, { timeout: 15_000 });
+        await s.row(main).click();
       }
       await expect(s.home(main)).toHaveCount(1, { timeout: 15_000 });
       if (asked && kind !== "project") await expect(s.home(main)).toHaveAttribute("data-active", "true", { timeout: 10_000 });
       if (kind === "project") await expect(main.getByTestId("project-window")).toBeVisible();
       await expectProjectTookBack(request, PROJECT, [chatId]);
-      await expect(s.row(main)).toHaveCount(rows);
+      await expect(s.row(main)).toHaveCount(1);
       await expect.poll(() => column(main)).toEqual(before);
       for (const id of [looseId, chatId]) {
         const topic = await (await request.get(`${E2E_BASE}/api/topics/${id}`)).json() as { archived?: boolean };
         expect(topic.archived ?? false).toBe(false);
       }
       if (kind === "file") {
-        await s.home(main).click();
+        await bringTabForward(s.home(main));
         await expect(editor(main)).toContainText("non salvata", { timeout: 15_000 });
       }
       if (kind === "terminal") {

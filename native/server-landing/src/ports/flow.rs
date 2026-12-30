@@ -503,6 +503,8 @@ pub trait ScheduledDoors {
     fn inspect(&self, files: &[String], unit_ran_in_ci: bool) -> Result<Value, String>;
     fn false_main_claims(&self) -> Result<Option<Vec<String>>, String>;
     fn on_main(&self) -> Result<Option<ScheduledOnMain>, String>;
+    /// What of the delivery's whole branch main does not have.
+    fn outside_main(&self) -> OutsideMain;
     fn bounced_before(&self) -> Option<String>;
     /// `options` is `SenseOptions`; `options.chunk` is `{index, total}`.
     fn sense(&self, files: &[String], options: Option<&Value>) -> Result<Value, String>;

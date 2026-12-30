@@ -13,9 +13,10 @@ import { resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { spaceWindowsNow } from '../state/windowPresence';
 import { spaceWindowId } from '../lib/windowRole';
 import { isWindowSpace } from '../lib/windowTabs';
-import { enqueueProjectPaneFocus, getPaneConfig, getProjectPathFromPaneId, isProjectPaneId } from '../state/pane/adapters';
+import { getPaneConfig, getProjectPathFromPaneId, isProjectPaneId } from '../state/pane/adapters';
 import { browserTabLabel, NEW_TAB_LABEL } from '../lib/browserTabLabel';
 import { findProjectPane } from '../lib/projectPanes';
+import { focusProjectPane } from '../lib/projectTabRequests';
 import { getProjectLabel, useProjectNames } from '../lib/projectLabel';
 import { basename } from '../lib/path-utils';
 import { useT } from './useT';
@@ -78,9 +79,7 @@ export function useNavTrail({ focusedPanelId, openPanels, projectOpenPanes, topi
       focusPanel(paneId);
       const projectPath = getProjectPathFromPaneId(paneId);
       if (!inner || !projectPath) return;
-      const ask = new CustomEvent('topics:focus-project-pane', { detail: { projectPath, paneId: inner }, cancelable: true });
-      window.dispatchEvent(ask);
-      if (!ask.defaultPrevented) enqueueProjectPaneFocus(projectPath, inner);
+      focusProjectPane(projectPath, inner);
     };
     const describe = ({ paneId, inner }: Place): PlaceLabel => {
       const id = inner ?? paneId;

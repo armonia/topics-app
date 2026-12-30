@@ -12,6 +12,7 @@ const SYSTEM_ROW_IT: Dict = {
   'system.rowProblems': '{n} da sistemare',
   'userBar.memory': 'Memoria usata da Topics, app e server: {value}',
   'userBar.memoryPartial': 'Memoria usata da Topics, app e server: circa {value}, una delle due parti non si misura da qui',
+  'userBar.memoryOpens': 'Clic: apre Processi, con cosa pesa adesso',
   'userBar.cpu': 'Processore usato da Topics, app e server: {value} di tutto il Mac (100% = tutti i core occupati)',
   'userBar.fps': 'Fluidità di Topics: {fps} fotogrammi al secondo, minimo {min} negli ultimi {span}; sotto 30 sta laggando',
   'userBar.fpsNow': 'Fluidità di Topics: {fps} fotogrammi al secondo; sotto 30 sta laggando',

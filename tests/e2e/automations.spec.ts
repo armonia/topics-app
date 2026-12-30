@@ -34,6 +34,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
@@ -385,7 +386,7 @@ test.describe("automations", () => {
     try {
       await fakeCron(page);
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await expect.poll(() => page.evaluate(() => {
         window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "automations" } }));
         return document.querySelector('[data-testid="automations-pane"]') !== null;

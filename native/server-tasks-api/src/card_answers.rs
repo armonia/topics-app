@@ -19,9 +19,8 @@ pub(crate) fn answer(call: &mut Call, board: &Board, project_id: &str, task_id: 
         }
         let Some(card) = call.task(task_id, Some(project_id))? else { return refused(404, "not_found", "task not found") };
         let asked = call.ports.svc_questions_answered(json!(task_id), given.clone())?;
-        let Some(asked) = asked.as_array() else {
-            return refused(409, "question_closed", "this question is no longer open on the card: it was withdrawn or already answered. Nothing was sent.");
-        };
+        let closed = || refused(409, "question_closed", "this question is no longer open on the card: it was withdrawn or already answered. Nothing was sent.");
+        let Some(asked) = asked.as_array() else { return closed() };
         let words = |g: &Value| str_of(g, "answer").unwrap_or_default().trim().to_owned();
         // The answer it already has is no news: a node that took it and lost the reply is handed it again.
         let pairs: Vec<(&Value, &Value)> =
@@ -36,12 +35,16 @@ pub(crate) fn answer(call: &mut Call, board: &Board, project_id: &str, task_id: 
         };
         let lines: Vec<String> = pairs.iter().map(line).collect();
         let given = Value::Array(pairs.iter().map(|(_, g)| (*g).clone()).collect());
+        // The rows first: of two devices answering together the second is refused, and leaves no line in the thread.
+        let comment_id = call.ports.svc_record_answers(json!(task_id), given.clone())?;
+        if comment_id.is_null() {
+            return closed();
+        }
         // An annotation for whoever reads the thread: the answer travels on its own row, and a plain comment would also
         // stop a run on a node to start it over.
-        let comment = call.comment(json!({
-            "taskId": task_id, "author": board.signer, "projectId": project_id, "origin": board.origin, "content": lines.join("\n"), "quiet": true,
+        call.comment(json!({
+            "id": comment_id, "taskId": task_id, "author": board.signer, "projectId": project_id, "origin": board.origin, "content": lines.join("\n"), "quiet": true,
         }))?;
-        call.ports.svc_record_answers(json!(task_id), given.clone(), comment["id"].clone())?;
         let mut task = call.task(task_id, Some(project_id))?.unwrap_or(card);
         if str_of(&task, "status") == Some("review") {
             task = call.ports.svc_review_decision(json!({

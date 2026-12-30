@@ -78,7 +78,7 @@ pub use crate::turn::turn_deadline::{Tick, TurnDeadline};
 pub use crate::turn::turn_ended::TurnEnded;
 pub use crate::turn::turn_gate::{turn_gate, turn_gate_for_topic, GateScope, HeldTurns, TurnOrigin};
 pub use crate::turn::turn_ledger::{TurnLedger, TurnSnapshot};
-pub use crate::turn::turn_steer::{Forward, SteerSink, SteerState, SteerTarget, TurnSteer};
+pub use crate::turn::turn_steer::{model_words, Forward, Sending, SteerSink, SteerState, SteerTarget, TurnSteer};
 
 // Resume after a restart, sweeps, and what waits for a person.
 pub use crate::resume::boot_partial_sweep::{insert_assistant_notice, insert_restart_notification, KeptPartials};

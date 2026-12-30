@@ -67,16 +67,14 @@ for (const mobile of [false, true]) {
 
         if (mobile) {
           const band = page.getByTestId('mobile-transport-band');
-          const nav = page.getByTestId('mobile-chrome-bar');
           await expect(band).toBeVisible();
-          await expect(nav).toBeVisible();
+          // A chat has no bottom row (MOBILE-CHROME-17): the notice stands on the foot of the screen.
+          await expect(page.getByTestId('mobile-chrome-bar')).toHaveCount(0);
           await expect.poll(async () => {
-            const [composerBox, bandBox, navBox] = await Promise.all([
-              page.getByTestId('composer-card').boundingBox(), band.boundingBox(), nav.boundingBox(),
-            ]);
-            return !!composerBox && !!bandBox && !!navBox
+            const [composerBox, bandBox] = await Promise.all([page.getByTestId('composer-card').boundingBox(), band.boundingBox()]);
+            return !!composerBox && !!bandBox
               && composerBox.y + composerBox.height <= bandBox.y + 1
-              && bandBox.y + bandBox.height <= navBox.y + 1;
+              && bandBox.y + bandBox.height <= page.viewportSize()!.height + 1;
           }).toBe(true);
         }
         await page.screenshot({ path: test.info().outputPath('notice.png') });

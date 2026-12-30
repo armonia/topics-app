@@ -412,13 +412,15 @@ test.describe("board motion contract", () => {
     const r = (await row.boundingBox())!;
     const target = (await page.getByTestId("kanban-column-body-in_progress").boundingBox())!;
     const band = { from: Math.max(r.x + r.width * 0.8, target.x), to: Math.min(r.x + r.width, target.x + target.width) };
-    // A little past the middle of the stretch of In progress inside the band:
-    // deep enough that every auto-scroll tick moves the row, and ~35 px from
-    // Review, room for a row that moves by pixels during the hold. If the
-    // layout ever takes In progress out of the band, the test says so instead
-    // of measuring a gesture that never auto-scrolls.
+    // Just inside the band: every auto-scroll tick moves the row, slowly, and
+    // Review is ~77 px away, room for a row that moves by pixels during the
+    // hold. Two frames are longer on a loaded machine: aimed past the middle
+    // (~43 px from Review) the row had moved 44 px on a good run and 67 to 75 on
+    // a slow one, 3 out of 3 on Review. If the layout ever takes In progress out
+    // of the band, the test says so instead of measuring a gesture that never
+    // auto-scrolls.
     expect(band.to - band.from, "In progress is not under the row's auto-scroll band at this viewport").toBeGreaterThan(48);
-    const aim = { x: band.from + (band.to - band.from) * 0.55, y: c.y + 12 };
+    const aim = { x: band.from + (band.to - band.from) * 0.2, y: c.y + 12 };
     console.log("[PANELOAD-03] edge aim", JSON.stringify({ aim, row: [r.x, r.x + r.width], inProgress: [target.x, target.x + target.width], band }));
 
     await page.mouse.move(c.x + c.width / 2, c.y + 12);

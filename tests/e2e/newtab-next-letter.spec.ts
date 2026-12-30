@@ -18,6 +18,7 @@ import {
 } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { hermetic } from "./fixtures/hermetic";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 
@@ -95,7 +96,7 @@ for (const key of ["t", "n"]) {
     await seedProjectInnerPanes(request, tmpDir, [{ id: blank, type: "browser", title: "Browser" }]);
     await seedProjectPane(request, tmpDir);
     await goToApp(page);
-    await page.locator(`[data-pane-id="project:${encodeURIComponent(tmpDir)}"]`).click({ timeout: 15_000 });
+    await bringTabForward(page.locator(`[data-pane-id="project:${encodeURIComponent(tmpDir)}"]`));
     await field(page).click({ timeout: 15_000 });
     await expectWholeWord(page, key);
   });

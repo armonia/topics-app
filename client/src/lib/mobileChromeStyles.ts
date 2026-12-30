@@ -22,7 +22,7 @@
  *
  * On a phone it is the safe area and one {@link COLUMN_GAP}: the home has no
  * top row (MOBILE-CHROME-07), so at rest the first row sits one step under the
- * status bar and the rows that scroll fade under it.
+ * status bar and the rows that scroll pass behind it.
  */
 export const SIDEBAR_SCROLL_TOP_PROPERTY = '--sidebar-scroll-top';
 /**
@@ -46,6 +46,10 @@ export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
  */
 export const BAND_OWN_PROPERTY = '--mobile-band-own-h';
 
+/** Where a list that runs under the composer is cut: one corner's radius above the field's lower edge, which hides the line. */
+const BEHIND_FIELD_PX = 16;
+export const CUT_BEHIND_FIELD = `inset(0 0 calc(var(${BAND_OWN_PROPERTY}, 0px) + max(var(--composer-gap), var(--sab) - var(--mobile-chrome-h, 0px)) + ${BEHIND_FIELD_PX}px))`;
+
 /**
  * The phone's notices («Reconnecting…», unsent messages) float above the
  * composer of the chat in front instead of taking room under it: reserved
@@ -66,6 +70,8 @@ export const aboveChatNotice = (foot: number | string): string => `calc(${typeof
 export const CHAT_ROW_RISE_PROPERTY = '--chat-row-rise';
 /** As `aboveChatNotice`, and over the work row: for what floats at the foot of the transcript. The transcript's own foot does not count it, so the row comes and goes without moving the text. */
 export const aboveChatRow = (foot: number): string => aboveChatNotice(`${foot}px + var(${CHAT_ROW_RISE_PROPERTY}, 0px)`);
+/** The notices' room alone: the foot of a chat, which has no row of buttons (MOBILE-CHROME-17). */
+export const MOBILE_CHAT_FOOT_HEIGHT = `var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px))`;
 /** The buttons' row plus the notices, for every screen but a chat. */
 export const MOBILE_FOOT_HEIGHT = `calc(var(--mobile-chrome-h, 0px) + var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px)))`;
 /**

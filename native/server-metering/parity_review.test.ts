@@ -258,6 +258,7 @@ function randomScript() {
     inspect: failing(random() < 0.6 ? { kind: "green", tested: ["server/a.test.ts"] } : pick([{ kind: "red", failures: [{ file: "a.test.ts", test: "adds" }] }, { kind: "conflict", files: ["a.ts"] }, { kind: "unmeasured", why: "no checkout" }])),
     falseMainClaims: failing(random() < 0.85 ? [] : pick([null, ["3142302"]])),
     onMain: failing(pick([false, false, false, true, null])),
+    outsideMain: failing(pick([null, null, "a11fee0000aa", "unknown"])),
     bouncedBefore: random() < 0.9 ? null : pick(["", "gates rosso su x."]),
     sense: random() < 0.5 ? [pick(SENSE)] : [pick(SENSE), pick(SENSE), pick(SENSE), pick(SENSE), pick(SENSE)],
     covers: random() < 0.5 ? [] : pick([["decision"], ["decision", "visual"], ["money", "people", "ci"]]),
@@ -287,6 +288,8 @@ async function bunPass(card: ScheduledReviewCard, script: ReturnType<typeof rand
     inspect: door("inspect", script.inspect) as ScheduledReviewDeps["inspect"],
     falseMainClaims: door("falseMainClaims", script.falseMainClaims),
     onMain: door("onMain", script.onMain),
+    // `undefined` has no wire form: the script says "unknown".
+    outsideMain: async () => { const said = await door<string | null>("outsideMain", script.outsideMain)(); return said === "unknown" ? undefined : said; },
     bouncedBefore: () => { trace.push(["bouncedBefore"]); return script.bouncedBefore; },
     sense: async (c, files, options) => {
       trace.push(wire(["sense", c.humanAsk ?? null, files, options ?? null]));
