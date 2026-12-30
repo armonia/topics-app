@@ -43,6 +43,9 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   // render that React can interrupt. Mounting all of them in the click's own commit was most of the
   // click-to-ink time of opening the pane (card f69a0e01).
   const bodyReady = useDeferredValue(true, false);
+  // The spacer of the bottom keys comes with the body: drawn under an empty pane it sits near the top,
+  // and the body pushing it away is a layout shift on a phone.
+  const paneClass = `under-chrome under-chrome-scroll ${bodyReady ? 'scroll-under-chrome ' : ''}flex-1 flex flex-col min-h-0 overflow-auto`;
   // The usage per project's window outlives a refresh of the numbers: it is the person's choice.
   const [usageRange, setUsageRange] = useState<UsageRange>('all');
   const {
@@ -107,7 +110,7 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   // above waits inside its closed technical details (USAGE-40).
   if (hubPresent) {
     return (
-      <div data-testid="dashboard-pane" {...atTopAttrs} className="under-chrome under-chrome-scroll scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
+      <div data-testid="dashboard-pane" {...atTopAttrs} className={paneClass}>
         {bodyReady && (
           <Suspense fallback={null}>
             <HubUsageSection kpis={kpis} slots={{ chart: chartCard, people: peopleUsage, projects: usagePanel }} />
@@ -127,7 +130,7 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   // never moved. `useDashboard` seeds them from the local snapshot, so on a
   // return they are there on the first frame.
   return (
-    <div data-testid="dashboard-pane" {...atTopAttrs} className="under-chrome under-chrome-scroll scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
+    <div data-testid="dashboard-pane" {...atTopAttrs} className={paneClass}>
       <h1 className="sr-only">{tr('usage.open')}</h1>
       <TitleCommands className="flex flex-shrink-0 items-center justify-end gap-1.5 px-4 pt-3">
         {() => (

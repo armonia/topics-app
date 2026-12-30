@@ -373,18 +373,12 @@ test.describe('PERF-01 — Layout Stability & Visual Quality', () => {
   });
 
   test('Chat message list does not shift on new message', async ({ page }) => {
-    // Select a topic first — and a TOPIC, not merely the first thing in the tree.
-    // On 26/08 `d4bcd2771` gave the board row a `role="treeitem"` it was missing
-    // (axe-core was right: a tree must contain treeitems). That row sorts first,
-    // so `.first()` started opening the BOARD, which has no composer, and this
-    // test failed ten seconds later on a `Message input` that was never going to
-    // appear — reading like a layout regression while nothing about layout had
-    // changed.
-    const topics = page
-      .getByRole('treeitem')
-      .and(page.locator(':not([data-testid="sidebar-board-generale"])'));
-    await expect(topics.first()).toBeVisible({ timeout: 15_000 });
-    await topics.first().click();
+    // Select THIS SPEC'S topic by name, never the first row of the tree: the column's fixed rows
+    // (Board, Agents) sort first and have no composer, so a positional pick opens a pane this
+    // test cannot type into and reads like a layout regression.
+    const topic = page.getByRole('treeitem', { name: new RegExp(perfTopics[0]!.name) });
+    await expect(topic).toBeVisible({ timeout: 15_000 });
+    await topic.click();
     await expect(page.locator('[data-testid="panel-tab-bar"]').first()).toBeVisible({
       timeout: 10_000,
     });
@@ -444,6 +438,18 @@ test.describe('PERF-01 — Layout Stability & Visual Quality', () => {
   test('No repeated state changes during initial load', async ({ page }) => {
     await page.goto('/');
     await waitForAppReady(page);
+    // «After load» starts when the load is over: the column paints before the restored chat has its
+    // data, and that first fill is not thrashing. A page that never holds still for half a second
+    // (a reconnect loop) fails right here.
+    await page.waitForFunction(() => {
+      const w = window as unknown as { __quiet?: { last: number } };
+      if (!w.__quiet) {
+        const quiet = (w.__quiet = { last: performance.now() });
+        new MutationObserver(() => { quiet.last = performance.now(); })
+          .observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      }
+      return performance.now() - w.__quiet.last > 500;
+    }, undefined, { timeout: 10_000 });
 
     const mutations = await page.evaluate(() => {
       return new Promise<number>(resolve => {
