@@ -311,12 +311,14 @@ impl TopicsPorts for Ports<'_> {
         let topic = topic.clone();
         let tools = tools.map(<[String]>::to_vec);
         self.0.write(move |db| {
-            // The limit goes in first: a topic is never visible without it.
+            // One transaction: a topic is never visible without its limit, whose row refers to it.
+            let transaction = db.unchecked_transaction()?;
+            topic_rows::write_single_topic(&transaction, &topic)?;
             if let Some(tools) = &tools {
                 let text = |k: &str| topic[k].as_str().unwrap_or_default();
-                chat_tools::insert_chat_tools(db, text("sessionKey"), tools, text("createdAt"))?;
+                chat_tools::insert_chat_tools(&transaction, text("sessionKey"), tools, text("createdAt"))?;
             }
-            topic_rows::save_single_topic(db, &topic)
+            transaction.commit()
         });
     }
     fn create_adopted_topic(&self, topic: &Value, session: &AdoptedSession, messages: &[Value]) -> Result<(), String> {
