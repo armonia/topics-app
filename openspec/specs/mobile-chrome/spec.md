@@ -92,8 +92,8 @@ il foglio parte sotto `--sat`, l'ultima riga sta sopra l'indicatore (`--sab`).
 Sotto i 768px la porta «Chat ferme» SHALL essere sempre abilitata: con la coda
 fa il passo di ⌘J (CHAT-WAIT-04, provato lì), a coda vuota SHALL aprire la
 pagina Da guardare (il Now dell'Inbox) invece di restare muta. A coda vuota la
-porta SHALL chiamarsi «Da guardare» e portare il numero della campanella, lo
-stesso della porta del Profilo. Il nome accessibile SHALL portare il numero,
+porta SHALL chiamarsi «Da guardare» e portare il numero della campanella, che
+allora il Profilo non ripete (MOBILE-CHROME-16). Il nome accessibile SHALL portare il numero,
 zero compreso.
 
 #### Scenario: a coda vuota apre il Now
