@@ -85,7 +85,12 @@ async function openHeld(page: Page, request: APIRequestContext, held: number): P
   });
   await openWatched(page, chat.id, chat.end);
   await expect(page.locator(`[data-pane-shell="${chat.id}"] [data-testid="chat-message"]`).filter({ hasText: chat.end })).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(700);
+  // Read on until the frames cover what comes AFTER the message: a jump or rows that come back would be there.
+  await expect.poll(() => page.evaluate(() => {
+    const { frames } = (window as unknown as Probed).__opening;
+    const landed = frames.find((f) => f.top !== null);
+    return landed ? frames.at(-1)!.t - landed.t : 0;
+  }), { timeout: 15_000 }).toBeGreaterThanOrEqual(700);
   const frames = await page.evaluate(() => {
     const probe = (window as unknown as Probed).__opening;
     probe.stop = true;
