@@ -18,6 +18,8 @@ import { tabRenameKey } from '../../lib/renamePane';
 import { TITLE_LABEL } from '../../lib/selectionStyles';
 import { endInlineRename, useInlineRename } from '../../state/inlineRename';
 import { openTabSheet } from '../../state/tabSheet';
+import { hasPathField } from '../../lib/tabPathField';
+import { FolderTabWords } from '../Shared/FolderTabWords';
 import { getPaneConfig } from '../../state/pane/adapters';
 import { RenameField } from '../Shared/RenameField';
 import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
@@ -39,7 +41,7 @@ export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: Ta
   const channelLabel = useChannelLabel();
   const raw = pane.type === 'browser' ? browserTabLabel(pane) : (pane.type === 'channel' && channelLabel) || (pane.type === 'chat' ? chatLabel(pane.title, tr) : pane.title) || getPaneConfig(pane.type).label;
   const label = pane.type === 'browser' && raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
-  const hasAddress = pane.type === 'browser' && raw !== NEW_TAB_LABEL && !save;
+  const hasAddress = ((pane.type === 'browser' && raw !== NEW_TAB_LABEL) || hasPathField(pane)) && !save;
   return (
     <div
       data-testid="mobile-pane-title"
@@ -70,7 +72,7 @@ export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: Ta
       {save ? (
         <RenameField value={label} onSave={save} onDone={() => endInlineRename(renameKey)} ariaLabel={tr('tab.newName')} className="h-8 flex-1" />
       ) : (
-        <span data-testid="mobile-pane-title-text" className={`min-w-0 ${TITLE_LABEL}`}>{label}</span>
+        <span data-testid="mobile-pane-title-text" className={`min-w-0 ${TITLE_LABEL}`}>{pane.type === 'home-files' ? <FolderTabWords name={label} /> : label}</span>
       )}
       <TabSheet
         sheetKey={sheetKey}

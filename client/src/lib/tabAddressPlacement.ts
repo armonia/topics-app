@@ -106,7 +106,7 @@ export function placeField(tab: HTMLElement): FieldPlacement {
   });
   const text = inside(at, line);
   const nameRect = addressShows ? shown(label) : null;
-  const iconRect = shown(tab.querySelector('[data-testid="browser-tab-icon"]'));
+  const iconRect = shown(tab.querySelector('[data-testid="browser-tab-icon"], [data-tab-icon]'));
   return {
     rest: { left: tabRect.left - frame.left, width: tabRect.width },
     span: { left: span.left - frame.left, width: span.width },
