@@ -11,14 +11,18 @@ it; the installer SHALL close those two before an update without requiring them 
 a build that has none. The shell SHALL start the Rust server to serve alone, with
 no checkout under it.
 
-If the Rust server ends, or gives no answer within a limit, the shell SHALL close
-it, wait until it has ended and start Bun, once. The same SHALL happen when it
-dies after it has answered, or stays alive and leaves several health checks in a
-row with no answer. A server that ends with code 0 after it has answered asked to
-be started again, and the shell SHALL start it. A server ended by a quit of the
-app, by an update or by a signal of the system SHALL be neither a failure nor a
-restart. The shell SHALL remember the way back for this version of the app, and a
-new version SHALL try the Rust server again.
+If the Rust server dies, or never says the database is ready within its limit,
+the shell SHALL wait until it has ended and start Bun, once. A server that stays
+alive and gives no answer, at its start or after it has answered, may only be on
+a loaded machine: the shell SHALL close it and start it again, and SHALL give way
+to Bun if that happens a second time within ten minutes.
+
+A server asked to restart SHALL end with a code of its own, and the shell SHALL
+start it again, at most three times in ten minutes and then give way to Bun. A
+server ended by a quit of the app, by an update, by a signal of the system or
+with code 0 was stopped on purpose, at any moment of its life: it SHALL be
+neither a failure nor a restart. The shell SHALL remember the way back for this
+version of the app, and a new version SHALL try the Rust server again.
 
 The wait for the first answer SHALL count from the moment the server says the
 database is ready; the wait before that SHALL grow with the size of the database.
@@ -26,9 +30,11 @@ database is ready; the wait before that SHALL grow with the size of the database
 When another server holds the data, the Rust server SHALL end with a code of its
 own, and the shell SHALL try it again without starting Bun.
 
-The person SHALL be told in the app, in both languages, that the previous server
-runs in place of the new one, once that server answers, or that another server
-holds the data.
+The person SHALL be told in the app, in both languages: that the previous server
+runs in place of the new one, once that server answers; that another server holds
+the data; that the data is still being made ready, when the database is not ready
+after half a minute; and that no server could be started. A notice the person
+closed SHALL stay closed when the window reloads.
 
 With the switch off, a Bun server that cannot be started SHALL leave the app
 pointing at the default port.
@@ -54,15 +60,41 @@ the one the shell passes.
 - **WHEN** the Rust server has answered and then dies
 - **THEN** the shell SHALL start Bun and the person SHALL be told
 
-#### Scenario: the Rust server stays alive and stops answering
+#### Scenario: the Rust server stays alive and stops answering once
 - **GIVEN** a build with `rust`
-- **WHEN** the Rust server has answered and then goes silent
+- **WHEN** the Rust server goes silent and answers again after a new start
+- **THEN** the shell SHALL NOT start Bun and SHALL NOT remember a failure
+
+#### Scenario: the Rust server stops answering twice
+- **GIVEN** a build with `rust`
+- **WHEN** the Rust server goes silent, is started again and goes silent again
 - **THEN** the shell SHALL close it, start Bun and tell the person
 
 #### Scenario: a restart is asked of the Rust server
 - **GIVEN** a build with `rust`
-- **WHEN** the Rust server has answered and then ends with code 0
+- **WHEN** the Rust server ends with the code of a restart
 - **THEN** the shell SHALL start it again and SHALL NOT remember a failure
+
+#### Scenario: restarts without end
+- **WHEN** the Rust server asks for a fourth restart within ten minutes
+- **THEN** the shell SHALL start Bun
+
+#### Scenario: a stop that was asked for
+- **GIVEN** a build with `rust`
+- **WHEN** the Rust server answers a stop with code 0, during its start or after
+- **THEN** the shell SHALL NOT start any server and SHALL NOT remember a failure
+
+#### Scenario: a long start
+- **WHEN** the database is not ready after half a minute
+- **THEN** the person SHALL be told that the data is being made ready
+
+#### Scenario: no server can be started
+- **WHEN** the Rust server failed and Bun cannot be started or never answers
+- **THEN** the person SHALL be told
+
+#### Scenario: a closed notice and a reload
+- **WHEN** the person closes a notice about the server and the window reloads
+- **THEN** that notice SHALL stay closed
 
 #### Scenario: another server holds the data
 - **WHEN** the Rust server ends saying the data is held
