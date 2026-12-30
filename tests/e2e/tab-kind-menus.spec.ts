@@ -207,6 +207,7 @@ test.describe("a file", () => {
     const rows = page.getByTestId("tab-address-suggestions").getByRole("option");
     await expect(rows, "untouched, the files beside it").toHaveCount(1);
     await expect(rows.first()).toContainText("estate.md");
+    await expect(page.getByTestId("new-tab-keys"), "what Enter and Esc do, under the rows").toContainText("rimette com’era");
     await photos(page, "path-file");
     // Esc: nothing opened, and the focus is on the tab.
     await page.keyboard.press("Escape");

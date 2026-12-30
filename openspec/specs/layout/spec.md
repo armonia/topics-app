@@ -4286,7 +4286,8 @@ il tocco sul titolo apre il campo.
 **Scrivere.** Il testo SHALL aprirsi tutto selezionato. I suggerimenti SHALL essere
 le righe di ⌘K, filtrate da ciò che si scrive, e la prima SHALL essere ciò che si è
 scritto. Frecce scelgono, Invio va, Esc SHALL restituire indirizzo e larghezza e
-riportare il fuoco sulla tab. L'indirizzo è scritto corto: copiarlo tutto SHALL
+riportare il fuoco sulla tab. Sotto le righe, dove ci sono tasti, SHALL essere
+scritto cosa fanno Invio ed Esc. L'indirizzo è scritto corto: copiarlo tutto SHALL
 copiare quello intero, copiarne una parte SHALL copiare quella parte. Il campo
 SHALL nascere al rilascio del clic: oltre 4 px è un trascinamento e NON SHALL
 aprirlo. Sulla tab browser attiva il doppio clic SHALL restare nel campo e NON

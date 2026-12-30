@@ -5,6 +5,7 @@ const TAB_SHEET_EN: Dict = {
   'tabSheet.level.thisTab': 'This tab',
   'tabSheet.level.devices': 'On other devices',
   'tabSheet.split': 'Split',
+  'tabSheet.address.restore': 'puts it back',
   'tabSheet.share': 'Share',
   'tabSheet.keepSeparate': 'Keep this tab separate',
   'tabSheet.keepSeparate.hint': 'Sign-ins of its own, to use a second account',

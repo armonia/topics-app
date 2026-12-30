@@ -306,6 +306,8 @@ function EntryList({ entries, controls, depth }: { entries: SheetEntry[]; contro
               label={entry.label}
               icon={entry.icon}
               testId={`tab-sheet-level-${entry.id}`}
+              // «This tab» holds whole sentences: at a menu's width two of them are cut.
+              width={entry.id === 'this-tab' ? 'list' : undefined}
               tail={entry.tail ? (
                 <span className={`shrink-0 text-mini tabular-nums ${entry.tailDanger ? DANGER_TEXT : 'text-app-text-faint'}`}>{entry.tail}</span>
               ) : undefined}
