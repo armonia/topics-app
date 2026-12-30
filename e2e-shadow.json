@@ -2,42 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "chat-turn-end-still.spec.ts",
-      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
-      "sha": "385292a94f4746961c0b63efa163723fad7722a0",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875312886",
-      "shard": "1",
-      "at": "2026-12-26T01:27:07.827Z"
-    },
-    {
-      "file": "sidebar-one-motion.spec.ts",
-      "title": "what sits on the header and the foot stays readable with rows under them",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: dark, scrolled 30\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 6\n\n- Array []\n+ Array [\n+   \"Chiudi la colonna (Ctrl+B): 2.53\",\n+   \"Da guardare: 2.53\",\n+   \"Search, open the command palette: 2.29\",\n+   \"New (Ctrl+N): 2.52\",\n+ ]",
-      "sha": "385292a94f4746961c0b63efa163723fad7722a0",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875312886",
-      "shard": "5",
-      "at": "2026-12-26T01:36:25.837Z"
-    },
-    {
-      "file": "regression-fixes.spec.ts",
-      "title": "archiving a topic removes its tab without infinite re-render",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: Archived topic tab should be removed by validation\n\nTimeout 10000ms exceeded while waiting on the predicate",
-      "sha": "385292a94f4746961c0b63efa163723fad7722a0",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875312886",
-      "shard": "6",
-      "at": "2026-12-26T01:36:15.086Z"
-    },
-    {
       "file": "topics-archive-boot.spec.ts",
       "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
       "project": "chromium",
@@ -24000,6 +23964,42 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52840525331",
       "shard": "1",
       "at": "2026-12-30T21:40:40.083Z"
+    },
+    {
+      "file": "goal-send-and-rate.spec.ts",
+      "title": "/goal sends a turn, the long goal opens whole, tok/s is not in the composer",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-testid=\"message-meta-row\"] [data-testid=\"stream-token-rate\"]')\nExpected: 1\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"message-meta-row\"] [data-testid=\"stream-token-rate\"]')\n    24 × locator resolved to 0 elements\n       - unexpected value \"0\"",
+      "sha": "e2e19eb325a18f284179e7874995a80e2f795c43",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52840671020",
+      "shard": "8",
+      "at": "2026-12-30T21:39:35.420Z"
+    },
+    {
+      "file": "history-filters.spec.ts",
+      "title": "⌘K searches the whole history too, not its 40 newest rows",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
+      "sha": "e2e19eb325a18f284179e7874995a80e2f795c43",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52840671020",
+      "shard": "1",
+      "at": "2026-12-30T21:43:34.561Z"
+    },
+    {
+      "file": "message-banner-single-delivery.spec.ts",
+      "title": "due finestre nascoste, un turno finito → un banner solo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 1\nReceived: 2",
+      "sha": "e2e19eb325a18f284179e7874995a80e2f795c43",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52840671020",
+      "shard": "1",
+      "at": "2026-12-30T21:43:34.561Z"
     }
   ]
 }
