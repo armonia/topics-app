@@ -15,8 +15,8 @@ export function RecordingBar({ holding, slidAway, time }: { holding: boolean; sl
         {!holding && <span className="min-w-0 truncate text-red-500 font-medium text-compact">{tr('chat.recording.label')}</span>}
         <span className="shrink-0 text-red-500 font-mono text-compact">{time}</span>
         {holding && (
-          // Room on the right for the button under the finger.
-          <span role="status" className={`ml-auto flex min-w-0 items-center gap-1 pr-12 text-compact ${slidAway ? 'font-medium text-app-text' : 'text-app-text-muted'}`}>
+          // Beside the clock: the right side is where the button under the finger travels.
+          <span role="status" className={`ml-1 flex min-w-0 items-center gap-1 text-compact ${slidAway ? 'font-medium text-app-text' : 'text-app-text-muted'}`}>
             {slidAway ? <Trash2 size={14} className="shrink-0" aria-hidden="true" /> : <ChevronLeft size={14} className="shrink-0" aria-hidden="true" />}
             <span className="truncate">{tr(slidAway ? 'chat.recording.releaseToCancel' : 'chat.recording.slideToCancel')}</span>
           </span>

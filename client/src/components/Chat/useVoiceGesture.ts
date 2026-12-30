@@ -5,8 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IDLE_GESTURE, slidAway, voiceGestureReducer, type VoiceGesture, type VoiceGestureEvent } from './voiceGesture';
 
-/** How far the button follows the finger. */
-const FOLLOW_LIMIT = 96;
+/** How far the button follows the finger: short of the hint beside the clock. */
+const FOLLOW_LIMIT = 56;
 const follow = (d: number) => Math.max(-FOLLOW_LIMIT, Math.min(FOLLOW_LIMIT, d));
 
 export type VoiceNotice = 'chat.recording.holdWhileSpeaking' | 'chat.recording.notReady' | 'chat.recording.interrupted';
