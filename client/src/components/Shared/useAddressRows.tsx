@@ -9,14 +9,13 @@ import { BrowserFavicon } from '../Browser/BrowserFavicon';
 import type { NewTabRow } from '../Browser/NewTabRows';
 import type { BrowserPaneChrome } from '../../state/browserPaneChrome';
 import { pagesSnapshot, rankSites, siteKeyOf, sitesSnapshot, subscribeSites } from '../../state/browserSiteHistory';
-import { pagesOfTab } from '../../state/pane/browserPaneUrl';
 import { usePaneStore } from '../../state/pane/store';
 import { prettyUrl, toNavigableUrl, webSearchUrl } from '../../lib/browserNavUrl';
 import { addCatalogue } from '../../lib/i18n';
 import NEW_TAB_EN from '../../lib/i18n-new-tab-en';
 import NEW_TAB_IT from '../../lib/i18n-new-tab-it';
 import { webOnlyRows } from '../../lib/newtabClassify';
-import { fieldTarget, seenPagesFirst } from '../../lib/tabAddressField';
+import { fieldTarget } from '../../lib/tabAddressField';
 import { timeAgo } from '../../lib/timeAgo';
 import { useNewTabIndex } from '../../hooks/useNewTabIndex';
 import { useT } from '../../hooks/useT';
@@ -67,8 +66,7 @@ export function useAddressRows({ paneId, chrome, typed, go, forget, onClose }: {
       // alone would read as a search.
       const target = fieldTarget(typed, current);
       const ownPage = target !== toNavigableUrl(typed);
-      const found = webOnlyRows(typed, index);
-      return (ownPage ? found : seenPagesFirst(found, typed)).flatMap((c): NewTabRow[] => {
+      return webOnlyRows(typed, index).flatMap((c): NewTabRow[] => {
         if (c.key === 'url' || (c.key === 'web' && ownPage)) return [page('url', target, typed.trim(), { mark: typed })];
         if (c.kind === 'url') return [page(c.key, c.url, c.name, { favicon: c.favicon, at: c.at, mark: typed, forgets: !!c.at })];
         if (c.kind === 'web') {
@@ -89,7 +87,7 @@ export function useAddressRows({ paneId, chrome, typed, go, forget, onClose }: {
       });
     }
 
-    const been = pagesOfTab(history, current).slice(0, SUGGESTIONS);
+    const been = history.filter((u) => u !== current).slice(0, SUGGESTIONS);
     const here = been.map((url) => {
       const seen = pages.find((p) => p.url === url);
       return page(`been:${url}`, url, seen?.title ?? '', { favicon: seen?.favicon, at: seen?.at });

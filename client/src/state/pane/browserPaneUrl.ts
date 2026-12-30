@@ -24,11 +24,6 @@ export function isRealUrl(url: string | undefined | null): url is string {
   return !!url && url !== 'about:blank' && !url.startsWith('chrome-error:');
 }
 
-/** Where a tab has been, but for where it is: the browser's own error page is no place to go back to. */
-export function pagesOfTab(history: readonly string[], current: string): string[] {
-  return history.filter((url) => url !== current && isRealUrl(url));
-}
-
 // Initial-URL seed for force-opened browser panes. A session-initiated open
 // (`browser:force-open`) arrives BEFORE the pane exists in the store, and the
 // native browser hook captures `initialUrl` exactly ONCE at mount (useTauri-

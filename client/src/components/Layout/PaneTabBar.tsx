@@ -1768,7 +1768,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             {/* ZONE 2, THE LABEL: the only zone that flexes, never under 56px.
                 Usage and elapsed time ride in its tooltip (see TabLabel): the
                 container uses `aria-label` and not `title` on purpose. */}
-            <TabWords address={tabAddress} hint={browserHover ?? undefined} grow={!asTitle} onClick={editAddress}>
+            <TabWords address={tabAddress} grow={!asTitle} onClick={editAddress}>
             <TabRename paneId={pane.id} name={label}><TabLabel
               className={`${isSquareInactive ? 'hidden' : `truncate ${shortTitle ? 'flex-none' : `${asTitle ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : crumb ? 'min-w-0' : 'min-w-14'}`}`} ${pane.preview ? 'italic' : ''} ${
                 (pane.type === 'browser' || field.pathTab) && isFullyActive ? 'cursor-text' : ''

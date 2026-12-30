@@ -1,6 +1,6 @@
 // @covers TABSHEET-01
 import { describe, expect, it } from 'bun:test';
-import { fieldSpan, fieldTarget, seenPagesFirst } from './tabAddressField';
+import { fieldSpan, fieldTarget } from './tabAddressField';
 
 const at = (left: number, width: number) => ({ left, right: left + width });
 
@@ -52,25 +52,5 @@ describe('where the text of the field goes', () => {
   });
   it('without a page the text stands alone', () => {
     expect(fieldTarget('example.com', '')).toBe('https://example.com');
-  });
-});
-
-describe('what comes first while a word is typed', () => {
-  const web = { kind: 'web' };
-  const orders = { kind: 'url', name: 'Ordini spediti', url: 'https://shop.test/ordini/spediti' };
-  const returns = { kind: 'tab', name: 'Resi', url: 'https://shop.test/ordini/resi' };
-  const other = { kind: 'url', name: 'Coordinate', url: 'https://maps.test/' };
-
-  it('a page seen or open whose word begins with it, then the search', () => {
-    expect(seenPagesFirst([web, returns, orders], 'ordini')).toEqual([returns, orders, web]);
-  });
-  it('a match in the middle of a word keeps the search first', () => {
-    expect(seenPagesFirst([web, other], 'ordin')).toEqual([web, other]);
-  });
-  it('a looser match stays under the search', () => {
-    expect(seenPagesFirst([web, other, orders], 'ordin')).toEqual([orders, web, other]);
-  });
-  it('an address is not a search: its order is left alone', () => {
-    expect(seenPagesFirst([orders, returns], 'shop.test')).toEqual([orders, returns]);
   });
 });

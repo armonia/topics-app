@@ -432,10 +432,8 @@ export function TabLabel({
  * under a few letters it leaves whole (`.tab-words`, index.css); the name is cut
  * only after. Without an address there is no box at all.
  */
-export function TabWords({ address, hint, grow, onClick, children }: {
+export function TabWords({ address, grow, onClick, children }: {
   address: string;
-  /** The name's own hint, on the address too: resting anywhere on the words says the whole address. */
-  hint?: string;
   /** In the strip the words take the tab's width, in a title only their own. */
   grow: boolean;
   onClick?: (e: React.MouseEvent) => void;
@@ -445,7 +443,7 @@ export function TabWords({ address, hint, grow, onClick, children }: {
   return (
     <span className={`tab-words ${grow ? 'flex-1' : 'flex-initial'}`}>
       {children}
-      <span data-testid="pane-tab-address" data-sheet-door="" title={hint} className={`truncate font-normal text-app-text-secondary ${onClick ? 'cursor-text' : ''}`} onClick={onClick}>
+      <span data-testid="pane-tab-address" data-sheet-door="" className={`truncate font-normal text-app-text-secondary ${onClick ? 'cursor-text' : ''}`} onClick={onClick}>
         {address}
       </span>
     </span>

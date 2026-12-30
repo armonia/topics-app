@@ -4267,16 +4267,6 @@ partire da dove partiva il nome. Il nome, quando c'è posto, SHALL restare accan
 nel colore secondario. Il campo NON SHALL stare dentro `role="tab"`: è un
 `combobox` di nome «Indirizzo», disegnato sopra la tab, col suo `listbox`.
 
-**Sul telefono** i suggerimenti SHALL prendere tutta la larghezza dello schermo,
-mentre il testo resta dov'era il titolo e i tasti della riga restano in vista e in
-uso. In fondo al campo SHALL esserci la X che lo chiude al posto dei tre puntini: i
-comandi lì si aprono tenendo premuto il titolo.
-
-**Cosa viene prima.** Mentre si scrive una parola, una pagina già vista o già
-aperta SHALL venire prima della ricerca sul web quando una parola del suo nome o
-del suo indirizzo comincia così: è quella che Invio apre. Una somiglianza più
-larga SHALL restare sotto la ricerca.
-
 **La larghezza.** Mentre si modifica, la tab SHALL allargarsi verso destra SOPRA le
 vicine, che NON SHALL muoversi né cambiare larghezza, fino a 640 px o al posto che
 c'è. Quando a destra ce n'è meno di 420, SHALL crescere verso sinistra: è l'unico

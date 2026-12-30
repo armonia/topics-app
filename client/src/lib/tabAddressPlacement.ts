@@ -22,8 +22,6 @@ export interface FieldPlacement {
   top: number;
   height: number;
   listMax: number;
-  /** On a phone the suggestions take the whole screen's width, under a field that stays where the title was. */
-  onPhone: boolean;
   /** From the tab's left edge and from the top of the surface. */
   icon: Box | null;
   name: (Box & { text: string }) | null;
@@ -114,7 +112,6 @@ export function placeField(tab: HTMLElement): FieldPlacement {
     span: { left: span.left - frame.left, width: span.width },
     top: top - frame.top,
     height,
-    onPhone,
     listMax: Math.max(120, visibleBottom() - top - height - POPOVER_MARGIN),
     icon: iconRect ? inside(iconRect) : null,
     name: nameRect ? { ...inside(nameRect), text: label?.textContent ?? '' } : null,
