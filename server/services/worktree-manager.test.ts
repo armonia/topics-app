@@ -311,7 +311,6 @@ describe("worktree-manager: the line of creations", () => {
     git(repo, "config", "user.email", "t@t.t");
     git(repo, "config", "user.name", "t");
     git(repo, "symbolic-ref", "HEAD", "refs/heads/main");
-    writeFileSync(join(repo, ".gitattributes"), "README.md filter=slow\n");
     writeFileSync(join(repo, "README.md"), "base\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "base");
@@ -324,12 +323,13 @@ describe("worktree-manager: the line of creations", () => {
     try { rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ }
   });
 
-  /**
-   * `git worktree add` writes README.md through this filter, so it stands for a slow or stuck creation. Not a hook:
-   * the preload of the tests points hooks at nowhere, and an env changed at run time does not reach Bun's children.
-   */
+  /** A filter that takes its time stands for a slow or stuck creation. Not a hook: the runner of the tests points every hook at nowhere. */
   function slowCheckouts(seconds: number): void {
-    git(repo, "config", "filter.slow.smudge", `sleep ${seconds}; cat`);
+    writeFileSync(join(repo, ".gitattributes"), "README.md filter=slow\n");
+    git(repo, "config", "filter.slow.smudge", `sh -c 'sleep ${seconds}; cat'`);
+    git(repo, "config", "filter.slow.clean", "cat");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "slow");
   }
 
   function manager() {
