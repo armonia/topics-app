@@ -1,5 +1,24 @@
 [
   {
+    "version": "2.5.187",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [
+        {
+          "text": "tabs as wide as their name, one automations panel, one dialog, keyboard answers, clearer Usage (one train) (#6513)",
+          "scope": "app,server"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "an open version is again as complete as the card of a task (#6569)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.186",
     "date": "2026-12-29",
     "sections": {
