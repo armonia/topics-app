@@ -5946,6 +5946,8 @@ details[open] > :not(summary) {
     z-index: 2;
   }
   .board-phone-head ~ * { --chat-gutter: calc(var(--chrome-bar-h, 0px) + var(--board-head-h, 0px)); }
+  /* A card's sheet covers the search too: it starts at the bar. */
+  .board-phone-head ~ :is(.under-chrome-aside, * .under-chrome-aside) { margin-top: var(--chrome-bar-h, 0px); }
   [data-content-under] .board-phone-head {
     background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
     -webkit-backdrop-filter: blur(14px) saturate(150%);
