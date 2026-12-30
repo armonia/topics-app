@@ -1206,6 +1206,8 @@ export function useRemoteBrowser(contextId: string, isVisible = true, urlHint?: 
     return () => {
       tracePaneAttach('pane socket released', { contextId, shell: 'web' });
       mountedRef.current = false;
+      // Nobody listens here any more, as in `onclose`.
+      noteAgentReportLost(contextId);
       window.removeEventListener('online', onWake);
       window.removeEventListener('focus', onWake);
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
