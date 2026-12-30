@@ -1,0 +1,5 @@
+# The queue reads the compiled crates main writes, and plans its shards with its own times (GATE-45, GATE-46).
+merge_group: prepare-e2e step plan changed
+merge_group: tauri step Rust build cache changed
+push: prepare-e2e step plan changed
+push: tauri step Rust build cache changed

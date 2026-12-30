@@ -403,7 +403,7 @@ impl PaneHub {
             "nav" if frame["phase"] == "request" => {
                 let url = frame["url"].as_str().unwrap_or_default();
                 // Already there: a pane seeding its stored url, not a reload of the Mac's page.
-                if state.mirror.hosts.page(&context).is_some_and(|p| p.url == url) {
+                if state.mirror.hosts.page(&context).is_some_and(|p| is_same_page(&p.url, url)) {
                     self.send_page(state, socket);
                 } else {
                     state.mirror.hosts.command(&context, &HostCommand::Nav { action: "navigate".into(), url: Some(url.to_owned()) });
@@ -476,4 +476,15 @@ impl PaneHub {
             state.mirror.lay_out(&context, command);
         }
     }
+}
+
+/// Is the host's page the one asked for? A file of ours is asked for without an
+/// origin, while the host shows it on its own.
+fn is_same_page(shown: &str, asked: &str) -> bool {
+    if !asked.starts_with("/api/media?path=") {
+        return shown == asked;
+    }
+    let Ok(shown) = url::Url::parse(shown) else { return false };
+    let loopback = matches!(shown.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    loopback && shown[url::Position::BeforePath..] == *asked
 }
