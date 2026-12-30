@@ -39,7 +39,6 @@ import {
   STAGE_CI, STATUS_LABEL, taskDetailBump, WORKFLOW_COLUMNS, columnOfTask,
   type BoardTask, type TaskStatus, type BoardSettings, type BoardWorkflowView,
 } from '../../lib/board';
-import { roomUnderBar } from '../../lib/contentUnderBar';
 import { applyPendingWrites, groupByStatus, manualStatusTarget, type OrderScope } from '../../lib/boardOrder';
 import { useBoardMotion } from './useBoardMotion';
 import { useBoardLiveEvents } from './useBoardLiveEvents';

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { BoardTask, TaskStatus } from '../../lib/board';
 import { COLUMN_FLASH_MS, landedInColumn, statusSnapshot } from '../../lib/columnFlash';
+import { roomUnderBar } from '../../lib/contentUnderBar';
 import { scrollDelta } from '../../lib/scrollDelta';
 import { CREATED_FLASH_MS } from './constants';
 
