@@ -87,6 +87,7 @@ the one the shell passes.
 #### Scenario: a long start
 - **WHEN** the database is not ready after half a minute
 - **THEN** the person SHALL be told that the data is being made ready
+- **AND** that notice SHALL stand in front of the one of the lost connection
 
 #### Scenario: no server can be started
 - **WHEN** the Rust server failed and Bun cannot be started or never answers

@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react';
 import { ServerCrash } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { watchServerNotice, type ServerNotice } from '../../lib/shell/serverNotice';
+import { SERVER_NOTICE_TONES, watchServerNotice, type ServerNotice } from '../../lib/shell/serverNotice';
 import { SystemNotice } from './SystemNotice';
 
 /** Which notice was closed, kept for as long as the window lives: a reload must not bring it back. */
 const DISMISSED_KEY = 'server-notice-dismissed';
 
 const TEXTS = {
-  bun: { title: 'notices.server.back', why: 'notices.server.back.why', tone: 'info' },
-  busy: { title: 'notices.server.busy', why: 'notices.server.busy.why', tone: 'danger' },
-  preparing: { title: 'notices.server.preparing', why: 'notices.server.preparing.why', tone: 'info' },
-  down: { title: 'notices.server.down', why: 'notices.server.down.why', tone: 'danger' },
+  bun: { title: 'notices.server.back', why: 'notices.server.back.why' },
+  busy: { title: 'notices.server.busy', why: 'notices.server.busy.why' },
+  preparing: { title: 'notices.server.preparing', why: 'notices.server.preparing.why' },
+  down: { title: 'notices.server.down', why: 'notices.server.down.why' },
 } as const;
 
 function readDismissed(): string | null {
@@ -42,7 +42,7 @@ export function ServerFallbackNotice() {
   const text = TEXTS[notice];
   return (
     <SystemNotice
-      id="server" tone={text.tone} icon={<ServerCrash size={14} aria-hidden="true" />}
+      id="server" tone={SERVER_NOTICE_TONES[notice]} icon={<ServerCrash size={14} aria-hidden="true" />}
       title={tr(text.title)} testId="server-fallback-notice"
       onDismiss={() => { keepDismissed(notice); setDismissed(notice); }}
     >
