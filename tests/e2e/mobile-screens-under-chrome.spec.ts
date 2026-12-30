@@ -8,7 +8,7 @@
  * edge and nothing ever passed behind them.
  *
  * MOBILE-SCREEN-01  chat: the transcript scrolls under the composer (a declared
- *                   overlay), the composer sits WHOLE above the buttons and works
+ *                   overlay), the composer sits WHOLE at the foot, with no buttons (MOBILE-CHROME-17)
  * MOBILE-SCREEN-02  board: the columns reach the glass, at the end the last card
  *                   sits above the composer, and the composer above the buttons
  * MOBILE-SCREEN-03  profile and dashboard: the scroller reaches the glass, at the
