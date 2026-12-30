@@ -46,7 +46,8 @@ pub fn normalize_command_action(input: &Value) -> Result<Value, ScheduleError> {
     };
     let cwd = match input.get("cwd") {
         None | Some(Value::Null) => Value::Null,
-        Some(Value::String(cwd)) if std::path::Path::new(cwd).is_absolute() => json!(cwd),
+        // Rooted, as Node's `isAbsolute` reads it: on Windows `/srv` counts.
+        Some(Value::String(cwd)) if std::path::Path::new(cwd).has_root() => json!(cwd),
         Some(_) => return fail("cwd must be an absolute path."),
     };
     // `Object.entries` of whatever was given.
