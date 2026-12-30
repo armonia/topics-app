@@ -10,7 +10,7 @@ use super::text::{count, filled, head, one_line, trim};
 use super::types::*;
 use super::words;
 use crate::api::CommitStatus;
-use crate::ports::{Answer, DeclaredDelivery};
+use crate::ports::{Answer, DeclaredDelivery, WorkOnMain};
 
 /// The gates answer `Some` to stop the land.
 pub(super) type Stop = Option<AutoMergeResult>;
@@ -145,7 +145,7 @@ impl<'a> Landing<'a> {
         }
         if ports.commits.content_was_on_main(&self.repo, &self.branch, &self.base)? {
             eprintln!("[task-automerge] {}: content already in {} history (squash-merged), nothing to land", self.branch, self.base);
-            return Ok(Some(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main: None }));
+            return Ok(Some(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main: None, empty_against_main: false, undone_on_main: false }));
         }
         // In GitHub's queue the merge group decides: no realign, no local gate, no push.
         if let Some(held) = self.queue_hold()? {
@@ -282,7 +282,25 @@ impl<'a> Landing<'a> {
                 }
             }
         }
-        Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main })
+        // Ancestry outlives a revert: such a commit is neither empty nor landed.
+        if let (None, Some(sha)) = (&on_main, self.delivered()) {
+            let taken = on_main::taken_back(self.ports, &self.repo, sha, &self.main_ref)?;
+            if taken == Some(WorkOnMain::Unclear) {
+                return Ok(AutoMergeResult::skipped(LandSkipCode::WorkUnclear, on_main::WORK_UNCLEAR));
+            }
+            if taken.is_some() {
+                return Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main, empty_against_main: false, undone_on_main: true });
+            }
+        }
+        // Verified against main itself, never deduced from the empty merge: a delivery with no commit proves nothing.
+        let empty_against_main = match self.delivered() {
+            Some(sha) => {
+                let commits = self.ports.commits.as_ref();
+                commits.commit_is_in(&self.repo, sha, &self.main_ref)? == Some(true) || commits.content_is_on_main(&self.repo, sha, &self.main_ref)?
+            }
+            None => false,
+        };
+        Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main, empty_against_main, undone_on_main: false })
     }
 
     /// A branch is pruned after a good land, so a missing one is not a loss by

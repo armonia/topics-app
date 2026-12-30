@@ -33,9 +33,15 @@ only been parsed (the macOS job of CI compiles them). To check on a Mac:
 2. a window started by `launchctl asuser` from a root daemon offers Touch ID;
 3. the window says "Topics" with its icon;
 4. a text at the limit (`windowRows`, `windowRowLength` in `request.swift`:
-   estimates, not measured; try rows of wide letters too) is shown whole;
+   estimates, not measured; try rows of wide letters too) is shown whole, and
+   past `windowSeenRows` the notice to read it in Topics is on screen;
 5. Cancel records the run as cancelled, Stop kills the command;
-6. Stop with the window open takes it off the screen at once.
+6. Stop with the window open takes it off the screen at once;
+7. after `sudo sh -c 'sleep 60 & echo left'` the next `sudo id` is answered.
+
+A run ends with the command's shell, and its output closes then. A program left
+in the background is not killed, but its next write to that output fails, which
+usually ends it: send its output elsewhere, `program >file 2>&1 &`.
 
 ## From a phone
 

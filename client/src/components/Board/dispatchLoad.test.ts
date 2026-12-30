@@ -11,7 +11,7 @@ import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import enWords from '../../lib/i18n-en';
-import itWords from '../../lib/i18n-it';
+import itWords from '../../lib/i18n-card-it';
 import { admissionVerdictText, dispatchLoadReading, nodeStatusLine, gateCoreNumbers, limitDerivation, loadAdvice, loadToneClass, loadWordKey, verdictSentence } from './dispatchLoad';
 import { t } from '../../lib/i18n';
 import type { GlobalDispatchCapState } from '../../state/globalDispatchCap';

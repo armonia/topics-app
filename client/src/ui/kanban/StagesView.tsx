@@ -1,7 +1,6 @@
 import { Bot, ChevronRight, CirclePause, TriangleAlert, User } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
-import { FOCUS_RING } from '../shell/pressable';
 import type { FlowRowModel, ShareModel, StageCellModel, StageColumnModel } from './model';
 import { StageIcon } from './parts';
 
@@ -79,7 +78,7 @@ function Cell({ cell, flow, onCell }: { cell: StageCellModel; flow: string | und
         aria-label={cell.label}
         data-tip={cell.pilesWhy}
         onClick={() => onCell(flow, cell.stage)}
-        className={clsx(CELL_BOX, 'w-full transition-colors', piles, FOCUS_RING)}
+        className={clsx(CELL_BOX, 'w-full transition-colors', piles)}
       >
         <CellFacts cell={cell} count={cell.count} />
       </button>
@@ -95,7 +94,7 @@ function FlowHead({ row, onFlow }: { row: FlowRowModel; onFlow: (flow: string | 
       data-flow={row.flow ?? 'all'}
       aria-label={row.openLabel}
       onClick={() => onFlow(row.flow)}
-      className={clsx('flex w-full min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-app-hover', FOCUS_RING)}
+      className={clsx('flex w-full min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-app-hover')}
     >
       <Icon size={14} className="mt-0.5 shrink-0 text-app-text-secondary" aria-hidden="true" />
       <span className="min-w-0">
@@ -121,7 +120,7 @@ function StuckCell({ row, onStuck }: { row: FlowRowModel; onStuck: (flow: string
       data-flow-stuck={row.flow ?? 'all'}
       aria-label={row.stuckOpenLabel}
       onClick={() => onStuck(row.flow)}
-      className={clsx('inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-compact font-medium tabular-nums text-amber-700 transition-colors hover:bg-app-hover dark:text-amber-400', FOCUS_RING)}
+      className={clsx('inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-compact font-medium tabular-nums text-amber-700 transition-colors hover:bg-app-hover dark:text-amber-400')}
     >
       <CirclePause size={12} aria-hidden="true" />{row.stuckLabel}
     </button>
@@ -182,7 +181,7 @@ export function FlowStageTable({ columns, rows, copy, phone, onCell, onFlow, onS
                         aria-label={cell.label}
                         data-tip={cell.pilesWhy}
                         onClick={() => onCell(row.flow, c.id)}
-                        className={clsx('flex w-full items-center gap-2 px-3 py-2 text-left transition-colors', cell.piles ? 'bg-amber-500/[0.09] hover:bg-amber-500/[0.14]' : 'hover:bg-app-hover', FOCUS_RING, 'focus-visible:ring-inset')}
+                        className={clsx('flex w-full items-center gap-2 px-3 py-2 text-left transition-colors', cell.piles ? 'bg-amber-500/[0.09] hover:bg-amber-500/[0.14]' : 'hover:bg-app-hover')}
                       >
                         {body}
                       </button>
@@ -218,7 +217,7 @@ export function FlowStageTable({ columns, rows, copy, phone, onCell, onFlow, onS
                   aria-label={all.cells[i].label}
                   data-tip={c.hint}
                   onClick={() => onCell(undefined, c.id)}
-                  className={clsx('inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg px-2 text-compact font-medium text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', FOCUS_RING)}
+                  className={clsx('inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg px-2 text-compact font-medium text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]')}
                 >
                   <StageIcon glyph={c.glyph} size={13} />
                   <span className="truncate">{c.label}</span>

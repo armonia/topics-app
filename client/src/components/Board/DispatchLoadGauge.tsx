@@ -26,7 +26,7 @@
  * and it is the same reading rather than a second one that can drift.
  */
 import { useRef, useState } from 'react';
-import { ChevronRight, Gauge } from 'lucide-react';
+import { Gauge } from 'lucide-react';
 import { Menu } from '../Shared/Menu';
 import { useActiveLocale, useT } from '../../hooks/useT';
 import { useGlobalDispatchCap } from '../../state/globalDispatchCap';
@@ -44,6 +44,8 @@ import { budgetShare, capMode } from '../../lib/board';
 import { useCardLiveWeights } from '../../state/cardLiveWeights';
 import { fmtCostPct, fmtMem, liveWeightTotal } from './liveWeight';
 import type { DispatchCapacity, GlobalDispatchCap } from '../../lib/board';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 /** Heavy checks waiting for a place: the board draws it as a row below the column header, not inside it. */
 export { CheckQueueChip } from './CheckQueueChip';
 
@@ -242,7 +244,7 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
               share the same disclosure pattern. */}
           <details className="group" data-testid="dispatch-load-details">
             <summary className="flex cursor-pointer list-none items-center gap-1 text-mini text-app-text-muted hover:text-app-text-secondary">
-              <ChevronRight size={10} className="transition-transform group-open:rotate-90" aria-hidden="true" />
+              <FoldArrow />
               {tr('board.gauge.details')}
             </summary>
             <div className="mt-1 space-y-1.5 text-mini leading-snug">

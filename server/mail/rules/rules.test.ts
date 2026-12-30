@@ -292,7 +292,7 @@ describe("MAIL-10: la risposta a una mail mandata da una chat torna in quella ch
     const db = fileDb().open();
     recordSent(db, "chat-origin", "gm-sent");
     const chat = fakeChatRoute();
-    const wake = chatWake({ route: chat.route, isBusy: () => false, chatOpen: () => true });
+    const wake = chatWake({ db, route: chat.route, isBusy: () => false, chatOpen: () => true });
     const { engine } = harness(db, undefined, null, () => wake);
     receive(db, engine, [SENT], ownMail);
     receive(db, engine, [reply()]);
@@ -405,7 +405,7 @@ describe("MAIL-13: azione chat verso un thread con il brief del proprietario", (
       const saved = add(db, "r-thread", { actions: [{ kind: "chat", topic: "9876543210", brief: "Draft a reply, do not send." } as never] });
       expect(saved.actions).toEqual([{ kind: "chat", sessionKey: "chat-thread", brief: "Draft a reply, do not send." }]);
       const chat = fakeChatRoute();
-      const wake = chatWake({ route: chat.route, isBusy: () => false, chatOpen: () => true });
+      const wake = chatWake({ db, route: chat.route, isBusy: () => false, chatOpen: () => true });
       const { engine } = harness(db, undefined, null, () => wake);
       receive(db, engine, [message("m1", T0, { snippet: "BODY-WORDS" })]);
       await engine.sweep();
@@ -521,7 +521,7 @@ describe("MAIL-13: azione chat verso un thread con il brief del proprietario", (
       const jobs = clientJobsToRules(legacyTableToJobs({ Rossi: { mittenti: ["a@client.test"], oggetto: "Job 7", canale: "2222222222" } }));
       [...pec, ...jobs].forEach((r, i) => createRule(db, `r-${i}`, { mailbox: "box", ...r }, [BOX], NOW));
       const chat = fakeChatRoute();
-      const wake = chatWake({ route: chat.route, isBusy: () => false, chatOpen: () => true });
+      const wake = chatWake({ db, route: chat.route, isBusy: () => false, chatOpen: () => true });
       const { engine } = harness(db, undefined, null, () => wake);
       receive(db, engine, [
         message("pec-1", T0, { from: "x@pec.test", authResults: "mx.example.test; dmarc=pass header.from=pec.test" }),

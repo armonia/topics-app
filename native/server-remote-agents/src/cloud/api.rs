@@ -56,6 +56,8 @@ impl std::fmt::Debug for CloudCredentials {
 #[async_trait]
 pub trait Credentials: Send + Sync {
     async fn credentials(&self, pin: Option<&str>) -> Result<CloudCredentials, String>;
+    /// The API refused them: what was kept is read again.
+    fn forget(&self) {}
 }
 
 /// The error classes of `api.ts`, `slots.ts` and `node.ts`.
@@ -232,6 +234,7 @@ impl CloudApi {
         let (status, text, path) = (res.status, res.body, without_query(path));
         // A token the API refuses is the account, not a silent service.
         if status == 401 || status == 403 {
+            self.creds.forget();
             return Err(CloudError::Setup {
                 message: format!("l'API del cloud rifiuta l'account ({status} su {path})"),
                 account,

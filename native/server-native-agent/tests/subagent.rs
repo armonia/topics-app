@@ -124,14 +124,14 @@ async fn what_a_node_child_spent_counts_in_the_ceiling_of_its_parent() {
     assert!(!r.spend.spawn_verdict("topic:mother").unwrap().over);
     let usage = RemoteRunUsage { tokens: 200_000.0, cache_read_tokens: 1_000_000.0, cost_cents: 900.0 };
     let db = Connection::open_in_memory().unwrap();
-    db.execute_batch("CREATE TABLE subagent_remote_spend (subagent_id TEXT, at INTEGER, cents INTEGER, tokens INTEGER, cache_read_tokens INTEGER)").unwrap();
+    db.execute_batch("CREATE TABLE subagent_remote_spend (subagent_id TEXT, at INTEGER, cents INTEGER, tokens INTEGER, cache_read_tokens INTEGER, run_id TEXT)").unwrap();
     // The report is absolute: the same one twice files one row, a higher one the rise.
     for (cost_cents, rows, cents) in [(900.0, 1, 900), (900.0, 1, 900), (950.0, 2, 950)] {
-        record_remote_child_spend(&db, "far", RemoteRunUsage { cost_cents, ..usage }, 1).unwrap();
+        record_remote_child_spend(&db, "far", RemoteRunUsage { cost_cents, ..usage }, 1, None).unwrap();
         let found: (i64, i64) = db.query_row("SELECT COUNT(*), SUM(cents) FROM subagent_remote_spend", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(found, (rows, cents));
     }
-    r.fake.store.exec("INSERT INTO subagent_remote_spend VALUES ('far', 9000000000000, 900, 200000, 1000000)", &[]);
+    r.fake.store.exec("INSERT INTO subagent_remote_spend VALUES ('far', 9000000000000, 900, 200000, 1000000, NULL)", &[]);
     let over = r.spend.spawn_verdict("topic:mother").unwrap();
     assert!(over.over && over.detail.contains("per parent chat in 24 hours"), "{}", over.detail);
     r.spend.raise("topic:mother").await.unwrap();

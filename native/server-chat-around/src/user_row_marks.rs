@@ -97,8 +97,10 @@ pub fn user_row_marks(origin: &Value) -> Option<Vec<Value>> {
         }
         blocks.push(mark);
     }
-    let exit = &origin["processExit"];
-    if let Some(process_id) = filled(&exit["processId"]) {
+    // A wake of several commands names the others in `also`: one block each.
+    let first = &origin["processExit"];
+    for exit in std::iter::once(first).chain(first["also"].as_array().into_iter().flatten()) {
+        let Some(process_id) = filled(&exit["processId"]) else { continue };
         let code = if exit["exitCode"].is_number() { exit["exitCode"].clone() } else { Value::Null };
         blocks.push(json!({ "kind": "process-exit", "processId": process_id, "exitCode": code, "label": exit["label"].as_str().unwrap_or(""), "wake": true }));
     }

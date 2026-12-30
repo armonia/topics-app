@@ -9,7 +9,7 @@ use topics_server_core::step_owners;
 use topics_server_dispatcher::ports::{PortError, PortResult, TaskStore};
 use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, Task, TaskComment, TaskError, TaskService, UpdateArgs};
 
-use super::super::super::review::on_board;
+use super::super::super::review::{beside_the_loop, on_board};
 use super::super::super::tasks::Board;
 use super::super::DispatcherHost;
 use super::delivery;
@@ -180,7 +180,7 @@ impl TaskStore for DispatcherHost {
         needed(&args, "taskId")?;
         self.noted(move |svc| {
             let text = |key: &str| opt(&args, key);
-            svc.claim_interruption(text("taskId").unwrap_or(""), text("note").unwrap_or(""), text("by"), text("slot"))
+            svc.claim_interruption(text("taskId").unwrap_or(""), text("note").unwrap_or(""), text("by"), args.get("slot"))
         })
     }
 
@@ -190,7 +190,8 @@ impl TaskStore for DispatcherHost {
     }
 
     fn defer_for_wait(&self, args: Value) -> PortResult<Value> {
-        self.changed(move |svc| svc.defer_for_wait(&args))
+        let waiting = beside_the_loop(self.card_board()?, |board| board.defer_for_wait(&args)).map_err(PortError::new)?;
+        task(waiting.map_err(card_error)?)
     }
 
     fn deliver_to_review_by_system(&self, args: Value) -> PortResult<Value> {

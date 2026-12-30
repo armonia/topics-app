@@ -599,6 +599,11 @@ impl NativeProvider {
         self.session(session_key).is_some_and(|s| lock(&s).running.is_some()) || self.state().detached_live.contains(session_key)
     }
 
+    /// What the watchdogs ask before they extend a silent turn (`Detached::resync`).
+    pub async fn resync_stream(&self, session_key: &str) -> bool {
+        self.deps().detached.resync(session_key, js::now_ms()).await
+    }
+
     /// Touching the session closes the gap in which a sweep could evict it after the route composed the turn.
     pub fn context_epoch(&self, session_key: &str) -> u64 {
         let built = lock(&CONTEXT_EPOCHS).get(session_key).copied().unwrap_or(0);

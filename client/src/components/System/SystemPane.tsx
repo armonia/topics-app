@@ -47,8 +47,8 @@ export function SystemPane() {
   const go = (next: SystemSection) => { setSection(next); setScopedTopicId(null); writeSystemSection(next); };
   const severity = problems ? highestSeverity(problems) : null;
   return (
-    <div data-testid="system-pane" className="flex h-full min-h-0 flex-col overflow-hidden bg-app-surface md:flex-row">
-      <nav aria-label={tr('system.title')} className="flex flex-shrink-0 flex-wrap gap-1 border-b border-app-border p-2 md:w-56 md:flex-col md:flex-nowrap md:border-b-0 md:border-r">
+    <div data-testid="system-pane" className="under-chrome flex min-h-0 flex-1 flex-col overflow-hidden bg-app-surface md:flex-row">
+      <nav aria-label={tr('system.title')} className="flex flex-shrink-0 flex-wrap gap-1 border-b border-app-border p-2 md:w-56 md:pt-[calc(var(--chat-gutter)+0.5rem)] md:flex-col md:flex-nowrap md:border-b-0 md:border-r">
         <h1 className="hidden px-2 pb-1 text-compact font-semibold text-app-text md:block">{tr('system.title')}</h1>
         {SYSTEM_SECTIONS.map((id) => (
           <button
@@ -74,7 +74,7 @@ export function SystemPane() {
           </div>
         )}
       </nav>
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
+      <main className="under-chrome-scroll min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
         {section === 'health' && <SystemHealth problems={problems} reload={reload} />}
         {section === 'harness' && (scopedTopicId ? <ChatHarness key={scopedTopicId} scopedTopicId={scopedTopicId} onAgents={() => go('harness')} /> : <SystemHarness />)}
         {section === 'tools' && <SystemTools />}

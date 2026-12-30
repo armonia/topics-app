@@ -11,8 +11,8 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  accountShares, bucketTotals, chartLayers, headAndRest, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, planPriceUsd,
-  familiesByProject, projectDetails, projectShares, proxyAttribution, readHubUsage, savingCurve, planYield, tokenParts, type HubUsage,
+  bucketTotals, chartLayers, museFolders, museJobs, museWeekTokens, overCaps, planCostForWindow, planPriceUsd,
+  projectShares, proxyAttribution, readHubUsage, savingCurve, planYield, tokenParts, type HubUsage,
 } from './hubUsage';
 
 const NOW = 1_800_000_000_000;
@@ -96,7 +96,7 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
     expect(chartLayers(usage(), 'listUsd')[0]!.values).toEqual([10, 30, 40]);
   });
 
-  test('per project the share of the week, your cap as a marker, the rest summed', () => {
+  test('per project the share of the week, your cap as a marker', () => {
     const live = { projects: [
       { name: 'acme-web', title: 'acme-web', claude: 30, codex: 2, muse: 6, total: 38, budgetPct: 40 },
       { name: 'studio-x', title: 'studio-x', claude: 25, codex: 0, muse: 2, total: 27, budgetPct: 25, what: 'Uno studio' },
@@ -110,17 +110,15 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
     expect(rows.find((r) => r.name === 'acme-docs')!.title).toBe('Docs');
     // The cap is on the Claude week, at the cap or past it, as the hub's brake: studio-x at 25 on 25 is held, acme-web at 30 on 40 is not.
     expect(rows.filter((r) => r.over).map((r) => r.name)).toEqual(['studio-x']);
-    expect(rows.find((r) => r.name === 'studio-x')).toMatchObject({ shown: 25, what: 'Uno studio' });
-    expect(rows.find((r) => r.name === 'acme-api')).toMatchObject({ shown: 14, what: null });
+    expect(rows.find((r) => r.name === 'studio-x')).toMatchObject({ claude: 25, what: 'Uno studio' });
+    expect(rows.find((r) => r.name === 'acme-api')).toMatchObject({ total: 14, what: null });
     // Claude 20 + Codex 10 on a 25% cap: the brake does not hold it, so neither does the view.
     expect(projectShares({ projects: [{ name: 'a', claude: 20, codex: 10, total: 30, budgetPct: 25 }] })[0]!.over).toBe(false);
-    const { head, rest } = headAndRest(rows);
-    expect(head).toHaveLength(4);
-    expect(rest).toMatchObject({ count: 2, total: 11 });
-    expect(rest!.rows.map((r) => r.name)).toEqual(['acme-docs', 'misc-b']);
-    expect(overCap(rows)).toMatchObject({ project: { name: 'studio-x' }, raiseTo: 35 });
-    expect(overCap(projectShares({ projects: [{ name: 'a', claude: 99, total: 99, budgetPct: 95 }] }))!.raiseTo).toBe(100);
-    expect(overCap(projectShares({ projects: [{ name: 'a', claude: 10, total: 10, budgetPct: 40 }] }))).toBeNull();
+    expect(overCaps(rows)).toMatchObject([{ project: { name: 'studio-x' }, raiseTo: 35 }]);
+    expect(overCaps(projectShares({ projects: [{ name: 'a', claude: 99, total: 99, budgetPct: 95 }] }))[0]!.raiseTo).toBe(100);
+    // Two projects at their cap are two decisions, the furthest past it first.
+    expect(overCaps(projectShares({ projects: [{ name: 'a', claude: 21, total: 21, budgetPct: 20 }, { name: 'b', claude: 40, total: 40, budgetPct: 30 }] })).map((d) => d.project.name)).toEqual(['b', 'a']);
+    expect(overCaps(projectShares({ projects: [{ name: 'a', claude: 10, total: 10, budgetPct: 40 }] }))).toEqual([]);
   });
 
   test('Muse: jobs of the queue in the window, tokens of the week', () => {
@@ -134,44 +132,12 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
     expect(museWeekTokens({})).toBeNull();
   });
 
-  test('accounts carry their windows and their part of the tokens, matched by label', () => {
-    const profiles = { profiles: [
-      { name: 'p1', label: 'lavoro@example.com', isActive: true, rateLimits: { fiveH: { utilization: 0.41, reset: NOW / 1000 + 3600 }, sevenD: { utilization: 0.84, reset: NOW / 1000 + 86_400 } } },
-      { name: 'p2', label: 'riserva@example.com', rateLimits: { sevenD: { utilization: 0.47, reset: NOW / 1000 + 86_400 } } },
-      { name: 'p3', label: 'muto@example.com', rateLimits: {} },
-    ] };
-    const rows = accountShares(profiles, usage(), null, NOW);
-    expect(rows.map((r) => [r.label, r.inUse, r.share, r.week?.pct ?? null])).toEqual([
-      ['lavoro@example.com', true, 75, 84],
-      ['riserva@example.com', false, 25, 47],
-      ['muto@example.com', false, null, null],
-    ]);
-    expect(rows[0]).toMatchObject({ tokens: 750, listUsd: 75, requests: 6, removed: false });
-    // The quota history (the hub's pacing source) wins over the proxy's number where it has a reading.
-    const read = accountShares(profiles, usage(), [{ provider: 'claude', account: 'lavoro@example.com', week: { pct: 86.2, t: 1 }, fiveH: null }], NOW);
-    expect(read.map((r) => r.week?.pct ?? null)).toEqual([86, 47, null]);
-    expect(read[0].fiveH?.pct).toBe(41);
-    // An account the window's rows name and the proxy no longer has: kept, said removed, so the shares add up.
-    const gone = accountShares({ profiles: profiles.profiles.slice(0, 1) }, usage(), null, NOW);
-    expect(gone.map((r) => [r.label, r.removed, r.share])).toEqual([['lavoro@example.com', false, 75], ['riserva@example.com', true, 25]]);
-  });
-
-  test('per project the requests and who made them; Muse per folder; the proxy\'s attribution', () => {
+  test('Muse per folder; the proxy\'s attribution', () => {
     const report = {
       projects: [{ name: 'acme-web', requests: 9231, tokens: 2.5e8, lastAt: NOW, }],
       muse: { projects: [{ name: 'b', weekPct: 4.5, requests: 302, tokens: 4.5e7, lastAt: NOW }, { name: 'a', weekPct: 51.7, requests: 3499, tokens: 5.2e8 }] },
       proxy: { available: true, requests: 14569, withoutCwd: 0, blindSessions: 27, coverage: { from: NOW - 1000, to: NOW }, projects: [{ name: 'tmp', tokens: 3e8, requests: 11251, needsLogs: false }, { name: 'x', requests: 3, needsLogs: true }] },
     };
-    const quota = [{ projectPath: '/work/Acme-Web/', families: { personal: { points24h: 0, points7d: 0.4 }, topics: { points24h: 0, points7d: 15.4 } } }] as never;
-    const d = projectDetails(report, familiesByProject(quota)).get('acme-web')!;
-    expect(d).toMatchObject({ requests: 9231, personal: { pct: 0.4 }, topics: { pct: 15.4 } });
-    expect(projectDetails(report).get('acme-web')).toMatchObject({ personal: null, topics: null });
-    // jcode comes from the hub's own report (no Claude transcript behind it) and counts as the person's.
-    const withJcode = { projects: [{ name: 'acme-web', jcodeRequests: 12, jcodeWeekPct: 2.1 }, { name: 'solo', jcodeWeekPct: 1.5 }] };
-    expect(projectDetails(withJcode, familiesByProject(quota)).get('acme-web')).toMatchObject({ personal: { pct: 2.5 }, topics: { pct: 15.4 } });
-    // Codex has its own unit: it never enters the person's percentage.
-    expect(projectDetails({ projects: [{ name: 'acme-web', codex: 9 }] }, familiesByProject(quota)).get('acme-web')!.personal).toEqual({ pct: 0.4 });
-    expect(projectDetails(withJcode).get('solo')).toMatchObject({ personal: { pct: 1.5 }, topics: null });
     expect(museFolders(report)!.map((f) => f.name)).toEqual(['a', 'b']);
     expect(museFolders({})).toBeNull();
     expect(proxyAttribution(report)).toMatchObject({ requests: 14569, blindSessions: 27, folders: [{ name: 'tmp', fromLogs: false }, { name: 'x', fromLogs: true, tokens: 0 }] });

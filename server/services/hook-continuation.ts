@@ -16,15 +16,22 @@
  * transcript draws one service line and never the person saying it.
  *
  * ── The brakes ───────────────────────────────────────────────────────────────
- * THE COUNTER IS THE DATABASE: the `hook-nudge` rows written since the last
- * row the person typed (`hookChainLength`). Not the request body: a machine
- * turn in between (the goal loop, a wake, the tool-budget or boot resume)
- * carries no hook attempt, and a counter read from the body restarted at zero
- * on each of them and looped forever (review of PR 1623). Read from the rows,
- * machine rows and resumes are skipped, only the person's words reset it, and
- * it survives a restart. Past
- * `HOOK_CONTINUATION_LIMIT` the request is ignored and logged; a chain already
- * started is what the hook reads as `stop_hook_active`.
+ * THE COUNTER IS THE DATABASE: the `hook-nudge` rows of the current round
+ * (`hookChainLength`). A round opens with the last row the person typed or the
+ * last event from outside the chat (another chat's message, a wake, a
+ * sub-agent's result): without the second, `stop_hook_active` stayed true for
+ * hours in chats driven by events, with the guards that read it switched off.
+ * Not the request body: a machine turn in between (the goal loop, the
+ * tool-budget or boot resume) carries no hook attempt, and a counter read from
+ * the body restarted at zero on each of them and looped forever (review of PR
+ * 1623). Those turns continue the round, and the count survives a restart. Past
+ * `HOOK_CONTINUATION_LIMIT` the request is not sent and stays owed; a chain
+ * already started is what the hook reads as `stop_hook_active`.
+ *
+ * A round alone is no ceiling: the continued turn may start a command or a
+ * sub-agent whose result opens the next round, with nobody watching. So past
+ * `HOOK_CONTINUATION_TOTAL_LIMIT` continuations since the person's last row,
+ * outside events open no round any more; only the person does.
  *
  * Not continued either, each with a line in the log:
  * - a turn that did not end on its own (stopped, failed, discarded) or left a
@@ -43,6 +50,12 @@
  * turn, the resume's copy of an interrupted person message may leave the
  * ceiling closed until the person writes again.
  *
+ * ── Owed, not lost ───────────────────────────────────────────────────────────
+ * A request refused for a passing reason (the chat moved on, the goal loop's
+ * turn, the route's 409, a ceiling) is owed to the chat and goes at a later
+ * turn end, under the same brakes: a hook often asks only once. One entry per
+ * hook: only the hook itself, or a request saying the same words, replaces it.
+ *
  * ── Never fatal ──────────────────────────────────────────────────────────────
  * The turn that ended is over and written. Whatever goes wrong here (the route
  * refusing with a 409 because another turn took the session, a thrown error)
@@ -50,7 +63,7 @@
  */
 
 import type { ContinuationMark } from "./goal-continuation";
-import type { HookAsker } from "./lifecycle-hooks";
+import { markedAsker, type HookAsker, type HookRequest } from "./lifecycle-hooks";
 import { decodeCol } from "../../shared/message-blob";
 import { hasMachineMark } from "../../shared/prompt-number";
 
@@ -62,41 +75,77 @@ interface QueryDb {
   query(sql: string): { get(...args: string[]): unknown; all(...args: string[]): unknown[] };
 }
 
-/** How far back the chain is looked for: past the ceiling there is nothing to decide. */
+/** Hook continuations a session may run since the person's last row, whatever rounds opened in between. */
+export const HOOK_CONTINUATION_TOTAL_LIMIT = 10;
+
+/** Rows read at a time when looking back. */
 const CHAIN_SCAN_ROWS = 50;
 
+type Marks = Array<{ kind?: unknown; wake?: unknown; route?: unknown; byPerson?: unknown; byAgent?: unknown }>;
+
 /**
- * The `hook-nudge` rows written since the last row the person typed in the
- * session (a `user` row without any machine mark). Machine rows in between
- * (goal nudges, wakes, envelopes) neither count nor reset it.
+ * The `hook-nudge` rows of the session's current round: those written since the
+ * last row the person typed or the last event from outside. Continuations in
+ * between (goal nudges, resumes, the board's own envelopes) neither count nor
+ * reset it. Once the rows since the PERSON's last one reach
+ * `HOOK_CONTINUATION_TOTAL_LIMIT`, that total is the answer: at a ceiling,
+ * whatever arrived from outside.
  */
 export function hookChainLength(db: QueryDb, sessionKey: string): number {
-  const parse = (raw: unknown): Array<{ kind?: unknown }> | null => {
+  const parse = (raw: unknown): Marks | null => {
     try { const v = JSON.parse(decodeCol(raw as never) ?? "null"); return Array.isArray(v) ? v : null; } catch { return null; }
   };
   try {
-    const rows = db.query(
-      `SELECT id, blocks FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT ${CHAIN_SCAN_ROWS}`,
-    ).all(sessionKey) as Array<{ id: string; blocks: unknown }>;
-    let n = 0;
-    for (const r of rows) {
-      const blocks = parse(r.blocks);
-      if (blocks?.some((b) => b?.kind === "hook-nudge")) { n++; continue; }
-      if (hasMachineMark(blocks)) continue;
-      // A resume's row (the tool-budget resume of the goal loop, the boot's
-      // resend) carries no mark of its own: its answer carries `ripreso`
-      // (`chat-stream-setup.ts`). It is the machine's doing, not the person's.
-      if (resumedRow(db, r.id, parse)) continue;
-      break; // the person's own words: the chain starts after them
+    const page = db.query(
+      `SELECT id, blocks FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT ${CHAIN_SCAN_ROWS} OFFSET CAST(? AS INTEGER)`,
+    );
+    let round = 0;
+    let total = 0;
+    let roundOpen = true;
+    // Page by page, never a fixed window: events between two continuations must
+    // not push the older ones out of the total.
+    for (let offset = 0; ; offset += CHAIN_SCAN_ROWS) {
+      const rows = page.all(sessionKey, String(offset)) as Array<{ id: string; blocks: unknown }>;
+      for (const r of rows) {
+        const blocks = parse(r.blocks);
+        if (blocks?.some((b) => b?.kind === "hook-nudge")) {
+          if (roundOpen) round++;
+          if (++total >= HOOK_CONTINUATION_TOTAL_LIMIT) return total;
+          continue;
+        }
+        // `wake` is written from the wake's own fields and stripped from every
+        // resent copy, so it is a new event even if its turn was resumed later.
+        if (blocks?.some((b) => b?.wake === true)) { roundOpen = false; continue; }
+        // Outside events whose copies can keep the mark: a resume is told below.
+        if (hasMachineMark(blocks) && !blocks?.some(isOutsideEvent)) continue;
+        // A resume's row (the tool-budget resume of the goal loop, the boot's
+        // resend) carries no mark of its own: its answer carries `ripreso`
+        // (`chat-stream-setup.ts`). It is the machine's doing, not the person's.
+        if (resumedRow(db, r.id, parse)) continue;
+        if (isPersonRow(blocks)) return round; // the person's words: both counts start here
+        roundOpen = false; // an outside event: a new round, the same total
+      }
+      if (rows.length < CHAIN_SCAN_ROWS) return round;
     }
-    return n;
   } catch {
     // Unreadable: count as at the ceiling. A brake that fails open is no brake.
     return HOOK_CONTINUATION_LIMIT;
   }
 }
 
-function resumedRow(db: QueryDb, userRowId: string, parse: (raw: unknown) => Array<{ kind?: unknown }> | null): boolean {
+/** A row that opens a round: did the person write it, or did it come from elsewhere? */
+function isPersonRow(blocks: Marks | null): boolean {
+  if (blocks?.some((b) => b?.kind === "dispatched-envelope" && b.byPerson === true)) return true;
+  if (hasMachineMark(blocks)) return false;
+  return !blocks?.some((b) => b?.kind === "agent-message" || b?.kind === "tool-budget-resume" || (b?.kind === "steered" && (b.byAgent === true || !!b.route)));
+}
+
+/** A machine row that brings something new from outside the chat: a scheduled job, or words relayed from elsewhere. */
+function isOutsideEvent(b: Marks[number]): boolean {
+  return b?.kind === "scheduled-job" || (b?.kind === "dispatched-envelope" && (!!b.route || b.byPerson === true));
+}
+
+function resumedRow(db: QueryDb, userRowId: string, parse: (raw: unknown) => Marks | null): boolean {
   const answers = db.query(`SELECT blocks FROM messages WHERE parent_id = ? AND role = 'assistant'`).all(userRowId) as Array<{ blocks: unknown }>;
   return answers.some((a) => parse(a.blocks)?.some((b) => b?.kind === "ripreso") ?? false);
 }
@@ -132,6 +181,8 @@ interface HookContinuationInput {
   text: string;
   /** Which hook, written on the row: only the one declared `endOfWork` closes a chat's work. */
   askedBy?: HookAsker;
+  /** `text` hook by hook, when it is made of more than one request. */
+  requests?: HookRequest[];
   /** `hookChainLength` when the turn ended (the turn's own row included). */
   chainLength: number;
   /** `lastRowIdOf` when the turn ended: the continuation goes only if it is still the last word. */
@@ -150,7 +201,39 @@ interface HookContinuationDeps {
   log?: (msg: string) => void;
 }
 
-type HookContinuationResult = "sent" | "capped" | "not-clean" | "waiting-human" | "stale" | "subagent" | "goal-owns" | "failed";
+type HookContinuationResult = "sent" | "capped" | "not-clean" | "waiting-human" | "stale" | "subagent" | "goal-owns" | "failed" | "nothing";
+
+/** Said before a request that arrives late, so the agent does not read it as about its last turn. */
+export const CARRIED_NUDGE_PREFIX = "Asked at the end of an earlier turn of this chat and not sent then (skip what no longer applies):\n";
+
+// Per database and in memory: a restart forgets what was owed. One entry per request.
+const owedByDb = new WeakMap<QueryDb, Map<string, HookRequest[]>>();
+
+function owedOf(db: QueryDb): Map<string, HookRequest[]> {
+  let owed = owedByDb.get(db);
+  if (!owed) owedByDb.set(db, (owed = new Map()));
+  return owed;
+}
+
+const textOf = (requests: HookRequest[]) => requests.map((r) => r.text).join("\n\n");
+
+/** What the chat is owed once the new requests (possibly none) join it. */
+function joined(earlier: HookRequest[], now: HookRequest[], log: (why: string) => void): HookRequest[] {
+  const added = [...now];
+  const kept = earlier.filter((old) => {
+    const hook = old.askedBy?.hook;
+    if (hook && added.some((r) => r.askedBy?.hook === hook)) {
+      log(`the earlier request is not needed: ${hook} asked again`);
+      return false;
+    }
+    const at = added.findIndex((r) => r.text.includes(old.text));
+    if (at < 0) return true;
+    log("the earlier request is not needed: the new one says it");
+    added[at] = { text: added[at]!.text, askedBy: added[at]!.askedBy ?? old.askedBy };
+    return false;
+  });
+  return [...kept, ...added];
+}
 
 /** Send the continuation a `turn-end` hook asked for, under the brakes above. Never throws. */
 export async function continueAfterTurnEndHook(
@@ -158,26 +241,46 @@ export async function continueAfterTurnEndHook(
   deps: HookContinuationDeps,
 ): Promise<HookContinuationResult> {
   const log = deps.log ?? ((m: string) => console.warn(m));
-  const tag = `[lifecycle-hooks] ${input.sessionKey}: turn-end hook asked to continue`;
+  const owed = owedOf(deps.db);
+  const asked: HookRequest[] = input.requests ?? (input.text ? [{ text: input.text, askedBy: input.askedBy }] : []);
+  // Every clean turn end comes here: with no request and nothing owed there is nothing to say.
+  if (!input.text && !owed.get(input.sessionKey)) return "nothing";
+  const tag = `[lifecycle-hooks] ${input.sessionKey}: ${input.text ? "turn-end hook asked to continue" : "an earlier turn-end request is owed"}`;
+  const all = () => joined(owed.get(input.sessionKey) ?? [], asked, (why) => log(`${tag}: ${why}`));
+  const keep = <R extends HookContinuationResult>(why: string, result: R, nudge = all()): R => {
+    owed.set(input.sessionKey, nudge);
+    log(`${tag}${why}, kept for the next turn end`);
+    return result;
+  };
   try {
     if (!input.endedCleanly) { log(`${tag}, but the turn did not end on its own: not sent`); return "not-clean"; }
     if (input.pendingAsk) { log(`${tag}, but a question waits on the person: not sent`); return "waiting-human"; }
     if (input.subagentChat) { log(`${tag}, but this is a sub-agent's chat (its parent drives it): not sent`); return "subagent"; }
-    if (input.goalOwnsTurn) { log(`${tag}, but the goal loop already bought a turn for this turn end: not sent`); return "goal-owns"; }
+    if (input.goalOwnsTurn) return keep(", but the goal loop already bought a turn for this turn end: not sent", "goal-owns");
+    if (input.chainLength >= HOOK_CONTINUATION_TOTAL_LIMIT) {
+      return keep(`, but ${input.chainLength} ran since the person last wrote: total ceiling of ${HOOK_CONTINUATION_TOTAL_LIMIT} reached`, "capped");
+    }
     if (input.chainLength >= HOOK_CONTINUATION_LIMIT) {
-      log(`${tag} again after ${input.chainLength} in a row: ceiling of ${HOOK_CONTINUATION_LIMIT} reached, ignored`);
-      return "capped";
+      return keep(` again after ${input.chainLength} in a row: ceiling of ${HOOK_CONTINUATION_LIMIT} reached`, "capped");
     }
     // The hook may have taken up to its ceiling: a newer turn means a stale verdict.
     const now = lastRowIdOf(deps.db, input.sessionKey);
-    if (!input.turnLastRowId || now !== input.turnLastRowId) {
-      log(`${tag}, but the chat moved on since that turn ended: not sent`);
-      return "stale";
+    if (!input.turnLastRowId || now !== input.turnLastRowId) return keep(", but the chat moved on since that turn ended: not sent", "stale");
+    const before = owed.get(input.sessionKey);
+    const nudge = all();
+    const askedBy = markedAsker(nudge);
+    // Late when something of an earlier turn is still in it.
+    const text = before && textOf(nudge) !== textOf(asked) ? `${CARRIED_NUDGE_PREFIX}${textOf(nudge)}` : textOf(nudge);
+    // Out before the send: the turn it opens ends inside `resend` and comes back here.
+    owed.delete(input.sessionKey);
+    try {
+      await deps.resend({ sessionKey: input.sessionKey, text, attempt: input.chainLength + 1, mark: "hook-nudge", ...(askedBy ? { askedBy } : {}) });
+    } catch (err) {
+      // A 409 (another turn took the session) lands here: not sent, said so.
+      return keep(`: not sent (${err instanceof Error ? err.message : String(err)})`, "failed", nudge);
     }
-    await deps.resend({ sessionKey: input.sessionKey, text: input.text, attempt: input.chainLength + 1, mark: "hook-nudge", ...(input.askedBy ? { askedBy: input.askedBy } : {}) });
     return "sent";
   } catch (err) {
-    // A 409 (another turn took the session) lands here too: not sent, said so.
     log(`${tag}: not sent (${err instanceof Error ? err.message : String(err)})`);
     return "failed";
   }

@@ -36,6 +36,19 @@ use topics_server_worktrees::ports::{BranchPorts, Dirt, KnownProject, OwnIgnored
 
 use crate::App;
 
+/// The Settings value as the root is stored; `None` when empty or refused.
+fn root_setting_in(db: &topics_server_core::Db) -> Option<String> {
+    let settings: AppSettings = db.read_blocking(|c| Ok(get_app_settings(c))).unwrap_or_default();
+    let raw = settings.worktree_root.filter(|r| !r.trim().is_empty())?;
+    wt::normalize_worktree_root(&raw, &wt::Machine::this()).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// The environment, then the setting, then `<topics home>/worktrees`. Needs no
+/// runtime, unlike [`Neighbours`]: a plain thread may ask.
+pub(crate) fn worktree_root_in(db: &topics_server_core::Db) -> PathBuf {
+    wt::worktree_root_dir(&process_env, root_setting_in(db).as_deref())
+}
+
 /// A chat that spoke within this window still holds its worktree.
 const CHAT_QUIET_MS: f64 = 10.0 * 60_000.0;
 
@@ -103,13 +116,12 @@ impl Neighbours {
 
     /// The Settings value as the root is stored; `None` when empty or refused.
     pub fn root_setting(&self) -> Option<String> {
-        let raw = self.settings().worktree_root.filter(|r| !r.trim().is_empty())?;
-        wt::normalize_worktree_root(&raw, &wt::Machine::this()).map(|p| p.to_string_lossy().into_owned())
+        root_setting_in(&self.db)
     }
 
     /// The environment, then the setting, then `<topics home>/worktrees`.
     pub fn root(&self) -> PathBuf {
-        wt::worktree_root_dir(&process_env, self.root_setting().as_deref())
+        worktree_root_in(&self.db)
     }
 
     pub fn default_root(&self) -> PathBuf {

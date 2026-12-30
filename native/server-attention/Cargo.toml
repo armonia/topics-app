@@ -12,7 +12,6 @@ axum = { version = "0.8", default-features = false }
 tower = { version = "0.5", default-features = false, features = ["util"] }
 aes-gcm = "0.10"
 base64 = "0.22"
-hkdf = "0.12"
 hmac = "0.12"
 p256 = { version = "0.13", features = ["ecdsa", "ecdh"] }
 getrandom = "0.3"
@@ -29,8 +28,6 @@ topics-server-metering = { path = "../server-metering" }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls-native-certs = "0.8"
-hyper = { version = "1", features = ["http1", "client"] }
-hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 url = "2"
 # The web push: it goes through HTTP(S)_PROXY, as `fetch` of Bun does.
@@ -41,4 +38,4 @@ tokio = { version = "1", features = ["rt", "sync", "time", "macros", "net", "io-
 libc = "0.2"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }

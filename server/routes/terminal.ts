@@ -15,10 +15,10 @@ import { renderScreen, screenToText } from "../lib/terminal-screen";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { normalizePromptSnippet } from "../lib/claude-subagent-transcript";
 import { resolveSubagentLaunch, withDirectWorkPreamble } from "../lib/subagent-launch";
-import { pinSubagentLocal, endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
+import { clearRemoteSilent, pinSubagentLocal, endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, remoteSilentSince, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
 import { stopRemoteChild } from "../lib/subagent-remote-stop";
-import { emptyRemoteChildLog, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
-import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
+import { emptyRemoteChildLog, loggedEvents, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
+import { createRemoteSubagentWiring, endingOf, waitingForNode } from "../lib/subagent-remote-wiring";
 import { decodeLogSince, encodeLogOffset, randomLogEpoch } from "../lib/subagent-remote-log-epoch";
 import { readNodeToken } from "../services/node-client";
 import { raiseSpendCap } from "../lib/native-subagent-spend";
@@ -1058,7 +1058,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // A child running on a node has no PTY here and is no native chat: only its row says it is alive.
         for (const r of runningSubagents(getDatabase(), parentKey)) {
           if (!r.remoteMachineId || live.some((a) => a.agentId === r.id)) continue;
-          live.push({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: null, busy: true, state: "running", phase: null } as unknown as (typeof live)[number]);
+          const silent = remoteSilentSince(getDatabase(), r.id);
+          live.push({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: null, busy: true, state: "running", phase: null, ...(silent === null ? {} : { waiting: waitingForNode(machineOf(r.remoteMachineId), silent) }) } as unknown as (typeof live)[number]);
         }
         // Ended children stay listed for 24 hours: `send_to_agent` brings them back.
         const liveIds = new Set(live.map((a) => a.agentId));
@@ -1127,13 +1128,34 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           // A native child: the next turn of its chat, whatever its state.
           const row = getSubagent(getDatabase(), agentId);
           // A child whose run lives on a paired node (sottoagenti-nodo, trace
-          // 4): the node's run is one-shot, same as a card's — there is no
-          // "send more input" on it, so this is a clear refusal, not a 404.
+          // 4): a node run takes no input mid-run; once over, a follow-up
+          // starts a new run for the same child.
           if (row?.remoteMachineId && row.remoteRunId) {
             if (row.parentSessionKey !== parentKey) return errorResponse(404, subAgentNotFound(agentId));
             // The unblock a ceiling refusal points at: a chat whose children all ran on nodes has no other id to name.
-            if (body.raiseCap === true) return json({ ok: true, sent: 0, raised: raiseSpendCap(getDatabase(), parentKey) > 0 });
-            return errorResponse(409, `sub-agent "${row.name}" runs on a paired node: it cannot take more input mid-run, stop it and spawn a new one`);
+            let raised: boolean | undefined;
+            if (body.raiseCap === true) {
+              raised = raiseSpendCap(getDatabase(), parentKey) > 0;
+              if (!input || row.state === "running") return json({ ok: true, sent: 0, raised });
+            }
+            if (!input) return errorResponse(400, "input (string) is required");
+            if (row.state !== "running") {
+              // The run is the node's: its slots hold it, not this machine's memory.
+              const refusal = subagentLimitRefusal(parentKey, { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) }, { skipMemory: true });
+              if (refusal) return errorResponse(429, refusal);
+            }
+            const priorKey = `${row.remoteMachineId}:${row.remoteRunId}`;
+            const next = await remoteChildren.followUp(row, input);
+            if (!next.ok) return errorResponse(next.status, `cannot resume sub-agent "${row.name}": ${next.reason}`);
+            // The child's log goes on under the new run, so the reader's cursor stays good.
+            const log = remoteChildLogs.get(priorKey);
+            const now = getSubagent(getDatabase(), agentId);
+            if (log && now) {
+              delete log.lastAt;
+              remoteChildLogs.delete(priorKey);
+              remoteChildLogs.set(`${now.remoteMachineId}:${now.remoteRunId}`, log);
+            }
+            return json({ ok: true, sent: Buffer.byteLength(input, "utf8"), resumed: true, machine: next.machine, note: next.note, ...(raised === undefined ? {} : { raised }) });
           }
           if (row?.runtime === "topics") {
             // A native child is a chat anyone can already write into with
@@ -1236,6 +1258,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             // `settleIfDone` below reads completion off the SAME answer this
             // call already paid for, never a second one.
             let report: Awaited<ReturnType<typeof road.readRun>> | undefined;
+            // A report asked from a date on lacks the first part of the answer: only a whole one settles.
+            const whole = !log.lastAt;
             const result = await readRemoteChild({
               machineId: row.remoteMachineId,
               runId: row.remoteRunId,
@@ -1248,8 +1272,18 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
                 return { comments: report.comments };
               },
             });
-            if (!result.ok) return errorResponse(502, result.reason);
-            if (row.state === "running") await remoteChildren.settleIfDone(row, report);
+            if (!result.ok) {
+              // The watch's own look says what the failure means: silence to wait out, or a run that is gone.
+              if (row.state === "running") await remoteChildren.settleIfDone(row);
+              const silentSince = remoteSilentSince(getDatabase(), agentId);
+              if (silentSince === null || getSubagent(getDatabase(), agentId)?.state !== "running") return errorResponse(502, result.reason);
+              const name = ctx.machineStore.list().find((m) => m.id === row.remoteMachineId)?.name ?? row.remoteMachineId;
+              return json({ ok: true, events: loggedEvents(log, since), nextOffset: encodeLogOffset(childLogEpoch, log.texts.length), source: "node", waiting: waitingForNode(name, silentSince) });
+            }
+            if (row.state === "running" && report) {
+              clearRemoteSilent(getDatabase(), agentId);
+              if (whole || endingOf(report) || report.archived) await remoteChildren.settleIfDone(row, whole ? report : undefined);
+            }
             return json({ ...result, nextOffset: encodeLogOffset(childLogEpoch, result.nextOffset) });
           }
           if (row?.runtime === "topics") {
@@ -1290,13 +1324,14 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           // there is the whole of "stop" for it.
           if (row?.remoteMachineId && row.remoteRunId) {
             if (row.parentSessionKey !== parentKey) return errorResponse(404, subAgentNotFound(agentId));
+            // Before the node is told: a check that lands meanwhile finds no run to fail.
+            setSubagentState(getDatabase(), agentId, "stopped");
             await stopRemoteChild({
               machineId: row.remoteMachineId,
               runId: row.remoteRunId,
               ...remoteRoad(),
             });
             remoteChildLogs.delete(`${row.remoteMachineId}:${row.remoteRunId}`);
-            setSubagentState(getDatabase(), agentId, "stopped");
             return json({ ok: true, branch: row.branch });
           }
           if (row?.runtime === "topics") {

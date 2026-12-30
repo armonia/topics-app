@@ -51,7 +51,7 @@ export function TokenPill({ icon, label, onRemove, removeLabel, onOpen, title, c
         // construction. Dropping the outline without putting the ring back
         // would leave this button - which is also the chat's @-mention pill -
         // with no visible focus at all.
-        className="ml-0.5 rounded-sm text-blue-400 hover:text-blue-600 dark:hover:text-blue-200 outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/70"
+        className="ml-0.5 rounded-sm text-blue-400 hover:text-blue-600 dark:hover:text-blue-200"
       >
         <X size={12} />
       </button>}

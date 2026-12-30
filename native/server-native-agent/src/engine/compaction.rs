@@ -12,9 +12,10 @@ use super::deps::ImageNotes;
 use super::long_window::split_long_window;
 use super::text::{head_units, json_len, len16, tail_units};
 use super::user_words::{
-    dropped_notice, notice_chars, without_notice, words_in_history, words_not_in, PersonWord, PERSON_WORDS_BUDGET,
+    dropped_notice, notice_chars, said_words, without_notice, words_in_history, words_not_in, PersonWord, PERSON_WORDS_BUDGET,
 };
 use super::wire::text_block;
+use crate::image_views;
 use crate::api::{AgentMessage, Block, ChatRole, Content};
 use crate::ports::EngineHost;
 
@@ -316,6 +317,7 @@ fn drop_oldest(
     let mut suffix = weights.iter().skip(2).fold((0, 0), |sum, w| (sum.0 + w.0, sum.1 + w.1));
     let head_images = weights.first().map_or(0, |w| w.1);
     let mut best = None;
+    let quoted = person_words.map(said_words);
     for i in 2..last_cut {
         // `suffix` holds the weights of `messages[i..]`.
         if i > 2 {
@@ -328,7 +330,7 @@ fn drop_oldest(
         }
         best = Some(i);
         // Weighed with every word quoted: at most what the kept request will carry.
-        let noticed = match person_words {
+        let noticed = match &quoted {
             Some(words) => with_notice(&head, before + i - 1, words, budget),
             None => with_notice(&head, before + i - 1, &removed(i), budget),
         };
@@ -383,7 +385,7 @@ fn has_image(blocks: &[Value]) -> bool {
 }
 
 /// The path `read_file` or `browser_screenshot` wrote beside the image.
-fn image_placeholder(blocks: &[Value], notes: &dyn ImageNotes) -> String {
+fn image_placeholder(blocks: &[Value], notes: &dyn ImageNotes, seen: bool) -> String {
     let caption = blocks.iter().find(|b| b["type"] == "text").and_then(|b| b["text"].as_str()).filter(|t| !t.is_empty());
     let path = caption.and_then(|text| {
         notes.image_caption_path(text).filter(|p| !p.is_empty()).or_else(|| {
@@ -391,28 +393,29 @@ fn image_placeholder(blocks: &[Value], notes: &dyn ImageNotes) -> String {
             serde_json::from_str::<Value>(text).ok()?.get("path")?.as_str().map(str::to_owned)
         })
     });
-    match path.filter(|p| !p.is_empty()) {
-        Some(path) => format!("[immagine rimossa per fare spazio: {path}]"), // allow-italian: text the model reads
-        None => "[immagine rimossa per fare spazio]".into(), // allow-italian: text the model reads
-    }
+    image_views::placeholder_text(path.as_deref().filter(|p| !p.is_empty()), caption, seen)
 }
 
 fn lighten_middle(messages: &mut [AgentMessage], notes: &dyn ImageNotes) {
     let end = messages.len().saturating_sub(KEEP_RECENT);
-    for m in messages.iter_mut().take(end).skip(1) {
-        let Content::Blocks(blocks) = &mut m.content else { continue };
+    for index in 1..end {
+        let seen = image_views::was_sent(messages, index);
+        let Some(Content::Blocks(blocks)) = messages.get_mut(index).map(|m| &mut m.content) else { continue };
         for b in blocks.iter_mut() {
-            lighten_block(b, notes);
+            lighten_block(b, notes, seen);
         }
     }
 }
 
 /// The block stays with its id, so call and result still pair.
-fn lighten_block(b: &mut Block, notes: &dyn ImageNotes) {
+fn lighten_block(b: &mut Block, notes: &dyn ImageNotes, seen: bool) {
     if b.kind == "tool_result" {
         match &b.content {
-            Some(Value::String(s)) if len16(s) > len16(DROPPED) => b.content = Some(DROPPED.into()),
-            Some(Value::Array(items)) if has_image(items) => b.content = Some(image_placeholder(items, notes).into()),
+            // An image placeholder stays: it is short, and it is what counts the looks.
+            Some(Value::String(s)) if len16(s) > len16(DROPPED) && !image_views::is_placeholder(s) => {
+                b.content = Some(DROPPED.into())
+            }
+            Some(Value::Array(items)) if has_image(items) => b.content = Some(image_placeholder(items, notes, seen).into()),
             _ => {}
         }
     }
@@ -467,9 +470,10 @@ fn images_of(b: &Block) -> Option<&Vec<Value>> {
 fn replace_images(messages: &[AgentMessage], targets: &[(usize, usize)], notes: &dyn ImageNotes) -> Vec<AgentMessage> {
     let mut out = messages.to_vec();
     for &(mi, bi) in targets {
+        let seen = image_views::was_sent(messages, mi);
         let Some(Content::Blocks(blocks)) = out.get_mut(mi).map(|m| &mut m.content) else { continue };
         if let Some(b) = blocks.get_mut(bi) {
-            if let Some(placeholder) = images_of(b).map(|items| image_placeholder(items, notes)) {
+            if let Some(placeholder) = images_of(b).map(|items| image_placeholder(items, notes, seen)) {
                 b.content = Some(placeholder.into());
             }
         }

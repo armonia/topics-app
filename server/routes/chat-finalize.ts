@@ -20,6 +20,7 @@ import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
 import { decodeCol } from "../../shared/message-blob";
 import { readableErrorText } from "../../shared/error-text";
 import { commandWakeState } from "./processes";
+import { ownWakeIds } from "../lib/user-row-marks";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { type TurnToolTrace } from "../lib/media-ownership";
 import { attachMediaOfTurn } from "../lib/attach-media-of-turn";
@@ -554,7 +555,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
       // What the chat waits on as this turn ends, read BEFORE the frame
       // (design section 5.2): a turn that leaves work running is not a
       // finished turn, and the frame says so.
-      const attentionWork = backgroundForAttention(turn.topicProvider, sessionKey, body.processExit?.processId);
+      const attentionWork = backgroundForAttention(turn.topicProvider, sessionKey, ownWakeIds(body.processExit));
       const endFrame = {
         type: "stream:end" as const,
         sessionKey,
@@ -631,7 +632,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
         // A question this turn (or an earlier one) left open outlives
         // the turn and is not in `interrupted`: the rows say it.
         pendingAsk: askingPlanApproval || interrupted.length > 0 || sessionHasOpenQuestion(ctx, sessionKey, decodeCol),
-        ...backgroundOfTurn(turn.topicProvider, sessionKey, commandWakeState(sessionKey, body.processExit?.processId), subagentWakeState(sessionKey)), // a wake's turn skips its own: see commandWakeState
+        ...backgroundOfTurn(turn.topicProvider, sessionKey, commandWakeState(sessionKey, ownWakeIds(body.processExit)), subagentWakeState(sessionKey)), // a wake's turn skips its own: see commandWakeState
         fromHuman: sentByPerson,
         woken: isWoken || !!body.processExit || !!body.subagentResults, // a command's or a sub-agent's wake is news, like the CLI's own
         usedTools: turn.toolsStartedThisTurn > 0,
@@ -674,18 +675,19 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
           }).then(async (verdict) => {
             if (verdict.ok) {
               const text = [verdict.continueWith, askToPin ? PIN_YOUR_QUESTION : null].filter(Boolean).join("\n\n");
-              if (!text) return;
-              // ONE TURN PER TURN END, the goal loop first: the hook's
-              // request is decided only once the goal loop has, and it
-              // yields only when the goal loop really bought a turn. A goal
-              // achieved, capped or stalled leaves the end to the hook: that
-              // last turn is where a retrospective belongs.
+              // Sent on with no text too (a request may be owed); the pin question is its own request.
+              const requests = verdict.requests ?? (verdict.continueWith ? [{ text: verdict.continueWith, askedBy: verdict.askedBy }] : []);
+              // ONE TURN PER TURN END, the goal loop first: the hook's request is
+              // decided only once the goal loop has, and it yields only when the
+              // goal loop really bought a turn. A goal achieved, capped or stalled
+              // leaves the end to the hook: a retrospective belongs on that turn.
               const goalOwnsTurn = goalBoughtTurn(await goalOutcome);
               await continueAfterTurnEndHook({
                 sessionKey,
                 subagentChat: turn.nativeChildChat === true,
                 text,
                 askedBy: verdict.askedBy,
+                requests: askToPin ? [...requests, { text: PIN_YOUR_QUESTION }] : requests,
                 chainLength,
                 turnLastRowId,
                 endedCleanly,

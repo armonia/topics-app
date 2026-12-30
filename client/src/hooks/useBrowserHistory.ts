@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { carriesSecret } from '../lib/urlSecrets';
 
 /**
  * Phase 30 BROWSER-CHAT-04 — per-topic browser URL history persisted in
@@ -13,7 +14,7 @@ export function useBrowserHistory(topicId: string) {
     try {
       const raw = localStorage.getItem(`browser-history-${topicId}`);
       const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string' && !carriesSecret(x)) : [];
     } catch {
       return [];
     }
@@ -21,7 +22,7 @@ export function useBrowserHistory(topicId: string) {
 
   const push = useCallback(
     (url: string) => {
-      if (!url || url === 'about:blank') return;
+      if (!url || url === 'about:blank' || carriesSecret(url)) return;
       setHistory(prev => {
         // Dedupe + LRU: remove existing entry, push to front, cap at MAX_HISTORY.
         const filtered = prev.filter(u => u !== url);

@@ -11,11 +11,13 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use topics_server_core::secret_cache::{file_stamp, keychain_stamp, SecretCache};
 
 use super::accounts::{can_open_sessions, json_names, read_text, scopes, switcher_accounts_dir, AccountQuota, ACCOUNT_QUOTA_THRESHOLD, SESSION_SCOPES};
 use super::api::{ApiBase, CloudCredentials, Credentials};
-use super::commands::{Command, Commands};
+use super::commands::{Command, CommandOutput, Commands};
 use super::http::{Http, HttpRequest};
+use super::keychain::default_keychain_unlocked;
 use super::usage::{fetch_usage, EXHAUSTED_AT};
 use super::{js, lock, Clock, Log};
 
@@ -124,6 +126,9 @@ pub struct Logins {
     usage: Mutex<HashMap<String, (i64, Option<DirQuota>)>>,
     last_quota_left: Mutex<Option<f64>>,
     orgs: Mutex<HashMap<String, String>>,
+    /// Keychain answers until the Keychain changes, account files until they do.
+    found: SecretCache<CommandOutput>,
+    files: SecretCache<String>,
 }
 
 fn parse_json(text: &str) -> Result<Value, String> {
@@ -150,7 +155,7 @@ fn token_of(login: &Value) -> Result<String, String> {
 
 impl Logins {
     pub fn new(deps: LoginsDeps) -> Self {
-        Self { deps, logged: Mutex::default(), usage: Mutex::default(), last_quota_left: Mutex::default(), orgs: Mutex::default() }
+        Self { deps, logged: Mutex::default(), usage: Mutex::default(), last_quota_left: Mutex::default(), orgs: Mutex::default(), found: SecretCache::default(), files: SecretCache::default() }
     }
 
     pub fn env(&self) -> &CloudEnv {
@@ -165,11 +170,53 @@ impl Logins {
         switcher_accounts_dir(&self.deps.env.home)
     }
 
+    fn keychain_locked_out(&self) -> bool {
+        self.deps.env.macos && !self.deps.env.keychain_off() && default_keychain_unlocked() == Some(false)
+    }
+
+    /// After a refusal. While the Keychain is locked nothing can be read again,
+    /// so the copy in memory stays.
+    pub fn forget_secrets(&self) {
+        if self.keychain_locked_out() {
+            return;
+        }
+        self.found.clear();
+        self.files.clear();
+    }
+
+    /// `security find-generic-password … -w`, run again only when the Keychain
+    /// changed; never on a locked one.
+    async fn find_secret(&self, service: &str) -> CommandOutput {
+        let stamp = keychain_stamp(&self.deps.env.home);
+        if let Some(kept) = self.found.get_or_held(service, stamp.as_ref(), || default_keychain_unlocked() == Some(false)) {
+            return kept;
+        }
+        if default_keychain_unlocked() == Some(false) {
+            return CommandOutput::default();
+        }
+        let r = self.commands().run(Command::new(&["security", "find-generic-password", "-s", service, "-w"], Duration::from_secs(10))).await;
+        if matches!(r.code, Some(0 | 44)) {
+            self.found.set(service, stamp, r.clone());
+        }
+        r
+    }
+
+    /// `read_file` of a login, done again only when it changed.
+    fn read_login_file(&self, path: &Path) -> Result<String, String> {
+        let (key, stamp) = (path.to_string_lossy().into_owned(), file_stamp(path));
+        if let Some(kept) = self.files.get(&key, stamp.as_ref()) {
+            return Ok(kept);
+        }
+        let text = read_file(path)?;
+        self.files.set(&key, stamp, text.clone());
+        Ok(text)
+    }
+
     async fn keychain_token(&self) -> Result<String, String> {
         if self.deps.env.keychain_off() {
             return Err("Portachiavi spento per questo processo (TOPICS_CREDENTIALS_KEYCHAIN=0)".into());
         }
-        let r = self.commands().run(Command::new(&["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"], Duration::from_secs(10))).await;
+        let r = self.find_secret("Claude Code-credentials").await;
         if r.code != Some(0) {
             return Err("voce «Claude Code-credentials» assente nel Portachiavi".into());
         }
@@ -177,7 +224,7 @@ impl Logins {
     }
 
     fn account_token(&self, account: &str) -> Result<String, String> {
-        token_of(&parse_json(&read_file(&self.accounts_dir().join(format!("{account}.json")))?)?)
+        token_of(&parse_json(&self.read_login_file(&self.accounts_dir().join(format!("{account}.json")))?)?)
     }
 
     /// The account to use: the configured one if it can open sessions, else the
@@ -211,7 +258,7 @@ impl Logins {
         if !self.deps.env.macos || self.deps.env.keychain_off() {
             return None;
         }
-        let r = self.commands().run(Command::new(&["security", "find-generic-password", "-s", &dir_keychain_service(dir), "-w"], Duration::from_secs(10))).await;
+        let r = self.find_secret(&dir_keychain_service(dir)).await;
         if r.timed_out {
             (self.deps.log)("[claude-cloud] Keychain read skipped: no answer within 10 s");
         }
@@ -245,6 +292,10 @@ impl Logins {
         let login = self.read_dir_login(dir).await?;
         if login.expires_at.is_none_or(|end| end - now as f64 > RENEW_MARGIN_MS as f64) {
             return Some(login);
+        }
+        // The CLI could not save the renewed pair in a locked Keychain either, and would open its dialog.
+        if self.keychain_locked_out() {
+            return Some(login).filter(|l| l.expires_at.is_some_and(|end| end > now as f64));
         }
         let mut renew = Command::new(&["claude", "auth", "status"], Duration::from_secs(30));
         renew.env.push(("CLAUDE_CONFIG_DIR".into(), dir.to_owned()));
@@ -395,5 +446,8 @@ pub struct AccountCredentials {
 impl Credentials for AccountCredentials {
     async fn credentials(&self, pin: Option<&str>) -> Result<CloudCredentials, String> {
         self.logins.credentials_for(self.account.as_deref(), pin).await
+    }
+    fn forget(&self) {
+        self.logins.forget_secrets();
     }
 }

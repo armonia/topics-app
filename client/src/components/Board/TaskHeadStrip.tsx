@@ -1,14 +1,17 @@
-import { ChevronDown, ChevronRight, FileText, Server, ShieldCheck, ShieldX, Sparkles } from 'lucide-react';
-import type { Dispatch, ReactNode, RefObject, SetStateAction } from 'react';
+import { FileText, Server, ShieldCheck, ShieldX, Sparkles } from 'lucide-react';
+import { useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { Spinner } from '../Shared/Spinner';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { type BoardTask } from '../../lib/board';
+import { type BoardTask, type UpdateTaskBody } from '../../lib/board';
 import { machineLabel } from '../../state/machinesStore';
 import type { Machine } from '../../types';
 import { canDecideReview } from '../../../../shared/board';
 import { ReviewDecisionRow } from './TaskDeliveryBand';
 import { TaskChoiceRow } from './TaskChoiceRow';
+import { BarLine } from './TaskMandate';
 import { forcesChecksGate } from './taskActionWords';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -20,7 +23,7 @@ function MoreToggle({ open, onClick, testId, label }: { open: boolean; onClick: 
   return (
     <button type="button" data-testid={testId} aria-expanded={open} onClick={onClick}
       className="ml-auto flex shrink-0 items-center gap-1 rounded px-2 py-1 text-compact leading-4 text-app-text-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-app-text coarse:min-h-11">
-      {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+      <FoldArrow open={open} />
       {label}
     </button>
   );
@@ -118,24 +121,27 @@ export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDe
  * it (approve, send back, land, the choices), right above the composer, where
  * the person is already writing. Renders nothing when the card cannot be decided.
  */
-export function ReviewDecisionDock({ busy, commentRef, decide, doLand, load, onChanged, sendBack, sending, setError, task, tr }: {
+export function ReviewDecisionDock({ busy, commentRef, decide, doLand, load, onChanged, saveField, sendBack, sending, setError, task, tr }: {
   busy: boolean;
   commentRef: RefObject<HTMLTextAreaElement | null>;
   decide: (decision: 'approve' | 'reject', opts?: { force?: boolean; }) => Promise<void>;
   doLand: () => Promise<void>;
   load: () => Promise<void>;
   onChanged: () => void;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   sendBack: () => Promise<void>;
   sending: boolean;
   setError: Dispatch<SetStateAction<string | null>>;
   task: BoardTask;
   tr: Tr;
 }) {
+  const [editingBar, setEditingBar] = useState(false);
   if (!canDecideReview(task)) return null;
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-app-border px-3 py-1.5" data-testid="task-decision-dock">
       {task.bar && (
-        <p data-testid="task-head-bar" className="line-clamp-6 w-full break-words text-compact leading-4 text-app-text">
+        editingBar ? <BarLine testId="task-head-bar-edit" task={task} saveField={saveField} editing onEditing={setEditingBar} /> :
+        <p data-testid="task-head-bar" onClick={() => setEditingBar(true)} title={tr('board.task.editBarTitle')} className="line-clamp-6 w-full cursor-text break-words rounded-sm text-compact leading-4 text-app-text hover:bg-app-hover">
           <span className="text-app-text-muted">{tr('board.task.barLabel')}:</span> {task.bar}
         </p>
       )}

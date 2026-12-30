@@ -1,6 +1,7 @@
 //! `tasks.ts`: the guest filter, the machine-wide routes, the agent and
 //! coordinator surfaces. The human board is `board.rs`.
 
+use topics_server_core::page;
 use std::collections::VecDeque;
 
 use serde_json::{json, Value};
@@ -8,7 +9,7 @@ use topics_server_core::js;
 
 use crate::api::{PublishCache, Reply};
 use crate::call::{
-    either, field, match_route, not_found, object, ok, param, refuse, reply, spread, status, str_of, string, strings, task_not_found,
+    either, field, match_route, not_found, object, ok, param, refuse, reply, revalidate, spread, status, str_of, string, strings, task_not_found,
     truthy, utf16_len, Call, Routed,
 };
 use crate::guards::{
@@ -176,6 +177,7 @@ fn brakes_body(call: &Call) -> Result<Value, PortError> {
 
 fn feed_query(call: &mut Call) -> Routed {
     let raw = call.req.param("status").map(String::from);
+    let from = page::parse_from(call.req.param("from"));
     guarded(call, |call| {
         let wanted = as_task_status(call, raw.as_deref())?;
         let input = object([
@@ -187,15 +189,17 @@ fn feed_query(call: &mut Call) -> Routed {
         ]);
         let tasks = call.ports.to_feed_task(call.ports.svc_list(input)?)?;
         // `conditionalJson`: an unchanged feed answers 304 with no body.
-        let mut answer = reply(&json!({ "tasks": tasks }), 200);
-        let tag = crate::etag::tag(&answer.body);
-        if call.req.header("if-none-match").as_deref() == Some(&tag) {
-            answer.status = 304;
-            answer.body.clear();
-        }
-        answer.headers.push(("ETag".into(), tag));
-        answer.headers.push(("Access-Control-Expose-Headers".into(), "ETag".into()));
-        Ok(Some(answer))
+        let body = match from {
+            None => json!({ "tasks": tasks }),
+            // One page (FEEDCOST-06), cut in id order so that a card that moves changes its own page only.
+            Some(from) => {
+                let mut rows = tasks.as_array().cloned().unwrap_or_default();
+                rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+                let (rows, next) = page::take_page(&rows, from);
+                json!({ "tasks": rows, "next": next })
+            }
+        };
+        Ok(Some(revalidate(call, reply(&body, 200))))
     })
 }
 
@@ -947,6 +951,21 @@ fn expires_at(body: &Value) -> String {
     }
 }
 
+/// One mail wait per card: a second one takes the card over and the first mail wakes nothing.
+fn second_mail_wait(call: &mut Call, task_id: &str) -> Result<Option<Reply>, PortError> {
+    let Some(task) = call.task(task_id, None)? else { return Ok(None) };
+    let Some(wait_id) = str_of(&task, "waitReason").and_then(|reason| reason.strip_prefix("mail-wait:")) else { return Ok(None) };
+    let wait = call.ports.mail_waits_get(json!(wait_id))?;
+    if str_of(&wait, "status") != Some("open") && str_of(&wait, "wakeState") != Some("pending") {
+        return Ok(None);
+    }
+    let message = format!(
+        "the card already waits for a mail from {} on {} (wait {wait_id}, until {}): one mail wait per card. Ask for the next one when this one wakes the card, or cancel it first.",
+        field(&wait, "fromMatch"), field(&wait, "mailbox"), field(&wait, "expiresAt")
+    );
+    refuse(409, &message, "already_waiting")
+}
+
 fn mail_wait_create(call: &mut Call, session_key: &str, project_id: &str) -> Routed {
     if !call.has("mailWaits")? {
         return refuse(503, "the mail waits are not running", "unavailable");
@@ -954,6 +973,10 @@ fn mail_wait_create(call: &mut Call, session_key: &str, project_id: &str) -> Rou
     let body = call.body();
     let task_id = js_trim(&text_of(&body, "task_id")).to_string();
     if !task_id.is_empty() {
+        // Ahead of the fan-out gate: a parked card is unbound, so its own running attempt reads there as a sibling.
+        if let Some(refused) = second_mail_wait(call, &task_id)? {
+            return Ok(Some(refused));
+        }
         if let Some(gated) = fan_out_gate(call, &task_id, "do NOT park the shared task")? {
             return Ok(Some(gated));
         }
@@ -975,24 +998,41 @@ fn mail_wait_create(call: &mut Call, session_key: &str, project_id: &str) -> Rou
         Err(error) => return Ok(Some(fail_in(call, &error))),
     };
     let wait = &made["wait"];
+    let matched = |wait: &Value| ok(object([("waitId", wait.get("id").cloned()), ("status", Some(json!("matched"))), ("matchedMessageId", wait.get("matchedMessageId").cloned())]));
     if truthy(&made["matched"]) {
-        return ok(object([("waitId", wait.get("id").cloned()), ("status", Some(json!("matched"))), ("matchedMessageId", wait.get("matchedMessageId").cloned())]));
+        return matched(wait);
     }
     if card {
-        let park = |call: &Call| -> Result<(), PortError> {
+        let park = |call: &Call| -> Result<Value, PortError> {
             let reason = format!("mail from {} on {}", field(wait, "fromMatch"), field(wait, "mailbox"));
-            if call.has("dispatcher")? {
+            Ok(if call.has("dispatcher")? {
                 let deadline = json!({ "until": wait["expiresAt"], "waitId": wait["id"] });
-                call.ports.dispatcher_defer_wait(json!(task_id), json!(reason), Value::Null, json!("agent"), deadline, Value::Null)?;
+                call.ports.dispatcher_defer_wait(json!(task_id), json!(reason), Value::Null, json!("agent"), deadline, Value::Null)?
             } else {
                 let task = call.ports.svc_defer_for_wait(json!({ "taskId": task_id, "reason": reason, "by": "agent", "until": wait["expiresAt"], "mailWaitId": wait["id"] }))?;
-                call.task_updated(project_id, task)?;
-            }
-            Ok(())
+                call.task_updated(project_id, task.clone())?;
+                task
+            })
         };
-        if let Err(error) = park(call) {
-            call.ports.mail_waits_cancel(wait["id"].clone())?;
-            return Ok(Some(fail_in(call, &error)));
+        let own = format!("mail-wait:{}", field(wait, "id"));
+        match park(call) {
+            Ok(task) if str_of(&task, "dispatchState") == Some("waiting") && str_of(&task, "waitReason") == Some(own.as_str()) => {}
+            // The card was moved, or taken by a person: no turn of it waits for this mail.
+            Ok(_) => {
+                call.ports.mail_waits_cancel(wait["id"].clone())?;
+                return ok(object([("waitId", wait.get("id").cloned()), ("status", Some(json!("cancelled"))), ("parked", Some(json!(false)))]));
+            }
+            Err(error) => {
+                // The mail came while git answered: the card was not parked.
+                if error.code.as_deref() == Some("wait_over") {
+                    let now = call.ports.mail_waits_get(wait["id"].clone())?;
+                    if str_of(&now, "status") == Some("matched") {
+                        return matched(&now);
+                    }
+                }
+                call.ports.mail_waits_cancel(wait["id"].clone())?;
+                return Ok(Some(fail_in(call, &error)));
+            }
         }
     }
     call.broadcast(object([("type", Some(json!("mail-wait:changed"))), ("waitId", wait.get("id").cloned())]))?;

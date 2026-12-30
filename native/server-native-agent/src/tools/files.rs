@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use topics_server_core::paths;
 
 use super::{expand_home, image_normalize, js, safe_path, shape, ToolDeps};
+use crate::image_views;
 use crate::api::{ToolContext, ToolImage, ToolResult};
 
 const MAX_READ_BYTES: usize = 120_000;
@@ -85,8 +86,14 @@ pub(super) fn read_file(input: &Map<String, Value>, ctx: &ToolContext) -> Result
     // The format comes from the bytes, never from the extension.
     if let Some(shape) = shape::shape_of_file(&path).filter(|s| s.format.is_some()) {
         let bytes = std::fs::read(&path).map_err(|e| node_error(&e, "open", &path))?;
+        let id = image_views::content_id(&bytes);
+        let views = ctx.image_views.as_ref().map_or(0, |count| count(&id));
+        if views >= image_views::MAX_IMAGE_VIEWS {
+            return Ok(ToolResult::error(image_views::refusal(&shown)));
+        }
+        let caption = image_normalize::image_caption(&shown, shape.width, shape.height);
         return Ok(ToolResult {
-            content: image_normalize::image_caption(&shown, shape.width, shape.height),
+            content: format!("{caption}\n{}", image_views::view_note(&id, views)),
             images: Some(vec![ToolImage {
                 media_type: format!("image/{}", shape.format.unwrap_or_default()),
                 data: base64::engine::general_purpose::STANDARD.encode(bytes),
@@ -160,8 +167,10 @@ pub(super) fn write_file(deps: &ToolDeps, input: &Map<String, Value>, ctx: &Tool
         make_dirs(dir)?;
     }
     let content = js::string_or_empty(input.get("content"));
+    // The first word of the answer proves whether the file was new: "delete forever" removes only those.
+    let said = if path.symlink_metadata().is_ok() { "scritto" } else { "creato" }; // allow-italian: text the model reads
     std::fs::write(&path, &content).map_err(|e| node_error(&e, "open", &path))?;
-    Ok(ToolResult::ok(format!("scritto {shown} ({} byte)", js::len(&content)))) // allow-italian: text the model reads
+    Ok(ToolResult::ok(format!("{said} {shown} ({} byte)", js::len(&content))))
 }
 
 /// The replacement string of `String.prototype.replace` with a string pattern:

@@ -32,6 +32,7 @@
  *   system/dispatch-capacity`, and the second test of `/api/mail-waits`. Each of
  *   those routes is asked by a case here.
  */
+import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -166,6 +167,12 @@ export function cases(target: Target, repo: string): Case[] {
   };
   const proven = (c: Case): Case => Object.defineProperty(c, "headers", { get: () => ({ "x-topics-session-token": token() }), enumerable: true });
 
+  const setEnabled = (on: boolean) => {
+    const db = new Database(join(target.dataDir, "topics.db"));
+    db.run("UPDATE scheduled_jobs SET enabled = ? WHERE id = 'contract-job'", [on ? 1 : 0]);
+    db.close();
+  };
+
   const cron: Case[] = [
     { name: "cron jobs", method: "GET", path: "/api/cron/jobs", match: "value" },
     { name: "cron run history sync", method: "POST", path: "/api/cron/runs/sync", match: "shape" },
@@ -195,9 +202,12 @@ export function cases(target: Target, repo: string): Case[] {
 
   const cronOwned: Case[] = [
     { name: "cron toggle without enabled", method: "PATCH", path: "/api/cron/jobs/nightly", body: {}, match: "value" },
-    { name: "cron toggle a job that lives in Topics", method: "PATCH", path: "/api/cron/jobs/contract-job", body: { enabled: true }, match: "value" },
+    // The copy is switched on by hand: this client is no person, so the API would create it off.
+    later({ name: "cron toggle a job that lives in Topics", method: "PATCH", path: () => { setEnabled(true); return "/api/cron/jobs/contract-job"; }, body: () => ({ enabled: true }), match: "value" }),
     { name: "cron run a job that lives in Topics", method: "POST", path: "/api/cron/jobs/contract-job/run", match: "value" },
     { name: "cron remove a job that lives in Topics", method: "DELETE", path: "/api/cron/jobs/contract-job", match: "value" },
+    { name: "cron switch off the other copy of a job on in Topics", method: "PATCH", path: "/api/cron/jobs/contract-job", body: { enabled: false }, match: "value" },
+    later({ name: "cron run a job whose Topics copy is off", method: "POST", path: () => { setEnabled(false); return "/api/cron/jobs/contract-job/run"; }, match: "value" }),
   ];
 
   // Last of the cron cases: it leaves the stub scheduler down.

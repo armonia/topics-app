@@ -21,7 +21,8 @@
  * The PROJECT filter stays `ProjectFilterPicker`, untouched: it has its own
  * search box and its own inline chip strip, and three suites pin it.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { useSearchRoom } from './useSearchRoom';
 import { Bot, Check, Monitor, Search, Tag, User } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { POPOVER_ITEM } from '../../lib/popoverStyles';
@@ -33,6 +34,7 @@ import {
   filterFieldClass, filterInputClass, filterMenuCaptionClass, filterTokenPillClass,
   PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER, type BoardFieldFilters,
 } from './constants';
+import '../../lib/i18n-card-words';
 
 const LISTBOX_ID = 'board-filter-listbox';
 const GROUP_KEY: Record<FilterGroup, string> = {
@@ -52,7 +54,7 @@ const CAPTION_ID: Record<FilterGroup, string> = {
 /** An assignee is free text, and an `id` has to be a valid token. */
 const optionId = (o: FilterOption) => `bff-${o.group}-${String(o.value).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 
-export function FilterTokenField({ value, onChange, assignees, persons, computers, initiators, runComputers }: {
+export function FilterTokenField({ value, onChange, assignees, persons, computers, initiators, runComputers, fit }: {
   value: BoardFieldFilters;
   /**
    * ONE patch, ONE call - and the pane applies it as `{...filters, ...next}`.
@@ -71,6 +73,8 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
   /** Delegated-run identities, hydrated only from the task rows in scope. */
   initiators: readonly string[];
   runComputers: readonly string[];
+  /** Which hint, and how wide the field may be empty and with something in it (`useSearchRoom`). */
+  fit: ReturnType<typeof useSearchRoom>;
 }) {
   const tr = useT();
   const shellRef = useRef<HTMLDivElement>(null);
@@ -195,6 +199,7 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
     <div
       ref={shellRef}
       data-testid="filter-token-field"
+      style={{ '--search-room': `${active ? fit.filled : fit.empty}px` } as CSSProperties}
       onMouseDown={(e) => {
         // Clicking the shell is clicking the field - except on a pill's remove
         // button, which has its own job.
@@ -202,18 +207,10 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
         setOpen(true);
         if (e.target !== inputRef.current) { e.preventDefault(); inputRef.current?.focus(); }
       }}
-      // No `grow`: the row's free space belongs to the project strip, as it did
-      // when a fixed-width search box sat here. `max-w` so a run of tokens
-      // cannot swallow the bar; the bar itself already scrolls.
-      // ON A PHONE THE FIELD IS THE ROW (KANBAN-MOBILE-02). Below `sm` the bar
-      // is a strip that scrolls sideways and the pane is the whole screen, so
-      // the floor is the viewport minus a peek of the next control: at 390 the
-      // field was 231 wide and cut its own placeholder at "@agente, et".
-      // On a desktop the floor follows the BOARD's width (`@7xl`, the bar is
-      // the container), not the window's: at 1440 with the sidebar and the
-      // file pane open the board is ~950px and a 15rem field pushed the
-      // actions past the right edge.
-      className={`${filterFieldClass(active)} min-w-[calc(100vw-4.5rem)] max-w-96 sm:min-w-28 @7xl:min-w-60`}
+      // ITS WIDTH IS DECIDED BY THE ROW (`useSearchRoom`): it grows first (`grow-999`), up to what its hint needs or, with
+      // something in it, up to the first project filter, which it never covers. Tokens beyond that scroll inside it.
+      // On a phone it is the row (KANBAN-MOBILE-02): only the button of the sheet stands beside it.
+      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 sm:max-w-(--search-room) ${pills.length > 0 ? 'sm:overflow-x-auto sm:overflow-y-hidden scrollbar-none' : ''}`}
     >
       <Search className="pointer-events-none h-3 w-3 shrink-0 text-app-text-secondary coarse:h-4 coarse:w-4" />
       {/* Every token is drawn, and every remove button stays a Tab stop. A `+N`
@@ -241,7 +238,7 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
         // box, it just accepts more. Other suites address this control by that
         // name, and after the merge the name is still TRUE.
         aria-label={tr('board.filter.searchLabel')}
-        placeholder={pills.length > 0 ? '' : tr('board.filter.allPlaceholder')}
+        placeholder={pills.length > 0 ? '' : tr(fit.hint === 'long' ? 'board.filter.allPlaceholder' : 'board.filter.shortPlaceholder')}
         data-testid="filter-token-input"
         // `w-0`: the input's own default width (its `size`) no longer props the
         // field open; the field's floor above decides, and the input fills it.
@@ -262,7 +259,7 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
         filterBadge={value.text || undefined}
         hint={tr('board.filter.fieldHint')}
         position="below"
-        className="w-64"
+        width="list"
         maxHeightClass="max-h-92"
         renderItem={(r, idx, { selected }) => (
           <>

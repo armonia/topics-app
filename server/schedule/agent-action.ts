@@ -41,8 +41,10 @@ import { sleep } from "../lib/unref-sleep";
 import { dispatchBrakes } from "../lib/provider-hold";
 import { providerHoldKey } from "../../shared/provider-hold";
 import { OUTPUT_TAIL_BYTES } from "./command-action";
+import { stepKey, workflowStateOf } from "./workflow-state";
 import { ScheduleError } from "../../shared/schedule";
 import { declareSender } from "../lib/message-route";
+import { BUSY_RETRY_MS } from "../lib/unref-sleep";
 
 const DRAIN_POLL_MS = 500;
 /** How long a stalled stream is read past the chat going free, before giving up on it (mirrors `process-exit-wake.ts`'s `WAKE_END_GRACE_MS`). */
@@ -174,7 +176,11 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
   };
   const isOpen = (runId: string) => db.query("SELECT 1 FROM scheduled_job_runs WHERE id = ? AND status IN ('starting','running')").get(runId) !== null;
   const openAgentRuns = (): ScheduledRun[] => (db.query(`SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-    WHERE r.status = 'running' AND r.${OPEN_RUNS} AND json_extract(j.action_json, '$.kind') = 'agent'`).all() as RunRow[]).map(parseRun);
+    WHERE r.status = 'running' AND r.${OPEN_RUNS} AND COALESCE(json_extract(r.action_json, '$.kind'), json_extract(j.action_json, '$.kind')) = 'agent'`).all() as RunRow[])
+    .map((row) => {
+      const state = workflowStateOf(row.workflow_json);
+      return state ? { ...parseRun(row), occurrenceKey: stepKey(row.occurrence_key, state.at) } : parseRun(row);
+    });
 
   /**
    * The chat of a job's last agent run, whatever that run's status: `keep`
@@ -312,7 +318,8 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
       const sentAt = clock().getTime();
       state.turnStartedAt = sentAt;
       const outcome = await sendTurn(sessionKey, key, job, run, sentAt + limit);
-      if (outcome === "busy") return; // not a fault: the next sweep tries again (R9, R18).
+      // Not a fault: a later sweep tries again (R9, R18), no sooner than the busy wait.
+      if (outcome === "busy") { state.retryAt = clock().getTime() + BUSY_RETRY_MS; return; }
       if (outcome === "error") { retryOrClose(run, job, state, "The turn could not be sent."); return; }
       // The drain already stopped the turn at the cap: close from its outcome, whatever row the abort left behind.
       if (outcome === "limit") { closeRun(run, "timeout", `The turn ran past its limit of ${Math.round(limit / 60_000)} minutes and was stopped.`); return; }

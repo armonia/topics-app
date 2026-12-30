@@ -10,10 +10,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::off_loop::off_the_loop_of;
-use crate::writer_watch::{held_here, inside_a_write, WriterHold};
+use crate::writer_watch::{held_here, inside_a_write, AskedWrite, WriterHold};
 
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -132,6 +132,11 @@ impl Db {
         }
     }
 
+    /// The database file, for what is kept beside it.
+    pub fn path(&self) -> Option<&std::path::Path> {
+        self.inner.path.as_deref()
+    }
+
     // Not an `async fn`: the line of its caller is known only until the first await.
     #[track_caller]
     pub fn read<T: Send + 'static>(
@@ -189,10 +194,16 @@ impl Db {
         change: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
     ) -> impl Future<Output = Result<T, DbError>> + Send {
         let (db, at) = (self.clone(), Location::caller());
+        // Counted from here and not from the first poll: the shutdown waits for what was asked.
+        let asked = AskedWrite::note(at);
         async move {
             // Here too: the work runs on another thread, while this one waits inside its write.
             db.not_inside_its_own_write(at)?;
-            let work = move || off_the_loop_of(at, || db.write_here(at, change));
+            let work = move || {
+                // It goes with the work, which runs on even when nobody waits for its answer.
+                let _asked = asked;
+                off_the_loop_of(at, || db.write_here(at, change))
+            };
             tokio::task::spawn_blocking(work).await.map_err(|e| DbError::Stopped(e.to_string()))?
         }
     }
@@ -201,6 +212,7 @@ impl Db {
     #[track_caller]
     pub fn write_blocking<T>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
         let at = Location::caller();
+        let _asked = AskedWrite::note(at);
         off_the_loop_of(at, || self.write_here(at, change))
     }
 
@@ -231,6 +243,31 @@ impl Db {
         match (answer, lock(&inner.refused).take()) {
             (_, Some(table)) => Err(DbError::NotOwned(table)),
             (answer, None) => Ok(answer?),
+        }
+    }
+}
+
+/// Runs `work` with the write lock taken before its first read, so that what it reads is still
+/// true when it writes. Inside an open transaction it is a savepoint of that one.
+///
+/// Every other writer waits meanwhile: `work` only touches `db`.
+pub fn write_transaction<T, E: From<rusqlite::Error>>(db: &Connection, work: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+    if db.is_autocommit() {
+        // Rolled back when dropped: a panic must not keep the lock for ever.
+        let transaction = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+        let value = work()?;
+        transaction.commit()?;
+        return Ok(value);
+    }
+    db.execute_batch("SAVEPOINT write_transaction")?;
+    match work() {
+        Ok(value) => {
+            db.execute_batch("RELEASE write_transaction")?;
+            Ok(value)
+        }
+        Err(error) => {
+            let _ = db.execute_batch("ROLLBACK TO write_transaction; RELEASE write_transaction");
+            Err(error)
         }
     }
 }
@@ -401,7 +438,7 @@ mod tests {
     /// @covers RUSTSRV-10
     #[test]
     fn a_write_inside_a_write_of_the_same_database_is_refused() {
-        let db = Db::new(Some(fixture("nested")), ["mine".to_string()]);
+        let db = Db::new(Some(fixture("nested-write")), ["mine".to_string()]);
         let other = Db::new(Some(fixture("nested-other")), ["mine".to_string()]);
         let (told, answer) = std::sync::mpsc::channel();
         let outer = db.clone();

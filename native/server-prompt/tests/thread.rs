@@ -2,8 +2,12 @@
 //! (`server/utils-message-persistence.test.ts` is where these rules come from.)
 
 use std::cell::Cell;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Barrier, Mutex};
 
 use serde_json::{json, Value};
+use topics_server_core::rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use topics_server_core::rusqlite::{types::Value as SqlValue, Connection};
 use topics_server_prompt::ports::{BlocksColumn, ThreadPorts};
 use topics_server_prompt::{Author, EndStreamOpts, LoadOpts, SkeletonEntry, SkeletonRow, StreamRegistry, Thread, ThreadError};
@@ -95,10 +99,7 @@ impl ThreadPorts for Fake {
     fn note_turn_awaits_human(&self, _session_key: &str) {}
 }
 
-fn database() -> Connection {
-    let db = Connection::open_in_memory().unwrap();
-    db.execute_batch(
-        "CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, thinking TEXT, tool_calls TEXT,
+const SCHEMA: &str = "CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, thinking TEXT, tool_calls TEXT,
            blocks TEXT, media TEXT, partial INTEGER, streamed_at TEXT, plan_status TEXT, timestamp TEXT, sort_order INTEGER,
            parent_id TEXT, branch_index INTEGER, latency_ms INTEGER, usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER,
            cost_cents INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER, cache_creation_1h_tokens INTEGER,
@@ -106,10 +107,166 @@ fn database() -> Connection {
          CREATE TABLE active_branches (parent_id TEXT, session_key TEXT, active_branch_index INTEGER, PRIMARY KEY (parent_id, session_key));
          CREATE TABLE topic_pinned_messages (topic_id TEXT, message_id TEXT);
          CREATE TABLE mentions (message_id TEXT);
-         CREATE TABLE compaction_markers (after_message_id TEXT);",
-    )
-    .unwrap();
+         CREATE TABLE compaction_markers (after_message_id TEXT);";
+
+fn database() -> Connection {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(SCHEMA).unwrap();
     db
+}
+
+const WRITERS: usize = 20;
+/// Chats written one after the other: one alone can pass by luck.
+const ROUNDS: usize = 5;
+
+fn shared_file(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("thread-{name}-{}.db", std::process::id()));
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("PRAGMA journal_mode = WAL").unwrap();
+    db.execute_batch(SCHEMA).unwrap();
+    path
+}
+
+/// `write` on every chat from [`WRITERS`] connections, released together. No write may fail.
+fn all_at_once(path: &Path, write: impl Fn(&Thread, &str, usize) -> Result<(), ThreadError> + Sync) {
+    let start = Barrier::new(WRITERS);
+    // Told at the end: a writer that stops early would leave the others at the barrier.
+    let failed = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for writer in 0..WRITERS {
+            let (start, write, failed) = (&start, &write, &failed);
+            scope.spawn(move || {
+                let db = Connection::open(path).unwrap();
+                db.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
+                let ports = Fake { ids: Cell::new(1_000 * (writer as u32 + 1)) };
+                for round in 0..ROUNDS {
+                    start.wait();
+                    if let Err(error) = write(&Thread::new(&db, &ports), &format!("s{round}"), writer) {
+                        failed.lock().unwrap().push(error.to_string());
+                    }
+                }
+            });
+        }
+    });
+    let failed = failed.into_inner().unwrap();
+    assert!(failed.is_empty(), "{} writes failed: {failed:?}", failed.len());
+}
+
+/// `(id, parent, order, branch)` of a chat, by order.
+fn rows_of(db: &Connection, session: &str) -> Vec<(String, Option<String>, i64, i64)> {
+    db.prepare("SELECT id, parent_id, sort_order, branch_index FROM messages WHERE session_key = ? ORDER BY sort_order, rowid")
+        .unwrap()
+        .query_map([session], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// @covers CHAT-PERSIST-04
+#[test]
+fn messages_arriving_together_make_one_chain() {
+    let path = shared_file("chain");
+    all_at_once(&path, |thread, session, writer| {
+        if writer % 2 == 0 {
+            thread.append_local_message(session, "user", &format!("m{writer}"), &Author::default(), None, None).map(drop)
+        } else {
+            thread.create_partial_message(session, "assistant").map(drop)
+        }
+    });
+    let (db, ports) = (Connection::open(&path).unwrap(), Fake::default());
+    for round in 0..ROUNDS {
+        let session = format!("s{round}");
+        let rows = rows_of(&db, &session);
+        let orders: Vec<i64> = rows.iter().map(|r| r.2).collect();
+        assert_eq!(orders, (0..WRITERS as i64).collect::<Vec<_>>());
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.1.as_ref(), i.checked_sub(1).map(|before| &rows[before].0), "row {i} hangs from the one before it");
+        }
+        assert_eq!(Thread::new(&db, &ports).load_active_thread(&session, LoadOpts::LEAN).unwrap().len(), WRITERS);
+    }
+}
+
+/// @covers CHAT-PERSIST-04
+#[test]
+fn a_turn_taken_back_twice_together_keeps_one_row() {
+    let path = shared_file("reattach");
+    all_at_once(&path, |thread, session, _| thread.reuse_or_create_partial_for_reattach(session).map(drop));
+    let db = Connection::open(&path).unwrap();
+    for round in 0..ROUNDS {
+        assert_eq!(rows_of(&db, &format!("s{round}")).len(), 1);
+    }
+}
+
+/// @covers CHAT-PERSIST-04
+#[test]
+fn versions_made_together_stay_versions() {
+    let path = shared_file("versions");
+    let (db, ports) = (Connection::open(&path).unwrap(), Fake::default());
+    let thread = Thread::new(&db, &ports);
+    let parents: Vec<String> = (0..ROUNDS)
+        .map(|round| thread.append_local_message(&format!("s{round}"), "user", "q", &Author::default(), None, None).unwrap()["id"].as_str().unwrap().into())
+        .collect();
+    all_at_once(&path, |thread, session, writer| {
+        let parent = &parents[session[1..].parse::<usize>().unwrap()];
+        if writer % 2 == 0 {
+            thread.create_branch_message(session, parent, "assistant", "again", &Author::default()).map(drop)
+        } else {
+            thread.create_branch_partial_message(session, parent).map(drop)
+        }
+    });
+    for (round, parent) in parents.iter().enumerate() {
+        let rows = rows_of(&db, &format!("s{round}"));
+        let versions: HashSet<i64> = rows[1..].iter().map(|r| r.3).collect();
+        assert_eq!(versions, (0..WRITERS as i64).collect(), "every version has its own number");
+        assert!(rows[1..].iter().all(|r| r.1.as_ref() == Some(parent)));
+        assert_eq!(rows.iter().map(|r| r.2).collect::<HashSet<_>>().len(), WRITERS + 1);
+        assert_eq!(thread.load_active_thread(&format!("s{round}"), LoadOpts::LEAN).unwrap()[1]["siblingCount"], WRITERS);
+    }
+}
+
+/// Under the lock every other writer waits, and the first read of a long chat takes seconds.
+///
+/// @covers CHAT-PERSIST-04
+#[test]
+fn a_chat_is_read_before_the_write_lock_is_taken() {
+    type Write = fn(&Thread) -> Result<(), ThreadError>;
+    let writers: [(&str, Write); 4] = [
+        ("append", |t| t.append_local_message("s", "user", "hi", &Author::default(), None, None).map(drop)),
+        ("answer", |t| t.create_partial_message("s", "assistant").map(drop)),
+        ("reattach", |t| t.reuse_or_create_partial_for_reattach("s").map(drop)),
+        ("headstone", |t| t.reuse_headstone_or_create("s").map(drop)),
+    ];
+    for (name, write) in writers {
+        let (mut db, ports) = (database(), Fake::default());
+        let steps = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&steps);
+        db.authorizer(Some(move |context: AuthContext<'_>| {
+            match context.action {
+                AuthAction::Transaction { .. } => seen.lock().unwrap().push("lock"),
+                AuthAction::Read { table_name: "messages", column_name: "parent_id" } => seen.lock().unwrap().push("chat"),
+                _ => {}
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+        write(&Thread::new(&db, &ports)).unwrap();
+        let steps = steps.lock().unwrap();
+        assert!(steps.contains(&"lock"), "{name}: {steps:?}");
+        assert_eq!(steps.first(), Some(&"chat"), "{name} takes the lock and then reads the chat: {steps:?}");
+    }
+}
+
+/// A write that reads first used to be refused at once when another one landed in between.
+#[test]
+fn a_message_removed_while_others_write_is_never_refused() {
+    let path = shared_file("removed");
+    all_at_once(&path, |thread, session, writer| {
+        let row = thread.append_local_message(session, "assistant", &format!("m{writer}"), &Author::default(), None, None)?;
+        thread.delete_message_subtree(session, row["id"].as_str().unwrap()).map(drop)
+    });
 }
 
 #[test]
@@ -163,7 +320,7 @@ fn ending_a_turn_leaves_the_question_open_and_brings_back_the_shadowed_one() {
     let mut streams = StreamRegistry::default();
     streams.start_stream(&thread, "s", "earlier", None, false, false);
     streams.start_stream(&thread, "s", id, None, false, false);
-    let ended = streams.end_stream(&thread, "s", &EndStreamOpts::default());
+    let ended = streams.end_stream(&thread, "s", &EndStreamOpts::default()).announce(&ports, "s");
     assert_eq!(ended.len(), 1);
     assert_eq!(ended[0]["id"], "run");
     assert_eq!(streams.is_streaming("s").map(|s| s.message_id.as_str()), Some("earlier"));
@@ -183,7 +340,7 @@ fn ending_a_turn_expires_its_google_confirmation() {
     thread.add_tool_call_to_last_message("s", &call, false, None).unwrap();
     let mut streams = StreamRegistry::default();
     streams.start_stream(&thread, "s", id, None, false, false);
-    assert_eq!(streams.end_stream(&thread, "s", &EndStreamOpts::default()).len(), 1);
+    assert_eq!(streams.end_stream(&thread, "s", &EndStreamOpts::default()).announce(&ports, "s").len(), 1);
     let saved = thread.get_message_by_id(id).unwrap().unwrap();
     assert_eq!(saved["toolCalls"][0]["status"], "error");
 }

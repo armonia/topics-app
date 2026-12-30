@@ -79,6 +79,16 @@ export function upsertTopics(b: TopicBuckets, topics: Iterable<Topic>): TopicBuc
   return { live: live ?? b.live, archived: archived ?? b.archived };
 }
 
+/** A chat deleted for good leaves both halves. */
+export function removeTopic(b: TopicBuckets, id: string): TopicBuckets {
+  if (!(id in b.live) && !(id in b.archived)) return b;
+  const live = { ...b.live };
+  const archived = { ...b.archived };
+  delete live[id];
+  delete archived[id];
+  return { live: id in b.live ? live : b.live, archived: id in b.archived ? archived : b.archived };
+}
+
 /**
  * The live list came back from the server: it IS the live bucket now. A topic
  * it carries leaves the archive (reopened on another device); the archive is
@@ -115,6 +125,14 @@ export function replaceArchived(b: TopicBuckets, archived: Record<string, Topic>
     }
   }
   return { live: live ?? b.live, archived };
+}
+
+/**
+ * A list just put in place of `prev`, except on `ids`: the server announced
+ * those after the list was asked for, so the copy `prev` holds is the newer one.
+ */
+export function keepAnnounced(fresh: TopicBuckets, prev: TopicBuckets, ids: readonly string[]): TopicBuckets {
+  return upsertTopics(fresh, ids.flatMap((id) => prev.live[id] ?? prev.archived[id] ?? []));
 }
 
 function parseMap(raw: string | null): Record<string, Topic> | null {

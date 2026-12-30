@@ -251,6 +251,7 @@ describe('outbound registry contract', () => {
       'pane:focus-suggest',
       'person-key:changed',
       'person-key:enroll-requested',
+      'plan:comment',
       'plan:forecast',
       'pong',
       'presence:windows',
@@ -312,6 +313,7 @@ describe('outbound registry contract', () => {
       'terminal:sessions',
       'topic:archived',
       'topic:created',
+      'topic:deleted',
       'topic:switch',
       'topic:switch:complete',
       'topic:updated',
@@ -500,8 +502,10 @@ describe('outbound registry contract', () => {
   // 125 -> 126: `local-wait:changed`, a wait for a file, a process or a launchd job changed (card e502d020).
   // 126 -> 127: `triage:updated`, a placement decision was made or changed (sent by the Rust server, `shared/triage.ts`).
   // 127 -> 128: `sidebar-folders:updated`, the sidebar's folders changed (TOPIC-FOLDER-03).
-  test('all 128 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(128);
+  // 128 -> 129: `topic:deleted`, a chat deleted forever leaves every window (CHAT-DELETE-01).
+  // 129 -> 130: `plan:comment`, a comment on a version (`server/routes/plan.ts`).
+  test('all 130 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(130);
   });
 });
 

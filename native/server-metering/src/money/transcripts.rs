@@ -341,12 +341,22 @@ impl TranscriptUsageReader {
     }
 
     pub fn read(&mut self, path: &Path) -> SessionUsage {
-        if !path.exists() {
-            // A recreated file is read again from the start.
-            self.states.remove(path);
-            self.order.retain(|p| p != path);
-            return SessionUsage::zero();
-        }
+        self.try_read(path).unwrap_or_else(SessionUsage::zero)
+    }
+
+    /// `None`: a file is there, it cannot be read, and nothing of it was ever
+    /// counted. Zero would be a lie a difference is later taken from.
+    pub fn try_read(&mut self, path: &Path) -> Option<SessionUsage> {
+        let meta = match std::fs::metadata(path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // A recreated file is read again from the start.
+                self.states.remove(path);
+                self.order.retain(|p| p != path);
+                return Some(SessionUsage::zero());
+            }
+            Err(_) => return self.states.get(path).filter(|s| s.offset > 0).map(PathState::usage),
+        };
         if !self.states.contains_key(path) {
             self.states.insert(path.to_path_buf(), PathState::new());
             self.order.push_back(path.to_path_buf());
@@ -356,22 +366,22 @@ impl TranscriptUsageReader {
                 }
             }
         }
-        let Some(state) = self.states.get_mut(path) else { return SessionUsage::zero() };
-        let Ok(meta) = std::fs::metadata(path) else { return state.usage() };
+        let state = self.states.get_mut(path)?;
         let size = meta.len();
         if size < state.offset {
             *state = PathState::new();
         }
         if size == state.offset {
-            return state.usage();
+            return Some(state.usage());
         }
-        let Ok(mut file) = File::open(path) else { return state.usage() };
-        let mut partial = std::mem::take(&mut state.partial);
-        let from = state.offset;
-        state.offset = read_lines(&mut file, from, size, &mut partial, |line| state.line(line));
-        state.partial = partial;
-        self.bytes_read += state.offset - from;
-        state.usage()
+        if let Ok(mut file) = File::open(path) {
+            let mut partial = std::mem::take(&mut state.partial);
+            let from = state.offset;
+            state.offset = read_lines(&mut file, from, size, &mut partial, |line| state.line(line));
+            state.partial = partial;
+            self.bytes_read += state.offset - from;
+        }
+        (state.offset > 0).then(|| state.usage())
     }
 }
 
@@ -400,16 +410,15 @@ pub struct DispatchUsageReader {
 }
 
 impl DispatchUsageReader {
-    fn own(&self, db: &Connection, transcripts: &mut TranscriptUsageReader, session_key: &str) -> SessionUsage {
+    fn own(&self, db: &Connection, transcripts: &mut TranscriptUsageReader, session_key: &str) -> Option<SessionUsage> {
         let path = db
             .query_row("SELECT jsonl_path FROM claude_code_sessions WHERE session_key = ?", [session_key], |r| column_text(r, 0))
             .optional()
-            .ok()
-            .flatten()
+            .ok()?
             .flatten();
         match filled(path.as_deref()) {
-            Some(path) => transcripts.read(Path::new(path)),
-            None => SessionUsage::zero(),
+            Some(path) => transcripts.try_read(Path::new(path)),
+            None => Some(SessionUsage::zero()),
         }
     }
 
@@ -420,6 +429,18 @@ impl DispatchUsageReader {
         transcripts: &mut TranscriptUsageReader,
         session_key: &str,
     ) -> SessionUsage {
+        self.children(db, workspace, transcripts, session_key).0
+    }
+
+    /// The children's total, and whether every one of them is known.
+    fn children(
+        &mut self,
+        db: &Connection,
+        workspace: &dyn Workspace,
+        transcripts: &mut TranscriptUsageReader,
+        session_key: &str,
+    ) -> (SessionUsage, bool) {
+        let mut known = true;
         let seen = self.ledger.entry(session_key.to_string()).or_default();
         let children = || {
             let mut stmt = db.prepare(
@@ -430,7 +451,10 @@ impl DispatchUsageReader {
         };
         for (id, cwd, sid) in children().unwrap_or_default() {
             let (Some(id), Some(cwd), Some(sid)) = (id, filled(cwd.as_deref()), filled(sid.as_deref())) else { continue };
-            let usage = transcripts.read(&workspace.claude_transcript_path(cwd, sid));
+            let Some(usage) = transcripts.try_read(&workspace.claude_transcript_path(cwd, sid)) else {
+                known &= seen.iter().any(|(k, _)| *k == id);
+                continue;
+            };
             match seen.iter_mut().find(|(k, _)| *k == id) {
                 // A rotated or unreadable transcript is worth what was known.
                 Some((_, prev)) if usage.billable_tokens >= prev.billable_tokens => *prev = usage,
@@ -438,7 +462,7 @@ impl DispatchUsageReader {
                 None => seen.push((id, usage)),
             }
         }
-        seen.iter().fold(SessionUsage::zero(), |total, (_, u)| add_usage(&total, u))
+        (seen.iter().fold(SessionUsage::zero(), |total, (_, u)| add_usage(&total, u)), known)
     }
 
     pub fn read(
@@ -448,12 +472,45 @@ impl DispatchUsageReader {
         transcripts: &mut TranscriptUsageReader,
         session_key: &str,
     ) -> SessionUsage {
-        let own = self.own(db, transcripts, session_key);
+        let own = self.own(db, transcripts, session_key).unwrap_or_else(SessionUsage::zero);
         add_usage(&own, &self.read_children(db, workspace, transcripts, session_key))
+    }
+
+    /// [`Self::read`] for whoever takes a difference: `None` while a part of the
+    /// session cannot be read and was never counted.
+    pub fn try_read(
+        &mut self,
+        db: &Connection,
+        workspace: &dyn Workspace,
+        transcripts: &mut TranscriptUsageReader,
+        session_key: &str,
+    ) -> Option<SessionUsage> {
+        let own = self.own(db, transcripts, session_key);
+        let (children, known) = self.children(db, workspace, transcripts, session_key);
+        own.filter(|_| known).map(|own| add_usage(&own, &children))
     }
 
     /// Drops a parent at the end of its task.
     pub fn forget(&mut self, session_key: &str) {
         self.ledger.remove(session_key);
+    }
+}
+
+#[cfg(test)]
+mod unreadable_tests {
+    use super::*;
+
+    /// Zero for a transcript that is there and cannot be read made the whole
+    /// history count again, as one turn, once it could.
+    #[test]
+    fn a_transcript_that_cannot_be_read_is_unknown_not_zero() {
+        // A directory in the file's place: there, and never readable, even by root.
+        let dir = std::env::temp_dir().join(format!("usage-unreadable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let mut reader = TranscriptUsageReader::default();
+        assert_eq!(reader.try_read(&dir), None);
+        assert_eq!(reader.read(&dir), SessionUsage::zero());
+        assert_eq!(reader.try_read(&dir.join("not-written-yet.jsonl")), Some(SessionUsage::zero()));
+        std::fs::remove_dir_all(&dir).expect("removed");
     }
 }

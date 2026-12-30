@@ -77,7 +77,7 @@ export const TOOLS = [
   {
     name: "open_browser_pane",
     description:
-      "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+      "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
     inputSchema: {
       type: "object",
       properties: {
@@ -504,7 +504,7 @@ export const TOOLS = [
   {
     name: "review_task",
     description:
-      "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs.",
+      "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs. If after the diff and the acceptance bar only checks are still running, call wait_for_pr with until=checks_done and end your turn: never sleep or wait repeatedly. To run a single test file of the branch, use the review-test command, if present on this machine.",
     inputSchema: {
       type: "object",
       properties: {
@@ -897,7 +897,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        topic_id: { type: "string", description: "Chat topic id to read." },
+        topic_id: { type: "string", description: "Chat topic id to read (its first 8 characters work)." },
         limit: { type: "number", description: "Max messages to return from the end (default 30, max 200)." },
       },
       required: ["topic_id"],

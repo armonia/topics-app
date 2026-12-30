@@ -14,9 +14,10 @@ use tokio::time::{sleep, Instant};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message as Frame;
 
+use crate::dial::Addresses;
 use crate::identity::{create_host_proof, KeyError, HOST_PROOF_HEADER};
 use crate::js;
-use crate::local::{close, unlimited, Tunnel};
+use crate::local::{close, Tunnel};
 use crate::protocol::{self, Message, Role, BAD_MESSAGE_CLOSE, PING_FRAME};
 use crate::proxy::{Local, LocalEvent, Log, ProxyOptions, ProxyTube, TaskId};
 use crate::ws::WsClose;
@@ -82,17 +83,31 @@ pub trait Dialer: Send + 'static {
     fn dial(&mut self, url: String, proof: String) -> Thread;
 }
 
-pub struct WebSocketDialer;
+#[derive(Clone, Default)]
+pub struct WebSocketDialer {
+    addresses: Addresses,
+}
+
+impl WebSocketDialer {
+    /// Dials these addresses in this order, whatever the name in the URL says.
+    #[doc(hidden)]
+    pub fn resolving_to(addrs: Vec<std::net::SocketAddr>) -> Self {
+        let mut dialer = Self::default();
+        dialer.addresses.fixed = Some(addrs);
+        dialer
+    }
+}
 
 impl Dialer for WebSocketDialer {
     fn dial(&mut self, url: String, proof: String) -> Thread {
         let (outgoing, mut commands) = mpsc::unbounded_channel();
         let (events, incoming) = mpsc::unbounded_channel();
+        let addresses = self.addresses.clone();
         tokio::spawn(async move {
             let connect = async {
                 let mut request = url.into_client_request().ok()?;
                 request.headers_mut().insert(HOST_PROOF_HEADER, proof.parse().ok()?);
-                tokio_tungstenite::connect_async_with_config(request, Some(unlimited()), false).await.ok()
+                addresses.open(request).await
             };
             tokio::pin!(connect);
             let connected = tokio::select! {
@@ -100,7 +115,7 @@ impl Dialer for WebSocketDialer {
                 // Closed or dropped during the handshake.
                 _ = commands.recv() => None,
             };
-            let Some((mut ws, _)) = connected else {
+            let Some(mut ws) = connected else {
                 let _ = events.send(Incoming::Closed);
                 return;
             };
@@ -145,6 +160,10 @@ impl Dialer for WebSocketDialer {
         Thread { outgoing, incoming }
     }
 }
+
+/// A confirmed thread that lived this many beats did work: when the far side
+/// drops it, the next attempt starts from the shortest wait.
+const STABLE_TICKS: u32 = 5;
 
 /// The waits of the client. The defaults are those of the Bun server.
 #[derive(Debug, Clone)]
@@ -249,7 +268,7 @@ impl RelayClient {
         let (events, local_events) = mpsc::unbounded_channel();
         // Self signed certificate of the loopback listener: see `Tunnel::new`.
         let tunnel = Tunnel::new(events, options.proxy.tunnel_tls).map_err(ClientError::Http)?;
-        Self::with_transport(options, store, WebSocketDialer, tunnel, local_events)
+        Self::with_transport(options, store, WebSocketDialer::default(), tunnel, local_events)
     }
 
     /// The same with both ends injected.
@@ -294,6 +313,8 @@ impl RelayClient {
             beat_at: None,
             beats: 0,
             asking: false,
+            age: 0,
+            silent: false,
             sent_share_refs: None,
         };
         tokio::spawn(actor.run(inbox, incoming, local_events, replies));
@@ -354,6 +375,10 @@ struct Actor<D: Dialer, L: Local> {
     beat_at: Option<Instant>,
     beats: u32,
     asking: bool,
+    /// Beats lived by the current thread since its confirmation.
+    age: u32,
+    /// This side is closing the thread because the beat went unanswered.
+    silent: bool,
     sent_share_refs: Option<String>,
 }
 
@@ -508,8 +533,8 @@ impl<D: Dialer, L: Local> Actor<D, L> {
                 self.write(Message::Hello { installation_id: id.clone(), token: id }.to_json());
             }
             Incoming::Text(text) => {
-                // Proof of life: any frame on this thread is one. The backoff
-                // is reset here and only here.
+                // Proof of life: any frame on this thread is one, and an answer
+                // to a beat resets the backoff.
                 if self.asking {
                     self.asking = false;
                     self.beats = 0;
@@ -525,6 +550,12 @@ impl<D: Dialer, L: Local> Actor<D, L> {
                 self.open = false;
                 self.confirm_at = None;
                 self.stop_heartbeat();
+                // A drop can come before the first question (20 beats in).
+                // Without this the waits climb past what the meeting point
+                // holds a request for. Not for a thread closed for silence.
+                if self.confirmed && !self.silent && self.age >= STABLE_TICKS {
+                    self.attempt = 0;
+                }
                 self.confirmed = false;
                 // Guest sessions lived on this thread.
                 self.proxy.close_all();
@@ -557,9 +588,11 @@ impl<D: Dialer, L: Local> Actor<D, L> {
         let (tick, every, deadline) = (t.tick, t.ping_every_ticks, t.pong_deadline_ticks);
         self.beat_at = None;
         self.beats += 1;
+        self.age += 1;
         if self.asking {
             if self.beats >= deadline {
                 (self.options.log)("[relay] heartbeat unanswered: reconnecting");
+                self.silent = true;
                 self.close_thread(None);
                 return;
             }
@@ -577,6 +610,8 @@ impl<D: Dialer, L: Local> Actor<D, L> {
             Message::Ready { .. } => {
                 if !self.confirmed {
                     self.confirmed = true;
+                    self.age = 0;
+                    self.silent = false;
                     let base = self.options.base_url.as_deref().unwrap_or_default();
                     (self.options.log)(&format!("[relay] connected to {base}"));
                 }

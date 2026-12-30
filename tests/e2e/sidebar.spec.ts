@@ -188,7 +188,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     //    non è una riga, e il pannello del progetto dice la stessa identica
     //    cosa. Le due superfici sono d'accordo: è QUESTO che il vecchio test
     //    leggeva come un buco.
-    const emptyProject = page.getByText("No chats open", { exact: true });
+    const emptyProject = page.getByText("Nessuna chat aperta", { exact: true });
     await expect(emptyProject).toBeVisible({ timeout: 10000 });
     await expect(
       page.getByRole("treeitem", { name: "E2E-AccordionClosed" }),
@@ -201,7 +201,7 @@ test.describe("Sidebar — Unified Timeline", () => {
       (r) => r.url().endsWith("/api/topics") && r.request().method() === "POST",
     );
     await emptyProject
-      .locator("xpath=following-sibling::button[normalize-space()='New Chat']")
+      .locator("xpath=following-sibling::button[normalize-space()='Nuova chat']")
       .click();
     const openedId = ((await (await created1).json()) as { id: string }).id;
     created.topics.push(openedId);
@@ -286,8 +286,8 @@ test.describe("Sidebar — Unified Timeline", () => {
     await expect(page.getByRole("button", { name: "Vista per tipo" })).toHaveCount(0);
 
     // Timeline to by-state.
-    const timelineToggle = page.getByTestId("topics-menu-view-mode-timeline");
-    const stateToggle = page.getByTestId("topics-menu-view-mode-state");
+    const timelineToggle = page.getByTestId("settings-order-timeline");
+    const stateToggle = page.getByTestId("settings-order-state");
     await expect(stateToggle).toBeVisible({ timeout: 5000 });
     await expect(timelineToggle).toHaveAttribute("aria-checked", "true");
     await stateToggle.click();
@@ -353,7 +353,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     // that flips showArchived on each click; the menu stays open, so the same
     // locator toggles both ways.
     await openColumnViewMenu(page);
-    const archiveToggle = page.getByTestId("topics-menu-archived");
+    const archiveToggle = page.getByTestId("settings-archived");
     await expect(archiveToggle).toBeVisible({ timeout: 3000 });
 
     // Reveal archived items
@@ -384,13 +384,13 @@ test.describe("Sidebar — Unified Timeline", () => {
     // one door of the chrome since card 022db87b; on the phone the same rows
     // hang off the title button, and `openProfileMenu` picks).
     await openColumnViewMenu(page);
-    await expect(page.getByTestId("topics-menu-archived")).toBeVisible({ timeout: 3000 });
+    await expect(page.getByTestId("settings-archived")).toBeVisible({ timeout: 3000 });
     // The order is a segment of two: timeline and by state (the «by type»
     // mode was removed on 06/08), with the active one checked.
-    const viewToggle = page.getByTestId("topics-menu-view-mode");
+    const viewToggle = page.getByTestId("settings-order");
     await expect(viewToggle).toBeVisible({ timeout: 3000 });
     await expect(viewToggle.getByRole("radio")).toHaveCount(2);
-    await expect(page.getByTestId("topics-menu-view-mode-timeline")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("settings-order-timeline")).toHaveAttribute("aria-checked", "true");
   });
 
   // AC-1: Clicking a topic in timeline still switches panel
@@ -495,8 +495,8 @@ test.describe("Sidebar — Fissati (pinning)", () => {
     const row = page.getByRole("treeitem", { name: new RegExp(name) });
     await expect(row).toBeVisible({ timeout: 10000 });
 
-    // Pin via the topic context menu ("Fissa"). exact: true — "Fissa" is a
-    // substring of "Rimuovi dai Fissati".
+    // Pin via the topic context menu ("Fissa"). exact: true, so no longer
+    // label that contains the word can match.
     await row.click({ button: "right" });
     const menu = page.getByRole("menu");
     await menu.waitFor({ state: "visible" });
@@ -547,7 +547,7 @@ test.describe("Sidebar — Fissati (pinning)", () => {
     await closedTile.click({ button: "right" });
     const menuUnpin = page.getByRole("menu");
     await menuUnpin.waitFor({ state: "visible" });
-    await menuUnpin.getByRole("menuitem", { name: "Rimuovi dai Fissati" }).click();
+    await menuUnpin.getByRole("menuitem", { name: "Togli pin" }).click();
     await expectServerPin(request, t.id, false);
     await expect(pinnedSection.getByRole("treeitem", { name: new RegExp(name) })).toHaveCount(0, { timeout: 10000 });
   });

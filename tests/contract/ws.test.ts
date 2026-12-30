@@ -407,6 +407,20 @@ function serverMemory(): number {
   return table.reduce((sum, [pid, , rss]) => sum + (mine.has(pid) ? rss * 1024 : 0), 0);
 }
 
+/**
+ * What the server still holds, not what it was about to give back: the lowest of
+ * the readings of three seconds. A single one swung from -29 to 79 MB on the same
+ * code, because the collector had not run yet; a queue without a bound never drops.
+ */
+async function keptMemory(): Promise<number> {
+  let least = serverMemory();
+  for (let i = 0; i < 12; i++) {
+    await Bun.sleep(250);
+    least = Math.min(least, serverMemory());
+  }
+  return least;
+}
+
 test("a client that stops reading is owed a bounded amount, and the others keep their pace", async () => {
   const FRAMES = 200;
   const text = "s".repeat(512 * 1024);
@@ -440,9 +454,18 @@ test("a client that stops reading is owed a bounded amount, and the others keep 
   stuck.socket.pause();
   // Two equal halves: a queue without a bound keeps growing in the second one.
   const beside = await round(FRAMES);
-  const memory = serverMemory();
+  const memory = await keptMemory();
   await round(FRAMES);
-  const grown = serverMemory() - memory;
+  let grown = (await keptMemory()) - memory;
+  // Resident memory also steps up once, when the collector or the allocator
+  // takes more of it. A queue without a bound goes on growing and a step does
+  // not come back, so over the ceiling another half is sent and the two are
+  // averaged.
+  if (grown >= 75e6) {
+    console.log(`[slow client] one half grew ${(grown / 1e6).toFixed(0)} MB, sending another`);
+    await round(FRAMES);
+    grown = ((await keptMemory()) - memory) / 2;
+  }
   console.log(`[slow client] median per 512 KiB frame: ${alone.toFixed(1)} ms read by all, ${beside.toFixed(1)} ms with one stuck; server memory grew ${(grown / 1e6).toFixed(0)} MB over the second ${(FRAMES * text.length / 1e6).toFixed(0)} MB sent`);
 
   // Reading again, it gets what was held for it and not the rest.

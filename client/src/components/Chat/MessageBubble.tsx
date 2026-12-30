@@ -45,6 +45,7 @@ import { useDismissable } from '../../hooks/useDismissable';
 import { MediaSizesContext } from './mediaBox';
 import { useLiveFloor } from './useLiveFloor';
 import { wasWatchedLive } from './turnFold';
+import '../../lib/i18n-surface-words';
 
 // «Sono su un dispositivo touch?» si chiede a `useMobile`, e basta. Qui c'era
 // una costante di MODULO valutata una volta sola all'import: un valore che non
@@ -573,8 +574,7 @@ export const MessageBubble = memo(function MessageBubble({
                 // blu è l'accento delle azioni e del caricamento, e un
                 // messaggio non è un'azione. Stessa regola per cui la
                 // selezione è neutra. Niente `shadow-sm`: su un grigio chiaro
-                // l'ombra sporca invece di staccare — basta il gradino di
-                // tinta.
+                // l'ombra sporca invece di staccare — basta il gradino di tinta.
                 ? `px-3 py-2 user-bubble bg-app-user-bubble text-app-text ${grouped ? 'rounded-2xl rounded-tr-md' : 'rounded-2xl'}`
                 : 'text-app-text'
             }`}
@@ -645,7 +645,7 @@ export const MessageBubble = memo(function MessageBubble({
           {/* Queued indicator for offline messages */}
           {msg.role === 'user' && (msg.queued || msg.partial) && (
             <div className="text-mini text-amber-500 mt-0.5 text-right">
-              Queued
+              {tr('chat.message.queued')}
             </div>
           )}
           {/* Branch navigation arrows */}
@@ -750,7 +750,7 @@ export const MessageBubble = memo(function MessageBubble({
                 cacheCreationTokens={msg.cacheCreationTokens}
                 cacheCreation1hTokens={msg.cacheCreation1hTokens}
                 model={msg.model}
-                runningTool={runningToolLabel(msg)}
+                runningTool={runningToolLabel(msg, tr)}
               />
             </div>
           )}

@@ -24,7 +24,7 @@ import {
   Hand, CornerUpLeft, ArrowUpRight, Search, Square, Settings, RotateCw, FileText, Wrench,
   MonitorSmartphone, PanelTop, LayoutGrid, X, Pin, PinOff, Link2, Maximize2, Maximize, Minimize2,
   Columns2, Layers, Check, Plus, ExternalLink, Combine, Trash2, Code2,
-  PanelRight, PanelLeft, PanelBottom, Proportions,
+  PanelRight, PanelLeft, PanelBottom, Proportions, Volume2, VolumeX,
 } from 'lucide-react';
 
 type Glyph = ComponentType<{ size?: number; className?: string }>;
@@ -86,9 +86,13 @@ export interface TabSheetModel {
     openInProject?: () => void;
     backToSpawner?: () => void;
   };
+  /** The speaker of a page that can make a sound here. */
+  sound?: { muted: boolean; toggle: () => void };
   stopTurn?: () => void;
   find?: () => void;
   chatSettings?: () => void;
+  /** «Delete forever» of the chat in this tab; it asks before doing anything. */
+  deleteChat?: () => void;
   reloadSession?: () => void;
   page?: {
     zoom: boolean;
@@ -209,6 +213,7 @@ export function buildTabSheetEntries(m: TabSheetModel): SheetEntry[] {
   if (c.openAsTab) out.push(action({ id: 'open-as-tab', label: t('topicBrowser.openAsTab'), icon: ExternalLink, onSelect: c.openAsTab, testId: 'tab-sheet-open-as-tab' }));
   if (c.openInProject) out.push(action({ id: 'open-in-project', label: t('board.task.openTabInProject'), icon: ArrowUpRight, onSelect: c.openInProject, testId: 'tab-menu-open-in-project', title: t('board.task.openTabInProjectTitle') }));
   if (c.backToSpawner) out.push(action({ id: 'back-to-spawner', label: t('browser.spawner.title'), icon: CornerUpLeft, onSelect: c.backToSpawner, testId: 'browser-tab-spawner' }));
+  if (m.sound) out.push(action({ id: 'sound', label: t(m.sound.muted ? 'browser.sound.turnOn' : 'browser.sound.turnOff'), icon: m.sound.muted ? VolumeX : Volume2, onSelect: m.sound.toggle, testId: 'tab-sheet-sound' }));
   if (m.stopTurn) out.push(action({ id: 'stop-turn', label: t('tab.menu.stopTurn'), icon: Square, onSelect: m.stopTurn, testId: 'tab-menu-stop' }));
   if (m.reloadSession) out.push(action({ id: 'reload-session', label: t('terminal.reload'), icon: RotateCw, onSelect: m.reloadSession, title: t('tab.restartSession'), testId: 'tab-sheet-reload-session' }));
 
@@ -274,6 +279,11 @@ export function buildTabSheetEntries(m: TabSheetModel): SheetEntry[] {
         id: 'copy-link', label: t(m.tab.copyLinkIsTabOfPage ? 'tab.menu.copyTabLink' : 'tab.menu.copyLink'), icon: Link2,
         onSelect: m.tab.copyLink, title: t('tab.copyLink'), testId: 'tab-sheet-copy-link',
       }));
+    }
+    // Inside the level, never on the first one: it is rare and cannot be undone.
+    if (m.deleteChat) {
+      tabRows.push(divider('d-delete'));
+      tabRows.push(action({ id: 'delete-chat', label: t('deleteChat.menu'), icon: Trash2, onSelect: m.deleteChat, danger: true, testId: 'tab-sheet-delete-chat' }));
     }
     out.push({ kind: 'level', id: 'tab', label: t('tabSheet.level.tab'), icon: PanelTop, children: tabRows });
   }

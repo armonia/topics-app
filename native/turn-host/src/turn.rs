@@ -41,7 +41,7 @@ pub enum Control {
     Steer(Value),
     /// The swap freezer stopped the command with this pid: hold its deadline.
     Freeze(u64),
-    Thaw(u64, u64),
+    Thaw(u64, u64, String),
 }
 
 /// The journal sink of one turn: gets each event whole.
@@ -89,9 +89,9 @@ impl Ctl {
                     let _ = tx.send(crate::bash::CmdControl::Freeze(pid));
                 }
             }
-            Control::Thaw(pid, ms) => {
+            Control::Thaw(pid, ms, why) => {
                 if let Some(tx) = &self.cmd_tx {
-                    let _ = tx.send(crate::bash::CmdControl::Thaw(pid, ms));
+                    let _ = tx.send(crate::bash::CmdControl::Thaw(pid, ms, why));
                 }
             }
         }
@@ -445,6 +445,9 @@ async fn agent_loop(
                 let mut denied: Option<String> = (!search && !crate::mcp::tool_allowed(spec, name)).then(|| format!("tool not available to this sub-agent: {name}")).or_else(|| tools::denied_by_autonomy(name, &autonomy).map(str::to_string));
                 if denied.is_none() && name == "bash" {
                     denied = ctl.pumped(gate.bash(&t["input"], &autonomy, bash_cwd(&t["input"], Path::new(&workspace)), &created)).await.unwrap_or_else(|e| Some(e.to_string()));
+                }
+                if denied.is_none() && matches!(name, "write_file" | "edit_file") {
+                    denied = gate.file_write(&t["input"], Path::new(&workspace));
                 }
                 let hooked = denied.is_none() && !hooks::is_route_hooked(name);
                 let pre = if hooked {

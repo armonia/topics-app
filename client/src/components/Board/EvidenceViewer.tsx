@@ -8,6 +8,7 @@ import { MODAL_LAYER } from '../../lib/modalStyles';
 import { getMediaUrl } from '../../lib/api';
 import { isVideoPath } from '../../lib/mediaKind';
 import type { EvidenceSlide } from './taskMedia';
+import '../../lib/i18n-card-words';
 
 const MAX_SCALE = 8;
 

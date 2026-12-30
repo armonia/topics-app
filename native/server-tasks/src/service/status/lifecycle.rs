@@ -7,6 +7,7 @@ use topics_server_core::rusqlite::types::Value as Sql;
 
 use super::{reread, required, sql_text, waits};
 use crate::api::*;
+use crate::ports::Ports;
 use crate::pure::board_parking::{parse_wait_until, wait_reason_key, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, WAIT_UNTIL_MAX_MINUTES};
 use crate::pure::js_text;
 use crate::service::core::*;
@@ -196,14 +197,97 @@ pub(crate) fn release(svc: &TaskService, args: &Value) -> Result<Task> {
     reread(svc, task_id)
 }
 
-/// The branch of the worktree of a card, when it carries commits of its own.
-fn branch_ahead(svc: &TaskService, task_id: &str, row: &Row) -> Option<String> {
-    let topic = truthy_text(row, "assigned_topic_id")?;
-    svc.ports.branch_ahead(task_id, text(row, "project_id").as_deref(), &topic)
+/// What names the worktree of a card about to wait, and whether it still can.
+#[derive(Clone)]
+pub struct WaitSeat {
+    task_id: String,
+    project_id: Option<String>,
+    topic_id: Option<String>,
+    status: String,
+    held: bool,
+    archived: bool,
 }
 
-pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value) -> Result<Task> {
+/// The branch of a [`WaitSeat`], when it carries commits of its own.
+pub struct WaitBranch {
+    seat: WaitSeat,
+    branch: Option<String>,
+}
+
+impl WaitSeat {
+    fn of(svc: &TaskService, task_id: &str, row: &Row) -> Result<Self> {
+        Ok(Self {
+            task_id: task_id.into(),
+            project_id: text(row, "project_id"),
+            topic_id: truthy_text(row, "assigned_topic_id"),
+            status: text(row, "status").unwrap_or_default(),
+            held: topics_server_core::step_owners::is_held(svc.db, task_id)?,
+            archived: truthy(row, "archived"),
+        })
+    }
+
+    /// Asks git, for seconds on a busy machine: never while holding the database.
+    pub fn ask_branch(self, ports: &dyn Ports) -> WaitBranch {
+        let topic = self.topic_id.as_deref().filter(|_| self.status != "done");
+        let branch = topic.and_then(|topic| ports.branch_ahead(&self.task_id, self.project_id.as_deref(), topic));
+        WaitBranch { seat: self, branch }
+    }
+}
+
+pub(crate) fn wait_seat(svc: &TaskService, task_id: &str) -> Result<WaitSeat> {
+    WaitSeat::of(svc, task_id, &required(svc, task_id)?)
+}
+
+/// The outer error is the service's. The inner one wrote nothing: the card works in another
+/// chat or project now, and its branch is to be asked again.
+pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value, asked: &WaitBranch) -> Result<std::result::Result<Task, WaitSeat>> {
     let task_id = said(args, "taskId").unwrap_or("");
+    let row = required(svc, task_id)?;
+    let (now, before) = (WaitSeat::of(svc, task_id, &row)?, &asked.seat);
+    // Somebody moved or archived the card, or took it from its agent, while git answered: that
+    // came last and stays. A card already in a person's hands before is put to wait as asked.
+    let taken = now.held && !before.held;
+    if taken || now.archived != before.archived || now.status != before.status || (now.topic_id.is_none() && before.topic_id.is_some()) {
+        return mapping::row_to_task(svc, &row).map(Ok);
+    }
+    if (&now.project_id, &now.topic_id) != (&before.project_id, &before.topic_id) {
+        return Ok(Err(now));
+    }
+    put_to_wait(svc, args, task_id, asked.branch.as_deref()).map(Ok)
+}
+
+/// A wait nobody wrote is not over: a reduced database has no `mail_waits`.
+fn mail_wait_over(svc: &TaskService, wait_id: &str) -> Result<bool> {
+    if one(svc.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mail_waits'", &[])?.is_none() {
+        return Ok(false);
+    }
+    Ok(one(svc.db, "SELECT 1 FROM mail_waits WHERE id = ? AND status != 'open'", &[&wait_id])?.is_some())
+}
+
+/// One mail wait per card: the wake of a wait finds only a card parked on it, so parking a held
+/// card on a second wait would lose the mail of the first. Refuses, naming the wait that holds it.
+fn refuse_second_mail_wait(svc: &TaskService, task_id: &str, wait_id: &str) -> Result<()> {
+    if one(svc.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mail_waits'", &[])?.is_none() {
+        return Ok(());
+    }
+    let held = one(
+        svc.db,
+        "SELECT mw.id, mw.from_match, mw.mailbox, mw.expires_at FROM tasks JOIN mail_waits mw ON tasks.wait_reason = 'mail-wait:' || mw.id \
+         WHERE tasks.id = ? AND mw.owner_kind = 'card' AND mw.owner_id = tasks.id AND mw.id != ? AND (mw.status = 'open' OR mw.wake_state = 'pending')",
+        &[&task_id, &wait_id],
+    )?;
+    let Some(held) = held else { return Ok(()) };
+    let of = |key: &str| text(&held, key).unwrap_or_default();
+    Err(TaskError::new(
+        "already_waiting",
+        format!(
+            "the card already waits for a mail from {} on {} (wait {}, until {}): one mail wait per card. Ask for the next one when this one wakes the card, or cancel it first.",
+            of("from_match"), of("mailbox"), of("id"), of("expires_at"),
+        ),
+    ))
+}
+
+fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&str>) -> Result<Task> {
     let by = said(args, "by").unwrap_or("agent");
     let reason = said(args, "reason");
     let row = required(svc, task_id)?;
@@ -221,12 +305,17 @@ pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value) -> Result<Task> {
     let detail = js_text::trim(reason.unwrap_or("")).to_string();
     // A wait for a mail is parked on the wait itself, up to its own deadline.
     if let (Some(mail), Some(until)) = (said(args, "mailWaitId").filter(|m| !m.is_empty()), said(args, "until").filter(|u| !u.is_empty())) {
+        // While git answered the mail may have come and its wake found no card parked: parked
+        // now, the card would sleep until the deadline.
+        if mail_wait_over(svc, mail)? {
+            return Err(TaskError::new("wait_over", format!("the mail wait {mail} is no longer open")));
+        }
+        refuse_second_mail_wait(svc, task_id, mail)?;
         let ts = svc.ports.now();
         let until_ms = ms_of(until).ok_or_else(|| invalid("until is not a date"))?;
         let head = if detail.is_empty() { "In attesa di una mail" } else { &detail };
         let content = format!("{head}. La card resta ferma fino all'arrivo della mail o alla scadenza ({until}), senza turni a vuoto.");
         note(svc, task_id, by, content.clone(), true);
-        let branch = branch_ahead(svc, task_id, &row);
         run(
             svc.db,
             "UPDATE tasks SET assigned_topic_id = NULL, assigned_agent_id = NULL, dispatch_attempts = MAX(dispatch_attempts - 1, 0), \
@@ -281,7 +370,6 @@ pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value) -> Result<Task> {
     let tail = if streak > 1 { format!(" (attesa {streak}).") } else { ".".to_string() };
     let content = format!("{head}Rilascio lo slot, il task torna in coda e riprovo tra circa {minutes} min{tail}");
     note(svc, task_id, by, content.clone(), true);
-    let branch = branch_ahead(svc, task_id, &row);
     let wake = js::iso_time(now_ms + minutes * 60_000);
     let key_value = sql_text((!key.is_empty()).then_some(key.as_str()));
     let branch_value = sql_text(branch);

@@ -4,13 +4,15 @@
  * view has to say on the right. Two views of one board read one header.
  */
 import type { ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Inbox, SquareKanban } from 'lucide-react';
+import { Inbox, SquareKanban } from 'lucide-react';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useT } from '../../hooks/useT';
 import { STATUS_LABEL } from '../../lib/board';
 import type { WorkflowColumn } from '../../../../shared/workflow';
 import { StatusIcon } from './atoms';
 import type { BoardLane } from './boardLanes';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /** A board with no folder (a virtual board, or cards with no project) gets a neutral glyph, so headers stay aligned. */
 export function ProjectGlyph({ projectId, path }: { projectId: string; path?: string | null }) {
@@ -36,7 +38,6 @@ interface Props {
 
 export function ProjectGroupHeader({ projectId, name, path, collapsed, onToggle, children, testId, icon }: Props) {
   const tr = useT();
-  const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
     <header className="flex min-w-0 items-center gap-2" data-testid={testId}>
       <button
@@ -46,7 +47,7 @@ export function ProjectGroupHeader({ projectId, name, path, collapsed, onToggle,
         title={tr(collapsed ? 'board.group.expand' : 'board.group.collapse', { name })}
         className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-app-hover"
       >
-        <Chevron className="h-3.5 w-3.5 shrink-0 text-app-text-muted" aria-hidden />
+        <FoldArrow open={!collapsed} className="text-app-text-muted" />
         {icon === undefined ? <ProjectGlyph projectId={projectId} path={path} /> : icon}
         <h3 className="min-w-0 truncate text-compact font-semibold text-app-text-heading">{name}</h3>
       </button>

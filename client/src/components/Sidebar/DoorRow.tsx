@@ -22,7 +22,7 @@ import { useT } from '@/hooks/useT';
 import { useMobile } from '@/hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
-import { sidebarRowCard, ROW_CARD, ROW_ACTIONS, ROW_ACTION_BOX, ROW_PX, ROW_H, ROW_INSET, NAV_TILE } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_CARD, ROW_ACTIONS, ROW_ACTION_BOX, ROW_PX, ROW_ONE, ROW_INSET, NAV_TILE } from '@/lib/selectionStyles';
 import { TabStateRail } from './TabStateRing';
 import { RowMenuItem } from './RowMenuItem';
 import { ElsewhereGlyph } from './ElsewhereGlyph';
@@ -91,8 +91,8 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
         setMenu({ x: e.clientX, y: e.clientY });
       }}
       className={tile
-        ? `group relative ${ROW_CARD} ${NAV_TILE} cursor-default outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${sidebarRowCard({ focused, tab: open ? 'open' : 'closed', inline: true })}`
-        : `group ${ROW_CARD} flex flex-shrink-0 cursor-default items-center gap-2 leading-none ${ROW_PX} ${ROW_H} select-none outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+        ? `group relative ${ROW_CARD} ${NAV_TILE} cursor-default ${sidebarRowCard({ focused, tab: open ? 'open' : 'closed', inline: true })}`
+        : `group ${ROW_CARD} flex flex-shrink-0 cursor-default items-center gap-2 leading-none ${ROW_PX} ${ROW_ONE} select-none ${
           sidebarRowCard({ focused, tab: open ? 'open' : 'closed' })
         }`}
       style={tile ? undefined : { width: `calc(100% - ${ROW_INSET * 2}px)` }}

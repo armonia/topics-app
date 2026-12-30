@@ -23,6 +23,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2, Music4, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { Topic } from '../../types';
+import '../../lib/i18n-card-words';
 
 /** The same key shape the task drawer uses (`board:taskDetailWide`): two
  *  drawers, two memories, so widening the chat does not widen the review. */

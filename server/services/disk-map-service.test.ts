@@ -5,7 +5,7 @@
  * @covers SYSTEM-DISK-11
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { catalogClosed, catalogRoots, catalogSkipped } from "../lib/disk-map-catalog";
@@ -367,7 +367,7 @@ describe("a round on a real Mac", () => {
     expect(map.due()).toBe(true);
   });
 
-  test("waits between two pieces while the computer is hot", async () => {
+  test("rests longer between two pieces on a hot computer, and still ends", async () => {
     let hot = false;
     const waits: number[] = [];
     const seen: boolean[] = [];
@@ -375,16 +375,58 @@ describe("a round on a real Mac", () => {
       hot: () => hot,
       sleep: async (ms) => {
         waits.push(ms);
-        // Hot at the second breath, cool again after two long waits.
+        // Hot from the second breath to the end.
         if (waits.length === 2) hot = true;
         if (ms > 1000) seen.push((await map.state()).paused);
-        if (seen.length === 2) hot = false;
       },
     });
     await map.measure();
-    expect(seen).toEqual([true, true]);
+    expect(seen).toEqual([true, true, true, true]);
     expect(calls).toEqual(["read /big", "read /big", "read /big", "weigh /big", "read /next", "weigh /next"]);
     expect(await map.state()).toMatchObject({ paused: false, measuring: false });
+  });
+
+  test("a round cut by a restart goes on from where it was", async () => {
+    const dataDir = fresh();
+    const began = Date.parse("2026-01-01T00:00:00Z");
+    let time = began;
+    const plans: RoundPlan[] = [];
+    const start = (hot: boolean) => service({
+      dataDir,
+      now: () => time,
+      hot: () => hot,
+      sleep: async () => {},
+      roots: () => [{ use: "apps", path: "/a" }, { use: "apps", path: "/b" }],
+      scanner: runOf(() => node("x", GB), plans),
+      volumes: disk(5 * GB),
+    });
+    await start(false).measure();
+    expect(start(false).due()).toBe(false);
+
+    // As a server that ended after the first folder leaves it.
+    const file = join(dataDir, "disk-map.json");
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    delete saved.roots["/b"];
+    const cut = JSON.stringify({ ...saved, underWay: true, measuredAt: null });
+    writeFileSync(file, cut);
+    time += 3 * HOUR;
+    const resumed = start(true);
+    expect(resumed.due()).toBe(true);
+    await resumed.measure();
+    await resumed.measure();
+    expect(plans.map((p) => p.since)).toEqual([undefined, began, undefined]);
+
+    writeFileSync(file, cut);
+    const once = start(true);
+    await once.measure();
+    const times = (await once.state()).volumes[0]!.uses[0]!.folders.map((f) => [f.path, f.measuredAt]).sort();
+    expect(times).toEqual([["/a", new Date(began).toISOString()], ["/b", new Date(time).toISOString()]]);
+    expect((await once.state()).measuredAt).toBe(new Date(began).toISOString());
+
+    writeFileSync(file, cut);
+    time += 24 * HOUR;
+    expect(start(true).due()).toBe(false);
+    expect(start(false).due()).toBe(true);
   });
 
   test("a stopped round ends at the next piece, also while it waits, and is not a whole measure", async () => {

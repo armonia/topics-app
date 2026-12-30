@@ -13,6 +13,19 @@ fn main() {
         println!("{}", topics_server_rs::program::identity());
         return;
     }
+    // The same check as `server/sidecar-entry.ts`, which CI runs on the shipped
+    // program: the git code is linked in and reads the checkout it stands in.
+    if std::env::args().nth(1).as_deref() == Some("--native-selftest") {
+        let here = std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+        match topics_server_files::git_head_commit_id(here.clone()) {
+            Some(commit) => println!("native ok {} {commit}", topics_server_files::native_version()),
+            None => {
+                eprintln!("native selftest failed: HEAD not found in {here}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     // The process of one round of the disk map: nothing of the server starts.
     if std::env::args().nth(1).as_deref() == Some(topics_server_fleet::nodes::disk_map::round::ROUND_FLAG) {
         if let Err(error) = topics_server_fleet::nodes::disk_map::round::run_child() {
@@ -21,6 +34,17 @@ fn main() {
         }
         return;
     }
+    // The Topics tools of an agent's CLI, over stdio: the same program stands in
+    // for `bun run topics-mcp-bridge` where there is no Bun (the installed app).
+    if std::env::args().nth(1).as_deref() == Some(topics_server_app::MCP_BRIDGE_FLAG) {
+        if let Err(error) = run_mcp_bridge(std::env::args().skip(2).collect()) {
+            eprintln!("[topics-mcp] {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    // A paired node's service outranks the work it runs (`server/lib/low-priority.ts`).
+    topics_server_shared::server::low_priority::raise_node_service();
     // Before anybody opens a database.
     topics_server_rs::memory::give_sqlite_the_allocator();
     // Before the runtime: it changes the environment, which no thread may be reading.
@@ -28,6 +52,8 @@ fn main() {
         topics_server_rs::boot::prepare_environment();
     }
     topics_server_rs::memory::start();
+    // `gh` and git's remote calls get the token the server holds, so they stop opening the Keychain.
+    topics_server_core::github_token::enable();
     let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -40,4 +66,11 @@ fn main() {
         eprintln!("[front] {error}");
         std::process::exit(1);
     }
+}
+
+/// One thread: a bridge lives beside every chat.
+fn run_mcp_bridge(args: Vec<String>) -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    let root = std::env::var_os("TOPICS_FRONT_ROOT").map(std::path::PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+    runtime.block_on(topics_server_app::run_mcp_bridge(root, args))
 }

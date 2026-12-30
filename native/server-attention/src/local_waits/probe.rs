@@ -1,6 +1,7 @@
 //! `server/local-waits/probe.ts`: one look at a file, a process or a launchd job.
 //! A look that could not be taken is never "happened": the wait goes on.
 
+use topics_server_core::github_token::{self, Auth};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::Duration;
@@ -79,18 +80,30 @@ impl LocalProbes for SystemProbes {
 
     fn run<'a>(&'a self, argv: &'a [&'a str]) -> BoxFuture<'a, Ran> {
         Box::pin(async move {
-            let mut command = tokio::process::Command::new(argv[0]);
-            command.args(&argv[1..]).current_dir("/").stdin(std::process::Stdio::null()).kill_on_drop(true);
-            match tokio::time::timeout(RUN_CEILING, command.output()).await {
-                Ok(Ok(done)) => Ran {
-                    code: done.status.code().unwrap_or(137),
-                    out: String::from_utf8_lossy(&done.stdout).into_owned(),
-                    err: String::from_utf8_lossy(&done.stderr).into_owned(),
-                },
-                Ok(Err(error)) => Ran { code: 127, out: String::new(), err: error.to_string() },
-                Err(_) => Ran { code: 137, out: String::new(), err: format!("killed after {} s", RUN_CEILING.as_secs()) },
+            let auth = github_token::auth_for_async(argv).await;
+            if matches!(auth, Auth::Locked) {
+                return Ran { code: github_token::LOCKED_CODE as i32, out: String::new(), err: github_token::LOCKED_WHY.into() };
+            }
+            let done = run_with(argv, &auth).await;
+            match github_token::retry_async(argv, &auth, i64::from(done.code), &done.err).await {
+                Some(next) => run_with(argv, &next).await,
+                None => done,
             }
         })
+    }
+}
+
+async fn run_with(argv: &[&str], auth: &Auth) -> Ran {
+    let mut command = tokio::process::Command::new(argv[0]);
+    command.args(&argv[1..]).current_dir("/").stdin(std::process::Stdio::null()).kill_on_drop(true).envs(auth.env());
+    match tokio::time::timeout(RUN_CEILING, command.output()).await {
+        Ok(Ok(done)) => Ran {
+            code: done.status.code().unwrap_or(137),
+            out: String::from_utf8_lossy(&done.stdout).into_owned(),
+            err: String::from_utf8_lossy(&done.stderr).into_owned(),
+        },
+        Ok(Err(error)) => Ran { code: 127, out: String::new(), err: error.to_string() },
+        Err(_) => Ran { code: 137, out: String::new(), err: format!("killed after {} s", RUN_CEILING.as_secs()) },
     }
 }
 

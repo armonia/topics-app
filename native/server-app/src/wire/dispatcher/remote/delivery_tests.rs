@@ -189,3 +189,52 @@ fn a_delivery_with_no_checkout_to_measure_is_never_green_and_says_so_on_the_card
     let notes: i64 = db.query_row("SELECT count(*) FROM task_comments WHERE task_id = 'card' AND content LIKE 'misura prima della review fallita%'", [], |r| r.get(0)).unwrap();
     assert_eq!(notes, 1);
 }
+
+#[test]
+fn a_node_delivery_that_touches_the_interface_goes_to_the_prover() {
+    let world = World::new();
+    let (commit, bundle) = world.node_bundle("topics/ui", "Panel.tsx", "export const Panel = () => null;\n");
+    world.plant("topics/ui", bundle);
+    world.record("topics/ui", &commit);
+
+    // The floor the prover waits on, open: nothing samples the memory here, so it would stay on its
+    // first reading for minutes, and how full the disk of the test runner is must not decide.
+    world.app.services.swap(Arc::new(topics_server_fleet::nodes::mem_signal::MemSignal::new(false, None, None)));
+    let db = Connection::open(topics_server_db::database_file_path(&world.app.ctx.data_dir, false)).unwrap();
+    db.execute_batch("INSERT OR IGNORE INTO app_settings (id) VALUES (1); UPDATE app_settings SET worktree_disk_floor_gb = 1").unwrap();
+
+    // The project has no start command: the preparation ends with no picture and the branch stays.
+    let tip = answer(super::prove_delivery(&world.app, "card", "topics/ui").expect("a prover")).unwrap();
+    assert_eq!(tip, None);
+    assert_eq!(git(&world.project(), &["rev-parse", "topics/ui"]), commit);
+    // Written only when a checkout was lent and the preparation in it is over.
+    let said: Vec<String> = db
+        .prepare("SELECT content FROM task_comments WHERE task_id = 'card' AND author = 'verifier'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(matches!(&said[..], [one] if one.contains("chiusa dopo la prova visiva")), "{said:?}"); // allow-italian: note on the card
+    // The borrowed checkout went back.
+    assert_eq!(git(&world.project(), &["worktree", "list"]).lines().count(), 1);
+}
+
+/// The preview of a delivered card photographs the checkout lent to its proof.
+#[test]
+fn a_lent_checkout_answers_as_the_worktree_of_a_card_that_has_none() {
+    use topics_server_landing::github::node_delivery_proof::{PreviewWorktree, WorktreeLending};
+    use topics_server_review::ports::preview::PreviewHost;
+
+    let world = World::new();
+    let host = world.app.services.get::<crate::wire::review::ReviewHost>();
+    let own = || answer(PreviewHost::worktree_of(&*host, "card")).unwrap();
+    assert!(own().is_none());
+    let loan = world.app.services.get::<WorktreeLending>().lend(
+        "card",
+        PreviewWorktree { id: "node-proof-card".into(), abs_path: world.project(), branch_name: "topics/ui".into(), project_id: "p".into() },
+    );
+    assert_eq!(own().map(|wt| (wt.id, wt.mode)), Some(("node-proof-card".into(), "branch".into())));
+    drop(loan);
+    assert!(own().is_none());
+}

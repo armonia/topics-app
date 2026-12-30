@@ -11,6 +11,8 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { SIDEBAR_SELECTOR } from "./helpers/surfaces";
+import { attentionUpdated, stageAttention } from "./helpers/attention";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 
 hermetic(test);
 
@@ -49,6 +51,7 @@ test.describe("sidebar error preview", () => {
 
   async function shootRow(page: Page, width: number, height: number, name: string) {
     await page.setViewportSize({ width, height });
+    const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
     await page.goto("/");
     const sidebar = page.locator(SIDEBAR_SELECTOR);
     await sidebar.waitFor({ state: "attached", timeout: 20_000 });
@@ -57,6 +60,8 @@ test.describe("sidebar error preview", () => {
     const row = page.getByRole("treeitem", { name: topicName });
     await expect(row).toBeVisible({ timeout: 10_000 });
     const preview = row.locator('[data-testid="topic-preview"]');
+    // The last message is on the row while nobody has read it.
+    await stageAttention(ws, attentionUpdated(`topic:${topicId}`, { state: "finished", unread: 1 }));
     await expect(preview).toBeVisible({ timeout: 10_000 });
     await expect(preview).toHaveText(SENTENCE);
     await expect(preview).not.toContainText("{");

@@ -1,10 +1,21 @@
 ### Requirement: TOPIC-FOLDER-03 - Folders of the person organise the sidebar
 
-A folder SHALL be an entity of its own (name, colour, icon, parent, position) with no directory on disk, separate from the merged-board link. It SHALL hold projects and chats with no project, at most two folder levels deep, never inside itself; the server SHALL refuse the rest. "New folder" and "Move to…" SHALL be in the menu of a project and of a folder, and a row or folder SHALL also be draggable; every move SHALL offer Undo. Order and open or closed SHALL be stored on the server. A pinned project SHALL also show in its folder. A closed folder SHALL say how many of its chats wait for an answer and how many work, all levels summed. Deleting a folder SHALL move what it holds one level up. Command K SHALL find a folder and say which folder a project is in. The name given to a project SHALL be shown everywhere. The old container projects (a directory holding only README.md, no git, no chat, no card, with projects under it) SHALL become folders once, leaving the directories on disk. That conversion SHALL close their windows, pass their pin to the folder, keep their visibility, and first keep a copy of projects, pins and windows to go back to. A folder SHALL be seen by the rule of a project (organisation, owner, private), and a private folder SHALL hide what is inside it. A folder SHALL be pinnable, its pin a shortcut that opens it, and Command K or that shortcut SHALL open a shut column to show it.
+A folder SHALL be an entity of its own (name, colour, icon, parent, position) with no directory on disk, separate from the merged-board link. It SHALL hold projects and chats with no project, at most two folder levels deep, never inside itself; the server SHALL refuse the rest. "New folder" and "Move to…" SHALL be in the menu of a project and of a folder, and a row or folder SHALL also be draggable; every move SHALL offer Undo. Order and open or closed SHALL be stored on the server. A pinned project SHALL also show in its folder. A closed folder SHALL say how many of its chats wait for an answer and how many work, all levels summed. A folder's row SHALL have the shape of a project's (LAYOUT-47, LAYOUT-48): the arrow first, the counts in round pills, its one state at the end; closed it SHALL wear the colour of the most urgent state inside, open it SHALL stay plain and keep the number. An open folder SHALL be drawn as one card around everything it holds, a folder inside a folder included; shut, it SHALL have no ground. A new folder SHALL be offered a colour already picked, the one its neighbours use least, never amber or red, which are states of a row; the person SHALL be able to change it or take it away. Deleting a folder SHALL move what it holds one level up. Command K SHALL find a folder and say which folder a project is in. The name given to a project SHALL be shown everywhere. The old container projects (a directory holding only README.md, no git, no chat, no card, with projects under it) SHALL become folders once, leaving the directories on disk. That conversion SHALL close their windows, pass their pin to the folder, keep their visibility, and first keep a copy of projects, pins and windows to go back to. A folder SHALL be seen by the rule of a project (organisation, owner, private), and a private folder SHALL hide what is inside it. A folder SHALL be pinnable, its pin a shortcut that opens it, and Command K or that shortcut SHALL open a shut column to show it.
 
 #### Scenario: Created from a menu
 - **WHEN** the person picks "New folder" on a project and names it
 - **THEN** a folder holding that project SHALL appear and no project SHALL be registered
+
+#### Scenario: A colour is already picked
+- **GIVEN** a folder made without touching its colour
+- **WHEN** a second folder is made beside it, the colour untouched too
+- **THEN** both SHALL have a colour, not the same one
+
+#### Scenario: Open folders wrap what they hold
+- **GIVEN** a folder with a project and an open folder inside
+- **WHEN** both folders are open
+- **THEN** each SHALL paint one card around its header and all its rows
+- **AND** shutting the inner one SHALL leave its header with no ground
 
 #### Scenario: A third level
 - **WHEN** a folder is created or moved where it would be at the third level

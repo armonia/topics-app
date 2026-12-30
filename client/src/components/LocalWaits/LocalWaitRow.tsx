@@ -2,18 +2,12 @@
 import { Clock, X } from 'lucide-react';
 import { Button } from '../../ui/primitives/Button';
 import { useLocale, useT } from '../../hooks/useT';
-import type { LocalWaitView } from '../../state/localWaits';
+import { localWaitSubject, type LocalWaitView } from '../../state/localWaits';
 
 function stamp(iso: string, locale: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date);
-}
-
-function subjectKey(wait: LocalWaitView): string {
-  if (wait.kind !== 'file') return `localWait.${wait.kind}`;
-  if (wait.contains !== null) return 'localWait.contains';
-  return wait.onChange ? 'localWait.changes' : 'localWait.exists';
 }
 
 export function LocalWaitRow({ wait, onCancel, cancelling }: { wait: LocalWaitView; onCancel: (id: string) => void; cancelling: boolean }) {
@@ -24,7 +18,7 @@ export function LocalWaitRow({ wait, onCancel, cancelling }: { wait: LocalWaitVi
       <Clock size={14} className="mt-0.5 flex-shrink-0 text-app-text-muted" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="break-words text-app-text" data-testid="local-wait-text">
-          {tr(subjectKey(wait), { target: wait.target, text: wait.contains ?? '' })}
+          {tr(localWaitSubject(wait), { target: wait.target, text: wait.contains ?? '' })}
         </p>
         <p className="break-words text-app-text-secondary">{tr('localWait.times', { since: stamp(wait.since, locale), expires: stamp(wait.expiresAt, locale) })}</p>
       </div>

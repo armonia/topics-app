@@ -3,7 +3,7 @@
     "default/darwin": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1414,7 +1414,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1524,7 +1524,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1782,7 +1782,7 @@
       },
       {
         "name": "review_task",
-        "description": "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs.",
+        "description": "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs. If after the diff and the acceptance bar only checks are still running, call wait_for_pr with until=checks_done and end your turn: never sleep or wait repeatedly. To run a single test file of the branch, use the review-test command, if present on this machine.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -3027,7 +3027,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -3071,7 +3071,7 @@
     "default/win32": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4444,7 +4444,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4554,7 +4554,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4812,7 +4812,7 @@
       },
       {
         "name": "review_task",
-        "description": "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs.",
+        "description": "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs. If after the diff and the acceptance bar only checks are still running, call wait_for_pr with until=checks_done and end your turn: never sleep or wait repeatedly. To run a single test file of the branch, use the review-test command, if present on this machine.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6057,7 +6057,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -6101,7 +6101,7 @@
     "dispatch/darwin": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7186,7 +7186,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7296,7 +7296,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -8579,7 +8579,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -8623,7 +8623,7 @@
     "dispatch/win32": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9670,7 +9670,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9780,7 +9780,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -11063,7 +11063,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -11107,7 +11107,7 @@
     "codex-dispatch/darwin": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12192,7 +12192,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12302,7 +12302,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -13501,7 +13501,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",
@@ -13545,7 +13545,7 @@
     "codex-dispatch/win32": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14592,7 +14592,7 @@
       },
       {
         "name": "cancel_mail_wait",
-        "description": "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
+        "description": "Withdraw a wait made with wait_for_mail: no wake follows. A chat's wait also after it completed, while its message has not reached the chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14702,7 +14702,7 @@
       },
       {
         "name": "cancel_local_wait",
-        "description": "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+        "description": "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -15901,7 +15901,7 @@
           "properties": {
             "topic_id": {
               "type": "string",
-              "description": "Chat topic id to read."
+              "description": "Chat topic id to read (its first 8 characters work)."
             },
             "limit": {
               "type": "number",

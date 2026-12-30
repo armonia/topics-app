@@ -9,8 +9,10 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { createRequire } from "module";
-import { homedir, tmpdir } from "os";
+import { homedir, loadavg, tmpdir } from "os";
 import { join } from "path";
+import { machineCores } from "../lib/machine-cores";
+import { turnCeilingDefaults } from "../services/turn-ceiling";
 import { captureConsole, findInspectorSocket, type ConsoleCapture } from "./ios-inspector";
 
 export type PhoneBackend = "ios-simulator" | "android-emulator" | "webkit-playwright" | "cloud";
@@ -35,6 +37,8 @@ export interface PhoneEnv {
   /** Page console of the iOS Simulator through its Web Inspector (macOS only). Absent = system log only. */
   inspectConsole?: (udid: string, opts: { url?: string; seconds: number; reload: boolean }) => Promise<ConsoleCapture>;
   sleep: (seconds: number) => Promise<void>;
+  /** 1-minute load divided by the cores, or null when not measured. */
+  loadPerCore: () => number | null;
   now: () => number;
 }
 
@@ -78,6 +82,38 @@ export async function pickBackend(env: PhoneEnv, wanted: string | undefined, dev
 
 function webkitMissing(): string {
   return "No phone backend available: Playwright WebKit is not installed here. Install it once with `bunx playwright install webkit`, or use backend cloud.";
+}
+
+// ---------- Machine load ----------
+
+/** The load over which self-started turns wait: a whole iPhone booting waits for the same room. */
+const BUSY_LOAD_PER_CORE = turnCeilingDefaults(1).loadCeilingPct / 100;
+/** How long a simulator asked by name waits for the load to drop. */
+export const MAX_LOAD_WAIT_SECONDS = 120;
+const LOAD_POLL_SECONDS = 5;
+
+const isBusy = (env: PhoneEnv) => (env.loadPerCore() ?? 0) > BUSY_LOAD_PER_CORE;
+
+/** Actions that boot the simulator when it is off. */
+const BOOTING_ACTIONS: PhoneAction[] = ["open", "screenshot", "console", "record_start"];
+
+/**
+ * Booting the simulator took a loaded Mac from 100 to 487 of load. So on a busy
+ * machine `auto` answers with WebKit, and a simulator asked by name (or with no
+ * WebKit to fall back on) waits for room, up to a cap.
+ */
+async function makeRoom(env: PhoneEnv, action: PhoneAction, wanted: string | undefined): Promise<{ backend: PhoneBackend; note: string } | { error: string }> {
+  const go = { backend: "ios-simulator" as const, note: "" };
+  if (!BOOTING_ACTIONS.includes(action) || !isBusy(env) || (await findDevice(env))?.state === "Booted") return go;
+  const load = () => `load ${(env.loadPerCore() ?? 0).toFixed(1)} per core, limit ${BUSY_LOAD_PER_CORE}`;
+  if ((!wanted || wanted === "auto") && (await env.hasPlaywrightWebkit())) {
+    return { backend: "webkit-playwright", note: `The Mac is busy (${load()}): the iOS Simulator was not started, WebKit was used instead. Ask backend ios-simulator to wait for it.\n` };
+  }
+  for (let waited = 0; waited < MAX_LOAD_WAIT_SECONDS; waited += LOAD_POLL_SECONDS) {
+    await env.sleep(LOAD_POLL_SECONDS);
+    if (!isBusy(env)) return go;
+  }
+  return { error: `the Mac is still busy after ${MAX_LOAD_WAIT_SECONDS}s (${load()}), so the iOS Simulator was not started. Retry later, or use backend webkit-playwright.` };
 }
 
 // ---------- iOS Simulator ----------
@@ -138,6 +174,8 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
     if (d) await env.run(["xcrun", "simctl", "shutdown", d.udid]);
     return { text: "Simulator shut down." };
   }
+  // Stopping a recording needs no device: never boot one for it.
+  if (action === "record_stop") return stopRecording(env, "ios");
   const udid = await ensureBooted(env);
   const shot = async () => {
     const file = join(env.mediaDir, `phone-ios-${stamp(env)}.png`);
@@ -171,8 +209,7 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
     writeFileSync(recordingFile(env, "ios"), JSON.stringify({ pid, file }));
     return { text: `Recording started (stops by itself after ${cap}s, cap ${MAX_RECORD_SECONDS}s: a heavy game heats the machine).` };
   }
-  // record_stop
-  return stopRecording(env, "ios");
+  throw new Error(`unknown action ${action}`);
 }
 
 const consoleFile = (env: PhoneEnv) => join(env.stateDir, "phone-ios-console.txt");
@@ -308,10 +345,16 @@ async function webkitAction(env: PhoneEnv, action: PhoneAction, url: string | un
 export async function phoneTest(env: PhoneEnv, p: { action: PhoneAction; url?: string; device?: string; backend?: string; seconds?: number }): Promise<string> {
   mkdirSync(env.mediaDir, { recursive: true });
   mkdirSync(env.stateDir, { recursive: true });
-  const picked = await pickBackend(env, p.backend, p.device);
+  let picked = await pickBackend(env, p.backend, p.device);
   if (typeof picked !== "string") return `phone_test: ${picked.error}`;
+  let note = "";
   if (picked === "cloud") return `phone_test: ${BACKEND_NOTES.cloud} No cloud provider is configured in this install, so nothing was run.`;
   try {
+    if (picked === "ios-simulator") {
+      const room = await makeRoom(env, p.action, p.backend);
+      if ("error" in room) return `phone_test: ${room.error}`;
+      ({ backend: picked, note } = room);
+    }
     const r = picked === "ios-simulator" ? await iosAction(env, p.action, p.url, p.seconds)
       : picked === "android-emulator" ? await androidAction(env, p.action, p.url)
       : await webkitAction(env, p.action, p.url, p.seconds);
@@ -320,7 +363,7 @@ export async function phoneTest(env: PhoneEnv, p: { action: PhoneAction; url?: s
     // The page the picture shows rides in the result, so the chat can name it on a screenshot or a video too.
     const page = p.action === "open" ? p.url : existsSync(pageFile) ? readFileSync(pageFile, "utf-8") : undefined;
     const media = r.media ? `${page ? `\nPage: ${page}` : ""}\n[media: ${r.media}]` : "";
-    return `${r.text}\n${BACKEND_NOTES[picked]}${media}`;
+    return `${note}${r.text}\n${BACKEND_NOTES[picked]}${media}`;
   } catch (e) {
     return `phone_test (${picked}) failed: ${(e as Error).message}`;
   }
@@ -349,6 +392,8 @@ export function realPhoneEnv(): PhoneEnv {
     mediaDir: join(base, "media", "phone"),
     stateDir: join(base, "phone-sim"),
     now: () => Date.now(),
+    // Windows reports a zero load average: not measured there.
+    loadPerCore: () => { const l = loadavg()[0] ?? 0; return l > 0 ? l / machineCores() : null; },
     run: realRun,
     sleep: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
     inspectConsole: async (udid, opts) => {

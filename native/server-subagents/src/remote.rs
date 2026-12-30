@@ -59,7 +59,19 @@ pub trait RemoteChildren: Send + Sync {
     fn read(&self, row: SubagentRow, since: f64) -> Pending<'_, Result<Value, Refusal>>;
     /// Cancels the run on the node and closes the row, whether the node answers or not.
     fn stop(&self, row: SubagentRow) -> Pending<'_, ()>;
+    /// `send_to_agent` on a child whose run is over: a new run for the same child.
+    /// Answers the node's name.
+    fn follow_up(&self, row: SubagentRow, input: String) -> Pending<'_, Result<(String, Option<String>), Refusal>>;
 }
+
+/// What `read_agent` and `list_agents` say of a child whose node is silent.
+pub fn waiting_for_node(node: &str, since: i64, now: i64) -> String {
+    let minutes = (((now - since) as f64 / 60_000.0).round() as i64).max(0);
+    format!("waiting for the node {node}: silent for {minutes} min, its run may still be going (given up after {} h)", UNREACHABLE_GIVE_UP_MS / 3_600_000)
+}
+
+/// The ceiling on a silent node: until then its child is waiting, not failed.
+pub const UNREACHABLE_GIVE_UP_MS: i64 = 24 * 60 * 60_000;
 
 /// Room for 10 million events in one child's log.
 const SCALE: i64 = 10_000_000;
@@ -165,18 +177,59 @@ impl Subagents {
         Ok(())
     }
 
+    /// A follow-up's run has started: the ended row works again, with what it was asked.
+    pub async fn revive_remote_child(&self, row: &SubagentRow, machine_id: &str, run_id: &str, branch: &str, mandate: &str) -> Result<(), String> {
+        let (id, parent) = (row.id.clone(), row.parent_session_key.clone());
+        let (machine, run, at, mandate, prior) = (machine_id.to_string(), run_id.to_string(), branch.to_string(), mandate.to_string(), row.remote_run_id.clone().unwrap_or_default());
+        let written = self.inner.db.write(move |c| {
+            let tx = c.unchecked_transaction()?;
+            let revived = rows::revive_remote_child(&tx, &Quiet, &id, &machine, &run, &at, &prior);
+            rows::set_remote_mandate(&tx, &id, &mandate);
+            tx.commit()?;
+            Ok(revived)
+        });
+        match written.await {
+            Ok(true) => {}
+            Ok(false) => return Err("the row of the sub-agent was not written".into()),
+            Err(error) => return Err(error.to_string()),
+        }
+        self.inner.server.wait_changed(&parent);
+        self.inner.terminals.broadcast_sessions();
+        Ok(())
+    }
+
+    /// A child given up while its run was still going on the node: the same run is waited for again.
+    pub async fn resume_remote_child(&self, row: &SubagentRow, run_id: &str) -> Result<(), String> {
+        let (id, parent, run) = (row.id.clone(), row.parent_session_key.clone(), run_id.to_string());
+        self.inner.db.write(move |c| {
+            rows::resume_remote_run(c, &Quiet, &id, &run);
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        self.inner.server.wait_changed(&parent);
+        self.inner.terminals.broadcast_sessions();
+        Ok(())
+    }
+
     /// The end of a node child, told once: the row leaves `running` and owes the
     /// result to its parent chat in one write, so neither a restart nor a second
     /// reader of the same report loses or repeats it. `Ok(false)`: it was over already.
-    pub async fn end_remote_child(&self, parent_session_key: &str, state: &str, result: SubAgentResult) -> Result<bool, String> {
+    /// Closed only while the row is still `running` `run_id`: a stop, another check or a
+    /// follow-up may have got there while the node was being asked.
+    pub async fn end_remote_child(&self, parent_session_key: &str, state: &str, run_id: &str, mandate: Option<String>, result: SubAgentResult) -> Result<bool, String> {
         let owed = serde_json::to_value(&result).map_err(|e| e.to_string())?;
         let (id, state, chat) = (result.agent_id.clone(), state.to_string(), parent_session_key.starts_with("topic:"));
-        let turn = result.turn;
+        let (turn, run_id) = (result.turn, run_id.to_string());
         let ended = self.inner.db.write(move |c| {
             let tx = c.unchecked_transaction()?;
             let at = js::iso_time(js::now_ms());
-            let moved = tx.execute("UPDATE subagents SET state = ?, ended_at = ? WHERE id = ? AND state = 'running'", [&state, &at, &id])?;
+            let moved = tx.execute("UPDATE subagents SET state = ?, ended_at = ? WHERE id = ? AND state = 'running' AND remote_run_id = ?", [&state, &at, &id, &run_id])?;
             if moved > 0 {
+                if let Some(mandate) = &mandate {
+                    rows::set_remote_mandate(&tx, &id, mandate);
+                }
+                rows::clear_remote_silent(&tx, &id);
                 rows::mark_turn_reported(&tx, &id, turn, &at);
                 // A terminal parent gets no push: it reads with `read_agent`.
                 if chat {

@@ -4,6 +4,7 @@ import { getMediaUrl } from '../../lib/api';
 import { isPreviewablePath, isVideoPath } from '../../lib/mediaKind';
 import { EvidenceViewer } from './EvidenceViewer';
 import { buildEvidenceSlides, type EvidenceSlide } from './taskMedia';
+import '../../lib/i18n-card-words';
 
 /**
  * The delivery's proof, open at the top of the conversation: as wide as the

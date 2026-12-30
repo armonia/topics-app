@@ -15,12 +15,14 @@ su disco. La memoria NON SHALL crescere con il numero delle cartelle. Un process
 non risponde da dieci minuti SHALL essere chiuso; l'attesa fra due pezzi NON SHALL contare.
 
 Il giro SHALL girare a priorità minima, a pezzi brevi, e NON SHALL partire da solo più di una
-volta al giorno né mentre il computer è carico; fra un pezzo e l'altro SHALL aspettare se il
-computer si scalda e SHALL potersi fermare. Un disco che non risponde NON SHALL fermare il server.
+volta al giorno né mentre il computer è carico; se il computer si scalda SHALL rallentare, con una
+pausa di 30 secondi fra due pezzi, senza fermarsi, e SHALL potersi fermare a richiesta. Un giro tagliato da un
+riavvio del server SHALL riprendere da solo da dove era arrivato, senza aspettare il giorno dopo né che il
+computer si raffreddi; ciò che era stato letto da più di un giorno SHALL essere riletto. Un disco che non risponde NON SHALL fermare il server.
 Su macOS i volumi di uno stesso contenitore APFS SHALL essere un disco solo, e `/System/Volumes`
 NON SHALL essere percorso. Di una cartella con più voci di quelle tenute SHALL essere detto quante
 ne restano e quanto pesano. Dove il sistema dice cosa è cambiato (macOS, Windows), un
-giro successivo SHALL rileggere solo le cartelle cambiate, e SHALL rileggere tutto dopo un riavvio,
+giro successivo SHALL rileggere solo le cartelle cambiate, e SHALL rileggere tutto dopo un riavvio (salvo riprendere un giro tagliato),
 quando il sistema dice di aver perso degli avvisi e almeno una volta alla settimana.
 
 `GET /api/disk-space/machines` (le mappe) e `GET /api/disk-space` (le voci da liberare) SHALL
@@ -64,4 +66,11 @@ La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
 
 #### Scenario: computer carico
 - **GIVEN** un giro in corso e il computer che si scalda
-- **THEN** il giro SHALL fermarsi fra due pezzi finché si raffredda
+- **THEN** il giro SHALL fare una pausa di 30 secondi fra due pezzi
+- **AND** SHALL arrivare in fondo anche se il computer resta carico
+
+#### Scenario: server riavviato a metà giro
+- **GIVEN** un giro in corso quando il server si riavvia
+- **THEN** il giro SHALL riprendere da solo, anche a computer carico, senza rileggere le cartelle già lette
+- **AND** ogni cartella già letta SHALL tenere l'ora di quella lettura
+- **AND** la misura completa SHALL avere l'ora della più vecchia di quelle letture

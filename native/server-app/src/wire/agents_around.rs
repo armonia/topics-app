@@ -10,6 +10,7 @@
 mod board;
 mod remote_children;
 mod waits;
+pub(crate) use waits::sync as sync_waits;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;

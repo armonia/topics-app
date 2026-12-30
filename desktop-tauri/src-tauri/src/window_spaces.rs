@@ -98,6 +98,17 @@ pub(crate) fn used(app: &tauri::AppHandle, space: &str) {
 /// does not come through here: the window must be there next time.
 pub(crate) fn close(app: &tauri::AppHandle, space: &str, label: &str) {
     use tauri::Manager;
+    // Its picture is flying, and it is out of sight already: closing it can wait.
+    #[cfg(target_os = "macos")]
+    if let Some(source) = app.get_window(label).and_then(|w| w.ns_window().ok()).map(|w| w as usize).filter(|w| window_flight::is_held(*w)) {
+        let (app, space, label) = (app.clone(), space.to_string(), label.to_string());
+        std::thread::spawn(move || {
+            window_flight::wait_for_flight(source);
+            let on_main = app.clone();
+            let _ = app.run_on_main_thread(move || close(&on_main, &space, &label));
+        });
+        return;
+    }
     // Gone from the screen at once: the rest takes a few frames.
     if let Some(win) = app.get_window(label) {
         let _ = win.hide();
@@ -142,19 +153,33 @@ pub(crate) fn window_space_forget(app: tauri::AppHandle, space: String) {
     }
 }
 
+/// What the page that gets the tab is told. The number of a flight only when there is
+/// a picture to fly: waiting for one, it keeps its tab out of sight for up to 900 ms.
+fn shown_pane(pane: &str, adopt: bool, data: Option<serde_json::Value>, flight: Option<u64>, pictured: bool) -> serde_json::Value {
+    serde_json::json!({ "paneId": pane, "adopt": adopt, "pane": data, "flight": flight.filter(|_| pictured) })
+}
+
 /// Bring `label` to the front and show `pane` in it. `adopt` moves the tab into
 /// that window's group first; `data` is the tab itself, for one the other page
 /// cannot know (a project's terminal, file or browser). Called for a gesture of the user, never by itself.
+/// `flight`: show the way from the window that asks (WINDOW-10).
 /// `false`: no such window on this machine.
 #[tauri::command]
-pub(crate) fn window_show_pane(app: tauri::AppHandle, label: String, pane: String, adopt: bool, data: Option<serde_json::Value>) -> bool {
+pub(crate) fn window_show_pane(app: tauri::AppHandle, window: tauri::Window, label: String, pane: String, adopt: bool, data: Option<serde_json::Value>, flight: Option<window_flight::Asked>) -> bool {
     use tauri::Manager;
     no_abort("window_show_pane", || {
         let (Some(win), Some(page)) = (app.get_window(&label), app.get_webview(&label)) else { return Ok(false) };
-        let detail = serde_json::json!({ "paneId": pane, "adopt": adopt, "pane": data });
+        // Its picture before anybody hears of it, or it would be of a window without the tab.
+        let last = flight.is_some_and(|asked| asked.last);
+        let flight = flight.map(|asked| window_flight::announce(asked.pressed));
+        let shot = flight.and_then(|flight| window_flight::shoot(&window, flight, last));
+        let detail = shown_pane(&pane, adopt, data, flight, shot.is_some());
         page.eval(format!("window.dispatchEvent(new CustomEvent('topics:show-pane',{{detail:{detail}}}))"))
             .map_err(|e| e.to_string())?;
-        ensure_window_visible(&win);
+        match (flight, shot) {
+            (Some(flight), Some(shot)) => window_flight::cover(&app, shot, flight, last, move || ensure_window_visible(&win)),
+            _ => ensure_window_visible(&win),
+        }
         Ok(true)
     })
     .unwrap_or(false)
@@ -193,6 +218,12 @@ mod tests {
         let begun = Order::default();
         assert!(begun.start());
         assert!(!begun.give_up(), "the window is coming: the tab goes there");
+    }
+
+    #[test]
+    fn a_page_waits_for_a_flight_only_when_there_is_a_picture() {
+        assert_eq!(shown_pane("t", true, None, Some(7), true)["flight"], 7);
+        assert!(shown_pane("t", true, None, Some(7), false)["flight"].is_null(), "from full screen: the tab shows at once");
     }
 
     #[test]

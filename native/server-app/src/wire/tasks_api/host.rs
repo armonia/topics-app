@@ -20,7 +20,7 @@ use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_tasks_api::{Answer, PortError};
 
 use super::super::landing::LandingDesk;
-use super::super::review::{ChatWiring, Previews};
+use super::super::review::Previews;
 use super::{arg, not_wired, Env};
 
 pub(in crate::wire) mod card;
@@ -132,6 +132,9 @@ fn publish_refusal(env: &Env, task_id: &str) -> Answer {
     let other_round = delivery_branch.as_deref().is_some_and(|b| !b.is_empty() && b != found.branch);
     let commit = commit.filter(|_| !other_round);
     let outcome = desk.publish_delivery(&found.repo_path, &found.branch, &mode, commit.as_deref(), task_id);
+    if let Some(closed) = outcome.merged.as_ref().and_then(|merged| desk.close_merged_delivery(task_id, &found.branch, &found.repo_path, merged)) {
+        return Ok(json!(closed));
+    }
     if let Some(url) = outcome.pull_request_url {
         let note = topics_server_tasks::AddCommentArgs {
             task_id: task_id.into(),
@@ -157,12 +160,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "list_project_dirs" => Ok(json!(selectable_project_dirs(env))),
         "workspace_dir" => Ok(json!(workspace_dir(env).to_string_lossy())),
         "worktree_ready" => Ok(worktree_ready(env, &text(0))),
-        "stop_card_processes" => stop_processes(env, &text(0), false),
-        "stop_topic_processes" => stop_processes(env, &text(0), true),
-        "stop_session_processes" => {
-            crate::wire::shared::stop_session_processes(&env.app, &text(0));
-            Ok(Value::Null)
-        }
+        "stop_card_processes" => stop_processes(env, &text(0)),
         "teardown_task_browser_state" => teardown_browser_state(env, text(0)),
         "teardown_preview" => teardown_preview(env, text(0)),
         "machine_payment" => Ok(json!(crate::wire::providers::machine_payment(&env.app))),
@@ -374,16 +372,8 @@ fn repo_root_for(env: &Env, input: &Value) -> Value {
 
 // ── Processes and browser state ──
 
-/// `stopCardCommandProcesses` / `stopTopicProcessesAndPreview`: started, not awaited.
-fn stop_processes(env: &Env, id: &str, topic: bool) -> Answer {
-    if topic {
-        // The chat wiring stops the commands and the preview together.
-        let Some(chats) = env.app.services.find::<ChatWiring>() else {
-            return Err(not_wired("server-review::ChatPreviewWiring::stop_topic_processes_and_preview"));
-        };
-        chats.stop_topic_processes_and_preview(id);
-        return Ok(Value::Null);
-    }
+/// `stopCardCommandProcesses`: started, not awaited.
+fn stop_processes(env: &Env, id: &str) -> Answer {
     let Some(commands) = env.app.services.find::<topics_server_fleet::api::commands::Commands>() else {
         return Err(not_wired("server-fleet::Commands::stop_card_command_processes"));
     };

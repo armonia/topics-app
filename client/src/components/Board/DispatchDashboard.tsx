@@ -18,7 +18,7 @@
  */
 import '../../lib/i18n-board-words';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { useActiveLocale, useT } from '../../hooks/useT';
 import { boardApi, isProjectlessId } from '../../lib/board';
 import { projectNameFromId } from '../../lib/boardProjectsStore';
@@ -30,6 +30,8 @@ import { useGlobalDispatchCap } from '../../state/globalDispatchCap';
 import { brokenCards, chartMax, overflowedCards, queuedCards, rowReason, waitingLabel, type BrokenCard, type MovedCard, type QueuedCard } from './dispatchDashboardModel';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { admissionVerdictText, verdictSentence } from './dispatchLoad';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 const LOCALE = 'it-IT';
 const gb = (n: number) => `${n.toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB`;
@@ -335,7 +337,7 @@ export function HoldersFold({ consumers, total }: { consumers: DispatchMemoryQue
   // Closed by default: it opens on request.
   <details className="group" data-testid="dispatch-dashboard-holders-fold">
     <summary className="mb-1 flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini font-medium uppercase tracking-wide text-app-text-secondary coarse:min-h-11">
-      <ChevronRight size={10} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
+      <FoldArrow />
       {tr('board.dash.holders', { total: total !== null ? gb(total) : '' })}
     </summary>
     <ul className="space-y-0.5" data-testid="dispatch-dashboard-holders">

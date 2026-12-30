@@ -48,6 +48,7 @@ import { countsSummary, projectTaskCounts } from '../../lib/projectTaskCounts';
 import { ProjectPickerBody } from './ProjectPicker';
 import { ProjectTaskCounts } from './atoms';
 import { filterFieldClass, TOOLBAR_CONTROL_H } from './constants';
+import '../../lib/i18n-card-words';
 
 /**
  * The breathing room between the content and the shell's edge, per side (px).
@@ -237,9 +238,10 @@ export function ProjectFilterPicker({ tasks, mode, selectedIds: selectedFilterId
   if (!showProjects) return null;
 
   return (
-    /* `grow basis-0` + `min-w-0`: the block takes ONLY the space left over in
-       the filter row, and its minimum width is the chip's. */
-    <div ref={hostRef} className="relative flex min-w-0 grow basis-0 items-center gap-1.5 px-1" data-testid="project-filter">
+    /* `grow basis-0` + `min-w-min`: the block takes ONLY the space left over in
+       the filter row, and its minimum width is the chip's: the search field beside
+       it grows first, and under that floor the chip ended up over the next control. */
+    <div ref={hostRef} className="relative flex min-w-min grow basis-0 items-center gap-1.5 px-1" data-testid="project-filter">
       {/* THE SHELL that holds chip and suggestions together: without it they
           stay two objects standing near each other and whoever looks has no way
           of knowing that the projects lined up there ARE the selector opened

@@ -19,7 +19,8 @@ use topics_server_landing::history::delivery_ref_keep::{keep_delivery_commit, pr
 use topics_server_landing::history::land_carry::prune_land_carry_refs;
 use topics_server_landing::history::landing_audit_pass::{run_landing_audit, AuditWiring};
 use topics_server_landing::history::landing_candidates::list_landing_audit_candidates;
-use topics_server_landing::history::merged_pr_settle::{close_card_merged_on_github, settle_merged_pull_requests, MergedPrCandidate};
+use topics_server_landing::history::publish_delivery_branch::MergedTip;
+use topics_server_landing::history::merged_pr_settle::{close_card_merged_on_github, merged_pr_is_cards, settle_merged_pull_requests, MergedPrCandidate};
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::history::{AuditBoard, AuditCard, CardPullRequest, CardPullRequests, LandedCards, ProjectPaths};
 use topics_server_landing::ports::{
@@ -342,7 +343,13 @@ impl BootPasses for Sweeps {
                 reopened_at: c.reopened_at.clone(),
             })
             .collect();
-        settle_merged_pull_requests(&asked, self, &mut |card, pull_request, commit| {
+        let outside = |card: &MergedPrCandidate| self.desk.outside_main(&card.repo_path, &card.branch, card.delivery_commit.as_deref());
+        settle_merged_pull_requests(&asked, self, &outside, &mut |card, pull_request, commit| {
+            // A merged pull request says the work arrived, not that it is still there.
+            let delivered = card.delivery_commit.as_deref().filter(|c| !c.is_empty());
+            if delivered.is_some_and(|c| trees::work_on_published_main(Path::new(&card.repo_path), c) != trees::WorkOnMain::There) {
+                return;
+            }
             close_card_merged_on_github(self, card, pull_request, commit, &|| self.board.now());
             if let Some(original) = cards.iter().find(|c| c.id == card.id) {
                 closed(original);
@@ -351,6 +358,51 @@ impl BootPasses for Sweeps {
     }
     fn broadcast(&self, frame: Value) {
         self.app.ctx.events.publish(frame);
+    }
+}
+
+// ---- a delivery that is already on main ----
+
+impl LandingDesk {
+    /// `createPublishCardBranch`, its merged case: a card going to review whose
+    /// branch a merged pull request already carries is closed. `Some` is what the
+    /// delivering agent is told; `None` leaves the delivery to go on.
+    pub(crate) fn close_merged_delivery(&self, task_id: &str, branch: &str, repo_path: &str, merged: &MergedTip) -> Option<String> {
+        let sweeps = Sweeps::of(&self.host.app.upgrade()?)?;
+        let id = task_id.to_string();
+        let card = sweeps.board.read(move |svc| svc.get(&id, None)).map_err(|e| eprintln!("[publish-delivery] {task_id}: {e}")).ok()??.task;
+        // Open steps keep it open too: closing would refuse, and clear the chip of the agent still delivering.
+        if card.subtask_count > card.subtask_done_count {
+            return None;
+        }
+        let merge_commit = merged.merge_commit.as_deref().filter(|c| !c.is_empty())?;
+        let candidate = MergedPrCandidate {
+            id: task_id.into(),
+            status: card.status.to_string(),
+            landing_state: card.landing_state.clone(),
+            branch: branch.into(),
+            repo_path: repo_path.into(),
+            project_id: Some(card.project_id.clone()),
+            delivery_commit: Some(merged.head_ref_oid.clone()),
+            reopened_at: card.reopened_at.clone(),
+        };
+        let pull_request = CardPullRequest {
+            number: Some(merged.number),
+            merged_at: merged.merged_at.clone(),
+            merge_commit: merged.merge_commit.clone(),
+            head_ref_oid: Some(merged.head_ref_oid.clone()),
+        };
+        if !merged_pr_is_cards(&candidate, &pull_request) {
+            return None;
+        }
+        let closed = close_card_merged_on_github(sweeps.as_ref(), &candidate, &pull_request, merge_commit, &|| sweeps.board.now());
+        let id = task_id.to_string();
+        if let Ok(Some(found)) = sweeps.board.read(move |svc| svc.get(&id, None)) {
+            BootPasses::broadcast(sweeps.as_ref(), serde_json::json!({ "type": "task:updated", "projectId": found.task.project_id, "task": found.task }));
+        }
+        (closed.as_deref() == Some("done")).then(|| {
+            format!("the work of `{branch}` is already on main through {}: the card is closed as done, there is nothing to deliver. do not set status='review' again", merged.url)
+        })
     }
 }
 

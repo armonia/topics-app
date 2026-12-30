@@ -23,6 +23,11 @@ export interface SettleRemoteChildInput {
   /** An isolated child (`isolation: "worktree"` on a node): the branch is published on origin once adopted. */
   publish?: boolean;
   run?: GitRunner;
+  /**
+   * Asked once the bundle is here, right before the first git write: the run may have been
+   * replaced while the node was sending, and its branch would sit where the next run's lands.
+   */
+  stillWanted?: () => boolean;
 }
 
 /** `noBranch` = an isolated child that committed nothing: there is no branch to hand over. */
@@ -38,6 +43,7 @@ export async function settleRemoteChildBranch(input: SettleRemoteChildInput): Pr
   } catch (err) {
     return { ok: false, reason: `the bundle did not arrive from the node: ${err instanceof Error ? err.message : String(err)}` };
   }
+  if (input.stillWanted && !input.stillWanted()) return { ok: false, reason: "the run was replaced while its bundle was coming" };
   if (bundle.empty) {
     // The node knows the base it forked from and counts no commit past it: nothing to bring home.
     if (input.publish && bundle.baseSha) return { ok: true, noBranch: true };

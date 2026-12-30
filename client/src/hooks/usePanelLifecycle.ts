@@ -237,7 +237,7 @@ function ensurePaneRegistered(
 interface PendingProjectFocus { projectPath: string; topicId: string; targetGroupId?: string; preview?: boolean }
 /** `nearPaneId`: the pane of the project window to land beside (the chat that asked). */
 interface PendingProjectPane { projectPath: string; type: PaneType; terminalSessionId?: string; terminalType?: TerminalAgentType; nearPaneId?: string }
-interface ContextMenuState { x: number; y: number; topic: Topic }
+interface ContextMenuState { x: number; y: number; topic: Topic; closeTab?: () => void }
 
 /**
  * Does this topic open into a PROJECT PANE (a splittable window) rather than a
@@ -361,7 +361,7 @@ export interface UsePanelLifecycleReturn {
     handleOpenAsProject: (path: string) => void;
     handleAddProjectPane: (projectPath: string, type: PaneType, subType?: string) => void;
     handleArchiveProject: (projectPath: string, archive: boolean) => Promise<boolean>;
-    handleTopicContextMenu: (e: React.MouseEvent, topic: Topic) => void;
+    handleTopicContextMenu: (e: React.MouseEvent, topic: Topic, closeTab?: () => void) => void;
     // Returns the created Topic (project-level) or the new DRAFT pane id
     // (app-level, string) so split-cell "+ New Chat" can re-target the pane.
     handleQuickCreateTopic: (projectPath?: string, targetGroupId?: string, opts?: { companion?: boolean }) => Promise<Topic | string | null>;
@@ -2224,7 +2224,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // pane, mirroring handleTopicClick — otherwise they appear as ghost tabs.
     // A `standalone` non-task topic is the exception: a loose tab by design.
     const topic = topicsRef.current[topicId];
-    if (opensAsProjectPane(topic)) {
+    // So is a chat that is a tab of THIS window, popped out or torn off: a click
+    // in it opened its project beside it, and hid the chat the click was in.
+    const ownTab = (isDetached || isWindowSpace(spaceWindowId())) && visiblePanelsRef.current.includes(topicId);
+    if (opensAsProjectPane(topic) && !ownTab) {
       const projectPaneId = createPaneId('project', topic!.projectPath!);
       ensurePaneRegistered({ id: projectPaneId, type: 'project', projectPath: topic!.projectPath!, title: topic!.name });
       setOpenPanels((prev) => prev.includes(projectPaneId) ? prev : [...prev, projectPaneId]);
@@ -2245,7 +2248,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     }
     setFocusedPanelId(topicId);
     usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: topicId } });
-  }, [openPanel, openPanelsRef, terminalSessionsRef, topicsRef, workspaceProjectsRef, releaseFocusIntents, setPendingProjectFocus, setPendingProjectPane]);
+  }, [openPanel, isDetached, openPanelsRef, visiblePanelsRef, terminalSessionsRef, topicsRef, workspaceProjectsRef, releaseFocusIntents, setPendingProjectFocus, setPendingProjectPane]);
 
   // Reorders arrive from the VISIBLE surface (PanelGrid gets visiblePanels),
   // so `panels` may be a SUBSET of openPanels — panes hidden in other Spazi
@@ -2796,7 +2799,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (isMobile) setSidebarCollapsed(true);
   }, [openPanels, isMobile, terminalSessions, topics, workspaceProjects, setSidebarCollapsed, setPendingProjectPane]);
 
-  const handleAddProjectPane = useCallback((projectPath: string, type: PaneType, subType?: string) => {
+  const addPaneInProjectHere = useCallback((projectPath: string, type: PaneType, subType?: string) => {
     const projectPaneId = createPaneId('project', projectPath);
     ensurePaneRegistered({ id: projectPaneId, type: 'project', projectPath });
     if (isMobile) {
@@ -2859,9 +2862,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     return true;
   }, [archiveProject, handleCloseProject, handleProjectClick, closedTabs, removeClosedTab, topicsRef, openPanelsRef, tr]);
 
-  const handleTopicContextMenu = useCallback((e: React.MouseEvent, topic: Topic) => {
+  const handleTopicContextMenu = useCallback((e: React.MouseEvent, topic: Topic, closeTab?: () => void) => {
     e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY, topic });
+    setContextMenu({ x: e.clientX, y: e.clientY, topic, closeTab });
   }, []);
 
 
@@ -2970,11 +2973,19 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     },
     openTopic: (topicId) => openPanel(topicId, 'permanent'),
     openProject: handleProjectClick,
+    addInProject: addPaneInProjectHere,
     knownProjects: () => new Set([
       ...Object.values(topicsRef.current).flatMap((t) => (t.projectPath ? [projectRootOf(t.projectPath)] : [])),
       ...workspaceProjectsRef.current,
     ]),
   });
+  // Every door that opens something IN a project: its «+», its board, a view chosen
+  // in the new tab. A project another window has is not drawn here, and a request
+  // left for it here would wait for nobody: that window comes forward and takes it.
+  const handleAddProjectPane = useCallback((projectPath: string, type: PaneType, subType?: string) => {
+    const here = () => addPaneInProjectHere(projectPath, type, subType);
+    if (!goElsewhere(createPaneId('project', projectPath), here, { inProject: projectPath, type, subType })) here();
+  }, [goElsewhere, addPaneInProjectHere]);
   // A click on a tab that lives in another window brings that window forward
   // (WINDOW-03). Only the clicks: what opens by itself never raises a window.
   const clickTopic = useCallback((topicId: string, e?: React.MouseEvent) => {

@@ -17,14 +17,16 @@ use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_chat::api::{TurnLedger, TurnSource};
 use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route, HELD_CHAT_RETRY};
 use topics_server_chat_around::goals::get_active_goal;
-use topics_server_chat_around::hook_continuation::last_row_id_of;
-use topics_server_core::js::now_ms;
+use topics_server_chat_around::hook_continuation::{last_row_id_of, OwedNudges};
+use topics_server_chat_api::topics::previews::not_person_row_sql;
+use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::Db;
 use topics_server_fleet::machine::cpu::machine_cores;
 use topics_server_fleet::machine::host::load_average;
 use topics_server_prompt::service::PromptService;
-use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
+use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, HeatReading, OncePerLook, TurnCeiling, TurnCeilingHost};
 use topics_server_shared::server::turn_ceiling_door::{HeldFile, SendHeld, TurnDoor};
+use topics_server_shared::shared::prompt_number::opens_like_machine;
 
 use crate::wire::chat_api::turn::{Again, Columns};
 use crate::App;
@@ -33,6 +35,7 @@ struct Host {
     app: Weak<App>,
     cores: usize,
     marks: HeldFile,
+    waits: OncePerLook,
 }
 
 /// Is this chat waiting for a person (`awaitingPersonSince`): a question or a
@@ -56,6 +59,32 @@ fn awaits_person(app: &App, session_key: &str) -> bool {
     row.ok().flatten().is_some_and(|(calls, blocks)| waiting_ask_started_at(decode(calls).as_deref(), decode(blocks).as_deref(), Some(now_ms() as f64), false).is_some())
 }
 
+/// Someone who wrote this long ago may still be there for the answer.
+const PERSON_WAITS_MS: i64 = 60 * 60_000;
+
+/// Did a person write lately in this chat, or in the one it works for? What
+/// starts there by itself is part of the answer they wait for.
+fn person_waits(app: &App, session_key: &str) -> bool {
+    let (session, since) = (session_key.to_string(), iso_time(now_ms() - PERSON_WAITS_MS));
+    let wrote = app.ctx.db.read_blocking(move |db| {
+        // Sub-agents of sub-agents: up to the chat somebody opened.
+        let sql = format!(
+            "WITH RECURSIVE chat(key, depth) AS (
+               SELECT ?1, 0
+               UNION SELECT s.parent_session_key, depth + 1 FROM chat JOIN subagents s ON s.session_key = chat.key WHERE depth < 8
+             )
+             SELECT content FROM chat JOIN messages ON session_key = chat.key
+             WHERE role = 'user' AND timestamp > ?2 AND NOT {}",
+            not_person_row_sql("blocks")
+        );
+        let mut rows = db.prepare_cached(&sql)?;
+        let texts = rows.query_map([&session, &since], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(texts.iter().any(|text| !opens_like_machine(text)))
+    });
+    // Unread, it waits its turn like the others.
+    wrote.unwrap_or(false)
+}
+
 impl TurnCeilingHost for Host {
     fn now_ms(&self) -> i64 {
         now_ms()
@@ -75,7 +104,7 @@ impl TurnCeilingHost for Host {
                 }
             }
         }
-        open.retain(|session| !awaits_person(&app, session));
+        open.retain(|session| !self.waits.read(session, now_ms(), || awaits_person(&app, session)));
         open.into_iter().collect()
     }
 
@@ -96,10 +125,12 @@ impl TurnCeilingHost for Host {
         load_average().filter(|load| *load > 0.0).map(|load| load / self.cores.max(1) as f64)
     }
 
-    /// From level 3 up self-started turns wait for the computer to cool.
-    fn heat(&self) -> Option<String> {
-        let hot = self.app.upgrade().is_some_and(|app| crate::wire::metering::heat::level(&app) >= 3);
-        hot.then(|| "the computer is too hot".into())
+    fn heat(&self) -> HeatReading {
+        self.app.upgrade().map(|app| crate::wire::metering::heat::reading(&app)).unwrap_or_default()
+    }
+
+    fn person_waits(&self, session_key: &str) -> bool {
+        self.app.upgrade().is_some_and(|app| person_waits(&app, session_key))
     }
 
     fn on_queued(&self, session_key: &str, queued: bool) {
@@ -120,7 +151,7 @@ pub(super) fn install(app: &Arc<App>) {
     let file = topics_server_core::dirs::state_dir(&app.root).join(".state/held-turns.json");
     let ceiling = (!off).then(|| {
         let cores = machine_cores();
-        let host = Arc::new(Host { app: Arc::downgrade(app), cores, marks: HeldFile::new(file.clone()) });
+        let host = Arc::new(Host { app: Arc::downgrade(app), cores, marks: HeldFile::new(file.clone()), waits: OncePerLook::default() });
         Arc::new(TurnCeiling::new(host, turn_ceiling_defaults(cores, asked.as_deref())))
     });
     app.services.put(Arc::new(TurnDoor::new(ceiling, file)));
@@ -168,6 +199,11 @@ pub(crate) async fn wait_place(app: &App, session_key: &str) -> bool {
 /// The body field of a parked `turn-end` nudge: the row it was decided on.
 pub(crate) const HOOK_NUDGE_AFTER: &str = "hookNudgeAfter";
 
+/// The `turn-end` requests the chats of this server are still owed.
+pub(crate) fn owed_nudges(app: &App) -> Arc<OwedNudges> {
+    app.services.get_or_put(OwedNudges::default)
+}
+
 /// A goal nudge that waited: the person may have stopped or replaced the goal
 /// meanwhile (`goalNudgeIsStale` of Bun).
 fn goal_is_gone(c: &Connection, session_key: &str, goal_id: &str) -> bool {
@@ -177,12 +213,14 @@ fn goal_is_gone(c: &Connection, session_key: &str, goal_id: &str) -> bool {
 }
 
 /// The chat route as a held message sees it. A `turn-end` nudge is a verdict on
-/// one row: when the chat has a newer one, it is dropped instead of posted. A
-/// goal nudge is dropped when its goal no longer runs. Asked before every try,
-/// since the chat may move on while the send waits out a turn.
+/// one row: when the chat has a newer one, it is not posted and is owed to the
+/// chat's next turn end. A goal nudge is dropped when its goal no longer runs.
+/// Asked before every try, since the chat may move on while the send waits out a
+/// turn.
 struct StillCurrent<R> {
     route: R,
     db: Db,
+    owed: Arc<OwedNudges>,
 }
 
 impl<R: Route + Sync> Route for StillCurrent<R> {
@@ -199,7 +237,9 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
                 let session = session_key.to_string();
                 let newest = self.db.read(move |c| Ok(last_row_id_of(c, &Columns, &session))).await.ok().flatten();
                 if newest.as_deref() != Some(decided_on) {
-                    println!("[turn-ceiling] {session_key}: held turn-end nudge dropped, the chat moved on while it waited");
+                    let asked_by = Some(body["hookAsker"].clone()).filter(Value::is_object);
+                    self.owed.owe_dropped(session_key, body["messages"][0]["content"].as_str().unwrap_or_default(), asked_by);
+                    println!("[turn-ceiling] {session_key}: held turn-end nudge dropped, the chat moved on while it waited: kept for the next turn end");
                     return Ok(Answer::Json { status: 200, body: json!({ "superseded": true }) });
                 }
             }
@@ -243,8 +283,8 @@ pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
         let app = app.clone();
         Box::pin(async move {
             let app = app.upgrade().ok_or("the server is closing")?;
-            let db = app.ctx.db.clone();
-            send_held(StillCurrent { route: Again(app), db }, HELD_CHAT_RETRY, session_key, payload, sender).await
+            let (db, owed) = (app.ctx.db.clone(), owed_nudges(&app));
+            send_held(StillCurrent { route: Again(app), db, owed },HELD_CHAT_RETRY, session_key, payload, sender).await
         })
     })
 }
@@ -312,9 +352,10 @@ mod tests {
         }
     }
 
-    fn sender(db: Db, route: Posted) -> SendHeld {
+    fn sender(app: &App, route: Posted) -> SendHeld {
         let every = Duration::from_millis(2);
-        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone() }, every, session_key, payload, from)))
+        let (db, owed) = (app.ctx.db.clone(), owed_nudges(app));
+        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone(), owed: owed.clone() }, every, session_key, payload, from)))
     }
 
     async fn add_row(app: &App, id: &'static str, order: i64) {
@@ -376,7 +417,7 @@ mod tests {
         }
 
         fn park(&self, payload: String) {
-            assert!(self.door.hold("s", "go on", payload, None, sender(self.app.ctx.db.clone(), self.posted.clone())));
+            assert!(self.door.hold("s", "go on", payload, None, sender(&self.app, self.posted.clone())));
         }
 
         /// Frees the machine and waits for the line to empty.
@@ -412,9 +453,42 @@ mod tests {
             .await
             .expect("row");
         app.services.find::<PermissionBridge>().expect("bridge").begin("asking-on-the-bridge", "tool", PERMISSION_TTL_MS, now_ms(), None);
-        let host = Host { app: Arc::downgrade(&app), cores: 12, marks: HeldFile::new(app.ctx.data_dir.join("held-turns.json")) };
+        let host = Host { app: Arc::downgrade(&app), cores: 12, marks: HeldFile::new(app.ctx.data_dir.join("held-turns.json")), waits: OncePerLook::default() };
         let open = tokio::task::block_in_place(|| host.active_sessions());
         assert_eq!(open, ["working"]);
+    }
+
+    /// @covers TURN-CEILING-07
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_person_waits_where_they_wrote_and_on_what_works_for_it() {
+        let app = crate::wire::nodes::test_app("ceiling-person");
+        app.ctx
+            .db
+            .write(|db| {
+                let (now, long_ago) = (iso_time(now_ms()), iso_time(now_ms() - 2 * PERSON_WAITS_MS));
+                let mut row = |session: &str, content: &str, at: &str, blocks: Option<&str>| {
+                    db.execute(
+                        "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, blocks) VALUES (?1, ?1, 'user', ?2, ?3, 0, ?4)",
+                        topics_server_core::rusqlite::params![session, content, at, blocks],
+                    )
+                };
+                row("asked", "is it ready?", &now, None)?;
+                row("asked-long-ago", "is it ready?", &long_ago, None)?;
+                row("nudged", "go on", &now, Some(r#"[{"kind":"goal-nudge"}]"#))?;
+                row("written-by-an-agent", "go on", &now, Some(r#"[{"kind":"agent-message"}]"#))?;
+                row("restarted", "[Topics] The server restarted in the middle of your previous turn.", &now, None)?;
+                db.execute_batch(
+                    "INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES
+                       ('a', 'asked', 'a', '/', 'running', 'native', 'child', 'now'), ('b', 'child', 'b', '/', 'running', 'native', 'grandchild', 'now'),
+                       ('c', 'nudged', 'c', '/', 'running', 'native', 'child-of-nobody', 'now');",
+                )
+            })
+            .await
+            .expect("rows");
+        let found = tokio::task::block_in_place(|| {
+            ["asked", "child", "grandchild", "asked-long-ago", "nudged", "written-by-an-agent", "restarted", "child-of-nobody", "never-seen"].map(|s| person_waits(&app, s))
+        });
+        assert_eq!(found, [true, true, true, false, false, false, false, false, false]);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -423,6 +497,7 @@ mod tests {
         rig.park(nudge("turn-end"));
         add_row(&rig.app, "person", 2).await;
         assert_eq!(rig.free().await, Vec::<Value>::new());
+        assert_eq!(owed_nudges(&rig.app).get("s").map(|o| o.into_iter().map(|r| r.text).collect::<Vec<_>>()), Some(vec!["go on".to_string()]), "owed to the next turn end");
     }
 
     #[tokio::test(flavor = "multi_thread")]

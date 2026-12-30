@@ -128,6 +128,8 @@ test.describe("A version as complete as a task", () => {
     await expect(working).not.toContainText(QUEUED);
 
     await expect(panel.getByTestId("goal-evidence").locator("img")).toHaveCount(4);
+    // In the flow their percentage height froze WebKit on a version with many cards.
+    for (const img of await panel.getByTestId("goal-evidence").locator("img").all()) await expect(img).toHaveCSS("position", "absolute");
     await panel.getByTestId("goal-done-toggle").click();
     await expect(panel.getByTestId("goal-done").getByRole("listitem")).toHaveCount(3);
     await expect(panel.getByTestId("goal-history")).toContainText(DELIVERED);
@@ -171,6 +173,15 @@ test.describe("A version as complete as a task", () => {
     await panel.getByTestId("goal-wide-toggle").click();
     await expect(panel.getByTestId("goal-two-columns")).toBeVisible();
     expect((await panel.boundingBox())!.width).toBeGreaterThan(narrow * 1.5);
+    // What is said sits under what is going on, in the right column, and what was typed survives the switch.
+    const words = "La fattura di prova va mandata a Lucia";
+    await panel.getByTestId("task-reply-input").fill(words);
+    const columns = (await panel.getByTestId("goal-two-columns").boundingBox())!;
+    expect((await panel.getByTestId("goal-conversation").boundingBox())!.x).toBeGreaterThanOrEqual(columns.x + columns.width / 2 - 1);
+    await panel.getByTestId("goal-wide-toggle").click();
+    await expect(panel.getByTestId("goal-working")).toBeVisible();
+    await expect(panel.getByTestId("task-reply-input")).toHaveValue(words);
+    await panel.getByTestId("goal-wide-toggle").click();
     await panel.getByTestId("goal-close").click();
     await page.getByTestId("goal-card").click();
     await expect(panel.getByTestId("goal-two-columns")).toBeVisible();

@@ -11,8 +11,8 @@ import { testTmpDir } from "../../tests/integration/helpers";
 import { beginAsk, endAsk } from "../lib/ask-user-bridge";
 import { awaitingPersonSince } from "../lib/awaiting-person";
 import { createTurnLedger } from "../lib/turn-ledger";
-import { createTurnCeiling, turnCeilingDefaults } from "../services/turn-ceiling";
-import { heldTurnFile, openTurnSessions } from "./turn-ceiling-wiring";
+import { createTurnCeiling, setSharedTurnCeiling, sharedTurnCeiling, turnCeilingDefaults } from "../services/turn-ceiling";
+import { heatReading, heldTurnFile, openTurnSessions, PERSON_WAITS_MS, personWaits, wireTurnCeiling } from "./turn-ceiling-wiring";
 
 const ROOT = testTmpDir("turn-ceiling-wiring");
 afterAll(() => { rmSync(ROOT, { recursive: true, force: true }); });
@@ -44,6 +44,62 @@ describe("the machine ceiling and chats waiting for a person", () => {
   });
 });
 
+/** @covers TURN-CEILING-07 */
+describe("what the line reads of the server", () => {
+  test("a person waits where they wrote lately, and on what works for that chat", () => {
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, blocks TEXT)");
+    db.run("CREATE TABLE subagents (session_key TEXT, parent_session_key TEXT)");
+    const now = 1_800_000_000_000;
+    const row = (sk: string, content: string, at = now, blocks: string | null = null) =>
+      db.run("INSERT INTO messages VALUES (?, 'user', ?, ?, ?)", [sk, content, new Date(at).toISOString(), blocks]);
+    row("asked", "is it ready?");
+    row("asked-long-ago", "is it ready?", now - 2 * PERSON_WAITS_MS);
+    row("nudged", "go on", now, '[{"kind":"goal-nudge"}]');
+    row("written-by-an-agent", "go on", now, '[{"kind":"agent-message"}]');
+    row("restarted", "[Topics] The server restarted in the middle of your previous turn.");
+    db.run("INSERT INTO subagents VALUES ('child', 'asked'), ('grandchild', 'child'), ('child-of-nobody', 'nudged')");
+    const waits = ["asked", "child", "grandchild", "asked-long-ago", "nudged", "written-by-an-agent", "restarted", "child-of-nobody", "never-seen"];
+    expect(waits.filter((sk) => personWaits(db, sk, now))).toEqual(["asked", "child", "grandchild"]);
+    db.close();
+    expect(personWaits(db, "asked", now)).toBe(false);
+  });
+
+  test("no ladder or no reading holds nothing; memory and heat do", () => {
+    const seen = { cpuPct: 70, gpuPct: null, thermal: 0, loadPerCore: 1.9, memoryPressure: false };
+    const read = (over: object | null) => heatReading({ level: () => 3, reading: () => over && { ...seen, ...over } });
+    expect(heatReading(null)).toEqual({ cpuPct: null, busy: false, atLimit: null });
+    expect(read(null)).toEqual({ cpuPct: null, busy: true, atLimit: null });
+    expect(read({})).toEqual({ cpuPct: 70, busy: true, atLimit: null });
+    expect(read({ memoryPressure: true }).atLimit).toContain("memory");
+    expect(read({ thermal: 2 }).atLimit).toContain("hot");
+  });
+});
+
+describe("the cost of counting the places", () => {
+  // @covers TURN-CEILING-09
+  test("twenty turns asking at once read each open chat once", () => {
+    let reads = 0;
+    const db = { query: () => ({ get: () => { reads += 1; return null; } }) } as unknown as Database;
+    const saved = { off: process.env.TOPICS_MAX_ACTIVE_TURNS, e2e: process.env.TOPICS_E2E, data: process.env.DATA_DIR };
+    process.env.DATA_DIR = ROOT;
+    delete process.env.TOPICS_MAX_ACTIVE_TURNS;
+    delete process.env.TOPICS_E2E;
+    wireTurnCeiling({ activeStreams: new Map([["topic:a", true], ["topic:b", true]]), turnLedger: createTurnLedger(), broadcast: () => {}, db });
+    try {
+      for (let i = 0; i < 20; i++) sharedTurnCeiling()!.tryAdmit(`topic:waiting-${i}`);
+      expect(reads).toBe(2);
+    } finally {
+      sharedTurnCeiling()!.stop();
+      setSharedTurnCeiling(null);
+      if (saved.off != null) process.env.TOPICS_MAX_ACTIVE_TURNS = saved.off;
+      if (saved.e2e != null) process.env.TOPICS_E2E = saved.e2e;
+      if (saved.data != null) process.env.DATA_DIR = saved.data;
+      else delete process.env.DATA_DIR;
+    }
+  });
+});
+
 describe("the line across a restart", () => {
   /** A server process over a full machine; the file is all the next one gets. */
   function boot(path: string, clock: { now: number }) {
@@ -52,7 +108,7 @@ describe("the line across a restart", () => {
         now: () => clock.now, activeSessions: () => ["busy"], loadPerCore: () => null,
         lineMarks: heldTurnFile(path).lineMarks, setTimer: () => 1, clearTimer: () => {},
       },
-      { ...turnCeilingDefaults(12, {}), maxActive: 1 },
+      { ...turnCeilingDefaults(12, {}), maxActive: 1, mostActive: 1 },
     );
   }
   const MIN = 60_000;

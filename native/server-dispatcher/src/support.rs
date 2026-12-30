@@ -152,6 +152,22 @@ pub const RESUME_WAIT_OPENINGS: [&str; 15] = [
 ];
 
 pub const BOOT_QUEUED_NOTE: &str = "Server ripartito mentre la card aspettava uno slot"; // allow-italian: opening of the boot note
+/// The two other resume notes that repeat while a card waits for a seat, each as
+/// its own slot: every restart wrote one again.
+pub const REJECTION_RESUME_NOTE: &str = "Riprendo la stessa sessione con la tua bocciatura, che il turno precedente non aveva ancora ricevuto: nessun tentativo consumato."; // allow-italian: note on the card
+pub const NO_LIVE_TURN_NOTE: &str = "Nessun turno vivo su questa card (riciclato o finito senza consegna): riprendo la stessa sessione, nessun tentativo consumato."; // allow-italian: note on the card
+
+/// The note of a card left waiting on its person's answer, and the openings its
+/// slot empties: the second one is the old wording, kept so a pile already in a
+/// thread goes away. The poll reaches it every few seconds.
+pub const OPEN_QUESTION_NOTE: &str = "La card aspetta una tua risposta: non la riprendo da sola, riparte quando rispondi."; // allow-italian: note on the card
+pub const OPEN_QUESTION_OPENINGS: [&str; 2] = [
+    "La card aspetta una tua risposta", // allow-italian: opening of the note above
+    "Server ripartito mentre la card aspettava una tua risposta", // allow-italian: opening of the old note
+];
+/// The note of a card kept while dispatch is off, as a slot: "said once" lives
+/// in memory, so every restart wrote one again.
+pub const DISPATCH_OFF_NOTE: &str = "Dispatch spento: tengo la sessione e il worktree di questa card, riparte da sola (stessa sessione) quando riaccendi il dispatch."; // allow-italian: note on the card
 
 /// The same list, starting from the element at `cursor`.
 pub fn rotate_from<T: Clone>(items: &[T], cursor: i64) -> Vec<T> {

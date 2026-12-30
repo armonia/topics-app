@@ -9,6 +9,7 @@ use std::time::Duration;
 use topics_server_core::rusqlite;
 use topics_server_worktrees::api::*;
 use topics_server_worktrees::lifecycle::driver::{open_store, Host};
+use topics_server_worktrees::lifecycle::OWNER_LOCK_PREFIX;
 use topics_server_worktrees::ports::{KnownProject, OwnedScript};
 
 const WAIT: Duration = Duration::from_secs(60);
@@ -554,6 +555,28 @@ fn a_revived_branch_gets_the_base_and_a_conflict_is_undone() {
 }
 
 #[test]
+fn a_branch_git_still_ties_to_a_folder_that_is_gone_is_reopened() {
+    let bench = bench();
+    let origin = bench.base.join("origin.git");
+    sh(&bench.repo, &["clone", "-q", "--bare", ".", &origin.to_string_lossy()]);
+    sh(&bench.repo, &["remote", "add", "origin", &origin.to_string_lossy()]);
+    sh(&bench.repo, &["fetch", "-q", "origin"]);
+    let gone = |name: &str, reason: &str| {
+        let folder = bench.base.join(name);
+        let path = folder.to_string_lossy().into_owned();
+        sh(&bench.repo, &["worktree", "add", "-q", "-b", &format!("topics/{name}"), &path]);
+        commit(&folder, "work.txt");
+        sh(&bench.repo, &["worktree", "lock", "--reason", reason, &path]);
+        fs::remove_dir_all(&folder).expect("remove");
+        revive_agent_worktree(&bench.manager, "p", &format!("topics/{name}"), WAIT, "main")
+    };
+    let revived = gone("ours", &format!("{OWNER_LOCK_PREFIX}ours")).expect("revive");
+    let row = bench.manager.store.get(&revived.worktree_id).expect("db").expect("row");
+    assert!(Path::new(&row.abs_path).join("work.txt").exists());
+    assert!(gone("theirs", "mine").is_err(), "a foreign lock is not ours to lift");
+}
+
+#[test]
 fn the_shared_cargo_folder_is_only_for_worktrees_of_the_root() {
     let bench = bench();
     let (row, path) = bench.worktree("work");
@@ -592,4 +615,58 @@ fn an_include_never_writes_or_reads_through_a_link() {
     assert_eq!(includes.copied, vec!["ok.env".to_owned()]);
     assert_eq!(includes.skipped.len(), 2);
     assert!(fs::read_dir(&outside).expect("dir").next().is_none());
+}
+
+/// `git worktree add` runs this hook, so it stands for a slow or stuck creation.
+#[cfg(unix)]
+fn slow_checkouts(repo: &Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let hook = repo.join(".git/hooks/post-checkout");
+    fs::create_dir_all(hook.parent().expect("hooks")).expect("mkdir");
+    fs::write(&hook, format!("#!/bin/sh\n{script}\n")).expect("hook");
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).expect("chmod");
+}
+
+/// The creations of a project stand in one line: the time given to each one
+/// starts when its own begins, not when it was asked for.
+/// @covers WORKTREE-24
+#[cfg(unix)]
+#[test]
+fn a_creation_waiting_in_line_does_not_run_out_of_time() {
+    let bench = bench();
+    // Eight of one second stand in line for longer than the five given to each; one alone has four seconds to spare on a busy machine.
+    slow_checkouts(&bench.repo, "sleep 1");
+    let rows: Vec<Worktree> = (0..8).map(|n| bench.manager.create(Bench::asked(&format!("card-{n}"))).expect("create")).collect();
+    let ended: Vec<_> = std::thread::scope(|scope| {
+        let waits: Vec<_> = rows.iter().map(|row| scope.spawn(|| bench.manager.await_materialisation(&row.id, Duration::from_secs(5)))).collect();
+        waits.into_iter().map(|wait| wait.join().expect("join")).collect()
+    });
+    for end in ended {
+        assert_eq!(end.expect("ready in its turn").status, "ready");
+    }
+}
+
+/// @covers WORKTREE-24
+#[cfg(unix)]
+#[test]
+fn a_stuck_creation_still_fails_and_the_line_behind_it_is_given_up_without_a_folder() {
+    let bench = bench();
+    slow_checkouts(&bench.repo, "sleep 5");
+    let stuck = bench.manager.create(Bench::asked("stuck")).expect("create");
+    let behind = bench.manager.create(Bench::asked("behind")).expect("create");
+    let timeout = Duration::from_secs(1);
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| bench.manager.await_materialisation(&stuck.id, timeout));
+        let second = scope.spawn(|| bench.manager.await_materialisation(&behind.id, timeout));
+        (first.join().expect("join"), second.join().expect("join"))
+    });
+    let first = first.expect_err("stuck").to_string();
+    assert!(first.contains("did not materialise within 1000ms"), "{first}");
+    let second = second.expect_err("never started").to_string();
+    assert!(second.contains("never started"), "{second}");
+    // Once the line moves again, nobody builds the folder that was given up.
+    assert_eq!(bench.manager.await_materialisation(&stuck.id, WAIT).expect("wait").status, "ready");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(!Path::new(&behind.abs_path).exists());
+    assert_eq!(bench.manager.store.get(&behind.id).expect("get").expect("row").status, "error");
 }

@@ -22,7 +22,7 @@ mod board;
 pub(crate) use board::{checks_refusal, queue_gate};
 pub(in crate::wire) mod host;
 mod identity;
-pub(crate) use identity::request_author;
+pub(crate) use identity::{media_allowed, request_author};
 use identity::signer::{carries_signature, PERSON_VERDICT_HEADER};
 mod service;
 pub(crate) use board::entry_ci::{Delivered, Settled, POLL as ENTRY_CI_POLL};
@@ -238,8 +238,12 @@ pub fn start(app: &Arc<App>) {
     host::local_waits::start(app);
 }
 
+#[cfg(all(test, unix))]
+mod mail_wait_tests;
 #[cfg(test)]
 mod owners_tests;
+#[cfg(test)]
+mod second_mail_wait_tests;
 
 #[cfg(test)]
 mod tests {

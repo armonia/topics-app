@@ -42,6 +42,11 @@ pub const MACHINE_TEXT_PREFIXES: [&str; 6] = [
     "<system-reminder>",
 ];
 
+/// A user-role row whose text says a machine wrote it.
+pub fn opens_like_machine(content: &str) -> bool {
+    MACHINE_TEXT_PREFIXES.iter().any(|prefix| content.starts_with(prefix))
+}
+
 /// A row another session wrote (an agent, a channel): shown as a message, but not the person's.
 fn is_agent_block(block: &Value) -> bool {
     match get(block, "kind").and_then(Value::as_str) {
@@ -73,7 +78,7 @@ pub fn is_person_prompt(m: &Value, machine_ids: Option<&HashSet<String>>) -> Res
     if get(m, "role").and_then(Value::as_str) != Some("user") || marked() {
         return Ok(false);
     }
-    if get(m, "content").and_then(Value::as_str).is_some_and(|c| MACHINE_TEXT_PREFIXES.iter().any(|p| c.starts_with(p))) {
+    if get(m, "content").and_then(Value::as_str).is_some_and(opens_like_machine) {
         return Ok(false);
     }
     let blocks = get(m, "blocks").filter(|b| truthy(Some(b))).and_then(Value::as_array);

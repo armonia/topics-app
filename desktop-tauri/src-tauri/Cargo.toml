@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "2.5.182"
+version = "2.5.189"
 description = "Topics — low-footprint desktop shell (Tauri)"
 authors = ["Armonia <hi@armonia.io>"]
 license = "MIT"
@@ -43,6 +43,8 @@ tauri-build = { version = "2.6.3", features = [] }
 # Decodes the provider logos drawn on the menu-bar strip.
 png = "0.18"
 serde_json = "1.0"
+# The public suffix list, compiled in: which cookies belong to the open site.
+psl = "2"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 # `unstable` unlocks multi-webview (Window::add_child) — the native browser pane:

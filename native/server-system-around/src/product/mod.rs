@@ -8,6 +8,7 @@ pub mod goals_view;
 pub mod hub_live;
 pub mod js;
 pub mod panes;
+pub mod plan_comments;
 pub mod plan;
 pub mod plan_store;
 pub mod png;

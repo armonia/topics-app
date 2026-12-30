@@ -1,17 +1,17 @@
 /**
- * THE LIVE-WORK STRIP DOES NOT TOUCH THE LAST ROW OF THE TRANSCRIPT.
+ * THE ROW OVER THE COMPOSER DOES NOT TOUCH THE LAST ROW OF THE TRANSCRIPT.
  *
- * Reported: "the Thinking line is stuck to the sub-agents bar". The bar is the
- * strip at the end of the transcript (`SubAgentsStrip`, a bordered band), and
- * the last row above it, a Thinking row, has no margin of its own, so the two
- * sat edge to edge. Here the sub-agent is REAL: spawned through the route the
- * MCP `spawn_agent` tool calls, a claude-code PTY whose parent is the chat,
- * running the test server's `claude` stub (no model is reached; the tripwire
- * refuses to go on if the PTY resolved any other binary).
+ * Reported on the sub-agents bar that stood at the end of the transcript: "the
+ * Thinking line is stuck to it". The bar is gone, the work of a chat is one row
+ * over the composer (CHAT-WORK-01) that rises over the air the transcript ends
+ * with, so the same distance is owed to it. The sub-agent is REAL: spawned
+ * through the route the MCP `spawn_agent` tool calls, a claude-code PTY whose
+ * parent is the chat, running the test server's `claude` stub (no model is
+ * reached; the tripwire refuses to go on if the PTY resolved any other binary).
  *
- * The bar: the distance from the last row to the band is at least the padding
- * a row keeps above and below its own text (2 x `py-1` = 8 px), the rhythm of
- * every other pair of rows. The same measure is taken at 375, 768 and 1440.
+ * The bar: the distance from the last row to the one over the composer is at
+ * least the padding a row keeps above and below its own text (2 x `py-1` = 8 px),
+ * the rhythm of every other pair of rows. Measured at 375, 768 and 1440.
  *
  * @covers CHAT-TOOL-14
  */
@@ -22,6 +22,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteAllTerminalSessions, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE, daemonAuthHeaders } from "./helpers/test-server";
+import { WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
 test.describe.configure({ timeout: 120_000 });
@@ -90,24 +91,25 @@ async function open(page: Page, width: number): Promise<void> {
   if (!(await page.locator('[aria-label="Topics sidebar"]').isVisible())) await page.keyboard.press("ControlOrMeta+b");
   await page.getByRole("treeitem", { name: new RegExp(TOPIC_NAME) }).first().click();
   await expect(page.locator(`[data-chat-topic-id="${topicId}"]`).first()).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('[data-testid="subagent-row"]').first()).toBeVisible({ timeout: 20_000 });
+  // The row is there and it speaks of the sub-agent: that is what rises over the transcript.
+  await expect(page.locator(WORK_LINE).filter({ visible: true }).getByTestId("chat-standing")).toContainText("agent", { timeout: 20_000 });
   await expect(page.locator('[data-testid="reasoning-row"]').last()).toBeVisible({ timeout: 20_000 });
 }
 
 for (const width of [375, 768, 1440]) {
-  test(`${width} px: the Thinking row keeps a row's distance from the sub-agents bar`, async ({ page }) => {
+  test(`${width} px: the Thinking row keeps a row's distance from the row over the composer`, async ({ page }) => {
     await open(page, width);
     const measure = () => page.evaluate(() => {
       const thinking = [...document.querySelectorAll('[data-testid="reasoning-row"]')].at(-1);
-      const strip = document.querySelector('[data-testid="subagents-strip"]');
-      return thinking && strip ? strip.getBoundingClientRect().top - thinking.getBoundingClientRect().bottom : null;
+      const row = [...document.querySelectorAll('[data-testid="chat-work-row"]:not([data-empty])')].find((el) => el.getClientRects().length);
+      return thinking && row ? row.getBoundingClientRect().top - thinking.getBoundingClientRect().bottom : null;
     });
     // The photo first: a failing build still leaves its picture.
     const dir = process.env.ROWS_SHOT_DIR;
-    if (dir) await page.screenshot({ path: `${dir}/${process.env.ROWS_SHOT_TAG ?? "shot"}-strip-${width}.png` });
-    // Polled: the strip and the row are two parts of a virtualized list that settle on their own.
+    if (dir) await page.screenshot({ path: `${dir}/${process.env.ROWS_SHOT_TAG ?? "shot"}-row-${width}.png` });
+    // Polled: a virtualized list settles on its own.
     await expect.poll(async () => (await measure()) ?? -1, {
-      message: "px between the last Thinking row and the strip", timeout: 10_000,
+      message: "px between the last Thinking row and the row over the composer", timeout: 10_000,
     }).toBeGreaterThanOrEqual(ROW_RHYTHM_PX);
   });
 }

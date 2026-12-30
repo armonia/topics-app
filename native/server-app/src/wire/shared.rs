@@ -50,6 +50,7 @@ use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_core::rusqlite::{self, params, types::ValueRef, Connection};
 use topics_server_core::{dirs, js, Ctx, Reply};
 use topics_server_db::Database;
+use topics_server_fleet::api::commands::Commands;
 use topics_server_fleet::api::processes::SpawnOptions;
 use topics_server_shared::ports::{self, BoundedResult, ProcessTree, TaskIdRef};
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
@@ -183,6 +184,18 @@ impl ports::BoundedRun for SharedPorts {
     }
 }
 
+/// `archiveTopic`: the chat leaves the way every retired one does (the singleton
+/// keeps its chat, the open tabs forget it, the windows are told). Blocking, and
+/// never inside `db.write`: the archive writes on its own, the parked CLI session
+/// too, and the writer is not reentrant.
+pub(crate) fn release_topic(app: &Arc<App>, topic_id: &str, reason: &'static str) -> Result<(), String> {
+    let singleton = app.ctx.db.read_blocking(|db| Ok(is_global_orchestrator_topic(db, topic_id))).map_err(|e| e.to_string())?;
+    if singleton {
+        return app.ctx.db.write_blocking(|db| Ok(retirement::clear_retirement(db, "topic", topic_id).map(drop))).map_err(|e| e.to_string())?;
+    }
+    crate::wire::chat_api::archive_for_system(app, topic_id, reason)
+}
+
 /// The registries of a retirement at boot, over the connection of the one handle.
 struct Registries<'a> {
     app: &'a Arc<App>,
@@ -274,7 +287,8 @@ pub(crate) fn stop_session_processes(app: &Arc<App>, session_key: &str) {
         return;
     }
     let (db, key) = (app.ctx.db.clone(), session_key.to_string());
-    std::thread::spawn(move || chat_processes::stop(&db, &key));
+    let spared = app.services.find::<Commands>().map(|commands| commands.list_running_script_pids()).unwrap_or_default();
+    std::thread::spawn(move || chat_processes::stop(&db, &key, &spared));
 }
 
 /// The dependencies of `archiveTopicFully` at boot, when no window is connected yet.

@@ -30,14 +30,14 @@
  * qualcosa che resta invisibile.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppWindow, ChevronDown, ChevronRight, CornerDownLeft, Merge, Pencil } from 'lucide-react';
+import { AppWindow, CornerDownLeft, Merge, Pencil } from 'lucide-react';
 import { usePaneStore } from '../../state/pane/store';
 import { DEFAULT_SPACE_ID } from '../../state/pane/types';
 import { isLiveSpaceId } from '../../state/pane/reducers/spaces';
 import { focusSpaceWindow, popOutSpace, closeSpaceWindow } from '../../lib/popOutSpace';
 import { DND_TYPES } from '../../lib/dndTypes';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
-import { ROW_GAP, ROW_GLYPH_SLOT, ROW_H, ROW_PX, TAB_LABEL_TYPE, TIER_DONE_BG, TIER_ERROR_BG } from '../../lib/selectionStyles';
+import { ROW_GAP, ROW_CHEVRON_SLOT, ROW_ONE, ROW_PX, TAB_LABEL_TYPE, TIER_DONE_BG, TIER_ERROR_BG } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
@@ -50,6 +50,7 @@ import { useT } from '../../hooks/useT';
 import { spaceKey, useQuestionsHere } from './questionPlaces';
 import { openChatWithQuestions } from '../../state/chatQuestions';
 import { QuestionsChip } from './QuestionsChip';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 interface CardMenuState {
   x: number;
@@ -88,7 +89,6 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
   }, [renaming]);
   const meta = spaces[card.id];
   const isDefault = card.id === DEFAULT_SPACE_ID;
-  const Chevron = expanded ? ChevronDown : ChevronRight;
   const [dropping, setDropping] = useState(false);
   // «Il GRUPPO è l'unità» era un modello inutilizzabile dal telefono: rinominare,
   // staccare in una finestra, richiamare indietro, sciogliere — tutto e solo
@@ -196,7 +196,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
         // di solo `py-1`, e nessuna variante mobile — cioè l'intestazione che
         // governa un intero gruppo era il bersaglio più piccolo dello schermo,
         // 16px sotto il minimo di iOS. Ora è l'altezza di riga di tutte le
-        // altre, e non più ricopiata a mano: `ROW_H` vive in
+        // altre, e non più ricopiata a mano: `ROW_ONE` vive in
         // `lib/selectionStyles` — il posto che questo commento indicava già.
         //
         // ANCHE IL PADDING VIENE DA LÌ, e prima era l'unico scritto come STILE
@@ -212,7 +212,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
         // fuori dalla sua scala. Spegnere insieme peso E tono a riposo diceva
         // due volte ciò che la superficie dice già — è la regola che
         // `selectionStyles` dichiara e questa riga era rimasta a violarla.
-        className={`flex select-none items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} ${
+        className={`flex select-none items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} ${TAB_LABEL_TYPE} ${
           card.active ? 'text-app-text' : 'text-app-text-secondary'
         }`}
       >
@@ -224,14 +224,14 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
           // e cresce solo l'area sensibile, ai 44px di iOS e solo su
           // `pointer: coarse`.
           //
-          // Il box è `ROW_GLYPH_SLOT` (18) e non un `w-5` (20) scritto a mano:
+          // Il box è `ROW_CHEVRON_SLOT` (18) e non un `w-5` (20) scritto a mano:
           // è lo stesso contenitore in cui board, terminali e browser mettono il
           // loro glifo di testa, cioè ciò che fa partire tutti i nomi dalla
           // STESSA x. Due pixel, ma sono due pixel per ogni riga di questo tipo
           // e si leggono come una colonna storta.
-          className={`tap-expand ${ROW_GLYPH_SLOT} h-5 rounded text-app-text-tertiary transition-colors hover:bg-black/10 dark:hover:bg-white/10`}
+          className={`tap-expand ${ROW_CHEVRON_SLOT} h-5 rounded text-app-text-tertiary transition-colors hover:bg-black/10 dark:hover:bg-white/10`}
         >
-          <Chevron size={12} aria-hidden="true" />
+          <FoldArrow open={expanded} />
         </button>
         {renaming ? (
           <RenameField

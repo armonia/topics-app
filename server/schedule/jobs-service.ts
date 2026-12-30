@@ -9,10 +9,14 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { listWouldRun } from "./shadow";
+import { hasOpenWorkflowRound } from "./workflow-state";
 import type { Database } from "bun:sqlite";
-import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
+import { isSpentOneTime, firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { normalizeCommandAction } from "./command-spec";
 import { normalizeAgentAction, type KnownAgentChoices } from "./agent-action";
+import { normalizeWorkflowAction } from "./workflow";
+import { workflowStateOf } from "./workflow-state";
+import type { WorkflowAsk, WorkflowStepView } from "../../shared/automation-workflow";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { startRecord, UNJUDGED_START, verdictAllows, type StartSubject, type StartVerdict } from "./unsigned-start";
 import { parseJob, parseRun, type ScheduledJob, type JobAction, type JobPolicy, type RunRow, type ScheduledJobRow } from "./store";
@@ -50,6 +54,8 @@ export interface JobsServiceOptions {
   knownChoices?: KnownAgentChoices;
   /** Called when a job is turned off or deleted, so its last chat can be archived (R20). */
   onTurnedOff?: (job: ScheduledJob) => void;
+  /** The person's answer to a workflow step (`workflow.ts`); false when that step is not waiting any more. */
+  workflow?: { approve(jobId: string, runId: string, step: number): boolean; reject(jobId: string, runId: string): boolean };
 }
 
 /** Who may take a job out of shadow mode: the person, or the declared cutover. Agents are not on the list. */
@@ -90,6 +96,8 @@ export interface ScheduledJobView {
   /** Names what the job says now (name, action, schedule, project, delivery): who switches it on sends it back, so the signature covers it. */
   contentDigest: string;
   lastRun: RunView | null;
+  /** The step an open workflow run is stopped on, waiting for the person. */
+  asks: WorkflowAsk | null;
   /** In a list only: the last 24 hours, newest first. One entry per outcome and quarter of an hour, `n` rounds in it (absent: one). */
   day?: Array<{ at: number; outcome: "ok" | "error" | "skipped"; n?: number }>;
 }
@@ -99,6 +107,8 @@ export interface RunView {
   exitCode: number | null; stdout: string | null; stderr: string | null;
   /** What happened to the outcome outside the app (R22/R23); null while nothing was recorded for this run. */
   delivery: { state: string; detail: string | null } | null;
+  /** A workflow run's steps and where each stands. */
+  steps?: WorkflowStepView[];
 }
 
 const kindOf = (schedule: JobSchedule) => schedule.kind === "at" ? "at" : "recurring";
@@ -134,6 +144,23 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   // The register keys a run's delivery on the run id.
   const deliveryOf = (runId: string) => db.query("SELECT state, detail FROM deliveries WHERE key = ?").get(runId) as { state: string; detail: string | null } | null;
 
+  function stepsOf(row: RunRow): { steps?: WorkflowStepView[] } {
+    const state = workflowStateOf(row.workflow_json);
+    return state ? { steps: state.steps.map(({ title, ask, state: at, note }) => ({ title, ask, state: at, note })) } : {};
+  }
+
+  /** Read from the open runs, not the newest one: a later occurrence skipped as overlapping must not hide the wait. */
+  function asksOf(jobId: string): WorkflowAsk | null {
+    const rows = db.query("SELECT id, workflow_json FROM scheduled_job_runs INDEXED BY scheduled_job_runs_open WHERE job_id = ? AND status IN ('pending','starting','running')")
+      .all(jobId) as { id: string; workflow_json: string | null }[];
+    for (const row of rows) {
+      const state = workflowStateOf(row.workflow_json);
+      const step = state?.steps[state.at];
+      if (state && step?.state === "asking") return { runId: row.id, step: state.at, title: step.title };
+    }
+    return null;
+  }
+
   function runView(row: RunRow): RunView {
     const run = parseRun(row);
     return {
@@ -141,6 +168,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       cause: run.cause, reason: run.reason, missedCount: run.missedCount, processRef: run.processRef,
       startedAt: row.started_at, finishedAt: row.finished_at, exitCode: row.exit_code ?? null, stdout: row.stdout_tail ?? null, stderr: row.stderr_tail ?? null,
       delivery: deliveryOf(run.id),
+      ...stepsOf(row),
     };
   }
 
@@ -149,15 +177,16 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     const last = lastRunOf(row.id);
     // An unsigned HTTP create is born off without `awaiting_owner`, under whatever name the tool writes. A job never
     // switched on has no next occurrence and no run; one whose single instant is gone cannot be switched on any more.
-    const bornOff = !job.enabled && !last && row.next_run_at === null && !OWN_CREATORS.includes(row.created_by)
-      && !(job.schedule.kind === "at" && Date.parse(job.schedule.at) <= now().getTime());
+    const bornOff = !job.enabled && !last && row.next_run_at === null && !OWN_CREATORS.includes(row.created_by);
+    const spent = isSpentOneTime(job.schedule, now());
     return {
       id: job.id, name: job.name, projectId: job.projectId, schedule: job.schedule, action: job.action,
       deliver: row.deliver_json ? JSON.parse(row.deliver_json) : null, policy: job.policy, enabled: job.enabled, shadow: job.shadow,
       nextRunAt: row.next_run_at, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at,
       lastRun: last ? runView(last) : null,
+      asks: asksOf(row.id),
       contentDigest: createHash("sha256").update(JSON.stringify([row.name, row.action_json, row.schedule_json, row.project_id, row.deliver_json])).digest("hex"),
-      waitsForSwitchOn: !job.shadow && (row.awaiting_owner === 1 || bornOff),
+      waitsForSwitchOn: !job.shadow && !spent && (row.awaiting_owner === 1 || bornOff),
     };
   }
 
@@ -168,14 +197,18 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
 
   function parseAction(value: unknown): JobAction {
     const kind = (value as { kind?: unknown } | null)?.kind;
-    if (kind !== "command" && kind !== "agent") throw new JobsError("Only the command and agent actions can be created here for now.");
-    try { return kind === "agent" ? normalizeAgentAction(value, options.knownChoices) : normalizeCommandAction(value); }
+    if (kind !== "command" && kind !== "agent" && kind !== "workflow") throw new JobsError("A job runs an agent, a command or a workflow.");
+    try {
+      if (kind === "workflow") return normalizeWorkflowAction(value, options.knownChoices);
+      return kind === "agent" ? normalizeAgentAction(value, options.knownChoices) : normalizeCommandAction(value);
+    }
     catch (error) { throw error instanceof ScheduleError ? new JobsError(error.message) : error; }
   }
 
   function checkWhere(projectId: string | null, action: JobAction) {
     if (projectId && !options.projectPath(projectId)) throw new JobsError("Unknown project.");
-    if (action.kind === "command" && !action.cwd && !projectId) throw new JobsError("A command needs a directory (cwd) or a project.");
+    const commands = action.kind === "workflow" ? action.steps.map((step) => step.action) : [action];
+    if (!projectId && commands.some((each) => each.kind === "command" && !each.cwd)) throw new JobsError("A command needs a directory (cwd) or a project.");
   }
 
   /** A hook that throws must not undo a change the database already holds. */
@@ -325,7 +358,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       checkWhere(projectId, action);
       // PERMPOL-08: with `auto` too, only what the fixed refusals and the permission policy let through starts without the person.
       const judged = !caller.signed && verdictAllows(caller.start, { action, projectId }) ? caller.start : null;
-      const waits = enabled && ((byAgent && (agentJobMode() === "ask" || (!caller.signed && !judged)))
+      const waits = enabled && ((byAgent && (agentJobMode() === "ask" || action.kind === "workflow" || (!caller.signed && !judged)))
         || (!caller.signed && !reachesOnlyOwner(input.deliver)));
       const overLimit = enabled && !waits && !caller.signed && startedByAgents() >= AGENT_JOBS_ON_LIMIT;
       const pausedByAgent = waits || overLimit;
@@ -450,6 +483,8 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     runNow(id: string, caller: CreateCaller = { signed: true }): RunView {
       if (live(id).awaiting_owner) throw new JobsError("This job was created without the person's signature and waits for the owner to turn it on.", 409);
       if (live(id).shadow) throw new JobsError("This job is in shadow mode: it only records what it would run.", 409);
+      // A second round beside a stopped one would run again the steps already done (AUTO-02).
+      if (hasOpenWorkflowRound(db, id)) throw new JobsError("A round of this workflow is still open: answer it or wait for it to end.", 409);
       // Running a job that is off is starting it for one run: the person's own, or judged like a switch-on (PERMPOL-08).
       const started = startWithoutPerson({ enabled: true }, id);
       if (started) {
@@ -491,6 +526,14 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       }));
       return [...real, ...shadow].slice(0, bounded);
     },
+
+    /** Yes or «not now» to the step a workflow run is stopped on. `step` is the one the person was shown. */
+    answerStep(id: string, runId: string, answer: "approve" | "reject", step: number): ScheduledJobView {
+      live(id);
+      const done = answer === "approve" ? options.workflow?.approve(id, runId, step) : options.workflow?.reject(id, runId);
+      if (!done) throw new JobsError("That step is not waiting any more. Reload the job and look again.", 409);
+      return view(live(id));
+    },
   };
   const announced = <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A): R => {
     const result = fn(...args);
@@ -505,5 +548,6 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     remove: announced(service.remove),
     runNow: announced(service.runNow),
     postpone: announced(service.postpone),
+    answerStep: announced(service.answerStep),
   };
 }

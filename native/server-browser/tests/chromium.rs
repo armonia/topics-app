@@ -246,3 +246,43 @@ async fn at_the_ceiling_only_a_page_nobody_would_miss_is_closed() {
     open.sort();
     assert_eq!(open, ["third", "typed"]);
 }
+
+/// The twin of Bun's cleanup timer: nobody calls the sweep, the engine does.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_idle_timer_closes_what_nobody_uses_without_being_asked() {
+    let _one = ONE.lock().await;
+    let Some(t) = Setup::new("timer") else { return };
+    let engine = t.engine(|c| {
+        c.cleanup_interval = Duration::from_millis(100);
+        c.inactivity_timeout = Duration::from_millis(100);
+        c.browser_idle_timeout = Duration::from_millis(100);
+    });
+    engine.ensure_context("forgotten").await.unwrap();
+    for _ in 0..100 {
+        if !engine.is_launched() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(engine.list_contexts().is_empty() && !engine.is_launched());
+    engine.close().await;
+}
+
+/// @covers BROWSER-REST-01
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unwatched_page_stops_running_and_comes_back() {
+    let _one = ONE.lock().await;
+    let Some(t) = Setup::new("rest") else { return };
+    let url = serve().await;
+    let engine = t.engine(|c| c.rest_after = Duration::from_millis(300));
+    engine.navigate("a", &url, None).await.unwrap();
+    engine.evaluate("a", "(window.__n=0,function f(){window.__n++;requestAnimationFrame(f)}(),0)").await.unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    // Three seconds of a running page would be about 180 frames.
+    let frames = engine.evaluate("a", "window.__n").await.unwrap().as_u64().unwrap();
+    assert!(frames < 90, "the page kept animating while unwatched: {frames} frames");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let after = engine.evaluate("a", "window.__n").await.unwrap().as_u64().unwrap();
+    assert!(after > frames, "the woken page did not animate again");
+    engine.close().await;
+}

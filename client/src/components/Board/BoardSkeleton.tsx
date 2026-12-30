@@ -13,7 +13,7 @@
  * board chunk exists.
  */
 import { TASK_STATUSES } from '../../lib/board';
-import { COLUMN_FRAME, COLUMNS_ROW_GRID, COLUMNS_ROW_LIST, columnWidthClass, readBoardLayout, type BoardLayout } from './boardGeometry';
+import { BOARD_FRAME, COLUMN_FRAME, COLUMNS_ROW_GRID, COLUMNS_ROW_LIST, columnWidthClass, readBoardLayout, type BoardLayout } from './boardGeometry';
 
 /** The theme-agnostic lift used by every skeleton bar (see `Shared/Skeleton`). */
 const BAR = 'rounded bg-black/10 dark:bg-white/10';
@@ -26,19 +26,20 @@ const TITLE_WIDTHS = [78, 62, 86, 70, 54];
 export function BoardSkeleton({ layout }: { layout?: BoardLayout }) {
   const view = layout ?? readBoardLayout();
   return (
-    <div data-testid="board-skeleton" aria-hidden="true" className="relative flex h-full flex-col overflow-hidden">
+    <div data-testid="board-skeleton" aria-hidden="true" className={BOARD_FRAME}>
       {/* The toolbar row: same padding as `board-toolbar`, and its controls are
           as tall as `TOOLBAR_CONTROL_H` (24 px with a mouse, 44 under a finger),
           so the strip is 36 or 52 px like the real one and the columns do not
           jump down when the board replaces it on a phone. */}
-      <div className="flex shrink-0 items-center gap-1 px-2 py-1.5 coarse:py-1 sm:px-3">
-        <div className={`h-6 w-60 coarse:h-11 ${BAR} animate-pulse`} />
-        <div className={`h-6 w-24 coarse:h-11 ${BAR} animate-pulse`} />
+      <div className="flex shrink-0 items-center gap-1 px-2 py-1.5 coarse:py-1">
+        <div className={`h-6 w-60 max-md:w-auto max-md:grow coarse:h-11 ${BAR} animate-pulse`} />
+        <div className={`h-6 w-24 max-md:w-11 coarse:h-11 ${BAR} animate-pulse`} />
       </div>
       {/* The origin-filter row: same padding as the real one, and as tall as its
           tallest control, the «my work | all» toggle: 28 px with a mouse (24 px
-          buttons in a 2 px inset), 44 under a finger, so the columns do not jump. */}
-      <div className="flex shrink-0 items-center gap-1 px-2 py-1">
+          buttons in a 2 px inset), 44 under a finger, so the columns do not jump.
+          A phone has no such row: its filters are in the sheet. */}
+      <div className="flex shrink-0 items-center gap-1 px-2 py-1 max-md:hidden">
         <div className={`h-7 w-64 coarse:h-11 ${BAR} animate-pulse`} />
       </div>
       <div className="flex min-h-0 flex-1">

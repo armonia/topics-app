@@ -14,6 +14,8 @@ import { getSessionMessagesFromStore, subscribeSession } from './messageStore';
 import { createIdCollector } from './settledIds';
 
 const NO_IDS: readonly string[] = [];
+/** One list for every chat with no session yet: a new one at each reading is a render loop. */
+const NO_MESSAGES: ChatMessage[] = [];
 
 /** The cards one message created or sent back to work. */
 function cardIdsOf(message: ChatMessage): readonly string[] {
@@ -27,7 +29,7 @@ function cardIdsOf(message: ChatMessage): readonly string[] {
 
 export function useChatCardIds(sessionKey: string | undefined): ReadonlySet<string> {
   const subscribe = useCallback((cb: () => void) => (sessionKey ? subscribeSession(sessionKey, cb) : () => {}), [sessionKey]);
-  const snapshot = useCallback(() => (sessionKey ? getSessionMessagesFromStore(sessionKey) : []), [sessionKey]);
+  const snapshot = useCallback(() => (sessionKey ? getSessionMessagesFromStore(sessionKey) : NO_MESSAGES), [sessionKey]);
   const messages = useSyncExternalStore(subscribe, snapshot, snapshot);
   // The transcript changes on every streamed chunk: only its last row is read again.
   const collect = useMemo(() => createIdCollector(cardIdsOf), []);

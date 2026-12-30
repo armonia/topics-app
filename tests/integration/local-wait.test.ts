@@ -53,7 +53,7 @@ async function makeBench() {
     goalLoop: { useRoute() {}, stopWaiting() {}, resumeAfterBoot: async () => {}, onTurnEnd: async () => "seen" },
   } as never);
   let clock = Date.parse("2026-12-26T10:00:00Z");
-  const wake = chatWake({ route: chat, isBusy: (sk) => ctx.activeStreams.has(sk), chatOpen: () => true, pollMs: 20 });
+  const wake = chatWake({ db: ctx.db, route: chat,isBusy: (sk) => ctx.activeStreams.has(sk), chatOpen: () => true, pollMs: 20 });
   const waits = createLocalWaits({ db: ctx.db, now: () => new Date(clock), chatOpen: () => true, wakeChat: wake });
   const tasks = createTasksRouter(ctx, undefined, { localWaits: () => waits } as never);
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {

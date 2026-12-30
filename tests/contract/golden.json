@@ -125,8 +125,10 @@
   "request": "GET /api/topics/<uuid>/messages",
   "status": 200,
   "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
    "content-type": "application/json",
-   "cache-control": "no-store"
+   "etag": "present"
   },
   "body": {
    "messages": [

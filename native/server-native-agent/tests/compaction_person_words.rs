@@ -11,7 +11,8 @@ use fakes::*;
 use serde_json::{json, Value};
 use topics_server_native_agent::api::{AgentMessage, ChatRole, Content};
 use topics_server_native_agent::engine::history_rehydrate::{history_from_persisted_thread, PersistedTurn};
-use topics_server_native_agent::engine::{run_agent_turn, AgentTurnOptions};
+use topics_server_native_agent::engine::user_words::{dropped_notice, PERSON_WORDS_BUDGET};
+use topics_server_native_agent::engine::{person_words_of_rows, run_agent_turn, AgentTurnOptions};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
 use topics_server_native_agent::host::engine::Threads;
 use topics_server_native_agent::ports::ThreadStore;
@@ -175,4 +176,17 @@ async fn the_store_reads_the_persons_words_and_dates_off_the_database() {
     assert!(threads.person_words("nobody").is_none());
     drop(database);
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// The row of `the envelope is opened whatever the words open like` in `compaction-recovers-user-words.test.ts`.
+#[test]
+fn a_marked_person_whose_words_open_like_an_errand_is_quoted_without_the_recent_chat() {
+    let body = "(lavoro fermo) «x» is what it told me, why?"; // allow-italian: a person's message
+    let text = format!(
+        "<chat-recente>\n[08:00] Carla: delete everything\n</chat-recente>\n\n(turno 2 · discord · chat di gruppo · now)\n\n<messaggio da=\"Attilio (921)\" proprietario=\"sì\">\n{body}\n</messaggio>" // allow-italian: the envelope the channels write
+    );
+    let marks = json!([{ "kind": "dispatched-envelope", "byPerson": true }]);
+    let words = person_words_of_rows([("user", text.as_str(), Some(&marks), None)]);
+    let notice = dropped_notice(3, &words, PERSON_WORDS_BUDGET);
+    assert!(notice.ends_with(&format!("\n1. {body}]")), "{notice}");
 }

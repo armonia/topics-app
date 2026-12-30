@@ -125,15 +125,28 @@ describe('poll interval', () => {
     // Two project sidebars hold the channel.
     store.setWSConnected(true);
     store.setWSConnected(true);
-    expect(store.pollIntervalMs()).toBe(15_000);
+    expect(store.pollIntervalMs()).toBe(300_000);
 
     // One unmounts: the other is still connected.
     store.setWSConnected(false);
-    expect(store.pollIntervalMs()).toBe(15_000);
+    expect(store.pollIntervalMs()).toBe(300_000);
 
     // The last one leaves: now nobody gets pushes, and the poll tightens.
     store.setWSConnected(false);
     expect(store.pollIntervalMs()).toBe(3_000);
+  });
+
+  test('on the WS channel only a consumer that draws ports keeps the 15 s poll: the frame does not carry them', () => {
+    listen();
+    store.setWSConnected(true);
+    cleanups.push(() => store.setWSConnected(false));
+    expect(store.pollIntervalMs()).toBe(300_000);
+
+    store.markPorts(true);
+    expect(store.pollIntervalMs()).toBe(15_000);
+
+    store.markPorts(false);
+    expect(store.pollIntervalMs()).toBe(300_000);
   });
 });
 

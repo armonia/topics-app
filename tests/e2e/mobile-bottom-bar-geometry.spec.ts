@@ -42,7 +42,8 @@ const TAG = process.env.GEOM_TAG ?? "x";
 /** Home-indicator band and corner radius of an iPhone with a Dynamic Island. */
 const BAND = 34;
 const RADIUS = 55;
-const CROWD = 14;
+// A chat at rest is one line (LAYOUT-47): the list overflows 844px from twenty on.
+const CROWD = 20;
 /** The air between the slabs and the glass, the same as between two slabs. */
 const STEP = 6;
 

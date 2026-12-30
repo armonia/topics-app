@@ -131,6 +131,28 @@ Le barre che stanno sopra una lista hanno la forma di una tab e compaiono solo q
 ci passa sotto. Così si capisce che le righe scorrono dietro un oggetto, e a riposo non c'è
 niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
 
+## I tasti che rispondono
+
+Una regola sola per ogni dialogo e ogni domanda, in `client/src/lib/answerKeys.ts`
+(requisiti DIALOG-02 e ASK-16). Il tasto è scritto dentro il pulsante che aziona. ⌘ è Ctrl fuori
+dal Mac.
+
+| Dove | Invio | ⌘ Invio | Altri tasti |
+| --- | --- | --- | --- |
+| Conferma che si può annullare | conferma | conferma | Esc annulla |
+| Conferma che non si può annullare | niente | conferma | Esc annulla |
+| Campo di una riga in un dialogo | risposta principale | risposta principale | Esc annulla |
+| Campo di più righe in un dialogo | va a capo | risposta principale | Esc annulla |
+| Pulsante raggiunto con Tab | preme quel pulsante | risposta principale | |
+| Domanda | sceglie l'evidenziata | sceglie l'evidenziata e invia | frecce spostano, 1-9 scelgono |
+| Scelta multipla | niente | invia | Spazio o 1-9 segnano |
+| Soldi, pubblico, persone, irreversibile, piano, permesso | niente | risponde | frecce e 1-9 evidenziano |
+| Campo della chat con del testo | invia il messaggio | come prima | tutti i tasti sono suoi |
+| Campo della chat vuoto, con una domanda | sceglie l'evidenziata | risponde | Freccia giù entra nella domanda |
+
+Non rispondono mai: un tasto tenuto premuto, uno dentro una composizione di testo, un Invio nei
+primi 400 ms. Una conferma nuova dichiara `irreversible`; nel dubbio è `true`.
+
 ## Components
 
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
@@ -141,8 +163,37 @@ icona, nome, ciò che la distingue in grigio, e in fondo il tipo, il tempo o la 
 nomi stanno su due assi, gli stessi del campo. Le voci di una parola stanno in tre colonne sulla
 stessa riga, senza riquadri. L'unico blu è la riga scelta; cosa fa Invio lo dice la riga in fondo.
 
+**La chat al lavoro.** Fra l'ultimo messaggio e il campo ci sono solo le domande e una riga. La riga
+dice che cosa succede o che cosa serve, mai un titolo; il resto (piano, agenti, attese, file) è in un
+pannello a destra se la chat è larga almeno 1.120 punti, in un foglio dal basso se è più stretta.
+Si apre solo a mano e il testo non si sposta. Una scatola sola: dentro si divide con un filo. Un nome
+non si taglia mai, si taglia ciò che gli sta sotto. Il campo è una riga: contesto dentro, il resto nel
+«+», il modello in vista solo se non è il solito (CHAT-WORK-01, CHAT-WORK-02, CHAT-FIELD-02).
+
+**Il contorno di ciò che ha il fuoco.** Tre casi, uno per elemento, un colore solo (`--focus`:
+`#0066ff` in chiaro, `#4d94ff` in scuro, sempre pieno: al 60% non arrivava a 3:1).
+
+- *L'unico campo della sua superficie* (⌘K, nuova tab, ricerca dentro un menu, messaggio della chat,
+  task nuovo): nessun contorno, basta il cursore. Col contrasto forzato del sistema torna la linea.
+- *Campo in un modulo o in una barra* (anche la risposta dentro un task): una linea blu sopra il suo
+  bordo, più un alone di 3 px al 22%. Uguale con mouse e tastiera, segue il raggio, non sposta niente.
+  Scelto da Attilio il 28/12/2026 sulle foto affiancate, contro «solo linea» e «nessun segno». Chi
+  taglia l'alone ha torto: si dà aria al contenitore, non si toglie l'alone.
+- *Pulsante, riga, tab*: anello di 2 px, solo da tastiera, disegnato dentro la sua forma: così segue
+  il raggio e nessun contenitore lo taglia.
+
+La regola è scritta una volta in `client/src/index.css`; nessun componente ne disegna una sua
+(`client/src/lib/focusRule.test.ts`). Se la scatola attorno al campo è ciò che si vede come campo,
+il contorno lo porta lei (`focus-box`).
+
 **Il numero della campanella.** È uno solo (pannello, Dock, tray, icona web) e conta ciò che aspetta
 la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e sistema non contano.
+
+**La pagina Consumi.** Risponde in fila a tre domande: quanto mi resta e basta fino al rinnovo, chi lo
+sta usando (una lista sola, col selettore), sta andando più veloce del solito. Sopra solo ciò che
+aspetta la persona, col suo pulsante; il resto è chiuso in «Dettagli tecnici». La frase promette solo
+ciò che è stato letto: con letture poche o vecchie dice che non lo sa. L'arancione è per una fine
+entro 24 ore, non per ogni account che finisce prima del rinnovo.
 
 ## Do's and Don'ts
 
@@ -213,6 +264,9 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
 
 ## Feedback di Attilio
 
+- 28/12 «vedo ancora la pagina consumi che è completa ma un iper casino da un punto di vista di ux
+  ui» → una pagina risponde a poche domande in ordine; i numeri in più non spariscono, stanno un
+  tocco più in là. Il disegno è approvato: «Sì, costruiscila così».
 - 21/12 «avevamo messo lo strumento per fare domande e poi ne abbiamo messo uno che fa restare le
   domande assieme.. è grave che l'hai fatto invece di aggiornare e fare meglio l'esistente»
   (7843a323) → si migliora il componente che c'è, mai uno nuovo accanto: le domande (aperte e
@@ -258,6 +312,8 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
 - 24/11 «assicurati anche di non perdere comportamenti utili delle tabbar» → senza la barra in
   alto, la riga del titolo porta il foglio della tab con Disposizione e il «+»; righe di
   terminale e browser si trascinano nella griglia come le chat.
+  Superata il 28/12 nel solo «+» («dovrebbe esserci solo nella versione con la barra sopra e non a
+  lato»): con le tab di lato nessuna riga del titolo lo ha, resta quello in cima alla colonna.
 - 24/11 «rivediamo anche completamente da 0 tutto il sistema di split, conservando tutte le
   possibilità di split ma rivedendo completamente la UI UX che era rotta» → un vocabolario su
   ogni superficie e da ogni sorgente (bordo = dividi, centro = apri qui, bordo della superficie
@@ -450,6 +506,28 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
   il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.
 - 23/12 «quando si sviluppa qualcosa con audio non devo sentirlo né deve darmi fastidio» (1aa95101)
   → un video o un audio aperto da Topics parte fermo e muto, il play lo preme la persona.
+- 27/12 «le tab che hanno un indicatore separato per card e browser, mentre quello kanban ne è un altro ancora.. e poi le
+  cose a destra della tab non sono ben allineate verticalmente.. inoltre ora sembrano molto schiacciate sopra i testi» →
+  una riga ha una forma sola ovunque: freccia o icona, testo, i conti in pillole tonde, fine riga; tutto ciò che segue il nome
+  sta sulla mezzeria della riga, e il nome tiene sempre le sue prime sedici lettere.
+- 27/12 «quando faccio hover sui testi scorrevoli ad esempio in tab dovrebbero scorrere insieme, non solo se su uno o
+  sull'altro» → nome e seconda riga sono un testo solo: partono insieme, alla stessa velocità, da qualunque punto della riga.
+- 27/12 «visivamente io non riesco a capire la differenza fra una tab che è ferma o ha bisogno di me» → uno stato solo per
+  riga, sempre alla fine, distinto prima dalla forma che dal colore; l'ambra vuol dire soltanto «ha bisogno di te» e la
+  seconda riga dice cosa chiede. La quota del progetto sta solo nel suo menu.
+- 28/12 «mi piaceva più prima che colorava la tab, catturava di più l'attenzione comunque.. e anche i contatori con le chip
+  stondate» → la riga si colora PER INTERO: ambra chiede, blu è da leggere, rosso è andata male, con ogni testo ad almeno
+  4,5:1. Il numero dello stato è una pillola piena, gli altri conti una pillola ciascuno con la sua icona. Un progetto
+  aperto resta grigio e tiene solo il numero colorato: il colore lo portano le sue righe. Supera il velo d'ambra e il
+  pallino blu del 27/12.
+- 28/12 «quante card si perdono però? potremmo sfruttare bene tutto lo spazio» → due righe di testo solo a chi chiede, a chi
+  ha una novità e a chi è in errore; tutte le altre stanno su una. Che un lavoro è in corso lo dicono i puntini.
+- 27/12 «uniformiamo anche su tutta l'app l'uso della freccia accordion [...] i figli ce l'hanno a sx mentre i progetti a
+  dx» → ciò che si apre sotto la sua riga ha la freccia per prima, a sinistra (`FoldArrow`); la freccia in giù a destra è
+  solo delle tendine. Supera, nel solo posto della freccia, la decisione del progetto con la freccia a destra del nome.
+- 27/12 «mac carico potrebbe uscire sopra il tasto utente in basso della sidebar [...] e non restare sopra nascosto, e
+  spiegare bene» → gli avvisi di sistema stanno in un posto solo (`SystemNotice`), sopra il tasto utente: uno in vista, il
+  più grave, con «+2», e un tocco dice in parole semplici cosa succede, cosa è fermo e quando riparte.
 - 27/12 «da mobile non vedo l'input mentre scrivo sulla tastiera, che la tastiera ci va sopra» → il campo in
   uso sta sempre intero sopra la tastiera, su telefono e tablet, in verticale e in orizzontale.
 - 27/12 «secondo me non è ancora al top ui ux e ben impaginata, e inoltre ha il bug dell'outline, che
@@ -460,6 +538,20 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
 - 23/12 «sparisce la tab dalla sidebar», «ho perso la sessione» → una chat aperta non si perde con un
   ricarico: la tab di un sotto-agente si chiude da sola solo se la riga di chi l'ha lanciato si vede
   comunque, senza di lei (TOPIC-LISTED-02).
+- 29/12 «le cartelle aperte dovevano wrappare e si è perso» → una cartella aperta è un riquadro solo attorno a
+  tutto ciò che contiene, a ogni livello: la sottocartella ha il suo dentro quello della madre. Chiusa, nessun fondo
+  (TOPIC-FOLDER-03).
+- 29/12 «vedo le tab che sono diverse in altezza, mi sa che è un bug» → una sola altezza per ogni riga della colonna, 32
+  col mouse e 40 col dito: le due righe di testo di chi chiede o ha una novità stanno dentro la stessa (LAYOUT-47).
+- 29/12 «mettiamo anche colori autosuggeriti magari dal sistema» → una cartella nuova parte già con un colore, quello che
+  le sue vicine usano meno; ambra e rosso, che sono stati, non si propongono mai ma si possono scegliere (TOPIC-FOLDER-03).
 - 28/12 «la card della milestone non mi sembra completa come quella di un task» → una milestone aperta dice
   quando è finita, chi ci lavora adesso, le prove delle consegne e cosa è successo, con le stesse due larghezze
   della scheda di un task.
+- 29/12 «quando faccio riporta di una finestra non funziona bene, non mi riapre la finestra in maniera animata figa al
+  posto» → la finestra staccata va verso la sua scheda nella principale rimpicciolendosi e lì si dissolve mentre la scheda
+  appare: `MOTION.slow` con `EASE.spring`, come il pannello di Visualizzazione rapida che torna nell'icona del file. Vale
+  anche se la finestra resta aperta con altre schede; la scheda è già davanti sotto il volo; fermo col movimento ridotto (WINDOW-10).
+- 29/12 «c'è tipo una avanti indietro e l'ho premuto e non lo vedo più» → le due frecce restano in vista anche a colonna
+  chiusa, accanto al tasto che la riapre, a 6 da lui e alte quanto i tasti della sua riga: una finestra staccata, che nasce
+  senza colonna, le ha da subito (NAV-TRAIL-02).

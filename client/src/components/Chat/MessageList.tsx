@@ -1,6 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, forwardRef, createContext, useContext, type ComponentProps, type MutableRefObject, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Paperclip } from 'lucide-react';
 import type { Topic, ChatMessage, WSMessage, CompactionMarker } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { ScrollToBottom, NewMessageBanner } from '../Shared/ScrollToBottom';
@@ -41,6 +40,7 @@ import {
 } from './scrollAuthority';
 import { coalesceToolRuns, itemHolds, type CoalescedMessage } from './coalesceToolRun';
 import { groupSessionRuns, replyCalls, type SessionRunItem } from './sessionRuns';
+import { LateRows } from '../Shared/LateRows';
 import { SkeletonChatMessages } from '../Shared/Skeleton';
 import { PreviewTail } from './PreviewTail';
 import { listPaintedAndWhole } from './listPaintedAndWhole';
@@ -55,8 +55,6 @@ import { hasQueuePersistError, type QueuedTurn } from '../../state/chatQueue';
 import { QueuedTurns } from './QueuedTurns';
 import { isMachineRow, lastConversationMessage } from './machineRow';
 import { ForkOriginDivider } from './ForkOriginDivider';
-import { BackgroundWorkLine } from './BackgroundWorkLine';
-import { CloseChatButton } from './CloseChatButton';
 import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRowResize';
 import type { LiveFloor } from './transcriptDisclosure';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
@@ -69,6 +67,7 @@ import { arrivesAtBottom, endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap }
 import { visibleMessage } from './visibleMessage';
 import { PromptNav } from './PromptNav';
 import { promptLandingOffset } from './promptLanding';
+import { DropFilesOverlay } from './DropFilesOverlay';
 
 /**
  * La LISTA di Virtuoso, cappata alla misura di lettura.
@@ -422,7 +421,6 @@ export function MessageList({
   const queued = queuedTurns ?? NO_QUEUED;
   const footerHead = useMemo(() => (
     <>
-      <BackgroundWorkLine topicId={topic.id} sessionKey={topic.sessionKey} isMobile={isMobile} />
       <QueuedTurns
         turns={queued}
         isMobile={isMobile}
@@ -1317,6 +1315,9 @@ export function MessageList({
     openedAtRef.current = performance.now();
     setListSettled(false);
   }, [viewKey]);
+  // A chat that waited for its messages is still opening when they come, however late:
+  // past the arm window the loading rows went and left 200 ms of nothing (CHAT-OPENWAIT-01).
+  useEffect(() => (waitingForFirstRows ? () => { openedAtRef.current = performance.now(); } : undefined), [waitingForFirstRows]);
   /** Which rows play the entrance: only messages that arrived after the list
    *  settled (see `messageEntrance.ts`). Noted during render, before the rows
    *  of this render are drawn. */
@@ -2287,7 +2288,6 @@ export function MessageList({
   const footerHeadWithClose = useMemo(() => (
     <>
       {footerHead}
-      <CloseChatButton topicId={topic.id} isMobile={isMobile} />
     </>
   ), [footerHead, topic.id, isMobile]);
   const footer = useMemo(() => ({ head: footerHeadWithClose, strips: footerStrips }), [footerHeadWithClose, footerStrips]);
@@ -2310,12 +2310,7 @@ export function MessageList({
       onDrop={onFileDrop}
     >
       {fileDragOver && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-primary/5 border-2 border-dashed border-primary/30 rounded-lg pointer-events-none">
-          <div className="text-center">
-            <Paperclip size={20} className="mx-auto mb-1 text-primary/50" />
-            <p className="text-primary/70 font-medium text-compact">Drop files here</p>
-          </div>
-        </div>
+        <DropFilesOverlay />
       )}
 
       <NewMessageBanner show={showNewBanner} onClick={scrollToBottom} />
@@ -2328,8 +2323,11 @@ export function MessageList({
           position: two positions remounted it 25-70 ms after its first paint
           (UI audit 2026-09-29, core:F07). */}
       {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
-        <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
+        <LateRows key={viewKey} chat={topic.id}>
+          <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
+        </LateRows>
       )}
+      {/* Outside the rows that wait: it is the last message, already here, and it is what a click paints first. */}
       {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
         <PreviewTail topicId={topic.id} isMobile={isMobile} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}

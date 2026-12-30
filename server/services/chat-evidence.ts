@@ -73,6 +73,7 @@ export function sessionsWritingInto(db: Database, topicId: string): string[] {
 const PLAIN_COLUMNS = [
   ["tasks", "preview_image"], ["tasks", "preview_rejected"], ["tasks", "description"], ["tasks", "delivery_summary"],
   ["task_comments", "media"], ["task_comments", "content"], ["open_questions", "options_json"],
+  ["plan_version_comments", "media"], ["plan_version_comments", "content"],
   ["ui_state", "value"], ["topics", "browser_state"],
 ] as const;
 const MESSAGE_COLUMNS = ["content", "media", "blocks", "tool_calls"] as const;

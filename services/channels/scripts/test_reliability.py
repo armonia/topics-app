@@ -3,6 +3,7 @@ Prima contava come «senza risposta» (17/11-01/12: 69 degli 89) e la barra era 
 Uso: python3 -I scripts/test_reliability.py"""
 import json
 import os
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -20,7 +21,7 @@ CREATE TABLE outbox (id INTEGER PRIMARY KEY, channel TEXT, chat TEXT, thread TEX
 CREATE TABLE log (t INTEGER, what TEXT, detail TEXT);
 CREATE TABLE chat_log (channel TEXT, chat TEXT, thread TEXT, t INTEGER, who TEXT, text TEXT);
 CREATE TABLE promises (id INTEGER PRIMARY KEY, channel TEXT, chat TEXT, thread TEXT, text TEXT, created INTEGER, closed INTEGER,
-  closed_text TEXT, owner INTEGER DEFAULT 0, nudges INTEGER DEFAULT 0);
+  closed_text TEXT, owner INTEGER DEFAULT 0, nudges INTEGER DEFAULT 0, due_at INTEGER);
 CREATE TABLE bg_jobs (id INTEGER PRIMARY KEY, turn_id INTEGER, key TEXT, channel TEXT, chat TEXT, thread TEXT, chat_type TEXT,
   kind TEXT, ref TEXT, label TEXT, meta TEXT, started INTEGER, ended INTEGER, state TEXT DEFAULT 'running');
 """
@@ -59,8 +60,11 @@ def main():
     code, out = run(turns, [])
     assert code == 1 and "risposta mancante al proprietario" in out, out
     test_delivery_checks(now)
+    test_answer_from_the_joined_turn(now)
+    test_a_send_before_a_joined_message_is_not_its_answer(now)
     test_background_registration_after_turn_closed(now)
     test_board_entry_follows_threshold_text()
+    test_promises_waiting_due_and_expired()
     print("ok")
 
 
@@ -80,6 +84,35 @@ def checks(db, now):
     return dict(reliability.delivery_last_day(db, now))
 
 
+def test_answer_from_the_joined_turn(now):
+    """A row answered by the turn its message had joined (`jc s` under that turn's id) is not left without an answer."""
+    at = now - 300_000
+    owner = json.dumps({"owner": True})
+    turns = [(1, "discord:c", "discord", "c", "t", "group", "rifai il sito", "done", now - 600_000, owner),
+             (2, "discord:c", "discord", "c", "t", "group", "è online?", "done", now - 400_000, owner)]
+    outbox = [(1, "discord", "c", "t", "invio:1", "sent", at, at)]
+    sql = [("INSERT INTO turns (id, key, channel, chat, thread, chat_type, text, status, created, meta) VALUES (?,?,?,?,?,?,?,?,?,?)", turns),
+           ("INSERT INTO outbox (id, channel, chat, thread, origin, status, created, sent_at) VALUES (?,?,?,?,?,?,?,?)", outbox)]
+    code, out = run_db(build(SCHEMA, sql))
+    assert "risposta mancante al proprietario" in out, out
+    line = [("INSERT INTO log VALUES (?,?,?)", [(now - 100_000, "risposta_dal_turno_in_volo", f"turno:2 invio:1 {at}")])]
+    code, out = run_db(build(SCHEMA, sql + line))
+    assert "risposta mancante al proprietario" not in out, out
+
+
+def test_a_send_before_a_joined_message_is_not_its_answer(now):
+    """A message that joined a turn in flight is not answered by what that turn sent before it arrived."""
+    owner = json.dumps({"owner": True})
+    turns = [(1, "discord:c", "discord", "c", "t", "group", "rifai il sito", "done", now - 600_000, owner, None),
+             (2, "discord:c", "discord", "c", "t", "group", "è online?", "unito", now - 400_000, owner, "steer:x:preso")]
+    for at, missing in ((now - 500_000, True), (now - 300_000, False)):
+        outbox = [(1, "discord", "c", "t", "invio:1", "sent", at, at)]
+        sql = [("INSERT INTO turns (id, key, channel, chat, thread, chat_type, text, status, created, meta, error) VALUES (?,?,?,?,?,?,?,?,?,?,?)", turns),
+               ("INSERT INTO outbox (id, channel, chat, thread, origin, status, created, sent_at) VALUES (?,?,?,?,?,?,?,?)", outbox)]
+        code, out = run_db(build(SCHEMA, sql))
+        assert ("risposta mancante al proprietario" in out) is missing, out
+
+
 def test_background_registration_after_turn_closed(now):
     """A later background registration does not keep a finished chat turn open."""
     origin = now - 60 * 60_000
@@ -93,6 +126,15 @@ def test_background_registration_after_turn_closed(now):
     ])
     code, out = run_db(db)
     assert code == 0 and "Soglie: verde" in out, out
+
+
+def run_bar(key, db):
+    sent = []
+    state = os.path.join(tempfile.mkdtemp(), "state.json")
+    reliability.sync_board([(key, "1 case")], "p", state, lambda m, p, body=None: sent.append(body) or {"id": "c", "status": "review"})
+    # an unreachable board: a bar that tried to write there would exit 2
+    env = {**os.environ, "TOPICS_URL": "http://127.0.0.1:1", "TOPICS_BOARD_PROJECT": "p"}
+    return subprocess.run([*shlex.split(sent[0]["bar"]), "--db", db], cwd=tempfile.gettempdir(), env=env, capture_output=True).returncode
 
 
 def test_delivery_checks(now):
@@ -149,6 +191,8 @@ def test_delivery_checks(now):
     # ogni voce accende il rosso dello script
     code, out = run_db(db)
     assert code == 1 and "3 senza_risposta" in out and "2 promessa_senza_seguito" in out and "1 lavoro_non_seguito" in out, out
+    # the bar written on an alarm card runs as it is: red on its own entry only, and never on the board
+    assert run_bar("lavoro_non_seguito", db) == 1 and run_bar("p90_prima_risposta", db) == 0
     # un DB vecchio senza chat_log, promises e bg_jobs non fa cadere lo script
     old = build(OLD_SCHEMA, [(T, turns)])
     got = checks(old, now)
@@ -184,6 +228,47 @@ def test_board_entry_follows_threshold_text():
     sync(four)
     sync(four)
     assert len(calls) == 1 and calls[0][0] == "PATCH" and set(calls[0][2]) == {"human_ask", "human_ask_class"}, calls
+
+
+def test_promises_waiting_due_and_expired():
+    """A wait for a person and a deadline ahead are not missed promises; one expired with nothing sent still is."""
+    H = 3_600_000
+    at = lambda day, hour: int(time.mktime((2026, 12, day, hour, 0, 0, 0, 0, -1))) * 1000
+    now = at(29, 11)
+    old = now - 3 * H
+    P = "INSERT INTO promises (id, chat, text, created, closed, closed_text, due_at) VALUES (?,?,?,?,?,?,?)"
+    waiting = [
+        "Resta aperto: aspetto <@92> per riaccenderlo e <@75> sulle due descrizioni.",
+        "<@15> ti va? Resta aperto: aspetto il tuo ok.",
+        "Fatto: in anteprima. Resta aperto: aspetto il tuo parere sulla landing e le correzioni dell'app.",
+        "Resta aperto: aspetto l'ok di Giuseppe.",
+        "Resta aperto: aspetto la scelta di Attilio sui limiti.",
+        "Resta aperto: aspetto che lo accenda tu, Attilio.",
+    ]
+    ours = [
+        "Resta aperto: aspetto il PC libero. Fine di tutto: domani.",
+        "Resta aperto: aspetto il tuo sì e il PC libero.",
+        "Resta aperto: aspetto da te il soffitto e da me le immagini.",
+        "Resta aperto: aspetto il sì del revisore, poi ti mando i video.",
+    ]
+    morning = "le prime immagini restano per la tarda mattinata di oggi, 29/12. Resta aperto: aspetto da me quelle immagini."
+    rows = [(i, f"w{i}", text, old, None, None, None) for i, text in enumerate(waiting, 1)]
+    rows += [(i, f"u{i}", text, old, None, None, None) for i, text in enumerate(ours, 11)]
+    rows += [
+        (20, "c20", "te lo mando alle 18", old, None, None, at(29, 18)),
+        (21, "c21", "te lo mando alle 10", old, None, None, at(29, 10)),
+        (22, "c22", morning, at(29, 1), None, None, None),
+        (30, "c30", ours[0], now - 30 * H, now - 6 * H, "scaduta", None),
+        (31, "c31", ours[0], now - 30 * H, now - 6 * H, "scaduta", None),  # followed by a send
+        (32, "c32", waiting[1], now - 30 * H, now - 6 * H, "scaduta", None),
+        (33, "c33", ours[0], now - 30 * H, now - 6 * H, "chiusa dal battito: CHIUSE: #33", None),
+        (34, "c34", ours[0], now - 240 * H, now - 216 * H, "scaduta", None),  # older than a week
+    ]
+    O = "INSERT INTO outbox (id, chat, origin, status, sent_at) VALUES (?,?,?,?,?)"
+    db = build(SCHEMA, [(P, rows), (O, [(1, "c31", "turno:1", "sent", now - 20 * H)])])
+    got = lambda t: reliability.promises_without_follow_up(sqlite3.connect(db), t)
+    assert got(now) == [11, 12, 13, 14, 21, 30], got(now)
+    assert got(at(29, 19)) == [11, 12, 13, 14, 20, 21, 22, 30], got(at(29, 19))
 
 
 def run_db(db):

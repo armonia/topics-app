@@ -122,6 +122,15 @@ ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'uten
                 .into(),
         );
     }
+    // Nor a matter of autonomy: the file tools never write in the production checkout.
+    if matches!(tool, "write_file" | "edit_file") {
+        if let Some(root) = scope.and_then(|s| s.live_checkout.as_deref()) {
+            let cwd = scope.and_then(|s| s.cwd.as_deref()).unwrap_or_default();
+            if let Some(reason) = crate::live_checkout::file_write(input.get("path").and_then(Value::as_str), cwd, root) {
+                return deny(reason);
+            }
+        }
+    }
     if tool != "bash" {
         return ToolDecision::Allow;
     }

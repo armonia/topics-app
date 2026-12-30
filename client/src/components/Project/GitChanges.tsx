@@ -1,7 +1,6 @@
 import '../../lib/i18n-code-words';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useT } from '../../hooks/useT';
-import { createPortal } from 'react-dom';
 import { Virtuoso } from 'react-virtuoso';
 // Unione delle due sponde del merge, meno le tre icone (Globe, Trash2, Link)
 // che il ramo di consegna importava per una versione di questo file che HEAD
@@ -18,14 +17,12 @@ import { HunkActions } from '../Git/HunkActions';
 import { GitSectionSkeleton } from './GitSectionSkeleton';
 import { DiffViewer } from '../Editor/DiffViewer';
 import { useAutoResize } from '../../hooks/useAutoResize';
-import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { isBinaryForDiff, looksBinary, isTooLarge, type DiffBlock } from './diffGuards';
 import { diffEndpoints, endLabel, type DiffEnd, type DiffSource } from './diffEndpoints';
 import { useGitStatus, gitCache } from '../../hooks/useGitStatus';
 import { useToast } from '../Shared/Toast';
-import { POPOVER_DIVIDER, POPOVER_ITEM, POPOVER_ITEM_DANGER, POPOVER_PANEL, Z_POPOVER } from '@/lib/popoverStyles';
-import { useExitGhost } from '@/lib/exitGhost';
-import { useDismissable } from '../../hooks/useDismissable';
+import { POPOVER_DIVIDER, POPOVER_ITEM, POPOVER_ITEM_DANGER } from '@/lib/popoverStyles';
+import { Menu } from '../Shared/Menu';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { useObjectMenu, useCopyWithToast } from '../Shared/ObjectMenu';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
@@ -38,6 +35,7 @@ import { SkeletonRows } from '../Shared/Skeleton';
 import { shortcut } from '../../lib/shortcutLabel';
 import { errMessage } from '../../lib/errMessage';
 import { isConflicted } from '../../../../shared/git-conflict';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 
 interface GitChangesProps {
@@ -129,7 +127,6 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
   /** La cronologia, ora un popover ancorato al suo bottone nella riga. */
   const [showStoria, setShowStoria] = useState(false);
   const historyBtnRef = useRef<HTMLButtonElement>(null);
-  const historyPopRef = useRef<HTMLDivElement>(null);
   const [pulling, setPulling] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [commitMessage, setCommitMessage, clearCommitMessage] = useTextDraft(`git-commit:${projectPath}`);
@@ -191,25 +188,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
    * (`if (!compact)` esce prima), quindi la casella montata è sempre una.
    */
   const { ref: commitBoxRef } = useAutoResize(commitMessage, 120);
-  const branchDropdownRef = useRef<HTMLDivElement>(null);
-  // I tre popover del pannello si collocano MISURANDOSI, e il tetto e' quello
-  // del lato scelto. Prima scrivevano `top: bottom + 4` e ricavavano il tetto
-  // dallo spazio sotto: con le sezioni della barra collassate restavano 33px,
-  // cioe' 21 di tetto contro un'intestazione di lista da 24,5 — zero righe.
-  const posHistory = useAnchoredPopover(showStoria, historyBtnRef, historyPopRef, { align: 'right' });
   const branchBtnRef = useRef<HTMLButtonElement>(null);
-  const posRami = useAnchoredPopover(showBranches, branchBtnRef, branchDropdownRef);
-
-  // Dismissal for the branch dropdown (compact & full modes share these refs).
-  useDismissable({
-    open: showBranches,
-    onClose: () => setShowBranches(false),
-    refs: [branchBtnRef, branchDropdownRef],
-  });
-  // The branch and history popovers leave like every floating surface: the
-  // DOM drops them at once and an inert copy fades out (lib/exitGhost).
-  useExitGhost(branchDropdownRef, showBranches);
-  useExitGhost(historyPopRef, showStoria);
 
   // Detect dark mode
   const [darkMode, setDarkMode] = useState(false);
@@ -336,11 +315,11 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
       setOriginalContent('');
-      setModifiedContent('Error loading diff: ' + errMessage(err));
+      setModifiedContent(tr('git.changes.diffFailed', { error: errMessage(err) }));
     } finally {
       if (!controller.signal.aborted) setLoadingDiff(false);
     }
-  }, [projectPath, compact, leggiEstremita]);
+  }, [projectPath, compact, leggiEstremita, tr]);
 
   /**
    * Un file come stava in un commit passato: `<hash>^` contro `<hash>`.
@@ -381,11 +360,11 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
       setOriginalContent('');
-      setModifiedContent('Error loading diff: ' + errMessage(err));
+      setModifiedContent(tr('git.changes.diffFailed', { error: errMessage(err) }));
     } finally {
       if (!controller.signal.aborted) setLoadingDiff(false);
     }
-  }, [projectPath]);
+  }, [projectPath, tr]);
 
   const handleStage = useCallback(async (filePath: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -528,14 +507,6 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
 
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
-  // Stesso trattamento del popover dei rami: click fuori, Escape, e il fuoco
-  // che torna al bottone che l'ha aperto.
-  useDismissable({
-    open: showStoria,
-    onClose: () => setShowStoria(false),
-    refs: [historyPopRef, historyBtnRef],
-  });
-
   // La chiusura del menu dei file NON sta piu' qui: la porta
   // `ContextMenuPortal`, che monta il suo `useDismissable` sul menu VERO.
   // Tenerne una copia qui, agganciata a un ref che nessuno assegna piu',
@@ -624,18 +595,18 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
       await gitApi.commit(projectPath, commitMessage);
       clearCommitMessage(commitMessage);
       await loadStatus();
-      toast.success('Committed!');
+      toast.success(tr('git.changes.committed'));
     } catch (err: unknown) {
       const motivo = errMessage(err);
       setCommitError(motivo);
-      toast.error(`Commit failed: ${motivo}`);
+      toast.error(tr('git.changes.commitFailed', { error: motivo }));
       // Il pannello mostrava ancora lo stato di PRIMA del commit: rileggerlo è
       // l'unico modo di sapere se l'indice è rimasto davvero com'era.
       await loadStatus().catch(() => { /* già in errore: non se ne aggiunge un secondo */ });
     } finally {
       setCommitting(false);
     }
-  }, [commitMessage, clearCommitMessage, projectPath, loadStatus, toast]);
+  }, [commitMessage, clearCommitMessage, projectPath, loadStatus, toast, tr]);
 
   /**
    * Aggiorna: lo stato locale subito, il remote in sottofondo.
@@ -654,27 +625,27 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
     try {
       setPulling(true);
       const result = await gitApi.pull(projectPath);
-      toast.success(result.output || 'Pull complete');
+      toast.success(result.output || tr('git.changes.pulled'));
       await loadStatus();
     } catch (err: unknown) {
-      toast.error(`Pull failed: ${errMessage(err)}`);
+      toast.error(tr('git.changes.pullFailed', { error: errMessage(err) }));
     } finally {
       setPulling(false);
     }
-  }, [projectPath, loadStatus, toast]);
+  }, [projectPath, loadStatus, toast, tr]);
 
   const handlePush = useCallback(async () => {
     try {
       setPushing(true);
       const result = await gitApi.push(projectPath);
-      toast.success(result.output || 'Push complete');
+      toast.success(result.output || tr('git.changes.pushed'));
       await loadStatus();
     } catch (err: unknown) {
-      toast.error(`Push failed: ${errMessage(err)}`);
+      toast.error(tr('git.changes.pushFailed', { error: errMessage(err) }));
     } finally {
       setPushing(false);
     }
-  }, [projectPath, loadStatus, toast]);
+  }, [projectPath, loadStatus, toast, tr]);
 
   // --- Context menu portal ---
   /**
@@ -714,18 +685,18 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         {count === 1 && (
           <button onClick={handleBatchOpen} className={POPOVER_ITEM}>
             <FileText size={13} className="text-app-text-muted flex-shrink-0" />
-            Open Diff
+            {tr('git.changes.openDiff')}
           </button>
         )}
         {isUnstaged ? (
           <button onClick={handleBatchStage} className={POPOVER_ITEM}>
             <Plus size={13} className="text-green-500 flex-shrink-0" />
-            Stage {count > 1 ? `${count} Files` : 'File'}
+            {count > 1 ? tr('git.changes.stageMany', { n: count }) : tr('git.changes.stageOne')}
           </button>
         ) : (
           <button onClick={handleBatchUnstage} className={POPOVER_ITEM}>
             <Minus size={13} className="text-red-500 flex-shrink-0" />
-            Unstage {count > 1 ? `${count} Files` : 'File'}
+            {count > 1 ? tr('git.changes.unstageMany', { n: count }) : tr('git.changes.unstageOne')}
           </button>
         )}
         {isUnstaged && (
@@ -792,7 +763,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
               ) : (
                 <GitBranch size={12} />
               )}
-              Initialize Repository
+              {tr('git.changes.init')}
             </button>
           </div>
         );
@@ -800,12 +771,44 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
       return (
         <div className="flex flex-col items-center justify-center py-4 gap-1">
           <p className="text-red-500 text-mini">{error}</p>
-          <button onClick={loadStatus} className="text-mini text-primary hover:underline">Retry</button>
+          <button onClick={loadStatus} className="text-mini text-primary hover:underline">{tr('git.changes.retry')}</button>
         </div>
       );
     }
     if (!gitStatus) return null;
   }
+
+  // The branch list, the same in the sidebar and in the full panel. A dialog and
+  // not a menu: it holds the fields that add a branch and a remote.
+  const branchMenu = (onBranchSwitch: () => void) => (
+    <Menu
+      open={showBranches}
+      anchorRef={branchBtnRef}
+      onClose={() => setShowBranches(false)}
+      role="dialog"
+      ariaLabel={tr('surface.git.branches')}
+      width="list"
+      unmanagedFocus
+      bare
+      shrinks
+      testId="git-branch-popover"
+      className={`${compact ? 'max-h-55' : 'max-h-80'} overflow-y-auto overscroll-contain`}
+    >
+      <BranchList
+        projectPath={projectPath}
+        onBranchSwitch={onBranchSwitch}
+        remotes={remotes}
+        onAddRemote={async (name, url) => {
+          await gitApi.addRemote(projectPath, name, url);
+          await loadRemotes();
+        }}
+        onRemoveRemote={async (name) => {
+          await gitApi.removeRemote(projectPath, name);
+          await loadRemotes();
+        }}
+      />
+    </Menu>
+  );
 
   // ── Compact mode (sidebar) — single render path, no layout shift ────
   if (compact) {
@@ -838,9 +841,9 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 toglie forza a quelli che lo sono — e le icone sorelle, File e
                 Processi, non sono colorate. Muto resta solo il caso «non e un
                 repo», che e un'informazione vera. */}
+            <FoldArrow open={expanded} className="text-app-text-tertiary" />
             <GitBranch size={14} className={`flex-shrink-0 ${notGit ? 'text-app-text-muted' : ''}`} />
             <span className={`truncate ${notGit ? 'text-app-text-muted' : ''}`}>Git</span>
-            <ChevronRight size={12} className={`flex-shrink-0 transition-transform duration-fast text-app-text-tertiary ${expanded ? 'rotate-90' : ''}`} />
           </div>
           {/* Right: branch + badges + refresh */}
           {/* La propagazione si ferma solo sui CONTROLLI, non su tutto il
@@ -930,7 +933,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
               ) : (
                 <GitBranch size={10} />
               )}
-              Init
+              {tr('surface.git.init')}
             </button>
           </div>
         )}
@@ -940,7 +943,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         {expanded && error && !notGit && (
           <div className="px-3 py-1">
             <p className="text-red-500 text-mini">{error}</p>
-            <button onClick={loadStatus} className="text-mini text-primary hover:underline">Retry</button>
+            <button onClick={loadStatus} className="text-mini text-primary hover:underline">{tr('git.changes.retry')}</button>
           </div>
         )}
         {expanded && hasData && (
@@ -1060,8 +1063,8 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       value={commitMessage}
                       onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
                       rows={1}
-                      placeholder="Message"
-                      className="flex-1 min-w-0 resize-none px-1.5 py-0.5 text-mini leading-[16px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+                      placeholder={tr('git.changes.message')}
+                      className="flex-1 min-w-0 resize-none px-1.5 py-0.5 text-mini leading-[16px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
                       onKeyDown={e => {
                         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                           e.preventDefault();
@@ -1163,74 +1166,32 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
           </>
         )}
 
-        {/* La cronologia, in un portale come il popover dei rami: dentro il
-            pannello sarebbe tagliata dall'`overflow-hidden` dell'antenato, ed
-            e' proprio la competizione per l'altezza del pannello che l'ha
-            portata qui. Il tetto e' lo spazio sotto il bottone, non una misura
-            fissa: vicino al bordo inferiore scorre invece di sfondare. */}
-        {showStoria && createPortal(
-          <div
-            ref={historyPopRef}
-            role="dialog"
-            aria-label={tr('git.history.title')}
-            data-testid="git-history-popover"
-            className={`fixed w-64 overflow-hidden flex flex-col ${POPOVER_PANEL}`}
-            style={{
-              top: posHistory?.top ?? -9999,
-              left: posHistory?.left ?? -9999,
-              maxHeight: Math.min(posHistory?.maxHeight ?? 320, 320),
-              zIndex: Z_POPOVER,
-              // Nascosto per il solo fotogramma della misura, cosi' non
-              // lampeggia mai nel posto sbagliato.
-              visibility: posHistory ? 'visible' : 'hidden',
-            }}
-          >
-            <div className="px-3 py-2 text-mini font-medium text-app-text-tertiary uppercase tracking-wider flex-shrink-0">
-              Cronologia
-            </div>
-            <CommitHistory
-              projectPath={projectPath}
-              reloadKey={gitStatus?.lastCommit?.hash}
-              variant="popover"
-            />
-          </div>,
-          document.body,
-        )}
-
-        {/* Branch dropdown — portal to escape overflow-hidden */}
-        {showBranches && createPortal(
-          <div
-            ref={branchDropdownRef}
-            data-testid="git-branch-popover"
-            className={`fixed w-52 overflow-y-auto overscroll-contain ${POPOVER_PANEL}`}
-            style={{
-              // Misurato e ribaltabile. Prima il tetto veniva dallo spazio
-              // SOTTO il bottone: con le sezioni della barra collassate ne
-              // restavano 33px, cioe' 21 di tetto contro un'intestazione di
-              // lista da 24,5 — la tendina si apriva vuota.
-              top: posRami?.top ?? -9999,
-              left: posRami?.left ?? -9999,
-              maxHeight: Math.min(posRami?.maxHeight ?? 220, 220),
-              zIndex: Z_POPOVER,
-              visibility: posRami ? 'visible' : 'hidden',
-            }}
-          >
-            <BranchList
-              projectPath={projectPath}
-              onBranchSwitch={() => { loadStatus(); setShowBranches(false); }}
-              remotes={remotes}
-              onAddRemote={async (name, url) => {
-                await gitApi.addRemote(projectPath, name, url);
-                await loadRemotes();
-              }}
-              onRemoveRemote={async (name) => {
-                await gitApi.removeRemote(projectPath, name);
-                await loadRemotes();
-              }}
-            />
-          </div>,
-          document.body,
-        )}
+        {/* On the app's `Menu`: inside the panel an ancestor's `overflow-hidden`
+            would cut them, and the panel's own height is what they do not compete for. */}
+        <Menu
+          open={showStoria}
+          anchorRef={historyBtnRef}
+          onClose={() => setShowStoria(false)}
+          align="right"
+          role="dialog"
+          ariaLabel={tr('git.history.title')}
+          width="list"
+          unmanagedFocus
+          bare
+          shrinks
+          testId="git-history-popover"
+          className="flex max-h-80 flex-col overflow-hidden"
+        >
+          <div className="px-3 py-2 text-mini font-medium text-app-text-tertiary uppercase tracking-wider flex-shrink-0">
+            {tr('git.history.heading')}
+          </div>
+          <CommitHistory
+            projectPath={projectPath}
+            reloadKey={gitStatus?.lastCommit?.hash}
+            variant="popover"
+          />
+        </Menu>
+        {branchMenu(() => { loadStatus(); setShowBranches(false); })}
         {renderContextMenu()}
         {discardConfirm && (
           <DiscardConfirmDialog
@@ -1400,8 +1361,8 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 value={commitMessage}
                 onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
                 rows={2}
-                placeholder="Commit message..."
-                className="w-full px-2 py-1.5 pr-7 text-compact leading-[17px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded resize-none focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+                placeholder={tr('git.changes.commitMessage')}
+                className="w-full px-2 py-1.5 pr-7 text-compact leading-[17px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded resize-none text-app-text-heading placeholder-app-text-faint"
                 onKeyDown={e => {
                   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                     e.preventDefault();
@@ -1465,7 +1426,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                   <div className="flex items-center gap-1.5 px-2 py-1 select-none">
                     <AlertCircle size={11} className="text-red-500 flex-shrink-0" />
                     <span className="text-mini font-medium text-red-600 dark:text-red-400 uppercase tracking-wider">
-                      Conflitti ({fullConflictedFiles.length})
+                      {tr('git.changes.conflicts', { n: fullConflictedFiles.length })}
                     </span>
                   </div>
                   {fullConflictedFiles.map(file => renderFullModeFileRow(file, 'unstaged'))}
@@ -1480,8 +1441,8 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       onClick={() => setStagedExpanded(v => !v)}
                       className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
                     >
-                      {stagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
-                      Staged ({fullStagedFiles.length})
+                      <FoldArrow open={stagedExpanded} />
+                      {tr('git.changes.staged', { n: fullStagedFiles.length })}
                     </button>
                     <button
                       onClick={handleUnstageAll}
@@ -1503,8 +1464,8 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       onClick={() => setUnstagedExpanded(v => !v)}
                       className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
                     >
-                      {unstagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
-                      Changes ({fullUnstagedFiles.length})
+                      <FoldArrow open={unstagedExpanded} />
+                      {tr('git.changes.changes', { n: fullUnstagedFiles.length })}
                     </button>
                     <button
                       onClick={handleStageAll}
@@ -1615,8 +1576,8 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 >
                   <div className="text-compact text-app-text-tertiary">
                     {diffBlock.kind === 'binary'
-                      ? 'File binario: git non ne fa un diff testuale.'
-                      : 'File troppo grande per il confronto affiancato (oltre 100 KB).'}
+                      ? tr('surface.git.binary')
+                      : tr('surface.git.tooLarge')}
                   </div>
                 </div>
               ) : (
@@ -1639,38 +1600,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         )}
       </div>
 
-      {/* Branch dropdown — portal to escape overflow-hidden */}
-      {showBranches && createPortal(
-        <div
-          ref={branchDropdownRef}
-          data-testid="git-branch-popover"
-          className={`fixed w-56 overflow-y-auto overscroll-contain ${POPOVER_PANEL}`}
-          style={{
-            // Stesso posizionatore della variante compatta: misura, ribalta,
-            // e il tetto e' quello del lato scelto.
-            top: posRami?.top ?? -9999,
-            left: posRami?.left ?? -9999,
-            maxHeight: Math.min(posRami?.maxHeight ?? 320, 320),
-            zIndex: Z_POPOVER,
-            visibility: posRami ? 'visible' : 'hidden',
-          }}
-        >
-          <BranchList
-            projectPath={projectPath}
-            onBranchSwitch={() => { loadStatus(); setSelectedFile(null); setShowBranches(false); }}
-            remotes={remotes}
-            onAddRemote={async (name, url) => {
-              await gitApi.addRemote(projectPath, name, url);
-              await loadRemotes();
-            }}
-            onRemoveRemote={async (name) => {
-              await gitApi.removeRemote(projectPath, name);
-              await loadRemotes();
-            }}
-          />
-        </div>,
-        document.body,
-      )}
+      {branchMenu(() => { loadStatus(); setSelectedFile(null); setShowBranches(false); })}
       {renderContextMenu()}
       {discardConfirm && (
         <DiscardConfirmDialog
@@ -1709,6 +1639,8 @@ function DiscardConfirmDialog({ files, untracked, onConfirm, onCancel }: { files
     <ConfirmDialog
       title={tr('git.discardTitle')}
       confirmLabel={tr('git.discardAction')}
+      // Only the files git never saw go to the trash: of the others there is no copy.
+      irreversible={tracciati > 0}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
@@ -1823,7 +1755,7 @@ function CompactFileList({
             <div className="flex items-center gap-1.5 px-3 py-1 select-none">
               <AlertCircle size={11} className="text-red-500 flex-shrink-0" />
               <span className="text-mini font-medium text-red-600 dark:text-red-400 uppercase tracking-wider">
-                Conflitti ({conflictedFiles.length})
+                {tr('git.changes.conflicts', { n: conflictedFiles.length })}
               </span>
             </div>
           </div>
@@ -1836,8 +1768,8 @@ function CompactFileList({
                 onClick={onToggleStaged}
                 className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
               >
-                {stagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
-                Staged ({stagedFiles.length})
+                <FoldArrow open={stagedExpanded} />
+                {tr('git.changes.staged', { n: stagedFiles.length })}
               </button>
               <button
                 onClick={onUnstageAll}
@@ -1857,8 +1789,8 @@ function CompactFileList({
                 onClick={onToggleUnstaged}
                 className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
               >
-                {unstagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
-                Changes ({unstagedFiles.length})
+                <FoldArrow open={unstagedExpanded} />
+                {tr('git.changes.changes', { n: unstagedFiles.length })}
               </button>
               <button
                 onClick={onStageAll}

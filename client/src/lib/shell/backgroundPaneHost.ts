@@ -31,6 +31,7 @@ import {
   settleNativeViewOpen,
   takeNativeViewMove,
 } from './nativeBrowserViews';
+import { isPageBornMuted, notePageBorn } from '../../state/pageAudio';
 import { markBrowserViewDead, markBrowserViewLive, markBrowserViewUnattended } from './nativeBrowserRoster';
 
 /** An eval's string: WebView2 and WebKitGTK hand it back quoted, WKWebView as it is. */
@@ -106,7 +107,7 @@ export function createBackgroundPaneHosts(deps: BackgroundPaneDeps): BackgroundP
     const rect = { ...PARKED_AT, ...entry.size };
     const open = beginNativeViewOpen(id);
     try {
-      await deps.invoke('browser_open', { id, url: entry.page.url, ...rect, isolate: true, windowLabel: deps.windowLabel() });
+      notePageBorn(id, await deps.invoke('browser_open', { id, url: entry.page.url, ...rect, isolate: true, windowLabel: deps.windowLabel(), muted: isPageBornMuted(id) }));
     } catch (err) {
       dropNativeViewOpen(open);
       throw err;
