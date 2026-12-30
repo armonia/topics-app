@@ -36,6 +36,7 @@ import {
   callUpdateGlobalTask,
   callCommentTask,
   callWaitForCondition,
+  callWaitForMail,
   callAskOpenQuestion,
   callAskUserQuestion,
   callSpawnAgent,
@@ -233,6 +234,22 @@ describe("callWaitForCondition", () => {
     expect(out).toContain("NOT be re-dispatched");
     expect(out).toContain("do not call wait_for_condition again");
     expect(out).not.toContain("It will be re-dispatched automatically");
+  });
+
+  test("a card moved or taken meanwhile is not said to be in the queue", async () => {
+    const fetchImpl = stubFetch(async () => Response.json({ status: "review", dispatchState: null }));
+    const out = await callWaitForCondition(args, { task_id: "t1", reason: "CI" }, fetchImpl);
+    expect(out).toContain("NOT waiting");
+    expect(out).toContain("Your turn is done");
+    expect(out).not.toContain("released to the queue");
+  });
+
+  test("a mail wait withdrawn for the same reason is not said to be open", async () => {
+    const fetchImpl = stubFetch(async () => Response.json({ waitId: "w1", status: "cancelled", parked: false }));
+    const out = await callWaitForMail(args, { mailbox: "m", from: "f", expires_in_minutes: 5, task_id: "t1" }, fetchImpl);
+    expect(out).toContain("NOT waiting");
+    expect(out).toContain("w1 was withdrawn");
+    expect(out).not.toContain("Waiting for the mail");
   });
 });
 

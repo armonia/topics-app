@@ -47,7 +47,8 @@ import { sendBlur } from './lib/focusMessaging';
 import { useRefMirror } from './hooks/useRefMirror';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useBrowserContexts } from './hooks/useBrowserContexts';
-import { useClosedTabs, isProjectPaneId, getProjectPathFromPaneId, newBrowserContextId } from './state/pane/adapters';
+import { useClosedTabs, isProjectPaneId, createPaneId, getProjectPathFromPaneId, newBrowserContextId } from './state/pane/adapters';
+import { isDrawnElsewhere } from './state/tornOffWindows';
 import { seedBrowserPaneInitialUrl } from './state/pane/browserPaneUrl';
 import { isUtilityPanelType, utilityPanelId } from './state/pane/adapters/utilityPanelId';
 import { AppInteractiveMark } from './lib/appInteractiveMark';
@@ -94,6 +95,7 @@ import { useForgetDeletedChats } from './hooks/useForgetDeletedChats';
 import { AppDialogs } from './app/AppDialogs';
 import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
+import { watchContentUnder } from './lib/contentUnderBar';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
 import { loadCloseStates, setCloseState } from './state/closeStates';
@@ -371,6 +373,7 @@ function App() {
   }, [onWSMessage, chatStreamHandler]);
 
   // The runs of commands from the chat, under their code blocks (CHAT-RUN-03).
+  useEffect(() => watchContentUnder(), []);
   useEffect(() => onWSMessage((msg) => noteCommandRunFrame(msg as Parameters<typeof noteCommandRunFrame>[0])), [onWSMessage]);
   // The bell lists every chat's open questions and answers them through the same sender as the chat.
   // The sender goes through a ref: `sendMessage` changes identity with the socket state, and re-running the load on each change would re-render the whole app.
@@ -635,10 +638,12 @@ function App() {
     handleOpenAsPage('board');
   }, [paneSpaceById, goToSpace, handleOpenAsPage]);
 
-  // ⌘T, ⌘N and the header's «+»: the field, where the person is.
+  // ⌘T, ⌘N and the header's «+»: the field, where the person is. The chat of a
+  // project can be here with its project in another window (WINDOW-06): the tab
+  // is then of this window, as from the «+» of its strip.
   useEffect(() => {
     const onNewTab = () => {
-      if (focusedProjectPath) handleAddProjectPane(focusedProjectPath, 'browser');
+      if (focusedProjectPath && !isDrawnElsewhere(createPaneId('project', focusedProjectPath))) handleAddProjectPane(focusedProjectPath, 'browser');
       else handleStandaloneAddPane('browser');
     };
     window.addEventListener(NEW_TAB_EVENT, onNewTab);

@@ -406,6 +406,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "PATCH /api/plan/areas/:id": "owner",
   "PATCH /api/plan/milestones/:id": "owner",
   "POST /api/plan/areas": "owner",
+  "POST /api/plan/comments": "owner",
   "POST /api/plan/milestones": "owner",
   "POST /api/plan/sources": "owner",
   "PUT /api/plan/big-cards": "owner",

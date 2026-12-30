@@ -279,11 +279,17 @@ async fn quota(app: Arc<App>, ctx: Ctx, asked: Arc<Asked>, shown: bool) -> Respo
 
 async fn answer(app: Arc<App>, env: Arc<projects::Env>, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
     let device = ctx.caller.device.clone();
-    // The database, git and the disk block: `Db` runs both closures off the async threads.
+    // The database, git and the disk block: every closure below runs off the async threads.
     let asked = Arc::new(Asked { env, method: method.clone(), uri: uri.clone(), body, device });
     // `activeStreams`: a restore is refused while the chat is writing.
     let prompt = app.services.find::<PromptService>();
     let streaming = move |session: &str| prompt.as_ref().is_some_and(|p| p.streams().is_streaming(session).is_some());
+    if projects::runs_git(method.as_str(), uri.path()) {
+        let db = ctx.db.clone();
+        let work = move || topics_server_core::off_the_loop(|| projects::handle_with_git(&asked.env, &db, &asked.request(), &streaming));
+        let outcome = tokio::task::spawn_blocking(work).await.map_err(|e| DbError::Stopped(e.to_string()));
+        return send(&app, &ctx, &method, &uri, outcome).await;
+    }
     let read = ctx.db.read({
         let asked = asked.clone();
         // A read that writes nothing (the icon among them) keeps off the writer.
@@ -393,10 +399,9 @@ mod tests {
 
     use super::*;
 
-    /// The route answers on a freshly migrated database, and only the person places.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn project_links_are_listed_and_only_the_person_writes_them() {
-        let dir = std::env::temp_dir().join(format!("wire-project-links-{}", std::process::id()));
+    /// The server on a freshly migrated database, in a folder of its own.
+    fn server(name: &str) -> (Arc<App>, Ctx, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("wire-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::default(), retired: false, fenced: false };
@@ -406,7 +411,77 @@ mod tests {
         let bun = Bun::new(1, "test");
         let db = Db::new(Some(path), [SOLE_WRITER.to_string()]);
         let ctx = Ctx { db, home: dir.clone(), data_dir: dir.clone(), caller: Caller::unknown(), bun: bun.clone(), events: Events::new(bun) };
-        let app = App::build(ctx.clone(), dir.clone(), 0);
+        (App::build(ctx.clone(), dir.clone(), 0), ctx, dir)
+    }
+
+    /// Four windows ask for the restore points, a checkpoint or a plan of a chat whose git
+    /// is stopped: a read and a write of anything else go through.
+    ///
+    /// @covers RUSTSRV-10
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_checkpoints_hold_no_connection_while_git_works() {
+        use crate::wire::slow_git::{git, SlowGit};
+        let (app, ctx, dir) = server("slow-checkpoints");
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-qb", "main"]);
+        git(&repo, &["commit", "-qm", "first", "--allow-empty"]);
+        let project = repo.to_string_lossy().into_owned();
+        let chat = "INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES ('t', 't', 't', 'topic:t', ?, 'x', 'x')";
+        ctx.db.write(move |c| c.execute(chat, [project])).await.unwrap();
+        let env = app.services.get::<projects::Env>();
+        let ask = |method: Method, path: &'static str| {
+            let asked = answer(app.clone(), env.clone(), ctx.clone(), method, Uri::from_static(path), HeaderMap::new(), Bytes::new());
+            tokio::spawn(async {
+                let response = asked.await;
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), MAX_BODY).await.unwrap();
+                (status, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
+            })
+        };
+        // The checkpoint the plans go back to.
+        let (status, made) = ask(Method::POST, "/api/topics/t/checkpoints").await.unwrap();
+        assert!(status == StatusCode::OK && made["checkpoint"]["treeCommit"].is_string(), "{status} {made}");
+
+        let routes = [
+            (Method::GET, "/api/topics/t/turn-checkpoints", "/checkpoints/0/kind"),
+            (Method::POST, "/api/topics/t/checkpoints/0/plan", "/plan/latestCommit"),
+            (Method::POST, "/api/topics/t/turn-checkpoints/plan", "/plan/latestCommit"),
+            // Last: four at once write the file of the checkpoints one over the other.
+            (Method::POST, "/api/topics/t/checkpoints", "/checkpoint/gitHash"),
+        ];
+        let mut waited = Vec::new();
+        for (method, path, told) in routes {
+            let slow = SlowGit::on(&repo);
+            let windows = [(); 4].map(|()| ask(method.clone(), path));
+            let stopped = tokio::task::spawn_blocking(move || slow.stopped()).await.unwrap();
+            // One git is stopped: the other three windows get there too.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let since = std::time::Instant::now();
+            let others = async {
+                ctx.db.read(|c| c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))).await.unwrap();
+                ctx.db.write(|c| c.execute("UPDATE topics SET name = 'u'", [])).await.unwrap();
+            };
+            let free = tokio::time::timeout(Duration::from_secs(3), others).await.is_ok();
+            println!("{method} {path}: the others took {:?}", since.elapsed());
+            if !free {
+                waited.push(path);
+            }
+            drop(stopped);
+            for window in windows {
+                let (status, body) = window.await.unwrap();
+                assert!(status == StatusCode::OK && body.pointer(told).is_some_and(Value::is_string), "{path}: {status} {body}");
+            }
+        }
+        assert!(waited.is_empty(), "the others waited for the git of {waited:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The route answers on a freshly migrated database, and only the person places.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn project_links_are_listed_and_only_the_person_writes_them() {
+        let (app, ctx, dir) = server("project-links");
         ctx.db
             .write(|c| c.execute_batch("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('h', 'Harbor', 'harbor', '/w/harbor', '1', '1')"))
             .await

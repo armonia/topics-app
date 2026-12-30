@@ -19,7 +19,7 @@
     "topics"
   ],
   "scripts": {
-    "postinstall": "bun run scripts/fix-node-pty-exec-bit.ts && bun run scripts/release-turn-host.ts",
+    "postinstall": "bun run scripts/fix-node-pty-exec-bit.ts && bun run scripts/release-turn-host.ts && bun run scripts/release/native-addon.ts",
     "start": "bun run serve",
     "serve": "bun server.ts",
     "server:rust": "bun scripts/server-engine.ts rust",

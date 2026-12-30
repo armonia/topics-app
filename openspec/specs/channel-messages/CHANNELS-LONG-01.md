@@ -8,6 +8,13 @@ says: the round SHALL show what already left and the agent MAY close it with
 NO_REPLY, which makes those sends the answer. The reliability measure SHALL
 count that answer, and SHALL NOT count a send that left before a joined message
 arrived.
+A message that joined a turn and went back to the queue SHALL NOT get that
+turn's final text a second time: the second copy is dropped only when the
+message is read back into the answer of the turn it had joined and that answer
+was taken by the channel. In any other case, a failed or unknown delivery or an
+edit of a message already in the chat included, it SHALL leave. A final text
+that leaves counts as the answer to every message the turn had read: the
+service does not check that it speaks of each of them.
 A turn cut by a restart of Topics and seen late SHALL be timed from
 Topics' restart notice: once the restart grace has passed since the cut, it
 SHALL wait at most a fifth of the grace more before the chat is told. A turn
@@ -34,3 +41,13 @@ owner's direct chat.
 - **GIVEN** a running turn that told the chat an estimate and nothing after it
 - **WHEN** the estimate runs out
 - **THEN** one line says the estimate has passed and the work goes on, and it is not repeated
+
+#### Scenario: two turns close with the same words
+- **GIVEN** a message run by Topics as a turn of its own beside another turn
+- **WHEN** both end with the same final text
+- **THEN** both texts leave
+
+#### Scenario: the first copy did not get out
+- **GIVEN** a message that joined a turn, went back to the queue and read that turn's answer
+- **WHEN** the delivery of that answer failed
+- **THEN** the answer leaves again

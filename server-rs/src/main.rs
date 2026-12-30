@@ -30,6 +30,8 @@ fn main() {
         topics_server_rs::boot::prepare_environment();
     }
     topics_server_rs::memory::start();
+    // `gh` and git's remote calls get the token the server holds, so they stop opening the Keychain.
+    topics_server_core::github_token::enable();
     let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {

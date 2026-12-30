@@ -114,6 +114,49 @@ export function computeMenuPosition(
 }
 
 /**
+ * Place a panel: `computeMenuPosition`, plus what to do when `menu` (its natural size) fits on neither side.
+ *
+ * It keeps its height and slides into the window. Only with `cuts` it is cut to the room on its side and scrolls: over
+ * an on-screen keyboard, where uncut it ran down over its own trigger and under the keys, above a control at the foot
+ * of its pane, which it cannot slide over, and for a list hung under a bar in use (`shrinks` of the `Menu`, the
+ * branches and the commits). Nowhere else: two panels size their own body (the model selector, the
+ * changes of a card), and a second ceiling pushed their foot, or the file they had scrolled to, out of sight.
+ * `maxHeight` is null when the panel is not cut.
+ */
+export function placePanel(
+  anchor: AnchorRect,
+  menu: MenuSize,
+  opts: ComputeMenuPositionOpts & { cuts?: boolean } = {},
+): { top: number; left: number; maxHeight: number | null } {
+  const margin = opts.margin ?? 8;
+  const vh = opts.viewportHeight ?? visibleBottom();
+  // The floor is two rows under a finger, not the picker's 160: between the
+  // composer and an iPad's keyboard 142 px are left, and 160 covered the button.
+  const next = computeMenuPosition(anchor, menu, { minHeight: 96, ...opts, viewportHeight: vh });
+  const maxHeight = opts.cuts && opts.side !== 'right' && menu.height > next.maxHeight ? next.maxHeight : null;
+  const height = maxHeight ?? menu.height;
+  const runsOffBottom = next.placement === 'below' && next.top + height > vh - margin;
+  return { top: runsOffBottom ? Math.max(margin, vh - margin - height) : next.top, left: next.left, maxHeight };
+}
+
+/**
+ * The height a panel would have with no cut, read while `cut` (the ceiling put on it, or null) may be holding it.
+ *
+ * A cut panel is not judged by its content alone. A list inside that gives way makes `scroll` equal to the cut: the
+ * panel "fits", the cut goes, it grows back and is cut again, for ever. A height with a fraction, rounded by
+ * `scrollHeight`, does the same. So the height last seen `whole` holds, and only a panel standing below its ceiling
+ * (its content got shorter) is measured anew.
+ */
+export function naturalHeight(
+  seen: { height: number; scroll: number },
+  cut: number | null,
+  whole: { height: number; max: number },
+): number {
+  if (cut === null || seen.height < cut - 1) return seen.height;
+  return Math.min(whole.max, Math.max(whole.height, seen.scroll));
+}
+
+/**
  * Is there room for a level `width` px wide on either side of `row`? The same
  * sum `placeBeside` makes, asked BEFORE opening: with no room the level steps
  * inside its host instead of being clamped over it.

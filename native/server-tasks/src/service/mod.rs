@@ -16,6 +16,7 @@ mod owner_request_tests;
 pub(crate) mod query;
 pub(crate) mod status;
 pub(crate) mod triage;
+pub(crate) mod version_comments;
 pub(crate) mod work_clock;
 pub(crate) mod worktree;
 pub(crate) mod write;

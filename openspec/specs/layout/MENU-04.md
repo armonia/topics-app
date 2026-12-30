@@ -4,7 +4,10 @@ I rami e la cronologia di git, lo sguardo alla sessione di una card e le liste
 guidate da un campo SHALL essere disegnati da `Menu`: una posizione, un'uscita e
 una larghezza presa dalla scala. Una lista guidata da un
 campo SHALL essere larga quanto il campo, SHALL lasciargli il fuoco e sul
-telefono SHALL restare accanto al campo, mai un foglio che lo copre. Lo sguardo
+telefono SHALL restare accanto al campo, mai un foglio che lo copre. La lista è
+disegnata fuori dal riquadro del campo, quindi il campo SHALL dire a un lettore
+di schermo qual è la sua lista (`aria-controls`) e quale voce è evidenziata
+(`aria-activedescendant`), solo mentre la lista è aperta. Lo sguardo
 alla sessione NON SHALL prendere il fuoco né chiudere altri pannelli.
 
 Una scelta fra voci SHALL usare `Select`, e un campo libero che propone nomi già
@@ -39,6 +42,12 @@ SHALL fallire quando ne nasce uno fuori dall'elenco.
 #### Scenario: la lista dei comandi sul telefono
 - **WHEN** scrivo «/» nel campo del messaggio su uno schermo largo 375 px
 - **THEN** la lista sta sopra il campo, larga quanto il composer, e il fuoco resta nel campo
+
+#### Scenario: la lista di `/model` letta dal campo
+- **WHEN** scrivo `/model op` nel campo del messaggio
+- **THEN** il campo indica la lista dei modelli e la voce evidenziata, e la freccia giù indica la seguente
+- **WHEN** svuoto il campo
+- **THEN** il campo non indica più nessuna lista
 
 #### Scenario: una scelta dentro un pannello
 - **GIVEN** il pannello di condivisione di una card

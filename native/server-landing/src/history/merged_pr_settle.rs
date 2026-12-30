@@ -2,6 +2,7 @@
 //! GitHub's queue can merge what the board had declared failed. Any other answer
 //! leaves the card exactly as it was.
 
+use super::carried::OutsideMain;
 use super::text::{filled, parse_date};
 use crate::ports::history::{CardPullRequest, CardPullRequests, LandedCards};
 
@@ -74,9 +75,10 @@ pub struct SettleSummary {
     pub unknown: usize,
 }
 
-/// One GitHub question per card; `on_merged` gets the commit on main.
+/// One GitHub question per card; `on_merged` gets the commit on main. `outside_main`
+/// says what of the card's branch main does not have.
 pub fn settle_merged_pull_requests(
-    cards: &[MergedPrCandidate], reader: &dyn CardPullRequests, on_merged: &mut dyn FnMut(&MergedPrCandidate, &CardPullRequest, &str),
+    cards: &[MergedPrCandidate], reader: &dyn CardPullRequests, outside_main: &dyn Fn(&MergedPrCandidate) -> OutsideMain, on_merged: &mut dyn FnMut(&MergedPrCandidate, &CardPullRequest, &str),
 ) -> SettleSummary {
     let mut out = SettleSummary::default();
     for card in cards {
@@ -85,11 +87,18 @@ pub fn settle_merged_pull_requests(
             continue;
         };
         let merged = got.as_ref().filter(|pr| merged_pr_is_cards(card, pr)).and_then(|pr| Some((pr, reader.merged_commit(pr)?)));
-        if let Some((pull_request, commit)) = merged {
-            out.merged += 1;
-            on_merged(card, pull_request, &commit);
-        } else {
+        let Some((pull_request, commit)) = merged else {
             out.open += 1;
+            continue;
+        };
+        // The pull request entered main; the card closes only if the whole branch did.
+        match outside_main(card) {
+            OutsideMain::Nothing => {
+                out.merged += 1;
+                on_merged(card, pull_request, &commit);
+            }
+            OutsideMain::Commit(_) => out.open += 1,
+            OutsideMain::Unknown => out.unknown += 1,
         }
     }
     out
@@ -158,11 +167,15 @@ mod tests {
 
     #[test]
     fn only_a_merged_answer_changes_anything() {
-        let ask = |reader: Reader| {
+        let ask_with = |reader: Reader, outside: OutsideMain| {
             let mut closed = 0;
-            let out = settle_merged_pull_requests(&[card(Some("h"), None)], &reader, &mut |_, _, _| closed += 1);
+            let out = settle_merged_pull_requests(&[card(Some("h"), None)], &reader, &|_| outside.clone(), &mut |_, _, _| closed += 1);
             (out.merged, out.open, out.unknown, closed)
         };
+        let ask = |reader: Reader| ask_with(reader, OutsideMain::Nothing);
+        let merged = || Reader(Ok(Some(pr("h", Some(LATE)))), true);
+        assert_eq!(ask_with(merged(), OutsideMain::Commit("later".into())), (0, 1, 0, 0), "the branch has more");
+        assert_eq!(ask_with(merged(), OutsideMain::Unknown), (0, 0, 1, 0));
         assert_eq!(ask(Reader(Ok(Some(pr("h", Some(LATE)))), true)), (1, 0, 0, 1));
         assert_eq!(ask(Reader(Ok(Some(pr("h", None))), false)), (0, 1, 0, 0));
         assert_eq!(ask(Reader(Ok(None), true)), (0, 1, 0, 0));

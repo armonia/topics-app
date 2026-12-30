@@ -289,6 +289,8 @@ pub struct SecurityOutput {
 pub trait SecurityCli: Send + Sync {
     /// 5 s deadline (`spawnSync`).
     fn run_sync(&self, args: &[String]) -> SecurityOutput;
+    /// `run_sync` with `input` on stdin: how a secret stays out of argv.
+    fn run_sync_with_input(&self, args: &[String], input: &str) -> SecurityOutput;
     /// 5 s deadline without blocking the runtime (`server/lib/bounded-spawn.ts`).
     async fn run(&self, args: &[String]) -> SecurityOutput;
 }
@@ -347,6 +349,8 @@ pub struct Attached {
     pub alive: bool,
     pub missing: bool,
     pub exit_code: Option<i64>,
+    /// The bytes the broker has stored, also when it could not read them back.
+    pub end_offset: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -379,6 +383,10 @@ pub trait Broker: Send + Sync {
     fn detach(&self, id: &str);
     /// `attachWhole`: replays the store from `offset` into the sink, then follows.
     async fn attach_whole(&self, id: &str, offset: u64, tries: Option<u32>) -> Result<Attached, String>;
+    /// `attach` in one attempt: a probe, which never recycles the socket every other turn is on.
+    async fn attach_probe(&self, id: &str, offset: u64) -> Result<Attached, String> {
+        self.attach_whole(id, offset, Some(1)).await
+    }
     async fn has_live_session(&self, id: &str) -> Result<bool, String>;
     async fn list(&self) -> Result<Vec<BrokerSession>, String>;
     /// The pid of the process under `id`; `None` where the broker cannot say.

@@ -24,7 +24,7 @@ export const LOCAL_WAIT_TOOLS = [
 },
 {
   name: "cancel_local_wait",
-  description: "Withdraw a wait made with wait_for_local while it is still open: no wake follows.",
+  description: "Withdraw a wait made with wait_for_local: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
   inputSchema: { type: "object", properties: { wait_id: { type: "string", description: "The id wait_for_local returned." } }, required: ["wait_id"] },
   annotations: WRITE_HINTS,
 },

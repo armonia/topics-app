@@ -5421,6 +5421,11 @@ a un modello. A riquadro chiuso non SHALL partire alcun polling.
 - **WHEN** si passa sulla card senza aprire la sessione
 - **THEN** il riquadro SHALL mostrare lo stato e le ultime righe, e SHALL aggiornarle mentre il turno avanza
 
+#### Scenario: il riquadro aperto non consuma il clic successivo
+- **GIVEN** il riquadro aperto su una card
+- **WHEN** si preme un controllo fuori dalla card, per esempio «Approva» nel cassetto
+- **THEN** il controllo SHALL rispondere a quel primo clic
+
 #### Scenario: una card senza sessione non mostra la sbirciata
 - **GIVEN** una card senza sessione assegnata
 - **WHEN** si passa sulla card
@@ -5709,6 +5714,16 @@ The composer of a landed card SHALL read as a plain note, not promise a turn to 
 Topics SHALL serve one line for heavy commands (tests, typechecks, builds, renders) that every harness on the machine can ask before running one. A request SHALL be admitted when a place is free and the machine has room, measured on available memory first and CPU second, never on how many agents exist; with nothing running the first request SHALL be admitted unless memory is critically low. A place held by a process SHALL live as long as that process does, and SHALL be freed when it dies. The client SHALL fail open: with Topics off, in error, or past the wait limit, the command runs.
 
 The number of places SHALL follow the machine's cores (a third of them, never under two), and a 1-minute load per core over its own ceiling (2 per core, not the CPU percentage ceiling: the agents alone keep the load above 0.85 per core with CPU free) SHALL hold the line, the first holder included. The build of Topics itself (a release) SHALL wait in the same line.
+
+What makes a command heavy SHALL be what it launches, not the words it contains: a tool named by `which`, `command -v`, a path, a package name or a text SHALL NOT enter the line. A command that sends a reply to a person (`jc s`, `jc send`) SHALL NOT enter it, whatever else it does. Both engines SHALL answer the same table of cases.
+
+#### Scenario: a tool only named
+- **WHEN** a command runs `which ffmpeg`, `command -v ffmpeg` or lists the path of the program
+- **THEN** it SHALL run at once
+
+#### Scenario: a reply to a person
+- **WHEN** a command sends a reply with `jc s` while every place is held
+- **THEN** it SHALL run at once
 
 #### Scenario: a full line
 - **WHEN** every place is held and another command asks

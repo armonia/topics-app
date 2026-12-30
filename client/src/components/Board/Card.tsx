@@ -28,6 +28,7 @@ import { MorphText } from '../Shared/MorphText';
 import { PreviewMedia } from './PreviewMedia';
 import type { DraftPreview } from './draftPreview';
 import { CompactQuestion } from './CompactQuestion';
+import { cardConsent } from './cardQuestion';
 import { DraftCard } from './DraftCard';
 import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
@@ -95,6 +96,7 @@ import { VirtualizedCards } from './VirtualizedCards';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
+import '../../lib/i18n-card-words';
 
 // ── Column ────────────────────────────────────────────────────────────────
 // The droppable SHELL, for the same reason as `Card` below: during a drag the
@@ -760,8 +762,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       })
       .catch(() => { if (alive) { setThread(null); setChildren([]); } });
     return () => { alive = false; };
-    // Re-check when the task changes (a re-kick bumps updatedAt).
-  }, [need, task.projectId, task.id, task.updatedAt]);
+    // Re-check when the task changes (a re-kick bumps updatedAt). A step that is
+    // born or closes does not touch its parent's updatedAt: the counts say it.
+  }, [need, task.projectId, task.id, task.updatedAt, task.subtaskCount, task.subtaskDoneCount]);
   // Il testo del corpo: l'anteprima della lista, o la descrizione intera quando
   // a rispondere è un server che l'anteprima non la manda.
   const descriptionText = task.descriptionPreview ?? task.description;
@@ -1204,7 +1207,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           lifts every other child one layer, so the text stays above it and
           readable (and the texture grows no crystals over its boxes: SwapIce). */}
       <SwapIce freeze={swapFreeze} size="card" />
-      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen} live={live} anchorRef={cardElementRef} onClose={closeSessionPeek} />}
+      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen} live={live} anchorRef={cardElementRef} />}
 
       {/* Eyebrow: WHICH project this card belongs to, and the door to its
           session. Nothing else.
@@ -1711,7 +1714,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       )}
       {/* COMPACT: a question with quick replies shows both (`CompactQuestion`). */}
       {compact && !titleOnly && task.status === 'review' && pending && (
-        <CompactQuestion question={pending.question} options={replyOptions} busy={busy} onAnswer={answer} />
+        <CompactQuestion question={pending.question} options={replyOptions} busy={busy} consent={cardConsent(task, replyOptions, pending.question)} onAnswer={answer} />
       )}
       {version && (
         <span data-testid="card-version" title={version} className="mt-1.5 flex min-w-0 items-center gap-1 text-compact leading-4 text-app-text-muted md:text-mini">

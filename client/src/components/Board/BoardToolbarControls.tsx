@@ -14,6 +14,7 @@ import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { MISSIONS, type Mission } from '../../lib/missions';
 import '../../lib/i18n-surface-words';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /**
  * DELIVERY, IN A SINGLE CONTROL.
@@ -91,6 +92,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
     const ok = await confirm({
       title: tr('board.publish.confirmTitle', { name: p.name }),
       confirmLabel: tr('board.publish.confirmLabel', { n: p.ahead }),
+      irreversible: true,
       body: (
         <div className="space-y-2">
           <p>{tr('board.publish.confirmBodyStart', { n: p.ahead })}<span className="font-mono">origin/{p.branch}</span>{tr('board.publish.confirmBodyEnd')}</p>

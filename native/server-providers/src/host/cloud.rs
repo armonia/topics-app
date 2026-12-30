@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use topics_server_core::secret_cache::keychain_unlocked;
 
 use super::env;
 
@@ -15,38 +16,6 @@ const SERVICE: &str = "Claude Code-credentials";
 
 fn keychain_off() -> bool {
     !cfg!(target_os = "macos") || env("TOPICS_CREDENTIALS_KEYCHAIN").as_deref() == Some("0")
-}
-
-/// Whether the default Keychain is unlocked, asked without the dialog `security`
-/// would open. `None`: cannot tell.
-#[cfg(target_os = "macos")]
-fn keychain_unlocked() -> Option<bool> {
-    use std::ffi::c_void;
-    #[link(name = "Security", kind = "framework")]
-    extern "C" {
-        fn SecKeychainCopyDefault(keychain: *mut *const c_void) -> i32;
-        fn SecKeychainGetStatus(keychain: *const c_void, status: *mut u32) -> i32;
-    }
-    #[link(name = "CoreFoundation", kind = "framework")]
-    extern "C" {
-        fn CFRelease(value: *const c_void);
-    }
-    let mut keychain: *const c_void = std::ptr::null();
-    let mut status = 0u32;
-    // SAFETY: plain out parameters; the reference is released once.
-    unsafe {
-        if SecKeychainCopyDefault(&mut keychain) != 0 || keychain.is_null() {
-            return None;
-        }
-        let answered = SecKeychainGetStatus(keychain, &mut status) == 0;
-        CFRelease(keychain);
-        answered.then_some(status & 1 == 1)
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn keychain_unlocked() -> Option<bool> {
-    None
 }
 
 /// The login of a `CLAUDE_CONFIG_DIR` of its own can open sessions.

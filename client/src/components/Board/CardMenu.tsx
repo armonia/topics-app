@@ -23,6 +23,7 @@ import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord, type TaskActionId } from './taskActionWords';
 import { PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER, type LiveUsage, type OpenTask } from './constants';
 import { taskCopyText } from './format';
+import '../../lib/i18n-card-words';
 
 /** Where the right-click menu opens; `includePeek` adds the session preview (touch long press). */
 export type CardMenuAnchor = { x: number; y: number; includePeek?: boolean };
@@ -110,6 +111,7 @@ export function CardMenu({ task, live, archived = false, sessionState, menu, set
     if (isAgentWorking(task.dispatchState) && !await confirm({
       title: tr('board.card.archiveRunning'),
       confirmLabel: tr('board.card.archiveRunningConfirm'),
+      irreversible: true,
       body: <p>{tr('board.card.archiveRunningBody')}</p>,
     })) return;
     await act(() => boardApi.archive(task.projectId, task.id), named('drop'));

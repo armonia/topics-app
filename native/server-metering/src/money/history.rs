@@ -63,6 +63,21 @@ fn by_time(samples: &[QuotaSample]) -> Vec<&QuotaSample> {
 /// A drop smaller than this is read noise, not a reset.
 pub const QUOTA_RESET_MIN_DROP: f64 = 5.0;
 
+/// A provider can answer 0 once and the real value a moment later (55, 0, 56
+/// within a minute): read as a reset it charges the whole week again. A real
+/// reset never climbs back to the old value this soon.
+pub const QUOTA_FALSE_DROP_MS: f64 = 30.0 * 60_000.0;
+
+/// One rise of an account's week. `resets` counts the weekly resets seen before
+/// it on that account.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuotaRise {
+    pub account: String,
+    pub t_ms: f64,
+    pub points: f64,
+    pub resets: u32,
+}
+
 /// Points per whole hour since the epoch, in the order the hours first appear.
 #[derive(Debug, Default, Clone)]
 pub struct HourPoints {
@@ -92,31 +107,48 @@ impl HourPoints {
     }
 }
 
-/// Rises of the 7d % of every Claude account.
-pub fn points_per_hour(samples: &[QuotaSample], since_ms: f64, until_ms: f64) -> HourPoints {
-    let mut out = HourPoints::default();
+/// Every rise of the 7d % of every Claude account in the window, oldest first,
+/// noise and false drops left out.
+pub fn quota_rises(samples: &[QuotaSample], since_ms: f64, until_ms: f64) -> Vec<QuotaRise> {
+    let mut out = Vec::new();
     let mut previous: HashMap<&str, f64> = HashMap::new();
-    for line in by_time(samples) {
+    let mut resets: HashMap<&str, u32> = HashMap::new();
+    let sorted = by_time(samples);
+    let climbs_back = |from: usize, key: &str, before: f64| {
+        sorted[from + 1..]
+            .iter()
+            .take_while(|l| (l.t - sorted[from].t) * 1000.0 <= QUOTA_FALSE_DROP_MS)
+            .any(|l| l.value(key).is_some_and(|v| v > before - QUOTA_RESET_MIN_DROP))
+    };
+    for (i, line) in sorted.iter().enumerate() {
         for (key, v) in &line.s {
             let Some(v) = v.as_f64().filter(|v| v.is_finite()) else { continue };
-            if !key.starts_with("claude|") || !key.ends_with("|7d") {
-                continue;
-            }
+            let Some(account) = key.strip_prefix("claude|").and_then(|k| k.strip_suffix("|7d")) else { continue };
             let t = line.t * 1000.0;
             let p = previous.get(key.as_str()).copied();
-            if p.is_some_and(|p| v < p && p - v < QUOTA_RESET_MIN_DROP) {
+            if p.is_some_and(|p| v < p && (p - v < QUOTA_RESET_MIN_DROP || climbs_back(i, key, p))) {
                 continue;
             }
             if let Some(p) = p {
-                if t >= since_ms && t <= until_ms {
-                    let rise = if v >= p { v - p } else { v };
-                    if rise > 0.0 {
-                        out.add((t / HOUR_MS).floor(), rise);
-                    }
+                if v < p {
+                    *resets.entry(key).or_insert(0) += 1;
+                }
+                let rise = if v >= p { v - p } else { v };
+                if t >= since_ms && t <= until_ms && rise > 0.0 {
+                    out.push(QuotaRise { account: account.to_string(), t_ms: t, points: rise, resets: resets.get(key.as_str()).copied().unwrap_or(0) });
                 }
             }
             previous.insert(key, v);
         }
+    }
+    out
+}
+
+/// Points per hour: the rises of every Claude account together.
+pub fn points_per_hour(samples: &[QuotaSample], since_ms: f64, until_ms: f64) -> HourPoints {
+    let mut out = HourPoints::default();
+    for r in quota_rises(samples, since_ms, until_ms) {
+        out.add((r.t_ms / HOUR_MS).floor(), r.points);
     }
     out
 }

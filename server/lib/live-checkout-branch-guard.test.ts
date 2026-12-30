@@ -37,7 +37,7 @@ function dispatchedHook(dispatched: boolean): string | null {
   const i = args.indexOf("--settings");
   if (i < 0) return null;
   const hooks = JSON.parse(args[i + 1]).hooks?.PreToolUse ?? [];
-  return hooks.find((h: { matcher: string }) => h.matcher === "Bash")?.hooks[0].command ?? null;
+  return hooks.find((h: { matcher: string }) => h.matcher.split("|").includes("Bash"))?.hooks[0].command ?? null;
 }
 
 beforeAll(() => {
@@ -160,8 +160,8 @@ describe("live checkout branch guard", () => {
         return r.status === 0 ? r.stdout : null;
       };
       expect(evaluateBranchChange({ command: "git read-tree --empty", cwd: live, onlyRoot: live }, run)).toContain("live checkout");
-      // Another main working tree is not the production one.
-      expect(evaluateBranchChange({ command: "git read-tree --empty", cwd: live, onlyRoot: join(root, "other") }, run)).toBeNull();
+      // A main working tree is not the production checkout when that is another folder.
+      expect(evaluateBranchChange({ command: "git read-tree --empty", cwd: live, onlyRoot: linked }, run)).toBeNull();
     });
   });
 });

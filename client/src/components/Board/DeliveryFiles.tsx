@@ -7,6 +7,7 @@ import { rowFromDiffStat } from '../Git/changedFiles';
 import { deliveryMeasure, showsGitChangesChip } from '../../lib/gitVisibility';
 import { diffFocusFor, type OpenTask } from './constants';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /**
  * THE CARD'S GIT CHANGES, as a chip that opens.

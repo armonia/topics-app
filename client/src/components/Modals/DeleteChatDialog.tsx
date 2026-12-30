@@ -125,7 +125,7 @@ export function DeleteChatDialog({ topic, onClose }: { topic: { id: string; name
       footer={
         <>
           <DialogButton ref={cancelRef} onClick={onClose} disabled={busy}>{tr('common.cancel')}</DialogButton>
-          <DialogButton tone="danger" onClick={() => { void confirm(); }} disabled={busy || !preview || !files || preview.runningSubagents > 0}>
+          <DialogButton tone="danger" mainKey="mod" onClick={() => { void confirm(); }} disabled={busy || !preview || !files || preview.runningSubagents > 0}>
             {busy ? tr('deleteChat.deleting') : tr('deleteChat.confirm')}
           </DialogButton>
         </>

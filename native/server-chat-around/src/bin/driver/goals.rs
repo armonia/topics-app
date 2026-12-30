@@ -535,7 +535,7 @@ impl WakeHost for Fake {
 
 async fn wake(script: &[Value]) -> Value {
     let fake = Fake::new("");
-    let sub = SubagentWake::new(fake.clone(), WakeOptions { debounce_ms: Some(1), poll_ms: Some(1), ..Default::default() });
+    let sub = SubagentWake::new(fake.clone(), WakeOptions { debounce_ms: Some(1), poll_ms: Some(1), busy_retry_ms: Some(1), ..Default::default() });
     let mut parents: Vec<String> = Vec::new();
     for step in script {
         fake.apply(step);

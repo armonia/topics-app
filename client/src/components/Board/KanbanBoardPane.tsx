@@ -96,6 +96,7 @@ import { GlobalOnlySettingsPanel } from './BoardSettingsSections';
 import type { Mission } from '../../lib/missions';
 import { useDevInstall } from '../../hooks/useDevInstall';
 import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
+import '../../lib/i18n-card-words';
 
 // A goal's panel is downloaded the first time one is opened.
 const GoalPanel = lazy(async () => {
@@ -1736,7 +1737,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           <GoalPanel
             key={shownGoal.key} goal={shownGoal} versions={goals} forecast={forecasts.get(shownGoal.key)} tree={planTree} actions={goalActions}
             hidden={!!drawerTask} onClose={closeGoal} onOpenTask={openTask}
-            onRenamed={(key) => setOpenGoal({ key })} onRetry={() => void readForecasts()}
+            onMessage={onMessage} onRenamed={(key) => setOpenGoal({ key })} onRetry={() => void readForecasts()}
           />
         )}
         </Suspense>

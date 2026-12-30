@@ -12,24 +12,21 @@ import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
 // modali, questo file entra nel grafo che i test unitari importano davvero —
 // e con l'alias due suite morivano su «Cannot find module» prima di eseguire
 // una riga.
-import { computeMenuPosition } from '../../lib/popoverPosition';
+import { naturalHeight, placePanel } from '../../lib/popoverPosition';
 import { toFixed } from '../../lib/fixedFrame';
-import { useOnScreenKeyboard, visibleBottom } from '../../lib/onScreenKeyboard';
+import { useOnScreenKeyboard } from '../../lib/onScreenKeyboard';
 import { MOBILE_SHEET_MAX_H, POPOVER_PANEL, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER, menuWidthCss, type MenuWidth } from '../../lib/popoverStyles';
 import { LevelFrame } from './LevelFrame';
 import { LevelInsideContext } from './levelFrameContext';
 import { useExitGhost } from '../../lib/exitGhost';
 import { keepSystemMenuOffPanel } from '../../lib/contextMenuOrigin';
 
-/** The window margin `computeMenuPosition` keeps by default. */
-const MENU_EDGE_PX = 8;
-
 /**
  * Menu — the ONE anchored-popover primitive. Every custom menu / dropdown in the
  * app should route through here (directly or via the `DropdownPortal` wrapper) so
  * they all inherit, for free and identically:
  *   - a portal to <body> (escapes parent `overflow`/stacking contexts),
- *   - viewport-aware placement with flip-above + horizontal clamp (`computeMenuPosition`),
+ *   - viewport-aware placement with flip-above + horizontal clamp (`placePanel`),
  *   - the `useDismissable` contract (outside-pointer close, Escape, focus-restore),
  *   - roving keyboard nav (Arrow/Home/End) over real focusable items (hooks/useMenuKeyboard),
  *   - `role="menu"`/`"listbox"` + `.glass-surface` — the double marker
@@ -106,6 +103,9 @@ export interface MenuProps {
    *  concentric corners. 'none' stays anchored, with no veil: a list driven by
    *  a field of the page, which a sheet would cover. */
   sheet?: 'fit' | 'door' | 'none';
+  /** The panel gives up height to the room beside its anchor, where a plain
+   *  menu slides over it: a list that scrolls inside, under a bar in use. */
+  shrinks?: boolean;
   /** Phone 'door' sheet: the header title. Without it the content brings
    *  its own `DoorSheetHeader` (the Waiting panel, which has tabs in it). */
   sheetTitle?: string;
@@ -138,6 +138,7 @@ export function Menu({
   dataAttrs,
   hostRefs,
   sheet = 'fit',
+  shrinks = false,
   sheetTitle,
   closeLabel,
 }: MenuProps) {
@@ -147,7 +148,9 @@ export function Menu({
   const dialogLayer = useContext(DialogLayerContext);
   const panelRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number; maxHeight?: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number | null } | null>(null);
+  /** The panel as last seen uncut: its height, and the `max-h` of its own. */
+  const wholeRef = useRef({ height: 0, max: Infinity });
 
   // Il foglio dal basso si spinge giù col dito (hooks/useSheetDrag). Sul
   // cartellino ancorato del desktop non c'è niente da trascinare.
@@ -168,24 +171,17 @@ export function Menu({
     const anchor = anchorRef.current;
     const panel = panelRef.current;
     if (!anchor || !panel) return;
-    // The anchor is in a pane that is not on screen: there is nothing to hang from.
-    if (anchor.getClientRects().length === 0) { setPos(null); return; }
-    const a = anchor.getBoundingClientRect();
+    // Nothing to hang from. A panel its page drives goes with it: that page is
+    // not on screen. A menu stays where it opened: a row's button is there only
+    // under the pointer, and it is gone while the pointer walks to the menu.
+    if (anchor.getClientRects().length === 0) { if (sheet === 'none') setPos(null); return; }
     const p = panel.getBoundingClientRect();
-    const next = computeMenuPosition(a, { width: p.width, height: p.height }, { align, side, gap });
-    // `Menu` applies no ceiling: the panel keeps its own `max-h`. A panel that
-    // fits on neither side and opens below the trigger (the roomier side, model
-    // selector revision 2026-10-04 §4.2) would then run off the bottom edge,
-    // as the task drawer's changes panel did. It slides up into the window
-    // instead, where it stayed before that rule. The model selector sizes
-    // itself to the roomier side, so it never gets here.
-    const vh = visibleBottom();
-    const runsOffBottom = next.placement === 'below' && next.top + p.height > vh - MENU_EDGE_PX;
-    const top = runsOffBottom ? Math.max(MENU_EDGE_PX, vh - MENU_EDGE_PX - p.height) : next.top;
-    // A panel above its trigger is measured from its foot: it cannot slide, so
-    // the room above is its ceiling.
-    setPos({ ...toFixed({ top, left: next.left }), maxHeight: side === 'top' ? next.maxHeight : undefined });
-  }, [anchorRef, align, side, gap]);
+    const cut = parseFloat(panel.style.maxHeight) || null;
+    if (cut === null) wholeRef.current = { height: p.height, max: parseFloat(getComputedStyle(panel).maxHeight) || Infinity };
+    const height = naturalHeight({ height: p.height, scroll: panel.scrollHeight + panel.offsetHeight - panel.clientHeight }, cut, wholeRef.current);
+    const { maxHeight, ...at } = placePanel(anchor.getBoundingClientRect(), { width: p.width, height }, { align, side, gap, cuts: shrinks || keyboardUp || side === 'top' });
+    setPos({ ...toFixed(at), maxHeight });
+  }, [anchorRef, align, side, gap, keyboardUp, sheet, shrinks]);
 
   // Measure the real panel and place it BEFORE paint; keep it placed while open.
   useLayoutEffect(() => {
@@ -344,7 +340,7 @@ export function Menu({
                 top: pos?.top ?? -9999,
                 left: pos?.left ?? -9999,
                 width: menuWidthCss(width),
-                maxHeight: pos?.maxHeight,
+                ...(pos?.maxHeight ? { maxHeight: pos.maxHeight, overflowY: 'auto' as const } : null),
                 zIndex: Z_POPOVER,
                 // Hidden for the one layout pass before we've measured, so the
                 // menu never flashes at the guess position.

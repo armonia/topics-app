@@ -31,6 +31,7 @@ import { surfaceTopicsRoutingEnabled } from '../../lib/topicsRoutingGate';
 import { useComposerBoardSettings } from '../../hooks/useCardBoardSettings';
 import { BAND_OWN_PROPERTY } from '../../lib/selectionStyles';
 import { Spinner } from '../Shared/Spinner';
+import '../../lib/i18n-card-words';
 
 /** Le due colonne in cui un task può NASCERE, nell'ordine in cui il menu le
  *  offre, ognuna con la CHIAVE della riga che dice cosa succede scegliendola.

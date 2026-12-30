@@ -357,6 +357,9 @@ const steps: Step[] = [
   { name: "agent withdraws the wait", method: "DELETE", path: s("/mail-waits/wait-1") },
   { name: "agent withdraws a wait not there", method: "DELETE", path: s("/mail-waits/nothing") },
   { name: "the screen withdraws a wait", method: "DELETE", path: "/api/mail-waits/wait-3" },
+  { name: "create closed", method: "POST", path: s("/tasks"), body: { text: "A card closed before its wait is written" }, keep: "closed" },
+  { name: "a card that ends up not waiting withdraws its mail wait", method: "POST", path: s("/mail-waits"), body: { task_id: "{closed}", mailbox: "work", from: "them@example.org" }, before: (side) => void worlds[side].db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [kept[side].closed!]) },
+  { name: "mail waits listed without the withdrawn one", method: "GET", path: "/api/mail-waits" },
   { name: "pr wait", method: "POST", path: s("/pr-waits"), body: { repo: "a/b", number: "12", until: "merged", expires_at: "2030-01-01" } },
   { name: "pr wait refused", method: "POST", path: s("/pr-waits"), body: {} },
   // ── The delivery gates ──

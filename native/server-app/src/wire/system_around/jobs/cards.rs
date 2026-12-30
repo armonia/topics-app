@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use topics_server_core::github_token::{self, Auth};
 use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{dirs, js};
 use topics_server_providers::api::{ChatMessage, ChatRole, CompletionOptions};
@@ -38,7 +39,12 @@ const COMMAND_TIMEOUT_MS: u64 = 120_000;
 fn output_of(program: &str, args: &[&str], timeout_ms: u64) -> Result<String, String> {
     let mut argv = vec![program];
     argv.extend_from_slice(args);
-    let done = capture_with_deadline(&argv, timeout_ms, &[]).ok_or_else(|| format!("{program} did not answer"))?;
+    // No stderr is read here: a refused token is noticed by the server's other calls.
+    let auth = github_token::auth_for(&argv);
+    if matches!(auth, Auth::Locked) {
+        return Err(github_token::LOCKED_WHY.into());
+    }
+    let done = capture_with_deadline(&argv, timeout_ms, &auth.env()).ok_or_else(|| format!("{program} did not answer"))?;
     match done.exit_code {
         Some(0) => Ok(done.text),
         code => Err(format!("{program} left with {code:?}")),

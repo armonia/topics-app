@@ -12,6 +12,7 @@ mod db;
 pub mod chat_evidence;
 pub mod dirs;
 pub mod etag;
+pub mod github_token;
 mod events;
 pub mod js;
 mod off_loop;
@@ -22,6 +23,7 @@ mod reply;
 pub mod other_base;
 pub mod playwright;
 pub mod reconciler_mode;
+pub mod secret_cache;
 pub mod server_jobs;
 pub mod settings;
 pub mod step_owners;
@@ -43,7 +45,7 @@ pub use off_loop::{off_the_loop, open_paths, OpenPath};
 pub use recent::Recent;
 pub use reply::Reply;
 pub use rusqlite;
-pub use writer_watch::inside_a_write;
+pub use writer_watch::{holding_the_writer, inside_a_write};
 /// The path boundary of slice S3: resolve, join, "is this inside that folder".
 pub use topics_server_files::paths;
 

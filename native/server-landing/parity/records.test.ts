@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { backfillDeliveries } from "../../../server/services/delivery-backfill";
 import * as feedback from "../../../server/services/delivery-feedback";
 import { renderDeliverySheet, wrapText } from "../../../server/services/delivery-sheet";
-import { findStalledCards, landingPathReport, lastApprovalAt, lastForcedApprovalAt } from "../../../server/services/landing-path";
+import { findQueuedStallAsks, findStalledCards, landingPathReport, lastApprovalAt, lastForcedApprovalAt } from "../../../server/services/landing-path";
 import * as pending from "../../../server/services/pending-delivery-store";
 import { createTaskService } from "../../../server/services/tasks";
 import { freshDb } from "../../../server/services/tasks-test-db";
@@ -295,7 +295,8 @@ test("the backfill writes what Bun writes", async () => {
   }
 });
 
-test("path report, stalled cards and approvals read the same", () => {
+test("path report, stalled cards and approvals read the same", async () => {
+  let seen = 0;
   for (let seed = 700; seed < 760; seed++) {
     const { pick, next } = dice(seed);
     const { file, ids } = board(seed);
@@ -308,13 +309,20 @@ test("path report, stalled cards and approvals read the same", () => {
     db.run("UPDATE tasks SET stage = 'ci', land_intent = 'auto', human_ask = NULL WHERE rowid % 2 = 0");
     for (const days of [1, 7]) expect(rust("landingPathReport", db, { now: T0, days, top: 3 })).toEqual(landingPathReport(db, T0, days, 3));
     const queued = (_: string, id: string) => id.charCodeAt(7) % 2 === 0;
-    expect(rust("findStalledCards", db, { now: T0, limitMinutes: 30 }, { queued: ([p, t]) => queued(p, t) })).toEqual(findStalledCards(db, T0, queued, 30));
+    const github = (id: string) => (["queued", "out", "unknown"] as const)[(id.charCodeAt(7) + seed) % 3]!;
+    const stalled = await findStalledCards(db, T0, queued, async (_, id) => github(id), 30);
+    expect(rust("findStalledCards", db, { now: T0, limitMinutes: 30 }, { queued: ([p, t]) => queued(p, t), githubQueue: ([, t]) => github(t) })).toEqual(stalled);
+    seen += stalled.length;
+    db.run("UPDATE tasks SET human_ask = 'Fase CI ferma da 61 min' WHERE rowid % 4 = 0"); // allow-italian: server wording
+    const asks = rust("stallAsks", db, {}).map(([projectId, taskId]: string[]) => ({ taskId, projectId }));
+    expect(asks).toEqual(await findQueuedStallAsks(db, async () => "queued"));
     for (const taskId of ids) {
       expect(rust("lastApprovalAt", db, { taskId })).toBe(lastApprovalAt(db, taskId));
       expect(rust("lastForcedApprovalAt", db, { taskId })).toBe(lastForcedApprovalAt(db, taskId));
     }
     db.close();
   }
+  expect(seen).toBeGreaterThan(0);
 });
 
 const WORDS = ["fix", "è", "«ok»", "<b>&'\"", "😀😀", "supercalifragilistic", "\u00a0", "\ufeff", "\n\n", "\u0085", "```zone\nx\n```", "```question\nWhich one?\n- yes\n- no\n```", "{title}", "$&", "a"];
@@ -466,4 +474,20 @@ describe("the passes at boot", () => {
       expect(rust("chatPreviewCap", null, { env })).toBe(Number.isFinite(cap) && cap >= 1 ? Math.floor(cap) : 2);
     }
   });
+});
+
+// LAND-35: a commit replacing one already judged leaves the same line on both boards.
+test("a new commit after a verdict is said on the thread by both", () => {
+  const { file, ids } = board(3);
+  const [bun, rs] = [side(file, "bun"), side(file, "rust")];
+  const id = ids[0]!;
+  for (const s of [bun, rs]) {
+    s.db.run("UPDATE tasks SET status = 'review', delivery_commit = 'aaaaaaa1', review_at = ? WHERE id = ?", [new Date(T0 - 60_000).toISOString(), id]);
+    s.db.run("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('v', ?, 'agent:t2', 'Verdetto: unire', 'comment', ?)", [id, new Date(T0).toISOString()]);
+    outcome(s.svc, "recordDelivery", [{ taskId: id, branch: "topics/a", commit: "ddddddd4" }]);
+  }
+  expect(rs.tables()).toEqual(bun.tables());
+  expect(bun.tables().comments.filter((c: Json) => c.content.startsWith("Nuovo commit consegnato:"))).toHaveLength(1);
+  bun.close();
+  rs.close();
 });

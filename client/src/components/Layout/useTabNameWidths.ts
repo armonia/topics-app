@@ -65,6 +65,8 @@ export function useTabNameWidths(
   enabled: boolean,
   order: string,
   isHeld: (paneId: string) => boolean = () => true,
+  /** Above zero while a divider moves: nothing is read until its release calls `remeasure`. */
+  dragDepth?: RefObject<number>,
 ) {
   const [measures, setMeasures] = useState<ReadonlyMap<string, Measure>>(() => new Map());
   const [, setFontsReady] = useState(false);
@@ -87,7 +89,7 @@ export function useTabNameWidths(
 
   const read = () => {
     const strip = stripRef.current;
-    if (!enabled || !strip) return;
+    if (!enabled || !strip || (dragDepth && dragDepth.current > 0)) return;
     const next = new Map(measures);
     let changed = false;
     for (const tab of strip.querySelectorAll<HTMLElement>('[role="tab"][data-pane-id]')) {
@@ -106,11 +108,13 @@ export function useTabNameWidths(
       const textPx = held ? was.textPx : Math.ceil(textWidth(label));
       if (textPx <= 0) continue;
       if (isHeldRef.current(paneId)) heldRef.current.add(paneId);
+      // The address beside the name (`.tab-words`) only takes what the name leaves: it asks for no width.
+      const room = (label.closest<HTMLElement>('.tab-words') ?? label).clientWidth;
       // A squeezed tab has tighter padding: its chrome is read only when full.
       const numbers = tab.querySelector<HTMLElement>('[data-testid="tab-project-numbers"]');
       const chromePx = tab.dataset.tabDensity === 'full'
-        ? tab.offsetWidth - label.clientWidth - (numbers ? numbers.offsetWidth + FULL_GAP_PX : 0)
-        : was?.chromePx ?? tab.offsetWidth - label.clientWidth + TIGHT_PADDING_PX;
+        ? tab.offsetWidth - room - (numbers ? numbers.offsetWidth + FULL_GAP_PX : 0)
+        : was?.chromePx ?? tab.offsetWidth - room + TIGHT_PADDING_PX;
       if (was && Math.abs(was.textPx - textPx) <= 1 && Math.abs(was.chromePx - chromePx) <= 1) continue;
       // Two readings that alternate would draw the bar forever: with the same
       // words, a tab never goes back down to a width it already had. It stays

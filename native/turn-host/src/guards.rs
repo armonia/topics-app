@@ -166,6 +166,12 @@ impl ServerScope {
         })
     }
 
+    /// The verdict on `write_file` and `edit_file`: neither writes in the production checkout.
+    pub fn file_write(&self, input: &serde_json::Value, workspace: &Path) -> Option<String> {
+        let root = self.production_root.as_deref()?;
+        crate::live_checkout::file_write(input["path"].as_str(), &workspace.to_string_lossy(), root)
+    }
+
     pub fn scope<'a>(&'a self, cwd: &'a Path, created: &'a HashSet<PathBuf>) -> Scope<'a> {
         Scope { cwd: Some(cwd), created, temp_dir: &self.temp_dir, production_root: self.production_root.as_deref(), worktree_root: self.worktree_root.as_deref(), deletable: &self.deletable, leased_push_is_reviewed: false }
     }

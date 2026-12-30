@@ -206,7 +206,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
     // una parola — e il pallino "Unsaved changes" era lì a dire che c'era.
     const closing = tabs[index];
     if (closing && !closing.loadError && closing.content !== closing.originalContent) {
-      if (!await confirm({ title: `"${closing.name}" ha modifiche non salvate.`, body: 'Chiudere senza salvare?', confirmLabel: 'Chiudi senza salvare' })) return;
+      if (!await confirm({ title: `"${closing.name}" ha modifiche non salvate.`, body: 'Chiudere senza salvare?', confirmLabel: 'Chiudi senza salvare', irreversible: true })) return;
       unsaved.settle(closing.path);
     }
     setTabs(prev => {

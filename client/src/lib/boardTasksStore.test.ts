@@ -282,3 +282,32 @@ describe('the card another one waits on (FEEDCOST-07)', () => {
     expect(applyBoardFrame({ type: 'task:deleted', taskId: 'step' })).toBe('read');
   });
 });
+
+describe('the steps of a card on the board (FEEDCOST-07)', () => {
+  const step = (over: Partial<BoardTask> = {}) => task('step', { parentTaskId: 'a', ...over });
+  const parent = (subtaskCount: number, subtaskDoneCount: number) => setBoardTasks([task('a', { subtaskCount, subtaskDoneCount })]);
+
+  test('a new step is read at once, the first and the following ones', () => {
+    parent(0, 0);
+    expect(applyBoardFrame({ type: 'task:created', task: step() })).toBe('read');
+    parent(2, 1);
+    expect(applyBoardFrame({ type: 'task:created', task: step() })).toBe('read');
+    expect(getBoardTasks().map((t) => t.id)).toEqual(['a']);
+  });
+
+  test('a step that closes, reopens or is deleted is read at once', () => {
+    parent(2, 1);
+    expect(applyBoardFrame(updated(step({ status: 'done' })))).toBe('read');
+    parent(2, 2);
+    expect(applyBoardFrame(updated(step({ status: 'todo' })))).toBe('read');
+    expect(applyBoardFrame({ type: 'task:deleted', taskId: 'step' })).toBe('read');
+  });
+
+  test('a step at work, or one of a card not on this board, reads nothing at once', () => {
+    parent(2, 1);
+    expect(applyBoardFrame(updated(step({ status: 'in_progress' })))).toBe('moved');
+    parent(2, 2);
+    expect(applyBoardFrame(updated(step({ status: 'done' })))).toBe('moved');
+    expect(applyBoardFrame({ type: 'task:created', task: step({ parentTaskId: 'elsewhere' }) })).toBe('moved');
+  });
+});

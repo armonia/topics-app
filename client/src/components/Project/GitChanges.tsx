@@ -790,8 +790,9 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
       width="list"
       unmanagedFocus
       bare
+      shrinks
       testId="git-branch-popover"
-      className="max-h-80 overflow-y-auto overscroll-contain"
+      className={`${compact ? 'max-h-55' : 'max-h-80'} overflow-y-auto overscroll-contain`}
     >
       <BranchList
         projectPath={projectPath}
@@ -1177,6 +1178,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
           width="list"
           unmanagedFocus
           bare
+          shrinks
           testId="git-history-popover"
           className="flex max-h-80 flex-col overflow-hidden"
         >
@@ -1637,6 +1639,8 @@ function DiscardConfirmDialog({ files, untracked, onConfirm, onCancel }: { files
     <ConfirmDialog
       title={tr('git.discardTitle')}
       confirmLabel={tr('git.discardAction')}
+      // Only the files git never saw go to the trash: of the others there is no copy.
+      irreversible={tracciati > 0}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >

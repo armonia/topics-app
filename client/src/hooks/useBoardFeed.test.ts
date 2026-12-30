@@ -506,4 +506,18 @@ describe('useBoardFeed: a project board writes its frames into the rows', () => 
     expect(pending.length).toBe(2);
     f.unmount();
   });
+
+  test('a new step reads the board at once; a deletion on another board does not', async () => {
+    const f = mountFeed({ projectId: 'board-A' });
+    pending[0]!.resolve([card('a', { subtaskCount: 1, subtaskDoneCount: 0 })]);
+    await settle();
+    jest.advanceTimersByTime(400);
+    f.send({ type: 'task:deleted', projectId: 'other', taskId: 'x' });
+    jest.advanceTimersByTime(1_000);
+    expect(pending.length).toBe(1);
+    f.send({ type: 'task:created', projectId: 'board-A', task: card('step', { parentTaskId: 'a' }) });
+    jest.advanceTimersByTime(1_000);
+    expect(pending.length).toBe(2);
+    f.unmount();
+  });
 });

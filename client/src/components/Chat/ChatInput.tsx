@@ -3,6 +3,7 @@ import { ChatErrorLine } from './ChatErrorLine';
 import { useServerUnreachable } from '../../lib/connectionProgress';
 import { chatLabel } from '../../lib/chatLabel';
 import { isComposingKey } from '../../lib/isComposingKey';
+import { answerFromComposer } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
 import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2, Check, Cpu, ShieldCheck, Zap } from 'lucide-react';
@@ -38,6 +39,7 @@ import { useContextFileTokens } from './useContextFileTokens';
 import { basename } from '../../lib/path-utils';
 import { errMessage } from '../../lib/errMessage';
 import { fixedFrame } from '../../lib/fixedFrame';
+import { visibleBottom } from '../../lib/onScreenKeyboard';
 import { topicsApi, uploadApi, slashCommandsApi, type CustomSlashCommand } from '../../lib/api';
 import { SessionProfilePill, type ProfileSection } from './SessionProfilePill';
 import { useProjectIdForPath } from '../../hooks/useProjectIdForPath';
@@ -305,7 +307,10 @@ function AddMenu({
             the turn (SETHOME-01). Not on the board's coordinator: its tool
             profile is the server's. */}
         {allowSlashCommands && (
-          <Suspense fallback={null}>
+          // The row's own room from the first frame: arriving late it made the
+          // open menu taller, and in an empty chat that moved it from under its
+          // button to above it.
+          <Suspense fallback={<div className={rowClass} aria-hidden="true">&nbsp;</div>}>
             <ComposerToolsRow triggerRef={triggerRef} rowClass={rowClass} onPicked={() => setOpen(false)} />
           </Suspense>
         )}
@@ -744,9 +749,12 @@ export function ChatInput({
       // Both sides are measured inside the fixed frame, never against the
       // window: with an iPad keyboard up the anchor's rect carries the page's
       // scroll, and the side would flip just because the keyboard came up.
+      // What is seen of that frame: the keyboard's edge and the screen's top cut it.
+      const seenTop = Math.max(frame.top, 0);
+      const seenBottom = Math.min(frame.bottom, visibleBottom());
       const wanted = Math.min((frame.bottom - frame.top) * 0.6, 560);
-      const above = rect.top - frame.top - 6 - 8;
-      const below = frame.bottom - rect.bottom - 6 - 8;
+      const above = rect.top - seenTop - 6 - 8;
+      const below = seenBottom - rect.bottom - 6 - 8;
       const opensAbove = above >= wanted || above >= below;
       panel.style.height = `${Math.min(wanted, opensAbove ? above : below)}px`;
       panel.style.bottom = opensAbove ? `${frame.bottom - rect.top + 6}px` : 'auto';
@@ -1263,6 +1271,9 @@ export function ChatInput({
       return;
     }
     
+    // An empty field lends its keys to the question of this chat (ASK-16).
+    const empty = !message && !hasAttachments && !replyingTo && !editingMessage;
+    if (answerFromComposer(e.nativeEvent, e.currentTarget, empty)) return;
     if (handleHistoryArrow(e)) return;
     parentOnKeyDown(e);
   };

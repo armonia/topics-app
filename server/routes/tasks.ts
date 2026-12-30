@@ -29,7 +29,6 @@ import { resolvePrincipals } from "../lib/principals";
 import { liveAgentStartCapability, queueDelegatedRun } from "../lib/delegated-agent-start";
 import { budgetShare, capMode, PARKED_WAITED_OUT, type DispatchAdmission, type DispatchMemoryQueueSnapshot, type GlobalDispatchCap } from "../../shared/board";
 import { toFeedTask } from "../../shared/board-feed";
-import { parseFrom, takePage } from "../../shared/list-page";
 import { selectTaskSessionPeek } from "../../shared/task-session-peek";
 import { parseTaskPatch, unapplicableFieldsBody } from "./task-patch";
 import { createBoardRoutes } from "./tasks-board";
@@ -44,6 +43,7 @@ import { createCardRefs } from "./tasks-card-refs";
 import { answerMissingCard } from "./tasks-other-board";
 import { sessionBigCards } from "./plan";
 import { refuseArchived } from "./tasks-archived";
+import { feedPage } from "./board-list";
 import { askBranchToKeep } from "./tasks-keep-branch";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
@@ -95,6 +95,7 @@ import { gitDiffFilePatch, serveDiffBlob } from "../services/task-diff-file";
 import { gitDiffBundle } from "../lib/git-diff-stat";
 import { isTaskLabel, normalizeLabels } from "../../shared/task-labels";
 import { createTasksReap } from "./tasks-reap";
+import { MAIL_WAIT_REASON_PREFIX } from "../mail/waits/card-wake";
 import { mailWaitScreenRoutes } from "../mail/waits/screen-routes";
 import { createTasksIntake } from "./tasks-intake";
 import { createTasksChecksDelivery } from "./tasks-checks-delivery";
@@ -482,14 +483,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       // capped too - it is the same rows the board would draw.
       // The feed drops the fields no client reads (shared/board-feed.ts).
       // Revalidatable: an unchanged feed answers 304 with no body (see the helper).
-      // `?from=N`: one page of the feed (FEEDCOST-06), cut in id order so that a
-      // card that moves changes its own page and leaves the others a 304.
       try {
         const tasks = svc.list({ scope: "all", status: asTaskStatus(status), rootsOnly: true, includeOrphanSubtasks: true, doneLimit: DONE_FEED_LIMIT }).map(toFeedTask);
-        const from = parseFrom(new URL(req.url).searchParams.get("from"));
-        if (from === undefined) return conditionalJson(req, { tasks });
-        const page = takePage([...tasks].sort((a, b) => (a.id < b.id ? -1 : 1)), from);
-        return conditionalJson(req, { tasks: page.rows, next: page.next });
+        return conditionalJson(req, feedPage(tasks, new URL(req.url).searchParams.get("from")));
       } catch (e) { return fail(e); }
     }
 
@@ -1534,6 +1530,11 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             ? dispatcher.deferWait(taskId, `mail from ${wait.fromMatch} on ${wait.mailbox}`, undefined, "agent", { until: wait.expiresAt, waitId: wait.id }, undefined, keepBranch)
             : svc.deferForWait({ taskId, reason: `mail from ${wait.fromMatch} on ${wait.mailbox}`, by: "agent", until: wait.expiresAt, mailWaitId: wait.id, keepBranch });
           if (!dispatcher) broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
+          // The card was moved, or taken by a person: no turn of it waits for this mail.
+          if (task.dispatchState !== "waiting" || task.waitReason !== `${MAIL_WAIT_REASON_PREFIX}${wait.id}`) {
+            waits.cancel(wait.id);
+            return json({ waitId: wait.id, status: "cancelled", parked: false });
+          }
         } catch (e) { waits.cancel(wait.id); return fail(e); }
       }
       broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
