@@ -146,12 +146,13 @@ test("the phone's door to the bell has the bell's name and number", async ({ bro
   try {
     await expect(phoneBar(page)).toBeVisible({ timeout: 20_000 });
     const door = page.getByTestId("mobile-chrome-waiting");
-    const bell = page.getByTestId("mobile-chrome-profile-count");
+    const bell = door.locator("[data-notification-count]");
     // Cards of other specs may wait too: the contract is ONE number, not this one.
     await expect.poll(async () => Number(await bell.getAttribute("data-notification-count").catch(() => 0)), { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
     const n = (await bell.getAttribute("data-notification-count"))!;
     await expect(door).toContainText("Da guardare");
-    await expect(door.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", n);
+    // Said once: the profile beside it is a face and nothing more.
+    await expect(page.getByTestId("mobile-chrome-profile-count")).toHaveCount(0);
     await expect(door).toHaveAccessibleName(`Da guardare: ${n}`);
     await door.tap();
     const panel = page.getByTestId("inbox-panel");
