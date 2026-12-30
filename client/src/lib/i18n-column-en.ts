@@ -6,6 +6,9 @@
 import type { Dict } from './i18n-types';
 
 const COLUMN_EN = {
+  'sidebar.profileDoor': 'Profile',
+  'sidebar.openTaskList': 'Open the task list',
+  'sidebar.backToTabs': 'Back to the tab list',
   'channelRow.more': '{n} more channels',
   'channelRow.unnamed': 'Unnamed channel',
   'channelRow.down': 'Not connected',

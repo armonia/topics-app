@@ -111,6 +111,7 @@ export function createTasksShared(db: Database, opts: ServiceOpts) {
     topicsColumns: merged.topicsColumns,
     topicsHasEffort: merged.topicsHasEffort,
     topicsHasModel: merged.topicsHasModel,
+    unpublishedDelivery: merged.unpublishedDelivery,
     uuid: merged.uuid,
     withSubtaskCounts: merged.withSubtaskCounts,
     writeDeliverySheet: merged.writeDeliverySheet,
