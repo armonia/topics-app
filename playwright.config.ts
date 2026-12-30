@@ -1045,6 +1045,8 @@ export default defineConfig({
         "**/newtab-first-keys.spec.ts",
         "**/newtab-send-fails.spec.ts",
         "**/back-forward.spec.ts",
+        // The flash was seen in the desktop shell, and it is an animation with a delay.
+        "**/chat-opening-wait.spec.ts",
         // WebKit kept the time off its title line where Chromium did not.
         "**/sidebar-row-trail.spec.ts",
         // Flex wrapping of half a pixel is the engine's own, and the app draws with WebKit.
