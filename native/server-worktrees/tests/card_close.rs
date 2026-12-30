@@ -132,7 +132,7 @@ impl Bench {
 
     fn closer(&self, host: &Arc<ScriptedHost>) -> Arc<CardCloser> {
         let ports: StandIn = serde_json::from_value(json!({})).expect("ports");
-        let waits = CloseWaits { attempts: vec![Duration::from_millis(20); 2], land_wait: Duration::from_millis(20), max_land_waits: 50 };
+        let waits = CloseWaits { attempts: vec![Duration::from_millis(20); 2], land_wait: Duration::from_millis(20), max_land_waits: 50, unanswered_wait: Duration::from_millis(20), max_unanswered_waits: 50 };
         CardCloser::new(host.clone(), Arc::new(ports), Db::new(Some(self.base.join("topics.db")), [SOLE_WRITER.to_string()]), self.base.join("data"), waits)
     }
 
@@ -436,4 +436,29 @@ fn an_archived_chat_loses_its_folder_at_the_next_round_and_an_open_one_keeps_it(
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!folder("gone").exists() && folder("open").exists());
+}
+
+/// @covers WORKTREE-22
+#[test]
+fn a_dispatcher_that_does_not_answer_is_not_a_turn_and_is_asked_again() {
+    let b = Bench::new();
+    git(&b.repo, &["merge", "-q", "--no-ff", "--no-edit", "work"]);
+    git(&b.repo, &["push", "-q", "origin", "main", ":work"]);
+    let host = b.host(json!({}));
+    // Silent for more questions than the closer has attempts.
+    host.silent.store(5, Ordering::SeqCst);
+    assert_eq!(b.close(host), "");
+    assert!(!b.wt.exists() && !b.evidence.exists());
+}
+
+/// @covers WORKTREE-22
+#[test]
+fn a_card_whose_dispatcher_never_answers_says_that_and_nothing_more() {
+    let b = Bench::new();
+    let host = b.host(json!({}));
+    host.silent.store(u32::MAX, Ordering::SeqCst);
+    let note = b.close(host);
+    assert!(note.contains("il dispatcher non ha risposto"), "{note}");
+    assert!(!note.contains("ancora in corso"), "{note}");
+    b.intact();
 }
