@@ -114,7 +114,7 @@ pub struct ProjectWatchers<H: ProjectWatchHost + 'static> {
 }
 
 enum Signal {
-    Change(u64),
+    Change(Vec<PathBuf>),
 }
 
 /// The status rounds of one tree, apart from its `files:changed` frames, which are
@@ -145,10 +145,13 @@ fn status_thread<H: ProjectWatchHost + 'static>(path: String, host: Arc<H>, want
 fn debounce_thread<H: ProjectWatchHost + 'static>(path: String, host: Arc<H>, signals: mpsc::Receiver<Signal>) {
     let (rounds, wanted) = mpsc::channel();
     let (tree, teller) = (path.clone(), host.clone());
-    std::thread::spawn(move || status_thread(tree, teller, wanted));
+    std::thread::Builder::new().name("tree-status".into()).spawn(move || status_thread(tree, teller, wanted)).expect("a thread starts");
     let start = Instant::now();
     let now = move || start.elapsed().as_millis() as u64;
     let mut debouncer = Debouncer::new(SETTLE_MS, DEBOUNCE_MS);
+    // What git ignores still moves the tree of the files, never the status: a round for
+    // it read the whole repository to answer the same.
+    let (mut latest, mut status_moved) = (0, false);
     loop {
         let wait = debouncer.next_due().map(|due| Duration::from_millis(due.saturating_sub(now())));
         let received = match wait {
@@ -156,14 +159,23 @@ fn debounce_thread<H: ProjectWatchHost + 'static>(path: String, host: Arc<H>, si
             None => signals.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match received {
-            Ok(Signal::Change(generation)) => debouncer.change(now(), generation),
+            Ok(Signal::Change(changed)) => {
+                // Asked until the answer is known: a burst of tracked files asks once per round.
+                if status_moved || !host.git_ignores(&path, &changed) {
+                    latest = host.invalidate_git_cache(&path);
+                    status_moved = true;
+                }
+                debouncer.change(now(), latest);
+            }
             Err(RecvTimeoutError::Timeout) => {}
             // Closed: pending refreshes are cancelled.
             Err(RecvTimeoutError::Disconnected) => return,
         }
         for generation in debouncer.fire(now()) {
             host.broadcast(json!({ "type": "files:changed", "projectPath": path }));
-            let _ = rounds.send(generation);
+            if std::mem::take(&mut status_moved) {
+                let _ = rounds.send(generation);
+            }
         }
     }
 }
@@ -180,7 +192,7 @@ impl<H: ProjectWatchHost + 'static> ProjectWatchers<H> {
 
     fn start(&self, path: &str) -> notify::Result<notify::RecommendedWatcher> {
         let (send, receive): (Sender<Signal>, _) = mpsc::channel();
-        let (host, on_tree, root) = (self.host.clone(), self.on_invalidate.clone(), path.to_owned());
+        let (on_tree, root) = (self.on_invalidate.clone(), path.to_owned());
         let registry = Arc::downgrade(&self.registry);
         let real = std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| match event {
@@ -191,9 +203,8 @@ impl<H: ProjectWatchHost + 'static> ProjectWatchers<H> {
                 if only_noise(&event.paths, &real, Path::new(&root)) {
                     return;
                 }
-                let generation = host.invalidate_git_cache(&root);
                 on_tree(&root, None);
-                let _ = send.send(Signal::Change(generation));
+                let _ = send.send(Signal::Change(event.paths));
             }
             Err(error) => {
                 if let Some(registry) = registry.upgrade() {
@@ -204,7 +215,7 @@ impl<H: ProjectWatchHost + 'static> ProjectWatchers<H> {
         })?;
         watcher.watch(Path::new(path), RecursiveMode::Recursive)?;
         let (host, root) = (self.host.clone(), path.to_owned());
-        std::thread::spawn(move || debounce_thread(root, host, receive));
+        std::thread::Builder::new().name("tree-changes".into()).spawn(move || debounce_thread(root, host, receive)).expect("a thread starts");
         Ok(watcher)
     }
 
