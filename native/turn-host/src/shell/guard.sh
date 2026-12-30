@@ -9,10 +9,15 @@ clean_path=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$dir" | paste -sd: -
 real() { PATH=$clean_path type -P "$1"; }
 
 table=$(ps -axo pid=,ppid=,pgid=,uid= 2>/dev/null)
-is_desc() { # $1 pid: descends from the tool's shell?
+# A detached script outlives the tool's shell: what it started is still below it.
+# Not when the guard replaced that shell (exec), nor for a call of the server:
+# the parent is then what hosts every chat.
+caller=$PPID
+[ "$$" = "$root" ] || [ "$PPID" = "$TOPICS_SIGNAL_GUARD_PROTECT" ] && caller=""
+is_desc() { # $1 pid: descends from the tool's shell, or from the calling process?
   [ -n "$root" ] || return 1
-  printf '%s\n' "$table" | awk -v p="$1" -v r="$root" '
-    { par[$1]=$2 } END { n=0; while (p!="" && p>1 && n<4096) { if (p==r) exit 0; p=par[p]; n++ } exit 1 }'
+  printf '%s\n' "$table" | awk -v p="$1" -v r="$root" -v c="$caller" '
+    { par[$1]=$2 } END { n=0; while (p!="" && p>1 && n<4096) { if (p==r || p==c) exit 0; p=par[p]; n++ } exit 1 }'
 }
 started_of() { # $1 pid: the start mark, as chat-processes.ts records it
   local s f boot
