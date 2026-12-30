@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{params, Connection, OptionalExtension, Result};
+use topics_server_core::write_transaction;
 
 use super::{now_iso, uuid};
 
@@ -61,18 +62,25 @@ impl KeptPartials {
 /// `blocks`. Returns the id of the row.
 pub fn insert_restart_notification(db: &Connection, session_key: &str, text: Option<&str>) -> Result<String> {
     let text = text.unwrap_or(RESTART_INTERRUPTED_MARKER);
-    let max: i64 = db.query_row("SELECT COALESCE(MAX(sort_order), -1) AS mo FROM messages WHERE session_key = ?", [session_key], |r| r.get(0))?;
-    let parent: Option<String> = db
-        .query_row("SELECT id FROM messages WHERE session_key = ? ORDER BY sort_order DESC, rowid DESC LIMIT 1", [session_key], |r| r.get(0))
-        .optional()?;
-    let id = uuid();
-    let blocks = topics_server_core::js::stringify(&notice_blocks(text));
-    db.execute(
-        "INSERT INTO messages (id, session_key, role, content, blocks, partial, timestamp, sort_order, parent_id, branch_index)
-     VALUES (?, ?, 'assistant', ?, ?, 0, ?, ?, ?, 0)",
-        params![id, session_key, text, blocks, now_iso(), max + 1, parent],
-    )?;
-    Ok(id)
+    insert_assistant_notice(db, session_key, text, &topics_server_core::js::stringify(&notice_blocks(text)))
+}
+
+/// Appends a whole answer the server wrote by itself. Returns the id of the row.
+pub fn insert_assistant_notice(db: &Connection, session_key: &str, text: &str, blocks_json: &str) -> Result<String> {
+    // The place and the row in one write: a message arriving in between would take the same place.
+    write_transaction(db, || {
+        let max: i64 = db.query_row("SELECT COALESCE(MAX(sort_order), -1) AS mo FROM messages WHERE session_key = ?", [session_key], |r| r.get(0))?;
+        let parent: Option<String> = db
+            .query_row("SELECT id FROM messages WHERE session_key = ? ORDER BY sort_order DESC, rowid DESC LIMIT 1", [session_key], |r| r.get(0))
+            .optional()?;
+        let id = uuid();
+        db.execute(
+            "INSERT INTO messages (id, session_key, role, content, blocks, partial, timestamp, sort_order, parent_id, branch_index)
+         VALUES (?, ?, 'assistant', ?, ?, 0, ?, ?, ?, 0)",
+            params![id, session_key, text, blocks_json, now_iso(), max + 1, parent],
+        )?;
+        Ok(id)
+    })
 }
 
 fn notice_blocks(text: &str) -> Value {

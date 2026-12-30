@@ -45,6 +45,7 @@ Paths are from the repository root. The header of each program says how to run i
 | `scripts/measure-job-quota.sh` | whoever changes the core quota of a dispatched agent, to measure its price |
 | `scripts/measure-server-spawns.py` | on the Mac, to count the processes the live server starts |
 | `scripts/monitor-woken-live.sh` | whoever changes how a `Monitor` answer reaches the chat: live proof, real CLI |
+| `scripts/ops/repair-twin-messages.ts` | the owner of a database a Rust server wrote between 27/12/2026 and CHAT-PERSIST-04, once: puts the twin messages back in line |
 | `scripts/ops/rotate-logs.sh` | a nightly job of the machine that runs the server (`scripts/ops/README.md`) |
 | `scripts/primary-precopy.sh` | the operator of a primary switch, by hand or from a nightly job |
 | `scripts/primary-update.sh` | the operator of the primary, to put a commit of main into production |
