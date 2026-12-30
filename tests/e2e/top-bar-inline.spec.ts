@@ -19,6 +19,7 @@ import { longChat } from "./helpers/long-chat";
 import { E2E_BASE } from "./helpers/test-server";
 import { quotaUseAnswer } from "./helpers/quota-use-answer";
 import { hermetic } from "./fixtures/hermetic";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 const tabsAt = (tabsPosition: string) => ({ cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition }) }] }] });
@@ -162,7 +163,7 @@ test.describe("tabs on top", () => {
     await seed(request, [front, other, third]);
     await page.goto("/");
     const tab = (id: string) => page.locator(`[role="tab"][data-pane-id="${id}"]`);
-    await tab(front.id).click();
+    await bringTabForward(tab(front.id));
     await expect(tab(front.id)).toHaveAttribute("data-active", "true");
     await expect(tab(front.id).getByTestId("pane-tab-address")).toHaveText(front.url);
     await expect(tab(other.id).getByTestId("pane-tab-address")).toHaveCount(0);
