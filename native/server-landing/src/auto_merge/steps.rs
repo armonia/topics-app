@@ -98,6 +98,7 @@ impl LandingSteps for CrateSteps {
             pulls
                 .iter()
                 .map(|pr| BranchPullRequest {
+                    merged_at: None,
                     number: i64::try_from(pr.number).ok(),
                     state: match pr.state {
                         PullState::Merged => PullRequestState::Merged,

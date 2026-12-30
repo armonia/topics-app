@@ -9,7 +9,7 @@ use crate::ports::{Command, Runner};
 
 /// Past this the answer is not trusted.
 pub const MERGED_PR_LIMIT: usize = 20;
-const QUERY: &str = "query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,states:[MERGED],first:20,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number baseRefName headRefOid mergeCommit{oid}}}}}";
+const QUERY: &str = "query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,states:[MERGED],first:20,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number baseRefName headRefOid mergedAt mergeCommit{oid}}}}}";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PullRequestState {
@@ -24,6 +24,8 @@ pub struct BranchPullRequest {
     pub state: PullRequestState,
     pub merge_commit: Option<String>,
     pub head_ref_oid: Option<String>,
+    /// `None`: not asked, or not merged.
+    pub merged_at: Option<String>,
     /// `None`: the answer did not say.
     pub into_default: Option<bool>,
 }
@@ -56,6 +58,7 @@ pub fn parse_merged_pull_requests(out: &str) -> Result<Vec<BranchPullRequest>, S
             state: PullRequestState::Merged,
             merge_commit: text(&node["mergeCommit"]["oid"]),
             head_ref_oid: text(&node["headRefOid"]),
+            merged_at: text(&node["mergedAt"]),
             into_default: Some(base.is_some() && base == main),
         })
     };
@@ -114,7 +117,7 @@ mod tests {
 
     #[test]
     fn only_a_merge_into_the_default_branch_with_that_head_counts() {
-        let pr = |state, into_default, head: Option<&str>| BranchPullRequest { number: Some(1), state, merge_commit: None, head_ref_oid: head.map(Into::into), into_default };
+        let pr = |state, into_default, head: Option<&str>| BranchPullRequest { number: Some(1), state, merge_commit: None, head_ref_oid: head.map(Into::into), merged_at: None, into_default };
         let carries = |pr| merged_pull_request_carries(&Ok(vec![pr]), "sha", &|_, head| head == "later");
         assert!(carries(pr(PullRequestState::Merged, Some(true), Some("sha"))));
         assert!(carries(pr(PullRequestState::Merged, Some(true), Some("later"))));
