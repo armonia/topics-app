@@ -167,9 +167,13 @@ export function useChatFinder(args: {
           } catch { /* node gone */ }
         }
         all.push(...ranges);
-        if (curHit && focus && row.getAttribute('data-message-id') === curHit.messageId && ranges.length > 0) {
-          current = ranges[Math.min(Math.max(0, ordinal), ranges.length - 1)] ?? null;
-        }
+        if (!curHit || !focus) continue;
+        // The row's own result, or one in an older wording it holds open
+        // (CHAT-REWRITE-01).
+        const old = row.querySelector(`[data-replaced-id="${curHit.messageId}"]`);
+        const own = old ? ranges.filter((r) => old.contains(r.startContainer))
+          : row.getAttribute('data-message-id') === curHit.messageId ? ranges : [];
+        if (own.length > 0) current = own[Math.min(Math.max(0, ordinal), own.length - 1)] ?? null;
       }
       setFindHighlights(owner, doc, all, current);
     };

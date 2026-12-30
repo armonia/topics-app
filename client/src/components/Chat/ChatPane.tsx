@@ -98,6 +98,7 @@ import { holdTopic } from '../../state/topicSubscriptions';
 import { FindBar } from '../Shared/FindBar';
 import { FindPaneContext, useFindPaneId } from '../../state/findRegistry';
 import { useChatFinder } from './useChatFinder';
+import { collapseRewrites } from './rewrittenReport';
 import '../../lib/i18n-surface-words';
 
 
@@ -728,7 +729,8 @@ function ChatPaneComponent({
   const handleExportConversation = useCallback(() => {
     const { topic, currentMessages } = gestureRef.current;
     const lines: string[] = [`# ${topic.name}`, ''];
-    for (const m of currentMessages) {
+    // As the chat reads it: a report written again goes out once (CHAT-REWRITE-01).
+    for (const m of collapseRewrites(currentMessages).messages) {
       const who = m.role === 'user' ? 'You' : 'Assistant';
       const when = m.timestamp ? ` · ${new Date(m.timestamp).toLocaleString()}` : '';
       lines.push(`### ${who}${when}`, '', readableAnswers(m.content || ''), '');

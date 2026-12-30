@@ -557,3 +557,6 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 29/12 «c'è tipo una avanti indietro e l'ho premuto e non lo vedo più» → le due frecce restano in vista anche a colonna
   chiusa, accanto al tasto che la riapre, a 6 da lui e alte quanto i tasti della sua riga: una finestra staccata, che nasce
   senza colonna, le ha da subito (NAV-TRAIL-02).
+- 28/12 «Sì, solo la versione nuova» → di un resoconto che un controllo fa riscrivere si vede solo quello nuovo, al
+  posto del vecchio; il vecchio e l'avviso si riaprono dal menu del messaggio. Nel dubbio si vede tutto
+  (CHAT-REWRITE-01).
