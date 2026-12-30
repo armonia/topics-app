@@ -39,7 +39,7 @@ export async function callListTasks(
 
 export async function callUpdateTask(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; human_ask_class?: unknown; bar?: unknown; source?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; requires?: unknown },
+  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; human_ask_class?: unknown; bar?: unknown; source?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; blocked_by_pr?: unknown; requires?: unknown },
   fetchImpl: typeof fetch = fetch,
   /** How long this request may wait for a verdict; tests shorten it. */
   opts: { legMs?: number } = {},
@@ -98,6 +98,7 @@ export async function callUpdateTask(
     : typeof toolArgs.blocked_by_task_id === "string" ? toolArgs.blocked_by_task_id
     : undefined;
   if (blockedBy !== undefined) patch.blockedByTaskId = blockedBy || null;
+  if (typeof toolArgs.blocked_by_pr === "number") patch.blockedByPr = toolArgs.blocked_by_pr || null;
   // The server validates the tokens and answers 400 with the grammar.
   if (Array.isArray(toolArgs.requires)) patch.requires = toolArgs.requires;
   if (Object.keys(patch).length === 0) {
@@ -127,7 +128,7 @@ export async function callUpdateTask(
 
 export async function callCreateTask(
   args: ParsedArgs,
-  toolArgs: { text?: unknown; description?: unknown; priority?: unknown; assignee?: unknown; idempotency_key?: unknown; parent_task_id?: unknown; allow_duplicate?: unknown; bar?: unknown; wait_reason?: unknown; wait_minutes?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; auto_merge_intent?: unknown; requires?: unknown; cure_repo?: unknown },
+  toolArgs: { text?: unknown; description?: unknown; priority?: unknown; assignee?: unknown; idempotency_key?: unknown; parent_task_id?: unknown; allow_duplicate?: unknown; bar?: unknown; wait_reason?: unknown; wait_minutes?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; blocked_by_pr?: unknown; auto_merge_intent?: unknown; requires?: unknown; cure_repo?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   if (typeof toolArgs?.text !== "string" || !toolArgs.text.trim()) {
@@ -150,6 +151,7 @@ export async function callCreateTask(
     : typeof toolArgs.blocked_by_task_id === "string" ? toolArgs.blocked_by_task_id
     : undefined;
   if (blockedBy) reqBody.blockedByTaskId = blockedBy;
+  if (typeof toolArgs.blocked_by_pr === "number" && toolArgs.blocked_by_pr) reqBody.blocked_by_pr = toolArgs.blocked_by_pr;
   if (Array.isArray(toolArgs.requires)) reqBody.requires = toolArgs.requires;
   // La scappatoia del cancello sui doppioni deve passare da QUI: questa è la
   // porta da cui gli agenti aprono le card, e senza inoltro l'unico modo di
