@@ -15,11 +15,11 @@ export interface Project {
   color?: string | null;
   icon?: string | null;
   archived: boolean;
-  /** L'organizzazione che lo vede (migration 092). NULL = solo chi possiede questa macchina. */
+  /** The organisation that sees it (migration 092). NULL = only who owns this machine. */
   orgId?: string | null;
-  /** Chi l'ha messo qui. Serve al solo caso `incognito`, non è un permesso. */
+  /** Who put it here. Only the `incognito` case reads it: it is not a permission. */
   ownerPersonId?: string | null;
-  /** Marcato incognito: fuori dall'elenco dei compagni d'organizzazione. */
+  /** Marked incognito: left out of what the others of the organisation see listed. */
   incognito?: boolean;
   /** Created on purpose: it has a sidebar row before anyone opens it (PROJECT-LISTED-01). */
   listed?: boolean;

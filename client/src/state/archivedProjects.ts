@@ -83,6 +83,31 @@ export function useListedProjects(): ReadonlySet<string> {
   return useSyncExternalStore(subscribe, getListedProjects, getListedProjects);
 }
 
+const PATHS_KEY = 'registered-project-paths';
+let paths: Readonly<Record<string, string>> | null = null;
+
+/** Project id -> its directory, for who stores a project by id (a folder's icon). */
+export function getProjectPaths(): Readonly<Record<string, string>> {
+  if (paths) return paths;
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(PATHS_KEY) ?? '{}');
+    paths = raw && typeof raw === 'object' ? raw as Record<string, string> : {};
+  } catch { paths = {}; }
+  return paths;
+}
+
+export function setProjectPaths(next: Readonly<Record<string, string>>): void {
+  const text = JSON.stringify(next);
+  if (text === JSON.stringify(getProjectPaths())) return;
+  paths = next;
+  try { localStorage.setItem(PATHS_KEY, text); } catch { /* private mode */ }
+  for (const l of listeners) l();
+}
+
+export function useProjectPaths(): Readonly<Record<string, string>> {
+  return useSyncExternalStore(subscribe, getProjectPaths, getProjectPaths);
+}
+
 function subscribe(cb: () => void): () => void {
   listeners.add(cb);
   return () => { listeners.delete(cb); };
