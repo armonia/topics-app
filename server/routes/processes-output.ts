@@ -9,7 +9,7 @@ import { stdoutTargetOf } from "../lib/command-redirect";
 import { noteRunAlive } from "../lib/command-runs";
 import { getPersistDir, logPathOf } from "./processes-persist";
 import { notifyScriptOutput } from "./processes-snapshot";
-import { type CommandMeta, MAX_LOG_FILE_BYTES, MAX_OUTPUT_BYTES, MAX_RECENT, type ForgottenEnd, type ScriptProcess, forgottenEnds, MAX_FORGOTTEN, isJobRun, isPersonRun, recentScripts, runningScripts, _broadcastCtx, tailTimer, setTailTimer } from "./processes-state";
+import { type CommandMeta, MAX_LOG_FILE_BYTES, MAX_OUTPUT_BYTES, MAX_RECENT, type ForgottenEnd, type ForgottenOwner, type ScriptProcess, forgottenEnds, MAX_FORGOTTEN, isJobRun, isPersonRun, recentScripts, runningScripts, _broadcastCtx, tailTimer, setTailTimer } from "./processes-state";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -53,7 +53,7 @@ export function trimRecent(): void {
     const sp = recentScripts[i]!;
     if (!sp.cmd?.wake && !(isPersonRun(sp) && !_broadcastCtx) && !(isJobRun(sp) && !sp.jobSettled)) {
       recentScripts.splice(i, 1);
-      rememberEnd(endOfRow(sp));
+      rememberEnd({ ...endOfRow(sp), owner: ownerOf(sp) });
     }
   }
 }
@@ -63,6 +63,16 @@ export function endOfRow(sp: ScriptProcess): ForgottenEnd {
     processId: sp.processId, status: sp.status, exitCode: sp.exitCode,
     ...(sp.cmd?.stopped || sp.stopped || sp.shell?.stopped ? { stopped: true } : {}),
     startedAt: sp.startedAt, completedAt: sp.completedAt,
+  };
+}
+
+function ownerOf(sp: ScriptProcess): ForgottenOwner {
+  const { origin, timedOut, capMinutes, follow } = sp.cmd ?? {};
+  return {
+    projectPath: sp.projectPath, scriptName: sp.scriptName,
+    ...(origin ? { origin } : {}),
+    ...(timedOut && capMinutes ? { capStopMinutes: capMinutes } : {}),
+    ...(follow ? { follows: follow.path } : {}),
   };
 }
 
