@@ -72,7 +72,8 @@ impl Bench {
              CREATE TABLE topics (id TEXT, worktree_id TEXT, project_path TEXT, archived INTEGER, session_key TEXT);
              CREATE TABLE tasks (id TEXT, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT);
              CREATE TABLE task_attempts (task_id TEXT, worktree_id TEXT, state TEXT);
-             CREATE TABLE subagents (cwd TEXT, state TEXT, ended_at TEXT, session_key TEXT);",
+             CREATE TABLE subagents (cwd TEXT, state TEXT, ended_at TEXT, session_key TEXT);
+             CREATE TABLE projects (path TEXT, publish_mode TEXT);",
         );
         bench
     }
@@ -143,6 +144,62 @@ fn what_is_not_saved_in_full_stays_whole_and_the_report_says_why() {
         assert!(b.read("cleanup-last-gc.json").contains(reason), "{reason}: {}", b.read("cleanup-last-gc.json"));
         assert_eq!(b.read("removals.jsonl"), "", "{reason}");
     }
+}
+
+/// Where nothing is ever published the local `main` is where work is saved: the
+/// remote is an archive that no longer moves.
+#[test]
+fn without_publishing_what_the_local_main_holds_is_saved() {
+    for (publish, merged, goes) in [("none", true, true), ("none", false, false), ("github", true, false)] {
+        let b = Bench::new();
+        b.sql(&format!("INSERT INTO projects VALUES ('{}', '{publish}')", text(&b.repo)));
+        commit(&b.wt, "local.txt");
+        if merged {
+            sh(&b.repo, &["merge", "-q", "work"]);
+        }
+        // Not `saved` alone: a folder with commits off `main` would have its branch archived.
+        b.pass(json!({}), json!({}));
+        assert_eq!(!b.wt.exists(), goes, "{publish} merged={merged}: {}", b.read("cleanup-last-gc.json"));
+    }
+}
+
+#[test]
+fn over_the_disk_cap_the_oldest_finished_folders_go_and_the_others_stay() {
+    let b = Bench::new();
+    // Listed youngest first: the order of removal must come from the age, not from the list.
+    let made = [("new", 30), ("mid", 20), ("old", 10), ("open", 1), ("busy", 2), ("dirty", 3)];
+    let mut rows = Vec::new();
+    for (name, born) in made {
+        let wt = b.base.join("worktrees/app").join(name);
+        sh(&b.repo, &["worktree", "add", "-q", "-b", name, &text(&wt)]);
+        fs::write(wt.join("big.bin"), vec![7u8; 1 << 20]).expect("write");
+        sh(&wt, &["add", "-A"]);
+        sh(&wt, &["commit", "-qm", "big"]);
+        sh(&b.repo, &["push", "-q", "origin", name]);
+        rows.push(json!({ "id": name, "projectId": "p", "absPath": text(&wt), "branchName": name, "mode": "branch", "status": "ready", "createdAtMs": born }));
+    }
+    let at = |name: &str| b.base.join("worktrees/app").join(name);
+    write(at("dirty").join("draft.txt"), "not saved");
+    let tasks: serde_json::Map<String, serde_json::Value> = made
+        .iter()
+        .map(|(name, _)| (name.to_string(), json!({ "taskId": name, "status": if *name == "open" { "review" } else { "done" } })))
+        .collect();
+    let host: ScriptedHost = serde_json::from_value(json!({
+        // Six folders of 1 MB: room for four.
+        "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 20, "quarantineDays": 7, "savedOnly": true, "maxBytes": 4_500_000 },
+        "roots": { "root": text(&b.base.join("worktrees")), "extraRoots": [] },
+        "projects": [{ "id": "p", "slug": "app", "path": text(&b.repo) }],
+        "rows": rows,
+        "liveCwds": [text(&at("busy"))],
+        "trash": text(&b.base.join("trash")),
+        "reportDir": text(&b.base.join("reports")),
+    }))
+    .expect("host");
+    let ports: StandIn = serde_json::from_value(json!({ "tasks": tasks })).expect("ports");
+    let runner = GcRunner::new(Arc::new(host), Arc::new(ports), Db::new(Some(b.base.join("topics.db")), []));
+    assert_eq!(runner.enforce_cap(None), 2);
+    let there: Vec<&str> = made.iter().map(|m| m.0).filter(|name| at(name).exists()).collect();
+    assert_eq!(there, ["new", "open", "busy", "dirty"]);
 }
 
 #[test]
