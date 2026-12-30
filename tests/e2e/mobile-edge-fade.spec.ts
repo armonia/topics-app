@@ -7,8 +7,7 @@
  *                    status bar, under a glass that is there only then and ends
  *                    on the foot of the row.
  *
- * It was a gradient mask until 30/12: «there is a fade that has to go,
- * everywhere». The status bar is forced (`--sat`): no headless engine has one.
+ * It was a gradient mask until 30/12, removed everywhere. The status bar is forced (`--sat`): no headless engine has one.
  *
  * @covers MOBILE-CHROME-15
  */

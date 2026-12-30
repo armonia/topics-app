@@ -1,6 +1,5 @@
 /**
- * INSIDE A CHAT THE PHONE HAS NO ROW OF BUTTONS (30/12): «from mobile it is
- * useless to show the bottom bar in a chat». The field takes its place over the
+ * INSIDE A CHAT THE PHONE HAS NO ROW OF BUTTONS (30/12). The field takes its place over the
  * home indicator, and the transcript gains that height. The list, the board and
  * every other screen keep the row; what the row counted goes on the button that
  * opens the column.

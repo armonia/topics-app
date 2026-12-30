@@ -161,8 +161,8 @@ lati e dalla barra; in una chat, sopra il campo (`MOBILE-CHROME-17`).
 
 Sotto i 768px ciò che scorre SHALL passare dietro la riga del titolo e dietro l'orologio, fino in cima allo schermo,
 con lo stesso meccanismo del computer (`CHROME-UNDER-01`), in ogni pane e dentro un progetto. NON SHALL esserci
-nessuna maschera né sfumatura verticale sotto la testata, sotto i tasti in basso o sopra il campo (30/12, Attilio:
-«c'è una sfumatura che va tolta da ovunque»). Il vetro della testata SHALL comparire solo mentre qualcosa passa dietro,
+nessuna maschera né sfumatura verticale sotto la testata, sotto i tasti in basso o sopra il campo (30/12).
+Il vetro della testata SHALL comparire solo mentre qualcosa passa dietro,
 SHALL finire netto col piede della riga e a riposo NON SHALL notarsi (`CHROME-UNDER-02`). Il titolo SHALL restare almeno
 a 4,5:1 anche sopra codice, in chiaro e in scuro. La lista della home, che non ha testata, SHALL avere lo stesso vetro
 alto quanto la safe area.

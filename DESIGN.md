@@ -560,8 +560,8 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 28/12 «Sì, solo la versione nuova» → di un resoconto che un controllo fa riscrivere si vede solo quello nuovo, al
   posto del vecchio; il vecchio e l'avviso si riaprono dal menu del messaggio. Nel dubbio si vede tutto
   (CHAT-REWRITE-01).
-- 30/12 «da mobile inutile mostrare la bottom bar in chat» → dentro una chat il telefono non ha la fila in basso: il
+- 30/12 «niente fila in basso dentro la chat» → dentro una chat il telefono non ha la fila in basso: il
   campo prende il suo posto e il numero di chi aspetta sta sul pulsante che apre la colonna (MOBILE-CHROME-17).
-- 30/12 «vedo ancora la chat che va sotto l'header, c'è una sfumatura che va tolta da ovunque» → niente sfuma sotto una
+- 30/12 «via la sfumatura, ovunque» → niente sfuma sotto una
   testata o sopra un piede: il contenuto passa dietro un vetro che finisce netto, arriva fino all'orologio e c'è solo
   mentre qualcosa gli passa dietro. Sfuma solo ciò che dice «c'è altro», di lato o in fondo a un menu (MOBILE-CHROME-15).
