@@ -11,6 +11,13 @@ import { TaskServiceError } from "./shared-constants";
 /** `wait_source` of a wait window declared while the card names a pull request: it ends with the merge. */
 const WAIT_SOURCE_PR = "pr";
 
+/** The field a card, its creation and its patch share. */
+export interface PrWaitField {
+  /** Pull request (by number, in the project's repository) the card waits to see merged.
+   *  Absent on a card that waits for none: a list pays no bytes for it. null clears. */
+  blockedByPr?: number | null;
+}
+
 export function prWaitNote(pr: number): string {
   return `Aspetta l'unione della PR #${pr}`; // allow-italian: the note on the card
 }
