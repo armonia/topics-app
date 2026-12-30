@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { buildClaudeArgs } from "../providers/claude/args";
 import { evaluateBranchChange } from "./live-checkout-branch-guard";
@@ -50,6 +51,14 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("live checkout branch guard", () => {
+  it("reads $? with the lexer's own text and nothing around it, as a compiled server ships it", async () => {
+    // Built first: run from source, Bun writes the module's constants into the function and hides a missing one.
+    const built = await Bun.build({ entrypoints: [join(import.meta.dir, "live-shell.ts")], target: "bun", outdir: join(root, "built") });
+    const { lexShell } = await import(built.outputs[0]!.path);
+    const tokens = runInNewContext(`(${lexShell.toString()})(command)`, { command: "false; echo $?" });
+    expect(JSON.stringify(tokens)).toContain('{"kind":"odd","text":"$?","subs":[]}');
+  });
+
   it("lets a dispatched agent run git checkout -b in the live checkout only without the cure", () => {
     // Without the cure the command goes through and moves HEAD of the live repo.
     expect(dispatchedHook(false)).toBeNull();
