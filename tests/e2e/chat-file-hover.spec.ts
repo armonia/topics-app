@@ -135,7 +135,7 @@ test.describe("The card of a file named in a message", () => {
     await path.hover();
     await card(page).getByTestId("file-preview-open").click();
     // Its name is its tab's; the bar beside says the folders only (CHROME-UNDER-04).
-    await expect(page.locator('[data-testid="pane-tab"][aria-selected="true"]').filter({ hasText: "app.ts" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[role="tab"][data-active="true"]:visible').filter({ hasText: "app.ts" })).toBeVisible({ timeout: 15_000 });
   });
 
   test("on a phone a held finger opens the same card", async ({ page }) => {
