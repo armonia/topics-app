@@ -25,6 +25,7 @@ import { cachedIconPalette, cachedIconTint, fromHex, sampleIconPalette, sampleIc
 import { PINNED_ALIGN, PINNED_GRID_CHEVRON_CLASS, PINNED_GRID_CLEAR_CLASS, PINNED_TILE_ACTION_SLOT, PINNED_TILE_H, type PinnedForm } from './pinnedTileMetrics';
 import { PinnedLabelMeasure } from './pinnedLabelFit';
 import { usePinnedLabelFit } from './usePinnedLabelFit';
+import { FolderGlyphOf } from './FolderGlyph';
 import { RowSplitMap } from './RowSplitMap';
 import { isCalendarPageUrl } from '../../../../shared/calendar';
 import { HOME_ANCHOR_ATTR } from '../../lib/openHome';
@@ -295,6 +296,7 @@ export function PinnedTile({
   const asked = useAsked(askingChats);
   const state = rowState({ tier, working: loader !== null && loader !== 'waiting', asks: askingChats.length > 0, news: focused ? 0 : shownCount });
 
+  const folderId = folderIdOfPin(item.id);
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];
 
   const surface = useMemo(() => {
@@ -377,7 +379,7 @@ export function PinnedTile({
         // stringa: chi lo riceve apre o sposta una pane, e con l'id della riga
         // il drop cadrebbe su una pane che non esiste — senza un errore.
         // A pinned folder is no pane: it only moves within the grid and out of it.
-        if (folderIdOfPin(item.id) === null) {
+        if (folderId === null) {
           e.dataTransfer.setData(DND_TYPES.PANEL_ID, sidebarItemPaneId(item));
           rememberDraggedPane(sidebarItemPaneId(item));
         }
@@ -636,6 +638,8 @@ export function PinnedTile({
         )}
         {hasRealIcon
           ? <ProjectFavicon path={projectPath} size={18} />
+          : folderId !== null
+            ? <FolderGlyphOf id={folderId} size={14} />
           : Glyph
             ? <Glyph size={14} className="text-app-text-secondary" aria-hidden="true" />
             // Un progetto la cui icona è ancora in volo tiene il POSTO che

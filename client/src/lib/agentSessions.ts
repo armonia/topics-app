@@ -14,12 +14,29 @@
  * until `AGENT_NAMES` gives it a friendlier one.
  */
 import type { TerminalSessionInfo, Topic } from '../types';
-import { MAIN_AGENT, agentName, agentOfPath, isAgentPath } from '../../../shared/agent-home';
+import { MAIN_AGENT, agentName, agentOfPath, isAgentPath as inAgentHome } from '../../../shared/agent-home';
+import { getRegisteredProjects } from '../state/archivedProjects';
 import { topicBySessionKey, topicList } from './topicList';
 
 // The criterion lives in `shared/agent-home.ts` (the server reads it too, for the
 // card's origin); re-exported so the client keeps importing it from here.
-export { MAIN_AGENT, agentName, agentOfPath, isAgentPath };
+export { MAIN_AGENT, agentName, agentOfPath };
+
+let ownIn: { registered: ReadonlySet<string>; paths: string[] } | null = null;
+/** The projects registered INSIDE an agent's home. The home itself, registered or not, stays the agent's. */
+function projectsInHomes(): string[] {
+  const registered = getRegisteredProjects();
+  if (ownIn?.registered !== registered) {
+    ownIn = { registered, paths: [...registered].filter((p) => inAgentHome(p) && inAgentHome(p.replace(/[\\/][^\\/]+[\\/]*$/, ''))) };
+  }
+  return ownIn.paths;
+}
+
+/** Is this folder an agent's? A project somebody registered in its home is a project like the others: it has its row (PROJECT-20). */
+export function isAgentPath(path: string | null | undefined): boolean {
+  if (!path || !inAgentHome(path)) return false;
+  return !projectsInHomes().some((own) => path === own || path.startsWith(`${own}/`) || path.startsWith(`${own}\\`));
+}
 
 /**
  * A readable name for an agent's chat. The bridge names a channel's chat after
@@ -266,13 +283,14 @@ export function holdsProjectRow(t: Topic): boolean {
 // identity goes through here up to three times per render (agent groups,
 // sidebar, agent terminals): top self-time of the idle UI, profiled 2026-12-04.
 // Callers must treat the returned set as read-only.
-const agentTopicIdsCache = new WeakMap<Record<string, Topic>, Set<string>>();
+const agentTopicIdsCache = new WeakMap<Record<string, Topic>, { registered: ReadonlySet<string>; ids: Set<string> }>();
 
 export function agentTopicIds(topics: Record<string, Topic>): Set<string> {
   const hit = agentTopicIdsCache.get(topics);
-  if (hit) return hit;
+  const registered = getRegisteredProjects();
+  if (hit?.registered === registered) return hit.ids;
   const ids = computeAgentTopicIds(topics);
-  agentTopicIdsCache.set(topics, ids);
+  agentTopicIdsCache.set(topics, { registered, ids });
   return ids;
 }
 
