@@ -164,7 +164,7 @@ export function createAgentChannelsRouter(ctx: ChannelsContext, path: () => stri
         const down = facts === null || channelIsDown(service, health);
         return {
           projectPath, chat, service, name: titles[chat] ?? null, last: fact?.last ?? 0, state: down ? null : fact?.state ?? null, arrivals: fact?.arrivals ?? [],
-          down, why: down && health && !health.ok ? health.text.replace(/^[^\p{L}\p{N}]+/u, "") : null,
+          down, why: down && health && !health.ok ? (health.lost || health.text).replace(/^[^\p{L}\p{N}]+/u, "") : null,
         };
       });
       return ctx.json({ rows } satisfies ChannelColumn);
