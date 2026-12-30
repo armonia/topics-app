@@ -98,12 +98,12 @@ pub(crate) fn used(app: &tauri::AppHandle, space: &str) {
 /// does not come through here: the window must be there next time.
 pub(crate) fn close(app: &tauri::AppHandle, space: &str, label: &str) {
     use tauri::Manager;
-    // Its picture is about to fly from here: the window goes from under it, never before.
+    // Its picture is flying, and it is out of sight already: closing it can wait.
     #[cfg(target_os = "macos")]
-    if let Some(source) = app.get_window(label).and_then(|w| w.ns_window().ok()).map(|w| w as usize).filter(|w| window_flight::is_uncovered(*w)) {
+    if let Some(source) = app.get_window(label).and_then(|w| w.ns_window().ok()).map(|w| w as usize).filter(|w| window_flight::is_held(*w)) {
         let (app, space, label) = (app.clone(), space.to_string(), label.to_string());
         std::thread::spawn(move || {
-            window_flight::wait_until_covered(source);
+            window_flight::wait_for_flight(source);
             let on_main = app.clone();
             let _ = app.run_on_main_thread(move || close(&on_main, &space, &label));
         });
@@ -166,7 +166,7 @@ pub(crate) fn window_show_pane(app: tauri::AppHandle, window: tauri::Window, lab
         // Its picture before anybody hears of it, or it would be of a window without the tab.
         let last = flight.is_some_and(|asked| asked.last);
         let flight = flight.map(|asked| window_flight::announce(asked.pressed));
-        let shot = flight.and_then(|flight| window_flight::shoot(&window, flight));
+        let shot = flight.and_then(|flight| window_flight::shoot(&window, flight, last));
         let detail = serde_json::json!({ "paneId": pane, "adopt": adopt, "pane": data, "flight": flight });
         page.eval(format!("window.dispatchEvent(new CustomEvent('topics:show-pane',{{detail:{detail}}}))"))
             .map_err(|e| e.to_string())?;

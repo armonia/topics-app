@@ -1749,6 +1749,7 @@ pub(crate) async fn window_detach_space(
             }
             // Same focus signal as `window_detach`: a group window hosts panes too.
             window_focus::wire(&win.as_ref().window(), label.clone());
+            window_flight::rehearse(&app_for_main);
 
             // Same reason as `window_detach`: a group window is a window, and
             // Ctrl+Q or the zoom chords must work while it holds focus.

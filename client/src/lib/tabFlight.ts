@@ -15,7 +15,7 @@ const TAB_WAIT_MS = 500;
 const LOOK_EVERY_MS = 15;
 /** The picture waits this long for the conversation to take the place of the grey
  *  rows of an opening chat: it must come down on what is really there. */
-const CONTENT_WAIT_MS = 350;
+const CONTENT_WAIT_MS = 450;
 /** While the picture flies the tabs before this one can still be opening up, and push
  *  it along by 200 px: the picture is told, and bends. */
 const FOLLOW_EVERY_MS = 40;

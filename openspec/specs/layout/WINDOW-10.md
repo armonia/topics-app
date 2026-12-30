@@ -10,12 +10,13 @@ without a bounce, as the system's Quick Look panel goes back to the icon of its 
   without it, and the tab SHALL wait for it 60 ms at most. No picture, no answer from the
   shell or from the page, an app older than the flight: the tab comes back, without it;
 - the picture SHALL lie still over its window until the tab is drawn and the conversation
-  has taken the place of the grey rows of an opening chat, for 350 ms at most;
+  has taken the place of the grey rows of an opening chat, for 450 ms at most;
 - the main window SHALL come forward once the picture is laid, 250 ms after the click at
   most: raising it first kept the shell busy, and the picture was laid too late to fly;
 - the picture SHALL wait for the tab 1000 ms at most, then leave;
 - a window that gives up its last tab SHALL go out of sight under its picture, before it
-  sets off, and SHALL NOT be drawn empty;
+  sets off, SHALL NOT be drawn empty, and SHALL close when the flight is over: closing it
+  meanwhile kept the main window from drawing the chat;
 - every flight SHALL leave one line in `topics-window.log`: how long after the click each
   step came, and why there was no flight;
 - the tab in the strip SHALL be out of sight 1200 ms at most;
