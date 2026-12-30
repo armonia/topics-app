@@ -2,90 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "right-click-menus.spec.ts",
-      "title": "RC-08 editor tab: the file tab has its own menu",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
-      "sha": "883bd0a989f8ce5749ac593e90d25a67e0ca5e80",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850173524",
-      "shard": "7",
-      "at": "2026-12-25T21:48:46.427Z"
-    },
-    {
-      "file": "sidebar-one-motion.spec.ts",
-      "title": "what sits on the header and the foot stays readable with rows under them",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: dark, scrolled 30\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 6\n\n- Array []\n+ Array [\n+   \"Chiudi la colonna (Ctrl+B): 2.53\",\n+   \"Da guardare: 2.53\",\n+   \"Search, open the command palette: 2.29\",\n+   \"New (Ctrl+N): 2.52\",\n+ ]",
-      "sha": "883bd0a989f8ce5749ac593e90d25a67e0ca5e80",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850173524",
-      "shard": "5",
-      "at": "2026-12-25T21:49:49.231Z"
-    },
-    {
-      "file": "sidebar-one-motion.spec.ts",
-      "title": "the thumb is taken and dragged, the rail pages, and no card loses a click",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('.edge-strip')\nExpected: \"\"\nReceived: serializes to the same string\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('.edge-strip')\n    24 × locator resolved to <div class=\"edge-strip group fixed z-50 cursor-col-resize\">…</div>\n       - unexpected value \"null\"",
-      "sha": "883bd0a989f8ce5749ac593e90d25a67e0ca5e80",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850173524",
-      "shard": "5",
-      "at": "2026-12-25T21:49:49.231Z"
-    },
-    {
-      "file": "question-survives-reload.spec.ts",
-      "title": "an MCP form answer reads field by field, named as the form named them, never as JSON",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[aria-label=\"Topics sidebar\"]')",
-      "sha": "883bd0a989f8ce5749ac593e90d25a67e0ca5e80",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850173524",
-      "shard": "6",
-      "at": "2026-12-25T21:49:29.902Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "edae0d30f894c3a070d565f74691bdbe38f0dbd2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850178051",
-      "shard": "8",
-      "at": "2026-12-25T21:51:12.109Z"
-    },
-    {
-      "file": "board-settings-dropdown.spec.ts",
-      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    24 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
-      "sha": "edae0d30f894c3a070d565f74691bdbe38f0dbd2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850178051",
-      "shard": "8",
-      "at": "2026-12-25T21:51:12.109Z"
-    },
-    {
-      "file": "sidebar-row-trail.spec.ts",
-      "title": "the arrow of a waiting parent takes the ink of its name, light and dark",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')",
-      "sha": "edae0d30f894c3a070d565f74691bdbe38f0dbd2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850178051",
-      "shard": "8",
-      "at": "2026-12-25T21:51:12.109Z"
-    },
-    {
       "file": "sidebar-row-trail.spec.ts",
       "title": "the arrow of a waiting parent takes the ink of its name, light and dark",
       "project": "webkit",
@@ -24000,6 +23916,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52669661460",
       "shard": "5",
       "at": "2026-12-30T03:45:30.309Z"
+    },
+    {
+      "file": "chat-live-work.spec.ts",
+      "title": "a local server shows its port, Open goes to its address, and Stop ends it and its row",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('subagents-strip').locator('[data-testid=\"live-command-row\"][data-process-id=\"e5d827c9-80f6-46f1-b10b-71a5fd72173e\"]').getByTestId('live-work-open')\n    - locator resolved to <button type=\"button\" data-testid=\"live-work-open\" title=\"Apri http://127.0.0.1:44641/ in una tab del browser\" class=\"flex flex-shrink-0 items-center gap-1 rounded px-1.5 py-0.5 mr-1 text-mini text-app-text-secondary hover:bg-app-hover hover:text-app-text\">…</button>\n  - attempting click action\n    2 × waiting for element to be vi…",
+      "sha": "724c7a6d1b265fa4277ce8a803552f529cdcae08",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52676330821",
+      "shard": "2",
+      "at": "2026-12-30T04:54:35.403Z"
+    },
+    {
+      "file": "chat-scroll-steady.spec.ts",
+      "title": "30 commands under a reader who scrolled up: the view does not move",
+      "project": "webkit",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "724c7a6d1b265fa4277ce8a803552f529cdcae08",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52676330821",
+      "shard": "2",
+      "at": "2026-12-30T04:54:35.403Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-01 telefono: la barra in alto non scorre in verticale",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-board')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('kanban-board')",
+      "sha": "724c7a6d1b265fa4277ce8a803552f529cdcae08",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52676330821",
+      "shard": "8",
+      "at": "2026-12-30T04:56:04.802Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-03: la colonna riempie l'altezza con due card, e scorre solo quando le card sforano",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and stable\n      …",
+      "sha": "724c7a6d1b265fa4277ce8a803552f529cdcae08",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52676330821",
+      "shard": "8",
+      "at": "2026-12-30T04:56:04.802Z"
+    },
+    {
+      "file": "title-no-plus.spec.ts",
+      "title": "a new tab and the usage page hold no «+» either",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-testid=\"browser-new-tab\"]:visible')\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 20000ms\n  - waiting for locator('[data-testid=\"browser-new-tab\"]:visible')",
+      "sha": "724c7a6d1b265fa4277ce8a803552f529cdcae08",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52676330821",
+      "shard": "8",
+      "at": "2026-12-30T04:56:04.802Z"
+    },
+    {
+      "file": "bell-panel.spec.ts",
+      "title": "five on top, groups, «Other», still-valid closed by hand, 200 rows, silent hub",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: getByTestId('inbox-panel').getByTestId('inbox-waiting')\nExpected substring: \"Pay the yearly plan?\"\nReceived string:    \"Prima queste5Token scaduto: terzo@example.comnelle ultime 24 ore·02:50RinnovaAsk the client for the files?Personeacme-web, oraRispondiPublish the release notes?Pubblicoacme-web, oraRispondiDelete the old backups?Non si annullaacme-web, oraRispondiIs the new header right?Da vedereacme-web, oraRispondi\"\nTimeout: 60000ms\n\nCall log:\n  - Expect \"toContainText\" with timeout 60000ms\n  - waiting for getByTestId('inbox-pa…",
+      "sha": "724c7a6d1b265fa4277ce8a803552f529cdcae08",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52676330821",
+      "shard": "7",
+      "at": "2026-12-30T04:56:51.791Z"
+    },
+    {
+      "file": "mobile-edge-fade.spec.ts",
+      "title": "MOBILE-CHROME-15: at 375px the title starts after the column button, and the transcript is gone under the header",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBeGreaterThanOrEqual(expected)\n\nExpected: >= 0\nReceived:    -44",
+      "sha": "724c7a6d1b265fa4277ce8a803552f529cdcae08",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52676330821",
+      "shard": "5",
+      "at": "2026-12-30T05:01:24.346Z"
     }
   ]
 }
