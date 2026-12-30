@@ -3554,6 +3554,7 @@ dependencies = [
  "axum",
  "futures-core",
  "getrandom 0.3.4",
+ "percent-encoding",
  "regex",
  "rusqlite",
  "serde",
@@ -3562,6 +3563,7 @@ dependencies = [
  "topics-server-chat",
  "topics-server-core",
  "topics-server-shared",
+ "unicode-normalization",
 ]
 
 [[package]]
