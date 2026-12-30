@@ -5,11 +5,12 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 use topics_server_db::own_words;
-use topics_server_shared::shared::chat_name::{is_js_space, said_by_the_person, SECOND_LOOK_AT};
+use topics_server_shared::shared::chat_name::{said_by_the_person, SECOND_LOOK_AT};
 use topics_server_shared::shared::mention::plain_mentions;
 use topics_server_tasks::side::runs::title::clean_title_unless;
 
 use crate::command_routing::utf16_head;
+use crate::pty_activity::is_js_space;
 
 const OPEN: &str = "<chat-name>";
 const CLOSE: &str = "</chat-name>";

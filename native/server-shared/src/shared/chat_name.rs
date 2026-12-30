@@ -2,14 +2,10 @@
 //! `topics_server_db::own_words` over `mention::plain_mentions`.
 
 use serde_json::Value;
+use topics_server_js::is_space;
 
 /// The person's messages after which a name given at the start is looked at once more.
 pub const SECOND_LOOK_AT: usize = 6;
-
-/// The `\s` of a JavaScript pattern, and what its `trim` cuts.
-pub fn is_js_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
 
 /// Where a chat stands after the AI was asked: 0 never, -1 one try without a
 /// name, 1 named and owed a second look, 2 over.
@@ -40,7 +36,7 @@ pub fn chat_name_due(topic: &Value, messages: &[Value]) -> bool {
     if topic["nameSource"] != "auto" {
         return false;
     }
-    let answered = |m: &Value| m["role"] == "assistant" && !m["content"].as_str().unwrap_or_default().trim_matches(is_js_space).is_empty();
+    let answered = |m: &Value| m["role"] == "assistant" && !m["content"].as_str().unwrap_or_default().trim_matches(is_space).is_empty();
     if !messages.iter().any(answered) {
         return false;
     }
