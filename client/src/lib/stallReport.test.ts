@@ -4,7 +4,7 @@
  * @covers STALL-01
  */
 import { afterEach, describe, expect, test } from 'bun:test';
-import { resetStallReportForTests, startStallReport } from './stallReport';
+import { startStallReport } from './stallReport';
 import { __queuedPaneAttachTraceForTests, __setPaneAttachTraceSendForTests } from './paneAttachTrace';
 
 const globals = globalThis as unknown as Record<string, unknown>;
@@ -12,7 +12,6 @@ const hadWindow = 'window' in globals;
 const previousWindow = globals.window;
 
 afterEach(() => {
-  resetStallReportForTests();
   __setPaneAttachTraceSendForTests(null);
   if (hadWindow) globals.window = previousWindow;
   else delete globals.window;
