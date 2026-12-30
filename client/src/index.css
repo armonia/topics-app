@@ -2784,7 +2784,7 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
  * behind them and no slice of a row is read between two of them. Over the plain page it is the page's colour: not there. */
 .phone-bar::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background-color: color-mix(in srgb, var(--bg) 78%, transparent);
+  background-color: color-mix(in srgb, var(--bg) var(--bar-veil), transparent);
   -webkit-backdrop-filter: blur(14px) saturate(150%);
   backdrop-filter: blur(14px) saturate(150%);
 }
@@ -4369,6 +4369,10 @@ html.native-frost:not(.dark) .chrome-glass {
  * blocco `html.native-frost`, e tenerne due significava che web e desktop
  * mostravano due barre diverse per una decisione che è una sola. */
 :root { --chrome-overlay-bg: transparent; }
+/* How much of its page's colour the bars' glass has. Closer on a phone, where the glass lies over whole lines of text
+ * with the title right on them: with no blur drawn yet, or none at all, the line behind must not compete with it. */
+:root { --bar-veil: 78%; }
+@media (max-width: 767px) { :root { --bar-veil: 88%; } }
 
 /* NOTA (19/08): questo blocco e' stato rimesso dopo che una card l'aveva
  * ribaltato. La card chiedeva PIU' trasparenza — «la topbar dovrebbe essere
@@ -4728,13 +4732,13 @@ html.native-frost:not(.dark) .chrome-glass {
   z-index: 19;
   pointer-events: none;
   opacity: 0;
-  background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  background-color: color-mix(in srgb, var(--bg-surface) var(--bar-veil), transparent);
   -webkit-backdrop-filter: blur(14px) saturate(150%);
   backdrop-filter: blur(14px) saturate(150%);
   transition: opacity 120ms ease;
 }
 [data-content-under]:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { opacity: 1; }
-[data-content-under='app']:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { background-color: color-mix(in srgb, var(--bg) 78%, transparent); }
+[data-content-under='app']:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { background-color: color-mix(in srgb, var(--bg) var(--bar-veil), transparent); }
 /* The veil is the glass: the title's own would draw its box over it. */
 .pane-chrome-bar .tab-as-title:not(:hover) {
   -webkit-backdrop-filter: none;
@@ -5959,7 +5963,7 @@ details[open] > :not(summary) {
     height: var(--sat, 0px);
     pointer-events: none;
     opacity: 0;
-    background-color: color-mix(in srgb, var(--chrome-bg) 78%, transparent);
+    background-color: color-mix(in srgb, var(--chrome-bg) var(--bar-veil), transparent);
     -webkit-backdrop-filter: blur(14px) saturate(150%);
     backdrop-filter: blur(14px) saturate(150%);
     transition: opacity 120ms ease;
@@ -5979,7 +5983,7 @@ details[open] > :not(summary) {
   .board-phone-head ~ .under-chrome-aside,
   .board-phone-head ~ * .under-chrome-aside { margin-top: var(--chrome-bar-h, 0px); }
   [data-content-under] .board-phone-head {
-    background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+    background-color: color-mix(in srgb, var(--bg-surface) var(--bar-veil), transparent);
     -webkit-backdrop-filter: blur(14px) saturate(150%);
     backdrop-filter: blur(14px) saturate(150%);
   }
@@ -6000,9 +6004,9 @@ details[open] > :not(summary) {
  * there; it ends on a clean edge. */
 /* In a chat it is there only with something in it besides the work row, which has its own
  * (`:has`), and it runs on under the field: no slice of text between the two. */
-.over-field { margin-bottom: calc(-1 * var(--composer-gap)); padding-bottom: var(--composer-gap); }
+.over-field { --under-field: calc(var(--composer-gap) + 1rem); margin-bottom: calc(-1 * var(--under-field)); padding-bottom: var(--under-field); }
 .foot-ground,
-.over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"])) { background-color: color-mix(in srgb, var(--bg-surface) 94%, transparent); }
+.over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"])) { background-color: var(--bg-surface); }
 /* Over the translucent window a fill would show at rest: there the blur does it alone. */
 html.native-frost :is(.foot-ground, .over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"]))) {
   background-color: transparent;
