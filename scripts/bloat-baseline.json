@@ -544,8 +544,6 @@
 
     "native/server-review/src/ci/phase.rs": 858,
 
-    "native/server-shared/parity/g3.test.ts": 904,
-
     "native/server-shared/parity/g4.test.ts": 1040,
 
     "native/server-shared/parity/g5.test.ts": 1030,
@@ -1211,11 +1209,6 @@
     },
 
     "native/server-review/src/ci/phase.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
-    "native/server-shared/parity/g3.test.ts": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
     },
