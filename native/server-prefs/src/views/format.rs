@@ -68,7 +68,7 @@ pub fn price(amount: f64, currency: &str, language: Language) -> String {
 
 /// Minutes as people read them: 45 min, 3 h, 3 h 19.
 pub fn minutes(n: f64) -> String {
-    let m = (n + 0.5).floor();
+    let m = topics_server_js::round(n);
     if m < 60.0 {
         return format!("{} min", js::number(m));
     }

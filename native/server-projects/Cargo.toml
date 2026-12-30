@@ -7,6 +7,8 @@ license = "MIT"
 description = "Projects, worktrees and checkpoints of the Topics server (slice S9): the routes that only read, plus the manual checkpoint."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 topics-server-system-around = { path = "../server-system-around" }
 topics-server-metering = { path = "../server-metering" }
 topics-server-core = { path = "../server-core" }

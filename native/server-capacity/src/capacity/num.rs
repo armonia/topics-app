@@ -60,10 +60,7 @@ pub fn fixed(n: f64, digits: usize) -> String {
     format!("{n:.digits$}")
 }
 
-/// `text.trim()`: JavaScript trims U+FEFF and leaves U+0085, Rust the opposite.
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `Number(text)`.
 pub fn parse(text: &str) -> f64 {

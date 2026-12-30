@@ -6,7 +6,7 @@ use regex::Regex;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 /// The characters of the regex `\s` of JavaScript, for use inside a class.
-pub(crate) const SPACE: &str = r"\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}";
+pub(crate) use topics_server_js::SPACE;
 
 /// A constant pattern of this crate. `None` only if the pattern were wrong.
 pub(crate) fn re(pattern: &str) -> Option<Regex> {
@@ -22,28 +22,7 @@ pub(crate) fn number_in(pattern: &str, text: &str) -> Option<f64> {
     captures(pattern, text).and_then(|c| c.get(1)).and_then(|m| m.as_str().parse().ok()).filter(|n: &f64| n.is_finite())
 }
 
-/// `Number(text)` for a string.
-pub(crate) fn to_number(text: &str) -> f64 {
-    let t = crate::jsx::trim(text);
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
-        if let Some(digits) = t.strip_prefix(prefix) {
-            if digits.is_empty() || digits.starts_with(['+', '-']) {
-                return f64::NAN;
-            }
-            return u128::from_str_radix(digits, radix).map(|n| n as f64).unwrap_or(f64::NAN);
-        }
-    }
-    match t {
-        "Infinity" | "+Infinity" => f64::INFINITY,
-        "-Infinity" => f64::NEG_INFINITY,
-        // Rust also reads "inf" and "nan", which JavaScript does not.
-        _ if t.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) => t.parse().unwrap_or(f64::NAN),
-        _ => f64::NAN,
-    }
-}
+pub(crate) use topics_server_js::string_to_number as to_number;
 
 /// `x.toFixed(1)`: an exact half goes away from zero, not to the even digit.
 pub(crate) fn fixed1(x: f64) -> String {

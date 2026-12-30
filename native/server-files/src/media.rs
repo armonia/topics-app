@@ -196,7 +196,7 @@ fn serve(host: &dyn Host, request: &Request) -> Answer {
 }
 
 fn now_ms() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+    topics_server_js::now_ms() as u128
 }
 
 fn store(host: &dyn Host, name: &str, data: &[u8]) -> std::io::Result<String> {

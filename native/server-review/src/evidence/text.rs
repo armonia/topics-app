@@ -36,14 +36,9 @@ pub fn replace_all<'t>(re: &Regex, text: &'t str, with: impl Fn(&Match) -> &'t s
     out
 }
 
-/// What `trim()` and `\s` call a space.
-pub fn is_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub use topics_server_js::is_space;
 
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `.replace(/\s+/g, " ")`.
 pub fn squeeze(text: &str) -> String {
@@ -99,35 +94,7 @@ pub fn json_slice(text: &str, max: usize) -> String {
     out
 }
 
-/// `n.toFixed(digits)` for `0 <= n < 1e21`: exact halves go up, not to even.
-pub fn to_fixed(n: f64, digits: usize) -> String {
-    let exact = format!("{n:.80}");
-    let point = exact.find('.').unwrap_or(exact.len());
-    let keep: Vec<u8> = exact[..point].bytes().chain(exact[point + 1..].bytes().take(digits)).collect();
-    let up = exact.as_bytes().get(point + 1 + digits).is_some_and(|d| *d >= b'5');
-    let mut out = keep;
-    if up {
-        let mut at = out.len();
-        loop {
-            if at == 0 {
-                out.insert(0, b'1');
-                break;
-            }
-            at -= 1;
-            if out[at] == b'9' {
-                out[at] = b'0';
-            } else {
-                out[at] += 1;
-                break;
-            }
-        }
-    }
-    let mut text = String::from_utf8(out).unwrap_or_default();
-    if digits > 0 {
-        text.insert(text.len() - digits, '.');
-    }
-    text
-}
+pub use topics_server_js::to_fixed;
 
 /// `path.basename` for a path with no slash at its end.
 pub fn base_name(path: &str) -> &str {

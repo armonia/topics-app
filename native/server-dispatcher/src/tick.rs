@@ -70,15 +70,7 @@ pub struct TickPlan {
     pub why_full: Option<Option<String>>,
 }
 
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
 fn flag(value: &Value, key: &str) -> bool {
     value.get(key).is_some_and(truthy)

@@ -267,10 +267,7 @@ fn held_line(state: &str, since: u64) -> String {
     format!("[topics: {state} since {since}]")
 }
 
-/// Number of UTF-16 units, what JavaScript calls a string's length.
-fn utf16_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
+use topics_server_js::utf16_len;
 
 /// `truncate` of `tools.ts`: the first `max` units and a count of the rest.
 pub(crate) fn truncate(s: &str, max: usize) -> String {

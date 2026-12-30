@@ -312,7 +312,7 @@ fn extend(env: &Env, db: &Connection, request: &Request, meter: &Meter, id: &str
     }
     let Ok(measured) = points(meter, &history_file(env), id, LimitUnit::Pct) else { return Ok(not_wired()) };
     // `Math.round`: halves go up.
-    let changed = project_limit::shared().set(db, &Ids, id, Some((pct + 0.5).floor()), Some(LimitUnit::Pct))?;
+    let changed = project_limit::shared().set(db, &Ids, id, Some(topics_server_js::round(pct)), Some(LimitUnit::Pct))?;
     let change = reconcile(db, id, Some(measured.unwrap_or(0.0)))?;
     let mut answer = json!({ "paused": info(db, id, measured).paused });
     if let (Some(answer), Value::Object(limit)) = (answer.as_object_mut(), limit_answer(db, id)?) {

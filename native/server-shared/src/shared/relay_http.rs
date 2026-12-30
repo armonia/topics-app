@@ -47,20 +47,11 @@ const FORBIDDEN_REPLY: [&str; 10] = [
     "proxy-authenticate", "proxy-authorization", "content-encoding", "content-length",
 ];
 
-/// JavaScript `\s` and what `trim` removes.
-pub fn is_js_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub use topics_server_js::is_space as is_js_space;
 
-/// `text.trim()`.
-pub fn js_trim(text: &str) -> &str {
-    text.trim_matches(is_js_space)
-}
+pub use topics_server_js::js_trim;
 
-/// `text.length`.
-pub fn utf16_len(text: &str) -> usize {
-    text.chars().map(char::len_utf16).sum()
-}
+pub use topics_server_js::utf16_len;
 
 /// `new TextDecoder().decode(bytes)`: lossy, a leading BOM dropped.
 pub fn decode_utf8(bytes: &[u8]) -> String {
@@ -68,34 +59,7 @@ pub fn decode_utf8(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// `Number(text)`.
-pub fn js_number(text: &str) -> f64 {
-    let text = js_trim(text);
-    if text.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if text.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
-            let digits = &text[2..];
-            if digits.is_empty() {
-                return f64::NAN;
-            }
-            return digits
-                .chars()
-                .try_fold(0.0, |n, c| c.to_digit(radix).map(|d| n * f64::from(radix) + f64::from(d)))
-                .unwrap_or(f64::NAN);
-        }
-    }
-    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if unsigned == "Infinity" {
-        return if text.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY };
-    }
-    // Rust also reads "inf" and "nan"; JavaScript does not.
-    if !unsigned.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-')) {
-        return f64::NAN;
-    }
-    text.parse().unwrap_or(f64::NAN)
-}
+pub use topics_server_js::string_to_number as js_number;
 
 /// `JSON.parse`, `None` where it throws. Unlike `serde_json` it takes a number
 /// too large for a double (read here as `null`, which no check accepts as a

@@ -155,7 +155,7 @@ pub fn format_price_note(price: &Value, locale: &str) -> String {
 
 /// Minutes as people read them: 45 min, 3 h, 3 h 19.
 pub fn format_minutes(min: f64) -> String {
-    let m = (min + 0.5).floor();
+    let m = topics_server_js::round(min);
     if m < 60.0 {
         return format!("{} min", js::number(m));
     }

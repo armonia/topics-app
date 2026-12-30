@@ -2,26 +2,14 @@
 
 use serde_json::{Map, Value};
 
-/// `String.prototype.trim`: Unicode white space plus the BOM, minus NEL.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `value || ""` of an environment variable.
 pub fn truthy<'a>(env: &'a crate::muse::Env, key: &str) -> Option<&'a str> {
     env.get(key).map(String::as_str).filter(|v| !v.is_empty())
 }
 
-/// `String(value)`.
-pub fn string(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|v| if v.is_null() { String::new() } else { string(v) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        other => other.to_string(),
-    }
-}
+pub use topics_server_js::string;
 
 /// The own enumerable properties of a value, in the order `Object.entries`
 /// lists them.

@@ -52,7 +52,7 @@ struct Models<'a> {
 
 impl FollowModels for Models<'_> {
     fn parse_claude_id(&self, id: &str) -> Option<(String, i64)> {
-        topics_server_tasks::pure::claude_model_id::parse_claude_model_id(id).map(|m| (m.family, i64::from(m.rank)))
+        topics_server_tasks::pure::claude_model_id::parse_claude_model_id(id).map(|m| (m.family.as_str().to_string(), i64::from(m.rank)))
     }
     fn date_ms(&self, date: &str) -> Option<i64> {
         date_ms(date).map(|ms| ms.round() as i64)

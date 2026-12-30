@@ -7,6 +7,8 @@ license = "MIT"
 description = "Usage, ceilings and scheduled jobs of the Topics server."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js", features = ["local-time"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = "0.10"
 getrandom = "0.3"

@@ -31,15 +31,7 @@ pub fn num(v: &Value, key: &str) -> Option<f64> {
     field(v, key).and_then(Value::as_f64)
 }
 
-pub fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+pub use topics_server_js::truthy_opt as truthy;
 
 /// `String(v)`; `None` is `undefined`.
 pub fn text(v: Option<&Value>) -> String {
@@ -54,15 +46,7 @@ pub fn text(v: Option<&Value>) -> String {
     }
 }
 
-pub fn number_text(n: f64) -> String {
-    if n.is_nan() {
-        "NaN".into()
-    } else if n.is_infinite() {
-        if n > 0.0 { "Infinity".into() } else { "-Infinity".into() }
-    } else {
-        number(n)
-    }
-}
+pub use topics_server_js::number_text;
 
 /// `${v.key ?? fallback}`.
 pub fn or(v: &Value, key: &str, fallback: &str) -> String {
@@ -101,14 +85,9 @@ pub fn tail(s: &str, n: usize) -> String {
     String::from_utf16_lossy(&s.encode_utf16().skip(total - n).collect::<Vec<_>>())
 }
 
-/// What `String.prototype.trim` removes.
-pub fn is_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+pub use topics_server_js::is_space;
 
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `s.replace(/\s+/g, " ").trim()`.
 pub fn squash(s: &str) -> String {

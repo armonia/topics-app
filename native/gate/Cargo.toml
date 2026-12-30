@@ -7,6 +7,8 @@ license = "MIT"
 description = "The access gate of server/routes/access-gate.ts as a library: no network, no database write."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 # Bundled: the same SQL must run on the three systems, whatever SQLite they carry.
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }

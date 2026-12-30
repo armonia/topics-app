@@ -17,14 +17,7 @@ fn field(found: &Captures<'_>, index: usize) -> Option<i64> {
     found.get(index).and_then(|m| m.as_str().parse().ok())
 }
 
-/// Days from 1970-01-01 (Howard Hinnant's algorithm).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
-}
+use topics_server_js::days_from_civil;
 
 /// `Date.parse` for ISO text and for what SQLite writes (`2026-08-12 10:00:00`,
 /// local time). Day 31 of a shorter month runs into the next one, as in Bun.

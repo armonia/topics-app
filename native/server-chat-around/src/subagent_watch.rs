@@ -89,17 +89,9 @@ fn joined(value: &Value) -> String {
     }
 }
 
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
-const SPACE: &str = r"[\t-\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]";
+use topics_server_js::SPACE_CLASS as SPACE;
 
 static CHILD_KEY: LazyLock<Regex> = LazyLock::new(|| {
     let not_space = SPACE.replacen('[', "[^", 1);

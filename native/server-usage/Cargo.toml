@@ -9,8 +9,9 @@ license = "MIT"
 # answers have no transport; `src/slice.rs` is the one place that knows axum.
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js", features = ["local-time"] }
 axum = { version = "0.8", default-features = false }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

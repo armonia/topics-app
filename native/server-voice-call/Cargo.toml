@@ -11,6 +11,8 @@ license = "MIT"
 # whoever hosts it. Only `socket` moves the frames of the channel's WebSocket.
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 axum = { version = "0.8", default-features = false, features = ["ws"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }

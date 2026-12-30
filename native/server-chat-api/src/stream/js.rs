@@ -34,27 +34,17 @@ pub fn head(text: &str, units: usize) -> &str {
 }
 
 fn space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
+    topics_server_js::is_space(c)
 }
 
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `.replace(/^⚠️\s*/, "")`.
 pub fn without_warning_sign(text: &str) -> &str {
     text.strip_prefix("⚠️").map_or(text, |rest| rest.trim_start_matches(space))
 }
 
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+pub use topics_server_js::truthy;
 
 /// An object from pairs; a `Null` value is a key Bun leaves `undefined`.
 pub fn object<const N: usize>(pairs: [(&str, Value); N]) -> Value {

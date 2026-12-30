@@ -1,7 +1,6 @@
 //! `lib/resumable-claude-sessions.ts`: one project's sessions that no chat owns,
 //! a page at a time. Blocking: call it off the async threads.
 
-use std::cmp::Ordering;
 use std::collections::{HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -127,17 +126,7 @@ fn remember(path: &str, mtime_ms: f64, size: u64, parsed: Parsed) {
 
 /// `Number(s)` when it is finite.
 fn number(s: &str) -> Option<f64> {
-    let s = jsval::trim(s);
-    if s.is_empty() {
-        return Some(0.0);
-    }
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if s.len() > 2 && s.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
-            return s.get(2..).and_then(|d| u64::from_str_radix(d, radix).ok()).map(|n| n as f64);
-        }
-    }
-    // Rust also reads "inf" and "nan", which are not finite anyway.
-    s.parse::<f64>().ok().filter(|n| n.is_finite())
+    Some(topics_server_js::string_to_number(s)).filter(|n| n.is_finite())
 }
 
 fn parse_cursor(before: Option<&str>) -> Option<(f64, String)> {
@@ -146,9 +135,7 @@ fn parse_cursor(before: Option<&str>) -> Option<(f64, String)> {
     Some((number(mtime)?, id.to_string()))
 }
 
-fn utf16_cmp(a: &str, b: &str) -> Ordering {
-    a.encode_utf16().cmp(b.encode_utf16())
-}
+use topics_server_js::utf16_cmp;
 
 pub struct ListOptions<'a> {
     pub project_path: &'a str,

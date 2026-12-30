@@ -19,7 +19,7 @@ pub fn bearer_matches(authorization: Option<&str>, token: Option<&str>) -> bool 
     let Some(token) = token.filter(|t| !t.is_empty()) else { return false };
     let Some(header) = authorization else { return false };
     let Some((scheme, rest)) = header.split_at_checked(6) else { return false };
-    let value = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let value = rest.trim_start_matches(topics_server_js::is_space);
     let well_formed = scheme.eq_ignore_ascii_case("bearer")
         && value.len() < rest.len()
         && !value.is_empty()

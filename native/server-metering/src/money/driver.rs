@@ -174,8 +174,8 @@ fn parts(v: &Value) -> Option<TokenParts> {
 fn price(p: Option<super::model_pricing::ModelPrice>) -> Value {
     p.map_or(Value::Null, |p| {
         let mut out = json!({ "input": num(p.input), "output": num(p.output), "cacheRead": num(p.cache_read) });
-        if let Some((over, r)) = p.long_prompt {
-            out["longPrompt"] = json!({ "over": num(over), "input": num(r.input), "output": num(r.output) });
+        if let Some(long) = p.long_prompt {
+            out["longPrompt"] = json!({ "over": num(long.over), "input": num(long.input), "output": num(long.output) });
         }
         if let Some(r) = p.fast {
             out["fast"] = json!({ "input": num(r.input), "output": num(r.output) });

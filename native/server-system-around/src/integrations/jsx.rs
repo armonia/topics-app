@@ -2,10 +2,7 @@
 
 use std::collections::HashMap;
 
-/// `String.prototype.trim`: Unicode whitespace plus the BOM.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+pub use topics_server_js::js_trim as trim;
 
 pub fn len16(s: &str) -> usize {
     s.encode_utf16().count()
@@ -31,18 +28,7 @@ pub fn var<'a>(env: &'a Env, name: &str) -> Option<&'a str> {
     env.get(name).map(String::as_str).filter(|v| !v.is_empty())
 }
 
-/// `String(value)` for a parsed JSON value.
-pub fn string(value: &serde_json::Value) -> String {
-    use serde_json::Value;
-    match value {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(s) => s.clone(),
-        Value::Array(list) => list.iter().map(|v| if v.is_null() { String::new() } else { string(v) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
+pub use topics_server_js::string;
 
 /// `decodeURIComponent`, `None` where it throws `URIError`.
 pub fn decode_component(s: &str) -> Option<String> {

@@ -181,8 +181,8 @@ pub const RATE_LIMIT_NOTICE: &str =
 /// The rate-limit notice with the hour on it, when `detail` says it. Only the
 /// ISO forms of a date are read.
 pub fn rate_limit_notice(detail: Option<&str>, zone: &str) -> String {
-    const WORD: &str = r"resets at ([^\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]+)";
-    let at = Regex::new(WORD)
+    let word = format!("resets at ([^{}]+)", topics_server_js::SPACE);
+    let at = Regex::new(&word)
         .ok()
         .and_then(|re| re.captures(detail.unwrap_or("")).and_then(|c| c.get(1)).map(|m| js_date_parse(m.as_str())))
         .unwrap_or(f64::NAN);

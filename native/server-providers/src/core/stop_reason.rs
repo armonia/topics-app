@@ -30,16 +30,7 @@ fn ended(end: TurnEnd, cause: Option<StopCause>, detail: String) -> TurnEndInfo 
     TurnEndInfo { end, cause, detail: Some(detail), turn_id: None }
 }
 
-/// `String(value)`.
-fn js_string(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|v| if v.is_null() { String::new() } else { js_string(v) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        other => other.to_string(),
-    }
-}
+use topics_server_js::string as js_string;
 
 /// Reads a CLI `result` event.
 pub fn classify_result_event(event: &Value) -> TurnEndInfo {

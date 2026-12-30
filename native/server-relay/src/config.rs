@@ -7,7 +7,6 @@
 use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{json, Value};
@@ -114,7 +113,7 @@ fn read_key(dirs: &Dirs, name: &str) -> KeyRead {
 }
 
 pub(crate) fn now_ms() -> u128 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis())
+    topics_server_js::now_ms() as u128
 }
 
 /// An unusable file is set aside, never overwritten.

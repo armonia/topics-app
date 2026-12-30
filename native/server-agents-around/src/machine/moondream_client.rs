@@ -21,16 +21,7 @@ fn max_calls_per_task(env: &Env) -> u64 {
     if parsed.is_finite() && parsed > 0.0 { parsed.floor() as u64 } else { DEFAULT_MAX_CALLS_PER_TASK as u64 }
 }
 
-/// `Number(text)` for what an environment variable can hold.
-fn js_number(text: &str) -> f64 {
-    let t = js_trim(text);
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if let Some(digits) = t.strip_prefix(prefix).or_else(|| t.strip_prefix(&prefix.to_ascii_uppercase())) {
-            return u64::from_str_radix(digits, radix).map(|n| n as f64).unwrap_or(f64::NAN);
-        }
-    }
-    if t.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) { t.parse().unwrap_or(f64::NAN) } else { f64::NAN }
-}
+use topics_server_js::string_to_number as js_number;
 
 fn auth_status(status: u16) -> bool {
     status == 401 || status == 403
@@ -253,7 +244,7 @@ impl Moondream {
 
 /// `Math.round`, printed as JavaScript prints an integer.
 fn js_round(n: f64) -> Value {
-    let r = (n + 0.5).floor();
+    let r = topics_server_js::round(n);
     if r.abs() < 9e15 { Value::from(r as i64) } else { Value::from(r) }
 }
 

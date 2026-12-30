@@ -7,6 +7,8 @@ license = "MIT"
 description = "The tools Topics offers to agents over MCP, the gateway, the listening ports and the transcript import."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 async-trait = "0.1"
 base64 = "0.22"
 futures-core = "0.3"

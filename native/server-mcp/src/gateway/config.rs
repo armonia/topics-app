@@ -39,20 +39,7 @@ pub fn settings_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join("mcp-gateway.json")
 }
 
-/// `Number(v)`; `None` is `undefined`.
-fn to_number(v: Option<&Value>) -> f64 {
-    match v {
-        None => f64::NAN,
-        Some(Value::Null) => 0.0,
-        Some(Value::Bool(b)) => f64::from(u8::from(*b)),
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-        Some(other) => {
-            let text = js::text(Some(other));
-            let text = js::trim(&text);
-            if text.is_empty() { 0.0 } else { text.parse().unwrap_or(f64::NAN) }
-        }
-    }
-}
+use topics_server_js::to_number;
 
 pub fn parse_settings(raw: &Value) -> Settings {
     let idle = to_number(js::field(raw, "idleParkMinutes"));

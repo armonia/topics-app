@@ -3,16 +3,7 @@
 use serde_json::{Map, Value};
 use topics_server_core::js::{number, stringify};
 
-/// `!!value`.
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+pub use topics_server_js::truthy;
 
 /// `String(value)`.
 pub fn to_string(value: &Value) -> String {
@@ -26,26 +17,11 @@ pub fn to_string(value: &Value) -> String {
     }
 }
 
-/// `String.prototype.trim`.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+pub use topics_server_js::js_trim as trim;
 
-pub fn utf16_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
+pub use topics_server_js::utf16_len;
 
-/// The first `max` UTF-16 units. A surrogate pair cut in half is dropped.
-pub fn utf16_slice(s: &str, max: usize) -> &str {
-    let mut units = 0;
-    for (at, c) in s.char_indices() {
-        units += c.len_utf16();
-        if units > max {
-            return &s[..at];
-        }
-    }
-    s
-}
+pub use topics_server_js::utf16_head as utf16_slice;
 
 /// The keys of an object in the order `Object.keys` gives them.
 pub fn keys(map: &Map<String, Value>) -> Vec<String> {

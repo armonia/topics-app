@@ -14,7 +14,7 @@ use super::api::CacheCost;
 use super::history::{Weighed, HOUR_MS};
 use super::js::{self, column_f64, column_text, filled, num};
 use super::ledger::{covered_by_ledger, ledger_coverage};
-use super::model_pricing::{model_price, CLAUDE_NEWEST_OPUS};
+use super::model_pricing::{model_price, CLAUDE_NEWEST};
 use super::ports::Workspace;
 use super::pricing::calculate_cost_with_cache;
 use super::project_quota::FolderResolver;
@@ -45,7 +45,7 @@ impl CallTokens {
 /// List price of one call in micro-dollars: the weight the points are split by.
 /// A model the table cannot price weighs as the newest Opus, never as free.
 pub fn call_weight(model: Option<&str>, t: &CallTokens, newest_opus: &str) -> f64 {
-    let fallback = if model_price(newest_opus).is_some() { newest_opus } else { CLAUDE_NEWEST_OPUS };
+    let fallback = if model_price(newest_opus).is_some() { newest_opus } else { CLAUDE_NEWEST.opus };
     let priced = filled(model).filter(|m| model_price(m).is_some()).unwrap_or(fallback);
     let write1h = t.cache_write1h.min(t.cache_write);
     calculate_cost_with_cache(&CacheCost {

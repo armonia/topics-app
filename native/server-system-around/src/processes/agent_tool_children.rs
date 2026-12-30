@@ -116,18 +116,7 @@ pub fn parse_process_table(text: &str) -> Vec<PsRow> {
         .collect()
 }
 
-/// `Number(text)` for the parts of a `ps` time.
-fn number(text: &str) -> f64 {
-    let t = jsish::trim(text);
-    if t.is_empty() {
-        return 0.0;
-    }
-    if t.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) {
-        t.parse().unwrap_or(f64::NAN)
-    } else {
-        f64::NAN
-    }
-}
+use topics_server_js::string_to_number as number;
 
 /// `12:34.56`, `0:01.58`, `1-02:03:04`: seconds, or 0 when it will not parse.
 pub fn parse_cpu_time(text: &str) -> f64 {

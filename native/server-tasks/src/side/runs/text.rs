@@ -1,15 +1,9 @@
 //! Strings as JavaScript counts and trims them.
 
-use serde_json::Value;
 
-fn is_js_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+use topics_server_js::is_space as is_js_space;
 
-/// `s.trim()`.
-pub(crate) fn trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
+pub(crate) use topics_server_js::js_trim as trim;
 
 pub(crate) fn is_space(c: char) -> bool {
     is_js_space(c)
@@ -32,14 +26,4 @@ pub(crate) fn head(s: &str, max: usize) -> &str {
     s
 }
 
-/// `String(value ?? "")`.
-pub(crate) fn string_of(value: &Value) -> String {
-    match value {
-        Value::Null => String::new(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(string_of).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
+pub(crate) use topics_server_js::string as string_of;

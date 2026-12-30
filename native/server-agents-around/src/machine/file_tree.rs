@@ -29,7 +29,7 @@ impl FileTreeSlowLog {
             return None;
         }
         *last = Some(now_ms);
-        Some(format!("[FILE-TREE] {}ms", (duration_ms + 0.5).floor()))
+        Some(format!("[FILE-TREE] {}ms", topics_server_js::round(duration_ms)))
     }
 }
 

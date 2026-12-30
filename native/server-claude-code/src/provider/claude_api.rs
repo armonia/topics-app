@@ -210,8 +210,7 @@ fn header<'a>(response: &'a HttpResponse, name: &str) -> Option<&'a str> {
 
 /// `parseFloat`.
 fn parse_float(text: &str) -> Option<f64> {
-    let found = Regex::new(r"^\s*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?").ok()?.find(text)?.as_str().trim_start();
-    found.parse().ok()
+    Some(topics_server_js::parse_float(text)).filter(|n| !n.is_nan())
 }
 
 /// How long the SDK waits before trying again.

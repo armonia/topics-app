@@ -9,9 +9,7 @@ use serde_json::Value;
 /// At most this many jobs per option: a longer list is no longer something a person reads.
 const MAX_ENABLE_JOB_IDS: usize = 20;
 
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+use topics_server_js::js_trim;
 
 /// The ids of an option, trimmed and once each.
 pub fn clean_enable_job_ids(raw: &Value) -> Vec<String> {

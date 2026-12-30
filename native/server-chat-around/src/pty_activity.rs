@@ -7,32 +7,16 @@ use regex::Regex;
 pub const INPUT_ECHO_WINDOW_MS: f64 = 150.0;
 pub const RESIZE_REPAINT_WINDOW_MS: f64 = 500.0;
 
-/// `\s` of a JavaScript regular expression, which is also what `trim` removes.
-pub(crate) fn is_js_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub(crate) use topics_server_js::is_space as is_js_space;
 
 /// The characters a JavaScript `.` does not match.
 pub(crate) fn is_js_newline(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
-/// `String.prototype.trim`.
-pub(crate) fn js_trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
+pub(crate) use topics_server_js::js_trim;
 
-/// The first `n` UTF-16 units of `s`, as `slice(0, n)`; a surrogate cut in half is dropped.
-pub(crate) fn utf16_prefix(s: &str, n: usize) -> &str {
-    let mut units = 0;
-    for (at, c) in s.char_indices() {
-        units += c.len_utf16();
-        if units > n {
-            return &s[..at];
-        }
-    }
-    s
-}
+pub(crate) use topics_server_js::utf16_head as utf16_prefix;
 
 static ESCAPES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
     [r"\x1b\[[0-9;?]*[ -/]*[@-~]", r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", r"\x1b[@-Z\\-_]"]

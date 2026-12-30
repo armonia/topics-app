@@ -44,16 +44,7 @@ pub enum ShellToolAction {
     },
 }
 
-/// JavaScript's truthiness, for the fields of a detail.
-fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+use topics_server_js::truthy_opt as truthy;
 
 /// `classifyShellToolResult`; `detail` is the `ToolCallDetail`.
 pub fn classify_shell_tool_result(detail: Option<&Value>, result: Option<&str>, is_error: bool) -> Option<ShellToolAction> {

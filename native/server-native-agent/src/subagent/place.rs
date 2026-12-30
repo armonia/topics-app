@@ -42,7 +42,7 @@ pub fn read_git_common_dir(dir: &str) -> Option<String> {
                 if at > 0 && !content[..at].ends_with(['\n', '\r']) {
                     return None;
                 }
-                let rest = content.get(at + tag.len()..)?.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+                let rest = content.get(at + tag.len()..)?.trim_start_matches(topics_server_js::is_space);
                 rest.split(['\n', '\r']).next().filter(|line| !line.is_empty())
             })?;
             let git_dir = resolve(&cur, js_trim(named));
@@ -126,16 +126,7 @@ pub enum ChildRuntime {
     Refused { status: u16, error: String },
 }
 
-/// `${value}` of a JSON value.
-fn js_string(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::Array(items) => items.iter().map(|i| if i.is_null() { String::new() } else { js_string(i) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-        other => other.to_string(),
-    }
-}
+use topics_server_js::string as js_string;
 
 /// The runtime of a `spawn_agent` call: the engine, and the CLI only when asked.
 /// `asked`: `None` when the call names no runtime.

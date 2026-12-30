@@ -130,14 +130,7 @@ fn number_of(s: &str) -> Option<i64> {
     (!s.is_empty() && s.len() < 10 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok())?
 }
 
-/// Days from 1970-01-01 to a civil date (Howard Hinnant's algorithm).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
-}
+use topics_server_js::days_from_civil;
 
 /// The HTTP dates of a `retry-after` (IMF-fixdate, RFC 850) and ISO 8601 in
 /// UTC. `Date.parse` takes more shapes than these; no server sends them.

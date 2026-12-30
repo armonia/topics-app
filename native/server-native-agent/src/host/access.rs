@@ -240,7 +240,7 @@ pub struct Models;
 
 impl ClaudeModels for Models {
     fn parse(&self, id: &str) -> Option<(String, u32)> {
-        topics_server_tasks::pure::claude_model_id::parse_claude_model_id(id).map(|m| (m.family, m.rank))
+        topics_server_tasks::pure::claude_model_id::parse_claude_model_id(id).map(|m| (m.family.as_str().to_string(), m.rank))
     }
     fn newest_tested(&self, family: &str) -> Option<String> {
         newest_tested(family).map(str::to_string)

@@ -17,21 +17,7 @@ fn clamp(n: f64) -> f64 {
 
 /// `Number(text)` for a trimmed text; `None` for NaN and the infinities.
 fn number_of(text: &str) -> Option<f64> {
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if let Some(digits) = text.strip_prefix(prefix).or_else(|| text.strip_prefix(&prefix.to_uppercase())) {
-            if digits.is_empty() {
-                return None;
-            }
-            return digits
-                .chars()
-                .try_fold(0.0, |n, c| Some(n * f64::from(radix) + f64::from(c.to_digit(radix)?)))
-                .filter(|n: &f64| n.is_finite());
-        }
-    }
-    if !text.bytes().all(|b| b.is_ascii_digit() || b"+-.eE".contains(&b)) {
-        return None;
-    }
-    text.parse::<f64>().ok().filter(|n| n.is_finite())
+    Some(topics_server_js::string_to_number(text)).filter(|n| n.is_finite())
 }
 
 /// The forced value of the env, `None` when there is none to honour.

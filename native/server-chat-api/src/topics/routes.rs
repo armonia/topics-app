@@ -36,14 +36,7 @@ pub fn detect_localhost_auto_nav(content: &str, app_port: u32) -> Option<String>
 
 /// `parseInt(text)`; `None` is `NaN`.
 fn parse_int(text: &str) -> Option<i64> {
-    let text = js::trim(text);
-    let (sign, rest) = match text.as_bytes().first() {
-        Some(b'-') => (-1, &text[1..]),
-        Some(b'+') => (1, &text[1..]),
-        _ => (1, text),
-    };
-    let digits: String = rest.chars().take_while(char::is_ascii_digit).take(15).collect();
-    digits.parse::<i64>().ok().map(|n| n * sign)
+    Some(topics_server_js::parse_int(text, Some(10))).filter(|n| !n.is_nan()).map(|n| n as i64)
 }
 
 pub fn get_streaming(ports: &dyn TopicsPorts, db: &Connection) -> Answer {

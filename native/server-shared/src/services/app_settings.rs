@@ -261,16 +261,7 @@ pub fn get_app_settings(db: &Connection) -> AppSettings {
     read_app_settings(db).unwrap_or_default()
 }
 
-/// JavaScript truthiness.
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
 /// How `bun:sqlite` binds a JSON value.
 fn bind(v: &Value) -> Result<Sql, String> {
@@ -314,51 +305,15 @@ pub fn update_app_settings(db: &Connection, patch: &Map<String, Value>) -> Resul
     Ok(get_app_settings(db))
 }
 
-/// The white space `String.prototype.trim` strips (no U+0085, with the BOM).
-pub(crate) fn js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+pub(crate) use topics_server_js::is_space as js_space;
 
-pub(crate) fn js_trim(s: &str) -> &str {
-    s.trim_matches(js_space)
-}
+pub(crate) use topics_server_js::js_trim;
 
-/// `Number(string)`.
-pub(crate) fn js_number(s: &str) -> f64 {
-    let s = js_trim(s);
-    if s.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if s.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
-            let digits = &s[2..];
-            if digits.is_empty() {
-                return f64::NAN;
-            }
-            return digits.chars().try_fold(0.0, |n, c| Some(n * f64::from(radix) + f64::from(c.to_digit(radix)?))).unwrap_or(f64::NAN);
-        }
-    }
-    let unsigned = s.strip_prefix(['+', '-']).unwrap_or(s);
-    if unsigned == "Infinity" {
-        return if s.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY };
-    }
-    // Rust also reads `inf` and `nan`, JavaScript does not.
-    if unsigned.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')) {
-        s.parse().unwrap_or(f64::NAN)
-    } else {
-        f64::NAN
-    }
-}
+pub(crate) use topics_server_js::string_to_number as js_number;
 
 /// `parseInt(string, 10)`.
 pub(crate) fn js_parse_int(s: &str) -> f64 {
-    let s = s.trim_start_matches(js_space);
-    let (sign, rest) = match s.strip_prefix('-') {
-        Some(rest) => (-1.0, rest),
-        None => (1.0, s.strip_prefix('+').unwrap_or(s)),
-    };
-    let digits = &rest[..rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len())];
-    digits.parse::<f64>().map_or(f64::NAN, |n| sign * n)
+    topics_server_js::parse_int(s, Some(10))
 }
 
 fn number_of(n: &Num) -> Option<f64> {

@@ -51,7 +51,7 @@ fn waits_line_regex(owner_names: &[String]) -> Option<Regex> {
         return None;
     }
     // `\b` is the ASCII one of a JavaScript regex without the `u` flag.
-    let space = r"\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}";
+    let space = topics_server_js::SPACE;
     let pattern = format!(
         r"(?i)aspetta:[{space}]*(?:{})(?-u:\b)[{space}\u{{2013}}\u{{2014}}:\-]*([^\n\r\u{{2028}}\u{{2029}}]*)", // allow-italian: data written by users into task text
         names.join("|")

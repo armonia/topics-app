@@ -1,6 +1,5 @@
 //! What the relay client needs from the database (`server/boot/relay.ts`).
 
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use topics_server_core::rusqlite::types::ValueRef;
@@ -18,9 +17,7 @@ impl Shares {
     }
 }
 
-fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
+use topics_server_js::now_ms;
 
 fn link(db: &Connection, share_ref: &str) -> rusqlite::Result<Option<ShareLink>> {
     db.query_row("SELECT ref, key, resource_type, resource_id, expires_at, revoked_at FROM share_links WHERE ref = ?", [share_ref], |r| {

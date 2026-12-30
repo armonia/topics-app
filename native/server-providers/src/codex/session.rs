@@ -82,15 +82,7 @@ fn mtime_ms(file: &Path) -> Option<f64> {
     Some(modified.duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as f64 / 1e6).unwrap_or(0.0))
 }
 
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
 fn rollout_meta(file: &Path) -> Option<RolloutMeta> {
     let line = first_line(file)?;

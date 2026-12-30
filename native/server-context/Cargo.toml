@@ -10,6 +10,10 @@ license = "MIT"
 # `Reply`, or lets Bun answer on `None`.
 
 [dependencies]
+# The price table and the Claude ids.
+topics-server-shared = { path = "../server-shared" }
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = "1"

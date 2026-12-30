@@ -80,20 +80,16 @@ pub trait AttentionPanes {
 /// JavaScript string rules.
 pub mod js_text {
     /// The characters of `\s`, for a regex class.
-    pub const SPACE: &str = r"\t\n\x0B\x0C\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}";
+    pub use topics_server_js::SPACE;
 
-    pub fn is_space(c: char) -> bool {
-        matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-    }
+    pub use topics_server_js::is_space;
 
     /// What `.` does not match.
     pub fn is_terminator(c: char) -> bool {
         matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
     }
 
-    pub fn trim(s: &str) -> &str {
-        s.trim_matches(is_space)
-    }
+    pub use topics_server_js::js_trim as trim;
 
     pub fn len(s: &str) -> usize {
         s.encode_utf16().count()
@@ -112,18 +108,7 @@ pub mod js_text {
         a.encode_utf16().cmp(b.encode_utf16())
     }
 
-    /// `String(value)` of a parsed JSON value.
-    pub fn string(value: &serde_json::Value) -> String {
-        use serde_json::Value;
-        match value {
-            Value::Null => "null".into(),
-            Value::Bool(b) => b.to_string(),
-            Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-            Value::String(s) => s.clone(),
-            Value::Array(items) => join(items, ","),
-            Value::Object(_) => "[object Object]".into(),
-        }
-    }
+    pub use topics_server_js::string;
 
     /// `array.join(separator)`.
     pub fn join(items: &[serde_json::Value], separator: &str) -> String {

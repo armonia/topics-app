@@ -162,7 +162,7 @@ impl ReviewPolicy for Policy {
         board_questions::is_person_speech(comment.kind.as_deref(), comment.author.as_deref(), Some(comment.quiet))
     }
     fn comment_author_kind(&self, author: &str) -> String {
-        comment_author::comment_author_label(Some(author)).kind.to_string()
+        comment_author::comment_author_label(Some(author)).kind.as_str().to_string()
     }
     fn real_data_rule(&self) -> String {
         board_base::REAL_DATA_RULE.to_string()

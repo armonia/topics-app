@@ -1,8 +1,7 @@
 //! The JavaScript behaviours the sums and the texts depend on.
 
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::{Local, NaiveDate, TimeZone};
+use chrono::NaiveDate;
 use serde_json::{Map, Value};
 use topics_server_core::js;
 use topics_server_core::rusqlite::types::{Value as Sql, ValueRef};
@@ -11,7 +10,7 @@ use topics_server_core::rusqlite::Row;
 pub use js::{iso_time, number};
 
 pub fn now_ms() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
+    topics_server_js::now_ms() as f64
 }
 
 /// `new Date(ms).toISOString()`.
@@ -47,16 +46,7 @@ pub fn positive_of(v: &Value) -> f64 {
     v.as_f64().map_or(0.0, positive)
 }
 
-/// JavaScript truthiness.
-pub fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+pub use topics_server_js::truthy;
 
 /// A string that is there and not empty.
 pub fn filled(s: Option<&str>) -> Option<&str> {
@@ -65,33 +55,7 @@ pub fn filled(s: Option<&str>) -> Option<&str> {
 
 /// `Number(v)` for the strings and numbers that reach this crate.
 pub fn to_number(v: &Value) -> f64 {
-    match v {
-        Value::Null => 0.0,
-        Value::Bool(b) => f64::from(u8::from(*b)),
-        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
-        Value::String(s) => {
-            let s = s.trim();
-            let radix = |prefix: &str, radix: u32| {
-                s.strip_prefix(prefix)
-                    .or_else(|| s.strip_prefix(&prefix.to_uppercase()))
-                    .map(|d| u64::from_str_radix(d, radix).map_or(f64::NAN, |n| n as f64))
-            };
-            if s.is_empty() {
-                0.0
-            } else if let Some(n) = radix("0x", 16).or_else(|| radix("0o", 8)).or_else(|| radix("0b", 2)) {
-                n
-            } else if s.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) {
-                s.parse().unwrap_or(f64::NAN)
-            } else {
-                match s {
-                    "Infinity" | "+Infinity" => f64::INFINITY,
-                    "-Infinity" => f64::NEG_INFINITY,
-                    _ => f64::NAN,
-                }
-            }
-        }
-        _ => f64::NAN,
-    }
+    topics_server_js::to_number(Some(v))
 }
 
 /// A float as JSON holds it: `null` when not finite, an integer when it is one.
@@ -124,43 +88,7 @@ pub fn slice_utf16(s: &str, units: usize) -> &str {
     s
 }
 
-/// `x.toFixed(digits)`: rounds the exact binary value, ties away from zero.
-pub fn to_fixed(x: f64, digits: usize) -> String {
-    if !x.is_finite() || x.abs() >= 1e21 {
-        return number(x);
-    }
-    // 1080 decimals write any double exactly.
-    let exact = format!("{:.1080}", x.abs());
-    let dot = exact.find('.').unwrap_or(exact.len());
-    let mut kept: Vec<u8> = exact.bytes().take(dot + 1 + digits).collect();
-    let next = exact.as_bytes().get(dot + 1 + digits).copied().unwrap_or(b'0');
-    if next >= b'5' {
-        let mut at = kept.len();
-        loop {
-            if at == 0 {
-                kept.insert(0, b'1');
-                break;
-            }
-            at -= 1;
-            match kept[at] {
-                b'.' => {}
-                b'9' => kept[at] = b'0',
-                d => {
-                    kept[at] = d + 1;
-                    break;
-                }
-            }
-        }
-    }
-    let mut out = String::from_utf8_lossy(&kept).into_owned();
-    if out.ends_with('.') {
-        out.pop();
-    }
-    if x < 0.0 {
-        out.insert(0, '-');
-    }
-    out
-}
+pub use topics_server_js::to_fixed;
 
 /// `JSON.parse`, lone surrogate escapes included (they become U+FFFD).
 pub fn parse_json(text: &str) -> Option<Value> {
@@ -205,11 +133,6 @@ fn replace_lone_surrogates(text: &str) -> String {
     out
 }
 
-fn digits(s: &str, at: usize, n: usize) -> Option<i64> {
-    let part = s.get(at..at + n)?;
-    part.bytes().all(|b| b.is_ascii_digit()).then(|| part.parse().ok())?
-}
-
 /// `Date.parse` for the shapes a date is stored in: ISO 8601 with or without a
 /// zone, `YYYY-MM-DD HH:MM:SS` (local time) and a bare date (UTC). NaN otherwise.
 pub fn parse_date(s: &str) -> f64 {
@@ -217,76 +140,7 @@ pub fn parse_date(s: &str) -> f64 {
 }
 
 fn parse_date_opt(s: &str) -> Option<i64> {
-    let year = digits(s, 0, 4)?;
-    let b = s.as_bytes();
-    let (mut month, mut day, mut at) = (1, 1, 4);
-    if b.get(at) == Some(&b'-') {
-        month = digits(s, at + 1, 2)?;
-        at += 3;
-        if b.get(at) == Some(&b'-') {
-            day = digits(s, at + 1, 2)?;
-            at += 3;
-        }
-    }
-    let date = NaiveDate::from_ymd_opt(year as i32, month as u32, 1)?;
-    if !(1..=31).contains(&day) {
-        return None;
-    }
-    let date = date.checked_add_signed(chrono::Duration::days(day - 1))?;
-    if at == s.len() {
-        return Some(date.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis());
-    }
-    if !matches!(b.get(at), Some(b'T' | b't' | b' ')) {
-        return None;
-    }
-    let hour = digits(s, at + 1, 2)?;
-    if b.get(at + 3) != Some(&b':') {
-        return None;
-    }
-    let minute = digits(s, at + 4, 2)?;
-    at += 6;
-    let (mut second, mut milli) = (0, 0);
-    if b.get(at) == Some(&b':') {
-        second = digits(s, at + 1, 2)?;
-        at += 3;
-        if b.get(at) == Some(&b'.') {
-            at += 1;
-            let start = at;
-            while b.get(at).is_some_and(u8::is_ascii_digit) {
-                if at - start < 3 {
-                    milli += i64::from(b[at] - b'0') * [100, 10, 1][at - start];
-                }
-                at += 1;
-            }
-            if at == start {
-                return None;
-            }
-        }
-    }
-    if minute > 59 || second > 59 || hour > 24 || (hour == 24 && (minute | second) != 0) || milli > 999 {
-        return None;
-    }
-    let time = date.and_hms_opt(0, 0, 0)? + chrono::Duration::milliseconds(hour * 3_600_000 + minute * 60_000 + second * 1000 + milli);
-    let utc = time.and_utc().timestamp_millis();
-    match &s[at..] {
-        "" => Local.from_local_datetime(&time).earliest().map(|t| t.timestamp_millis()),
-        "Z" | "z" => Some(utc),
-        zone => {
-            let sign = match zone.as_bytes().first() {
-                Some(b'+') => 1,
-                Some(b'-') => -1,
-                _ => return None,
-            };
-            let h = digits(zone, 1, 2)?;
-            let m = match zone.len() {
-                3 => 0,
-                5 => digits(zone, 3, 2)?,
-                6 if zone.as_bytes()[3] == b':' => digits(zone, 4, 2)?,
-                _ => return None,
-            };
-            Some(utc - sign * (h * 60 + m) * 60_000)
-        }
-    }
+    topics_server_js::parse_iso(s)?.instant_or(topics_server_js::local_instant)
 }
 
 /// `Date.UTC`: the month counts from 0, a day past the end rolls over, years

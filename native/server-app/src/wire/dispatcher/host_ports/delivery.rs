@@ -254,7 +254,7 @@ impl BoardRules for Rules {
 
 fn run<T>(board: Arc<Board>, ask: impl FnOnce(&Records) -> Result<T, RecordError>) -> PortResult<T> {
     let cards = Cards(board.clone());
-    let rules = Rules(comment_author::agent_author_sql("author"));
+    let rules = Rules(comment_author::agent_author_sql(Some("author")));
     let now = || board.now();
     let answered = board
         .app

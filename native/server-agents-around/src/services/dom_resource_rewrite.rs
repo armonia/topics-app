@@ -107,14 +107,7 @@ fn rewrite_css_urls(ctx_id: &str, css: &str) -> String {
 
 /// `String(value ?? "")`.
 fn js_string(value: Option<&Value>) -> String {
-    match value {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Number(n)) => n.as_f64().map(js::number_text).unwrap_or_default(),
-        Some(Value::Array(a)) => a.iter().map(|v| js_string(Some(v))).collect::<Vec<_>>().join(","),
-        Some(Value::Object(_)) => "[object Object]".into(),
-    }
+    value.filter(|v| !v.is_null()).map_or_else(String::new, topics_server_js::string)
 }
 
 fn loads_url(tag: Option<&str>, name: &str, attrs: &Map<String, Value>) -> bool {

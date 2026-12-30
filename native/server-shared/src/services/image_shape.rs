@@ -100,7 +100,7 @@ fn webp(b: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// `\s` of a JavaScript regex.
-const SPACE: &str = r"[\t\n\x0B\x0C\r \u{A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}]";
+use topics_server_js::SPACE_CLASS as SPACE;
 
 /// A JavaScript `/i` regex without `u`: ASCII folding and ASCII word breaks;
 /// `\s` is written `%s`.

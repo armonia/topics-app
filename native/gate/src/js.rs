@@ -1,14 +1,9 @@
 //! The few JavaScript string semantics the decision depends on. Where Rust's
 //! own differ, the difference is a gate that answers two ways.
 
-/// `\s` and `String.prototype.trim`: Rust's whitespace, minus U+0085, plus U+FEFF.
-pub fn is_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+pub use topics_server_js::is_space;
 
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `decodeURIComponent`. `None` where JavaScript throws `URIError`.
 pub fn decode_uri_component(s: &str) -> Option<String> {

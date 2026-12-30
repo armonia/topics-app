@@ -1,19 +1,12 @@
 //! Strings as JavaScript cuts them: trimming and slicing by UTF-16 units.
 
-fn js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
 
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(js_space)
-}
+pub use topics_server_js::js_trim as trim;
 
-pub fn trim_end(s: &str) -> &str {
-    s.trim_end_matches(js_space)
-}
+pub use topics_server_js::trim_end;
 
 /// The class `\s` of a JavaScript pattern.
-pub(crate) const SPACE: &str = r"[\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]";
+pub(crate) use topics_server_js::SPACE_CLASS as SPACE;
 
 /// `s.length`.
 pub fn len(s: &str) -> usize {

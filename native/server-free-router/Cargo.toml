@@ -20,6 +20,8 @@ name = "driver"
 required-features = ["driver"]
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 # For the one decision on how JSON numbers are read (`float_roundtrip`).
 bytes = "1"
 futures-core = "0.3"

@@ -130,15 +130,7 @@ fn tool_calls(json: &str) -> Vec<Value> {
     items.into_iter().map(call).filter(|c| c["name"].is_string()).collect()
 }
 
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
 /// In the order they were found, each once.
 #[derive(Default)]

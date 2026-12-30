@@ -22,26 +22,8 @@ pub struct TokenUsage {
 /// UTC day of a timestamp in milliseconds, `YYYY-MM-DD`; `None` outside the range
 /// of a JavaScript `Date`, where Bun throws.
 pub fn utc_day(now_ms: i64) -> Option<String> {
-    if now_ms.unsigned_abs() > 8_640_000_000_000_000 {
-        return None;
-    }
-    // Civil date from the days since 1970-01-01 (proleptic Gregorian).
-    let z = now_ms.div_euclid(86_400_000) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    Some(if (0..=9999).contains(&year) {
-        format!("{year:04}-{month:02}-{day:02}")
-    } else {
-        // `toISOString().slice(0, 10)` of an expanded year loses the day.
-        let sign = if year < 0 { '-' } else { '+' };
-        format!("{sign}{:06}-{month:02}", year.unsigned_abs())
-    })
+    // `toISOString().slice(0, 10)`: of an expanded year it loses the day.
+    topics_server_js::iso_checked(now_ms).map(|at| at[..10].to_string())
 }
 
 /// The last non-null `usage` of a JSON answer or of an SSE stream.

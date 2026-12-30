@@ -2,18 +2,13 @@
 
 use std::borrow::Cow;
 
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone};
 
 /// The characters of `\s` and `String.prototype.trim`, as the body of a regex class.
-pub const SPACE: &str = r"\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}";
+pub use topics_server_js::SPACE;
 
-pub fn is_space(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub use topics_server_js::is_space;
 
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// For a boolean match under `/i` without `/u`: the two characters Unicode folds
 /// onto ASCII letters (long s, Kelvin) are not letters for JavaScript.
@@ -59,17 +54,7 @@ pub fn tail(s: &str, max: usize) -> Cow<'_, str> {
 /// `Date.parse` for the formats the server stores (ISO 8601 and SQLite's
 /// `datetime()`); `None` is `NaN`.
 pub fn date_parse(s: &str) -> Option<i64> {
-    if let Ok(at) = DateTime::parse_from_rfc3339(s) {
-        return Some(at.timestamp_millis());
-    }
-    for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"] {
-        if let Ok(naive) = NaiveDateTime::parse_from_str(s, format) {
-            // No zone written: JavaScript reads it as the machine's local time.
-            return Local.from_local_datetime(&naive).earliest().map(|at| at.timestamp_millis());
-        }
-    }
-    let day = NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()?;
-    Some(day.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis())
+    topics_server_js::parse_iso_day(s)?.instant_or(topics_server_js::local_instant)
 }
 
 /// A pattern of this module: the source is a constant, a failure to compile it

@@ -2,29 +2,16 @@
 
 use serde_json::Value;
 
-pub fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+pub use topics_server_js::truthy;
 
 /// `typeof v === "string" && v.trim() ? v.trim() : null`.
 pub fn trimmed(v: &Value) -> Option<String> {
     v.as_str().map(trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-pub fn is_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+pub use topics_server_js::is_space;
 
-/// `String.prototype.trim`.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `s.slice(0, n)`, in UTF-16 units. Half a surrogate pair is dropped: a Rust
 /// string cannot hold it.

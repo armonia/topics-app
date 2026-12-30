@@ -16,7 +16,7 @@ pub fn declared_windows(snapshot: &Value) -> HashMap<String, u64> {
     for provider in snapshot["providers"].as_array().into_iter().flatten() {
         for (model, tokens) in provider["modelContextWindows"].as_object().into_iter().flatten() {
             if let Some(tokens) = tokens.as_f64().filter(|t| *t > 0.0) {
-                out.insert(model.to_lowercase(), (tokens + 0.5).floor() as u64);
+                out.insert(model.to_lowercase(), topics_server_js::round(tokens) as u64);
             }
         }
     }

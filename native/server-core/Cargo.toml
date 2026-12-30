@@ -7,6 +7,8 @@ license = "MIT"
 description = "What every slice of the Rust server builds on: database, calls to Bun, events, replies, switches."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 axum = { version = "0.8", default-features = false }
 http-body-util = "0.1"
 indexmap = "2"

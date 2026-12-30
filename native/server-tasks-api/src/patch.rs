@@ -118,14 +118,7 @@ const REDIRECTED: &[(&str, &str)] = &[
     ("landingState", "l'esito del land lo scrive il sistema"),     // allow-italian
 ];
 
-/// The days since 1970-01-01 of a civil date.
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = y - i64::from(m <= 2);
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
-    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
-}
+use topics_server_js::days_from_civil;
 
 /// `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$` as `Date.parse` reads it
 /// (a day up to 31 rolls over, `24:00:00` is midnight); `None` otherwise.
@@ -257,10 +250,7 @@ impl Reader<'_> {
     }
 }
 
-/// `String.prototype.trim`: white space and line terminators, BOM included.
-pub(crate) fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
-}
+pub(crate) use topics_server_js::js_trim;
 
 /// Keys as `Object.entries` walks them: array indexes first, in order.
 fn js_entries(map: &Map<String, Value>) -> Vec<(&String, &Value)> {

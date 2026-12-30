@@ -62,17 +62,7 @@ fn json_from(stdout: &str, open: char) -> Option<Value> {
     serde_json::from_str(&text[text.find(open)?..]).ok()
 }
 
-/// `String(value)`.
-pub fn js_string(value: &Value) -> String {
-    match value {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|v| if v.is_null() { String::new() } else { js_string(v) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
+pub use topics_server_js::string as js_string;
 
 /// `Number(text)` when it is a safe integer.
 fn safe_integer(text: &str) -> Option<i64> {

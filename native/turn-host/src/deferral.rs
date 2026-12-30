@@ -193,16 +193,7 @@ pub fn tool_search_spec(deferred: &[&str]) -> Value {
     })
 }
 
-/// `String(x)` for the values a model writes.
-fn js_string(v: &Value) -> String {
-    match v {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        Value::Array(a) => a.iter().map(js_string).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-        other => other.to_string(),
-    }
-}
+use topics_server_js::string as js_string;
 
 /// `Number(x) || DEFAULT_RESULTS`, clamped to 1..=20, as `slice` truncates it.
 fn result_limit(v: &Value) -> usize {

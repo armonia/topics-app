@@ -54,15 +54,7 @@ pub fn decide_permission_paint(row: Option<&PaintRow>, tool_use_id: &str, tool_n
     decision
 }
 
-pub(crate) fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+pub(crate) use topics_server_js::truthy;
 
 /// The tool name on the row, what `allow_always` writes as the rule's pattern.
 pub fn tool_name_on_row(row: Option<&PaintRow>, tool_call_id: &str) -> Option<String> {

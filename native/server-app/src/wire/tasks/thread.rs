@@ -101,7 +101,7 @@ pub(super) fn agent_ask_in_thread(comments: &Value) -> Option<String> {
         if !is_thread_speech(row.kind.as_deref()) {
             continue;
         }
-        let who = comment_author_label(row.author.as_deref()).kind;
+        let who = comment_author_label(row.author.as_deref()).kind.as_str();
         if matches!(who, "system" | "dispatcher" | "verifier") {
             continue;
         }

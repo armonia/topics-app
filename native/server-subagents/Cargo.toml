@@ -7,6 +7,8 @@ license = "MIT"
 description = "Sub-agent routes of the Topics server: the native runtime over the rules of server-agents-around."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
 topics-server-agents-around = { path = "../server-agents-around" }
