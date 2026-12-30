@@ -94,12 +94,14 @@ const NO_SHELL = -1;
  * THE BAR IS READ AT REST. A blank browser pane used to open its tab's address
  * dropdown by itself, over the row the sweep is about to read; it now puts the
  * caret in the new-tab page's own field (TABSHEET-01), so nothing hangs off the
- * tab. That is asserted for a browser probe rather than assumed, once the
- * page's field has the caret: a surface that came back would be read as chrome.
+ * tab. That is asserted for a browser probe rather than assumed, once the pane
+ * has drawn what it shows: a surface that came back would be read as chrome.
  */
 async function labelsAtRest(page: Page, probe: string): Promise<void> {
   if (probe.startsWith("browser:")) {
-    await expect(page.getByTestId("browser-new-tab-input").first()).toBeVisible({ timeout: 15_000 });
+    // The probe has an address, and its page is a frame; a blank one has the field.
+    const drawn = page.locator('[data-browser-pane] iframe, [data-testid="browser-new-tab-input"]');
+    await expect(drawn.first()).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-testid="tab-sheet"], [data-testid="tab-address-field"]')).toHaveCount(0);
   }
 

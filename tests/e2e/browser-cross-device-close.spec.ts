@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { openTwoDevices, tabFor, closeTabViaX } from "./helpers/multi-client";
-import { resetPaneStore } from "./helpers/api-fixtures";
+import { resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 
@@ -84,7 +84,15 @@ test.describe("Cross-device browser tab close (tombstone eviction)", () => {
     const closePane = `browser:e2e-cdsheet-${stamp}`;
 
     const dev = await openTwoDevices(browser, {
-      seed: (request) => resetPaneStore(request, ["__dashboard__", closePane]),
+      // With an address: a blank page has a field of its own, and none on its tab.
+      seed: (request) => seedPaneStore(request, () => ({
+        panes: {
+          __dashboard__: { id: "__dashboard__", type: "dashboard", title: "", openedAt: stamp },
+          [closePane]: { id: closePane, type: "browser", title: "Listino", url: "https://negozio.test/listino", openedAt: stamp },
+        },
+        groups: { "group:default": { id: "group:default", paneIds: ["__dashboard__", closePane], splitRatio: 1, splitAxis: "horizontal" } },
+        projects: {}, groupOrder: ["group:default"], closedStack: [],
+      })),
     });
 
     try {
