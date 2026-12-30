@@ -1,0 +1,112 @@
+[
+  {
+    "component": "client/src/components/Chat/VoiceButton.tsx",
+    "widths": {
+      "375": "voice-phone-light.jpg",
+      "768": "voice-phone-dark.jpg",
+      "1440": "voice-wide-light.jpg",
+      "3440": "voice-wide-dark.jpg"
+    },
+    "reference": "The microphone and the recording row of the composer, before (left) and after (right), at 390 and 1440 px, light and dark: at rest, held, slid away, hands free. On a phone the text has a row of its own. Nothing here follows the window beyond a phone, so 768 and 3440 repeat the two themes."
+  },
+  {
+    "component": "client/src/components/Chat/RecordingBar.tsx",
+    "widths": {
+      "375": "voice-phone-light.jpg",
+      "768": "voice-phone-dark.jpg",
+      "1440": "voice-wide-light.jpg",
+      "3440": "voice-wide-dark.jpg"
+    },
+    "reference": "The microphone and the recording row of the composer, before (left) and after (right), at 390 and 1440 px, light and dark: at rest, held, slid away, hands free. On a phone the text has a row of its own. Nothing here follows the window beyond a phone, so 768 and 3440 repeat the two themes."
+  },
+  {
+    "component": "client/src/components/Shared/TabAddressField.tsx",
+    "widths": {
+      "375": "tab-phone-light.jpg",
+      "768": "tab-phone-dark.jpg",
+      "1440": "tab-wide-light.jpg",
+      "3440": "tab-wide-dark.jpg"
+    },
+    "reference": "A click on a browser tab writes in the tab itself. Before (left) and after (right), at 390 and 1440 px: no frame is drawn around the words, no neighbour is left cut in two, and the title row of the phone has one ground. The dark pictures show the same field on a page that does not answer. Its size follows the tab, not the window, so 768 and 3440 repeat the two themes."
+  },
+  {
+    "component": "client/src/components/Shared/TabPathFields.tsx",
+    "widths": {
+      "375": "tab-phone-light.jpg",
+      "768": "tab-phone-dark.jpg",
+      "1440": "tab-wide-light.jpg",
+      "3440": "tab-wide-dark.jpg"
+    },
+    "reference": "A click on a browser tab writes in the tab itself. Before (left) and after (right), at 390 and 1440 px: no frame is drawn around the words, no neighbour is left cut in two, and the title row of the phone has one ground. The dark pictures show the same field on a page that does not answer. Its size follows the tab, not the window, so 768 and 3440 repeat the two themes."
+  },
+  {
+    "component": "client/src/components/Shared/TabSheet.tsx",
+    "widths": {
+      "375": "tab-phone-light.jpg",
+      "768": "tab-phone-dark.jpg",
+      "1440": "tab-wide-light.jpg",
+      "3440": "tab-wide-dark.jpg"
+    },
+    "reference": "A click on a browser tab writes in the tab itself. Before (left) and after (right), at 390 and 1440 px: no frame is drawn around the words, no neighbour is left cut in two, and the title row of the phone has one ground. The dark pictures show the same field on a page that does not answer. Its size follows the tab, not the window, so 768 and 3440 repeat the two themes."
+  },
+  {
+    "component": "client/src/components/Shared/tabSheetStrip.tsx",
+    "widths": {
+      "375": "tab-phone-light.jpg",
+      "768": "tab-phone-dark.jpg",
+      "1440": "tab-wide-light.jpg",
+      "3440": "tab-wide-dark.jpg"
+    },
+    "reference": "A click on a browser tab writes in the tab itself. Before (left) and after (right), at 390 and 1440 px: no frame is drawn around the words, no neighbour is left cut in two, and the title row of the phone has one ground. The dark pictures show the same field on a page that does not answer. Its size follows the tab, not the window, so 768 and 3440 repeat the two themes."
+  },
+  {
+    "component": "client/src/components/Shared/useAddressRows.tsx",
+    "widths": {
+      "375": "tab-phone-light.jpg",
+      "768": "tab-phone-dark.jpg",
+      "1440": "tab-wide-light.jpg",
+      "3440": "tab-wide-dark.jpg"
+    },
+    "reference": "A click on a browser tab writes in the tab itself. Before (left) and after (right), at 390 and 1440 px: no frame is drawn around the words, no neighbour is left cut in two, and the title row of the phone has one ground. The dark pictures show the same field on a page that does not answer. Its size follows the tab, not the window, so 768 and 3440 repeat the two themes."
+  },
+  {
+    "component": "client/src/components/Shared/FolderTabWords.tsx",
+    "widths": {
+      "375": "tab-phone-light.jpg",
+      "768": "tab-phone-dark.jpg",
+      "1440": "tab-wide-light.jpg",
+      "3440": "tab-wide-dark.jpg"
+    },
+    "reference": "A click on a browser tab writes in the tab itself. Before (left) and after (right), at 390 and 1440 px: no frame is drawn around the words, no neighbour is left cut in two, and the title row of the phone has one ground. The dark pictures show the same field on a page that does not answer. Its size follows the tab, not the window, so 768 and 3440 repeat the two themes."
+  },
+  {
+    "component": "client/src/components/Chat/PreviousVersions.tsx",
+    "widths": {
+      "375": "report-phone.jpg",
+      "768": "report-phone-open.jpg",
+      "1440": "report-wide.jpg",
+      "3440": "report-wide.jpg"
+    },
+    "reference": "A report the agent wrote again: before (left) both versions one after the other, after (right) only the new one, and the picture at 768 shows the old one opened from the menu of the message. At 390 and 1440 px; the row does not follow the window beyond that."
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectFileRow.tsx",
+    "widths": {
+      "375": "files-phone-light.jpg",
+      "768": "files-phone-dark.jpg",
+      "1440": "files-wide-light.jpg",
+      "3440": "files-wide-dark.jpg"
+    },
+    "reference": "An open file is a row of its project in the column, like a chat and a process, at 390 and 1440 px, light and dark. The column has one width, so 768 and 3440 repeat the two themes."
+  },
+  {
+    "component": "client/src/components/Board/PhoneBoardHead.tsx",
+    "widths": {
+      "375": "board-phone-light.jpg",
+      "768": "board-phone-dark.jpg",
+      "1440": "board-wide-light.jpg",
+      "3440": "board-wide-dark.jpg"
+    },
+    "reference": "The board scrolled, before (left) and after (right), at 390 and 1440 px, light and dark: no card shows cut between the bar and the head of the columns, and nothing fades under the bar."
+  }
+]

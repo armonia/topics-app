@@ -60,7 +60,7 @@ import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRow
 import type { LiveFloor } from './transcriptDisclosure';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
 import { useSteadyTail, useTurnTail } from './useSteadyTail';
-import { BAND_OWN_PROPERTY, aboveChatNotice } from '../../lib/selectionStyles';
+import { CUT_BEHIND_FIELD, aboveChatNotice } from '../../lib/selectionStyles';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
 import { conversationViewKey } from '../../state/composerHandoff';
 import { useHiddenTurnReturn } from './useHiddenTurnReturn';
@@ -97,11 +97,7 @@ import { DropFilesOverlay } from './DropFilesOverlay';
  * there the same rows would come out again as slices of text. So the list is
  * cut on a line the field hides, one corner's radius above its lower edge.
  */
-const BEHIND_FIELD_PX = 16;
-const LIST_STYLE: CSSProperties = {
-  height: '100%',
-  clipPath: `inset(0 0 calc(var(${BAND_OWN_PROPERTY}, 0px) + max(var(--composer-gap), var(--sab) - var(--mobile-chrome-h, 0px)) + ${BEHIND_FIELD_PX}px))`,
-};
+const LIST_STYLE: CSSProperties = { height: '100%', clipPath: CUT_BEHIND_FIELD };
 const LIST_STYLE_NO_FIELD: CSSProperties = { height: '100%' };
 
 const ChatList = forwardRef<HTMLDivElement, ComponentProps<'div'>>(

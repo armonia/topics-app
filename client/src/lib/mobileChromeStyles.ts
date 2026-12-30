@@ -46,6 +46,10 @@ export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
  */
 export const BAND_OWN_PROPERTY = '--mobile-band-own-h';
 
+/** Where a list that runs under the composer is cut: one corner's radius above the field's lower edge, which hides the line. */
+const BEHIND_FIELD_PX = 16;
+export const CUT_BEHIND_FIELD = `inset(0 0 calc(var(${BAND_OWN_PROPERTY}, 0px) + max(var(--composer-gap), var(--sab) - var(--mobile-chrome-h, 0px)) + ${BEHIND_FIELD_PX}px))`;
+
 /**
  * The phone's notices («Reconnecting…», unsent messages) float above the
  * composer of the chat in front instead of taking room under it: reserved

@@ -6,6 +6,7 @@
 import { Mic } from 'lucide-react';
 import { shortcut } from '../../lib/shortcutLabel';
 import { useT } from '../../hooks/useT';
+import { PressArea } from '../../ui/primitives/Bare';
 import { COMPOSER_ICON_BUTTON } from './composerStyles';
 import type { useVoiceGesture } from './useVoiceGesture';
 
@@ -22,12 +23,11 @@ export function VoiceButton({ gesture }: { gesture: ReturnType<typeof useVoiceGe
   return (
     <>
       {latched && (
-        <button type="button" data-testid="composer-voice-cancel" onClick={cancel} className="relative z-30 h-8 coarse:h-11 px-3 rounded-lg text-compact font-medium text-app-text-secondary hover:text-app-text hover:bg-app-hover">
+        <PressArea data-testid="composer-voice-cancel" onClick={cancel} className="relative z-30 h-8 coarse:h-11 px-3 rounded-lg text-compact font-medium text-app-text-secondary hover:text-app-text hover:bg-app-hover">
           {tr('common.cancel')}
-        </button>
+        </PressArea>
       )}
-      <button
-        type="button"
+      <PressArea
         data-testid="composer-voice"
         data-voice-mode={mode}
         {...handlers}
@@ -43,7 +43,7 @@ export function VoiceButton({ gesture }: { gesture: ReturnType<typeof useVoiceGe
         aria-label={label}
       >
         {latched ? tr('chat.recording.stop') : <Mic size={16} />}
-      </button>
+      </PressArea>
     </>
   );
 }

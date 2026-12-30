@@ -56,6 +56,9 @@ export interface FieldSource {
   commit: (text: string) => void;
 }
 
+/** A line height with its unit: a bare number would be a multiple of the size. */
+const px = (n: number) => `${n}px`;
+
 export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClose }: {
   /** The tab, or the phone's title. */
   anchor: () => HTMLElement | null;
@@ -192,7 +195,7 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
               aria-hidden
               data-testid="tab-address-name"
               className="absolute truncate font-medium text-app-text-secondary"
-              style={{ left: place.name.left, top: place.name.top, width: place.name.width, height: place.name.height, fontSize: font.size, lineHeight: `${font.line}px` }}
+              style={{ left: place.name.left, top: place.name.top, width: place.name.width, height: place.name.height, fontSize: font.size, lineHeight: px(font.line) }}
             >
               {place.name.text}
             </span>
@@ -228,7 +231,7 @@ export function TabField({ anchor, panelRef, inputRef, source, onCommands, onClo
               height: place.text.height / scale,
               fontFamily: font.family,
               fontSize: font.size / scale,
-              lineHeight: `${font.line / scale}px`,
+              lineHeight: px(font.line / scale),
               letterSpacing: font.spacing,
               transform: scale === 1 ? undefined : `scale(${scale})`,
               transformOrigin: '0 0',
