@@ -176,7 +176,9 @@ describe("the places of heavy commands", () => {
     }
     expect([...states].sort()).toEqual([
       "cpu busy (n%)", "granted", "memory critical (n GB available)", "memory for n checks already taken (n GB available)", "memory low (n GB available)",
-      "n ahead in line", "n heavy commands already running",
+      "n ahead in line (cpu busy (n%))", "n ahead in line (memory critical (n GB available))",
+      "n ahead in line (memory for n checks already taken (n GB available))", "n ahead in line (memory low (n GB available))",
+      "n ahead in line (n heavy commands already running)", "n heavy commands already running",
     ]);
   });
 

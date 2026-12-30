@@ -80,13 +80,28 @@ export const HEAVY_SLOT_DEFAULTS: HeavySlotConfig = {
   waiterTtlMs: 45_000,
 };
 
+/**
+ * A simulator boot outlives its command (`services/simulator-boot.ts`): one
+ * boots at a time, and its place stays taken until the watch says it settled.
+ */
+export interface SimulatorHold {
+  isBoot: (label: string) => boolean;
+  /** `placeless`: the command runs without a place, after waiting too long or being stopped. */
+  start: (id: string, label: string, placeless?: boolean) => void;
+  /** The command that asked is over. */
+  ended: (id: string) => void;
+  booting: (id: string) => boolean;
+}
+
 export interface HeavySlotDeps {
   now: () => number;
   pressure: () => HeavyPressure;
   alive: (pid: number) => boolean;
+  simulators?: SimulatorHold;
 }
 
-interface Lease { id: string; label: string; pid: number | null; since: number; renewed: number }
+/** `ending`: the command is over and the simulator it booted still holds the place. */
+interface Lease { id: string; label: string; pid: number | null; since: number; renewed: number; ending?: true }
 interface Waiter { id: string; label: string; pid: number | null; since: number; polled: number; reason?: string }
 
 export type HeavySlotAnswer =
@@ -143,13 +158,28 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
     return n;
   }
 
+  const sim = deps.simulators;
+  /** A simulator boot behind another one: it waits, and lets the rest of the line pass. */
+  const behindSimulator = (label: string) => !!sim && sim.isBoot(label) && [...held.values()].some((l) => sim.isBoot(l.label));
+
+  /** Hands the place over to the simulator still booting. False when there is none. */
+  function leftToSimulator(l: Lease): boolean {
+    if (!sim?.isBoot(l.label)) return false;
+    sim.ended(l.id);
+    if (!sim.booting(l.id)) return false;
+    l.pid = null;
+    l.ending = true;
+    return true;
+  }
+
   function reap(): void {
     const t = deps.now();
     for (const [id, l] of held) {
       const dead = l.pid != null && !deps.alive(l.pid);
       // A lease with a pid lives as long as the pid does: a shell hook cannot renew.
       const lapsed = l.pid == null && t - l.renewed > cfg.leaseTtlMs;
-      if (dead || lapsed || t - l.since > cfg.maxRunMs) held.delete(id);
+      const gone = l.ending ? !sim!.booting(id) : (dead || lapsed) && !leftToSimulator(l);
+      if (gone || t - l.since > cfg.maxRunMs) held.delete(id);
     }
     for (let i = line.length - 1; i >= 0; i--) {
       const w = line[i]!;
@@ -160,11 +190,13 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
 
   /** Admit from the head of the line while the verdict says yes (FIFO). */
   function drain(): void {
-    while (line.length > 0) {
-      if (!admits(held.size, deps.pressure(), cfg, warming()).ok) return;
-      const w = line.shift()!;
+    for (;;) {
+      const next = line.findIndex((x) => !behindSimulator(x.label));
+      if (next < 0 || !admits(held.size, deps.pressure(), cfg, warming()).ok) return;
+      const w = line.splice(next, 1)[0]!;
       const t = deps.now();
       held.set(w.id, { id: w.id, label: w.label, pid: w.pid, since: t, renewed: t });
+      sim?.start(w.id, w.label);
       granted.set(w.id, { waitedMs: t - w.since, ...(w.reason && { reason: w.reason }) });
     }
   }
@@ -200,7 +232,7 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
       const head = admits(held.size, deps.pressure(), cfg, warming());
       const ahead = `${position - 1} ahead in line`;
       // Behind others, what holds the head is the real cause of the wait.
-      w.reason = position === 1 ? head.reason : head.ok ? ahead : `${ahead} (${head.reason})`;
+      w.reason = behindSimulator(w.label) ? "another simulator is booting" : position === 1 ? head.reason : head.ok ? ahead : `${ahead} (${head.reason})`;
       return { state: "waiting", id: w.id, position, reason: w.reason };
     },
     renew(id) {
@@ -212,8 +244,13 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
     release(id) {
       granted.delete(id);
       const i = line.findIndex((x) => x.id === id);
-      if (i >= 0) line.splice(i, 1);
-      const had = held.delete(id);
+      // Leaving the line without a place: the command may run all the same.
+      if (i >= 0) {
+        const [left] = line.splice(i, 1);
+        sim?.start(id, left!.label, true);
+      }
+      const l = held.get(id);
+      const had = !!l && (leftToSimulator(l) || held.delete(id));
       reap();
       drain();
       return had || i >= 0;
