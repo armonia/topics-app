@@ -214,3 +214,6 @@ pub fn handle(host: &dyn Host, request: &Request) -> Option<Response> {
         .or_else(|| media::route(host, request, route))?;
     Some(answer.unwrap_or_else(|refusal| refusal))
 }
+
+/// What `--native-selftest` of the server program reads.
+pub use topics_native::{git_head_commit_id, native_version};

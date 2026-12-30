@@ -13,7 +13,7 @@ export type NoticeTone = 'danger' | 'wait' | 'info';
 const URGENCY: readonly NoticeTone[] = ['danger', 'wait', 'info'];
 
 /** The sources, in the order they win a tie. */
-export const NOTICE_ORDER = ['degraded', 'link', 'hold', 'key', 'heat', 'plan', 'release', 'build'] as const;
+export const NOTICE_ORDER = ['degraded', 'server', 'link', 'hold', 'key', 'heat', 'plan', 'release', 'build'] as const;
 export type NoticeId = (typeof NOTICE_ORDER)[number];
 
 export interface NoticeEntry { id: NoticeId; tone: NoticeTone }
