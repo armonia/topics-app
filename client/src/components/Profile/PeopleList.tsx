@@ -5,6 +5,8 @@ import { peopleApi, type PersonSummary } from '@/lib/api';
 import { useT } from '@/hooks/useT';
 import { openPersonProfile } from '@/state/profileTarget';
 import { PersonAvatar } from './PersonAvatar';
+import type { ReadSource } from '@/lib/readState';
+import { NotRead } from '../Shared/NotRead';
 import { useCopyWithToast } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
 
@@ -21,8 +23,10 @@ import { WithObjectMenu } from '../Shared/WithObjectMenu';
  * itself: following somebody from a list must not also navigate away from the
  * list you are following them in.
  */
-export function PeopleList({ people, emptyText, testId }: {
+export function PeopleList({ people, source, emptyText, testId }: {
   people: PersonSummary[];
+  /** The read behind the list, when it has one of its own: nobody is said only once it came back. */
+  source?: ReadSource;
   /** What to say when there is nobody. Not an empty box: a sentence. */
   emptyText: string;
   testId: string;
@@ -41,6 +45,10 @@ export function PeopleList({ people, emptyText, testId }: {
       setFollows((s) => ({ ...s, [p.id]: current }));
     }
   }, [follows]);
+
+  if (source && source.state !== 'ok') {
+    return <div data-testid={`${testId}-${source.state}`}><NotRead source={source} testId={`${testId}-again`} /></div>;
+  }
 
   if (people.length === 0) {
     return <p data-testid={`${testId}-empty`} className="text-compact text-app-text-muted">{emptyText}</p>;
