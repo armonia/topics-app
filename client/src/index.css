@@ -4385,10 +4385,11 @@ html.native-frost:not(.dark) .chrome-glass {
  * from being read under the title. What goes by keeps its own edge. A wide blur over a thin colour (14px on 78%) spread
  * a dark block into a grey halo, which is a fade under the header by another road (30/12). 2px: WebKit scales the radius
  * with the display, and 4px is already a smear on Retina. */
-:root { --bar-veil: 94%; --bar-blur: blur(2px); --bar-ground: var(--bg); }
-/* Over the translucent window `--bg` lets the desktop through: a veil made of it would let the lines through too. */
-html.native-frost.dark { --bar-ground: hsl(224 26% 4.5%); }
-html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); }
+:root { --bar-veil: 94%; --bar-blur: blur(2px); --bar-ground: var(--bg); --bar-pane: var(--bg-surface); }
+/* Over the translucent window `--bg` lets the desktop through: a veil made of it would let the lines through too, so it
+ * is the same colour whole. The panes have no ground of their own there: one in the surface's white was a slab. */
+html.native-frost.dark { --bar-ground: hsl(224 26% 4.5%); --bar-pane: var(--bar-ground); }
+html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(--bar-ground); }
 
 /* NOTA (19/08): questo blocco e' stato rimesso dopo che una card l'aveva
  * ribaltato. La card chiedeva PIU' trasparenza — «la topbar dovrebbe essere
@@ -4659,7 +4660,7 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); }
   z-index: 2;
   height: var(--head-h);
   margin-top: var(--chat-gutter, 0px);
-  background-color: color-mix(in srgb, var(--bg-surface) var(--bar-veil), transparent);
+  background-color: color-mix(in srgb, var(--bar-pane) var(--bar-veil), transparent);
   -webkit-backdrop-filter: var(--bar-blur);
   backdrop-filter: var(--bar-blur);
 }
@@ -4748,7 +4749,7 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); }
   z-index: 19;
   pointer-events: none;
   opacity: 0;
-  background-color: color-mix(in srgb, var(--bg-surface) var(--bar-veil), transparent);
+  background-color: color-mix(in srgb, var(--bar-pane) var(--bar-veil), transparent);
   -webkit-backdrop-filter: var(--bar-blur);
   backdrop-filter: var(--bar-blur);
   transition: opacity 120ms ease;
@@ -4765,7 +4766,7 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); }
  * commands beside them get one too, while something passes behind. */
 [data-command-row='strip'] .strip-commands { border-radius: 8px; transition: background-color 120ms ease; }
 [data-content-under] > .pane-chrome-bar [data-command-row='strip'] .strip-commands:not(:empty) {
-  background-color: color-mix(in srgb, var(--bg-surface) var(--bar-veil), transparent);
+  background-color: color-mix(in srgb, var(--bar-pane) var(--bar-veil), transparent);
   -webkit-backdrop-filter: var(--bar-blur);
   backdrop-filter: var(--bar-blur);
 }
@@ -5999,7 +6000,7 @@ details[open] > :not(summary) {
   .board-phone-head ~ .under-chrome-aside,
   .board-phone-head ~ * .under-chrome-aside { margin-top: var(--chrome-bar-h, 0px); }
   [data-content-under] .board-phone-head {
-    background-color: color-mix(in srgb, var(--bg-surface) var(--bar-veil), transparent);
+    background-color: color-mix(in srgb, var(--bar-pane) var(--bar-veil), transparent);
     -webkit-backdrop-filter: var(--bar-blur);
     backdrop-filter: var(--bar-blur);
   }
