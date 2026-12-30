@@ -170,7 +170,7 @@ export interface TasksRouterOpts {
   /** Reads the checks the PR of a branch shows now; the real `gh` read by default. Tests inject it. */
   readPrChecksNow?: (cwd: string, branch: string) => Promise<import("../services/pr-checks-reread").PrChecksNow>;
   /** Replaces the scheduled review's own doors (checkout and tests, the reviewer model, git proofs); absent = the real ones. */
-  scheduledReviewDoors?: Partial<Pick<ScheduledReviewDeps, "inspect" | "sense" | "falseMainClaims" | "onMain" | "diffChunks">> & {
+  scheduledReviewDoors?: Partial<Pick<ScheduledReviewDeps, "inspect" | "sense" | "falseMainClaims" | "onMain" | "outsideMain" | "diffChunks">> & {
     /** The read of the PR body and the model call inside the real `sense` door. */
     prBody?: (repoPath: string, branch: string) => Promise<string | null>;
     runSense?: (prompt: string, model: string, cwd: string, nonce: string) => Promise<import("../services/scheduled-review").SenseVerdict>;

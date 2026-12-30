@@ -4,7 +4,7 @@
  *
  * Always there: the Dashboard and the usage per project exist without the hub
  * too. Where the hub is, its tail says today's Claude tokens and their share
- * of an account's week, read once when the menu opens from the server's sum (cached a
+ * of an account's week (only the tokens where no quota was read), read once when the menu opens from the server's sum (cached a
  * minute there, a few kilobytes here).
  */
 import { useEffect, useState } from 'react';
@@ -13,18 +13,18 @@ import { readJson } from '@/lib/readJson';
 import { useHubEverRead } from '@/state/hubLive';
 import { useMobile } from '@/hooks/useMobile';
 import { useLocale, useT } from '@/hooks/useT';
-import { useQuotaShare } from '@/state/quotaRate';
+import { useQuotaRate, useQuotaShare } from '@/state/quotaRate';
 import { menuRowClass } from './menuRow';
 
-/** Today's tokens and share of the week as the tail says them; null when the proxy did not answer. */
-function todayTail(usage: unknown, quotaOf: (usd: number) => string, locale: string, tr: ReturnType<typeof useT>): string | null {
+/** Today's tokens and share of the week as the tail says them; null when the proxy did not answer. `quotaOf` null: no quota was read. */
+function todayTail(usage: unknown, quotaOf: ((usd: number) => string) | null, locale: string, tr: ReturnType<typeof useT>): string | null {
   const totals = (usage as { totals?: { tokens?: unknown; listUsd?: unknown } } | null)?.totals;
   if (!totals || typeof totals.tokens !== 'number' || typeof totals.listUsd !== 'number') return null;
   const displayLocale = locale === 'it' ? 'it-IT' : 'en-US';
   // «4,2 M», as the Dashboard writes it: Intl's compact form says «Mln» in Italian.
   const n = totals.tokens;
   const tokens = n >= 1e6 ? `${(n / 1e6).toLocaleString(displayLocale, { maximumFractionDigits: n >= 1e8 ? 0 : 1 })} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(Math.round(n));
-  return tr('usage.todayTail', { tokens, share: quotaOf(totals.listUsd) });
+  return quotaOf ? tr('usage.todayTail', { tokens, share: quotaOf(totals.listUsd) }) : tr('usage.todayTokens', { tokens });
 }
 
 export function UsageRow({ onClose }: { onClose: () => void }) {
@@ -32,7 +32,8 @@ export function UsageRow({ onClose }: { onClose: () => void }) {
   const locale = useLocale();
   const { isMobile } = useMobile();
   const present = useHubEverRead();
-  const quotaOf = useQuotaShare();
+  const share = useQuotaShare();
+  const quotaOf = useQuotaRate() === null ? null : share;
   const [reads, setReads] = useState<{ usage: unknown } | null>(null);
   useEffect(() => {
     if (!present) return;

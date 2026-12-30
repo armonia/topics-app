@@ -226,6 +226,7 @@ export function readReviewPlaces(db: Database, rows: readonly ReviewRow[], batch
       checksQueued: checksState !== "running" && signals?.checksQueued(asked) === true,
       redGoesBack: !!red && (red.bounce || (!!red.exhausted && b.covers)),
       reviewerComes: reviewerComes(r, b, own, owners, labels.some((l) => l.label === "invisibile"), delegated, now),
+      waitsOnOwner: waits !== null,
       leftToPerson: waits === "" || same(own.personLookCommit, commit) || same(r.ai_review_person_commit, commit),
       conflicting: same(own.conflictCommit, commit), conflictStuck: same(own.conflictStuckCommit, commit),
       mainRed, landFailed: !mainRed && signals?.landFell(asked) === true,

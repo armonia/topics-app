@@ -43,6 +43,7 @@ import {
 import { mockHistoryWithMedia } from "./helpers/sse-helpers";
 import { reachVersionChip } from "./helpers/open-version-chip";
 import { E2E_BASE } from "./helpers/test-server";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -197,7 +198,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
   test("MOTION-04m: the sidebar user menu (profile card)", async ({ page }) => {
     await ready(page);
     await watch(page, '[data-testid="profile-menu"]');
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     await expect(page.getByTestId("profile-menu")).toBeVisible();
     await expectEntrance(page, "user menu", POPOVER_MAX_MS, COMPOSITOR_PROPS);
     await page.keyboard.press("Escape");
@@ -207,7 +208,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
 
   test("MOTION-04n: a level of the user menu (the version row)", async ({ page }) => {
     await ready(page);
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     await expect(page.getByTestId("profile-menu")).toBeVisible();
     await watch(page, '[data-testid="menu-version-menu"]');
     await page.getByTestId("menu-version").click();
@@ -377,14 +378,14 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     }
   });
 
-  test("an empty browser pane's address sheet", async ({ page, request }) => {
+  test("an empty browser pane's command sheet", async ({ page, request }) => {
     await resetPaneStore(request, [`browser:motion-${Date.now()}`]);
     try {
       await installRecorder(page);
       await goToApp(page);
       await expect(page.getByTestId("browser-new-tab-input")).toBeVisible({ timeout: 15_000 });
       await watch(page, '[data-testid="tab-sheet"]');
-      await page.locator('[data-testid^="pane-tab-browser:"]').first().getByTestId("pane-tab-label").click();
+      await page.locator('[data-testid^="pane-tab-browser:"]').first().click({ button: "right" });
       const sheet = page.getByTestId("tab-sheet");
       await expect(sheet).toBeVisible({ timeout: 15_000 });
       await expectEntrance(page, "tab sheet", POPOVER_MAX_MS, COMPOSITOR_PROPS);

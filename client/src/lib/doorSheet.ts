@@ -1,4 +1,4 @@
-import type { CSSProperties, UIEvent } from 'react';
+import type { CSSProperties } from 'react';
 import { useMobile } from '../hooks/useMobile';
 import { raggioSchermo } from './safeAreaArc';
 import { MOBILE_BAR_STEP } from './selectionStyles';
@@ -23,7 +23,8 @@ export function useDoorSheetRadius(): number {
   return Math.max(DOOR_SHEET_TOP_RADIUS, display - DOOR_SHEET_INSET);
 }
 
-/** The sheet's box: inset from the glass, concentric bottom corners, last row clear of the home indicator. */
+/** The sheet's box: inset from the glass, concentric bottom corners, last row clear of the home indicator
+ *  (`--door-foot`: a padding for what stands still, a last box inside what scrolls, `.door-sheet-scroll`). */
 export function doorSheetBox(bottomRadius: number): CSSProperties {
   return {
     top: `calc(var(--visible-top) + ${DOOR_SHEET_TOP})`,
@@ -31,14 +32,7 @@ export function doorSheetBox(bottomRadius: number): CSSProperties {
     left: `max(var(--sal, 0px), ${DOOR_SHEET_INSET}px)`,
     right: `max(var(--sar, 0px), ${DOOR_SHEET_INSET}px)`,
     borderRadius: `${DOOR_SHEET_TOP_RADIUS}px ${DOOR_SHEET_TOP_RADIUS}px ${bottomRadius}px ${bottomRadius}px`,
-    paddingBottom: `max(calc(var(--sab, 0px) - ${DOOR_SHEET_INSET}px), 0px)`,
+    ['--door-foot' as string]: `max(calc(var(--sab, 0px) - ${DOOR_SHEET_INSET}px), 0px)`,
+    paddingBottom: 'var(--door-foot)',
   };
 }
-
-/** A door sheet's scroller rests below its header, not under it: at the top
- *  the first row is fully opaque, and the fade under the header appears only
- *  once something has scrolled beneath it (`.edge-fade[data-at-top]`). */
-export const atTopAttrs = {
-  'data-at-top': '',
-  onScroll: (e: UIEvent<HTMLElement>) => e.currentTarget.toggleAttribute('data-at-top', e.currentTarget.scrollTop <= 0),
-};

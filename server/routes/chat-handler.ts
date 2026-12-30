@@ -34,7 +34,8 @@ import { messageQuotaField } from "../usage/project-quota";
 export function createStreamHandler(turn: ChatTurnScope): void {
   const { SAVE_INTERVAL, addToolCallToLastMessage, appendTextBlock, appendThinkingBlock, appendToolBlock, blocks, broadcastToAll, broadcastToTopicSubscribers, broadcastTurnFrame, browserNavigatedTopics, browserService, controlDispatchDeps, ctx, deps, detectLocalhostAutoNav, finalizeStream, findToolBlock, globalOrchestrator, humanWait, inheritsOpenCompaction, late, liveCalls, markToolExecuting, matchedTopic, overrideModel, ownMirrored, ownRow, ownStream, partialMsg, persistTurnBody, priorToolTimes, providerSignalsExecStart, resetStreamTimer, rowOfFrame, sessionKey, settleTrackedTool, spawnedModel, sseToolCallDelta, trackBackgroundShell, trackedToolCallIds, undoInlineMarkAfterFailedTurn, updateBlockTool, updateLastMessage, updateStreamActivity, updateStreamContent, updateToolCallFields, updateToolCallResult, watchSessionForSubagents, writeSSE, writeToolResultSSE } = turn;
   // The owed answers this turn carries reach the model with it: its first event settles them (`lib/answer-relay.ts`).
-  const heardCarry = turn.carry ? () => { if (turn.carry) deps.answerRelay?.heard(turn.carry); } : null;
+  // The same event confirms the waiting messages it holds.
+  const heardCarry = turn.carry || turn.batch ? () => { turn.batch?.confirm(); if (turn.carry) deps.answerRelay?.heard(turn.carry); } : null;
   const handler: StreamHandler = onFirstModelEvent(guardFinalizedTurn({
     onTextDelta: (text: string, _fullText: string) => {
       resetStreamTimer();

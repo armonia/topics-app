@@ -12,6 +12,7 @@
  * NOSTRIP-03  the same holds with the board in front
  */
 import { test, expect, type Page } from "@playwright/test";
+import { openPhoneColumn } from "./helpers/phone-column";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
@@ -44,14 +45,13 @@ test.afterAll(async ({ request }) => {
 
 /** Opens the app with the drawer COLLAPSED, the state a phone surface is read in
  *  and the only one where the strip would be visible. The wait anchor is the
- *  bottom row, not the pane title: the title is new, and waiting on it would
- *  fail the test on the anchor instead of on the strip. */
+ *  button that opens the column: a chat has no bottom row (MOBILE-CHROME-17), and
+ *  waiting on the title would fail the test on the anchor instead of on the strip. */
 async function openApp(page: Page): Promise<void> {
   await page.addInitScript(() => {
     try { localStorage.setItem("topics-mobile-drawer-collapsed", "1"); } catch { /* private mode */ }
   });
   await page.goto(BASE);
-  await expect(page.locator('[data-testid="mobile-chrome-bar"]')).toBeVisible({ timeout: 15000 });
   await expect(page.locator(DRAWER_TOGGLE).first()).toBeVisible({ timeout: 15000 });
 }
 
@@ -93,6 +93,7 @@ test.describe.serial("The phone, without the tab strip", () => {
     test.info().annotations.push({ type: "spec", description: "NOSTRIP-03" });
     await openApp(page);
 
+    await openPhoneColumn(page);
     await page.locator(BOARD).first().click();
     await expect(page.locator('[data-testid="kanban-board"]').first())
       .toBeVisible({ timeout: 15000 });

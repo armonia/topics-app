@@ -23,6 +23,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { startFakeHub } from "./helpers/fake-hub";
 import { canonicalTmpRoot, E2E_BASE } from "./helpers/test-server";
@@ -231,7 +232,7 @@ test.describe("Without the hub, no trace", () => {
       await expect.poll(async () => (await hubLive(request)).pace?.data !== undefined, { timeout: 20_000 }).toBe(true);
       const errors = collectErrors(page);
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await expect(page.getByTestId("project-toggle-acme-web")).toBeVisible({ timeout: 20_000 });
       await expectNoHubTrace(page);
       await page.screenshot({ path: testInfo.outputPath("vero-via-sistema-piccolo-telefono.png") });
@@ -251,7 +252,7 @@ test.describe("Without the hub, no trace", () => {
     try {
       const errors = collectErrors(page);
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await expectNoHubTrace(page);
       await page.screenshot({ path: testInfo.outputPath("vero-via-sistema-piccolo-senza-hub-telefono.png") });
       expect(errors).toEqual([]);

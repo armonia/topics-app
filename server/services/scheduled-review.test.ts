@@ -30,6 +30,7 @@ function harness(report: InspectionReport, files: string[] = ["server/a.ts", "se
     inspect: async () => report,
     falseMainClaims: async () => [],
     onMain: async () => false,
+    outsideMain: async () => null,
     bouncedBefore: () => null,
     sense: async (): Promise<SenseVerdict> => ({ kind: "ok", note: "does what the card asks" }),
     turnIsLive: () => false,

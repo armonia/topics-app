@@ -76,7 +76,7 @@ const CHANNEL_AUTHOR = "<messaggio da="; // allow-italian: the tag the channels 
 
 /**
  * Who opened a `user` row, for the verdict: the person, the end-of-work turn the
- * install declared, a resume that continues the turn before it, or news of any
+ * install declared, a row the turn before it took in (a resume, a steered message), or news of any
  * other kind (a wake, a goal's or another hook's turn, an agent's message).
  */
 type Opener = "person" | "end-of-work" | "continued" | "news";
@@ -84,6 +84,8 @@ type Opener = "person" | "end-of-work" | "continued" | "news";
 export function openerOf(content: string | null, blocks: string | null): Opener {
   let marks: Array<{ kind?: unknown; byPerson?: unknown; endOfWork?: unknown }> = [];
   try { const v: unknown = JSON.parse(blocks ?? "[]"); if (Array.isArray(v)) marks = v; } catch { /* unreadable marks claim nothing: the person's */ }
+  // Read by the turn it joined (CHAT-QUEUE-08), though written after that turn's row.
+  if (marks.some((b) => b?.kind === "steered")) return "continued";
   const nudge = marks.find((b) => b?.kind === "hook-nudge");
   if (nudge) return nudge.byPerson ? "person" : nudge.endOfWork === true ? "end-of-work" : "news";
   if (marks.some((b) => b?.kind === "dispatched-envelope") && content?.includes(CHANNEL_AUTHOR)) return "person";

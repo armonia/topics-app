@@ -21,10 +21,20 @@
  * find out it was identical. See `persistBuckets` and STORAGE-WAL-01.
  */
 import type { Topic } from '../types';
-import type { ThrottledWriter } from '../lib/throttledLocalWrite';
+import { createThrottledLocalWriter, type ThrottledWriter, type ThrottledWriterOptions, type WriterStorage } from '../lib/throttledLocalWrite';
 
 /** The live topics, as the first frame reads them. */
 export const LIVE_CACHE_KEY = 'topics-cache';
+/** The live topics that differ from the full copy above, and the ids gone from it. */
+export const LIVE_DELTA_KEY = 'topics-cache-delta';
+/**
+ * Once a minute, after an immediate first write. Measured on 30/12/2026: with
+ * agents at work every 2 s window carried a real change, and 41 rewrites of a
+ * 1.2 MB `topics-cache` were 57% of a 710 MB journal. Page hide still flushes.
+ */
+export const TOPICS_CACHE_WINDOW_MS = 60_000;
+/** Past this share of the whole map, the delta is folded into a new full copy. */
+const DELTA_MAX_SHARE = 0.2;
 /** Legacy: the archived topics were cached here until the cache was dropped. Only removed now. */
 export const ARCHIVED_CACHE_KEY = 'topics-archived-cache';
 
@@ -144,6 +154,55 @@ function parseMap(raw: string | null): Record<string, Topic> | null {
   return null;
 }
 
+interface Delta { set: Record<string, Topic>; gone: string[] }
+
+/** The full copy with the delta on top: the live topics as last written. */
+function readLiveMap(storage: Pick<Storage, 'getItem'>): Record<string, Topic> | null {
+  const map = parseMap(storage.getItem(LIVE_CACHE_KEY));
+  if (!map) return null;
+  const delta = parseMap(storage.getItem(LIVE_DELTA_KEY)) as Partial<Delta> | null;
+  if (!delta) return map;
+  Object.assign(map, delta.set);
+  for (const id of delta.gone ?? []) delete map[id];
+  return map;
+}
+
+/**
+ * Store the live map as "what changed since the full copy". The full copy is
+ * read back from storage, not remembered: other windows write the same keys.
+ */
+function storeLiveMap(storage: WriterStorage, json: string): void {
+  const base = parseMap(storage.getItem(LIVE_CACHE_KEY));
+  if (base) {
+    const next = JSON.parse(json) as Record<string, Topic>;
+    const delta: Delta = { set: {}, gone: Object.keys(base).filter((id) => !(id in next)) };
+    for (const [id, topic] of Object.entries(next)) {
+      if (JSON.stringify(base[id]) !== JSON.stringify(topic)) delta.set[id] = topic;
+    }
+    const out = JSON.stringify(delta);
+    if (out.length <= json.length * DELTA_MAX_SHARE) {
+      if (storage.getItem(LIVE_DELTA_KEY) !== out) storage.setItem(LIVE_DELTA_KEY, out);
+      return;
+    }
+  }
+  // Delta emptied first: if the full write fails, an older copy stays, never a mixed one.
+  if (storage.getItem(LIVE_DELTA_KEY) !== null) storage.setItem(LIVE_DELTA_KEY, '{}');
+  storage.setItem(LIVE_CACHE_KEY, json);
+}
+
+/** The writer of the live topics cache. The options are for the tests. */
+export function createTopicsCacheWriter(
+  opts: Pick<ThrottledWriterOptions, 'storage' | 'schedule' | 'cancel'> = {},
+): ThrottledWriter {
+  return createThrottledLocalWriter({
+    ...opts,
+    key: LIVE_CACHE_KEY,
+    debounceMs: TOPICS_CACHE_WINDOW_MS,
+    firstWriteImmediate: true,
+    store: storeLiveMap,
+  });
+}
+
 /**
  * The cache as the first frame reads it. Each entry goes where its flag says:
  * a `topics-cache` written before the split still carries archived topics, and
@@ -151,7 +210,7 @@ function parseMap(raw: string | null): Record<string, Topic> | null {
  */
 export function readTopicCaches(storage: Pick<Storage, 'getItem'>): TopicBuckets {
   let out = emptyBuckets();
-  const map = parseMap(storage.getItem(LIVE_CACHE_KEY));
+  const map = readLiveMap(storage);
   if (map) out = upsertTopics(out, Object.values(map));
   return out;
 }
@@ -168,7 +227,9 @@ export function persistBuckets(
   liveKnown: boolean,
 ): void {
   if (prev && prev.live === next.live) return;
-  if (!liveKnown && Object.keys(next.live).length === 0) return;
+  // The first frame is what was just read from the cache: writing it back would
+  // spend the immediate write, and leave the server's answer waiting a window.
+  if (!liveKnown && (!prev || Object.keys(next.live).length === 0)) return;
   const map = next.live;
   writer.write(() => JSON.stringify(map));
 }

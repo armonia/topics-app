@@ -194,12 +194,17 @@ pub struct CardLife {
     pub completed_at: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UnpushedVerdict {
     OnMain,
+    /// The delivery is on main, this commit of its still open branch is not.
+    MoreOnBranch(String),
     NotOnMain,
     Unknown,
 }
+
+/// (id, delivery commit, delivery branch of a card not done yet).
+pub type UnpushedCardAsked = (String, Option<String>, Option<String>);
 
 /// `MergedPrCandidate` of `merged-pr-settle.ts`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -237,8 +242,8 @@ pub trait BootPasses: Send + Sync {
     fn sweep_finished_branches(&self, repos: &[String], pause: std::time::Duration);
     /// `sweepUnpushedMains`: one result per repository pushed, `Err` with the refusal.
     fn push_unpushed_mains(&self, repos: &[String], pause: std::time::Duration, on_pushed: OnPushed<'_>) -> Vec<(String, Result<(), String>)>;
-    /// `isOnPublishedMain` for each card (id, delivery commit), in order.
-    fn judge_unpushed(&self, repo: &str, cards: &[(String, Option<String>)]) -> Result<Vec<UnpushedVerdict>, String>;
+    /// `isOnPublishedMain` for each card, in order, and the whole branch of one not done yet.
+    fn judge_unpushed(&self, repo: &str, cards: &[UnpushedCardAsked]) -> Result<Vec<UnpushedVerdict>, String>;
     /// `settleMergedPullRequests` that closes with `closeCardMergedOnGithub`; `closed` after each.
     fn settle_merged(&self, cards: &[MergedCard], closed: &mut dyn FnMut(&MergedCard));
     /// `broadcastToAll`.

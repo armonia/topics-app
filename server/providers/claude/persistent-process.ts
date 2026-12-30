@@ -281,6 +281,8 @@ export interface PersistentProcess {
    *  timeout). Only affects the exit log label so a watchdog kill is never
    *  misread as the human pressing stop. */
   abortReason?: AbortReason;
+  /** The send that listens to what the CLI says of the lines steered into its turn. */
+  steering?: import("./steering").TurnSteering;
   /** Set when a `--resume` failed because the session is gone (we've already
    *  forgotten it, next spawn is fresh). The turn can't finish, but it's a
    *  recoverable reset — onSessionClosed surfaces a clear "resend" note instead

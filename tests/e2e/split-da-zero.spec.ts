@@ -22,6 +22,7 @@ import { projectRow } from "./helpers/project-row";
 import { restDragAt } from "./helpers/rest-drag";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 // The tabs at the side, the default a person gets: the suite runs with both
@@ -34,7 +35,7 @@ const cells = (page: Page) => page.locator("[data-split-card]");
 const TITLE = '[data-testid="cell-title-tab"] [role="tab"]';
 const row = (page: Page, name: string) => page.locator(`[role="treeitem"][aria-label="${name}"]`).first();
 
-/** The row menu's Layout level, then one side. */
+/** The Layout level of the row's menu, then one side. */
 async function openBeside(page: Page, name: string, side: RegExp): Promise<void> {
   await row(page, name).click({ button: "right" });
   await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
@@ -735,7 +736,7 @@ test.describe("split, from zero", () => {
         return { island: m.island?.ground !== NONE, header: m.header?.ground };
       }, { timeout: 5_000 }).toEqual({ island: true, header: NONE });
       await processes.click();
-      await page.getByTestId("identity-me-profile").click();
+      await pressUserCard(page.getByTestId("identity-me-profile"));
       await page.mouse.move(900, 500);
       await expect.poll(async () => (await measure()).me?.ground, { timeout: 5_000 }).not.toBe(NONE);
       // The menu is lazy: an Escape sent before it mounts is lost, and the

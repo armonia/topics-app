@@ -1,11 +1,10 @@
 /**
- * LA FASCIA DIETRO IL COMPOSER NON CONTIENE MAI INCHIOSTRO.
+ * BEHIND THE FIELD THE TEXT PASSES, AND IT IS NEVER READ THERE (CHAT-LAYOUT-01).
  *
- * Il composer galleggia sopra il trascritto e i messaggi ci scorrono dietro: è
- * il punto dell'overlay. Il difetto segnalato da telefono era il BORDO — la
- * riga che entrava sotto la scatola opaca veniva tagliata di netto e restava lì
- * mezza, illeggibile. Ora l'inchiostro si spegne prima di arrivarci
- * (MessageList, `INK_FADE_RAMP_PX`).
+ * The composer floats over the transcript with a ground of its own: a row goes
+ * behind it whole, nothing fades (30/12). What must never happen is the row
+ * showing through the field, or coming out again under it, in the margin or in
+ * the home indicator's band (MessageList, `BEHIND_FIELD_PX`).
  *
  * COME SI MISURA, e perché non con `getBoundingClientRect`. La domanda non è
  * dove stanno le SCATOLE — quelle si sovrappongono per costruzione, il testo
@@ -144,7 +143,7 @@ test.describe("Chat — la fascia dietro il composer resta senza inchiostro", ()
     await resetPaneStore(request, [topicId]);
   });
 
-  test("INK-BAND-01: a 390px nessun testo dipinge dietro l'input, a nessuna posizione di scroll", async ({ page }) => {
+  test("INK-BAND-01: a 390px nessun testo si legge dentro il campo o sotto di lui, a nessuna posizione di scroll", async ({ page }) => {
 
     test.info().annotations.push({ type: "spec", description: "CHAT-LAYOUT-01" });
     // Si naviga da desktop e si stringe DOPO: sotto i 768 la sidebar è un
@@ -156,27 +155,23 @@ test.describe("Chat — la fascia dietro il composer resta senza inchiostro", ()
     await page.setViewportSize(PHONE);
     await waitForLayoutSettled(page);
 
-    const area = page.getByTestId("chat-input-area").first();
-    await expect(area).toBeVisible();
-    const box = (await area.boundingBox())!;
-    // La fascia: dal bordo superiore dell'area di input fino in fondo allo
-    // schermo. Arrotondata per DIFETTO verso l'alto di 1px non si fa: si parte
-    // esattamente dal bordo, che è il tetto dichiarato.
-    const band = {
-      x: 0,
-      y: Math.ceil(box.y),
-      width: PHONE.width,
-      height: Math.floor(PHONE.height - box.y),
-    };
-    expect(band.height, "la fascia deve esistere: senza composer misurato non c'è niente da provare").toBeGreaterThan(40);
+    const field = page.getByTestId("composer-card").first();
+    await expect(field).toBeVisible();
+    const box = (await field.boundingBox())!;
+    // Two boxes: the field between its rounded corners, where it is opaque, and
+    // everything under it as far as the glass, the whole width of the screen.
+    const foot = Math.floor(box.y + box.height);
+    const inside = { x: Math.ceil(box.x) + 16, y: Math.ceil(box.y) + 1, width: Math.floor(box.width) - 32, height: Math.floor(box.height) - 2 };
+    const below = { x: 0, y: foot + 1, width: PHONE.width, height: PHONE.height - foot - 1 };
+    expect(inside.height, "without a measured field there is nothing to prove").toBeGreaterThan(30);
 
     // IL TESTIMONE: la striscia SOPRA la fascia. Serve a rendere falsificabile
     // tutto il resto — se lì non cambia niente vuol dire che il trascritto non
     // si è mosso, e allora una fascia pulita non prova nulla.
-    const testimone = { x: 0, y: Math.max(0, band.y - 80), width: PHONE.width, height: 80 };
+    const testimone = { x: 0, y: Math.max(0, inside.y - 80), width: PHONE.width, height: 80 };
 
     await scrollToBottom(page);
-    const rest = await page.screenshot({ clip: band });
+    const rest = [await page.screenshot({ clip: inside }), below.height > 0 ? await page.screenshot({ clip: below }) : null] as const;
     const restAbove = await page.screenshot({ clip: testimone });
 
     // Quattro posizioni: quel che rompe non è "scrollare", è dove si FERMA la
@@ -193,13 +188,12 @@ test.describe("Chat — la fascia dietro il composer resta senza inchiostro", ()
           `quindi la misura sotto non potrebbe fallire`,
       ).toBeGreaterThan(0);
 
-      const shot = await page.screenshot({ clip: band });
-      const diff = await diffBand(page, rest, shot, band.width, band.height);
-      expect(
-        diff,
-        `scroll di ${dy}px: nella fascia dietro l'input è comparsa pittura che da fermo non c'era ` +
-          `(${diff.changed} pixel su ${diff.total}, il più forte a y=${diff.worst?.y} dal bordo del composer)`,
-      ).toMatchObject({ changed: 0 });
+      for (const [i, clip] of [inside, below].entries()) {
+        const before = rest[i];
+        if (!before) continue;
+        const diff = await diffBand(page, before, await page.screenshot({ clip }), clip.width, clip.height);
+        expect(diff, `scrolled by ${dy}px, ${i === 0 ? "through the field" : "under the field"}: ${diff.changed} pixels of ${diff.total} changed, the worst at y=${diff.worst?.y}`).toMatchObject({ changed: 0 });
+      }
     }
   });
 });

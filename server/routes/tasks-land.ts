@@ -43,7 +43,7 @@ import { wireReviewSignals } from "./tasks-review-signals";
 import { VERDICT_REVIEW_MINUTES } from "../../shared/review-place-field";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
-import { settleIfAlreadyLanded } from "./tasks-land-proof";
+import { restReason, settleIfAlreadyLanded, staysOpenNote } from "./tasks-land-proof";
 import { WORK_UNCLEAR, workOnPublishedMain, workTakenBackNote } from "../services/work-on-main";
 import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow, mergeVerdictStands, judgedWithNothingToLand, judgedCommitTag, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -56,6 +56,7 @@ import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, readCardVerdict, deliveryClaimWords, deliveryDiff, deliveryPrBody, earlierSendBack, prMark, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
 import { cardWorkDirs } from "../services/card-work-dirs";
 import { cardOriginLost, cardRequestSources } from "../services/request-audit";
+import { waitsLine } from "../../shared/waits-on-person"; import { resolveOwnerNames } from "../services/app-settings";
 import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
 import { isReconcilerOn } from "../services/bounce-rounds"; import { inCiPhase, MAX_SENSE_TEXT, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
@@ -216,8 +217,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   };
   const reviewerRuns = (projectId: string): boolean => scheduledMinutes(projectId) > 0 || isReconcilerOn(db, projectId);
   /** A card as the automatic land judges it: with who does each of its steps. */
-  const withOwners = <T extends { id: string; projectId: string }>(task: T) =>
-    ({ ...task, ...landOwners(db, task.id, svc.getBoardSettings(task.projectId).dispatchAutoMerge) });
+  const withOwners = <T extends { id: string; projectId: string; description?: string | null }>(task: T) =>
+    ({ ...task, waitsOnOwner: waitsLine(task.description, resolveOwnerNames()) !== null, ...landOwners(db, task.id, svc.getBoardSettings(task.projectId).dispatchAutoMerge) });
   /** The independent review's pace for this card, 0 = it does not run. */
   const reviewMinutesFor = (t: Task): number => {
     if (isHeld(db, t.id) || isReconcilerOn(db, t.projectId)) return 0; // "on": the one reviewer is the reconciler's
@@ -602,6 +603,16 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           broadcastToAll({ type: "task:updated", projectId: c.projectId, task: svc.get(c.id, { projectId: c.projectId })?.task ?? fresh });
         }
         return work === "there" ? true : work === "gone" ? "undone" : "unclear";
+      }),
+      outsideMain: doors.outsideMain ?? (async (c) => {
+        if (!opts?.branchOutsideMain) return null;
+        const outside = await opts.branchOutsideMain(repo, c.deliveryBranch!, c.deliveryCommit!);
+        const fresh = outside ? svc.get(c.id, { projectId: c.projectId })?.task : null;
+        if (outside && fresh?.status === "review" && !inCiPhase(fresh)) {
+          svc.addComment({ taskId: c.id, author: "system", once: true, content: staysOpenNote(restReason(outside)) });
+          broadcastToAll({ type: "task:updated", projectId: c.projectId, task: svc.get(c.id, { projectId: c.projectId })?.task ?? fresh });
+        }
+        return outside;
       }),
       bouncedBefore: (c) => earlierSendBack(thread(), marker, () => readPrBody(c)),
       // Every model judgment is counted against the day's cap (see `senseCallsToday`).
