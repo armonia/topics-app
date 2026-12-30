@@ -2,54 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "history-filters.spec.ts",
-      "title": "⌘K searches the whole history too, not its 40 newest rows",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
-      "sha": "883bd0a989f8ce5749ac593e90d25a67e0ca5e80",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850173524",
-      "shard": "4",
-      "at": "2026-12-25T21:53:20.508Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "on top: the strip holds the open tabs and the column leaves them out",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-order-id=\"04e843bf-a7e8-4a98-9751-05e34c62ebb0\"]')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-order-id=\"04e843bf-a7e8-4a98-9751-05e34c62ebb0\"]')\n    24 × locator resolved to 1 element\n       - unexpected value \"1\"",
-      "sha": "883bd0a989f8ce5749ac593e90d25a67e0ca5e80",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850173524",
-      "shard": "4",
-      "at": "2026-12-25T21:53:20.508Z"
-    },
-    {
-      "file": "window-title.spec.ts",
-      "title": "LAYOUT-TITLE-01: a short title outside a project takes its name's width up to the commands",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/?windowChrome=mac\", waiting until \"load\"",
-      "sha": "883bd0a989f8ce5749ac593e90d25a67e0ca5e80",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850173524",
-      "shard": "4",
-      "at": "2026-12-25T21:53:20.508Z"
-    },
-    {
-      "file": "questions-badge.spec.ts",
-      "title": "every chip of a lit row reads on its fill, light at 375",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByRole('treeitem', { name: 'Rifinire la landing', exact: true })\nExpected: \"needs-you\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Rifinire la landing', exact: true })",
-      "sha": "883bd0a989f8ce5749ac593e90d25a67e0ca5e80",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51850173524",
-      "shard": "7",
-      "at": "2026-12-25T21:48:46.427Z"
-    },
-    {
       "file": "right-click-menus.spec.ts",
       "title": "RC-08 editor tab: the file tab has its own menu",
       "project": "chromium",
@@ -24000,6 +23952,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52666748400",
       "shard": "6",
       "at": "2026-12-30T03:32:56.527Z"
+    },
+    {
+      "file": "board-queue-reason-chip.spec.ts",
+      "title": "cloud rifiutato: il chip dice fino a che ora, a 390 e a 1440",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.scrollIntoViewIfNeeded: Element is not attached to the DOM\nCall log:\n  - attempting scroll into view action\n    - waiting for element to be stable\n    - element is not stable\n  - retrying scroll into view action\n    - waiting for element to be stable",
+      "sha": "2758f0728273ed005f063e0477d9fc72ac4cf1c2",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52669661460",
+      "shard": "2",
+      "at": "2026-12-30T03:45:07.390Z"
+    },
+    {
+      "file": "sw-navigation-preload.spec.ts",
+      "title": "with the server down the app never opens in pieces: whole after two visits, not at all after one",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 3\n+ Received  + 3\n\n  Array [\n-   true,\n-   true,\n-   true,\n+   false,\n+   false,\n+   false,\n  ]\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "2758f0728273ed005f063e0477d9fc72ac4cf1c2",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52669661460",
+      "shard": "8",
+      "at": "2026-12-30T03:44:26.648Z"
+    },
+    {
+      "file": "mobile-edge-fade.spec.ts",
+      "title": "MOBILE-CHROME-15 — titolo su due righe e sfumatura sotto il chrome",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toContain(expected) // indexOf\n\nExpected substring: \"linear-gradient\"\nReceived string:    \"\"",
+      "sha": "2758f0728273ed005f063e0477d9fc72ac4cf1c2",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52669661460",
+      "shard": "3",
+      "at": "2026-12-30T03:50:25.954Z"
+    },
+    {
+      "file": "chat-strips-in-transcript.spec.ts",
+      "title": "the strips are beside the text, out of the transcript and of the composer's block, and no reader moves while they come and go",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator:  getByTestId('subagents-strip').locator('[data-testid=\"live-command-row\"][data-process-id=\"04e68b30-7cc3-4691-88d2-823c3d3506f6\"]')\nExpected: visible\nReceived: hidden\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('subagents-strip').locator('[data-testid=\"live-command-row\"][data-process-id=\"04e68b30-7cc3-4691-88d2-823c3d3506f6\"]')\n    23 × locator resolved to <div data-open=\"false\" class=\"col-span-full \" data-testid=\"live-command-row\" data-process-id=\"04e68b30-7cc3-4691-88d2-823c3d3506…",
+      "sha": "2758f0728273ed005f063e0477d9fc72ac4cf1c2",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52669661460",
+      "shard": "5",
+      "at": "2026-12-30T03:45:30.309Z"
     }
   ]
 }
