@@ -6,8 +6,8 @@
 #     shell: bash scripts/e2e-stop-on-red.sh {0}
 #
 # GitHub hands it the path of the step's script. It runs that script exactly
-# as the default shell would (`bash -e <script>`), and on a pull request it
-# asks the API, every E2E_STOP_POLL_SECONDS, how the `unit` and `gates` jobs
+# as the default shell would (`bash -e <script>`), and on a pull request or in
+# the merge queue it asks the API, every E2E_STOP_POLL_SECONDS, how the `unit` and `gates` jobs
 # that ran in this attempt are doing. When one of them concluded `failure`, the
 # step is stopped and exits 1 with a line saying which job is the red one.
 #
@@ -24,13 +24,18 @@
 # is red because unit or gates is red, and it has to stay red: so no
 # `gh run cancel`, the shard fails on its own.
 #
-# WHY ONLY ON A PULL REQUEST. On main every commit keeps its whole verdict:
+# WHY THE MERGE QUEUE TOO. Since 18/12/2026 the pull request runs no e2e, so this
+# file watched nothing. Measured on 28-30/12/2026: a group red on gates after
+# 10-24 minutes held the queue until minute 53-67, with every pull request
+# behind it waiting for a verdict that was already known.
+#
+# WHY NOT ON A PUSH. On main every commit keeps its whole verdict:
 # `auto-bump.yml` releases only a SHA whose CI completed green, and an e2e
 # result is worth having there even when a unit test is red.
 #
 # IT NEVER STOPS A SHARD IT IS NOT SURE ABOUT. Every doubt runs the step to the
 # end, as if this file were not there:
-#   - not a pull request, or no token: plain `exec bash -e <script>`;
+#   - neither a pull request nor a merge group, or no token: plain `exec bash -e <script>`;
 #   - unit and gates both completed without a failure: the watch ends, and a
 #     mark in RUNNER_TEMP stops the next steps of the shard from asking again;
 #   - neither job ran in this attempt: no watch. That is "Re-run job" on one
@@ -66,7 +71,11 @@ done_mark="$state/e2e-stop-on-red.done"
 
 say() { echo "[e2e-stop] $*"; }
 
-if [ "${GITHUB_EVENT_NAME:-}" != "pull_request" ] || [ -e "$done_mark" ]; then
+case "${GITHUB_EVENT_NAME:-}" in
+  pull_request | merge_group) ;;
+  *) exec bash -e "$script" ;;
+esac
+if [ -e "$done_mark" ]; then
   exec bash -e "$script"
 fi
 if [ -z "$token" ]; then
