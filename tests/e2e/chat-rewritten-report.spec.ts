@@ -45,15 +45,18 @@ const SHORTEST = "**La coda è ripartita.** Quattordici modifiche in fila, compr
 const RETRO = "Retrospettiva fatta: il tempo è andato nelle prove ripetute, ora lo dice una scheda di memoria e la regola sta nel file del progetto.";
 const REASON = "Il resoconto è troppo lungo: riscrivilo più corto.";
 /** Only in the old wording: what the find has to reach, and the export must not carry. */
+// The live turn ends without «do not close»: that line pins a bar over the
+// composer, which moves the whole chat up with or without this rule.
+const unpinned = (text: string) => text.replace("Non chiuderla: aspetta", "Restano aperti:");
 const ONLY_OLD = "sbloccabili";
 const ONLY_NEW = "I sei lavori automatici restano spenti";
 
 const SCRIPTS: Record<string, FakeRound[]> = {
   rewrite: [
     { text: "Controllo la coda.", tools: [{ name: "bash", input: { command: "echo quattordici" } }] },
-    { text: LONG },
+    { text: unpinned(LONG) },
     // Held: the old report, the hook's line and the new one are on screen together.
-    { text: SHORT, holdMs: 30_000, releasable: "hold" },
+    { text: unpinned(SHORT), holdMs: 30_000, releasable: "hold" },
   ],
 };
 
@@ -159,12 +162,11 @@ test.describe("un resoconto riscritto, dal vivo", () => {
     await expect(page.getByText("Controllo la coda.")).toBeVisible();
     await expect(page.locator('[data-testid^="tool-call-row-"]')).toHaveCount(1);
     await expect(page.locator('[data-testid="chat-streaming-indicator"]')).toHaveCount(0);
-    // The reader at the bottom: the new report did not jump. The meta row under
-    // the finished turn takes its own line, so the tolerance is one line.
+    // The reader at the bottom: the new report did not jump.
     const after = await topY(newReport);
     testInfo.annotations.push({ type: "new-report-top", description: `${Math.round(before)} -> ${Math.round(after)}` });
     console.log(`new report top: ${Math.round(before)} -> ${Math.round(after)} (${testInfo.project.name}); its row was ${rowBefore}, is ${await rowBox()}`);
-    expect(Math.abs(after - before)).toBeLessThanOrEqual(32);
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
 
     // Behind the menu: open, the old words and the hook's line; closed again.
     const row = bubble(page, ONLY_NEW);
@@ -285,6 +287,7 @@ test.describe("un resoconto riscritto, le foto", () => {
   test.skip(!dir, "pictures only on request");
 
   test("the scene at three widths, light and dark", async ({ page, request }) => {
+    test.setTimeout(150_000); // eighteen pictures: WebKit on a busy runner takes over the default 30 s
     mkdirSync(dir!, { recursive: true });
     const topic = await createTopic(request, "Coda ripartita");
     const sessionKey = `topic:${topic.id.slice(0, 8)}`;
