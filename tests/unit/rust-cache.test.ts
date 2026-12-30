@@ -1,5 +1,5 @@
 /**
- * scripts/rust-cache.test.ts - the compiled crates of the `tauri` job are written on main and only read in the queue.
+ * the compiled crates of the `tauri` job are written on main and only read in the queue.
  *
  * WHY. The job runs in the merge queue and never on main, and GitHub lets a merge group read its own entries and
  * main's. It saved 900 MB per group that no other group could read, and compiled from zero every time: 22-37 minutes
@@ -15,7 +15,7 @@ type Step = { id?: string; uses?: string; if?: string; with?: Record<string, str
 type Job = { "runs-on"?: string; steps?: Step[]; strategy?: { matrix?: { os?: string[] | string } } };
 type Doc = { on?: { push?: { branches?: string[] } }; jobs?: Record<string, Job> };
 const parse = (t: string) => (Bun as unknown as { YAML: { parse(t: string): Doc } }).YAML.parse(t);
-const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const CI = read(".github/workflows/ci.yml");
 const WARM = read(".github/workflows/ci-cache-warm.yml");
 

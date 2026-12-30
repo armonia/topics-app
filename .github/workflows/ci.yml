@@ -3693,7 +3693,7 @@ jobs:
           # READ ONLY (GATE-45). This job runs in the merge queue and never on main, and an entry saved
           # by a merge group is readable by that group alone: every group compiled from zero and spent
           # 2-4 more minutes saving 900 MB nobody could read. ci-cache-warm.yml writes the entry on main,
-          # with this same shared-key and these same workspaces (scripts/rust-cache.test.ts).
+          # with this same shared-key and these same workspaces (tests/unit/rust-cache.test.ts).
           shared-key: tauri-${{ matrix.os }}
           save-if: "false"
 
