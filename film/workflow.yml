@@ -1,0 +1,99 @@
+name: Tauri macOS check
+
+# THROWAWAY (branch topics/reattach-flight-film, never merged): films "Riporta" in the real
+# app on a Mac where Topics is not installed.
+on:
+  workflow_dispatch:
+    inputs:
+      built_by:
+        description: "A run of this branch whose app and pages are used again"
+        required: false
+        default: ""
+      only:
+        description: "Scenes, by comma"
+        required: false
+        default: ""
+      os:
+        description: "The Macs, as a JSON list"
+        required: false
+        default: '["macos-26-intel","macos-26"]'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tauri-macos-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os || '["macos-26-intel","macos-26"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Display of this runner
+        run: system_profiler SPDisplaysDataType || true
+      - name: The app and the pages of an earlier run
+        if: inputs.built_by != ''
+        run: gh run download "${{ inputs.built_by }}" -R "$GITHUB_REPOSITORY" -n "film-app-${{ matrix.os }}" -D built
+      - name: Server deps
+        run: bun install --frozen-lockfile
+      - name: Pages
+        if: inputs.built_by == ''
+        run: |
+          (cd client && bun install --frozen-lockfile)
+          bun run build:client
+      - uses: dtolnay/rust-toolchain@stable
+        if: inputs.built_by == ''
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.built_by == ''
+        with:
+          workspaces: desktop-tauri/src-tauri
+          key: film-${{ matrix.os }}
+          cache-on-failure: true
+      - name: The app
+        if: inputs.built_by == ''
+        run: |
+          triple="$(rustc -vV | sed -n 's/host: //p')"
+          mkdir -p desktop-tauri/src-tauri/binaries built
+          for s in topics-server pty-bridge webrtc-bridge turn-host; do touch "desktop-tauri/src-tauri/binaries/$s-$triple"; done
+          (cd desktop-tauri/src-tauri && cargo build --bin app)
+          cp desktop-tauri/src-tauri/target/debug/app built/app
+          tar -czf built/public.tgz public
+      - uses: actions/upload-artifact@v4
+        if: inputs.built_by == ''
+        with:
+          name: film-app-${{ matrix.os }}
+          path: built
+          retention-days: 2
+      - name: A clean desk
+        run: |
+          swiftc -O film/tool.swift -o "$RUNNER_TEMP/film-tool"
+          defaults write com.apple.dock autohide -bool true
+          defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
+          killall Dock NotificationCenter || true
+          osascript -e 'tell application "System Events" to tell every desktop to set picture to "/System/Library/Desktop Pictures/Solid Colors/Stone.png"' || true
+          ls "/System/Library/Desktop Pictures" | head -20
+      - name: Film
+        run: |
+          mkdir -p film-pages
+          tar -xzf built/public.tgz -C film-pages
+          chmod +x built/app
+          FILM_PAGES="$PWD/film-pages/public" FILM_APP="$PWD/built/app" FILM_TOOL="$RUNNER_TEMP/film-tool" FILM_OUT="$RUNNER_TEMP/film" FILM_ONLY="${{ inputs.only }}" node film/film.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: film-${{ matrix.os }}
+          path: ${{ runner.temp }}/film
+          retention-days: 3
+          if-no-files-found: warn
