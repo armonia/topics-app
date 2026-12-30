@@ -92,6 +92,28 @@ work, and its folder SHALL stay.
 - **WHEN** its own work asks for another write of the same database
 - **THEN** the inner write SHALL be refused at once, and the outer one SHALL go on
 
+When the Rust server stops, the writes already asked of the database SHALL end before
+the process does, also those in line behind another one, for at most five seconds all
+together. Past that the log SHALL say how many are left and where each was asked. A
+write asked while the server waits SHALL NOT make it wait longer. The last checkpoint
+SHALL NOT wait for a reader and SHALL NOT stop a write: what a reader keeps in the
+write-ahead log stays there, and the next start recovers it.
+
+#### Scenario: the server stops with writes in line
+- **GIVEN** a write underway and others in line behind it
+- **WHEN** the server is asked to stop
+- **THEN** all of them SHALL be in the database when the process ends
+
+#### Scenario: a write does not end while the server stops
+- **GIVEN** a write that never ends
+- **WHEN** the server is asked to stop
+- **THEN** it SHALL stop after the limit, and the log SHALL name that write
+
+#### Scenario: a replication reads while the server stops
+- **GIVEN** a program that keeps a read of the database open
+- **WHEN** the server closes the database
+- **THEN** it SHALL close at once, without stopping the other writes
+
 A card put to wait, the restore points of a chat, a new checkpoint and the plan of
 a restore SHALL NOT hold a connection to the database while git works: each SHALL
 read, let the connection go, ask git, and only then write what it has to. A card
