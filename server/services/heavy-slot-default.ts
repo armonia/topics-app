@@ -14,6 +14,7 @@ import { availableMemGB } from "./dispatch-capacity";
 import { machineCpuPct } from "../lib/machine-cpu";
 import { machineCores } from "../lib/machine-cores";
 import { heldLine } from "../../shared/held-command";
+import { machineSimulatorWatch } from "./simulator-boot";
 
 function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
@@ -23,6 +24,7 @@ export function createDefaultHeavySlotBroker(): HeavySlotBroker {
   return createHeavySlotBroker({
     now: () => Date.now(),
     alive: pidAlive,
+    simulators: machineSimulatorWatch(),
     pressure: () => {
       // The contract tests compare one answer on every machine: a CI runner at 1.9 load per core would
       // answer "waiting" for as long as it is asked.

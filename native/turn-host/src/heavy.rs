@@ -59,12 +59,22 @@ pub fn is_heavy(command: &str) -> bool {
     let data_free = without_quoted_data(command);
     let text = lsp.replace_all(&data_free, "");
     let (launched, sends_a_reply) = launch();
-    !sends_a_reply.is_match(&text) && (patterns().is_match(&text) || launched.is_match(&text))
+    !sends_a_reply.is_match(&text) && (patterns().is_match(&text) || launched.is_match(&text) || boots_simulator().is_match(&text))
+}
+
+fn boots_simulator() -> &'static regex::Regex {
+    static SET: OnceLock<regex::Regex> = OnceLock::new();
+    SET.get_or_init(|| regex::Regex::new(&crate::command_text::launch_patterns().boots_simulator).expect("simulator boot pattern"))
 }
 
 /// `heavyLabel`: one line for the queue, 80 characters at most.
 fn label(command: &str) -> String {
-    command.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
+    let mut line = command.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A simulator boot names its device first, where the broker reads it.
+    if boots_simulator().is_match(&without_quoted_data(command)) {
+        line = format!("simctl boot \"{}\": {line}", crate::command_text::booted_device(command));
+    }
+    line.chars().take(80).collect()
 }
 
 /// `TOPICS_HEAVY_MAX_WAIT_MS`; 0 turns the line off.
