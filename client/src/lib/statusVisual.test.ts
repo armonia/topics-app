@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CircleAlert, Hourglass } from 'lucide-react';
 import { STATUS_CHIP, STATUS_DOT, STATUS_ICON, STATUS_INK, type StatusTone } from './statusVisual';
+import { TONE_SQUARE } from '../components/Board/toneSquareClass';
 import { DANGER_TEXT, WARNING_TEXT } from './popoverStyles';
 import { PALLINO_ATTESA, PALLINO_OK, SEGNALE_ATTESA, SEGNALE_OK } from '../components/Sidebar/chromeSignals';
 
@@ -188,6 +189,13 @@ describe('statusVisual', () => {
     expect(want.get('INK amber-800/400')![1]).toBe('11.52');
     expect(want.get('INK red-700/400')![1]).toBe('6.84');
     expect(want.get('INK sky-800/400')![1]).toBe('9.06');
+  });
+
+  test("a board square that waits is the badge's amber in the light theme, and its edge is read on every ground", () => {
+    expect(TONE_SQUARE.wait).toContain(' bg-amber-500 ');
+    const edge = TONE_SQUARE.wait.match(/(?:^|\s)border-(amber-\d+)(?:\s|$)/)![1]!;
+    for (const s of ['chrome', 'card'] as const) expect(contrast(tailwind(edge), ground(s, 'light')), s).toBeGreaterThanOrEqual(3);
+    expect(contrast(tailwind('amber-400'), ground('card', 'dark'))).toBeGreaterThanOrEqual(3);
   });
 
   test('STATUS-VISUAL-01d: the chrome signals and the popover inks are the same tokens, not copies', () => {
