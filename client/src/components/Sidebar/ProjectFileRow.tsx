@@ -41,7 +41,7 @@ export function ProjectFileRow({ item, depth, isInFront }: {
       depth={depth}
       onOpen={open}
       onClose={() => closeProjectPane(folder, paneId, name)}
-      rowProps={{ [ROW_EXIT_ATTR]: item.id, 'data-pane-id': paneId, 'data-front': front ? true : undefined }}
+      rowProps={{ [ROW_EXIT_ATTR]: item.id, 'data-front': front ? true : undefined }}
     >
       <span className={ROW_LEAD_SLOT} data-row-glyph-slot="glyph">
         <Icon size={ROW_GLYPH} aria-hidden="true" className="text-app-text-secondary" />

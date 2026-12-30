@@ -32,6 +32,15 @@ export function closeSavedProjectPane(projectPath: string, paneId: string): void
   } catch { /* an unreadable record has no tab to close */ }
 }
 
+/** `true` when a window of this page holds the tab and closes it. */
+const askWindowToClose = (detail: CloseProjectInnerPaneDetail): boolean =>
+  !window.dispatchEvent(new CustomEvent(CLOSE_PROJECT_INNER_PANE_EVENT, { detail, cancelable: true }));
+
+/** A project can be on screen in another window of the app: its layout is there,
+ *  and would save the tab back into the record it was taken out of. */
+const elsewhere = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('topics-close-project-pane');
+elsewhere?.addEventListener('message', (e: MessageEvent<CloseProjectInnerPaneDetail>) => { askWindowToClose(e.data); });
+
 /**
  * Close a file or a process log of a project, the way the circle of its tab
  * does: the same countdown, under the same key, so the row and the tab show one.
@@ -39,17 +48,15 @@ export function closeSavedProjectPane(projectPath: string, paneId: string): void
  * kept, and is there when the file is opened again (WINDOW-08).
  */
 export function closeProjectPane(projectPath: string, paneId: string, label: string): void {
-  const askWindow = () => !window.dispatchEvent(new CustomEvent<CloseProjectInnerPaneDetail>(CLOSE_PROJECT_INNER_PANE_EVENT, {
-    detail: { projectPath, paneIds: [paneId] }, cancelable: true,
-  }));
+  if (askWindowToClose({ projectPath, paneIds: [paneId] })) return;
   const key = `close-tab:${paneId}`;
-  if (askWindow()) return;
   enqueuePendingAction({
     key, kind: 'close-tab', label,
     commit: () => {
       closeSavedProjectPane(projectPath, paneId);
-      // Opened during the countdown: its window holds the tab now, and would save it back.
-      askWindow();
+      const done: CloseProjectInnerPaneDetail = { projectPath, paneIds: [paneId], now: true };
+      // Opened here during the countdown, or on screen in another window.
+      if (!askWindowToClose(done)) elsewhere?.postMessage(done);
     },
   });
   tickPendingAction(key);

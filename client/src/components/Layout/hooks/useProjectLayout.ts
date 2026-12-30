@@ -842,19 +842,20 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   // the window's own close, so the row and the tab agree (see lib/closedRows).
   useEffect(() => {
     const handler = (e: Event) => {
-      const { projectPath: target, paneIds } = (e as CustomEvent<CloseProjectInnerPaneDetail>).detail ?? {};
+      const { projectPath: target, paneIds, now } = (e as CustomEvent<CloseProjectInnerPaneDetail>).detail ?? {};
       if (target !== projectPath || !paneIds?.length) return;
       for (const paneId of paneIds) {
         const group = groupsRef.current.find(g => g.paneIds.includes(paneId));
         if (!group) continue;
         e.preventDefault();
-        handleClosePaneRef.current?.(group.id, paneId);
+        if (now) handleClosePaneNow(group.id, paneId);
+        else handleClosePaneRef.current?.(group.id, paneId);
         return;
       }
     };
     window.addEventListener(CLOSE_PROJECT_INNER_PANE_EVENT, handler);
     return () => window.removeEventListener(CLOSE_PROJECT_INNER_PANE_EVENT, handler);
-  }, [projectPath, groupsRef]);
+  }, [projectPath, groupsRef, handleClosePaneNow]);
 
   // A project singleton view has one id per project (PANE-AUTH-04): opening it
   // again focuses the open one instead of minting a second pane with that id.
