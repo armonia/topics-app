@@ -1,6 +1,7 @@
 //! The `chat_processes` table (`server/lib/chat-processes.ts`): what each chat's
 //! commands left running, kept across restarts.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use topics_server_core::rusqlite::{params, Connection};
@@ -61,12 +62,29 @@ pub fn record(db: &Db, session_key: &str, list: &[ChatProcess]) {
     }
 }
 
-/// Stops what the chat left running and was not declared to stay. Blocking.
-pub fn stop(db: &Db, session_key: &str) {
-    let recorded = live(db, session_key);
+/// The chat and its sub-agents.
+fn keys(db: &Db, session_key: &str) -> HashSet<String> {
+    let found = db.read_blocking(|c| {
+        let mut statement = c.prepare(&format!("{TREE} SELECT k FROM mine"))?;
+        let rows = statement.query_map([session_key], |r| r.get(0))?;
+        rows.collect::<topics_server_core::rusqlite::Result<HashSet<String>>>()
+    });
+    found.unwrap_or_else(|error| {
+        eprintln!("[chat-processes] read failed: {error}");
+        HashSet::new()
+    })
+}
+
+/// Stops what the chat left running, recorded or orphaned, unless declared to
+/// stay. `spared` are pids that stay whatever they name: what the Processes
+/// panel runs. Blocking.
+pub fn stop(db: &Db, session_key: &str, spared: &[u32]) {
+    let mut recorded = live(db, session_key);
+    recorded.extend(chat_procs::orphans_of(&keys(db, session_key)));
     if recorded.iter().all(|p| p.keep) {
         return;
     }
+    recorded.extend(spared.iter().filter_map(|&pid| Some(ChatProcess { pid, started: chat_procs::started_of(pid)?, keep: true })));
     chat_procs::stop(&recorded, std::process::id(), STOP_GRACE);
 }
 
@@ -116,13 +134,42 @@ mod tests {
         assert_eq!(owned(&db, "topic:child"), vec![child.key()]);
         assert!(owned(&db, "topic:other").is_empty());
 
-        stop(&db, "topic:other");
+        stop(&db, "topic:other", &[]);
         assert!(alive(&reused), "a reused pid is not the chat's");
-        stop(&db, "topic:parent");
+        stop(&db, "topic:parent", &[]);
         assert!(!alive(&mine) && !alive(&child), "archiving stops what the chat and its sub-agent left");
         assert!(alive(&service), "a declared service stays");
 
         chat_procs::stop(&[ChatProcess { keep: false, ..service }, reused], 0, Duration::from_millis(500));
+        let _ = std::fs::remove_file(&file);
+    }
+
+    // The shell of a CLI such as Claude Code: it names the chat and records nothing.
+    #[test]
+    fn archiving_stops_an_orphan_that_only_names_the_chat() {
+        let file = std::env::temp_dir().join(format!("topics-chat-orphans-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let schema = Connection::open(&file).unwrap();
+        schema.execute_batch(include_str!("../../../../server/db/migrations/20261227134216-chat-processes.sql")).unwrap();
+        schema.execute_batch("CREATE TABLE subagents (parent_session_key TEXT, session_key TEXT, adopted_at TEXT);").unwrap();
+        drop(schema);
+        let db = Db::new(Some(file.clone()), ["chat_processes".to_string()]);
+
+        let key = format!("topic:orphan-{}", std::process::id());
+        let start = |session: &str| {
+            let line = "sleep 300 >/dev/null 2>&1 & echo $!";
+            let out = std::process::Command::new("/bin/bash").args(["-c", line]).env("TOPICS_SESSION_KEY", session).output().unwrap();
+            let pid: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+            // Until its `exec` ends the process is still the shell's copy.
+            std::thread::sleep(Duration::from_millis(200));
+            ChatProcess { pid, started: chat_procs::started_of(pid).unwrap(), keep: false }
+        };
+        let (lost, spared, another) = (start(&key), start(&key), start(&format!("{key}-other")));
+        stop(&db, &key, &[spared.pid]);
+        assert!(!alive(&lost), "an orphan of the chat stops with it");
+        assert!(alive(&spared) && alive(&another));
+
+        chat_procs::stop(&[spared, another], 0, Duration::from_millis(500));
         let _ = std::fs::remove_file(&file);
     }
 }

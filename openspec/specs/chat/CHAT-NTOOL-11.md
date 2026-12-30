@@ -18,6 +18,14 @@ spenti (TERM, poi KILL). Uno avviato con `TOPICS_KEEP=1` è un servizio voluto:
 SHALL restare acceso, con ciò che ha sotto. Vale sui due server. Su Windows non
 si registra nulla.
 
+Archiviando la chat SHALL essere spento anche ciò che nessuno ha registrato,
+come quello lasciato da una CLI con la propria shell (Claude Code): ogni
+processo il cui ambiente porta il nome della chat (`TOPICS_SESSION_KEY`), o di
+un suo sotto-agente, e il cui padre è morto, coi discendenti. SHALL restare
+ciò che ha ancora il padre, ciò che è dichiarato con `TOPICS_KEEP=1`, ciò che
+il pannello Processi sta eseguendo e i ponti di Topics. Su macOS un programma
+di sistema non mostra il proprio ambiente e non si riconosce per questa via.
+
 #### Scenario: un comando successivo spegne il processo di prima
 - **GIVEN** un comando della chat che lascia un processo con cwd fuori dal workspace
 - **WHEN** un comando successivo della stessa chat, anche dopo un riavvio del server, esegue `kill` col suo pid
@@ -50,3 +58,9 @@ si registra nulla.
 
 Limite: un programma di sistema di macOS che esce dal gruppo (`ssh -f`, un
 demone) non si riconosce, e la guardia lo rifiuta.
+
+#### Scenario: un server rimasto senza padre muore con la chat
+- **GIVEN** un server che porta il nome della chat, non registrato, il cui processo padre è morto
+- **WHEN** la chat viene archiviata
+- **THEN** il server termina
+- **AND** restano accesi quello di un'altra chat, quello con `TOPICS_KEEP=1` e quello col padre vivo
