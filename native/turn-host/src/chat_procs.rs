@@ -105,10 +105,25 @@ fn environment(pid: u32, buffer: &mut [u8]) -> std::io::Result<&[u8]> {
     Ok(&buffer[..read])
 }
 
-/// Every live process whose environment carries `mark`.
+/// The variable every process of a chat inherits, whoever started it.
+#[cfg(unix)]
+const SESSION_ENV: &str = "TOPICS_SESSION_KEY";
+
+/// Topics' own daemons outlive their parent on purpose and serve every chat.
+#[cfg(unix)]
+const INFRASTRUCTURE: [&str; 3] = ["ai-bridge", "pty-bridge", "turn-host"];
+
+/// A live process that sets the asked variable.
+pub struct Carrier {
+    pid: u32,
+    value: String,
+    keep: bool,
+}
+
+/// Every live process whose environment sets `name`, with the value it has.
 #[cfg(target_os = "linux")]
-pub fn scan(mark: &str) -> Vec<ChatProcess> {
-    let wanted = format!("{MARK_ENV}={mark}");
+fn carriers(name: &str) -> Vec<Carrier> {
+    let prefix = format!("{name}=");
     let keep = format!("{KEEP_ENV}=1");
     let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
     let mut pending: Vec<u32> = dir.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok()).collect();
@@ -124,10 +139,8 @@ pub fn scan(mark: &str) -> Vec<ChatProcess> {
                 return may_be_in_exec(pid);
             }
             let vars = || environ.split(|b| *b == 0);
-            if vars().any(|v| v == wanted.as_bytes()) {
-                if let Some(started) = started_of(pid) {
-                    found.push(ChatProcess { pid, started, keep: vars().any(|v| v == keep.as_bytes()) });
-                }
+            if let Some(value) = vars().find_map(|v| v.strip_prefix(prefix.as_bytes())) {
+                found.push(Carrier { pid, value: String::from_utf8_lossy(value).into_owned(), keep: vars().any(|v| v == keep.as_bytes()) });
             }
             false
         });
@@ -140,25 +153,78 @@ pub fn scan(mark: &str) -> Vec<ChatProcess> {
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
-pub fn scan(mark: &str) -> Vec<ChatProcess> {
-    let wanted = format!(" {MARK_ENV}={mark} ");
+fn carriers(name: &str) -> Vec<Carrier> {
+    let prefix = format!(" {name}=");
     let keep = format!(" {KEEP_ENV}=1 ");
     let Ok(out) = std::process::Command::new("ps").args(["-axwwE", "-o", "pid=,command="]).output() else { return Vec::new() };
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
             let line = format!("{} ", line.trim_start());
-            if !line.contains(&wanted) {
-                return None;
-            }
-            let pid: u32 = line.split_whitespace().next()?.parse().ok()?;
-            Some(ChatProcess { pid, started: started_of(pid)?, keep: line.contains(&keep) })
+            let value = line.split_once(&prefix)?.1.split(' ').next()?.to_string();
+            Some(Carrier { pid: line.split_whitespace().next()?.parse().ok()?, value, keep: line.contains(&keep) })
         })
         .collect()
 }
 
+#[cfg(unix)]
+fn with_start(list: impl IntoIterator<Item = Carrier>) -> Vec<ChatProcess> {
+    list.into_iter().filter_map(|c| Some(ChatProcess { pid: c.pid, started: started_of(c.pid)?, keep: c.keep })).collect()
+}
+
+/// Every live process whose environment carries `mark`.
+#[cfg(unix)]
+pub fn scan(mark: &str) -> Vec<ChatProcess> {
+    with_start(carriers(MARK_ENV).into_iter().filter(|c| c.value == mark))
+}
+
 #[cfg(not(unix))]
 pub fn scan(_: &str) -> Vec<ChatProcess> {
+    Vec::new()
+}
+
+/// The processes that name one of these chats and whose parent is gone: the
+/// topmost one naming them hangs from init (or the user's systemd). What still
+/// hangs from a bridge or from the server is managed, and stays.
+#[cfg(unix)]
+#[allow(dead_code)] // the server's, not the turn host's
+pub fn orphans_of(keys: &HashSet<String>) -> Vec<ChatProcess> {
+    let mut marked: std::collections::HashMap<u32, Carrier> = carriers(SESSION_ENV).into_iter().filter(|c| keys.contains(&c.value)).map(|c| (c.pid, c)).collect();
+    if marked.is_empty() {
+        return Vec::new();
+    }
+    let Ok(out) = std::process::Command::new("ps").args(["-axwwo", "pid=,ppid=,command="]).output() else { return Vec::new() };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let processes: std::collections::HashMap<u32, (u32, &str)> = text
+        .lines()
+        .filter_map(|line| {
+            let (pid, rest) = line.trim_start().split_once(' ')?;
+            let (parent, command) = rest.trim_start().split_once(' ')?;
+            Some((pid.parse().ok()?, (parent.parse().ok()?, command)))
+        })
+        .collect();
+    let orphaned = |pid: u32| {
+        let mut seen = HashSet::new();
+        let mut next = pid;
+        while seen.insert(next) {
+            let Some(&(parent, command)) = processes.get(&next) else { return false };
+            if INFRASTRUCTURE.iter().any(|name| command.contains(name)) {
+                return false;
+            }
+            if !marked.contains_key(&parent) {
+                return parent <= 1 || processes.get(&parent).is_some_and(|p| p.1.contains("systemd --user"));
+            }
+            next = parent;
+        }
+        false
+    };
+    let lost: Vec<u32> = marked.keys().copied().filter(|&pid| orphaned(pid)).collect();
+    with_start(lost.iter().filter_map(|pid| marked.remove(pid)))
+}
+
+#[cfg(not(unix))]
+#[allow(dead_code)]
+pub fn orphans_of(_: &HashSet<String>) -> Vec<ChatProcess> {
     Vec::new()
 }
 
