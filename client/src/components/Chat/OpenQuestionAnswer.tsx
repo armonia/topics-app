@@ -2,7 +2,7 @@
  * How a person answers an open question, in the chat strip and in the bell
  * alike: its options (the recommended one first and green, as on the board's
  * card: `lib/recommendedAnswer.ts`) and, always, an
- * «Other» field for a free answer (Enter sends). Its pictures scroll above
+ * «Other» field for a free answer (Enter sends, whatever the class, and so does its button). Its pictures scroll above
  * the answers, which stay in reach. Touching a picture only opens it: an
  * answer here leaves at once, so it takes the button, never a picture.
  */
@@ -19,6 +19,7 @@ import type { OpenQuestion } from '../../types';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { OptionEnter, OptionNumber } from './AnswerHints';
+import { SendIconButton } from './SendIconButton';
 import { Photo, QuestionImages } from './AskImages';
 import { readRecommendation } from './questionAnswers';
 import { PHOTO_ROW, optionsInRow } from './askPhotoLayout';
@@ -111,7 +112,7 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
         </div>
       )}
       {!pictured && options}
-      {allowOther && <div data-answer-field=""><TextField
+      {allowOther && <div data-answer-field="" className="relative"><TextField
         value={other}
         onChange={setOther}
         onEnter={() => send(other)}
@@ -119,8 +120,17 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
         ariaLabel={tr('openQuestion.other')}
         disabled={busy}
         size="md"
+        className={other.trim() ? '[&_input]:pr-10' : undefined}
         testId="open-question-other"
-      /></div>}
+      />
+        {/* Inside the field, at its end, as in the chat's: the row is no taller, and under a finger only the area grows to 44. */}
+        {other.trim() && (
+          <SendIconButton
+            tone="send" label={tr('ask.send')} sending={busy} disabled={busy || disabled} onClick={() => send(other)}
+            testId="open-question-send" className="tap-expand absolute inset-y-0.5 right-0.5 w-7"
+          />
+        )}
+      </div>}
     </div>
   );
 }

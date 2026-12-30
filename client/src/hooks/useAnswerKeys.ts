@@ -16,6 +16,9 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { REFLEX_MS, keyFocusOf, keyPress, questionKey } from '../lib/answerKeys';
+import { sayHint } from '../lib/sayHint';
+import { shortcut } from '../lib/shortcutLabel';
+import { tNow } from './useT';
 
 interface AnswerKeysOptions {
   /** The question. Another one starts over: highlight, and the time since it appeared. */
@@ -120,13 +123,16 @@ export function useAnswerKeys(rootRef: RefObject<HTMLElement | null>, options: A
       if (!fromComposer && target.closest('[data-answer-outside]')) return false;
       const els = optionsOf(root);
       const field = fieldOf(root);
+      const focus = fromComposer ? 'composer' : keyFocusOf(target);
+      // The field being written in, which on a card is not the free answer of the list.
+      const written = focus === 'line' || focus === 'text' ? (target as HTMLInputElement) : field;
       const act = questionKey(keyPress(e), {
-        focus: fromComposer ? 'composer' : keyFocusOf(target),
+        focus,
         openForMs: performance.now() - openedAt.current,
         count: els.length + (field ? 1 : 0),
         at: o.at,
         fieldAt: field ? els.length : null,
-        fieldEmpty: !field?.value,
+        fieldEmpty: !written?.value,
         multi: !!o.multi,
         consent: !!o.consent,
         leaves: !!o.leaves,
@@ -143,6 +149,7 @@ export function useAnswerKeys(rootRef: RefObject<HTMLElement | null>, options: A
       // From the chat field the question may be out of sight: it is shown first, not answered.
       const shown = (o.at !== null && els[o.at]) || root;
       if (fromComposer && !inView(shown)) { shown.scrollIntoView({ block: 'center' }); return true; }
+      if (act.do === 'refuse') { sayHint(els[act.at] ?? root, tNow('ask.modEnterConfirms', { key: shortcut(tNow('ask.enterKey')) })); return true; }
       if (!('at' in act)) { o.onSend?.(); return true; }
       setMark((m) => ({ ...m, at: act.at }));
       (act.do === 'pick' ? o.onPick : o.onAnswer ?? o.onPick)?.(act.at);
