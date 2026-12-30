@@ -17,3 +17,13 @@ export const COMPOSER_TEXTAREA =
 
 /** The chat's empty field is one line at every width: what stands beside it changes (the model, a warning), the words never wrap. */
 export const ONE_LINE_PLACEHOLDER = 'placeholder:whitespace-nowrap placeholder:overflow-hidden placeholder:text-ellipsis';
+
+/**
+ * THE PHONE'S TWO ROWS (CHAT-FIELD-03): with the caret in the card, or
+ * something in it, the words take the whole width and «+», model, context and
+ * the send place stand under them. CSS only, so the textarea is never mounted
+ * again and keeps its caret and its composition; and stacked in the first
+ * frame of a reload that brings a draft (`data-filled`).
+ */
+export const COMPOSER_ROW_STACKS = 'group/row max-md:data-writing:flex-wrap max-md:data-filled:flex-wrap';
+export const COMPOSER_FIELD_STACKS = 'max-md:group-data-writing/row:order-first max-md:group-data-writing/row:basis-full max-md:group-data-filled/row:order-first max-md:group-data-filled/row:basis-full';
