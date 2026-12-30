@@ -98,6 +98,9 @@ pub struct ScriptedHost {
     /// A turn of the agent runs on every card.
     #[serde(skip)]
     pub busy: Arc<std::sync::atomic::AtomicBool>,
+    /// The next questions about a turn that get no answer.
+    #[serde(skip)]
+    pub silent: Arc<std::sync::atomic::AtomicU32>,
     /// The lands still queued or running, by card: each question takes one away.
     #[serde(default)]
     pub lands_ahead: Mutex<u32>,
@@ -266,7 +269,16 @@ impl RunnerPorts for ScriptedHost {
         self.active_chats.iter().any(|k| k == session_key)
     }
     fn is_in_flight(&self, task_id: &str) -> bool {
-        self.busy.load(std::sync::atomic::Ordering::SeqCst) || self.in_flight.iter().any(|t| t == task_id)
+        self.in_flight_answer(task_id).unwrap_or(true)
+    }
+    fn in_flight_answer(&self, task_id: &str) -> Option<bool> {
+        use std::sync::atomic::Ordering::SeqCst;
+        // One thread asks: the closer's.
+        if self.silent.load(SeqCst) > 0 {
+            self.silent.fetch_sub(1, SeqCst);
+            return None;
+        }
+        Some(self.busy.load(SeqCst) || self.in_flight.iter().any(|t| t == task_id))
     }
     fn turn_running(&self, session_key: &str) -> bool {
         self.active_chats.iter().any(|k| k == session_key)
