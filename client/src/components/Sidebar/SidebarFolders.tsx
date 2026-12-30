@@ -98,7 +98,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
   return (
     <div data-sidebar-folder={folder.id} data-testid={`sidebar-folder-${folder.name}`} data-folder-level={node.depth} className="flex flex-col">
       {/* The project's own card; a folder inside a folder has the same one on its parent's, so what is open always reads as wrapped. */}
-      <Shell open={open}>
+      <Shell open={open} tint={folder.color}>
         <div
           data-sidebar-folder-head={folder.id}
           draggable={!isTouch}
