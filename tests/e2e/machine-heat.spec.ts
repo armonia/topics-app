@@ -96,6 +96,8 @@ test.describe("A hot computer is said in one line where someone waits", () => {
         await expect(box).toContainText("8 chat riprendono da sole, i tuoi messaggi partono subito.");
         await expect(box).toContainText("Pesa di più Topics.");
         await expect(box).toContainText("Le chat partono una alla volta, appena c'è posto.");
+        // It is placed once its words are measured: the shot is of where it stays.
+        await expect(box).toBeInViewport({ ratio: 1 });
         await page.screenshot({ path: join(PROOF, `heat-notice-${width}-${scheme}.png`) });
         await page.keyboard.press("Escape");
         await page.getByText(CHAT, { exact: true }).first().click();
