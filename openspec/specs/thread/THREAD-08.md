@@ -8,4 +8,4 @@ A card left in progress on a question its person has not answered SHALL NOT be r
 - **THEN** the thread SHALL hold one waiting note, which does not mention a restart
 - **AND** the card SHALL stay in progress
 
-> Tests: `server/services/task-dispatcher-held-resume-quiet.test.ts`.
+> Tests: `server/services/task-dispatcher-held-resume-quiet.test.ts`, `native/server-dispatcher/src/restart_test.rs`, `native/server-app/src/wire/dispatcher/host_ports/tests.rs`.

@@ -356,6 +356,7 @@ fn rows_saying(fake: &Fake, id: &str, words: &str) -> usize {
     fake.state().comments[id].iter().filter(|c| c["content"].as_str().is_some_and(|text| text.contains(words))).count()
 }
 
+/// @covers THREAD-08
 #[test]
 fn an_open_question_keeps_one_row_across_passes_more_than_three_minutes_apart() {
     let fake = Fake::new();
@@ -373,6 +374,7 @@ fn an_open_question_keeps_one_row_across_passes_more_than_three_minutes_apart() 
     assert_eq!(rows_saying(&fake, "c1", "una tua risposta"), 1);
 }
 
+/// @covers THREAD-09
 #[test]
 fn a_card_held_by_the_switch_keeps_one_row_across_restarts() {
     let fake = Fake::new();

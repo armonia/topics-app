@@ -24,6 +24,7 @@
  * @covers KANBAN-75
  * @covers KANBAN-91
  * @covers THREAD-08
+ * @covers THREAD-09
  */
 import { describe, it, expect, setSystemTime, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
