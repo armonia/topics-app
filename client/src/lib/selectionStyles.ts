@@ -1005,7 +1005,8 @@ export const CHROME_ROW_ACTION_RESERVE = 'pr-[48px] md:pr-[40px]';
  * phone's title 2px under the button that opens the column (23/12).
  */
 /** Back and forward beside the command that reopens the column (NAV-TRAIL-02), and
- *  the step after them. From 768 up: on the phone the title holds back alone. */
+ *  the step after them. From 768 up: on the phone the title holds back alone.
+ *  @internal the classes below spell it out, and the test holds them to it. */
 export const NAV_ARROWS_ROOM = 2 * 28 + ROW_INSET;
 export const CHROME_ROW_ACTION_RESERVE_LEFT = 'pl-[48px] md:pl-[102px] coarse:max-md:pl-[56px]';
 /**
