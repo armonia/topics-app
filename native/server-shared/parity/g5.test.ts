@@ -1,8 +1,10 @@
 /**
  * @covers RUSTSRV-05
- * Group g5 (projects, pause, plans, workflow, tabs, profile): Bun's code and
- * the Rust translation on the same inputs, error cases included. What belongs
- * to other cards is faked in Rust with Bun's own answers.
+ * Group g5 (projects, pause, plans, workflow, tabs, profile): the Rust
+ * translation is held to what Bun's code answered on the same inputs, error
+ * cases included, and to the rows Bun left; recorded in `g5.cases.json` (the
+ * long answers as hashes). What belongs to other cards is faked in Rust with
+ * Bun's own recorded answers.
  *
  *   bun test ./parity/g5.test.ts
  */
@@ -10,37 +12,15 @@ import { Database } from "bun:sqlite";
 import { afterAll, describe, test, expect, setDefaultTimeout } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import * as keys from "../../../shared/project-keys";
-import { projectLabel } from "../../../shared/project-label";
-import * as names from "../../../shared/project-name";
-import { sortProjectGroups } from "../../../shared/project-order";
-import { isGroupingParent } from "../../../shared/grouping-parent";
-import * as migrations from "../../../shared/migration-numbers";
 import * as spec from "../../../shared/spec-duplicate-ids";
-import * as slack from "../../../shared/test-time-slack";
-import { isPlanFile } from "../../../shared/plan-file";
-import * as planDecision from "../../../shared/plan-decision";
-import { PLAN_SOURCE_KINDS } from "../../../shared/plan";
 import * as family from "../../../shared/project-family";
-import * as workflow from "../../../shared/workflow";
 import * as board from "../../../shared/board";
 import { parseTabRef, buildTabPath } from "../../../shared/tab-link";
 import { taskIdFromSegment } from "../../../shared/task-slug";
-import * as scripts from "../../../server/lib/project-scripts";
-import * as red from "../../../server/services/red-bounce";
-import * as rework from "../../../server/services/rework-notes";
-import * as store from "../../../server/services/project-store";
-import * as pause from "../../../server/services/project-pause";
-import { limitContext, resetLimitContextForTests } from "../../../server/usage/project-limit";
-import * as retirement from "../../../server/services/retirement";
-import * as profile from "../../../server/services/profile-stats";
-import { OLDEST_WORKING_BOARD_SQL, WORKING_TASKS_COUNT_SQL } from "../../../server/lib/task-timer-reads";
-import * as resolver from "../../../server/services/project-path-resolver";
-import * as tabs from "../../../server/lib/tab-resolver";
-import { resolveTaskIdRef } from "../../../server/lib/task-id-prefix";
-import { cleanUp, driverWith, dump, home, noise, pair, root, same, stable } from "./g5-kit";
+import { cleanUp, driverWith, dump, home, keyOf, noise, pair, places, recorded, root, same, sameRows, stable } from "./g5-kit";
 
 setDefaultTimeout(300_000);
 const driver = driverWith({ TZ: "Europe/Rome" });
@@ -57,15 +37,7 @@ const PATHS = [
 
 describe("names, keys and labels", () => {
   test("constants", async () => {
-    await same(driver, "constants.all", [], () => ({
-      planApprove: planDecision.PLAN_APPROVE_LABEL, planReject: planDecision.PLAN_REJECT_LABEL, planQuestion: planDecision.PLAN_APPROVAL_QUESTION,
-      planSourceKinds: PLAN_SOURCE_KINDS, unknownProject: names.UNKNOWN_PROJECT_NAME, slackEnv: slack.TIME_SLACK_ENV, maxSlack: slack.MAX_TIME_SLACK,
-      migrationsDir: migrations.MIGRATIONS_DIR, panesPrefix: keys.PROJECT_PANES_PREFIX, layoutPrefix: keys.PROJECT_LAYOUT_PREFIX,
-      rework: [rework.SERVER_RESTART_NOTE, rework.REALIGN_FAILED_NOTE, rework.MERGED_GATE_RED_NOTE, rework.HEAVY_FOUND_LATE_NOTE, rework.DELIVERY_STOPPED_NOTE],
-      red: [red.RED_BOUNCE_NOTE, red.NODE_PRE_REVIEW_RED_NOTE, red.SCHEDULED_BOUNCE_NOTE, red.REVIEWER_ANSWER_NOTE, red.MAIN_RED_NOTE, red.INHERITED_RED_WAIT],
-      redNumbers: [red.MAX_AUTO_BOUNCES, red.INHERITED_RED_WINDOW_MS],
-      manifests: scripts.MANIFESTS, mergeModes: family.MERGE_MODES,
-    }));
+    await same(driver, "constants.all", []);
   });
 
   test("hashes, labels, unregistered names, plan files", async () => {
@@ -75,12 +47,12 @@ describe("names, keys and labels", () => {
       "/Users/x/.claude/plans/x.md", " C:\\u\\.CLAUDE\\Plans\\Y.MD ", ".claude/plans/.md", "/.claude/plans/a/b.md",
       ...Array.from({ length: 400 }, () => r.text(atoms))];
     for (const s of inputs) {
-      await same(driver, "project_keys.project_hash", [s], () => keys.projectHash(s));
-      await same(driver, "project_keys.project_panes_key", [s], () => keys.projectPanesKey(s));
-      await same(driver, "project_label.project_label", [s, { "quadra-lh40qh": "Quadra" }], () => projectLabel(s, new Map([["quadra-lh40qh", "Quadra"]])));
-      await same(driver, "project_name.from_id", [s], () => names.projectNameFromId(s));
-      await same(driver, "project_name.unregistered", [s], () => names.unregisteredProjectName(s));
-      await same(driver, "plan_file.is_plan_file", [s], () => isPlanFile(s));
+      await same(driver, "project_keys.project_hash", [s]);
+      await same(driver, "project_keys.project_panes_key", [s]);
+      await same(driver, "project_label.project_label", [s, { "quadra-lh40qh": "Quadra" }]);
+      await same(driver, "project_name.from_id", [s]);
+      await same(driver, "project_name.unregistered", [s]);
+      await same(driver, "plan_file.is_plan_file", [s]);
     }
   });
 
@@ -90,10 +62,10 @@ describe("names, keys and labels", () => {
     const r = noise(3);
     for (let round = 0; round < 60; round++) {
       const groups = Array.from({ length: 12 }, (_, i) => ({ projectId: r.pick(["p1", "p2", "P1", "é", "z"]) + (i % 4), name: r.pick(all) + r.text(all, 3), waiting: r.next() % 5 === 0 }));
-      await same(driver, "project_order.sort", [groups], () => sortProjectGroups(groups, (g) => g.name, (g) => g.waiting));
+      await same(driver, "project_order.sort", [groups]);
     }
     const groups = all.map((name) => ({ projectId: "same", name, waiting: false }));
-    await same(driver, "project_order.sort", [groups], () => sortProjectGroups(groups, (g) => g.name, (g) => g.waiting));
+    await same(driver, "project_order.sort", [groups]);
   });
 
   test("grouping parents", async () => {
@@ -104,7 +76,7 @@ describe("names, keys and labels", () => {
         delivered_by: r.pick([null, "agent"]), delivered_reason: r.pick([null, "parked_children", "other"]), dispatch_state: r.pick([null, "needs_input", "working"]),
       };
       const open = r.pick([0, 1, 3]);
-      await same(driver, "grouping_parent.is_grouping_parent", [t, open], () => isGroupingParent(t, open));
+      await same(driver, "grouping_parent.is_grouping_parent", [t, open]);
     }
   });
 });
@@ -117,8 +89,8 @@ describe("migration numbers, spec ids, time slack", () => {
     for (let i = 0; i < 200; i++) {
       const branch = Array.from({ length: r.next() % 6 }, () => r.pick(files));
       const base = Array.from({ length: r.next() % 6 }, () => r.pick(files));
-      await same(driver, "migration_numbers.file_names", [branch], () => migrations.migrationFileNames(branch));
-      await same(driver, "migration_numbers.collisions", [branch, base], () => migrations.findNumberCollisions(branch, base));
+      await same(driver, "migration_numbers.file_names", [branch]);
+      await same(driver, "migration_numbers.collisions", [branch, base]);
     }
   });
 
@@ -131,29 +103,29 @@ describe("migration numbers, spec ids, time slack", () => {
       const sep = r.pick(["\n", "\n", "\r\n", "\u2028", "\n\n"]);
       const merged = Array.from({ length: r.next() % 8 }, () => r.pick(lines)).join(sep);
       const main = r.pick([null, merged.split(sep).filter(() => r.next() % 2).join("\n"), ""]);
-      await same(driver, "spec.read_headings", [merged], () => spec.readHeadings(merged));
-      await same(driver, "spec.plan", [merged, main], () => spec.planDuplicateIds(merged, main));
+      await same(driver, "spec.read_headings", [merged]);
+      await same(driver, "spec.plan", [merged, main]);
       for (const o of spec.readHeadings(merged).slice(0, 2)) {
-        await same(driver, "spec.apply_renumber", [merged, o, "CAP-55"], () => spec.applyRenumber(merged, o, "CAP-55"));
+        await same(driver, "spec.apply_renumber", [merged, o, "CAP-55"]);
         const owned = [1, 2, 3, 4, 5].filter(() => r.next() % 2);
         const collapsed = [2, 3].filter(() => r.next() % 3 === 0);
-        await same(driver, "spec.rewrite", [merged, o.id, "CAP-55", owned, collapsed], () => spec.rewriteIdReferences(merged, o.id, "CAP-55", new Set(owned), new Set(collapsed)));
+        await same(driver, "spec.rewrite", [merged, o.id, "CAP-55", owned, collapsed]);
       }
     }
     for (const [ids, prefix, digits] of [[["CAP-01", "CAP-07b", "X-99"], "CAP", "01"], [["CAP-99"], "CAP", "99"], [[], "Z", "0007"]] as const) {
-      await same(driver, "spec.next_free_id", [ids, prefix, digits], () => spec.nextFreeId([...ids], prefix, digits));
+      await same(driver, "spec.next_free_id", [ids, prefix, digits]);
     }
   });
 
   test("time slack", async () => {
     for (const raw of [null, "", " ", "0", "-1", "1", "2.25", "0.25", "3.95", "9", "abc", "1e3", "0x3", "0b11", "0o7", "Infinity", "NaN", "inf", " 2 ", ".5", "5.", "+3", "2,5", "1_0"]) {
-      await same(driver, "slack.parse_forced", [raw], () => slack.parseForcedSlack(raw));
-      await same(driver, "slack.time_slack", [11, 12, raw], () => slack.timeSlack({ load: 11, cores: 12, forced: raw }));
+      await same(driver, "slack.parse_forced", [raw]);
+      await same(driver, "slack.time_slack", [11, 12, raw]);
     }
     for (const [load, cores] of [[0, 8], [-3, 0], [11, 12], [100, 1], [3.3, 4], [6.15, 3], [0.25, 1], [1.05, 1]] as const) {
-      await same(driver, "slack.time_slack", [load, cores, null], () => slack.timeSlack({ load, cores }));
+      await same(driver, "slack.time_slack", [load, cores, null]);
       for (const factor of [1, 2.25, 0.05, 1.45, 3.95, 9.999]) {
-        await same(driver, "slack.note", [factor, load, cores], () => slack.timeSlackNote(factor, load, cores));
+        await same(driver, "slack.note", [factor, load, cores]);
       }
     }
   });
@@ -168,22 +140,22 @@ describe("project families", () => {
         parentId: r.pick([null, null, "p0", "p1", "p2", "ghost", ""]), mergeMode: r.pick(["accorpa", "separa"] as const), archived: r.next() % 5 === 0,
       }));
       const id = board.projectIdForPath(r.pick(["/w/a", "/w/b", "/w/c", "/w/zzz"]));
-      await same(driver, "family.merged_board_ids", [rows, id], () => family.mergedBoardIds(rows, id));
-      await same(driver, "family.inherited", [rows, id], () => family.inheritedSettingsBoardId(rows, id));
+      await same(driver, "family.merged_board_ids", [rows, id]);
+      await same(driver, "family.inherited", [rows, id]);
       const links = family.familyLinks(rows);
-      await same(driver, "family.links", [rows], () => links);
-      await same(driver, "family.parent_map", [links], () => [...family.mergedParentMap(links)]);
+      await same(driver, "family.links", [rows]);
+      await same(driver, "family.parent_map", [links]);
       const child = r.pick(["p0", "p1", "ghost"]);
       const parent = r.pick([null, "p0", "p1", "p2", "ghost", ""]);
-      await same(driver, "family.refuse", [rows, child, parent], () => family.refuseParent(rows, child, parent));
+      await same(driver, "family.refuse", [rows, child, parent]);
     }
     const nameOf = new Map([["c", "Child"], ["p", "Parent"]]);
     for (const [id, parents] of [["c", { c: "p" }], ["c", {}], ["x", { x: "" }], ["p", { c: "p" }]] as const) {
       const label = family.projectFamilyLabel(id, new Map(Object.entries(parents)), (k) => nameOf.get(k) ?? "");
-      await same(driver, "family.label", [id, parents, Object.fromEntries(nameOf)], () => label);
-      await same(driver, "family.format", [label], () => family.formatProjectFamilyLabel(label));
+      await same(driver, "family.label", [id, parents, Object.fromEntries(nameOf)]);
+      await same(driver, "family.format", [label]);
     }
-    for (const v of ["accorpa", "separa", "x", "", null, 1]) await same(driver, "family.is_merge_mode", [v], () => family.isMergeMode(v));
+    for (const v of ["accorpa", "separa", "x", "", null, 1]) await same(driver, "family.is_merge_mode", [v]);
   });
 });
 
@@ -202,19 +174,19 @@ describe("workflow", () => {
   };
 
   test("columns, rule parsers and resolution", async () => {
-    await same(driver, "workflow.columns", [fakeBoard()], () => workflow.WORKFLOW_COLUMNS);
+    await same(driver, "workflow.columns", [fakeBoard()]);
     const values: unknown[] = [null, true, false, 0, 1, 10, 9, 1440, 1441, 10.5, -1, "", "before", "after", "off", "x", [], {}, ["a", "A ", "b_c-1", "1a"], ["x".repeat(31)],
       Array(21).fill("a"), ["money", "people", "ci", "ui", "money"], [1], { primary: "model-1" }, { primary: "", fallback: "a/b:c.d" }, { primary: "no spaces" }, { primary: 4 },
       { fallback: "x".repeat(81) }, [{ pattern: "client/**", why: "ui" }], [{ pattern: " a ", why: "" }, { pattern: "b" }], [{ pattern: "" }], [{ pattern: "a", why: "w".repeat(81) }],
       [{ pattern: "é".repeat(301) }], [null], ["text"], [{ pattern: 3 }]];
     for (const v of values) {
-      await same(driver, "workflow.reviewer_models", [v], () => workflow.parseReviewerModels(v));
-      await same(driver, "workflow.ci_phase", [v], () => workflow.parseCiPhase(v));
-      await same(driver, "workflow.minutes", [v], () => workflow.parseScheduledReviewMinutes(v));
-      await same(driver, "workflow.covers", [v], () => workflow.parseReviewerCovers(v));
-      await same(driver, "workflow.person_paths", [v], () => workflow.parsePersonPaths(v));
+      await same(driver, "workflow.reviewer_models", [v]);
+      await same(driver, "workflow.ci_phase", [v]);
+      await same(driver, "workflow.minutes", [v]);
+      await same(driver, "workflow.covers", [v]);
+      await same(driver, "workflow.person_paths", [v]);
     }
-    await same(driver, "workflow.effective_covers", [["money", "ui", "ci"]], () => workflow.effectiveReviewerCovers(["money", "ui", "ci"]));
+    await same(driver, "workflow.effective_covers", [["money", "ui", "ci"]]);
     const r = noise(17);
     const row = () => r.pick([null, {
       ciPhase: r.pick([null, true, false, "after", "bad"]), scheduledReviewMinutes: r.pick([null, 0, 5, 30]), reviewerModels: r.pick([null, { primary: "m1" }, { fallback: "m2" }, { primary: "bad model" }]),
@@ -223,13 +195,13 @@ describe("workflow", () => {
     for (let i = 0; i < 300; i++) {
       const project = row();
       const global = row();
-      await same(driver, "workflow.rules", [project, global], () => workflow.resolveWorkflowRules({ project, global }));
+      await same(driver, "workflow.rules", [project, global]);
     }
     for (const status of ["review", "done", "todo"]) {
-      for (const stage of [null, "ci", "other", ""]) await same(driver, "workflow.awaits_human", [status, stage], () => workflow.awaitsHuman({ status, stage }));
+      for (const stage of [null, "ci", "other", ""]) await same(driver, "workflow.awaits_human", [status, stage]);
     }
     for (const [has, alias] of [[true, ""], [true, "t"], [false, ""], [false, "t"]] as const) {
-      await same(driver, "workflow.awaits_human_sql", [has, alias], () => workflow.awaitsHumanSql(has, alias));
+      await same(driver, "workflow.awaits_human_sql", [has, alias]);
     }
   });
 
@@ -240,9 +212,9 @@ describe("workflow", () => {
   test("approval words and who a question is for", async () => {
     const fake = fakeBoard();
     for (const t of TEXTS) {
-      await same(driver, "workflow.asks_only_approval", [t, fake], () => workflow.asksOnlyApproval(t));
+      await same(driver, "workflow.asks_only_approval", [t, fake]);
       for (const cls of [null, "money", "system", "ui", "nonsense"]) {
-        await same(driver, "workflow.ask_needs_person", [t, cls, fake], () => workflow.askNeedsPerson(t, cls));
+        await same(driver, "workflow.ask_needs_person", [t, cls, fake]);
       }
     }
     const optionSets = [[], ["Landa su main"], ["Landa su main (consigliata)", "Da rivedere"], ["Landa su main a CI verde", "cosa cambiare"], ["Landa su main", "Sposta a 90 giorni"],
@@ -250,7 +222,7 @@ describe("workflow", () => {
     for (const options of optionSets) {
       for (const question of TEXTS) {
         const q = { question, options };
-        await same(driver, "workflow.is_approval_only", [q, fake], () => workflow.isApprovalOnly(q));
+        await same(driver, "workflow.is_approval_only", [q, fake]);
       }
     }
   });
@@ -265,10 +237,10 @@ describe("workflow", () => {
     const fake = fakeBoard();
     for (const [question, ...options] of blocks) {
       const q = { question: question!, options };
-      await same(driver, "workflow.is_approval_only", [q, fake], () => workflow.isApprovalOnly(q));
+      await same(driver, "workflow.is_approval_only", [q, fake]);
     }
     for (const t of [...loose, "Landa su main a CI verde (consigliata)?", "Va bene così? Rispondi «ok» o dimmi cosa cambiare.", ""]) {
-      await same(driver, "workflow.asks_only_approval", [t, fake], () => workflow.asksOnlyApproval(t));
+      await same(driver, "workflow.asks_only_approval", [t, fake]);
     }
   });
 
@@ -279,13 +251,15 @@ describe("workflow", () => {
     const fake = fakeBoard(contents);
     for (let i = 0; i < 300; i++) {
       const comments = Array.from({ length: r.next() % 5 }, () => ({ author: r.pick(authors), content: r.pick(contents), kind: r.pick([null, "comment", "status", "service", "delivery"]) }));
-      await same(driver, "workflow.agent_ask", [comments, fake], () => workflow.agentAskInThread(comments));
+      await same(driver, "workflow.agent_ask", [comments, fake]);
     }
   });
 });
 
 describe("red bounce", () => {
-  const contents = [red.RED_BOUNCE_NOTE + " (giro 1)", red.NODE_PRE_REVIEW_RED_NOTE, red.SCHEDULED_BOUNCE_NOTE, red.REVIEWER_ANSWER_NOTE, red.MAIN_RED_NOTE + " x",
+  const notes = recorded.take<string[]>("red notes");
+  const inherited = recorded.take<string>("inherited red wait");
+  const contents = [notes[0] + " (giro 1)", notes[1]!, notes[2]!, notes[3]!, notes[4] + " x",
     "review→in_progress", "todo→review", "review→review · why", "ciao", ""];
   const events = Object.fromEntries(contents.map((c) => [c, board.parseStatusEvent(c)]).filter(([, e]) => e));
   const fake = { humanAuthor: board.HUMAN_AUTHOR, events };
@@ -296,56 +270,47 @@ describe("red bounce", () => {
       const comments = Array.from({ length: r.next() % 8 }, () => ({
         author: r.pick([null, "user", "system", "agent"]), kind: r.pick([null, "comment", "status"]), origin: r.pick([null, "api", "mcp", "web"]), content: r.pick(contents),
       }));
-      await same(driver, "red.node_bounces", [comments, fake], () => red.nodePreReviewBounces(comments));
-      await same(driver, "red.reopened", [comments, fake], () => red.reopenedByMainRed(comments));
-      await same(driver, "red.bounces", [comments, fake], () => red.bouncesSinceHuman(comments));
-      if (comments[0]) await same(driver, "red.person_word", [comments[0], fake], () => red.isPersonWord(comments[0]!));
+      await same(driver, "red.node_bounces", [comments, fake]);
+      await same(driver, "red.reopened", [comments, fake]);
+      await same(driver, "red.bounces", [comments, fake]);
+      if (comments[0]) await same(driver, "red.person_word", [comments[0], fake]);
       const card = {
         status: r.pick(["review", "review", "todo"]), archived: r.next() % 8 === 0, checksState: r.pick(["fail", "fail", "pass", null]),
         checksCommit: r.pick([null, "", "abcdef0123", "abcdef0", "abcde", "ffffffff"]), deliveryCommit: r.pick([null, "abcdef0123456789", "abcdef0", ""]),
         humanAsk: r.pick([null, "", "  ", "?"]), failedCheck: r.pick([null, "realign", "unit-ci"]),
       };
       const turnLive = r.next() % 4 === 0;
-      await same(driver, "red.verdict", [card, comments, turnLive, fake], () => red.redBounceVerdict(card, comments, { turnLive }));
+      await same(driver, "red.verdict", [card, comments, turnLive, fake]);
     }
   });
 
   test("messages and inherited reds", async () => {
-    for (const s of contents) await same(driver, "red.is_send_back", [s], () => red.isSystemSendBack(s));
+    for (const s of contents) await same(driver, "red.is_send_back", [s]);
     const long = "  riga " + "é".repeat(196) + "🚀🚀\nseconda  ";
     for (const text of ["", " a\nb ", long, "uno"]) {
-      await same(driver, "red.node_red_message", [2, text], () => red.nodePreReviewRedMessage(2, text));
+      await same(driver, "red.node_red_message", [2, text]);
       // Half a surrogate pair cannot exist in Rust: the cut is compared off that edge.
-      if (text !== long) await same(driver, "red.node_exhausted", ["mac", text], () => red.nodePreReviewExhaustedReason("mac", text));
-      await same(driver, "red.scheduled", [1, text], () => red.scheduledBounceMessage(1, text));
-      await same(driver, "red.exhausted", [4, text], () => red.redExhaustedMessage(4, text));
-      await same(driver, "red.no_outcome", ["0123456789abcdef", 3], () => red.noOutcomeMessage("0123456789abcdef", 3));
-      for (const lines of [[], ["(fail) a", "(fail) b"]]) await same(driver, "red.bounce_message", [2, text, lines], () => red.redBounceMessage(2, text, lines));
+      if (text !== long) await same(driver, "red.node_exhausted", ["mac", text]);
+      await same(driver, "red.scheduled", [1, text]);
+      await same(driver, "red.exhausted", [4, text]);
+      await same(driver, "red.no_outcome", ["0123456789abcdef", 3]);
+      for (const lines of [[], ["(fail) a", "(fail) b"]]) await same(driver, "red.bounce_message", [2, text, lines]);
     }
-    for (const v of [null, "", red.INHERITED_RED_WAIT + "unit-ci", "altro"]) await same(driver, "red.inherited_check", [v], () => red.inheritedRedCheck(v));
+    for (const v of [null, "", inherited + "unit-ci", "altro"]) await same(driver, "red.inherited_check", [v]);
     const checks = ["unit-ci", "test:touched:review", "e2e-ci", "gates-ci", "gates:fast", "lint", "unit"];
     const jobs = ["unit", "e2e", "e2e (3)", "e2e ()", "e2e (x)", "gates", "gates-2", "gates-", "lint", "unit-2"];
-    for (const c of checks) for (const j of jobs) await same(driver, "red.main_shows", [c, [j]], () => red.mainShowsCheckRed(c, [j]));
+    for (const c of checks) for (const j of jobs) await same(driver, "red.main_shows", [c, [j]]);
     const r = noise(29);
     for (let i = 0; i < 200; i++) {
       const failed = Array.from({ length: r.next() % 3 }, () => r.pick(checks));
       const main = Array.from({ length: r.next() % 3 }, () => r.pick(jobs));
       const others = Object.fromEntries(checks.map((c) => [c, r.next() % 4]));
-      await same(driver, "red.inherited", [failed, main, others], () => red.inheritedRed(failed, main, (c) => others[c]!));
+      await same(driver, "red.inherited", [failed, main, others]);
     }
   });
 });
 
 describe("project scripts", () => {
-  const PARSERS = {
-    makefile: scripts.parseMakefileTargets, strip_json: scripts.stripJsonComments, just: scripts.parseJustRecipes, taskfile: scripts.parseTaskfileTasks,
-    package: scripts.parsePackageScripts, deno: scripts.parseDenoTasks, composer: scripts.parseComposerScripts, pyproject: scripts.parsePyprojectTasks,
-    toml: (s: string) => {
-      const t = scripts.parseTomlTables(s);
-      return { tables: [...t.tables].map(([n, m]) => [n, [...m]]), arrays: [...t.arrays].map(([n, l]) => [n, l.map((m) => [...m])]) };
-    },
-  };
-
   test("makefile, just, taskfile, toml on noise and known traps", async () => {
     const r = noise(31);
     const atoms = ["a", "b", "build", " ", "  ", "\t", ":", "::", "=", ":=", "?=", "+=", "#", "\n", "\n", "\n", "\r\n", "\r", ".", "%", "$", "@", "-", "_", "\"", "'", "[", "]",
@@ -359,26 +324,26 @@ describe("project scripts", () => {
     const inputs = [...fixed, ...Array.from({ length: 1500 }, () => r.text(atoms, 24))];
     for (const s of inputs) {
       for (const kind of ["makefile", "just", "taskfile", "toml", "pyproject"] as const) {
-        await same(driver, `scripts.${kind}`, [s], () => PARSERS[kind](s));
+        await same(driver, `scripts.${kind}`, [s]);
       }
       const main = r.next() % 2 === 0;
-      await same(driver, "scripts.cargo", [s, main], () => scripts.parseCargoBins(s, main));
+      await same(driver, "scripts.cargo", [s, main]);
     }
   });
 
   test("the manifests of the Bun tests", async () => {
     const make = "# c\nCC := gcc\nFLAGS = -O2\n.PHONY: test lint aiuto\n\naiuto:\n\t@echo \"aiuto\"\n\ntest: build\n\t@echo\n\nbuild:\n\t@echo\n\nlint:\n\t@echo\n\n%.o: %.c\n\t$(CC) -c $<\n\n.SUFFIXES:\n\ninstall:: build\n\t@echo\n\nVAR := non:un:target\n";
-    for (const s of [make, "A ?= x:y\nB += z:w\nC = q:r\n", "t:\n\tssh host:/path\n\tfoo: bar\n"]) await same(driver, "scripts.makefile", [s], () => scripts.parseMakefileTargets(s));
-    for (const s of ["versione := \"1.0\"\n# c\n\nbuild:\n    cargo build\n\ntest filtro=\"\":\n    cargo test {{filtro}}\n\n@zitto:\n    echo\n", "a:\n    b:\n    c: d\n"]) await same(driver, "scripts.just", [s], () => scripts.parseJustRecipes(s));
+    for (const s of [make, "A ?= x:y\nB += z:w\nC = q:r\n", "t:\n\tssh host:/path\n\tfoo: bar\n"]) await same(driver, "scripts.makefile", [s]);
+    for (const s of ["versione := \"1.0\"\n# c\n\nbuild:\n    cargo build\n\ntest filtro=\"\":\n    cargo test {{filtro}}\n\n@zitto:\n    echo\n", "a:\n    b:\n    c: d\n"]) await same(driver, "scripts.just", [s]);
     for (const s of ["version: '3'\n\ntasks:\n  build:\n    cmds:\n      - go build\n  test:\n    cmds:\n      - go test ./...\n", "tasks:\n  a:\n    desc: x\n    cmds:\n      - echo\n", "tasks:\n  a:\n    cmds: []\nvars:\n  b: 1\n"]) {
-      await same(driver, "scripts.taskfile", [s], () => scripts.parseTaskfileTasks(s));
+      await same(driver, "scripts.taskfile", [s]);
     }
     const py = "[tool.taskipy.tasks]\ntest = \"pytest\"\n\n[tool.pdm.scripts]\n_.env = \"x\"\nlint = \"ruff check\"\nprova = { cmd = \"pytest -q\" }\n\n[tool.poe.tasks]\nfmt = \"black .\"\n\n[tool.hatch.envs.default.scripts]\ncov = \"pytest --cov\"\n[project.scripts]\nmio = \"p:main\"\n[tool.poetry.scripts]\naltro = \"p:a\"\n";
-    await same(driver, "scripts.pyproject", [py], () => scripts.parsePyprojectTasks(py));
+    await same(driver, "scripts.pyproject", [py]);
     const cargo = "[package]\nname = \"esempio\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"server\"\npath = \"src/bin/server.rs\"\n\n[[bin]]\nname = \"cli\"\n\n[dependencies]\n";
-    for (const main of [true, false]) await same(driver, "scripts.cargo", [cargo, main], () => scripts.parseCargoBins(cargo, main));
+    for (const main of [true, false]) await same(driver, "scripts.cargo", [cargo, main]);
     const deno = "{\n  // i task\n  \"tasks\": {\n    \"dev\": \"deno run --watch main.ts\",\n    \"build\": { \"command\": \"deno compile main.ts\" }\n  },\n  \"imports\": { \"std/\": \"https://deno.land/std/\" }\n}\n";
-    await same(driver, "scripts.deno", [deno], () => scripts.parseDenoTasks(deno));
+    await same(driver, "scripts.deno", [deno]);
   });
 
   test("JSON manifests", async () => {
@@ -387,10 +352,9 @@ describe("project scripts", () => {
       "{\"scripts\":{\"x\":\"\\ud800\"}}", "{\"scripts\":{\"y\":true,\"z\":1.5e21,\"w\":{\"a\":1}}}", "{\"a\":\"\\\"//\"} // end", "{\"a\":1,/*}", "[1,2,]"];
     for (const s of texts) {
       for (const kind of ["strip_json", "package", "deno", "composer"] as const) {
-        const answer = scripts[kind === "strip_json" ? "stripJsonComments" : kind === "package" ? "parsePackageScripts" : kind === "deno" ? "parseDenoTasks" : "parseComposerScripts"];
         // A lone surrogate is U+FFFD on the Rust side.
         if (s.includes("\\ud800") && kind !== "strip_json") continue;
-        await same(driver, `scripts.${kind}`, [s], () => answer(s));
+        await same(driver, `scripts.${kind}`, [s]);
       }
     }
   });
@@ -406,12 +370,12 @@ describe("project scripts", () => {
     };
     for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
     const check = async () => {
-      await same(driver, "scripts.detect", [dir], () => scripts.detectScripts(dir));
-      for (const key of ["test", "Makefile#test", "nope", "run", "run q"]) await same(driver, "scripts.resolve", [dir, key], () => scripts.resolveScript(scripts.detectScripts(dir), key));
-      await same(driver, "scripts.manager", [dir], () => scripts.packageManagerFor(dir));
-      await same(driver, "scripts.install_argv", [dir], () => scripts.installArgv(dir));
-      await same(driver, "scripts.run_argv", [dir, ["t", "--x"]], () => scripts.runScriptArgv(dir, ["t", "--x"]));
-      for (const there of [true, false]) await same(driver, "scripts.missing", [dir, there], () => scripts.missingPackageManager(dir, () => (there ? "/bin/pm" : null)));
+      await same(driver, "scripts.detect", [dir]);
+      for (const key of ["test", "Makefile#test", "nope", "run", "run q"]) await same(driver, "scripts.resolve", [dir, key]);
+      await same(driver, "scripts.manager", [dir]);
+      await same(driver, "scripts.install_argv", [dir]);
+      await same(driver, "scripts.run_argv", [dir, ["t", "--x"]]);
+      for (const there of [true, false]) await same(driver, "scripts.missing", [dir, there]);
     };
     await check();
     rmSync(join(dir, "bun.lock"));
@@ -424,8 +388,8 @@ describe("project scripts", () => {
       writeFileSync(join(dir, ".topics/worktree.json"), config);
       await check();
     }
-    await same(driver, "scripts.detect", [join(root, "nowhere")], () => scripts.detectScripts(join(root, "nowhere")));
-    for (const cmd of ["sh", "no-such-tool-g5"]) await same(driver, "scripts.which", [cmd], () => Bun.which(cmd) !== null);
+    await same(driver, "scripts.detect", [join(root, "nowhere")]);
+    for (const cmd of ["sh", "no-such-tool-g5"]) await same(driver, "scripts.which", [cmd]);
   });
 });
 
@@ -433,43 +397,28 @@ describe("project store: results and rows", () => {
   const tables = ["projects", "worktrees"];
   type Op = [string, ...unknown[]];
 
-  /** Runs one operation on both copies and compares answers and rows. */
-  async function both(p: ReturnType<typeof pair>, ids: { bun: string[]; rust: string[] }, [op, ...args]: Op) {
-    const s = store.createProjectStore(p.bun);
-    const real = (list: string[], v: unknown) => JSON.parse(JSON.stringify(v ?? null).replace(/\$(\d+)/g, (_, n) => list[Number(n)] ?? `missing-${n}`));
-    const a = args.map((v) => real(ids.bun, v));
-    const methods: Record<string, () => unknown> = {
-      create: () => s.create(a[0]), get: () => s.get(a[0]), get_by_slug: () => s.getBySlug(a[0]), get_by_path: () => s.getByPath(a[0]),
-      list: () => s.list(a[0] === null ? undefined : { archived: a[0] }), family_rows: () => s.familyRows(), update: () => s.update(a[0], a[1]),
-      set_family: () => s.setFamily(a[0], a[1]), archive: () => s.archive(a[0]), restore: () => s.restore(a[0]), delete: () => s.delete(a[0]),
-    };
-    let expected: any;
-    try {
-      expected = { ok: methods[op]!() ?? null };
-    } catch (err) {
-      expected = { error: (err as Error).message };
-    }
-    const got: any = await driver.call(`store.${op}`, p.rustPath, ...args.map((v) => real(ids.rust, v)));
-    if (op === "create" && expected.ok && got.ok) {
-      ids.bun.push(expected.ok.id);
-      ids.rust.push(got.ok.id);
-    }
+  /** Runs one operation on the Rust copy: its answer and rows are the ones Bun left. */
+  async function both(p: ReturnType<typeof pair>, ids: string[], [op, ...args]: Op) {
+    const real = (v: unknown) => JSON.parse(JSON.stringify(v ?? null).replace(/\$(\d+)/g, (_, n) => ids[Number(n)] ?? `missing-${n}`));
+    // The ids of the answers are masked, so a case is named by the placeholders.
+    const want = recorded.take(`store ${op} ${keyOf(args)}`);
+    const got: any = await driver.call(`store.${op}`, p.rustPath, ...args.map(real));
+    if (op === "create" && got.ok) ids.push(got.ok.id);
     // Rows updated within one millisecond have no order of their own.
     const order = (x: any) => (Array.isArray(x.ok) ? { ok: [...x.ok].sort((m: any, n: any) => String(m.path).localeCompare(n.path)) } : x);
-    expect({ op, args, answer: stable(order(got)) }).toEqual({ op, args, answer: stable(order(JSON.parse(JSON.stringify(expected)))) });
-    expect(dump(p.rustPath, tables)).toEqual(dump(p.bunPath, tables));
+    expect({ op, args, answer: stable(order(got)) }).toEqual({ op, args, answer: want });
+    sameRows(p, tables);
   }
 
   test("slugify", async () => {
-    const s = store.createProjectStore(pair().bun);
     for (const name of ["Example project", "  --A__B--  ", "Città Èlan ﬁ ① Ａ", "", "!!!", "İstanbul", "ΟΔΟΣ", "x".repeat(63) + " y", "a".repeat(80), "🚀 go", "½ n°"]) {
-      await same(driver, "store.slugify", [name], () => s.slugify(name));
+      await same(driver, "store.slugify", [name]);
     }
   });
 
   test("create, update, family, archive, delete and their refusals", async () => {
     const p = pair();
-    const ids = { bun: [] as string[], rust: [] as string[] };
+    const ids: string[] = [];
     const ops: Op[] = [
       ["create", { name: "shop", slug: "shop", path: "/w/shop" }],
       ["create", { name: "shop-modules", slug: "shop-modules", path: "/w/shop-modules", color: "#fff", icon: "i", orgId: null, ownerPersonId: null }],
@@ -502,18 +451,15 @@ describe("project store: results and rows", () => {
       const need = cols.filter((c) => c.name === "id" || c.name === "project_id" || (c.notnull && c.dflt_value === null));
       db.run(`INSERT INTO worktrees (${need.map((c) => c.name)}) VALUES (${need.map((c) => (c.name === "project_id" ? "'p'" : c.name === "status" ? "'ready'" : c.name === "mode" ? "'branch'" : c.name === "branch_name" ? "'b'" : c.type === "INTEGER" ? "0" : `'${c.name}'`))})`);
     });
-    await both(p, { bun: [], rust: [] }, ["delete", "p"]);
+    await both(p, [], ["delete", "p"]);
   });
 });
 
 describe("project pause: results and rows", () => {
   const T0 = 1_700_000_000_000;
 
-  function fakeLimits(db: Database, now: number) {
-    resetLimitContextForTests();
-    const ctx = limitContext(db, now);
-    return { ctx: { value: ctx.defaults.value, unit: ctx.defaults.unit, noDefault: [...(ctx.noDefault ?? [])] } };
-  }
+  /** The limit context Bun read from its copy at that step, in the order asked. */
+  const fakeLimits = () => recorded.take("limit context");
 
   test("pure state and local midnight, across time zones", async () => {
     // Not America/Havana: the system's tzdata and the one inside Bun disagree on its rules.
@@ -522,7 +468,7 @@ describe("project pause: results and rows", () => {
       process.env.TZ = zone;
       for (let day = 0; day < 380; day += 1) {
         const now = Date.UTC(2026, 0, 1, 15, 30) + day * 86_400_000;
-        await same(d, "pause.midnight", [now], () => pause.nextLocalMidnight(now));
+        await same(d, "pause.midnight", [now]);
       }
       d.stop();
     }
@@ -535,10 +481,9 @@ describe("project pause: results and rows", () => {
       }]);
       const points = r.pick([null, 0, 9.9, 10, 10.4, 15, 20.4, 90]);
       const ctx = r.pick([null, { value: 10, unit: "pct", noDefault: [] }, { value: 5, unit: "currency", noDefault: ["p"] }]);
-      const bunCtx = ctx ? { defaults: { value: ctx.value, unit: ctx.unit as "pct" }, noDefault: new Set(ctx.noDefault) } : undefined;
       const rustCtx = ctx ? { default_value: ctx.value, default_unit: ctx.unit, no_default: ctx.noDefault } : null;
-      await same(driver, "pause.state", [row, points, T0, rustCtx, {}], () => pause.pauseState(row, points, T0, bunCtx));
-      await same(driver, "pause.paused_now", [row, T0], () => pause.isPausedNow(row, T0));
+      await same(driver, "pause.state", [row, points, T0, rustCtx, {}]);
+      await same(driver, "pause.paused_now", [row, T0]);
     }
   });
 
@@ -554,36 +499,33 @@ describe("project pause: results and rows", () => {
       for (let step = 0; step < 14; step++) {
         now += r.pick([1000, 3_600_000, 86_400_000]);
         const points = r.pick([null, 0, 2, 10.4, 30, 500]);
-        const fake = fakeLimits(p.bun, now);
+        const fake = fakeLimits();
         const op = r.pick(["open", "reconcile", "continue", "until_tomorrow", "set_limit", "info", "is_paused", "read"]);
-        const real = Date.now;
         const grace = r.pick([null, 0, -1, 7.5]);
         const limit = r.pick([null, 1, 25.5, 100]);
         let args: unknown[];
-        let run: () => unknown;
         switch (op) {
-          case "open": args = [p.rustPath, "p", points, now, fake]; run = () => pause.openPauseIfNeeded(p.bun, "p", points, now); break;
-          case "reconcile": args = [p.rustPath, "p", points, now, fake]; run = () => pause.reconcilePause(p.bun, "p", points, now); break;
-          case "continue": args = [p.rustPath, "p", points, grace, fake]; run = () => pause.continueProject(p.bun, "p", points, grace); break;
-          case "until_tomorrow": args = [p.rustPath, "p", now]; run = () => pause.pauseUntilTomorrow(p.bun, "p", now); break;
-          case "set_limit": args = [p.rustPath, "p", limit]; run = () => pause.setProjectLimit(p.bun, "p", limit); break;
-          case "info": args = [p.rustPath, "p", points, now, fake]; run = () => pause.projectPauseInfo(p.bun, "p", points, now); break;
-          case "is_paused": args = [p.rustPath, r.pick(["p", "q", null, ""]), now]; run = () => pause.projectIsPaused(p.bun, args[1] as string | null, now); break;
-          default: args = [p.rustPath, "p"]; run = () => pause.readProjectQuotaRow(p.bun, "p");
+          case "open": args = [p.rustPath, "p", points, now, fake]; break;
+          case "reconcile": args = [p.rustPath, "p", points, now, fake]; break;
+          case "continue": args = [p.rustPath, "p", points, grace, fake]; break;
+          case "until_tomorrow": args = [p.rustPath, "p", now]; break;
+          case "set_limit": args = [p.rustPath, "p", limit]; break;
+          case "info": args = [p.rustPath, "p", points, now, fake]; break;
+          case "is_paused": args = [p.rustPath, r.pick(["p", "q", null, ""]), now]; break;
+          default: args = [p.rustPath, "p"];
         }
-        await same(driver, `pause.${op}`, args, run);
-        expect(Date.now).toBe(real);
-        expect(dump(p.rustPath, ["project_quota"])).toEqual(dump(p.bunPath, ["project_quota"]));
+        await same(driver, `pause.${op}`, args);
+        sameRows(p, ["project_quota"]);
       }
     }
   });
 
   test("a missing table fails open, and a write says why", async () => {
     const p = pair((db) => db.run("DROP TABLE project_quota"));
-    await same(driver, "pause.is_paused", [p.rustPath, "p", T0], () => pause.projectIsPaused(p.bun, "p", T0));
-    await same(driver, "pause.info", [p.rustPath, "p", 5, T0, fakeLimits(p.bun, T0)], () => pause.projectPauseInfo(p.bun, "p", 5, T0));
-    await same(driver, "pause.read", [p.rustPath, "p"], () => pause.readProjectQuotaRow(p.bun, "p"));
-    await same(driver, "pause.set_limit", [p.rustPath, "p", 5], () => pause.setProjectLimit(p.bun, "p", 5));
+    await same(driver, "pause.is_paused", [p.rustPath, "p", T0]);
+    await same(driver, "pause.info", [p.rustPath, "p", 5, T0, fakeLimits()]);
+    await same(driver, "pause.read", [p.rustPath, "p"]);
+    await same(driver, "pause.set_limit", [p.rustPath, "p", 5]);
   });
 });
 
@@ -612,37 +554,23 @@ describe("retirement: results and rows", () => {
     }
   };
 
-  function bunDeps(config: any, calls: string[], db: Database): retirement.ReconcileDeps {
-    const call = (what: string, id: string, fails: string) => {
-      calls.push(`${what} ${id}`);
-      if (config[fails]?.includes(id)) throw new Error("boom");
-    };
-    return {
-      archiveTopic: (id, reason) => call(`archive:${reason}`, id, "failArchive"),
-      shouldRetireTopic: (id) => !config.protected?.includes(id),
-      tabCloseArchives: () => config.closeArchives ?? true,
-      restoreTopic: (id) => call("restore", id, "failRestore"),
-      retireTerminal: (id) => call("terminal", id, "failTerminal"),
-    };
-  }
-
   test("record, clear, ids and the inventory", async () => {
     const p = pair(seed);
-    const steps: Array<[string, unknown[], () => unknown]> = [
-      ["record", ["topic", "x", "2026-02-02T00:00:00.000Z", "tab-close"], () => retirement.recordRetirement(p.bun, "topic", "x", "2026-02-02T00:00:00.000Z", "tab-close")],
-      ["record", ["topic", "x", null, null], () => retirement.recordRetirement(p.bun, "topic", "x")],
-      ["record", ["pane", "y", null, null], () => retirement.recordRetirement(p.bun, "pane", "y")],
-      ["record", ["pane", "", null, null], () => retirement.recordRetirement(p.bun, "pane", "")],
-      ["record", ["bogus", "z", null, null], () => retirement.recordRetirement(p.bun, "bogus" as never, "z")],
-      ["clear", ["topic", "x"], () => retirement.clearRetirement(p.bun, "topic", "x")],
-      ["clear", ["topic", "x"], () => retirement.clearRetirement(p.bun, "topic", "x")],
-      ["clear", ["topic", ""], () => retirement.clearRetirement(p.bun, "topic", "")],
-      ["ids", ["topic"], () => [...retirement.retiredIds(p.bun, "topic")]],
-      ["list_open", [], () => retirement.listOpen(p.bun)],
+    const steps: Array<[string, unknown[]]> = [
+      ["record", ["topic", "x", "2026-02-02T00:00:00.000Z", "tab-close"]],
+      ["record", ["topic", "x", null, null]],
+      ["record", ["pane", "y", null, null]],
+      ["record", ["pane", "", null, null]],
+      ["record", ["bogus", "z", null, null]],
+      ["clear", ["topic", "x"]],
+      ["clear", ["topic", "x"]],
+      ["clear", ["topic", ""]],
+      ["ids", ["topic"]],
+      ["list_open", []],
     ];
-    for (const [op, args, run] of steps) {
-      await same(driver, `retirement.${op}`, [p.rustPath, ...args], run);
-      expect(dump(p.rustPath, tables)).toEqual(dump(p.bunPath, tables));
+    for (const [op, args] of steps) {
+      await same(driver, `retirement.${op}`, [p.rustPath, ...args]);
+      sameRows(p, tables);
     }
   });
 
@@ -652,9 +580,8 @@ describe("retirement: results and rows", () => {
     for (const config of CONFIGS) {
       const p = pair(seed);
       for (let round = 0; round < 2; round++) {
-        const calls: string[] = [];
-        await same(driver, "retirement.reconcile", [p.rustPath, config], () => ({ result: retirement.reconcile(p.bun, bunDeps(config, calls, p.bun)), calls }));
-        expect(dump(p.rustPath, tables)).toEqual(dump(p.bunPath, tables));
+        await same(driver, "retirement.reconcile", [p.rustPath, config]);
+        sameRows(p, tables);
       }
     }
   });
@@ -674,19 +601,12 @@ describe("retirement: results and rows", () => {
       for (const input of [cascade, { reopen: [], retire: [{ paneId: "e", closedAt: 9e15 }] }]) {
         const p = pair(seed);
         for (let round = 0; round < 2; round++) {
-          const calls: string[] = [];
-          const expected = (await (async () => {
-            try {
-              return { ok: { result: retirement.applyPaneCascade(p.bun, bunDeps(config, calls, p.bun), input as never), calls: calls.filter((c) => !c.startsWith("tombstoned")) } };
-            } catch (err) {
-              return { ok: { error: (err as Error).message } };
-            }
-          })()) as any;
+          const want = recorded.take<any>(`retirement.apply ${keyOf([input, config, round])}`);
           const got: any = await driver.call("retirement.apply", p.rustPath, input, config);
-          if (expected.ok.error) expect(got.error).toBe(expected.ok.error);
+          if (want.ok.error) expect(got.error).toBe(want.ok.error);
           // The tombstone goes to the attention card: Rust records it, Bun calls it directly.
-          else expect({ ...got.ok, calls: got.ok.calls.filter((c: string) => !c.startsWith("tombstoned")) }).toEqual(expected.ok);
-          expect(dump(p.rustPath, tables)).toEqual(dump(p.bunPath, tables));
+          else expect({ ...got.ok, calls: got.ok.calls.filter((c: string) => !c.startsWith("tombstoned")) }).toEqual(want.ok);
+          sameRows(p, tables);
         }
       }
     }
@@ -695,15 +615,15 @@ describe("retirement: results and rows", () => {
 
   test("a missing table says the same words", async () => {
     const p = pair((db) => db.run("DROP TABLE retirements"));
-    await same(driver, "retirement.list_open", [p.rustPath], () => retirement.listOpen(p.bun));
-    await same(driver, "retirement.record", [p.rustPath, "pane", "a", null, null], () => retirement.recordRetirement(p.bun, "pane", "a"));
+    await same(driver, "retirement.list_open", [p.rustPath]);
+    await same(driver, "retirement.record", [p.rustPath, "pane", "a", null, null]);
   });
 });
 
 describe("profile stats", () => {
   const DAY = 86_400_000;
   const NOW = Date.UTC(2026, 7, 11, 12);
-  const fake = { countSql: WORKING_TASKS_COUNT_SQL, oldestSql: OLDEST_WORKING_BOARD_SQL };
+  const fake = recorded.take("timer reads");
 
   function fill(db: Database, seed: number) {
     const r = noise(seed);
@@ -732,53 +652,44 @@ describe("profile stats", () => {
     const day = (n: number) => new Date(NOW - n * DAY).toISOString().slice(0, 10);
     for (const list of [[], [0], [1], [2], [0, 1, 2], [1, 2, 3, 5], [0, 2]]) {
       const days = list.map(day);
-      await same(driver, "profile.streak", [days, NOW], () => profile.streak(new Set(days), NOW));
+      await same(driver, "profile.streak", [days, NOW]);
     }
   });
 
   test("statistics and presence over many databases", async () => {
     for (let seed = 1; seed <= 40; seed++) {
       const p = pair((db) => fill(db, seed * 101));
-      await same(driver, "profile.compute", [p.rustPath, NOW], () => profile.computeProfileStats(p.bun, NOW));
-      await same(driver, "profile.presence", [p.rustPath, -1 + (seed % 4), 2, 1, fake], () => profile.computePresenceCounts(p.bun, -1 + (seed % 4), 2, 1));
+      await same(driver, "profile.compute", [p.rustPath, NOW]);
+      await same(driver, "profile.presence", [p.rustPath, -1 + (seed % 4), 2, 1, fake]);
     }
   });
 
   test("an empty and a reduced schema count zero", async () => {
     const empty = pair();
-    await same(driver, "profile.compute", [empty.rustPath, NOW], () => profile.computeProfileStats(empty.bun, NOW));
+    await same(driver, "profile.compute", [empty.rustPath, NOW]);
     const reduced = pair((db) => {
       db.run("PRAGMA foreign_keys = OFF");
       for (const t of ["tasks", "messages", "projects"]) db.run(`DROP TABLE ${t}`);
       db.run("CREATE TABLE messages (timestamp TEXT)");
       db.run("INSERT INTO messages VALUES ('2026-08-11T00:00:00.000Z'), (NULL)");
     });
-    await same(driver, "profile.compute", [reduced.rustPath, NOW], () => profile.computeProfileStats(reduced.bun, NOW));
-    await same(driver, "profile.presence", [reduced.rustPath, 1, 0, 0, fake], () => profile.computePresenceCounts(reduced.bun, 1));
+    await same(driver, "profile.compute", [reduced.rustPath, NOW]);
+    await same(driver, "profile.presence", [reduced.rustPath, 1, 0, 0, fake]);
   });
 
   test("the cache serves one reading for fifteen seconds", async () => {
-    const p = pair((db) => insertTopic(db, "a"));
     const change = "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('b','b','b','sk-b','x','x')";
     for (const later of [NOW + 14_999, NOW + 15_000]) {
       const q = pair((db) => insertTopic(db, "a"));
-      await same(driver, "profile.cached", [q.rustPath, NOW, change, later], () => {
-        profile.resetProfileStatsCache();
-        const first = profile.profileStatsCached(q.bun, NOW);
-        q.bun.run(change);
-        const second = profile.profileStatsCached(q.bun, later);
-        profile.resetProfileStatsCache();
-        return [first, second, profile.profileStatsCached(q.bun, later)];
-      });
+      await same(driver, "profile.cached", [q.rustPath, NOW, change, later]);
     }
-    p.bun.close();
   });
 });
 
 describe("project path resolver", () => {
   const base = join(root, "disk");
   const repo = join(base, "home/projects/repo");
-  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, stdio: "pipe", env: { PATH: process.env.PATH, HOME: home } });
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, stdio: "pipe", env: { PATH: process.env.PATH, HOME: home, GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" } });
   mkdirSync(repo, { recursive: true });
   git("init", "-q");
   writeFileSync(join(repo, "README.md"), "x");
@@ -802,24 +713,30 @@ describe("project path resolver", () => {
     join(base, "home/projects/bad"), join(base, "home/projects/broken"), join(base, "gone"), "/gone/project/.claude/worktrees/x", join(repo, ".claude/worktrees/y"),
     join(base, "trees/g/x"), join(base, "trees/nobody/x"), join(base, "trees"), "relative", "", "/"];
 
+  // A project id is made from its path, which holds this run's folder.
+  probes.forEach((path, i) => { if (path.includes(root)) places[`probe${i}`] = board.projectIdForPath(path); });
+
+  places.cwd = process.cwd();
+  places.gitCommon = resolve(execFileSync("git", ["rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim());
+
   test("aliases, git facts, canonical project", async () => {
     for (const path of probes) {
-      await same(driver, "resolver.aliases", [path, join(base, "home")], () => resolver.makeAliasPathFinder(join(base, "home"))(path));
-      await same(driver, "resolver.facts", [path], () => resolver.readGitCheckoutFacts(path));
+      await same(driver, "resolver.aliases", [path, join(base, "home")]);
+      await same(driver, "resolver.facts", [path]);
       for (const [rootDir, owners] of [[null, null], [join(base, "trees"), null], [join(base, "trees"), { "/gone/project/.claude/worktrees/x": "r" }]] as const) {
-        await same(driver, "resolver.canonical", [path, projects, rootDir, owners], () => resolver.canonicalProjectFor(path, projects, { worktreeRoot: rootDir ?? undefined, worktreeOwner: (p) => (owners as Record<string, string> | null)?.[p] ?? null }));
-        await same(driver, "resolver.vanished", [path, projects, rootDir], () => resolver.vanishedWorktreeParent(path, projects, rootDir ?? undefined));
+        await same(driver, "resolver.canonical", [path, projects, rootDir, owners]);
+        await same(driver, "resolver.vanished", [path, projects, rootDir]);
       }
       const id = board.projectIdForPath(path);
       const candidates = [{ path: join(repo), projectStoreId: "r" }, { path: "/nowhere", projectStoreId: null }];
-      await same(driver, "resolver.resolve", [id, candidates, join(base, "home")], () => resolver.resolveProjectPath(id, candidates, resolver.makeAliasPathFinder(join(base, "home"))));
+      await same(driver, "resolver.resolve", [id, candidates, join(base, "home")]);
     }
   });
 
   test("projects inside worktrees", async () => {
     const listed = [...projects, { id: "v", path: join(base, "trees/v"), slug: "v" }, { id: "c", path: "/x/.claude/worktrees/q", slug: "c" }, { id: "p", path: worktree, parentId: "r" }];
     for (const rootDir of [join(base, "trees"), null]) {
-      await same(driver, "resolver.inside_worktrees", ["", listed, rootDir, null], () => resolver.projectsInsideWorktrees(listed, { worktreeRoot: rootDir ?? undefined }));
+      await same(driver, "resolver.inside_worktrees", ["", listed, rootDir, null]);
     }
   });
 
@@ -828,18 +745,16 @@ describe("project path resolver", () => {
     const dirs = [...probes, workspace, join(workspace, "marked"), join(workspace, "husk"), join(workspace, "generale"), join(workspace, "tasks/ab"), join(workspace, "tasks"), join(base, "home"),
       "/u/.claude", "/u/.claude/jarvis", "/u/.claude/worktrees/x", "/u/.topics/worktrees/a", "/u/.config", "/u/.git", "/u/.gitx/y", "/u/a/.ssh/b"];
     for (const path of dirs) {
-      await same(driver, "resolver.selectable", [path, workspace, join(base, "home"), null], () => resolver.isSelectableProjectDir(path, { workspaceDir: workspace, homeDir: join(base, "home") }));
+      await same(driver, "resolver.selectable", [path, workspace, join(base, "home"), null]);
       const exists = [path.replace(/\/+$/, ""), path];
-      await same(driver, "resolver.selectable", [path, "/u/ws", "/u", exists], () => resolver.isSelectableProjectDir(path, { workspaceDir: "/u/ws", homeDir: "/u", exists: (p) => exists.includes(p) }));
+      await same(driver, "resolver.selectable", [path, "/u/ws", "/u", exists]);
     }
     for (const dir of [workspace, join(base, "nothing"), join(workspace, "marked/package.json")]) {
-      await same(driver, "resolver.scan", [dir], () => resolver.scanWorkspaceProjects(dir));
+      await same(driver, "resolver.scan", [dir]);
     }
     const registered = [[repo, "r"], [repo, "dup"], [join(workspace, "marked"), "m"]];
     const extra = [repo, "/a/b/", "/a/b", "rel", "", "/a/c/../d"];
-    await same(driver, "resolver.candidates", [registered, workspace, extra], () => resolver.buildProjectCandidates({
-      projectStore: { list: () => registered.map(([path, id]) => ({ path, id })) } as never, workspaceDir: workspace, extraPaths: () => extra,
-    }));
+    await same(driver, "resolver.candidates", [registered, workspace, extra]);
   });
 
   test("where a new project is born", async () => {
@@ -850,7 +765,7 @@ describe("project path resolver", () => {
       const list = Array.from({ length: r.next() % 8 }, () => r.pick(dirs));
       const workspace = r.pick(["/u/ws", "/u/ws/", "/tmp/app/ws"]);
       const exists = r.pick([["/u/Projects", "/u/lab", "/u/aa", "/tmp/s", "/u/ws/in"], ["/u/lab"], []]);
-      await same(driver, "resolver.parent_dir", [list, workspace, "/u", exists], () => resolver.newProjectParentDir(list, { workspaceDir: workspace, homeDir: "/u", exists: (p) => exists.includes(p) }));
+      await same(driver, "resolver.parent_dir", [list, workspace, "/u", exists]);
     }
   });
 
@@ -859,7 +774,7 @@ describe("project path resolver", () => {
       "/var/folders/d8/abc/T/run-a", "/var/folders/d8/abc/T/run-b", "/var/folders/d8/abc/T/run-c", "/Users/x/Projects/alpha", "/Users/x/Projects/beta"];
     for (const [list, workspace] of [[many, "/Users/x/.app-data/workspace"], [["/tmp/mc-a", "/tmp/mc-b"], "/Users/x/.app-data/workspace"], [["/tmp/run/a", "/tmp/run/b"], "/tmp/app/workspace"]] as const) {
       const exists = ["/Users/x/Projects", "/tmp/run", "/tmp", "/private/tmp", "/var/folders/d8/abc/T"];
-      await same(driver, "resolver.parent_dir", [list, workspace, "/Users/x", exists], () => resolver.newProjectParentDir(list, { workspaceDir: workspace, homeDir: "/Users/x", exists: (p) => exists.includes(p) }));
+      await same(driver, "resolver.parent_dir", [list, workspace, "/Users/x", exists]);
     }
   });
 
@@ -872,25 +787,18 @@ describe("project path resolver", () => {
       writeFileSync(join(dir, "file"), "");
       return dir;
     };
-    const bunDir = side("bun");
     const rustDir = side("rust");
     const p = pair((db) => insert(db, "projects", { id: "taken", name: "t", slug: "new-app", path: "/elsewhere" }));
-    const s = store.createProjectStore(p.bun);
     const normal = (v: unknown, dir: string) => JSON.parse(JSON.stringify(v).replaceAll(dir, "<dir>").replace(/new-app-[0-9a-z]{1,6}/g, "new-app-<hash>"));
     for (const [name, workspace, known, withStore] of [["New App", "ws", ["projects/one", "projects/two"], true], ["New App", "ws", ["projects/one", "projects/two"], true], ["solo", "ws", [], false], ["x", "file", [], true]] as const) {
-      let expected: any;
-      try {
-        expected = { ok: resolver.scaffoldNewProject(name, { workspaceDir: join(bunDir, workspace), homeDir: home, knownDirs: known.map((k) => join(bunDir, k)), projectStore: withStore ? s : null }) };
-      } catch (err) {
-        expected = { error: (err as Error).message };
-      }
       const got = await driver.call("resolver.scaffold", withStore ? p.rustPath : null, name, join(rustDir, workspace), home, known.map((k) => join(rustDir, k)));
-      expect(normal(got, rustDir)).toEqual(normal(expected, bunDir));
-      if (expected.ok) expect(readFileSync(join(expected.ok.dir.replace(bunDir, rustDir), "CLAUDE.md"), "utf8")).toBe(readFileSync(join(expected.ok.dir, "CLAUDE.md"), "utf8"));
+      const want = recorded.take<any>(`scaffold ${keyOf([name, workspace, known, withStore])}`);
+      expect(normal(got, rustDir)).toEqual(want);
+      if (want.ok) expect(readFileSync(join(want.ok.dir.replace("<dir>", rustDir), "CLAUDE.md"), "utf8")).toBe(recorded.take(`scaffold CLAUDE.md ${keyOf([name, workspace])}`));
     }
     // The registered paths differ by the side's folder, and so does the slug hash.
     const rows = (path: string, dir: string) => normal(dump(path, ["projects"]), dir);
-    expect(rows(p.rustPath, rustDir)).toEqual(rows(p.bunPath, bunDir));
+    expect(rows(p.rustPath, rustDir)).toEqual(recorded.take("scaffold rows"));
     expect(existsSync(join(rustDir, "projects/New App/CLAUDE.md"))).toBe(true);
   });
 });
@@ -900,6 +808,19 @@ describe("tab resolver", () => {
   const OTHER = join(root, "tabs/darkroom");
   mkdirSync(PROJ, { recursive: true });
   writeFileSync(join(root, "tabs/afile"), "");
+
+  // Ids and keys made from a path of this run are different at every run.
+  places.projId = board.projectIdForPath(PROJ);
+  places.projKey = keys.projectPanesKey(PROJ);
+  places.projRef = encodeURIComponent(PROJ);
+  places.otherKey = keys.projectPanesKey(OTHER);
+  [PROJ, OTHER, join(root, "tabs"), join(root, "tabs/afile"), join(root, "tabs/tree"), join(root, "tabs/tree2"), `${PROJ}/src/a.ts`, `${PROJ}/../topics-app`].forEach((path, i) => {
+    places[`id${i}`] = board.projectIdForPath(path);
+    places[`hash${i}`] = keys.projectHash(path);
+    // The segment of a permalink: `~` and the path in base64url.
+    places[`link${i}`] = buildTabPath({ kind: "project", key: path })!.split("/").at(-1)!;
+    places[`query${i}`] = new URLSearchParams({ in: places[`link${i}`]! }).toString().slice("in=".length);
+  });
 
   const chat = "t-1";
   function seed(db: Database, variant: number) {
@@ -961,24 +882,19 @@ describe("tab resolver", () => {
         delegated: r.pick([[], ["ctx"], ["none"]]),
         cwds: r.pick([{}, { [chat]: "/injected" }, { [chat]: "" }]),
       };
-      const deps: tabs.TabResolverDeps = {
-        db: p.bun, listBrowserContexts: () => extra.contexts, listDelegatedContextIds: () => extra.delegated,
-        resolveCwdForTopic: (id) => (extra.cwds as Record<string, string>)[id] ?? null,
-      };
-      await same(driver, "tabs.known_paths", [p.rustPath], () => tabs.knownProjectPaths(p.bun));
+      await same(driver, "tabs.known_paths", [p.rustPath]);
       for (const target of targets) {
         const ref = buildTabPath(target)!;
         const parsed = parseTabRef(ref)!;
         const taskRefs: Record<string, unknown> = {};
         if (parsed.kind === "task") {
           try {
-            taskRefs[parsed.key] = resolveTaskIdRef(p.bun, parsed.key);
+            taskRefs[parsed.key] = recorded.take(`task ref ${parsed.key}`);
           } catch { /* thrown on both sides */ }
         }
         const fake = { slugs: slugsOf(ref), taskRefs, deps: extra };
-        await same(driver, "tabs.resolve", [p.rustPath, ref, fake], () => tabs.resolveTabRef(ref, deps));
+        await same(driver, "tabs.resolve", [p.rustPath, ref, fake]);
       }
-      p.bun.close();
     }
   });
 
@@ -998,11 +914,11 @@ describe("tab resolver", () => {
     ]) {
       const parsed = parseTabRef(ref)!;
       const taskRefs: Record<string, unknown> = {};
-      if (parsed.kind === "task") taskRefs[parsed.key] = resolveTaskIdRef(p.bun, parsed.key);
-      await same(driver, "tabs.resolve", [p.rustPath, ref, { slugs: slugsOf(ref), taskRefs, deps: {} }], () => tabs.resolveTabRef(ref, { db: p.bun }));
+      if (parsed.kind === "task") taskRefs[parsed.key] = recorded.take(`task ref ${parsed.key}`);
+      await same(driver, "tabs.resolve", [p.rustPath, ref, { slugs: slugsOf(ref), taskRefs, deps: {} }]);
     }
     // Read only: not a row of `ui_state` moved.
-    expect(dump(p.rustPath, ["ui_state"])).toEqual(dump(p.bunPath, ["ui_state"]));
+    sameRows(p, ["ui_state"]);
   });
 
   test("not a permalink, and a database with no tables", async () => {
@@ -1010,11 +926,11 @@ describe("tab resolver", () => {
       db.run("PRAGMA foreign_keys = OFF");
       for (const t of ["ui_state", "topics", "projects", "worktrees", "tasks", "terminal_sessions"]) db.run(`DROP TABLE ${t}`);
     });
-    await same(driver, "tabs.resolve", [p.rustPath, "ciao", {}], () => tabs.resolveTabRef("ciao", { db: p.bun }));
+    await same(driver, "tabs.resolve", [p.rustPath, "ciao", {}]);
     for (const target of targets) {
       const ref = buildTabPath(target)!;
       const fake = { slugs: slugsOf(ref), deps: {} };
-      await same(driver, "tabs.resolve", [p.rustPath, ref, fake], () => tabs.resolveTabRef(ref, { db: p.bun }));
+      await same(driver, "tabs.resolve", [p.rustPath, ref, fake]);
     }
   });
 
@@ -1023,8 +939,8 @@ describe("tab resolver", () => {
     const inputs = ["", "/", "//", "/a", "/a/", "/a//", "/a//b", "/a/../b", "/a/./b", "/a/..", "relative", " /a ", "/a\0b", "/" + "x".repeat(4096), PROJ, PROJ + "/", join(root, "tabs/afile"), join(root, "tabs/afile") + "/",
       ...Array.from({ length: 300 }, () => "/" + r.text(["a", "/", ".", "..", " "], 8))];
     for (const s of inputs) {
-      await same(driver, "tabs.addressable", [s], () => tabs.isAddressableProjectPath(s));
-      await same(driver, "tabs.dir_on_disk", [s], () => tabs.projectDirOnDisk(s));
+      await same(driver, "tabs.addressable", [s]);
+      await same(driver, "tabs.dir_on_disk", [s]);
     }
   });
 });

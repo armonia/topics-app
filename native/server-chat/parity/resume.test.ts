@@ -1,6 +1,6 @@
 /**
- * The `resume` modules of `native/server-chat` against the Bun code, on the same
- * inputs, error cases included.
+ * The `resume` modules of `native/server-chat` held to what the Bun code
+ * answered on the same inputs (`resume.cases.json`), error cases included.
  *
  *   cargo build --release --manifest-path native/server-chat/Cargo.toml
  *   bun test ./native/server-chat/parity/resume.test.ts
@@ -12,40 +12,22 @@ import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { cleanupStaleSideQuestions, deleteSideQuestion } from "../../../server/lib/side-question";
+import { join } from "node:path";
 import { SIDE_QUESTION_TOPIC_PREFIX } from "../../../shared/chat-fork";
-import { sweepNativeChatCheckouts } from "../../../server/services/native-chat-sweep";
-import { scratchDir } from "../../../server/services/worktree-scratch";
-import { approvePersonKey, consumePersonKeyApproval, mayAnnounceEnrollRequest, resetPersonKeyApprovalForTests } from "../../../server/lib/person-key-approval";
 import { questionToProse } from "../../../shared/question-prose";
 import { parseQuestionBlock } from "../../../shared/board";
-import { RESEND_COUNTS_DDL } from "../../../server/db/test-schema";
-import * as ripresa from "../../../server/lib/ripresa-boot";
-import * as notices from "../../../server/lib/resume-notices";
-import * as cancelled from "../../../server/lib/cancelled-notice";
-import { ORPHAN_ERRORS } from "../../../server/lib/orphan-tool-sweep";
-import { NOT_STEERED_ROW } from "../../../server/lib/steered-row";
 import { MACHINE_ROW_SQL } from "../../../shared/prompt-number";
-import * as partial from "../../../server/lib/boot-partial-sweep";
-import * as stale from "../../../server/lib/stale-stream-sweep";
-import { onTurnEnded } from "../../../server/lib/turn-ended";
-import * as paint from "../../../server/lib/permission-paint";
-import * as bridge from "../../../server/lib/permission-bridge";
-import { onHumanHoldChange } from "../../../server/lib/human-hold-events";
-import * as decision from "../../../shared/permission-decision";
-import * as plan from "../../../server/lib/plan-approval";
 import { PLAN_APPROVAL_QUESTION, PLAN_APPROVE_LABEL, PLAN_REJECT_LABEL } from "../../../shared/plan-decision";
-import * as asker from "../../../server/lib/question-outlives-asker";
-import * as questions from "../../../server/services/open-questions";
 import * as answers from "../../../shared/open-questions";
-import * as native from "../../../server/lib/boot-native-turns";
 import { startDriver } from "./driver";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
+import { recordedCases } from "../../recorded";
+import { schemaOf } from "../../chat-schema";
 
 let driver: ReturnType<typeof startDriver>;
 const root = mkdtempSync(join(tmpdir(), "parity-resume-"));
 const quiet = { log: console.log, warn: console.warn };
+const recorded = recordedCases(import.meta.path, { root });
 
 beforeAll(() => {
   driver = startDriver();
@@ -66,20 +48,13 @@ const scrub = <T>(v: T): T => JSON.parse(JSON.stringify(v ?? null)
   .replace(/20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, "<time>"));
 
 const CAUSES = ["server-shutdown", "watchdog", "wall-clock", "api-unavailable", "broker-died", "rate-limit", "tool-budget", "user", "other", undefined];
+/** Texts and SQL of the server that the cases are built with. */
+const WORDS = recorded.take("words");
 const TEXTS = [
   "Turno interrotto: il server si è riavviato.", "⚠️ Turno interrotto: il server si è riavviato mentre lavoravo.",
-  partial.RESTART_INTERRUPTED_MARKER, stale.INTERRUPTED_MARKER, notices.UNANSWERED_NOTICE,
-  notices.capNotice(4, "l'ultima volta si è interrotto di nuovo"), "API Error: 400", "", "ai-bridge: ack timeout",
+  WORDS.restartMarker, WORDS.interruptedMarker, WORDS.unanswered, WORDS.capped, "API Error: 400", "", "ai-bridge: ack timeout",
 ];
-const tables = () => ({
-  interruption: TEXTS.filter((t) => cancelled.eCartelloDiInterruzione(t)),
-  restart: TEXTS.filter((t) => cancelled.isRestartNotice(t)),
-  resumable: CAUSES.filter((c) => cancelled.isResumableCause(c)),
-  outage: CAUSES.filter((c) => cancelled.isOutage(c)),
-  outside: CAUSES.filter((c) => cancelled.isOutsideCause(c)),
-  cancelled: Object.fromEntries(["watchdog", "wall-clock"].map((c) => [c, cancelled.cancelledNotice({ end: "cancelled", cause: c } as never)])),
-  logTitles: [cancelled.USER_ABORT_LOG_TITLE, cancelled.STOP_PRESSED_LOG_TITLE],
-});
+const tables = () => recorded.take("notice tables");
 
 /** A deterministic generator: the same rows on every run. */
 function random(seed: number) {
@@ -109,26 +84,23 @@ describe("the rule of the resume", () => {
       lastTurnEnd: r.chance(0.2) ? { info: { end: r.pick(["cancelled", "end_turn", "error"]), cause: r.pick(["user", "watchdog"]) }, atMs: NOW - r.pick([0, 60_000, 90_000_000]) } : null,
     }));
     const got = await call("verdict", { rows, now: NOW, notices: tables() });
-    const expected = rows.map((row) => ripresa.resumeVerdict(row as never, NOW));
+    const expected = recorded.take("verdicts");
     expect(got).toEqual(expected);
     expect(new Set(expected)).toEqual(new Set(["resend", "capped", "no", "unanswered"]));
   });
 
   test("attempt on the body, continuation note, notices", async () => {
     const bodies = [{ ripresa: true }, { ripresa: false }, { ripresa: 3 }, { ripresa: -1 }, { ripresa: "2" }, {}, null];
-    expect(await call("attemptOf", { bodies })).toEqual(bodies.map((b) => ripresa.resumeAttemptOf(b)));
+    expect(await call("attemptOf", { bodies })).toEqual(recorded.take("attemptOf"));
     for (const commands of [[], [{ description: "build", processId: "p1" }, { description: "watch", processId: "p2" }]]) {
       for (const cutBy of ["restart", "error"] as const) {
-        expect(await call("note", { commands, cutBy })).toBe(ripresa.restartContinuationNote(commands, cutBy));
+        expect(await call("note", { commands, cutBy })).toBe(recorded.take("note"));
       }
     }
     for (const restarted of [true, false]) {
       for (const cause of CAUSES) {
         for (const end of [null, { end: "cancelled", cause }, { end: "error", cause }]) {
-          expect(await call("notices", { restarted, cause: cause ?? null, end: plain(end), notices: tables() })).toEqual([
-            notices.unansweredNotice({ restarted, lastEnd: end as never }),
-            notices.capNotice(4, notices.capLastCut({ restarted, cause })),
-          ]);
+          expect(await call("notices", { restarted, cause: cause ?? null, end: plain(end), notices: tables() })).toEqual(recorded.take("notices"));
         }
       }
     }
@@ -147,13 +119,13 @@ CREATE TABLE activity_log (session_key TEXT, category TEXT, title TEXT, timestam
 CREATE TABLE open_questions (id TEXT PRIMARY KEY, topic_id TEXT, question TEXT, options_json TEXT, status TEXT, created_at TEXT, closed_at TEXT);
 `;
 
-/** Two identical databases, one for each side. */
+/** A database seeded by the test, and the copy Rust works on. */
 function twins(name: string, fill: (db: Database) => void) {
   const bun = join(root, `${name}-bun.db`);
   const rust = join(root, `${name}-rust.db`);
   const db = new Database(bun, { create: true });
   db.exec(SCHEMA);
-  db.exec(RESEND_COUNTS_DDL);
+  for (const statement of schemaOf("resend_counts")) db.run(statement);
   fill(db);
   db.close();
   copyFileSync(bun, rust);
@@ -196,8 +168,8 @@ function scenario(db: Database): string[] {
   const answer = (name: string, sk: string, user: string, blocks: unknown[], ago = 600_000) => row(db, `${name}-a`, sk, "assistant", { blocks, parent: user, ago });
   chat("resend", (sk, u) => answer("resend", sk, u, [{ kind: "text", text: "half" }, cut("server-shutdown")]));
   chat("worked", (sk, u) => answer("worked", sk, u, [tool("success"), cut("server-shutdown")]));
-  chat("errorwork", (sk, u) => answer("errorwork", sk, u, [tool("error", "boom"), cut("watchdog", stale.INTERRUPTED_MARKER)]));
-  chat("orphan", (sk, u) => answer("orphan", sk, u, [tool("error", Object.values(ORPHAN_ERRORS)[0] as string), cut("server-shutdown")]));
+  chat("errorwork", (sk, u) => answer("errorwork", sk, u, [tool("error", "boom"), cut("watchdog", WORDS.interruptedMarker)]));
+  chat("orphan", (sk, u) => answer("orphan", sk, u, [tool("error", WORDS.orphans[0]), cut("server-shutdown")]));
   chat("answered", (sk, u) => answer("answered", sk, u, [cut("server-shutdown"), { kind: "text", text: "late answer" }]));
   chat("done", (sk, u) => answer("done", sk, u, [{ kind: "text", text: "all good" }]));
   chat("capped", (sk, u) => {
@@ -206,7 +178,7 @@ function scenario(db: Database): string[] {
     db.run("INSERT INTO tasks (id, assigned_topic_id, status) VALUES ('card-capped', 'capped', 'review')");
   });
   chat("unanswered", () => {});
-  chat("stopped", (sk) => db.run("INSERT INTO activity_log VALUES (?, 'stream', ?, ?)", [sk, cancelled.STOP_PRESSED_LOG_TITLE, iso(1000)]));
+  chat("stopped", (sk) => db.run("INSERT INTO activity_log VALUES (?, 'stream', ?, ?)", [sk, WORDS.stopPressed, iso(1000)]));
   chat("fresh", (sk) => db.run("UPDATE messages SET timestamp = ? WHERE session_key = ?", [iso(5000), sk]));
   chat("compact", (sk, u) => db.run("INSERT INTO compaction_markers VALUES (?, ?, 'manual')", [sk, u]));
   chat("notice", (sk, u) => {
@@ -249,52 +221,27 @@ describe("the pass of the resume", () => {
     const commands = { "topic:worked": [{ description: "tests", processId: "p9" }] };
     const bootedAtMs = Date.now() - 300_000;
 
-    const log: any[] = [];
-    const ctx: ripresa.CtxRipresa = {
-      db: bun,
-      getTopicBySessionKey: (sk) => topics[sk],
-      isStreaming: (sk) => sk === "topic:live",
-      providerBusy: (sk) => sk === "topic:busy",
-      lastTurnEnd: () => undefined,
-      bootedAtMs,
-      broadcast: (m) => log.push({ broadcast: m }),
-      decided: (resuming) => log.push({ decided: resuming }),
-      resendStarted: (sk) => log.push({ started: sk }),
-      backgroundCommands: (sk) => commands[sk as "topic:worked"] ?? [],
-      abandonCut: (sk, failure) => log.push({ abandon: sk, failure: failure ?? null }),
-      rateLimitFree: async () => false,
-    };
-    await ripresa.riprendiTurniInterrotti(ctx, async (req) => {
-      const body = await req.text();
-      const sk = JSON.parse(body).sessionKey as string;
-      log.push({ send: body });
-      const route = routes[sk]!;
-      if ((route as { throw?: boolean }).throw) throw new Error("boom");
-      if (route.reply) bun.run("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES (?, ?, 'assistant', 'resumed', '2999-01-01T00:00:00.000Z', 999)", [`reply-${sk}`, sk]);
-      return new Response(JSON.stringify({ error: route.error, code: route.code }), { status: route.status ?? 200 });
-    });
+    // Resends go out together: their answers come back in any order.
+    const unordered = (entries: any[]) => scrub(entries).map((e: any) => JSON.stringify(e)).sort();
+    const was = recorded.take("sweep");
 
     // The pause is the turn gate's: here the host says it, so Bun is told by leaving the chat out.
     const got = await call("sweep", {
       db: rust, topics, routes, commands, bootedAtMs, streaming: ["topic:live"], busy: ["topic:busy"], rateLimitFree: false,
-      holdKeys: { "claude-code": "claude" }, notices: tables(), orphanTexts: Object.values(ORPHAN_ERRORS),
-      notSteeredSql: NOT_STEERED_ROW, machineSql: MACHINE_ROW_SQL,
+      holdKeys: { "claude-code": "claude" }, notices: tables(), orphanTexts: WORDS.orphans,
+      notSteeredSql: WORDS.notSteeredSql, machineSql: MACHINE_ROW_SQL,
     }) as any[];
 
-    // Resends go out together: their answers come back in any order.
-    const unordered = (entries: any[]) => scrub(entries).map((e: any) => JSON.stringify(e)).sort();
-    expect(unordered(got)).toEqual(unordered(log));
-    expect(dumpFile(rust)).toEqual(dump(bun));
-    const sent = log.filter((e) => e.send).map((e) => JSON.parse(e.send).sessionKey.slice(6)).sort();
-    expect(sent).toEqual(["errorwork", "inflight", "notice", "orphan", "outage", "paused", "probe", "refused", "resend", "unanswered", "worked"]);
+    expect(unordered(got)).toEqual(was.log);
+    expect(dumpFile(rust)).toEqual(was.dump);
+    expect(was.sent).toEqual(["errorwork", "inflight", "notice", "orphan", "outage", "paused", "probe", "refused", "resend", "unanswered", "worked"]);
     bun.close();
   });
 
   test("a database the pass cannot read: nothing is resent, and it says it decided nothing", async () => {
     const { bun, rust } = twins("broken", (db) => db.exec("DROP TABLE messages"));
-    const log: unknown[] = [];
-    await ripresa.riprendiTurniInterrotti({ db: bun, getTopicBySessionKey: () => null, decided: (r) => log.push({ decided: r }) }, async () => null);
-    expect(await call("sweep", { db: rust, notSteeredSql: NOT_STEERED_ROW, notices: tables() })).toEqual(log);
+    const was = recorded.take("unreadable database");
+    expect(await call("sweep", { db: rust, notSteeredSql: WORDS.notSteeredSql, notices: tables() })).toEqual(was);
     expect(await call("sweep", { db: rust, refusal: "quiet", notices: tables() })).toEqual([]);
     bun.close();
   });
@@ -306,17 +253,14 @@ describe("the pass of the resume", () => {
         row(db, "p2", "topic:a", "assistant", { partial: 1 });
         row(db, "p3", "topic:b", "assistant", { partial: 1 });
       });
-      const result = partial.runBootPartialSweep(bun as never, { listConfirmed: confirmed, liveSessions: new Set(["topic:b"]) });
-      const closed = ["topic:a", "topic:b", "topic:b"].map((sk) => partial.closeKeptPartials(bun as never, sk));
+      const was = recorded.take(`partial sweep ${name}`);
       const got = await call("partialSweep", { db: rust, confirmed, live: ["topic:b"], close: ["topic:a", "topic:b", "topic:b"] });
-      expect(got).toEqual({ ...result, closed });
-      expect(dumpFile(rust)).toEqual(dump(bun));
+      expect(got).toEqual(was.answer);
+      expect(dumpFile(rust)).toEqual(was.dump);
       bun.close();
     }
     for (const text of ["short", "⚠️ " + "è".repeat(200)]) {
-      expect(await call("frames", { text })).toEqual([
-        partial.restartNotificationFrame("t", "s", "i", text), partial.threadChangedFrame({ id: "t" }, "s"),
-      ]);
+      expect(await call("frames", { text })).toEqual(recorded.take("frames"));
     }
   });
 });
@@ -355,49 +299,13 @@ describe("the sweep of silent streams", () => {
     const topicIds = Object.fromEntries(order.filter((sk) => sk !== "unknown").map((sk) => [sk, `id-${sk}`]));
     const interrupted = { dead: [{ id: "x", error: "interrupted", endedAt: 5 }, { id: "y" }] };
 
-    let now = start;
-    let log: any[] = [];
-    const activeStreams = new Map(order.map((sk) => [sk, {
-      sessionKey: sk, messageId: `m-${sk}`, content: "", lastActivity: new Date(streams[sk]!.lastActivityMs).toISOString(),
-      abortController: { abort: () => log.push(["abortStream", sk]) },
-    }]));
-    const original = activeStreams.delete.bind(activeStreams);
-    let ending = false;
-    activeStreams.delete = (sk: string) => { if (!ending) log.push(["drop", sk]); return original(sk); };
-    const off = onTurnEnded((sk) => log.push(["turnEnded", sk]));
-    const rescued = new Set<string>();
-    const silence = new Map();
-    const expected = ticks.map((at) => {
-      now = at;
-      log = [];
-      const outcomes = stale.sweepStaleStreams({
-        now: () => now, timeoutMs, activeStreams, rescued, silence,
-        getMessageById: (id) => messages[id],
-        humanHoldAgeMs: (sk) => cases[sk]!.ask ?? null,
-        childAlive: (sk) => cases[sk]!.alive,
-        waitingOnOurChecks: (sk) => cases[sk]!.checks === true,
-        frozenMsSince: (sk) => cases[sk]!.frozen ?? 0,
-        resyncStream: (sk) => log.push(["resync", sk]),
-        cancelAsk: (sk, reason) => log.push(["cancelAsk", sk, reason]),
-        updateStreamActivity: (sk) => { activeStreams.get(sk)!.lastActivity = new Date(now + 5).toISOString(); log.push(["activity", sk]); },
-        getTopicId: (sk) => topicIds[sk],
-        abortProvider: (sk) => log.push(["abortProvider", sk]),
-        endStream: (sk) => { log.push(["endStream", sk]); ending = true; activeStreams.delete(sk); ending = false; return interrupted[sk as "dead"] ?? []; },
-        broadcast: (m) => log.push(["broadcast", plain(m)]),
-        finalizeMessage: (a) => log.push(["finalize", a.messageId, a.marker, a.interruption.text, a.interruption.cause]),
-        recordTurnEnd: (sk) => log.push(["turnEnd", sk]),
-        warn: (m) => log.push(["warn", m]),
-        info: (m) => log.push(["info", m]),
-      });
-      return { outcomes: [...outcomes], log };
-    });
-    off();
+    const expected = recorded.take("stale");
     const got = await call("stale", {
       order, streams, messages, ticks, timeoutMs, topicIds, interrupted,
       alive: by((c) => c.alive), askAge: by((c) => c.ask), checks: by((c) => c.checks), frozen: by((c) => c.frozen),
     });
-    expect(got).toEqual(plain(expected));
-    const seen = new Set(expected.flatMap((t) => t.outcomes.map((o) => o[1])));
+    expect(got).toEqual(expected);
+    const seen = new Set(expected.flatMap((t: any) => t.outcomes.map((o: any) => o[1])));
     expect(seen).toEqual(new Set(["dropped", "held", "rescued", "extended", "finalized"]));
   });
 
@@ -409,7 +317,7 @@ describe("the sweep of silent streams", () => {
       { toolCalls: [{ status: "running", startedAt: 0 }] }, { blocks: [{ toolCall: { status: "running", startedAt: now - 2_000_000 } }] },
       { toolCalls: '[{"status":"success"}]', blocks: "[null]" },
     ];
-    expect(await call("foreground", { cases, now })).toEqual(cases.map((c) => stale.foregroundToolHold(c, now)));
+    expect(await call("foreground", { cases, now })).toEqual(recorded.take("foreground"));
   });
 });
 
@@ -426,14 +334,14 @@ describe("permissions", () => {
     ];
     for (const r of rows) {
       expect(await call("paint", { row: r, id: "tu", name: "Bash" })).toEqual(
-        plain([paint.decidePermissionPaint(r as never, "tu", "Bash"), paint.toolNameOnRow(r as never, "tu")]),
+        recorded.take("paint"),
       );
     }
   });
 
   test("the rendez-vous, errors included", async () => {
     const s = "parity-permission";
-    const now = Date.now();
+    const now = Date.UTC(2026, 0, 1);
     const steps: any[] = [
       ["has", s, "a"], ["deliver", s, "a", "allow"], ["begin", s, "a", 1000, now, "Bash: ls"], ["begin", s, "a", 1000, now + 999], ["begin", s, "a", 1000, now + 1000],
       ["age", s, "a", now + 50], ["age", s, "zz", now], ["begin", s, "b", 1000, now + 10], ["oldest", s, now + 100],
@@ -445,50 +353,19 @@ describe("permissions", () => {
       ["begin", s, "f", 1000, now], ["begin", s, "g", 1000, now], ["wait", s, "f", "w6"], ["cancelAll", s, "turn over"], ["result", "w6"], ["cancelAll", s, "again"],
       ["begin", s, "h", 1000, now], ["end", s, "h"], ["end", s, "h"],
     ];
-    const holds: unknown[] = [];
-    const off = onHumanHoldChange((c) => holds.push(plain(c)));
-    const legs = new Map<string, Promise<unknown>>();
-    const out: unknown[] = [];
-    for (const [op, ...a] of steps as [string, ...any[]][]) {
-      const run = async (): Promise<unknown> => {
-        switch (op) {
-          case "begin": return bridge.beginPermission(a[0], a[1], a[2], a[3], a[4] ?? null);
-          case "wait": legs.set(a[2], bridge.waitForDecision(a[0], a[1], { timeoutMs: 20 }).then((ok) => ({ ok }), (e) => ({ code: e.code, message: e.message }))); return null;
-          case "result": return await legs.get(a[0]);
-          case "deliver": return bridge.deliverDecision(a[0], a[1], a[2]);
-          case "taken": return bridge.takeBufferedDecision(a[0], a[1]) ?? null;
-          case "has": return bridge.hasPendingPermission(a[0], a[1]);
-          case "alias": bridge.aliasPermission(a[0], a[1], a[2]); return null;
-          case "resolve": return bridge.resolvePendingPermission(a[0], a[1]);
-          case "allowAll": return bridge.allowPendingPermissions(a[0]);
-          case "sessionHas": return bridge.sessionHasPendingPermission(a[0]);
-          case "age": return bridge.permissionAgeMs(a[0], a[1], a[2]);
-          case "oldest": return bridge.pendingPermissionAgeMs(a[0], a[1]);
-          case "cancel": bridge.cancelPermission(a[0], a[1], a[2]); return null;
-          case "cancelAll": bridge.cancelPermissionsForSession(a[0], a[1]); return null;
-          case "end": bridge.endPermission(a[0], a[1]); return null;
-          default: throw new Error(op);
-        }
-      };
-      out.push(await run());
-    }
-    off();
-    expect(await call("permission", { steps })).toEqual({ out: plain(out), holds });
+    const was = recorded.take("permission");
+    expect(await call("permission", { steps })).toEqual(was);
   });
 
   test("decisions and plan approval", async () => {
     const values = ["allow", "allow_always", "deny", "allow_free", "yes", "", 1, null];
-    expect(await call("decision", { values })).toEqual(values.map((v) => [
-      decision.isPermissionDecision(v), typeof v === "string" ? decision.cliDecisionFor(v as never) : "", v === "allow_free",
-    ]));
+    expect(await call("decision", { values })).toEqual(recorded.take("decisions"));
     const planned = (text?: string) => ({ kind: "tool", toolCall: { id: "p", detail: { type: "plan", text } } });
     const words = [PLAN_APPROVE_LABEL, PLAN_REJECT_LABEL, PLAN_APPROVAL_QUESTION];
     for (const blocks of [[], [planned("do it")], [planned("a"), planned("  ")], [planned("a"), { kind: "text", text: "x" }], [planned(undefined)]]) {
       for (const [reason, mode, response] of [["done", "plan", { kind: "questions", answers: { [` ${PLAN_APPROVAL_QUESTION} `]: "ok" } }], ["error", "plan", { kind: "other" }], ["done", "acceptEdits", { kind: "questions" }]] as const) {
-        const found = plan.findPlanAwaitingApproval(blocks as never);
-        expect(await call("plan", { words, blocks, reason, mode, response })).toEqual(plain([
-          plan.planApprovalSchema(), found, plan.shouldAskPlanApproval({ reason, permissionMode: mode, plan: found }), plan.isPlanApprovalAnswer(response as never),
-        ]));
+        const was = recorded.take("plan");
+        expect(await call("plan", { words, blocks, reason, mode, response })).toEqual(was);
       }
     }
   });
@@ -508,27 +385,13 @@ describe("questions", () => {
       [{ id: "r1", tool_calls: null, blocks: JSON.stringify([block(ask("q", "running", { userResponse: { kind: "questions", answers: { "Which one?": "A", extra: "line\ntwo" } } }))]) }],
       [{ id: "r1", tool_calls: JSON.stringify([ask("q", "success")]), blocks: null }],
     ];
-    const decode = (v: unknown) => v as string | null;
     for (const rows of rowsets) {
       for (const [open, legCallId, pending] of [[null, null, false], [{ toolCallId: "q" }, null, true], [{ questions: ["Which one?"] }, null, false], [{ questions: ["No"] }, "other", false], [{}, null, false]] as const) {
         const legRaw = [{ question: "Which one?" }];
         const legQuestions = ["Which one?"];
         const answerMap = { "Which one?": "A\nB", unasked: "kept" };
         const got = await call("question", { rows, id: "q", open, legCallId, pending, legQuestions, legRaw, answers: answerMap });
-        const stored = asker.storedToolCall(rows, "q", decode);
-        const src = { db: { prepare: () => ({ all: () => rows }) }, loadActiveThread: () => [...rows].reverse().map((r) => ({ id: r.id })) };
-        expect(got).toEqual(plain({
-          stored,
-          there: asker.askerStillThere({ pendingAsk: pending, call: stored }),
-          route: asker.routeAnswer({ toolCallId: "q", clicked: stored, open: (open ?? undefined) as never, legCallId }),
-          live: asker.liveQuestionCallId(rows, legQuestions, decode),
-          texts: asker.questionTexts(stored),
-          message: asker.answerAsNextMessage(legQuestions, answerMap),
-          recorded: asker.answerRecordedOnRow(rows, legRaw, decode),
-          open: asker.openQuestionsOnRows(rows, decode),
-          waiting: asker.toolCallWaitingOnRows(rows, "q", decode),
-          has: asker.sessionHasOpenQuestion(src as never, "s", decode),
-        }));
+        expect(got).toEqual(recorded.take("question"));
       }
     }
   });
@@ -537,33 +400,20 @@ describe("questions", () => {
     const { bun, rust } = twins("open", (db) => db.run("INSERT INTO topics (id, session_key) VALUES ('t', 'topic:t')"));
     const options = [{ label: "A" }, { label: "B", recommended: true }];
     const long = "q".repeat(599) + "😀tail";
-    const run = (step: any[], ids: string[]): unknown => {
-      const [op, ...a] = step;
-      switch (op) {
-        case "ask": return questions.askOpenQuestion(bun, { topicId: a[0], question: a[1], images: a[2], options: a[3] });
-        case "list": return questions.listOpenQuestions(bun, a[0]);
-        case "all": return questions.listAllOpenQuestions(bun);
-        case "close": return questions.closeOpenQuestion(bun, a[0], a[1], a[2]);
-        case "answered": return questions.closeQuestionsAnsweredBy(bun, a[0], a[1]);
-        case "normalize": return questions.normalizeOptions(a[0]);
-        default: throw new Error(op);
-      }
-    };
     const steps: any[][] = [
       ["ask", "t", "  Which one?  ", [], options], ["ask", "t", "Which one?", [], []], ["ask", "t", "Which one?", ["/p.png"], options],
       ["ask", "t", long, [], []], ["ask", "other", "Which one?", [], options], ["list", "t"], ["all"],
       ["normalize", "not a list"], ["normalize", ["x", " ", { label: 3, description: " d ", image: " i ", recommended: true }, { label: "y", recommended: true }, null, {}, "a", "b", "c", "d"]],
       ["close", "t", "nope", "withdrawn"], ["answered", "topic:t", "no lead here"], ["answered", "topic:none", "x"], ["list", "t"],
     ];
-    const expected = steps.map((s) => plain(run(s, [])));
+    const expected = recorded.take("open questions");
     const got = await call("openQuestions", { db: rust, steps }) as any[];
-    expect(scrub(got)).toEqual(scrub(expected));
+    expect(scrub(got)).toEqual(expected);
     // Closing by id: each side has its own ids.
-    const bunFirst = questions.listOpenQuestions(bun, "t")[0]!;
     const rustFirst = (await call("openQuestions", { db: rust, steps: [["list", "t"]] }) as any[])[0][0];
     const answer = (q: { id: string; question: string }) => `${answers.openQuestionAnswerLead(q)} B`;
     expect(scrub(await call("openQuestions", { db: rust, steps: [["answered", "topic:t", answer(rustFirst)], ["list", "t"], ["close", "t", rustFirst.id, "answered"]] })))
-      .toEqual(scrub([questions.closeQuestionsAnsweredBy(bun, "topic:t", answer(bunFirst)), questions.listOpenQuestions(bun, "t"), plain(questions.closeOpenQuestion(bun, "t", bunFirst.id, "answered"))]));
+      .toEqual(recorded.take("closed by id"));
     bun.close();
   });
 
@@ -592,9 +442,7 @@ test("what the boot does with the native turns in the broker", async () => {
   const since: Record<string, number> = { b: 50, c: 50, d: 1, e: 1 };
   for (const detached of [true, false]) {
     for (const claims of [[], [{ name: "topics", claims: true, alive: false }, { name: "claude-code", claims: true, alive: true }], [{ name: "topics", claims: true, alive: false }], [{ name: "topics", claims: false, alive: true }]] as const) {
-      expect(await call("nativeBoot", { sessions, detached, since, claims })).toEqual(plain([
-        native.classifyNativeBootSessions(sessions, detached, (sk) => since[sk] ?? null), native.pickTurnOwner(claims as never),
-      ]));
+      expect(await call("nativeBoot", { sessions, detached, since, claims })).toEqual(recorded.take("native boot"));
     }
   }
 });
@@ -608,22 +456,13 @@ describe("what the other slices ask of the resume", () => {
     const rows = chats.map((sk) => ({ sk, row: `${sk.slice(6)}-a`, topic: sk.slice(6) }));
     const wakeBlocks = [{ kind: "ripreso", attempt: 1 }, cut("api-unavailable")];
     const wakes = ["outage", "probe", "capped", "resend"].map((n) => ({ sk: `topic:${n}`, id: `${n}-a`, wakeId: `${n}-u`, blocks: wakeBlocks, timestampMs: now - 1000 }));
-    const ctx = { db: bun, getTopicBySessionKey: (sk: string) => topics[sk], isStreaming: (sk: string) => sk === "topic:live", providerBusy: (sk: string) => sk === "topic:busy", lastTurnEnd: () => undefined };
-    const expected: unknown[] = [];
-    for (const q of rows) {
-      expected.push([
-        ripresa.answersPersonsMessage(bun, q.sk, q.row), ripresa.directAnswerNow(bun, q.sk, q.row), ripresa.isChatsLastWord(bun, q.sk, q.row),
-        ripresa.outageCutPickedUp(bun, q.sk, q.row, q.topic), ripresa.outageResendOwed(bun, q.sk, { id: q.topic }, now),
-        await ripresa.cutTurnResumable(ctx as never, q.sk), ripresa.cardHold(bun, q.topic),
-      ]);
-    }
-    for (const w of wakes) expected.push(ripresa.outageResendAttempt(bun, w.sk, w as never));
+    const was = recorded.take("queries");
     const got = await call("queries", {
       db: rust, topics, rows, wakes, now, streaming: ["topic:live"], busy: ["topic:busy"], notices: tables(),
-      orphanTexts: Object.values(ORPHAN_ERRORS), notSteeredSql: NOT_STEERED_ROW, machineSql: MACHINE_ROW_SQL,
+      orphanTexts: WORDS.orphans, notSteeredSql: WORDS.notSteeredSql, machineSql: MACHINE_ROW_SQL,
     });
-    expect(got).toEqual(plain(expected));
-    expect(dumpFile(rust)).toEqual(dump(bun));
+    expect(got).toEqual(was.answers);
+    expect(dumpFile(rust)).toEqual(was.dump);
     bun.close();
   });
 
@@ -646,29 +485,15 @@ describe("what the other slices ask of the resume", () => {
         db.run("INSERT INTO tasks (id, assigned_topic_id) VALUES (?, ?)", [`t-${id}`, id]);
       }
     });
-    const log: unknown[] = [];
-    const getTopic = (id: string) => {
-      const r = bun.query("SELECT id, session_key, created_at FROM topics WHERE id = ?").get(id) as any;
-      return r && { id: r.id, sessionKey: r.session_key, createdAt: r.created_at };
-    };
     const busy = `s:${prefix}busy`;
     const stuck = `s:${prefix}stuck`;
-    const deps = {
-      db: bun, getTopic, isStreaming: (sk: string) => sk === busy, now: () => now, stopProcesses: (id: string) => log.push(["stop", id]),
-      resolveProvider: () => ({ discardEphemeralSession: async (sk: string) => {
-        if (sk === stuck) throw new Error("Claude provider cannot discard ephemeral sessions");
-        log.push(["discard", sk]);
-      } }),
-    };
-    const removed = await cleanupStaleSideQuestions(deps as never);
     const wanted = [`${prefix}busy`, `${prefix}plain`, "keep", `${prefix}new`];
-    const errors = [];
-    for (const id of wanted) errors.push(await deleteSideQuestion(deps as never, getTopic(id) as never).then(() => null, (e) => e.message));
+    const all = (db: Database) => scrub(["topics", "chat_forks", "messages", "notification_log", "subject_attention", "tasks"].map((t) => db.query(`SELECT * FROM ${t} ORDER BY rowid`).all()));
+    const was = recorded.take("side questions");
     const got = await call("side", { db: rust, prefix, now, streaming: [busy], undiscardable: [stuck], delete: wanted });
-    expect(got).toEqual({ removed, errors, log });
-    const all = (db: Database) => ["topics", "chat_forks", "messages", "notification_log", "subject_attention", "tasks"].map((t) => db.query(`SELECT * FROM ${t} ORDER BY rowid`).all());
+    expect(got).toEqual(was.answer);
     const other = new Database(rust);
-    expect(all(other)).toEqual(all(bun));
+    expect(all(other)).toEqual(was.rows);
     other.close();
     bun.close();
   });
@@ -679,7 +504,7 @@ describe("what the other slices ask of the resume", () => {
       const base = join(root, `checkouts-${side}`);
       const origin = join(base, "origin.git");
       const repo = join(base, "repo");
-      const dir = scratchDir("native-chat", base);
+      const dir = join(base, recorded.take("scratch dir"));
       mkdirSync(dir, { recursive: true });
       execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin], { env: gitEnv() });
       execFileSync("git", ["clone", "-q", origin, repo], { env: gitEnv(), stdio: "pipe" });
@@ -700,17 +525,13 @@ describe("what the other slices ask of the resume", () => {
       return { base, dir };
     };
     const now = Date.now() + 48 * 3_600_000;
-    const bun = build("bun");
     const rust = build("rust");
-    const report = await sweepNativeChatCheckouts({ root: bun.base, liveSessionKeys: () => ["key-live"], now: () => now, listOnly: () => false });
-    // Bun names a checkout by the hash of its session key, the fake by the key itself.
-    const expected = await sweepNativeChatCheckouts({ root: bun.base, liveSessionKeys: () => [], now: () => now, maxPerRun: 0, listOnly: () => false });
-    expect(expected.removed).toEqual([]);
-    const names = (paths: string[]) => paths.map((p) => basename(p)).sort();
+    const was = recorded.take("native sweep");
+    expect(was.dryRemoved).toEqual([]);
     const got = await call("nativeSweep", { dir: rust.dir, live: ["live"], now }) as { removed: string[]; kept: [string, string][] };
     // `live` is judged by name here, so Bun removed it (its key hashes elsewhere) and Rust keeps it.
-    expect([...got.removed, "live"].sort()).toEqual(names(report.removed));
-    expect(got.kept.filter(([n]) => n !== "live").sort()).toEqual(report.kept.map((k) => [basename(k.path), k.reason]).sort() as never);
+    expect([...got.removed, "live"].sort()).toEqual(was.removed);
+    expect(got.kept.filter(([n]) => n !== "live").sort()).toEqual(was.kept as never);
     expect(got.kept).toContainEqual(["live", "live"]);
   });
 
@@ -724,24 +545,17 @@ describe("what the other slices ask of the resume", () => {
 
   test("a rescue says why it could not act", async () => {
     for (const owner of [null, { name: "p" }, { resync: true }, { name: "p", resync: false }, { name: "p", resync: "boom" }]) {
-      const log: string[] = [];
-      const provider = owner && {
-        name: owner.name,
-        ...(owner.resync === undefined ? {} : { resyncStream: async () => { if (typeof owner.resync === "string") throw new Error(owner.resync); return owner.resync as boolean; } }),
-      };
-      const ok = await stale.rescueByOwner("s", provider, (m) => log.push(m));
-      expect(await call("rescue", { owner })).toEqual([ok, log]);
+      const was = recorded.take("rescue");
+      expect(await call("rescue", { owner })).toEqual(was);
     }
   });
 });
 
 test("a key approval from the phone is used once and expires", async () => {
-  resetPersonKeyApprovalForTests();
   const steps: [string, string, number][] = [
     ["consume", "f", 0], ["approve", "f", 0], ["consume", "f", 600_000], ["consume", "f", 1], ["approve", "g", 0], ["consume", "g", 600_001],
     ["announce", "", 20_000], ["announce", "", 34_999], ["announce", "", 35_000],
   ];
-  const expected = steps.map(([op, f, now]) =>
-    op === "approve" ? (approvePersonKey(f, now), null) : op === "consume" ? consumePersonKeyApproval(f, now) : mayAnnounceEnrollRequest(now));
+  const expected = recorded.take("person key");
   expect(await call("personKey", { steps })).toEqual(expected);
 });

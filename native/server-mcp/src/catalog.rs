@@ -1,5 +1,5 @@
-//! The tool list every profile is filtered from. `catalog.json` is written from
-//! Bun's own `TOOLS` by `gen-catalog.ts`, so the bytes are Bun's.
+//! The tool list every profile is filtered from. `catalog.json` was written from
+//! Bun's own `TOOLS`; `parity.test.ts` holds it to the recorded hash of that list.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;

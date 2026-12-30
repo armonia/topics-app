@@ -1,6 +1,6 @@
 //! A scripted server for the request flows: a small board in memory and every
-//! other door answering from a script, each call written down. The Bun side of
-//! `parity/flow.test.ts` implements the same world.
+//! other door answering from a script, each call written down. `parity/flow.test.ts`
+//! holds it to what Bun did in the same world.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
