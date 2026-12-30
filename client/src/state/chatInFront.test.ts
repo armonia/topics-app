@@ -1,4 +1,4 @@
-/** Which tab a project had in front, as its saved layout says it (MOBILE-CHROME-17): the first frame of a reload has nothing else to ask. */
+/** @covers MOBILE-CHROME-17. Which tab a project had in front, as its saved layout says it: the first frame of a reload has nothing else to ask. */
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { isChatPaneId, projectLayoutLocalKey } from './pane/adapters';
 import { savedInnerPane } from './chatInFront';
