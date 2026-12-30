@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use serde_json::Value;
 
-use crate::shared::relay_http::js_trim;
+use crate::shared::wire_text::js_trim;
 
 /// The most pictures one question carries.
 pub const MAX_QUESTION_IMAGES: usize = 4;

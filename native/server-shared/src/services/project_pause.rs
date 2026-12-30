@@ -55,11 +55,16 @@ pub fn pause_state(
     ctx: Option<&LimitContext>,
     project_id: Option<&str>,
 ) -> ProjectPauseState {
+    brake_state(row, points_24h, now_ms, || effective_limit(limits, row, ctx, project_id))
+}
+
+/// [`pause_state`] with the limit already at hand, asked only when it decides.
+pub fn brake_state(row: Option<&ProjectQuotaRow>, points_24h: Option<f64>, now_ms: i64, limit: impl FnOnce() -> Option<f64>) -> ProjectPauseState {
     if row.and_then(|r| r.hold_until).is_some_and(|hold| (now_ms as f64) < hold) {
         return ProjectPauseState { paused: true, reason: Some("hold-until-tomorrow") };
     }
     let Some(points) = points_24h else { return OPEN };
-    let Some(limit) = effective_limit(limits, row, ctx, project_id) else { return OPEN };
+    let Some(limit) = limit() else { return OPEN };
     if points <= limit || row.and_then(|r| r.continued_until_pct).is_some_and(|ceiling| points < ceiling) {
         return OPEN;
     }

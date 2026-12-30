@@ -61,10 +61,10 @@ impl RequestSignerPort for Fake<'_> {
     fn carries_agent_credential(&self, headers: &Headers) -> bool {
         ["authorization", "x-daemon-token", "x-gateway-token", "x-agent-token"]
             .iter()
-            .any(|n| headers.get(n).is_some_and(|v| !relay_http::js_trim(v).is_empty()))
+            .any(|n| headers.get(n).is_some_and(|v| !wire_text::js_trim(v).is_empty()))
     }
     fn has_session_token(&self, headers: &Headers) -> bool {
-        headers.get("x-topics-session-token").is_some_and(|v| !relay_http::js_trim(v).is_empty())
+        headers.get("x-topics-session-token").is_some_and(|v| !wire_text::js_trim(v).is_empty())
     }
     fn claimed_session_key(&self, _: &Headers) -> Option<String> {
         self.0["sessionKey"].as_str().map(str::to_string)
@@ -338,65 +338,25 @@ pub fn call(name: &str, a: &[Value]) -> Option<Answer> {
     Some(run(name, a, &arg))
 }
 
-const MODULES: [&str; 24] = [
+const MODULES: [&str; 20] = [
     "agent_auth", "front_channel", "orgs", "outbound_gate", "path_containment", "person_signature", "principals",
     "request_signer", "ask_class", "ask_images", "auth_codes", "browser_ws_chunks", "channel_origin",
-    "gate_slowdown", "hub_live", "licenza_motivi", "person_copy", "presence_phrase", "relay_crypto", "relay_http",
-    "relay_identita", "relay_ws", "base64", "lists",
+    "gate_slowdown", "hub_live", "licenza_motivi", "person_copy", "presence_phrase", "base64", "lists",
 ];
 
 fn run(name: &str, a: &[Value], arg: &dyn Fn(usize) -> Value) -> Answer {
     let text = |i: usize| -> Result<String, String> { Ok(s(&arg(i), "argument")?.to_string()) };
     let number = |i: usize| arg(i).as_f64().unwrap_or(f64::NAN);
-    let flag = |i: usize| arg(i).as_bool().unwrap_or(false);
     let platform = |v: Value| if v == "win32" { path_containment::Platform::Win32 } else { path_containment::Platform::Posix };
     Ok(match name {
-        "base64.node" => json!(relay_crypto::node_base64(&text(0)?)),
-        "base64.atob" => relay_crypto::atob(&text(0)?).map_or(Value::Null, |b| json!(b)),
-        "base64.number" => json!(topics_server_core::js::number(relay_http::js_number(&text(0)?))),
+        "base64.node" => json!(wire_text::node_base64(&text(0)?)),
+        "base64.atob" => wire_text::atob(&text(0)?).map_or(Value::Null, |b| json!(b)),
+        "base64.number" => json!(topics_server_core::js::number(wire_text::js_number(&text(0)?))),
         "lists.all" => json!({
             "auth": auth_codes::CODICI_AUTH.to_vec(), "licence": licenza_motivi::MOTIVI_LICENZA, "hub": hub_live::HUB_LIVE_TOPICS,
             "classes": ask_class::ASK_CLASSES, "schema": ask_class::human_ask_class_schema(), "roles": orgs::ORG_ROLES,
         }),
         "auth_codes.isCodiceAuth" => json!(arg(0).as_str().is_some_and(auth_codes::is_codice_auth)),
-
-        "relay_crypto.aB64u" => json!(relay_crypto::a_b64u(&serde_json::from_value::<Vec<u8>>(arg(0)).map_err(|e| e.to_string())?)),
-        "relay_crypto.daB64u" => relay_crypto::da_b64u(&text(0)?).map_or(Err("throws".to_string()), |b| Ok(json!(b)))?,
-        "relay_crypto.nuovaChiave" => opt(relay_crypto::nuova_chiave())?,
-        "relay_crypto.sigilla" => json!(relay_crypto::sigilla(&text(0)?, &text(1)?).ok_or("throws")?),
-        "relay_crypto.apri" => opt(relay_crypto::apri(&text(0)?, &text(1)?))?,
-        "relay_crypto.componiLink" => json!(relay_crypto::componi_link(&text(0)?, &text(1)?, &text(2)?, &text(3)?).ok_or("throws")?),
-
-        "relay_http.intestazioniRichiesta" => json!(relay_http::intestazioni_richiesta(&pairs(&arg(0)))),
-        "relay_http.intestazioniRisposta" => json!(relay_http::intestazioni_risposta(&pairs(&arg(0)))),
-        "relay_http.ipAccettabile" => json!(arg(0).as_str().is_some_and(relay_http::ip_accettabile)),
-        "relay_http.risolviUrlLocale" => opt(relay_http::risolvi_url_locale(number(0), &text(1)?, flag(2)).map(|u| u.to_string()))?,
-        "relay_http.leggiTestaRichiesta" => opt(arg(0).as_str().and_then(relay_http::leggi_testa_richiesta).map(|t| t.to_value()))?,
-        "relay_http.leggiTestaRisposta" => opt(arg(0).as_str().and_then(relay_http::leggi_testa_risposta).map(|t| t.to_value()))?,
-        "relay_http.scriviTesta" => json!(relay_http::scrivi_testa(&arg(0))),
-
-        "relay_ws.leggiTestaWs" => opt(arg(0).as_str().and_then(relay_ws::leggi_testa_ws).map(|t| t.to_value()))?,
-        "relay_ws.leggiTestaWsAperto" => opt(arg(0).as_str().and_then(relay_ws::leggi_testa_ws_aperto).map(|t| t.to_value()))?,
-        "relay_ws.leggiTestaWsChiuso" => opt(arg(0).as_str().and_then(relay_ws::leggi_testa_ws_chiuso).map(|t| json!({ "w": t.w })))?,
-        "relay_ws.leggiChiusuraWs" => {
-            let close = match arg(0) {
-                Value::String(t) => relay_ws::leggi_chiusura_ws(&t),
-                Value::Array(bytes) => relay_ws::leggi_chiusura_ws_bytes(&serde_json::from_value::<Vec<u8>>(Value::Array(bytes)).map_err(|e| e.to_string())?),
-                _ => None,
-            };
-            opt(close.map(|c| json!({ "c": c.c, "r": c.r })))?
-        }
-        "relay_ws.scriviTestaWs" => json!(relay_ws::scrivi_testa_ws(&arg(0))),
-        "relay_ws.scriviChiusuraWs" => json!(relay_ws::scrivi_chiusura_ws(&relay_ws::ChiusuraWs { c: number(0) as u16, r: text(1)? })),
-        "relay_ws.intestazioniUpgrade" => json!(relay_ws::intestazioni_upgrade(&pairs(&arg(0)))),
-        "relay_ws.codiceInviabile" => json!(relay_ws::codice_inviabile(number(0))),
-
-        "relay_identita.createRelayIdentity" => {
-            let (relay_id, segreto) = relay_identita::create_relay_identity().ok_or("throws")?;
-            json!({ "relayId": relay_id, "segreto": segreto })
-        }
-        "relay_identita.verifyHostProof" => json!(arg(0).as_str().is_some_and(|p| relay_identita::verify_host_proof(p, arg(1).as_str().unwrap_or_default(), number(2)))),
-        "relay_identita.hostProofPayload" => json!(String::from_utf8_lossy(&relay_identita::host_proof_payload(&text(0)?, number(1)))),
 
         "ask_class.parseAskClass" => opt(ask_class::parse_ask_class(&arg(0)))?,
         "ask_class.askClassNeedsPerson" => opt(ask_class::ask_class_needs_person(&text(0)?))?,

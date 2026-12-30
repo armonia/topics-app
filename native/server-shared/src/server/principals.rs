@@ -21,7 +21,7 @@ fn number(value: Sql) -> f64 {
         Sql::Null => 0.0,
         Sql::Integer(n) => n as f64,
         Sql::Real(n) => n,
-        Sql::Text(t) => crate::shared::relay_http::js_number(&t),
+        Sql::Text(t) => crate::shared::wire_text::js_number(&t),
         Sql::Blob(_) => f64::NAN,
     }
 }

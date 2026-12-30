@@ -5,7 +5,7 @@ use topics_gate::Headers;
 
 use crate::server::outbound_gate::constant_time_eq;
 use crate::services::daemon_state::read_state;
-use crate::shared::relay_http::is_js_space;
+use crate::shared::wire_text::is_js_space;
 
 /// The capture of `^Bearer\s+([0-9a-f]{64})$` with the `i` flag.
 fn bearer(value: &str) -> Option<&str> {

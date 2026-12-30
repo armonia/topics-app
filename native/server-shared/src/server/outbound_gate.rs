@@ -15,7 +15,7 @@ use topics_server_core::Db;
 use crate::ports::OutboundGatePort;
 use crate::server::ask_user_bridge::{Answers, AskUserBridge, AskUserBridgeOptions, AskWaitError};
 use crate::services::agent_census::board_task_for_session;
-use crate::shared::relay_http::{js_trim, parse_json};
+use crate::shared::wire_text::{js_trim, parse_json};
 
 /// The word that sends.
 pub const CONFIRM_LABEL: &str = "Conferma";

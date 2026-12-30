@@ -5,8 +5,7 @@
 use topics_server_shared::services::project_pause;
 use std::path::{Path, PathBuf};
 
-use chrono::{Local, NaiveTime, TimeZone};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{json, Value};
 use topics_server_metering::money::history::usage_history_file;
 use topics_server_metering::money::ports::Workspace;
@@ -14,8 +13,7 @@ use topics_server_metering::money::project_limit::{self, LimitSetting, LimitUnit
 
 use crate::{js, quota, Env, Outcome, Reply, Request};
 
-const CONTINUE_GRACE_PCT: f64 = 10.0;
-const CONTINUE_GRACE_CENTS: f64 = 100.0;
+use topics_server_shared::services::project_pause::{ProjectQuotaRow, CONTINUE_GRACE_CENTS, CONTINUE_GRACE_PCT};
 const NOT_WIRED: &str = "not wired: metering::SharedProjectQuota";
 
 /// The reading of the points the host could give before the request.
@@ -120,42 +118,10 @@ fn points(meter: &Meter, history: &Path, project_id: &str, unit: LimitUnit) -> R
     }
 }
 
-struct Row {
-    paused_at: Option<String>,
-    continued_until_pct: Option<f64>,
-    hold_until: Option<i64>,
-}
-
-fn read_row(db: &Connection, project_id: &str) -> rusqlite::Result<Option<Row>> {
-    let number = |v: rusqlite::types::ValueRef<'_>| match v {
-        rusqlite::types::ValueRef::Integer(i) => Some(i as f64),
-        rusqlite::types::ValueRef::Real(f) => Some(f),
-        _ => None,
-    };
-    db.query_row(
-        "SELECT paused_at, continued_until_pct, hold_until FROM project_quota WHERE project_id = ?",
-        [project_id],
-        |r| {
-            Ok(Row {
-                paused_at: r.get(0)?,
-                continued_until_pct: number(r.get_ref(1)?),
-                hold_until: number(r.get_ref(2)?).map(|f| f as i64),
-            })
-        },
-    )
-    .optional()
-}
-
 /// `pauseState`, on the limit already resolved.
-fn state(row: Option<&Row>, points: Option<f64>, now: i64, limit: Option<f64>) -> (bool, Option<&'static str>) {
-    if row.and_then(|r| r.hold_until).is_some_and(|hold| now < hold) {
-        return (true, Some("hold-until-tomorrow"));
-    }
-    let (Some(points), Some(limit)) = (points, limit) else { return (false, None) };
-    if points <= limit || row.and_then(|r| r.continued_until_pct).is_some_and(|c| points < c) {
-        return (false, None);
-    }
-    (true, Some("limit"))
+fn state(row: Option<&ProjectQuotaRow>, points: Option<f64>, now: i64, limit: Option<f64>) -> (bool, Option<&'static str>) {
+    let found = project_pause::brake_state(row, points, now, || limit);
+    (found.paused, found.reason)
 }
 
 struct Info {
@@ -180,7 +146,7 @@ impl Info {
 /// `projectPauseInfo`: fail open on any error.
 fn info(db: &Connection, project_id: &str, points: Option<f64>) -> Info {
     let read = || -> rusqlite::Result<Info> {
-        let row = read_row(db, project_id)?;
+        let row = project_pause::read_project_quota_row(db, project_id)?;
         let s = setting(db, project_id)?;
         let (paused, reason) = state(row.as_ref(), points, topics_server_core::js::now_ms(), s.limit);
         let unit = if s.unit == LimitUnit::Currency { "currency" } else { "points" };
@@ -212,7 +178,7 @@ fn upsert(db: &Connection, project_id: &str, patch: Patch) -> rusqlite::Result<(
 /// `reconcilePause`: `Some(true)` opened, `Some(false)` closed.
 pub fn reconcile(db: &Connection, project_id: &str, points: Option<f64>) -> rusqlite::Result<Option<bool>> {
     let now = topics_server_core::js::now_ms();
-    let row = read_row(db, project_id)?;
+    let row = project_pause::read_project_quota_row(db, project_id)?;
     let limit = setting(db, project_id)?.limit;
     let Some(row) = row.as_ref().filter(|r| r.paused_at.as_deref().is_some_and(|p| !p.is_empty())) else {
         if !state(row.as_ref(), points, now, limit).0 {
@@ -221,7 +187,7 @@ pub fn reconcile(db: &Connection, project_id: &str, points: Option<f64>) -> rusq
         upsert(db, project_id, Patch { paused_at: Some(Some(js::now_iso())), ..Patch::default() })?;
         return Ok(Some(true));
     };
-    if row.hold_until.is_some_and(|hold| now < hold) {
+    if row.hold_until.is_some_and(|hold| (now as f64) < hold) {
         return Ok(None);
     }
     if row.hold_until.is_some() {
@@ -230,7 +196,7 @@ pub fn reconcile(db: &Connection, project_id: &str, points: Option<f64>) -> rusq
     if points.is_none() {
         return Ok(None);
     }
-    let unheld = Row { hold_until: None, paused_at: None, ..*row };
+    let unheld = ProjectQuotaRow { hold_until: None, ..row.clone() };
     if state(Some(&unheld), points, now, limit).0 {
         return Ok(None);
     }
@@ -240,12 +206,7 @@ pub fn reconcile(db: &Connection, project_id: &str, points: Option<f64>) -> rusq
 
 /// Local midnight strictly after now.
 fn next_local_midnight() -> i64 {
-    let now = Local::now();
-    now.date_naive()
-        .succ_opt()
-        .and_then(|day| Local.from_local_datetime(&day.and_time(NaiveTime::MIN)).earliest())
-        // A midnight the clock jumps over: a day from now.
-        .map_or(now.timestamp_millis() + 86_400_000, |d| d.timestamp_millis())
+    project_pause::next_local_midnight(topics_server_js::now_ms())
 }
 
 fn history_file(env: &Env) -> PathBuf {
