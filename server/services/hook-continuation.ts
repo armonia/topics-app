@@ -50,6 +50,11 @@
  * turn, the resume's copy of an interrupted person message may leave the
  * ceiling closed until the person writes again.
  *
+ * ── Owed, not lost ───────────────────────────────────────────────────────────
+ * A request refused for a passing reason (the chat moved on, the goal loop's
+ * turn, the route's 409) is owed to the chat and goes at its next turn end,
+ * under the same brakes: a hook often asks only once.
+ *
  * ── Never fatal ──────────────────────────────────────────────────────────────
  * The turn that ended is over and written. Whatever goes wrong here (the route
  * refusing with a 409 because another turn took the session, a thrown error)
@@ -193,7 +198,38 @@ interface HookContinuationDeps {
   log?: (msg: string) => void;
 }
 
-type HookContinuationResult = "sent" | "capped" | "not-clean" | "waiting-human" | "stale" | "subagent" | "goal-owns" | "failed";
+type HookContinuationResult = "sent" | "capped" | "not-clean" | "waiting-human" | "stale" | "subagent" | "goal-owns" | "failed" | "nothing";
+
+/** A request that could not be sent at its own turn end. */
+interface OwedNudge { text: string; askedBy?: HookAsker }
+
+/** Said before a request that arrives late, so the agent does not read it as about its last turn. */
+export const CARRIED_NUDGE_PREFIX = "Asked at the end of an earlier turn of this chat and not sent then (skip what no longer applies):\n";
+
+// Per database and in memory: a restart forgets what was owed.
+const owedByDb = new WeakMap<QueryDb, Map<string, OwedNudge>>();
+
+function owedOf(db: QueryDb): Map<string, OwedNudge> {
+  let owed = owedByDb.get(db);
+  if (!owed) owedByDb.set(db, (owed = new Map()));
+  return owed;
+}
+
+/** What the chat is owed once a new request (possibly empty) joins it. */
+function joined(earlier: OwedNudge | undefined, now: OwedNudge, log: (why: string) => void): OwedNudge {
+  if (!earlier) return now;
+  if (!now.text) return earlier;
+  if (now.askedBy && earlier.askedBy?.hook === now.askedBy.hook) {
+    log(`the earlier request is not needed: ${now.askedBy.hook} asked again`);
+    return now;
+  }
+  const askedBy = now.askedBy ?? earlier.askedBy;
+  if (now.text.includes(earlier.text)) {
+    log("the earlier request is not needed: the new one says it");
+    return { text: now.text, askedBy };
+  }
+  return { text: `${earlier.text}\n\n${now.text}`, askedBy };
+}
 
 /** Send the continuation a `turn-end` hook asked for, under the brakes above. Never throws. */
 export async function continueAfterTurnEndHook(
@@ -201,12 +237,22 @@ export async function continueAfterTurnEndHook(
   deps: HookContinuationDeps,
 ): Promise<HookContinuationResult> {
   const log = deps.log ?? ((m: string) => console.warn(m));
-  const tag = `[lifecycle-hooks] ${input.sessionKey}: turn-end hook asked to continue`;
+  const owed = owedOf(deps.db);
+  const earlier = owed.get(input.sessionKey);
+  // Every clean turn end comes here: with no request and nothing owed there is nothing to say.
+  if (!input.text && !earlier) return "nothing";
+  const tag = `[lifecycle-hooks] ${input.sessionKey}: ${input.text ? "turn-end hook asked to continue" : "an earlier turn-end request is owed"}`;
+  const all = () => joined(owed.get(input.sessionKey), { text: input.text, askedBy: input.askedBy }, (why) => log(`${tag}: ${why}`));
+  const keep = <R extends HookContinuationResult>(why: string, result: R, nudge = all()): R => {
+    owed.set(input.sessionKey, nudge);
+    log(`${tag}${why}, kept for the next turn end`);
+    return result;
+  };
   try {
     if (!input.endedCleanly) { log(`${tag}, but the turn did not end on its own: not sent`); return "not-clean"; }
     if (input.pendingAsk) { log(`${tag}, but a question waits on the person: not sent`); return "waiting-human"; }
     if (input.subagentChat) { log(`${tag}, but this is a sub-agent's chat (its parent drives it): not sent`); return "subagent"; }
-    if (input.goalOwnsTurn) { log(`${tag}, but the goal loop already bought a turn for this turn end: not sent`); return "goal-owns"; }
+    if (input.goalOwnsTurn) return keep(", but the goal loop already bought a turn for this turn end: not sent", "goal-owns");
     if (input.chainLength >= HOOK_CONTINUATION_TOTAL_LIMIT) {
       log(`${tag}, but ${input.chainLength} ran since the person last wrote: total ceiling of ${HOOK_CONTINUATION_TOTAL_LIMIT} reached, ignored`);
       return "capped";
@@ -217,14 +263,21 @@ export async function continueAfterTurnEndHook(
     }
     // The hook may have taken up to its ceiling: a newer turn means a stale verdict.
     const now = lastRowIdOf(deps.db, input.sessionKey);
-    if (!input.turnLastRowId || now !== input.turnLastRowId) {
-      log(`${tag}, but the chat moved on since that turn ended: not sent`);
-      return "stale";
+    if (!input.turnLastRowId || now !== input.turnLastRowId) return keep(", but the chat moved on since that turn ended: not sent", "stale");
+    const before = owed.get(input.sessionKey);
+    const nudge = all();
+    // Late when something of an earlier turn is still in it.
+    const text = before && nudge.text !== input.text ? `${CARRIED_NUDGE_PREFIX}${nudge.text}` : nudge.text;
+    // Out before the send: the turn it opens ends inside `resend` and comes back here.
+    owed.delete(input.sessionKey);
+    try {
+      await deps.resend({ sessionKey: input.sessionKey, text, attempt: input.chainLength + 1, mark: "hook-nudge", ...(nudge.askedBy ? { askedBy: nudge.askedBy } : {}) });
+    } catch (err) {
+      // A 409 (another turn took the session) lands here: not sent, said so.
+      return keep(`: not sent (${err instanceof Error ? err.message : String(err)})`, "failed", nudge);
     }
-    await deps.resend({ sessionKey: input.sessionKey, text: input.text, attempt: input.chainLength + 1, mark: "hook-nudge", ...(input.askedBy ? { askedBy: input.askedBy } : {}) });
     return "sent";
   } catch (err) {
-    // A 409 (another turn took the session) lands here too: not sent, said so.
     log(`${tag}: not sent (${err instanceof Error ? err.message : String(err)})`);
     return "failed";
   }

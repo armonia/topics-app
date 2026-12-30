@@ -183,7 +183,14 @@ SHALL NOT continue, and SHALL log why:
   the hook's request waits for its outcome. A goal met, capped or stalled
   leaves that end to the hook.
 A refusal of the route (a 409: another turn holds the session) SHALL mean not
-sent, logged. No failure of the continuation SHALL touch the turn that ended.
+sent, logged. A request not sent because the chat moved on, because the goal
+loop bought the turn, because the route refused it, or because it was dropped
+while it waited for room on the machine SHALL stay owed to the chat and SHALL
+be sent at its next turn end under the same brakes, saying it comes from an
+earlier turn, whether or not a hook asks there. When that turn end's request
+comes from the same hook, or already says the same words, the owed one SHALL
+give way to it and the log SHALL say why. What is owed lives in memory: a
+restart forgets it. No failure of the continuation SHALL touch the turn that ended.
 A `hook-nudge` mark SHALL travel to a resent copy of its row (Retry, resume)
 only while nobody answered that row, never onto a message the person typed
 with the same words after an answer.
@@ -198,6 +205,21 @@ with the same words after an answer.
 - **WHEN** a native turn ends on its own
 - **THEN** exactly one `user` row with content `run the retrospective` and the block `hook-nudge` (attempt 1) SHALL be written through the chat route
 - **AND** the next turn's hook payload SHALL carry `stop_hook_active: true`
+
+#### Scenario: A request dropped because the chat moved on arrives at the next turn end
+- **GIVEN** a `turn-end` hook that asks once and answers after a newer turn has started
+- **WHEN** that newer turn ends on its own
+- **THEN** the request SHALL be sent then, saying it comes from an earlier turn
+
+#### Scenario: A request that yielded to the goal loop arrives after the goal's turn
+- **GIVEN** a `turn-end` hook that asks once on an end the goal loop continues
+- **WHEN** the goal's turn ends and the goal is met
+- **THEN** the request SHALL be sent then
+
+#### Scenario: An owed request gives way to a newer one of the same hook
+- **GIVEN** an owed request of a hook
+- **WHEN** the same hook asks again at the next turn end
+- **THEN** only the new request SHALL be sent and the log SHALL say why
 
 #### Scenario: An outside event opens a new round
 - **GIVEN** a chat with one hook continuation after the person's message

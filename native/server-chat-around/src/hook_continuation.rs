@@ -1,6 +1,9 @@
 //! The turn a `turn-end` hook asks for (`server/services/hook-continuation.ts`).
 //! Reads `messages`, writes nothing: the row is written by the chat route.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+
 use serde_json::Value;
 use topics_server_core::rusqlite::types::Value as Sql;
 use topics_server_core::rusqlite::Connection;
@@ -134,13 +137,94 @@ pub struct HookContinuationInput {
     pub ended_cleanly: bool,
     pub pending_ask: bool,
     pub goal_owns_turn: bool,
+    /// Which hook asked, for the mark on the row.
+    pub asked_by: Option<Value>,
+}
+
+/// Said before a request that arrives late, so the agent does not read it as about its last turn.
+pub const CARRIED_NUDGE_PREFIX: &str = "Asked at the end of an earlier turn of this chat and not sent then (skip what no longer applies):\n";
+
+/// A request that could not be sent at its own turn end.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwedNudge {
+    pub text: String,
+    pub asked_by: Option<Value>,
+}
+
+/// What each chat is still owed. In memory: a restart forgets it.
+#[derive(Default)]
+pub struct OwedNudges(Mutex<HashMap<String, OwedNudge>>);
+
+impl OwedNudges {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, OwedNudge>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn get(&self, session_key: &str) -> Option<OwedNudge> {
+        self.lock().get(session_key).cloned()
+    }
+
+    fn set(&self, session_key: &str, nudge: OwedNudge) {
+        self.lock().insert(session_key.to_string(), nudge);
+    }
+
+    fn forget(&self, session_key: &str) {
+        self.lock().remove(session_key);
+    }
+
+    /// A nudge the machine ceiling dropped comes back: it is older than what is owed by now.
+    pub fn owe_dropped(&self, session_key: &str, text: &str, asked_by: Option<Value>) {
+        let dropped = OwedNudge { text: text.replace(CARRIED_NUDGE_PREFIX, ""), asked_by };
+        let mut owed = self.lock();
+        let nudge = match owed.remove(session_key) {
+            Some(newer) => joined(Some(dropped), newer, |_| {}),
+            None => dropped,
+        };
+        owed.insert(session_key.to_string(), nudge);
+    }
+}
+
+/// What the chat is owed once a new request (possibly empty) joins it.
+fn joined(earlier: Option<OwedNudge>, now: OwedNudge, log: impl Fn(&str)) -> OwedNudge {
+    let Some(earlier) = earlier else { return now };
+    if now.text.is_empty() {
+        return earlier;
+    }
+    let hook = |nudge: &OwedNudge| nudge.asked_by.as_ref().and_then(|a| a["hook"].as_str().map(str::to_string));
+    if let Some(asker) = hook(&now) {
+        if hook(&earlier).as_deref() == Some(asker.as_str()) {
+            log(&format!("the earlier request is not needed: {asker} asked again"));
+            return now;
+        }
+    }
+    let asked_by = now.asked_by.or(earlier.asked_by);
+    if now.text.contains(&earlier.text) {
+        log("the earlier request is not needed: the new one says it");
+        return OwedNudge { text: now.text, asked_by };
+    }
+    OwedNudge { text: format!("{}\n\n{}", earlier.text, now.text), asked_by }
 }
 
 /// Sends the continuation under the brakes; the answer is Bun's result string.
-pub async fn continue_after_turn_end_hook(input: &HookContinuationInput, db: &topics_server_core::Db, codec: std::sync::Arc<dyn RowCodec>, host: &dyn HookResend) -> &'static str {
-    let tag = format!("[lifecycle-hooks] {}: turn-end hook asked to continue", input.session_key);
+pub async fn continue_after_turn_end_hook(input: &HookContinuationInput, db: &topics_server_core::Db, codec: std::sync::Arc<dyn RowCodec>, host: &dyn HookResend, owed: &OwedNudges) -> &'static str {
+    let key = input.session_key.as_str();
+    // Every clean turn end comes here: with no request and nothing owed there is nothing to say.
+    if input.text.is_empty() && owed.get(key).is_none() {
+        return "nothing";
+    }
+    let what = if input.text.is_empty() { "an earlier turn-end request is owed" } else { "turn-end hook asked to continue" };
+    let tag = format!("[lifecycle-hooks] {key}: {what}");
+    let all = || {
+        let now = OwedNudge { text: input.text.clone(), asked_by: input.asked_by.clone() };
+        joined(owed.get(key), now, |why| host.log(&format!("{tag}: {why}")))
+    };
     let refuse = |why: &str, result: &'static str| {
         host.log(&format!("{tag}{why}"));
+        result
+    };
+    let keep = |why: &str, result: &'static str, nudge: OwedNudge| {
+        owed.set(key, nudge);
+        host.log(&format!("{tag}{why}, kept for the next turn end"));
         result
     };
     if !input.ended_cleanly {
@@ -153,7 +237,7 @@ pub async fn continue_after_turn_end_hook(input: &HookContinuationInput, db: &to
         return refuse(", but this is a sub-agent's chat (its parent drives it): not sent", "subagent");
     }
     if input.goal_owns_turn {
-        return refuse(", but the goal loop already bought a turn for this turn end: not sent", "goal-owns");
+        return keep(", but the goal loop already bought a turn for this turn end: not sent", "goal-owns", all());
     }
     if input.chain_length >= HOOK_CONTINUATION_TOTAL_LIMIT {
         return refuse(&format!(", but {} ran since the person last wrote: total ceiling of {HOOK_CONTINUATION_TOTAL_LIMIT} reached, ignored", input.chain_length), "capped");
@@ -165,10 +249,16 @@ pub async fn continue_after_turn_end_hook(input: &HookContinuationInput, db: &to
     let now = db.read(move |c| Ok(last_row_id_of(c, codec.as_ref(), &session))).await.ok().flatten();
     let same = input.turn_last_row_id.as_deref().is_some_and(|last| !last.is_empty() && now.as_deref() == Some(last));
     if !same {
-        return refuse(", but the chat moved on since that turn ended: not sent", "stale");
+        return keep(", but the chat moved on since that turn ended: not sent", "stale", all());
     }
-    match host.resend(&input.session_key, &input.text, input.chain_length + 1, "hook-nudge").await {
+    let before = owed.get(key);
+    let nudge = all();
+    // Late when something of an earlier turn is still in it.
+    let text = if before.is_some() && nudge.text != input.text { format!("{CARRIED_NUDGE_PREFIX}{}", nudge.text) } else { nudge.text.clone() };
+    // Out before the send: the turn it opens comes back here when it ends.
+    owed.forget(key);
+    match host.resend(key, &text, input.chain_length + 1, "hook-nudge", nudge.asked_by.clone()).await {
         Ok(()) => "sent",
-        Err(error) => refuse(&format!(": not sent ({error})"), "failed"),
+        Err(error) => keep(&format!(": not sent ({error})"), "failed", nudge),
     }
 }
