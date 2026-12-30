@@ -15,8 +15,8 @@
 //! - Who has a person waiting goes first, then who has waited longest.
 //!
 //! Progress is guaranteed: with nothing open the head of the line starts
-//! whatever the load says, and a waiter older than `max_wait_ms` starts with
-//! the next group. That age is counted from the first time the session got in
+//! whatever the load says, and a waiter older than `max_wait_ms` starts whatever
+//! is full, still one every `pause_ms` on a busy machine. That age is counted from the first time the session got in
 //! line, across restarts (the line marks): releases are often, and a wait that
 //! began again at each one might never end.
 //!
@@ -45,7 +45,7 @@ pub struct TurnCeilingConfig {
     pub wave_size: usize,
     /// Length of a group's window.
     pub wave_ms: i64,
-    /// A waiter older than this starts with the next group, over the ceiling or not.
+    /// A waiter older than this starts over the ceiling or not, after the pause.
     pub max_wait_ms: i64,
     /// An admission not yet visible among the open turns holds its place this long.
     pub reservation_ms: i64,
@@ -377,6 +377,8 @@ impl TurnCeiling {
             working
         };
         for waiter in working {
+            // A mark left behind comes back after a restart as a wait long overdue.
+            self.host.forget_line(&waiter.session_key);
             self.leave(waiter);
         }
         loop {
@@ -387,7 +389,10 @@ impl TurnCeiling {
                 let taken = self.taken(&mut state, look.open).len();
                 let now = self.host.now_ms();
                 let overdue = now - oldest >= self.config.max_wait_ms;
-                if !self.wave_room(&mut state) || (!overdue && self.held(&state, taken, look.load, &look.heat).is_some()) {
+                // Over a full machine too, but one at a time: a long line all overdue
+                // would otherwise come back a group at a time.
+                let paused = state.last_start.is_some_and(|at| now - at < self.config.pause_ms);
+                if !self.wave_room(&mut state) || (self.held(&state, taken, look.load, &look.heat).is_some() && (!overdue || paused)) {
                     return;
                 }
                 // Overdue comes before a person waiting, or a line of those would hold it for ever.
