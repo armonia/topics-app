@@ -16,7 +16,7 @@ import { recordingAllowed } from "./helpers/recording";
 
 export const DESKTOP_VIEWPORT = { width: 1280, height: 800 };
 
-export type VideoMode = "on" | "retain-on-failure";
+export type VideoMode = "on" | "on-first-retry";
 
 /**
  * A recording option whose clip is exactly as wide and tall as the viewport.
