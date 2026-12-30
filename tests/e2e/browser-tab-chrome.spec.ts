@@ -571,10 +571,15 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
           // 2. THE ADDRESS AT REST: the hover card, which is where it is read
           //    without opening anything. It is not the system tooltip
           //    (`TooltipDelegate` redraws it), so the film can show it.
-          await tab.hover();
           const hoverCard = page.getByTestId("app-tooltip");
-          await expect(hoverCard).toBeVisible({ timeout: 15_000 });
-          await expect(hoverCard, "the hover card carries the whole address").toContainText(hostPattern);
+          // On the name and on the address beside it: the words of the tab answer as one.
+          for (const words of ["pane-tab-label", "pane-tab-address"]) {
+            await tab.getByTestId(words).hover();
+            await expect(hoverCard, words).toBeVisible({ timeout: 15_000 });
+            await expect(hoverCard, "the hover card carries the whole address").toContainText(hostPattern);
+            await page.mouse.move(0, 700);
+            await expect(hoverCard).toHaveCount(0);
+          }
           await beat(page, 1600);
 
           // 3. THE CLICK ON THE TAB YOU ARE ALREADY IN makes the address
