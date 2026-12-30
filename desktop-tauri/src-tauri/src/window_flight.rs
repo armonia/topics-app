@@ -23,12 +23,18 @@ const PICTURE_FIRST: Duration = Duration::from_millis(60);
 /// that was the reason of the flights that never were.
 const RAISE_LIMIT: Duration = Duration::from_millis(250);
 /// The picture lies still over its window this long at most, waiting to be told
-/// where the tab went; a window waits this long at most for its picture to close.
+/// where the tab went.
 const LANDING_LIMIT: Duration = Duration::from_millis(1000);
+/// A window whose picture is flying waits this long at most to close.
+const CLOSE_LIMIT: Duration = Duration::from_millis(2000);
+/// The first panel an app makes costs its main thread 270 to 450 ms (measured), the
+/// next ones 10 to 25. The first is made this long after a window is torn off, when
+/// it has settled, and not at the click that brings it back.
+const REHEARSE_AFTER: Duration = Duration::from_millis(1500);
 /// Two frames: the picture is on the screen before its window goes from under it.
 const COVERED: Duration = Duration::from_millis(34);
 /// A window left see-through by a flight, and still there, is shown again.
-const LEFT_BEHIND: Duration = Duration::from_millis(2500);
+const LEFT_BEHIND: Duration = Duration::from_millis(4000);
 /// The picture is gone this long after it landed, whatever the animation did.
 const REMOVE_AFTER: Duration = Duration::from_millis(80);
 
@@ -135,9 +141,39 @@ pub(crate) mod diary {
 static READY: AtomicU64 = AtomicU64::new(0);
 static GONE: AtomicU64 = AtomicU64::new(0);
 
-/// The window whose picture is not there yet: it must not close before.
+/// The window whose picture is being taken or is on its way. Its page has nothing
+/// left and asks to close it, and closing keeps the main thread busy just while the
+/// picture flies: the main window could not draw the chat under it.
 #[cfg(target_os = "macos")]
-static UNCOVERED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(target_os = "macos")]
+fn let_go() {
+    HELD.store(0, Ordering::SeqCst);
+}
+
+/// A window has been torn off: make the first panel now, seen by nobody.
+pub(crate) fn rehearse(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if DONE.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(REHEARSE_AFTER);
+            let _ = app.run_on_main_thread(|| {
+                let _ = super::no_abort("window_flight_rehearse", || {
+                    unsafe { picture::rehearse() };
+                    Ok(())
+                });
+            });
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, REHEARSE_AFTER, CLOSE_LIMIT);
+}
 
 /// A picture being taken of a window.
 pub(crate) struct Shot {
@@ -151,7 +187,7 @@ pub(crate) struct Shot {
 
 /// Take the picture of `from`, on the main thread, before anybody is told that the
 /// tab goes. `None`: a window that cannot fly.
-pub(crate) fn shoot(from: &tauri::Window, flight: u64) -> Option<Shot> {
+pub(crate) fn shoot(from: &tauri::Window, flight: u64, last: bool) -> Option<Shot> {
     #[cfg(target_os = "macos")]
     {
         let source = from.ns_window().ok()? as usize;
@@ -161,6 +197,7 @@ pub(crate) fn shoot(from: &tauri::Window, flight: u64) -> Option<Shot> {
             diary::close(flight, "no flight: the window is not on the screen, or fills it");
             return None;
         };
+        HELD.store(if last { source } else { 0 }, Ordering::SeqCst);
         let (tx, photo) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let taken = unsafe { picture::photo_of(number) };
@@ -175,7 +212,7 @@ pub(crate) fn shoot(from: &tauri::Window, flight: u64) -> Option<Shot> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (from, flight, PICTURE_FIRST);
+        let _ = (from, flight, last, PICTURE_FIRST);
         None
     }
 }
@@ -193,14 +230,12 @@ pub(crate) fn cover(app: &tauri::AppHandle, shot: Shot, flight: u64, last: bool,
             raise();
             diary::note(flight, "main window up");
         } else {
-            UNCOVERED.store(source, Ordering::SeqCst);
             let app = app.clone();
             std::thread::spawn(move || {
                 let late = photo.recv_timeout(RAISE_LIMIT).unwrap_or(0);
                 let on_main = app.clone();
                 let _ = app.run_on_main_thread(move || {
                     laid_over(&on_main, source, late, flight, last);
-                    let _ = UNCOVERED.compare_exchange(source, 0, Ordering::SeqCst, Ordering::SeqCst);
                     raise();
                     diary::note(flight, "main window up");
                 });
@@ -211,6 +246,7 @@ pub(crate) fn cover(app: &tauri::AppHandle, shot: Shot, flight: u64, last: bool,
             let _ = app.run_on_main_thread(move || {
                 let _ = super::no_abort("window_flight_limit", || {
                     if unsafe { picture::remove_unflown(flight) } {
+                        let_go();
                         diary::close(flight, "no flight: nobody said in time where the tab is");
                     }
                     Ok(())
@@ -230,6 +266,7 @@ fn laid_over(app: &tauri::AppHandle, source: usize, photo: usize, flight: u64, l
     let laid = super::no_abort("window_flight_lay", || Ok(unsafe { picture::lay(source, photo, flight) })).unwrap_or(false);
     diary::note(flight, "covered");
     if !laid {
+        let_go();
         GONE.store(flight, Ordering::SeqCst);
         diary::close(flight, "no flight: no picture");
         return;
@@ -262,19 +299,22 @@ fn go_out_of_sight(app: &tauri::AppHandle, source: usize, flight: u64) {
     });
 }
 
-/// Called by a window about to close, off the main thread: its picture first.
+/// Is this window waiting for its picture to be over?
 #[cfg(target_os = "macos")]
-pub(crate) fn wait_until_covered(source: usize) {
-    let asked = std::time::Instant::now();
-    while source != 0 && UNCOVERED.load(Ordering::SeqCst) == source && asked.elapsed() < LANDING_LIMIT {
-        std::thread::sleep(Duration::from_millis(4));
-    }
+pub(crate) fn is_held(source: usize) -> bool {
+    source != 0 && HELD.load(Ordering::SeqCst) == source
 }
 
-/// Is the picture of this window still to come?
+/// Off the main thread, before closing a held window.
 #[cfg(target_os = "macos")]
-pub(crate) fn is_uncovered(source: usize) -> bool {
-    source != 0 && UNCOVERED.load(Ordering::SeqCst) == source
+pub(crate) fn wait_for_flight(source: usize) {
+    let asked = std::time::Instant::now();
+    while is_held(source) {
+        if asked.elapsed() > CLOSE_LIMIT {
+            let_go();
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
 }
 
 /// The picture can still be on its way when the tab is already drawn.
@@ -334,6 +374,7 @@ unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Lan
     let place = main.ns_window().ok().and_then(|ns| landing_on_screen(picture::page_of(ns as super::mac::id), to));
     let Some(place) = place.filter(|_| fair(motion)) else {
         picture::remove_unflown(flight);
+        let_go();
         diary::close(flight, "no flight: the tab is out of sight");
         return false;
     };
@@ -350,6 +391,7 @@ unsafe fn fly(app: &tauri::AppHandle, main: &tauri::Window, flight: u64, to: Lan
         let _ = app.run_on_main_thread(move || {
             let _ = super::no_abort("window_flight_end", || {
                 unsafe { picture::remove(flight) };
+                let_go();
                 diary::note(flight, "over");
                 diary::close(flight, "flew");
                 Ok(())
@@ -746,6 +788,20 @@ pub(crate) mod picture {
             let _: () = msg_send![panel as id, close];
             let _: () = msg_send![panel as id, release];
         }
+    }
+
+    pub unsafe fn rehearse() {
+        let away = NSRect::new(NSPoint::new(-20000.0, -20000.0), NSSize::new(64.0, 64.0));
+        let panel = new_panel(away);
+        if panel == nil {
+            return;
+        }
+        let _: () = msg_send![panel, setAlphaValue: 0.0f64];
+        let _: () = msg_send![panel, orderFrontRegardless];
+        let _: () = msg_send![class!(CATransaction), flush];
+        let _: () = msg_send![panel, orderOut: nil];
+        let _: () = msg_send![panel, close];
+        let _: () = msg_send![panel, release];
     }
 
     /// This flight is over. A newer one has its own picture on the screen.
