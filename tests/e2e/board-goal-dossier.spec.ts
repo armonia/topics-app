@@ -128,6 +128,8 @@ test.describe("A version as complete as a task", () => {
     await expect(working).not.toContainText(QUEUED);
 
     await expect(panel.getByTestId("goal-evidence").locator("img")).toHaveCount(4);
+    // In the flow their percentage height froze WebKit on a version with many cards.
+    for (const img of await panel.getByTestId("goal-evidence").locator("img").all()) await expect(img).toHaveCSS("position", "absolute");
     await panel.getByTestId("goal-done-toggle").click();
     await expect(panel.getByTestId("goal-done").getByRole("listitem")).toHaveCount(3);
     await expect(panel.getByTestId("goal-history")).toContainText(DELIVERED);
