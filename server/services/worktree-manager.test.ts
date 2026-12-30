@@ -353,13 +353,14 @@ describe("worktree-manager: the line of creations", () => {
   const asked = (name: string) => ({ projectId: "proj-1", name, mode: "branch" as const, baseRef: "main" });
 
   test.skipIf(process.platform === "win32")("a creation waiting in line does not run out of time", async () => {
-    slowCheckouts(0.5);
+    // Eight of one second stand in line for longer than the five given to each; one alone has four seconds to spare on a busy machine.
+    slowCheckouts(1);
     const m = manager();
     const made = [];
     for (let n = 0; n < 8; n++) made.push(await m.create(asked(`card-${n}`)));
-    const ended = await Promise.all(made.map((row) => m.awaitMaterialisation(row.id, 2_000)));
+    const ended = await Promise.all(made.map((row) => m.awaitMaterialisation(row.id, 5_000)));
     expect(ended.map((row) => row.status)).toEqual(Array(8).fill("ready"));
-  }, 30_000);
+  }, 60_000);
 
   test.skipIf(process.platform === "win32")("a stuck creation still fails, and the one behind it is given up without a folder", async () => {
     slowCheckouts(5);
