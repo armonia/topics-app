@@ -5,9 +5,10 @@
  */
 import { chatApi } from '../lib/apiChat';
 import { ApiError } from '../lib/apiBase';
+import { settleHandedOver, type HandoverApi } from './handedOver';
 import { claimBatch, getQueue, holdQueue, isCommand, markSteered, mergeBatch, releaseClaim, releaseHold, removeTurn, requeueFront, releaseSteered } from './chatQueue';
 
-export type SteerApi = Pick<typeof chatApi, 'steer' | 'steerStatus'>;
+export type SteerApi = Pick<typeof chatApi, 'steer' | 'steerStatus'> & Partial<HandoverApi>;
 
 const RETURN_POLL_MS = 250;
 /** A safety net only: a stopped turn always says what became of its messages. */
@@ -67,6 +68,10 @@ export async function settleSteered(sessionKey: string, api: SteerApi = chatApi)
   let pending = 0;
   for (const item of getQueue(sessionKey)) {
     if (!item.steer) continue;
+    if (item.steer.handedOver) {
+      pending += await settleHandedOver(sessionKey, item, { handOver: api.handOver ?? chatApi.handOver, steerStatus: api.steerStatus });
+      continue;
+    }
     let status: { state: string; messageId?: string };
     try {
       status = await api.steerStatus(sessionKey, item.steer.id);

@@ -1,0 +1,137 @@
+/**
+ * A hidden phone leaves its queue with the server, under the same key, and
+ * keeps the copy until the chat has it.
+ * @covers CHAT-QUEUE-12
+ */
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { ApiError } from '../lib/apiBase';
+import { __setQueueStorage, dropStoredTurns, enqueueTurn, getQueue, holdQueue, isHeld, parseQueue, queueKey, waitingTurns } from '../state/chatQueue';
+import type { HandoverApi } from '../state/handedOver';
+import { __resetServerTurns } from '../state/serverTurn';
+import { settleSteered } from '../state/steering';
+import type { ChatRequest } from '../types';
+import { handOverQueues, settleHandedOverQueues } from './queueHandover';
+
+const disk = new Map<string, string>();
+beforeEach(() => {
+  disk.clear();
+  __resetServerTurns();
+  __setQueueStorage({ getItem: (k) => disk.get(k) ?? null, setItem: (k, v) => { disk.set(k, v); }, removeItem: (k) => { disk.delete(k); } });
+});
+afterEach(() => __setQueueStorage(null));
+
+let seq = 0;
+const session = () => `topic:handover-${++seq}`;
+
+/** A server that keeps what it is handed, and says of it what the test sets. */
+function server(over: Partial<HandoverApi> = {}) {
+  const posted: ChatRequest[] = [];
+  let state = 'pending';
+  const api: HandoverApi = {
+    handOver: async (data) => { posted.push(data); return { steerId: `idle-${posted.length}`, started: false }; },
+    steerStatus: async () => ({ state }),
+    ...over,
+  };
+  return { api, posted, say: (next: string) => { state = next; } };
+}
+
+describe('hand over', () => {
+  test('the waiting lines go as one message under the first one’s key, and the copy stays', async () => {
+    const sk = session();
+    const first = enqueueTurn(sk, 'first')!;
+    enqueueTurn(sk, 'second');
+    const { api, posted } = server();
+    await handOverQueues(api, 'w1');
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ sessionKey: sk, clientMessageId: first.id, origin: 'composer' });
+    expect(posted[0]!.messages[0]!.content).toContain('first');
+    expect(posted[0]!.messages[0]!.content).toContain('second');
+    expect(getQueue(sk)).toHaveLength(1);
+    expect(getQueue(sk)[0]).toMatchObject({ id: first.id, sent: true, steer: { id: 'idle-1', handedOver: true } });
+    // Nothing left for the queue to send by itself.
+    expect(waitingTurns(sk)).toEqual([]);
+  });
+
+  test('the copy is on disk before the server answers', () => {
+    const sk = session();
+    enqueueTurn(sk, 'written as the app went away');
+    void handOverQueues(server({ handOver: () => new Promise(() => {}) }).api, 'w1');
+    expect(parseQueue(disk.get(queueKey(sk)) ?? null)).toMatchObject([{ content: 'written as the app went away', steer: { handedOver: true } }]);
+  });
+
+  test('a queue a Stop holds stays on the phone', async () => {
+    const sk = session();
+    enqueueTurn(sk, 'held');
+    holdQueue(sk);
+    const { api, posted } = server();
+    await handOverQueues(api, 'w1');
+    expect(posted).toEqual([]);
+    expect(waitingTurns(sk)).toHaveLength(1);
+  });
+
+  test('a slash command and what follows it stay', async () => {
+    const sk = session();
+    enqueueTurn(sk, '/compact');
+    enqueueTurn(sk, 'after it');
+    const { api, posted } = server();
+    await handOverQueues(api, 'w1');
+    expect(posted).toEqual([]);
+    expect(waitingTurns(sk)).toHaveLength(2);
+  });
+
+  test('a request that never arrived leaves an ordinary waiting message, under the same key', async () => {
+    const sk = session();
+    const item = enqueueTurn(sk, 'offline')!;
+    await handOverQueues(server({ handOver: async () => { throw new TypeError('Load failed'); } }).api, 'w1');
+    expect(waitingTurns(sk)).toMatchObject([{ id: item.id, sent: true }]);
+  });
+
+  test('already stored by the server: nothing is left', async () => {
+    const sk = session();
+    enqueueTurn(sk, 'twice');
+    await handOverQueues(server({ handOver: async () => { throw new ApiError(409, 'taken', { code: 'duplicate_message' }); } }).api, 'w1');
+    expect(getQueue(sk)).toEqual([]);
+  });
+});
+
+describe('what became of it', () => {
+  async function handed(over: Partial<HandoverApi> = {}) {
+    const sk = session();
+    const item = enqueueTurn(sk, 'from the phone')!;
+    const fake = server(over);
+    await handOverQueues(fake.api, 'w1');
+    return { sk, item, ...fake };
+  }
+
+  test('pending keeps the copy, taken drops it', async () => {
+    const { sk, api, say } = await handed();
+    expect(await settleHandedOverQueues(api)).toBe(1);
+    expect(getQueue(sk)).toHaveLength(1);
+    say('taken');
+    expect(await settleHandedOverQueues(api)).toBe(0);
+    expect(getQueue(sk)).toEqual([]);
+  });
+
+  test('the row read in the history drops the copy', async () => {
+    const { sk, item } = await handed();
+    expect(dropStoredTurns(sk, [{ role: 'user', clientMessageId: item.id }])).toBe(1);
+    expect(getQueue(sk)).toEqual([]);
+  });
+
+  test('a Stop on another device: it is back on the phone, held', async () => {
+    const { sk, api, say } = await handed();
+    say('held');
+    const drained: string[] = [];
+    await settleHandedOverQueues(api, (s) => drained.push(s));
+    expect(waitingTurns(sk)).toHaveLength(1);
+    expect(isHeld(sk)).toBe(true);
+    expect(drained).toContain(sk);
+  });
+
+  test('a server that restarted is told again, under the same key', async () => {
+    const { sk, item, api, posted } = await handed({ steerStatus: async () => { throw new ApiError(404, 'unknown steer id'); } });
+    expect(await settleSteered(sk, { ...api, steer: async () => ({ steerId: null }) })).toBe(1);
+    expect(posted.map((p) => p.clientMessageId)).toEqual([item.id, item.id]);
+    expect(getQueue(sk)[0]!.steer).toEqual({ id: 'idle-2', handedOver: true });
+  });
+});

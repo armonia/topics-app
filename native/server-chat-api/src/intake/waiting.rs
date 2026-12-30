@@ -309,6 +309,17 @@ impl WaitingRoom {
         }
     }
 
+    /// A person's Stop: what a phone handed over leaves the line unsent, for
+    /// the phone kept its copy. Their ids.
+    pub fn drop_handed_over(&self, session_key: &str) -> Vec<String> {
+        let back: Vec<Waiting> = self.lock().lines.get(session_key).into_iter().flatten()
+            .filter(|w| !w.taken && w.body["handedOver"] == Value::Bool(true)).cloned().collect();
+        for waiting in &back {
+            self.leave(session_key, &waiting.key);
+        }
+        back.into_iter().map(|w| w.id).collect()
+    }
+
     /// The turn never reached the model: its messages wait again, rows and all.
     pub fn release(&self, session_key: &str, keys: &[String]) {
         let writer = self.writer(session_key);
@@ -390,6 +401,16 @@ mod tests {
         let keys = |list: &[Waiting]| list.iter().map(|w| w.key.clone()).collect::<Vec<_>>();
         assert_eq!((keys(&before), keys(&after)), (vec!["a".to_string()], vec!["c".to_string()]));
         assert_eq!(room.take("s", None, None, &json!({})).before.len(), 0);
+    }
+
+    /// @covers CHAT-QUEUE-12
+    #[test]
+    fn a_stop_takes_only_what_a_phone_handed_over() {
+        let room = WaitingRoom::default();
+        room.join("s", Waiting { id: "w1".into(), key: "k1".into(), body: serde_json::json!({ "handedOver": true }), ..Waiting::default() }).unwrap();
+        room.join("s", waiting("k2", "from the desk", "a")).unwrap();
+        assert_eq!(room.drop_handed_over("s"), ["w1"]);
+        assert!(room.get("s", "k1").is_none() && room.get("s", "k2").is_some());
     }
 
     #[test]

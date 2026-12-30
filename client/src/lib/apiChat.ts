@@ -198,6 +198,37 @@ export const chatApi = {
     return { steerId: null };
   },
 
+  /**
+   * Leaves a waiting message in the server's line, to be sent at the turn's end
+   * (CHAT-QUEUE-12). `keepalive`: the app is being suspended as this goes out.
+   * `steerId` null: `started` says it ran as its own turn, otherwise the server
+   * held it somewhere that cannot be followed.
+   */
+  async handOver(data: ChatRequest): Promise<{ steerId: string | null; started: boolean }> {
+    const body = JSON.stringify({ ...data, deliverWhenIdle: true, handedOver: true });
+    const response = await apiFetch(`${API_BASE}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      // A browser refuses a keepalive body over 64 KiB.
+      keepalive: new TextEncoder().encode(body).length < 60_000,
+    });
+    if (!response.ok) {
+      const { message, extra } = readErrorBody(await response.text(), response.statusText);
+      throw new ApiError(response.status, message, extra);
+    }
+    if (response.headers.get('content-type')?.includes('json')) {
+      const answer = await response.json() as { queued?: boolean; steerId?: string };
+      return { steerId: answer.queued && answer.steerId ? answer.steerId : null, started: false };
+    }
+    // A stream: read to its end, never cancelled, so the turn is not cut.
+    void (async () => {
+      const reader = response.body?.getReader();
+      if (reader) while (!(await reader.read()).done) { /* drain */ }
+    })().catch(() => {});
+    return { steerId: null, started: true };
+  },
+
   /** Whether the turn running on the session takes messages. */
   async takesSteer(sessionKey: string): Promise<boolean> {
     const res = await request<{ accepting?: boolean }>(`/chat/steer?sessionKey=${encodeURIComponent(sessionKey)}`);
