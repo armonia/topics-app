@@ -1,4 +1,4 @@
-### Requirement: SYSTEM-DISK-12 — Sotto 12 GB liberi il guardiano del nodo svuota le cache cargo condivise senza aspettare
+### Requirement: SYSTEM-DISK-13 — Sotto 12 GB liberi il guardiano del nodo svuota le cache cargo condivise senza aspettare
 
 Con meno di 12 GB liberi il guardiano del disco del nodo SHALL svuotare ogni cartella cargo condivisa,
 anche se scritta un minuto prima, quando il suo proprietario non ha `cargo` né `rustc` in corso e
