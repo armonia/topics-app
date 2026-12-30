@@ -390,6 +390,23 @@ difetto che questo requisito esiste per prendere.
 - **WHEN** `window.matchMedia` è chiamata inline N volte
 - **THEN** il conteggio cresce di N, e il cancello sarebbe rosso senza la memoizzazione
 
+### Requirement: LEAK-06 — Un `topic:updated` non costa memoria in proporzione a board × campanella
+
+Ogni `topic:updated` ricalcola la campanella, i segnali della sidebar e il perimetro di ricerca.
+Su un banco con 5.000 topic e 1.320 card, cento eventi allocavano 897 MB, di cui oltre 400 nella
+campanella: per ogni card in review scorreva tutte le righe contate costruendo due stringhe a
+confronto. WebKit raccoglie tardi, e il footprint della finestra si porta dietro quella spazzatura.
+
+Il sistema DEVE leggere ogni card un numero fisso di volte per calcolo della campanella, DEVE
+risolvere la radice di progetto una volta per cartella distinta e non una per topic, e DEVE leggere
+l'elenco dei topic dalla copia condivisa per mappa (`topicList`).
+
+#### Scenario: una board piena di card in review
+
+- **GIVEN** 400 card in review che aspettano la persona
+- **WHEN** la campanella si ricalcola
+- **THEN** ogni card viene letta meno di dieci volte
+
 ### Requirement: COALESCE-01 — Il primo evento NON aspetta, la raffica costa DUE letture
 
 Chi ha appena mosso qualcosa NON SHALL aspettare: il primo evento di una raffica
