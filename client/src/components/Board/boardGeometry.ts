@@ -57,6 +57,9 @@ export function columnWidthClass(layout: BoardLayout, isReview: boolean, reviewH
   return isReview ? COLUMN_WIDTH.review : COLUMN_WIDTH.working;
 }
 
+/** On an ultrawide board the reading ceiling of a column would leave a third of the open tile empty: there its columns share the whole tile. */
+export const OPEN_TILE_COLUMNS = '@min-[120rem]/board:[&_[data-lane-column]]:max-w-none';
+
 /** The column frame, minus the width: the same box in the board and in the skeleton. */
 export const COLUMN_FRAME = 'flex flex-col rounded-lg border border-app-border bg-black/5 dark:bg-white/5';
 

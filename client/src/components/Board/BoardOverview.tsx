@@ -23,7 +23,7 @@ import {
   countTones, openedOrder, packColumns, projectColumns, splitByVersion, tileSpan, versionColumns, versionsTileHeight,
   type CardTone, type VersionGroup,
 } from './overviewModel';
-import { TILE_GAP } from './boardGeometry';
+import { OPEN_TILE_COLUMNS, TILE_GAP } from './boardGeometry';
 import type { BoardOverviewLevel, ZoomState } from './boardZoom';
 import { goalCounts, goalState, type Goal, type GoalForecast } from './goals';
 import { GoalDateLine, GoalTargetLine } from './goalBits';
@@ -31,9 +31,6 @@ import { ProjectGroupHeader } from './ProjectGroupHeader';
 import { CardSquares } from './CardSquares';
 import type { OpenTask } from './constants';
 import { ToneSquare } from './ToneSquare';
-
-/** On an ultrawide board the reading ceiling of a column would leave a third of the open tile empty: there its columns share the whole tile. */
-const WIDE_COLUMNS = '@min-[120rem]/board:[&_[data-lane-column]]:max-w-none';
 
 /** The squares grow from the smallest to the largest side that keeps the whole board in one page. */
 const SQUARE_MIN = 10;
@@ -174,7 +171,7 @@ function Tile({ node, nameById, pathById, opened, span, onToggle, children }: Bo
       data-testid="board-project-tile" data-zoom-group={node.key} data-open={opened || undefined} {...tileMenu.target}
       onClick={opened ? undefined : (e) => { if (!(e.target as Element).closest('button')) onToggle(); }}
       style={{ gridColumn: opened ? '1 / -1' : span > 1 ? `span ${span}` : undefined }}
-      className={`group/tile relative isolate flex min-w-0 flex-col ${opened ? `gap-2 p-2 sm:px-3 sm:pb-3 ${WIDE_COLUMNS}` : 'cursor-pointer gap-1.5 p-2 sm:px-2.5'}`}
+      className={`group/tile relative isolate flex min-w-0 flex-col ${opened ? `gap-2 p-2 sm:px-3 sm:pb-3 ${OPEN_TILE_COLUMNS}` : 'cursor-pointer gap-1.5 p-2 sm:px-2.5'}`}
     >
       <span data-zoom-frame="" aria-hidden="true" className={`absolute inset-0 -z-10 rounded border bg-surface ${opened ? 'border-app-border-light' : 'border-app-border group-hover/tile:border-app-border-light group-hover/tile:bg-app-hover'}`} />
       <ProjectGroupHeader
