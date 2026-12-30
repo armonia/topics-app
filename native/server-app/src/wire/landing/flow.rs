@@ -487,7 +487,7 @@ impl FlowHost for Host {
         Some(Ok(sha.filter(|sha| !sha.is_empty() && trees::commit_is_ancestor(at, commit, sha) == Some(true))))
     }
     fn branch_outside_main(&self, repo: &str, branch: &str, commit: &str) -> Option<OutsideMain> {
-        Some(self.desk().map_or(OutsideMain::Unknown, |desk| desk.outside_main(repo, branch, Some(commit))))
+        Some(self.desk().map_or(OutsideMain::Unknown, |desk| desk.outside_published_main(repo, branch, Some(commit))))
     }
     fn work_still_on_main(&self, repo: &str, commit: &str) -> Option<WorkOnMain> {
         Some(crate::wire::landing::work_word(trees::work_on_published_main(Path::new(repo), commit)))

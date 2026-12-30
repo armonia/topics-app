@@ -12,6 +12,7 @@ import { spawnBounded } from "../lib/bounded-spawn";
 import { PRODUCTION_CHECKOUT_ROOT } from "../lib/live-checkout-branch-guard";
 import { projectIdForPath } from "../services/tasks";
 import { settleUnpushedCards } from "../services/unpushed-lands-settle";
+import { restReason, staysOpenNote } from "../routes/tasks-land-proof";
 import { closeCardMergedOnGithub, settleMergedPullRequests } from "../services/merged-pr-settle";
 import { commitOutsideMain } from "../services/branch-outside-main";
 import { publishedMainRef } from "../services/branch-status";
@@ -220,12 +221,12 @@ export function bootDeliveryAudit(scope: AfterReattach) {
     try { for (const d of listSelectableProjectDirs()) repos.add(d); } catch { /* best-effort */ }
     const pendingAfter: Array<Promise<void>> = [];
     const pending = ctx.db.prepare(
-      "SELECT id, project_id, delivery_commit FROM tasks WHERE landing_state = 'unpushed' AND archived = 0",
-    ).all() as Array<{ id: string; project_id: string; delivery_commit: string | null }>;
+      "SELECT id, project_id, delivery_commit, CASE WHEN status != 'done' THEN NULLIF(TRIM(delivery_branch), '') END AS open_branch FROM tasks WHERE landing_state = 'unpushed' AND archived = 0",
+    ).all() as Array<{ id: string; project_id: string; delivery_commit: string | null; open_branch: string | null }>;
     const afterPush = async (repo: string, n: number) => {
       const pid = projectIdForPath(repo);
       if (n > 0) console.log(`[land-push] ${n} commit di main portati su origin { repo: ${repo} }`);
-      const cards = pending.filter((p) => p.project_id === pid).map((p) => ({ id: p.id, deliveryCommit: p.delivery_commit }));
+      const cards = pending.filter((p) => p.project_id === pid).map((p) => ({ id: p.id, deliveryCommit: p.delivery_commit, openBranch: p.open_branch }));
       const announce = (id: string, content: string) => {
         try { dispatcherSvc.addComment({ taskId: id, author: "system", kind: "service", content }); } catch { /* the line is a courtesy */ }
         const cur = dispatcherSvc.get(id)?.task;
@@ -244,6 +245,10 @@ export function bootDeliveryAudit(scope: AfterReattach) {
         onUnlanded: (c) => {
           dispatcherSvc.recordLandingState({ taskId: c.id, state: "unlanded", checkedAt: new Date().toISOString() });
           announce(c.id, "Main è su origin, ma il merge di questa card non c'è: il lavoro non è su main. La card resta aperta.");
+        },
+        onRest: (c, commit) => {
+          dispatcherSvc.recordLandingState({ taskId: c.id, state: "unlanded", checkedAt: new Date().toISOString() });
+          announce(c.id, staysOpenNote(restReason(commit)));
         },
       });
     };
