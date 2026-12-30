@@ -25,6 +25,12 @@ export async function boardCommand(page: Page, testId: string): Promise<Locator>
   return command;
 }
 
+/** A switch of the board pressed where it is, and the sheet away again. */
+export async function pressOnBoard(page: Page, testId: string): Promise<void> {
+  await (await boardCommand(page, testId)).click();
+  await closeBoardSheet(page);
+}
+
 /** Picks a view, a grouping, a level: clicked where it is, checked, and the sheet away again. */
 export async function chooseOnBoard(page: Page, testId: string): Promise<void> {
   const command = await boardCommand(page, testId);

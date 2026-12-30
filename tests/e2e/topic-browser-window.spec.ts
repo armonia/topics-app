@@ -229,6 +229,9 @@ test.afterAll(async ({ request }) => {
   await closeAllBrowserContexts(request);
 });
 
+/** The one button at the end of the composer: the microphone while the field is empty, «send» once there is text. */
+const SEND_OR_VOICE = '[aria-label="Invia il messaggio"], [data-testid="composer-voice"]';
+
 test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
   test.beforeEach(async ({ request }, testInfo) => {
     testInfo.annotations.push({ type: "spec", description: "TOPIC-BROWSER-01" });
@@ -866,7 +869,7 @@ test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
       // sitting exactly where the old pill sat — over the send button, which it
       // covered by 11 px. What that costs is a click, so a click is what is
       // measured.
-      const send = page.locator('[aria-label="Invia il messaggio"]').first();
+      const send = page.locator(SEND_OR_VOICE).first();
       await expect(send).toBeVisible({ timeout: 10000 });
       expect(
         await reachable(send),
@@ -1185,7 +1188,7 @@ test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
       // higher stacking order: «not overlapping» is a claim about geometry,
       // «clickable» is a claim about the pixel, and the defect was the second
       // one — the send button was there, visible, and belonged to the page.
-      const send = page.locator('[aria-label="Invia il messaggio"]').first();
+      const send = page.locator(SEND_OR_VOICE).first();
       await expect(send).toBeVisible({ timeout: 10000 });
       const coveredBy = await send.evaluate((el) => {
         const r = el.getBoundingClientRect();
@@ -1252,7 +1255,7 @@ test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
      */
     const composerIsReachable = async (where: string, topicId: string): Promise<void> => {
       const area = page.locator(`[data-chat-topic-id="${topicId}"]`).first();
-      const send = area.locator('[aria-label="Invia il messaggio"]').first();
+      const send = area.locator(SEND_OR_VOICE).first();
       const input = area.locator('[data-testid="chat-message-input"]').first();
 
       // The conversation has to be ON SCREEN before anything is measured: the

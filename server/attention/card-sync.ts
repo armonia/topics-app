@@ -35,6 +35,9 @@ const CARD_MOVING_METHODS: ReadonlyArray<keyof TaskService> = [
   "questionsChanged", "mirrorQuestions",
 ];
 
+/** The last word is almost always among the newest few; a longer tail of quiet lines costs one more read. */
+const THREAD_PAGE = 20;
+
 export function withCardAttention(db: Database, service: TaskService, commentAsksHuman: (content: string | null | undefined) => boolean): TaskService {
   // Prepared on first use: a service built on a stand-in database (route tests)
   // must not fail at construction for a write it never makes.
@@ -63,13 +66,17 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
    */
   function threadEnd(taskId: string): ThreadRow[] {
     const end: ThreadRow[] = [];
-    for (const raw of keptStatement(db, "SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at DESC, rowid DESC").iterate(taskId)) {
-      const row = threadRowOf(raw as Record<string, unknown>);
-      if (!isThreadSpeech(row)) continue;
-      end.push(row);
-      if (!row.quiet && row.kind !== "delivery") break;
+    const newest = keptStatement(db, "SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?");
+    for (let from = 0; ; from += THREAD_PAGE) {
+      const page = newest.all(taskId, THREAD_PAGE, from) as Record<string, unknown>[];
+      for (const raw of page) {
+        const row = threadRowOf(raw);
+        if (!isThreadSpeech(row)) continue;
+        end.push(row);
+        if (!row.quiet && row.kind !== "delivery") return end.reverse();
+      }
+      if (page.length < THREAD_PAGE) return end.reverse();
     }
-    return end.reverse();
   }
   /**
    * The words of the card's announce (PUSH-04): its title and project, and for
