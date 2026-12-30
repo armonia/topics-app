@@ -89,7 +89,7 @@ use topics_server_claude_code::provider::events;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_fleet::processes::executable::probe_binary_path;
 use topics_server_mcp::gateway::gateway_server_spec;
-use topics_server_mcp::topics_mcp_bridge_launch;
+use topics_server_mcp::bridge_launch_or_own;
 use topics_server_metering::machine::session_token::issue_session_token_file;
 use topics_server_metering::money::pricing::model_price;
 use topics_server_native_agent::access::usage_window::{Usage, Window};
@@ -1102,15 +1102,9 @@ impl McpHost for Around {
     fn bridge_launch(&self, flags: &[String]) -> (String, Vec<String>) {
         let env = |name: &str| std::env::var(name).ok();
         let root = &self.server.ctx.root;
-        if let Some(bun) = which("bun", &env) {
-            let (command, args) = topics_mcp_bridge_launch(flags, &root.join("server").join("lib"), &bun, |p| p.exists());
-            if args.first().map(String::as_str) == Some("run") {
-                return (command, args);
-            }
-        }
-        // The CLI reports a server that does not start: better than a second Topics server.
-        not_wired("the Topics MCP bridge without bun: server-rs/src/main.rs must answer --topics-mcp-bridge with topics_server_mcp::run_stdio");
-        ("topics-mcp-bridge-not-wired".into(), flags.to_vec())
+        let bun = which("bun", &env);
+        // No Bun or no source tree: this program is the bridge itself.
+        bridge_launch_or_own(flags, &root.join("server").join("lib"), bun.as_deref(), std::env::current_exe().ok(), |p| p.exists())
     }
     fn resolve_inherited_mcp(&self) -> InheritedMcp {
         let found = Inheritance.resolve();

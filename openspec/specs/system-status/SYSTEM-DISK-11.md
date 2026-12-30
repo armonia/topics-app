@@ -15,8 +15,9 @@ su disco. La memoria NON SHALL crescere con il numero delle cartelle. Un process
 non risponde da dieci minuti SHALL essere chiuso; l'attesa fra due pezzi NON SHALL contare.
 
 Il giro SHALL girare a priorità minima, a pezzi brevi, e NON SHALL partire da solo più di una
-volta al giorno né mentre il computer è carico; fra un pezzo e l'altro SHALL aspettare se il
-computer si scalda e SHALL potersi fermare. Un disco che non risponde NON SHALL fermare il server.
+volta al giorno né mentre il computer è carico; se il computer si scalda SHALL rallentare, con una
+pausa di 30 secondi fra due pezzi, senza fermarsi, e SHALL potersi fermare a richiesta. Un giro tagliato da un
+riavvio del server SHALL ripartire da solo senza aspettare il giorno dopo. Un disco che non risponde NON SHALL fermare il server.
 Su macOS i volumi di uno stesso contenitore APFS SHALL essere un disco solo, e `/System/Volumes`
 NON SHALL essere percorso. Di una cartella con più voci di quelle tenute SHALL essere detto quante
 ne restano e quanto pesano. Dove il sistema dice cosa è cambiato (macOS, Windows), un
@@ -64,4 +65,9 @@ La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
 
 #### Scenario: computer carico
 - **GIVEN** un giro in corso e il computer che si scalda
-- **THEN** il giro SHALL fermarsi fra due pezzi finché si raffredda
+- **THEN** il giro SHALL fare una pausa di 30 secondi fra due pezzi
+- **AND** SHALL arrivare in fondo anche se il computer resta carico
+
+#### Scenario: server riavviato a metà giro
+- **GIVEN** un giro in corso quando il server si riavvia
+- **THEN** il giro SHALL ripartire da solo appena il computer non è carico
