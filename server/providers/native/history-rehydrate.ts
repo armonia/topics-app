@@ -163,6 +163,22 @@ function beforeMessage(thread: readonly PersistedTurn[], messageRows: number): P
 }
 
 /**
+ * The thread without the cut answers at its end whose message is being sent
+ * again on its own row: behind them that row would read as history too.
+ */
+function withoutResentCut(thread: readonly PersistedTurn[]): readonly PersistedTurn[] {
+  const resent = (r: PersistedTurn) => Array.isArray(r.blocks) && r.blocks.some((b) => (b as { kind?: unknown })?.kind === "ripreso");
+  const empty = (r: PersistedTurn) => !r.toolCalls?.length && (!!r.partial || isBlankForApi(r.content ?? "") || resent(r));
+  let end = thread.length;
+  let cut = false;
+  while (end > 0 && thread[end - 1]!.role === "assistant" && empty(thread[end - 1]!)) {
+    cut ||= resent(thread[end - 1]!);
+    end--;
+  }
+  return cut ? thread.slice(0, end) : thread;
+}
+
+/**
  * Da un thread persistito alla storia con cui far ripartire una sessione.
  *
  * Quattro regole, e ognuna è un modo in cui la trascrizione di Topics NON
@@ -228,7 +244,7 @@ export function historyFromPersistedThread(
 ): RehydratedTurn[] {
   // Rule 1 (+5): stumps and placeholders out; tool calls expand into pairs.
   const rows: RehydratedTurn[] = [];
-  for (const row of placeSteeredRows(thread)) {
+  for (const row of placeSteeredRows(withoutResentCut(thread))) {
     const partial = row.partial === 1 || row.partial === true;
     const content = typeof row.content === "string" ? row.content : "";
     const calls = row.role === "assistant" && Array.isArray(row.toolCalls) ? row.toolCalls : [];
