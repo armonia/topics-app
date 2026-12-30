@@ -101,6 +101,10 @@ impl Host for Fake {
         }
         Ok(Some(BoardReply { status, body: json!({ "code": "blocks_live_dependent" }) }))
     }
+    fn answer_card(&self, _: &str, _: &str, answers: &Value) -> Result<Option<BoardReply>, NotWired> {
+        let closed = answers[0]["id"] == "gone";
+        Ok(Some(BoardReply { status: if closed { 409 } else { 200 }, body: json!({ "error": "closed", "code": "question_closed" }) }))
+    }
     fn on_enter_todo(&self, _: &str, _: &str) -> Result<(), NotWired> {
         Ok(())
     }

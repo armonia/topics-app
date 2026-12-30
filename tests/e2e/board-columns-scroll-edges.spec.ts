@@ -37,6 +37,7 @@ import { mkdirSync, writeFileSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardCommand } from "./helpers/board-sheet";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
@@ -91,7 +92,7 @@ async function openBoard(page: Page) {
 }
 
 async function groupByProject(page: Page) {
-  await page.getByTestId("board-group-by").click();
+  await (await boardCommand(page, "board-group-by")).click();
   await page.getByRole("option", { name: "Progetto", exact: true }).click();
   await expect(page.locator(`[data-testid="board-lane"][data-project-id="${ID_A}"]`)).toBeVisible();
 }

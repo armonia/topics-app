@@ -1,5 +1,9 @@
 import { useCallback, useState, type ReactNode } from 'react';
+import { soleInkOf, type SoleInk } from '../../lib/iconTint';
 import { reportImgError, useProjectIcon } from './projectIconStore';
+
+/** Black ink turns white on the dark theme, white ink black on the light one. */
+const INK_CLASS: Record<NonNullable<SoleInk>, string> = { dark: 'dark:invert', light: 'invert dark:invert-0' };
 
 /**
  * ProjectFavicon — shows a project's real icon when its folder ships one
@@ -73,8 +77,9 @@ export function ProjectFavicon({
    * atterrato, e `loaded` è una derivazione. Cambiare src rende `loaded` falso
    * da sé — nessun effetto, nessuna finestra in cui lo stato contraddice il DOM.
    */
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const loaded = !!src && loadedSrc === src;
+  const [landed, setLanded] = useState<{ src: string; ink: SoleInk } | null>(null);
+  const loaded = !!src && landed?.src === src;
+  const ink = loaded ? landed.ink : null;
 
   /**
    * `decode()` invece di aspettare `load`: la promessa si risolve anche per
@@ -91,7 +96,7 @@ export function ProjectFavicon({
    */
   const measure = useCallback((el: HTMLImageElement | null) => {
     if (!el || !src) return;
-    el.decode().then(() => setLoadedSrc(src)).catch(() => {});
+    el.decode().then(() => setLanded({ src, ink: soleInkOf(el, src) })).catch(() => {});
   }, [src]);
 
   // No path, icon-less, or still probing → render the fallback (or, while
@@ -111,7 +116,7 @@ export function ProjectFavicon({
       // A project icon never decides a layout (the slot is reserved before it
       // lands): it must not take a connection from the chat history at boot.
       fetchPriority="low"
-      className={`rounded-[3px] object-contain flex-shrink-0 ${className}`}
+      className={`rounded-[3px] object-contain flex-shrink-0 ${ink ? INK_CLASS[ink] : ''} ${className}`}
       style={{
         // LA SCATOLA VA IMPOSTA DALLO STILE, non dagli attributi.
         //
@@ -136,8 +141,8 @@ export function ProjectFavicon({
         // Chi la accende è `measure`/`onLoad` qui sopra — MAI il solo `onLoad`.
         opacity: loaded ? 1 : 0,
       }}
-      onLoad={() => setLoadedSrc(src)}
-      onError={() => { setLoadedSrc(null); reportImgError(path, src); }}
+      onLoad={(e) => setLanded({ src, ink: soleInkOf(e.currentTarget, src) })}
+      onError={() => { setLanded(null); reportImgError(path, src); }}
     />
   );
 }

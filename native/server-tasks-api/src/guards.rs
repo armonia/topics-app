@@ -447,6 +447,16 @@ pub(crate) fn review_delivery_gate_now(
         }
     }
 
+    // Work cited on a branch that is on no origin and in no pull request goes
+    // back before a review is spent on it.
+    let summary = str_of(body, "summary");
+    match call.ports.task_unpublished_delivery(json!(task_id), json!(project_id), json!(summary), json!(timeout)) {
+        Ok(refusal) if refusal == timed_out => eprintln!("[review-gate] unpublished-branch check exceeded the ceiling for {task_id}: delivery goes on"),
+        Ok(refusal) if truthy(&refusal) => return Ok(said("review_needs_published_branch", refusal)),
+        Ok(_) => {}
+        Err(error) => eprintln!("[review-gate] unpublished-branch check failed for {task_id}: delivery goes on: {error}"),
+    }
+
     if call.has("taskPublishBranch")? {
         // Fail closed: a push that times out or throws is a card that is NOT in review.
         let unpublished = call

@@ -25,6 +25,9 @@ const QUEUE_AGAIN_WATCH: Duration = Duration::from_secs(1);
 
 type Progress = Arc<dyn Fn(&CheckRun, usize, usize) + Send + Sync>;
 
+/// The place of a check and what it is doing (`ExecOpts::on_state`).
+type Step = Arc<dyn Fn(usize, &'static str) + Send + Sync>;
+
 #[derive(Default)]
 pub struct RoundOpts {
     pub cwd: PathBuf,
@@ -36,6 +39,8 @@ pub struct RoundOpts {
     pub tree_sample_ms: Option<u64>,
     /// Each command as soon as it ends, with its place and how many there are.
     pub on_progress: Option<Progress>,
+    /// What a check under way is doing: from the moment it starts, and at every wait of its own.
+    pub on_step: Option<Step>,
     /// Instead of a process.
     pub exec: Option<Exec>,
 }
@@ -91,6 +96,7 @@ pub async fn run_review_checks(brakes: &Arc<Brakes>, checks: &[ReviewCheck], opt
         tree_sample_ms: None,
         on_tree_kb: None,
         local_gate: None,
+        on_state: None,
     };
 
     let missing = if checks.is_empty() { Vec::new() } else { missing_install_roots(&opts.cwd) };
@@ -150,6 +156,10 @@ pub async fn run_review_checks(brakes: &Arc<Brakes>, checks: &[ReviewCheck], opt
             if cancelled() {
                 break;
             }
+            let on_state = opts.on_step.clone().map(|step| Arc::new(move |state: &'static str| step(i, state)) as Arc<dyn Fn(&'static str) + Send + Sync>);
+            if let Some(tell) = &on_state {
+                tell("running");
+            }
             let run = exec(
                 check.clone(),
                 ExecOpts {
@@ -159,6 +169,7 @@ pub async fn run_review_checks(brakes: &Arc<Brakes>, checks: &[ReviewCheck], opt
                     commit: opts.commit.clone(),
                     tree_sample_ms: opts.tree_sample_ms,
                     on_tree_kb: Some(on_tree_kb.clone()),
+                    on_state,
                     local_gate: offloaded.then(|| {
                         let waiter = waiter.clone();
                         Arc::new(move |name: String| -> BoxFuture<Release> {
@@ -401,15 +412,24 @@ struct SlotWatch {
     slowdown: Option<f64>,
     /// While the command is queued again: the pid of `slot.ts` and the stopped group.
     again: Option<(i64, i64)>,
+    /// `ExecOpts::on_state`.
+    tell: Option<Arc<dyn Fn(&'static str) + Send + Sync>>,
+}
+
+/// The entry and the card, both: waiting for a gate slot, or no longer.
+fn tell_queued(entry: Option<&FreezableRun>, tell: Option<&(dyn Fn(&'static str) + Send + Sync)>, on: bool) {
+    if let Some(entry) = entry {
+        entry.set_queued(on);
+    }
+    if let Some(tell) = tell {
+        tell(if on { "queued" } else { "running" });
+    }
 }
 
 impl SlotWatch {
     fn read(&mut self, host: &dyn ChecksHost, err: &str, deadline: &Deadline, entry: Option<&FreezableRun>, timeout_ms: i64) {
-        let queued = |on: bool| {
-            if let Some(entry) = entry {
-                entry.set_queued(on);
-            }
-        };
+        let self_tell = self.tell.clone();
+        let queued = |on: bool| tell_queued(entry, self_tell.as_deref(), on);
         if self.queued_ms.is_none() {
             if let Some(ms) = host.parse_slot_acquired(err) {
                 self.queued_ms = Some(ms);
@@ -446,9 +466,7 @@ impl SlotWatch {
 
     fn resume(&mut self, deadline: &Deadline, entry: Option<&FreezableRun>) {
         self.again = None;
-        if let Some(entry) = entry {
-            entry.set_queued(false);
-        }
+        tell_queued(entry, self.tell.as_deref(), false);
         deadline.change(|c| {
             if let Some(at) = c.queued_again_at.take() {
                 c.from += js::now_ms() - at;
@@ -481,6 +499,7 @@ async fn run_process(host: Arc<dyn ChecksHost>, check: &ReviewCheck, opts: &Exec
 
     let entry = pid.map(|pid| {
         let (frozen, thawed) = (deadline.clone(), deadline.clone());
+        let (on_state, on_thaw) = (opts.on_state.clone(), opts.on_state.clone());
         Arc::new(
             FreezableRun {
                 id: format!("{}:{}:{pid}", opts.task_id.as_deref().unwrap_or("check"), check.name),
@@ -493,13 +512,23 @@ async fn run_process(host: Arc<dyn ChecksHost>, check: &ReviewCheck, opts: &Exec
                 ..FreezableRun::default()
             }
             .with_callbacks(
-                move || frozen.change(|c| c.frozen_at = Some(js::now_ms())),
                 move || {
+                    frozen.change(|c| c.frozen_at = Some(js::now_ms()));
+                    if let Some(tell) = &on_state {
+                        tell("frozen");
+                    }
+                },
+                move || {
+                    let mut was_frozen = false;
                     thawed.change(|c| {
                         if let Some(at) = c.frozen_at.take() {
                             c.from += js::now_ms() - at;
+                            was_frozen = true;
                         }
-                    })
+                    });
+                    if let Some(tell) = on_thaw.as_ref().filter(|_| was_frozen) {
+                        tell(if lock(&thawed.clock).queued { "queued" } else { "running" });
+                    }
                 },
             ),
         )
@@ -540,7 +569,7 @@ async fn run_process(host: Arc<dyn ChecksHost>, check: &ReviewCheck, opts: &Exec
     let exited = tokio::spawn(async move { reap(child, job).await });
     let out = tokio::spawn(read_all(stdout));
 
-    let mut slot = SlotWatch::default();
+    let mut slot = SlotWatch { tell: opts.on_state.clone(), ..SlotWatch::default() };
     let (mut decoder, mut err) = (Utf8Stream::default(), String::new());
     let mut chunk = vec![0u8; 16 * 1024];
     let mut watch = tokio::time::interval(QUEUE_AGAIN_WATCH);

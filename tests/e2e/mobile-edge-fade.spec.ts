@@ -67,7 +67,8 @@ test("MOBILE-CHROME-15 — titolo su due righe e sfumatura sotto il chrome", asy
 
   // The transcript, or the empty chat's scroller, wears the mask.
   const scroller = page.locator(".chat-under-chrome").first();
-  await expect(scroller).toBeAttached();
+  // Waited for: the scroller of the opening is replaced by the chat's, and one gone from the page has no style at all.
+  await expect(scroller).toHaveCSS("mask-image", /linear-gradient/);
   const mask = await scroller.evaluate((el) => {
     const s = getComputedStyle(el);
     return s.maskImage || s.getPropertyValue("-webkit-mask-image");
@@ -126,12 +127,12 @@ test("MOBILE-CHROME-15: at 375px the title starts after the column button, and t
       const toggle = (await page.locator('#main-content [data-testid="sidebar-reopen"]:visible').boundingBox())!;
       expect((await title.boundingBox())!.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
       // Fully transparent for the whole height of the header: no row is read through it.
-      const gone = await page.locator(".chat-under-chrome:visible").first().evaluate((el) => {
+      // Read until it settles: the scroller of the opening is replaced by the chat's.
+      await expect.poll(() => page.locator(".chat-under-chrome:visible").first().evaluate((el) => {
         const bar = document.querySelector(".pane-chrome-bar")!.getBoundingClientRect();
         const start = parseFloat(getComputedStyle(el).getPropertyValue("--chrome-bar-h")) || 0;
         return el.getBoundingClientRect().top + start - bar.bottom;
-      });
-      expect(gone).toBeGreaterThanOrEqual(0);
+      })).toBeGreaterThanOrEqual(0);
     }
   } finally {
     await deleteTopic(request, short);

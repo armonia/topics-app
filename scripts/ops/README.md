@@ -25,8 +25,23 @@ empty or neutral default.
 | `gates-ci-local` | runs the CI "gates" job of this repo locally before a push | repo dir |
 | `ci-failed-specs.py` | final failed Playwright specs per CI job | run id |
 | `ci-source-mtimes.py` | gives our own crates the file dates the cached Rust build saw, so only what changed compiles | manifest path |
+| `ci-server-symbols.sh` (+ `-test.sh`) | CI: sets the debug symbols of the Rust server aside; the step fails when they are of another build, the program still ships | binary, output dir |
 | `projects-check` (+ `-test.sh`) | fails on duplicate or stale pinned projects in a Topics server | `--base`, `--fixture` |
 | `ui-audit.js` | deterministic layout audit through the DOM | options in its header |
+
+## Reading a profile of the Rust server
+
+The shipped program has no function names. Its symbols are the artifact
+`topics-server-rs-symbols-macOS-arm64` (or `-Linux`) of the «Rust server» run that
+built it: a run on the commit the health answer gives as `programCommit`, 90 days.
+
+```bash
+gh run download <run> -n topics-server-rs-symbols-macOS-arm64 -D /tmp/symbols
+dwarfdump --uuid <program> /tmp/symbols/topics-server-rs.dSYM   # the two must be equal
+```
+
+With another identifier `atos` answers a wrong name and no error. Put the `.dSYM`
+beside the program as `<name>.dSYM`.
 
 ## Left out, and why
 

@@ -10,7 +10,7 @@ mod files;
 pub mod glob_files;
 pub mod hosted;
 pub mod image_normalize;
-mod js;
+pub(crate) mod js;
 pub mod markdown;
 mod proc;
 mod search;

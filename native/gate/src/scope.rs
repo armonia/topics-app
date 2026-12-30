@@ -58,7 +58,10 @@ pub fn is_node_allowed(pathname: &str, method: &str) -> bool {
     if one_segment(pathname, "/api/nodes/runs/", "") {
         return m == "GET" || m == "DELETE";
     }
-    m == "GET" && one_segment(pathname, "/api/nodes/runs/", "/bundle")
+    if m == "POST" {
+        return one_segment(pathname, "/api/nodes/runs/", "/answers");
+    }
+    m == "GET" && ["/bundle", "/media"].iter().any(|part| one_segment(pathname, "/api/nodes/runs/", part))
 }
 
 /// `^Topics\/\S+ \(([^)]*)\)`: the user agent a Topics server sends to its nodes.

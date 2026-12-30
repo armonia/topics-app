@@ -186,8 +186,8 @@ pub trait EngineHost: Send + Sync {
     fn is_credit_exhausted(&self, status: u16, body: &str) -> bool;
     /// `detectUserInputRequest` of `providers/ask-user-detector.ts`.
     fn detect_user_input_request(&self, name: &str, input: &serde_json::Value) -> Option<serde_json::Value>;
-    /// `extractPrimaryToolArg(buf, { open: true })` of `providers/partial-tool-input.ts`: key and value.
-    fn extract_primary_tool_arg(&self, buffer: &str) -> Option<(String, String)>;
+    /// `extractPartialToolArgs` of `providers/partial-tool-input.ts`: what a call still being written can show.
+    fn extract_partial_tool_args(&self, name: &str, buffer: &str) -> Option<serde_json::Map<String, serde_json::Value>>;
     /// `PARTIAL_ARGS_EMIT_MS` of `providers/partial-tool-input.ts`.
     fn partial_args_emit_ms(&self) -> u64 {
         50
@@ -603,6 +603,12 @@ pub trait NativeHost: Send + Sync {
     }
     fn reopen(&self, _topic: &Topic) -> Option<Result<(), HostError>> {
         None
+    }
+    /// Brings back the checkout of an archived chat, if it was taken away. It
+    /// can take minutes (the project's line of worktrees), so it is called
+    /// BEFORE the sub-agents' turn is taken; [`Self::reopen`] then finds it there.
+    fn restore_folder(&self, _topic: &Topic) -> Result<(), HostError> {
+        Ok(())
     }
     fn background_work(&self, _session_key: &str) -> bool {
         false

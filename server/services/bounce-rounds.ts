@@ -7,6 +7,7 @@
  * question. A person's word starts the count again. Stored in the database.
  */
 import type { Database } from "bun:sqlite";
+import { keptStatement } from "../db/kept-statement";
 import { newestClaudeId } from "../providers/native/model-catalog";
 import { isPersonWord, NODE_PRE_REVIEW_RED_NOTE, type RedBounceComment } from "./red-bounce";
 
@@ -52,7 +53,7 @@ export function normalizedReason(text: string): string {
 export function isReconcilerOn(db: Database, projectId: string | null | undefined): boolean {
   if (!projectId) return false;
   try {
-    return (db.query("SELECT mode FROM reconciler_boards WHERE project_id = ?").get(projectId) as { mode?: string } | null)?.mode === "on";
+    return (keptStatement(db, "SELECT mode FROM reconciler_boards WHERE project_id = ?").get(projectId) as { mode?: string } | null)?.mode === "on";
   } catch { return false; /* a reduced test schema has no reconciler */ }
 }
 

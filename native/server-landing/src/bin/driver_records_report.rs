@@ -75,10 +75,11 @@ impl RepoProbe for Described<'_> {
             Some(true) => Some(OffMain {
                 repo: "~/o".into(),
                 branches: if self.picked(4, sha, 2) == Some(true) { Vec::new() } else { vec!["a".into(), "b".into()] },
+                unpublished: false,
             }),
             None => {
                 let off = self.spec["offMain"].get(sha)?;
-                Some(OffMain { repo: text(&off["repo"]), branches: texts(&off["branches"]) })
+                Some(OffMain { repo: text(&off["repo"]), branches: texts(&off["branches"]), unpublished: off["unpublished"] == json!(true) })
             }
         }
     }
@@ -131,7 +132,13 @@ fn answers_json(probe: &dyn RepoProbe, reports: &[String], known: Option<&HashSe
     for claim in reports.iter().flat_map(|r| extract_claims(r, known)) {
         match claim {
             Claim::Sha(sha) => {
-                let off = probe.sha_off_main(&sha).map(|o| json!({ "repo": o.repo, "branches": o.branches }));
+                let off = probe.sha_off_main(&sha).map(|o| {
+                    let mut off = json!({ "repo": o.repo, "branches": o.branches });
+                    if o.unpublished {
+                        off["unpublished"] = json!(true);
+                    }
+                    off
+                });
                 let answer = json!({
                     "exists": probe.sha_exists(&sha),
                     "locations": probe.sha_search_locations(&sha),

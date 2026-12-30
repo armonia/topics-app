@@ -9,6 +9,7 @@ mod landing;
 mod launch;
 mod park;
 mod poll;
+mod questions;
 mod restart;
 
 use std::cell::{Cell, RefCell};
@@ -93,6 +94,8 @@ pub struct NodeSlot {
     pub retire_fails: u32,
     pub setup_fails: u32,
     pub media_retries: BTreeMap<String, u32>,
+    /// Questions already brought here, with their pictures.
+    pub asked: BTreeSet<String>,
     pub stall: Value,
 }
 

@@ -25,7 +25,7 @@ describe('cardWorkKind: working, pending or neither (BGVIS-10)', () => {
   test('past its agent, a card waiting on its checks waits', () => {
     expect(cardWorkKind(card('in_progress', { checksState: 'running' }))).toBe('pending');
     // The CI phase: in review, not waiting on a person.
-    expect(cardWorkKind(card('review', { checksState: 'running' }))).toBe('pending');
+    expect(cardWorkKind(card('review', { checksState: 'running', reviewPlace: { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true } }))).toBe('pending');
   });
 
   test('in progress with no wait known is still the work of its column', () => {

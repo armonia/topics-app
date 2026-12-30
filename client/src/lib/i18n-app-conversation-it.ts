@@ -469,6 +469,8 @@ const APP_CONVERSATION_IT = {
   'ask.next': 'Avanti',
   'ask.send': 'Invia',
   'ask.sending': 'Invio…',
+  'ask.enterKey': 'Invio',
+  'ask.modEnterConfirms': '{key} per confermare',
   'ask.submitFailed': 'Invio fallito',
   'ask.jsonPlaceholder': 'Valore JSON (o testo semplice)…',
   'askClass.title': "Perché tocca a te",

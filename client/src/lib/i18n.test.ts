@@ -13,6 +13,7 @@ import './i18n-bell-words';
 import './i18n-card-words';
 import './i18n-code-words';
 import './i18n-first-run-words';
+import './i18n-live-words';
 import './i18n-modals-words';
 import './i18n-people-words';
 import './i18n-perf-words';

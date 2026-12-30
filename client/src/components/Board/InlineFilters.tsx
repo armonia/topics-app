@@ -16,15 +16,15 @@ interface FilterPanelProps {
   mode: 'project' | 'all';
   /** The project picker sits in the sheet with the other filters. */
   searchOnly?: boolean;
-  /** A tablet's bar: the reset is in the sheet too. */
-  tablet?: boolean;
+  /** A row with no room to spare: the reset is in the sheet too. */
+  resetInSheet?: boolean;
 }
 
 /** Something is on among the search field's axes and the project. */
 const hasFieldFilters = (filters: BoardFilters) => filters.priority.length + filters.assignedTo.length + filters.projectId.length + filters.labels.length + filters.person.length + filters.computer.length + filters.initiator.length + filters.runComputer.length + (filters.text ? 1 : 0) > 0;
 
 /** Clears the search field's axes and the project, and is there only when one is on; who follows the card and the
- *  channel have their own bar (`OriginFilterBar`) and stay. `named` spells it out, in the sheet. */
+ *  channel have their own chips (`OriginFilterBar`) and stay. `named` spells it out, in the sheet. */
 export function FilterReset({ filters, onFiltersChange, named = false }: Pick<FilterPanelProps, 'filters' | 'onFiltersChange'> & { named?: boolean }) {
   const tr = useT();
   if (!hasFieldFilters(filters)) return null;
@@ -46,7 +46,7 @@ export function FilterReset({ filters, onFiltersChange, named = false }: Pick<Fi
  *  as the task composer (`Menu` chip + dropdown), just multi-select - no separate
  *  bespoke widgets. Priority/assignee/project have no "auto" entry: filtering by
  *  "let the agent decide" makes no sense, so it's dropped. */
-export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnly = false, tablet = false }: FilterPanelProps) {
+export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnly = false, resetInSheet = false }: FilterPanelProps) {
   const tr = useT();
   const assignees = Array.from(new Set(tasks.map((t) => t.assignedTo).filter(Boolean) as string[])).sort();
   // Built from `lastActorPersonName`/`lastActorDeviceName` - the same
@@ -94,7 +94,7 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnl
         fit={fit}
       />
 
-      {!tablet && <FilterReset filters={filters} onFiltersChange={onFiltersChange} />}
+      {!resetInSheet && <FilterReset filters={filters} onFiltersChange={onFiltersChange} />}
 
       {/* PROJECT: the chip with the menu AND its suggestions, a single block.
           See `ProjectFilterPicker.tsx`. It sits at the end of the row because it

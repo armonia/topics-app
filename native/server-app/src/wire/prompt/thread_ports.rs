@@ -243,6 +243,11 @@ impl ThreadPorts for Threads {
                 Ok(questions) => events.publish(json!({ "type": "open-questions:updated", "topicId": topic, "questions": questions })),
                 Err(error) => eprintln!("[open-questions] {error}"),
             }
+            // The card of this chat says its answer has arrived.
+            let id = topic.clone();
+            if let Ok(Some(card)) = db.read(move |db| topics_server_core::card_questions::open_card_of_topic(db, &id)).await {
+                let _ = tokio::task::spawn_blocking(move || crate::wire::chat_around::announce_card(&app, &card)).await;
+            }
         });
     }
     fn release_human_hold(&self, session_key: &str, reason: &str) {

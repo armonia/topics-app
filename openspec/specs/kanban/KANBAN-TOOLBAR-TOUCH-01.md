@@ -1,8 +1,10 @@
-### Requirement: KANBAN-TOOLBAR-TOUCH-01 — A finger sees that the board's toolbar goes on
+### Requirement: KANBAN-TOOLBAR-TOUCH-01 — No command of the board is past the edge of its toolbar
 
-Under a finger, at every width, the board's toolbar SHALL show an arrow on its right edge while there are commands past it, and SHALL take it away at the end of the scroll. With a mouse, from 640 up, there SHALL be none.
+At every width, with a finger or a mouse, the board's toolbar SHALL NOT scroll sideways and SHALL draw every command whole. What has no room SHALL be behind the button «Filters and view», which SHALL always be in sight: no arrow is needed to say that the bar goes on, because it does not.
 
-#### Scenario: an upright tablet
-- **GIVEN** a tablet of 834x1194 with the board on screen
-- **WHEN** the toolbar is wider than the board
-- **THEN** the arrow is on its right edge, and it leaves once the toolbar is scrolled to its end
+#### Scenario: the narrowest whole row
+- **GIVEN** the board of a project at 1280, beside the project's files and the sidebar at its widest
+- **WHEN** the person looks for the grouping and the deliveries
+- **THEN** nothing is past the edge of the bar, and one tap on the button shows both
+
+> Tests: `tests/e2e/tablet-board.spec.ts`.

@@ -1,13 +1,13 @@
 /**
- * THE FILE NAME IN THE PATH BAR IS ALWAYS WHOLE AND ON SCREEN.
+ * THE NAME OF AN OPEN FILE AND ITS FOLDERS ARE ALWAYS WITHIN REACH.
  *
- * Below ~400px the tab strip is not drawn, so the breadcrumb bar is the only
- * place that says which file is open. It used to clip after the first folder,
- * before the file name (card bc2000d5). Now the folders shrink with an ellipsis
- * and the name stays intact; wide, the whole path shows as before.
+ * The path has no row of its own (CHROME-UNDER-04). On a phone the title bar
+ * says the name, and one button opens the whole path: there the folders shrink
+ * with an ellipsis and the name stays whole (card bc2000d5). Wide, with the tabs
+ * in a strip, the tab says the name and the folders stand on the bar.
  *
- * CRUMB-NAME-01  375px: deep file, name fully inside the viewport
- * CRUMB-NAME-02  1440px: the full path, no folder truncated
+ * CRUMB-NAME-01  375px: deep file, name whole inside the opened path
+ * CRUMB-NAME-02  1520px: every folder on the bar, none truncated
  */
 import { expect } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "fs";
@@ -75,6 +75,7 @@ test.describe("Breadcrumb: file name always visible", () => {
       // The tree is a drawer over the file: tap the dimmed area to read the file.
       await page.mouse.click(vwRightEdge(page), 400);
 
+      await page.getByTestId("file-commands-open").click();
       const crumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
       const name = crumb.getByRole("button", { name: FILE_NAME, exact: true });
       await expect(name).toHaveText(FILE_NAME, { timeout: 10000 });
@@ -94,7 +95,8 @@ test.describe("Breadcrumb: file name always visible", () => {
   });
 
   test.describe("desktop", () => {
-    test.use({ viewport: { width: 1440, height: 900 } });
+    // Room for four long folders beside the line and the column in words (LAYOUT-42 gives the tab its own first).
+    test.use({ viewport: { width: 1520, height: 900 } });
 
     test("CRUMB-NAME-02: the full path shows, nothing truncated", async ({ fileExplorerPage, page }) => {
       test.info().annotations.push({ type: "spec", description: "FILE-01" });
@@ -102,7 +104,7 @@ test.describe("Breadcrumb: file name always visible", () => {
       await openDeepFile(fileExplorerPage);
 
       const crumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
-      await expect(crumb.getByRole("button", { name: FILE_NAME, exact: true })).toHaveText(FILE_NAME, { timeout: 10000 });
+      await expect(page.locator(".pane-chrome-bar").getByText(FILE_NAME, { exact: true }).first()).toBeVisible({ timeout: 10000 });
       await expect(crumb.getByTestId("breadcrumb-ellipsis")).toHaveCount(0);
       for (const folder of FOLDERS) {
         const seg = crumb.getByRole("button", { name: folder, exact: true });

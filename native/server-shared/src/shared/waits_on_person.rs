@@ -98,8 +98,15 @@ pub fn wait_on_person(t: &Value, comments: &[Value], owner_names: &[String], now
     if truthy(t.get("awaitingAnswer")) {
         return answer("question", None);
     }
+    // Asked without stopping (`ask_open_question`).
+    if let Some(open) = text(t, "openQuestion").filter(|q| !q.is_empty()) {
+        return answer("question", Some(open.to_string()));
+    }
     if let Some(ask) = text(t, "human_ask").map(js_trim).filter(|a| !a.is_empty()) {
-        if t.get("human_ask_class").and_then(parse_ask_class).is_some() || !(reviewer_on && status == Some("review")) {
+        let ask_class = t.get("human_ask_class").and_then(parse_ask_class);
+        // A `technical` doubt is the system's to settle: it is never quoted to a person.
+        let technical = t.get("human_ask_class").and_then(Value::as_str).is_some_and(|c| c.trim().eq_ignore_ascii_case("technical"));
+        if !technical && (ask_class.is_some() || !(reviewer_on && status == Some("review"))) {
             return answer("human_ask", Some(ask.to_string()));
         }
     }

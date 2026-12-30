@@ -30,9 +30,9 @@ import type { DashboardKPIs } from '../../lib/api';
 import type { ReadSource } from '../../lib/readState';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { apiFetch } from '../../lib/shell/net';
-import { TitleCommands } from '../Layout/TitleCommands';
 import { readJson } from '../../lib/readJson';
 import { Button } from '../../ui/primitives/Button';
+import { PaneCommands } from '../Layout/PaneCommands';
 import { DataFreshness } from '../Shared/DataFreshness';
 import { ReadRetry } from '../Shared/NotRead';
 import { UsageDetails, type DetailSlots } from './UsageDetails';
@@ -150,14 +150,14 @@ export function HubUsageSection({ kpis, slots }: { kpis: DashboardKPIs | null; s
     <div data-testid="hub-usage-section" className="@container flex flex-col">
       {/* The title is the tab's (or the phone's): here it is only for who listens to the page. */}
       <h1 className="sr-only">{tr('usage.open')}</h1>
-      <TitleCommands className="flex flex-none items-center justify-end gap-2 px-4 pt-3 @max-2xl:px-3">
+      <PaneCommands tiers={[0]}>
         {() => (
-          <span className="flex items-center gap-1.5" data-testid="hub-usage-live" data-live={stale ? 'false' : 'true'}>
+          <span className="flex items-center gap-1.5 whitespace-nowrap" data-testid="hub-usage-live" data-live={stale ? 'false' : 'true'}>
             <DataFreshness testId="hub-usage-freshness" at={reads === null ? null : reads.useFailed ? use?.at ?? null : reads.at || null} stale={stale} />
             {stale && <ReadRetry source={{ reread: again }} testId="hub-usage-live-again" />}
           </span>
         )}
-      </TitleCommands>
+      </PaneCommands>
 
       <div className="flex max-w-310 flex-col gap-3 px-4 pb-6 pt-3 @max-2xl:px-3 @max-lg:gap-2.5">
         {failure && <div role="alert" data-testid="hub-usage-failure" className="rounded border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-compact text-red-600 dark:text-red-400">{failure}</div>}

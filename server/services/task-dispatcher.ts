@@ -75,6 +75,7 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
 
 
   return {
+    deliverAnswers: (taskId) => quiet() ? Promise.resolve() : ctx.resume.deliverAnswers(taskId),
     taskForSession: (...args) => ctx.runs.taskWaitingOnSession(...args),
     bookLiveUsage: (taskId) => ctx.usage.bookLiveUsage(taskId),
     holdWork: (...args) => ctx.usage.holdWork(...args),

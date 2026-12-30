@@ -9,6 +9,12 @@ With the hub, the page SHALL show, in this order: what waits for the person, wit
 - **WHEN** the window is 1, 7 or 30 days
 - **THEN** the rows of each view SHALL add up to the total, and an open row's parts to the row
 
+#### Scenario: Several accounts end one after the other and one reaches its renewal
+- **GIVEN** three accounts that end today, one after the other, and a fourth that reaches its renewal
+- **WHEN** the page says that the quota lasts
+- **THEN** the sentence SHALL name the fourth, and its row SHALL be among those in sight
+- **AND** the folded accounts SHALL say how many still have quota when one of them has none, never «at least 0%»
+
 #### Scenario: No promise without readings
 - **GIVEN** fewer than 12 of the last 24 hours read, or a last reading older than an hour, or the week of the account in use not read
 - **WHEN** the page opens

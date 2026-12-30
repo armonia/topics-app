@@ -190,6 +190,7 @@ impl Engine {
     pub fn on_turn_end(self: &Rc<Self>, task_id: &str, turn_ms: Option<i64>, turn_end: Option<TurnEndInfo>, after_command_wait: bool) {
         let now = self.clock();
         self.core.recently_ended.borrow_mut().insert(task_id.to_string(), now);
+        let closed = turn_end.as_ref().is_some_and(|end| end["end"] == "end_turn");
         // Unknown is read as the kindest hypothesis: the agent finished.
         let end = turn_end.unwrap_or_else(|| json!({ "end": "end_turn" }));
         let cur = match self.ports.get(task_id, None) {
@@ -202,7 +203,16 @@ impl Engine {
         };
         // Input buffered mid-turn continues on the same tab. A delivery is not
         // rejected by a message that never saw it, unless the card asked.
-        let queued = self.core.pending_resume.borrow_mut().shift_remove(task_id).unwrap_or_default();
+        let mut queued = self.core.pending_resume.borrow_mut().shift_remove(task_id).unwrap_or_default();
+        // The answers given on the card meanwhile come from their rows, not from memory: a restart keeps them. The ones
+        // this very turn started with are not sent again at once (its error path has its own pace).
+        // One its agent read on the card during the turn is delivered already.
+        let session = cur.assigned_topic_id().map(session_of);
+        let answered = self
+            .owed_at_turn_end(task_id, session.as_deref(), closed)
+            .filter(|owed| self.core.carried_answers.borrow().get(task_id) != Some(&owed.key))
+            .map(|owed| queued.push(Pending { text: owed.text, at: now, comment_ids: owed.comment_ids }))
+            .is_some();
         // Taken mid-turn (the take cut it): the card stays as it is, with its topic and
         // worktree. Unreadable owners count as taken: nothing resumes on a guess.
         if cur.status() == "in_progress" && self.held_by_a_person(task_id) {
@@ -214,7 +224,7 @@ impl Engine {
         if !queued.is_empty() && cur.assigned_topic_id().is_some() {
             if cur.status() == "review" {
                 let mut reopened = None;
-                if self.review_chip_for(task_id) == CHIP_NEEDS_INPUT {
+                if answered || self.review_chip_for(task_id) == CHIP_NEEDS_INPUT {
                     reopened = self
                         .ports
                         .review_decision(json!({ "taskId": task_id, "by": "system", "decision": "reject" }))

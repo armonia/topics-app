@@ -14,7 +14,9 @@ impl Folder {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!("wire-host-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&path).expect("temp folder");
-        Self(std::fs::canonicalize(path).expect("temp folder"))
+        let real = std::fs::canonicalize(path).expect("temp folder");
+        // Windows answers with a `\\?\` path, which git does not take.
+        Self(real.to_string_lossy().trim_start_matches(r"\\?\").into())
     }
 }
 

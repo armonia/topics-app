@@ -31,6 +31,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { boardCommand, chooseOnBoard, closeBoardSheet } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -102,11 +103,11 @@ test.describe("Vista lista della board · toggle, forma, persistenza", () => {
     // ── 1. Kanban by default: every column is there, even the empty ones ────
     await expect(todoCol).toBeVisible({ timeout: 10000 });
     await expect(backlogCol).toBeVisible();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await expect(await boardCommand(page, "board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await closeBoardSheet(page);
 
     // ── 2. One click: the board becomes a list, empty columns vanish ────────
-    await page.getByTestId("board-view-list").click();
-    await expect(page.getByTestId("board-view-list")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-list");
     await expect(backlogCol).toHaveCount(0, { timeout: 10000 });
     await expect(todoCol).toBeVisible();
     await expect(todoCol.locator(`[data-task-card="${task.id}"]`)).toContainText(SOLA_CARD);
@@ -114,13 +115,13 @@ test.describe("Vista lista della board · toggle, forma, persistenza", () => {
     // ── 3. Reload: list view was not just component state ───────────────────
     await page.reload();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByTestId("board-view-list")).toHaveAttribute("aria-checked", "true");
+    await expect(await boardCommand(page, "board-view-list")).toHaveAttribute("aria-checked", "true");
+    await closeBoardSheet(page);
     await expect(backlogCol).toHaveCount(0, { timeout: 10000 });
     await expect(todoCol).toBeVisible();
 
     // ── 4. Back to kanban: the empty columns reappear ────────────────────────
-    await page.getByTestId("board-view-grid").click();
-    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await chooseOnBoard(page, "board-view-grid");
     await expect(backlogCol).toBeVisible({ timeout: 10000 });
     await expect(card).toBeVisible();
   });

@@ -169,6 +169,15 @@ test("two unasked exits in an hour bring Bun back; asked ones and old ones do no
   rmSync(home, { recursive: true, force: true });
 });
 
+/** @covers RUSTSRV-13 */
+test("a restart that was asked for never brings Bun back", () => {
+  const home = mkdtempSync(join(tmpdir(), "asked-restart-"));
+  for (const at of [0, 1000, 2000]) expect(unaskedExit(home, 76, at, L)).toBeNull();
+  // Only one real failure so far: the asked restarts left no mark beside it.
+  expect(unaskedExit(home, 1, 3000, L)).toBeNull();
+  rmSync(home, { recursive: true, force: true });
+});
+
 // ---- the real process: `server-engine.ts` against a fake server ----
 
 const ENGINE = join(import.meta.dir, "server-engine.ts");

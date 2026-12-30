@@ -4,7 +4,7 @@
  * @covers KANBAN-05, KANBAN-07
  */
 import { describe, it, expect } from 'bun:test';
-import { choiceForText, reviewFaceExclude, reviewMenuExclude, taskChoices, taskChoiceState, usableQuestionOptions, VERDICT_CHOICES, type TaskChoiceId } from './taskChoices';
+import { choiceForText, reviewDecisions, reviewFaceExclude, reviewMenuExclude, taskChoices, taskChoiceState, usableQuestionOptions, VERDICT_CHOICES, type TaskChoiceId } from './taskChoices';
 import { acceptOverride, acceptWord, drawerSurfaceLabels, forcesChecksGate, landOverride, landWord, reviewDecisionButtons, sendBackWord, taskActionWord } from './taskActionWords';
 import { LAND_ACTION_LABEL } from '../../lib/board';
 import { t as translate, ensureLocaleLoaded } from '../../lib/i18n';
@@ -454,5 +454,25 @@ describe('la review: faccia e menu', () => {
       const faceAndMenu = [...shown(t, reviewFaceExclude(t)), ...shown(t, reviewMenuExclude(t))];
       expect(faceAndMenu.sort()).toEqual([...allIds].sort());
     }
+  });
+});
+
+describe('the card that asks: two decisions, the rest in its menu', () => {
+  const withBranch = task({ status: 'review', assignedTopicId: 't', deliveryBranch: 'task/abc' });
+  const red = task({ status: 'review', assignedTopicId: 't', deliveryBranch: 'task/abc', checksState: 'fail' });
+  const byHand = task({ status: 'review' });
+
+  it('approve is the filled one, except where the normal gesture is to send it back', () => {
+    expect(reviewDecisions(withBranch)).toMatchObject({ approve: { label: 'Approva' }, correctFirst: false });
+    expect(reviewDecisions(byHand)).toMatchObject({ approve: { label: 'Approva' }, correctFirst: false });
+    expect(reviewDecisions(red)).toMatchObject({ approve: { label: 'Approva comunque' }, correctFirst: true });
+  });
+
+  it('no exit is lost: what is neither a decision, the field nor the archive row is in the menu', () => {
+    for (const t of [withBranch, red, byHand]) {
+      const others = reviewDecisions(t).others.map((c) => c.id);
+      expect([...others, ...ids(t).filter((id) => ['accept', 'redo', 'drop'].includes(id))].sort()).toEqual([...ids(t)].sort());
+    }
+    expect(reviewDecisions(withBranch).others.map((c) => c.id)).toEqual(['land', 'send-back', 'take-over']);
   });
 });
