@@ -28,9 +28,9 @@ export interface Request {
   answers?: Record<string, unknown>;
 }
 
-export function startRust() {
+export function startRust(env: Record<string, string> = {}) {
   if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-tasks/Cargo.toml`);
-  const child = spawn(DRIVER, [], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(DRIVER, [], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, ...env } });
   const waiting: Array<(line: string) => void> = [];
   createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.(line));
   return {

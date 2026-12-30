@@ -1,23 +1,29 @@
 /**
- * Attempts, "elsewhere", browser tabs and routed questions: Bun against Rust on
- * twin databases. Results, errors, rows and frames must be equal.
+ * Attempts, "elsewhere", browser tabs and routed questions: Rust on a database of
+ * the real schema, held to what Bun answered on the same rows (recorded in
+ * `runs.cases.json`). Results, errors, changed tables and frames must be equal.
  *
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { freshDb } from "../../../server/services/tasks-test-db";
-import { createTaskAttemptStore, setAttemptFinishedListener } from "../../../server/services/task-attempts";
-import { readElsewhere } from "../../../server/services/task-elsewhere";
-import { attachLoginHandleToTaskTab, findTaskTabOwner, parseTaskTabs, persistAgentTaskTab, upsertTaskTab } from "../../../server/services/task-tab-persist";
-import { sweepArchivedTaskBrowserState, taskSubtreeIds, teardownArchivedTaskBrowserState } from "../../../server/services/task-tab-teardown";
-import * as asks from "../../../server/services/board-ask-routing";
-import { boardTaskForSession } from "../../../server/services/agent-census";
-import { beginAsk, cancelAsk, hasPendingAsk } from "../../../server/lib/ask-user-bridge";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { askImagePath } from "../../../shared/ask-images";
-import { outcomeOf, startRust, twins } from "./harness";
+import { migratedDatabase } from "../../chat-schema";
+import { recordedCases } from "../../recorded";
+import { startRust, twins } from "./harness";
 
 const NOW = "2026-07-09T10:00:00.000Z";
+const cases = recordedCases(import.meta.path);
+const scratch = mkdtempSync(join(tmpdir(), "runs-parity-"));
+let seeds = 0;
+
+type Dump = Record<string, unknown[]>;
+/** The tables a run left different from the seed, whole. */
+const changed = (after: Dump, before: Dump): Dump =>
+  Object.fromEntries(Object.entries(after).filter(([name, rows]) => JSON.stringify(rows) !== JSON.stringify(before[name])));
 let rust: ReturnType<typeof startRust>;
 beforeAll(() => {
   setSystemTime(new Date(NOW));
@@ -25,18 +31,14 @@ beforeAll(() => {
 });
 afterAll(() => {
   setSystemTime();
-  setAttemptFinishedListener(null);
   rust?.stop();
+  rmSync(scratch, { recursive: true, force: true });
 });
 
 function seed(): Database {
-  const db = freshDb();
-  db.run("CREATE TABLE IF NOT EXISTS system_chats (topic_id TEXT PRIMARY KEY, kind TEXT, created_at TEXT)");
-  db.run("CREATE TABLE IF NOT EXISTS task_no_local_check_reservations (task_id TEXT PRIMARY KEY, reservation_gb REAL)");
-  db.run("CREATE TABLE IF NOT EXISTS ui_state (key TEXT PRIMARY KEY, value TEXT, payload_version INTEGER, server_seq INTEGER, updated_at TEXT)");
-  db.run("ALTER TABLE machines ADD COLUMN name TEXT");
-  db.run("ALTER TABLE machines ADD COLUMN hostname TEXT");
-  db.run("INSERT INTO topics (id) VALUES ('topic-aaaa-1111'), ('topic-bbbb-2222')");
+  const db = migratedDatabase(join(scratch, `seed-${++seeds}.db`));
+  db.run("PRAGMA foreign_keys = ON");
+  db.run("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('topic-aaaa-1111','a','a','topic:topic-aa', 'x', 'x'), ('topic-bbbb-2222','b','b','topic:topic-bb', 'x', 'x')");
   return db;
 }
 
@@ -52,63 +54,59 @@ describe("attempts", () => {
     card(s, "t1", { status: "in_progress" });
     card(s, "t2", { status: "review" });
     const t = twins(s);
-    const store = createTaskAttemptStore(t.bun);
-    const finished: string[] = [];
-    setAttemptFinishedListener((a) => finished.push(a.id));
-    const ids = new Map<string, string>();
-    const real = (id: string) => [...ids].find(([, v]) => v === id)?.[0] ?? id;
-    const rename = (value: unknown): unknown => {
-      let text = JSON.stringify(value);
-      for (const [from, to] of ids) text = text.replaceAll(from, to);
-      return JSON.parse(text);
-    };
+    const seeded = t.dump("rust");
     const rustFinished: unknown[] = [];
-    const both = async (fn: string, args: Record<string, unknown>, run: () => unknown) => {
-      const b = outcomeOf(run);
+    const both = async (fn: string, args: Record<string, unknown>) => {
+      const b = cases.take(`attempts.${fn} ${JSON.stringify(args)}`);
       const r = await rust.ask({ fn: `runs.attempts.${fn}`, args, db: t.rustPath, now: NOW });
       for (const c of (r.calls ?? []) as Array<{ finished?: string }>) if (c.finished) rustFinished.push(c.finished);
       delete r.calls;
-      expect(r, `${fn} ${JSON.stringify(args)}`).toEqual(rename(b) as never);
+      expect(r, `${fn} ${JSON.stringify(args)}`).toEqual(b as never);
     };
     for (const [n, idx] of [[1, 1], [2, 2], [3, 3]] as const) {
-      const made = store.create({ taskId: "t1", idx, model: idx === 2 ? "claude-x" : null });
-      ids.set(made.id, `id-${n}`);
-      const r = await rust.ask({ fn: "runs.attempts.create", args: { taskId: "t1", idx, model: made.model }, db: t.rustPath, now: NOW });
-      expect(r.ok).toEqual(rename(made) as never);
+      const model = idx === 2 ? "claude-x" : null;
+      const made = cases.take(`attempts.created ${idx}`);
+      const r = await rust.ask({ fn: "runs.attempts.create", args: { taskId: "t1", idx, model }, db: t.rustPath, now: NOW });
+      expect(r.ok).toEqual(made as never);
     }
-    await both("create", { taskId: "t1", idx: 1 }, () => store.create({ taskId: "t1", idx: 1 })).catch(() => {});
-    await both("bind", { id: "id-1", patch: {} }, () => store.bind(real("id-1"), {}));
-    await both("bind", { id: "id-1", patch: { topicId: "tp", branch: "b", worktreeId: null } }, () => store.bind(real("id-1"), { topicId: "tp", branch: "b", worktreeId: null }));
-    await both("bind", { id: "nope", patch: { branch: "b" } }, () => store.bind("nope", { branch: "b" }));
+    // The one difference: Bun names the SQLite constraint, Rust says "database". Same message.
+    const taken = await rust.ask({ fn: "runs.attempts.create", args: { taskId: "t1", idx: 1 }, db: t.rustPath, now: NOW });
+    expect(taken.err).toEqual({ code: "database", message: cases.take<{ err: { message: string } }>("attempts.create twice").err.message });
+    await both("bind", { id: "id-1", patch: {} });
+    await both("bind", { id: "id-1", patch: { topicId: "tp", branch: "b", worktreeId: null } });
+    await both("bind", { id: "nope", patch: { branch: "b" } });
     const done = { state: "delivered" as const, commit: "abc", filesChanged: 2, insertions: 3, deletions: 1, summary: "ok", agentMs: 5 };
-    await both("finish", { id: "id-1", patch: done }, () => store.finish(real("id-1"), done));
-    await both("finish", { id: "nope", patch: done }, () => store.finish("nope", done));
-    await both("runningCount", { taskId: "t1" }, () => store.runningCount("t1"));
-    await both("select", { taskId: "t2", attemptId: "id-1" }, () => store.select("t2", real("id-1")));
-    await both("select", { taskId: "t1", attemptId: "id-2" }, () => store.select("t1", real("id-2")));
-    await both("finish", { id: "id-2", patch: { state: "failed", error: "zombie" } }, () => store.finish(real("id-2"), { state: "failed", error: "zombie" }));
-    await both("list", { taskId: "t1" }, () => store.list("t1"));
-    await both("get", { id: "nope" }, () => store.get("nope"));
-    await both("setReservation", { taskId: "t1", gb: 1.5 }, () => store.setNoLocalChecksReservation!("t1", 1.5));
-    await both("setReservation", { taskId: "t2", gb: 2 }, () => store.setNoLocalChecksReservation!("t2", 2));
-    await both("setReservation", { taskId: "t1", gb: 3.25 }, () => store.setNoLocalChecksReservation!("t1", 3.25));
-    await both("getReservation", { taskId: "t1" }, () => store.getNoLocalChecksReservation!("t1"));
-    await both("getReservation", { taskId: "zz" }, () => store.getNoLocalChecksReservation!("zz"));
-    await both("listReservations", {}, () => store.listNoLocalChecksReservationTaskIds!());
-    await both("clearInactive", {}, () => store.clearInactiveNoLocalChecksReservations!());
-    await both("setReservation", { taskId: "t1", gb: null }, () => store.setNoLocalChecksReservation!("t1", null));
-    expect(rustFinished).toEqual(finished.map((id) => ids.get(id)));
-    expect(t.dump("rust")).toEqual(rename(t.dump("bun")) as never);
-    await both("clear", { taskId: "t1" }, () => store.clear("t1"));
-    expect(t.dump("rust")).toEqual(t.dump("bun"));
-    setAttemptFinishedListener(null);
+    await both("finish", { id: "id-1", patch: done });
+    await both("finish", { id: "nope", patch: done });
+    await both("runningCount", { taskId: "t1" });
+    await both("select", { taskId: "t2", attemptId: "id-1" });
+    await both("select", { taskId: "t1", attemptId: "id-2" });
+    await both("finish", { id: "id-2", patch: { state: "failed", error: "zombie" } });
+    await both("list", { taskId: "t1" });
+    await both("get", { id: "nope" });
+    await both("setReservation", { taskId: "t1", gb: 1.5 });
+    await both("setReservation", { taskId: "t2", gb: 2 });
+    await both("setReservation", { taskId: "t1", gb: 3.25 });
+    await both("getReservation", { taskId: "t1" });
+    await both("getReservation", { taskId: "zz" });
+    await both("listReservations", {});
+    await both("clearInactive", {});
+    await both("setReservation", { taskId: "t1", gb: null });
+    expect(rustFinished).toEqual(cases.take("attempts finished"));
+    expect(changed(t.dump("rust"), seeded)).toEqual(cases.take<Dump>("attempts rows"));
+    await both("clear", { taskId: "t1" });
+    expect(changed(t.dump("rust"), seeded)).toEqual(cases.take<Dump>("attempts rows after clear"));
     t.close();
   });
 });
 
 test("where an In-progress card with no agent here works", async () => {
   const s = seed();
-  s.run("INSERT INTO machines (id, name, hostname, base_url) VALUES ('m1','PC','pc','http://x'), ('m2','Cloud','claude-cloud','http://y'), ('m3','Old','here',NULL)");
+  const machine = (id: string, name: string, hostname: string, url: string | null) =>
+    s.run("INSERT INTO machines (id, name, hostname, base_url, arch, platform, daemon_version, last_heartbeat_at, last_seen_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'a', 'p', '1', 'x', 'x', 'x', 'x')", [id, name, hostname, url]);
+  machine("m1", "PC", "pc", "http://x");
+  machine("m2", "Cloud", "claude-cloud", "http://y");
+  machine("m3", "Old", "here", null);
   for (const id of ["a", "b", "c", "d", "e", "f", "g"]) card(s, id, { status: "in_progress" });
   s.run("INSERT INTO task_comments (id, task_id, content, created_at) VALUES ('1','d','see https://claude.ai/code/session_old', '2026-01-01'), ('2','d','now http://claude.ai/code/session_New_1 ok', '2026-02-01'), ('3','e','claude.ai/code/session_', '2026-02-01')");
   const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, status: "in_progress", ...extra });
@@ -118,10 +116,10 @@ test("where an In-progress card with no agent here works", async () => {
     row("g", { assigned_to: "user", machine_id: "m1" }), row("h", { status: "todo", machine_id: "m1" }),
   ];
   const t = twins(s);
-  const bun = outcomeOf(() => Object.fromEntries(readElsewhere(t.bun, rows)));
+  const bun = cases.take("elsewhere");
   const r = await rust.ask({ fn: "runs.elsewhere", args: { rows }, db: t.rustPath });
   delete r.calls;
-  expect(r).toEqual(bun);
+  expect(r).toEqual(bun as never);
   expect(Object.keys(r.ok as object).sort()).toEqual(["a", "b", "c", "d"]);
   t.close();
 });
@@ -132,23 +130,20 @@ test("browser tabs: parse, upsert, persist, login handle, teardown, sweep", asyn
   card(s, "child", { parent_task_id: "root" });
   card(s, "gone", { archived: 1 });
   card(s, "live");
-  s.run("INSERT INTO ui_state VALUES ('other','{}',1,7,'x'), ('task-browser-tabs:gone','{\"tabs\":[{\"contextId\":\"g1\"}]}',2,8,'x'), ('task-browser-layout:ghost','{}',2,9,'x'), ('task-browser-tabs:child','not json',2,10,'x')");
+  s.run("INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at) VALUES ('other','{}',1,7,'x'), ('task-browser-tabs:gone','{\"tabs\":[{\"contextId\":\"g1\"}]}',2,8,'x'), ('task-browser-layout:ghost','{}',2,9,'x'), ('task-browser-tabs:child','not json',2,10,'x')");
   const t = twins(s);
-  const frames: unknown[] = [];
+  const seeded = t.dump("rust");
   const rustFrames: unknown[] = [];
-  const destroyed: string[] = [];
   const rustDestroyed: string[] = [];
-  const broadcast = (f: unknown) => frames.push(JSON.parse(JSON.stringify(f)));
-  const deps = { db: t.bun, broadcastToAll: broadcast, destroyContext: (id: string) => void destroyed.push(id) };
-  const both = async (fn: string, args: Record<string, unknown>, run: () => unknown) => {
-    const b = outcomeOf(run);
+  const both = async (fn: string, args: Record<string, unknown>) => {
+    const b = cases.take(`tabs.${fn} ${JSON.stringify(args)}`);
     const r = await rust.ask({ fn: `runs.tabs.${fn}`, args, db: t.rustPath });
     for (const c of (r.calls ?? []) as Array<{ broadcast?: unknown; destroy?: string }>) {
       if (c.broadcast) rustFrames.push(c.broadcast);
       if (c.destroy) rustDestroyed.push(c.destroy);
     }
     delete r.calls;
-    expect(r, `${fn} ${JSON.stringify(args)}`).toEqual(b);
+    expect(r, `${fn} ${JSON.stringify(args)}`).toEqual(b as never);
   };
 
   const raws: unknown[] = [
@@ -156,110 +151,85 @@ test("browser tabs: parse, upsert, persist, login handle, teardown, sweep", asyn
     { tabs: [null, { contextId: "" }, { contextId: "a", seq: 4, url: 2, parked: "yes", titleSource: "no", loginHandle: "" }, { contextId: "b" }], activeContextId: "zz", nextSeq: 1 },
     { tabs: [{ contextId: "a", url: "u", title: "t", seq: 1.5, parked: true, titleSource: "user", loginHandle: "h" }], activeContextId: "a", nextSeq: 9 },
   ];
-  for (const raw of raws) await both("parse", { raw }, () => parseTaskTabs(raw));
-  const state = parseTaskTabs(raws[6]);
+  for (const raw of raws) await both("parse", { raw });
+  const state = cases.take("tabs state");
   for (const [contextId, url, title, source] of [["a", "", "new", "auto"], ["a", "v", "new", "user"], ["c", "w", "", "auto"], ["c", "w", "n", "agent"]] as const) {
-    await both("upsert", { state, contextId, url, title, source }, () => parseTaskTabs(upsertTaskTab(state, contextId, url, title, source)));
+    await both("upsert", { state, contextId, url, title, source });
   }
   for (const args of [
     ["root", "ctx-1", "http://a", ""], ["root", "ctx-1", "http://a", ""], ["root", "ctx-2", "http://b", "Named"], ["root", "ctx-2", "", "Other"],
     ["child", "ctx-3", "http://c", "città"], ["", "x", "u", ""], ["root", "", "u", ""],
   ] as const) {
     const [taskId, contextId, url, title] = args;
-    await both("persist", { taskId, contextId, url, title }, () => persistAgentTaskTab(t.bun, broadcast, taskId, contextId, url, title));
+    await both("persist", { taskId, contextId, url, title });
   }
   for (const [contextId, handle] of [["ctx-2_ws", "h1"], ["ctx-2", "h1"], ["nope", "h"], ["", "h"], ["ctx-1", ""]] as const) {
-    await both("attachLogin", { contextId, handle }, () => attachLoginHandleToTaskTab(t.bun, broadcast, contextId, handle));
+    await both("attachLogin", { contextId, handle });
   }
-  for (const contextId of ["ctx-2_ws", "ctx-1", "ctx", ""]) await both("owner", { contextId }, () => findTaskTabOwner(t.bun, contextId));
-  for (const taskId of ["root", "nope", ""]) await both("subtree", { taskId }, () => taskSubtreeIds(t.bun, taskId));
-  await both("sweep", { live: false }, () => sweepArchivedTaskBrowserState({ db: t.bun }));
-  await both("teardown", { taskId: "root" }, () => teardownArchivedTaskBrowserState(deps, "root"));
-  await both("teardown", { taskId: "root" }, () => teardownArchivedTaskBrowserState(deps, "root"));
-  await both("teardown", { taskId: "" }, () => teardownArchivedTaskBrowserState(deps, ""));
-  const noClock = (d: Record<string, unknown[]>) => d.ui_state!.map((r) => ({ ...(r as object), updated_at: "" }));
-  expect(noClock(t.dump("rust"))).toEqual(noClock(t.dump("bun")));
-  expect(rustFrames).toEqual(frames);
-  expect(rustDestroyed).toEqual(destroyed);
+  for (const contextId of ["ctx-2_ws", "ctx-1", "ctx", ""]) await both("owner", { contextId });
+  for (const taskId of ["root", "nope", ""]) await both("subtree", { taskId });
+  await both("sweep", { live: false });
+  await both("teardown", { taskId: "root" });
+  await both("teardown", { taskId: "root" });
+  await both("teardown", { taskId: "" });
+  const noClock = (d: Dump) => d.ui_state!.map((r) => ({ ...(r as object), updated_at: "" }));
+  expect(noClock(t.dump("rust"))).toEqual(cases.take("tabs rows"));
+  expect(Object.keys(changed(t.dump("rust"), seeded))).toEqual(cases.take<string[]>("tabs changed tables"));
+  expect(rustFrames).toEqual(cases.take<unknown[]>("tabs frames"));
+  expect(rustDestroyed).toEqual(cases.take<string[]>("tabs destroyed"));
   t.close();
 });
 
 test("a question asked inside a card goes to its thread, one at a time", async () => {
   const s = seed();
-  s.run("INSERT INTO topics (id) VALUES ('askaaaaa-1'), ('askbbbbb-2')");
+  s.run("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('askaaaaa-1','a1','a1','topic:askaaaaa','x','x'), ('askbbbbb-2','b2','b2','topic:askbbbbb','x','x')");
   card(s, "q1", { assigned_topic_id: "askaaaaa-1", status: "in_progress" });
   s.run("INSERT INTO terminal_sessions (id, name, cwd, created_at, parent_session_key) VALUES ('child-1', 'n', '/', 'x', 'topic:askaaaaa')");
   const t = twins(s);
-  asks._resetRoutedAsks();
   const A = "topic:askaaaaa";
   const C = "child-1";
-  const owners = Object.fromEntries([A, C, "topic:none"].flatMap((k) => {
-    const o = boardTaskForSession(t.bun, k);
-    return o ? [[k, o]] : [];
-  }));
+  const owners = cases.take<Record<string, unknown>>("ask owners");
   expect(Object.keys(owners)).toEqual([A, C]);
-  let made: unknown[] = [];
   let n = 0;
-  const pending = new Set<string>();
-  const deps = {
-    db: t.bun,
-    comment: (args: unknown) => {
-      made.push({ comment: JSON.parse(JSON.stringify(args)) });
-      return `c-${n}`;
-    },
-    deliver: (sessionKey: string, answers: Record<string, string>) => {
-      made.push({ deliver: [sessionKey, answers] });
-      return true;
-    },
-  };
-  const both = async (fn: string, args: Record<string, unknown>, run: () => unknown) => {
+  type Step = { isPending: string[]; outcome: unknown; cancelled: string[]; made: unknown[] };
+  const both = async (fn: string, args: Record<string, unknown>) => {
     n += 1;
-    made = [];
-    const isPending = [...pending].filter((k) => hasPendingAsk(k));
-    const b = outcomeOf(run);
-    const bunCancelled = isPending.filter((k) => !hasPendingAsk(k));
+    // Who was waiting, what Bun answered, whom it cancelled and what it wrote or delivered.
+    const bun = cases.take<Step>(`ask.${fn} ${JSON.stringify(args)}`);
     const r = await rust.ask({
       fn: `runs.ask.${fn}`, args, db: t.rustPath,
-      answers: { owners, pending: isPending, commentId: `c-${n}`, nowMs: Date.now(), imagePaths: { "/tmp/a.png": askImagePath("/tmp/a.png"), "b.png": askImagePath("b.png") } },
+      answers: { owners, pending: bun.isPending, commentId: `c-${n}`, nowMs: Date.now(), imagePaths: { "/tmp/a.png": askImagePath("/tmp/a.png"), "b.png": askImagePath("b.png") } },
     });
     const calls = (r.calls ?? []) as Array<{ cancel?: string[] }>;
     delete r.calls;
-    expect(r, `${fn} ${JSON.stringify(args)}`).toEqual(b);
-    expect(calls.filter((c) => !c.cancel)).toEqual(made as never);
-    expect(calls.flatMap((c) => (c.cancel ? [c.cancel[0]!] : []))).toEqual(bunCancelled);
+    expect(r, `${fn} ${JSON.stringify(args)}`).toEqual(bun.outcome as never);
+    expect(calls.filter((c) => !c.cancel)).toEqual(bun.made as never);
+    expect(calls.flatMap((c) => (c.cancel ? [c.cancel[0]!] : []))).toEqual(bun.cancelled);
   };
-  const open = (key: string) => {
-    beginAsk(key);
-    pending.add(key);
-  };
-  const route = (sessionKey: string, questions: unknown[]) => both("route", { sessionKey, questions }, () => asks.routeAskToTaskThread(deps, { sessionKey, questions: questions as never }));
+  const route = (sessionKey: string, questions: unknown[]) => both("route", { sessionKey, questions });
   const q = (question: string, extra: object = {}) => [{ question, options: ["Conferma", { label: " No " }, { label: "" }, 3], ...extra }];
-  open(A);
+  const endedLine = cases.take<string>("ask ended line");
   await route("topic:none", q("x"));
   await route(A, []);
   await route(A, [{ question: "  " }]);
   await route(A, q("First?", { key: "k1" }));
   await route(A, q("First?", { key: "k1" }));
-  await both("pending", { taskId: "q1" }, () => asks.pendingRoutedAsk("q1"));
-  await both("isConfirmation", { taskId: "q1" }, () => asks.routedAskIsConfirmation("q1"));
+  await both("pending", { taskId: "q1" });
+  await both("isConfirmation", { taskId: "q1" });
   await route(C, q("Second?", { class: "technical" }));
   await route(A, q("Another of mine?"));
-  await both("answer", { taskId: "q1", text: "yes", askId: "c-999" }, () => asks.answerRoutedAsk(deps, "q1", "yes", { askId: "c-999" }));
+  await both("answer", { taskId: "q1", text: "yes", askId: "c-999" });
   setSystemTime(new Date(Date.parse(NOW) + 200_000));
-  open(C);
   await route(C, q("Pictures?", { header: "h", class: "money", images: ["/tmp/a.png", " "], options: [{ label: "One", image: "b.png" }, { label: "Two", image: "/tmp/a.png" }] }));
-  await both("answer", { taskId: "q1", text: "  One  " }, () => asks.answerRoutedAsk(deps, "q1", "  One  "));
-  await both("answer", { taskId: "q1", text: "again" }, () => asks.answerRoutedAsk(deps, "q1", "again"));
-  open(A);
+  await both("answer", { taskId: "q1", text: "  One  " });
+  await both("answer", { taskId: "q1", text: "again" });
   await route(A, q("Closed?", { class: "visual" }));
-  await both("close", { askId: `c-${n}`, line: asks.ENDED_LINE }, () => asks.closeRoutedAsk(deps, `c-${n - 1}`, asks.ENDED_LINE));
+  await both("close", { askId: `c-${n}`, line: endedLine });
   await route(A, q("Empty answer?"));
-  await both("answer", { taskId: "q1", text: " " }, () => asks.answerRoutedAsk(deps, "q1", " "));
+  await both("answer", { taskId: "q1", text: " " });
   await route(A, q("Cleared?"));
-  await both("clear", { askId: `c-${n}` }, () => asks.clearRoutedAsk(`c-${n - 1}`));
-  await both("pending", { taskId: "q1" }, () => asks.pendingRoutedAsk("q1"));
-  cancelAsk(A);
-  cancelAsk(C);
+  await both("clear", { askId: `c-${n}` });
+  await both("pending", { taskId: "q1" });
   setSystemTime(new Date(NOW));
   t.close();
 });

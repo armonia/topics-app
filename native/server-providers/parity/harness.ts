@@ -37,3 +37,10 @@ export async function bunAnswer(run: () => unknown): Promise<Answer> {
     return { err: error instanceof Error ? error.message : String(error) };
   }
 }
+
+/** The name of a recorded case: the op and its input, hashed when long. `places` are the run's own folders and ports. */
+export function caseKey(op: string, input: unknown, places: Record<string, string> = {}): string {
+  let text = JSON.stringify(input) ?? "";
+  for (const [name, value] of Object.entries(places)) text = text.replaceAll(value, `{{${name}}}`);
+  return `${op} ${text.length <= 100 ? text : `#${Bun.hash(text).toString(36)}`}`;
+}
