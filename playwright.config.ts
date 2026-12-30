@@ -747,6 +747,8 @@ export default defineConfig({
         "**/bell-panel.spec.ts",
         // The anatomy of a row, to the tenth of a point: the desktop shell, the iPad and the iPhone draw it with WebKit.
         "**/sidebar-row-anatomy.spec.ts",
+        // The files of a project as rows, at 1440 and with a finger at 390: the desktop shell and the phone are WebKit.
+        "**/sidebar-open-files.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
         // Drafts live in browser storage and are read back after a reload: the engine that ships.

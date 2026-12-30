@@ -137,4 +137,5 @@ export function rowCommand({ open, archived }: { open: boolean; archived: boolea
  * window is not mounted.
  */
 export const CLOSE_PROJECT_INNER_PANE_EVENT = 'close-project-inner-pane';
-export interface CloseProjectInnerPaneDetail { projectPath: string; paneIds: string[] }
+/** `now`: its countdown has already run where the close was asked. */
+export interface CloseProjectInnerPaneDetail { projectPath: string; paneIds: string[]; now?: boolean }

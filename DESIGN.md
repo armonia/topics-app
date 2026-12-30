@@ -565,3 +565,6 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 30/12 «via la sfumatura, ovunque» → niente sfuma sotto una
   testata o sopra un piede: il contenuto passa dietro un vetro che finisce netto, arriva fino all'orologio e c'è solo
   mentre qualcosa gli passa dietro. Sfuma solo ciò che dice «c'è altro», di lato o in fondo a un menu (MOBILE-CHROME-15).
+- 17/12 «aprire un file prima veniva gestito come tab, dovrebbe essere lo stesso nella sidebar (come i processi)» → un file
+  aperto in un progetto, o il registro di un processo, ha la sua riga sotto il progetto come le pagine e i terminali: nome
+  della tab, icona del file senza il suo colore, clic che lo porta davanti, cerchio che lo chiude (SIDEBAR-FILE-01).
