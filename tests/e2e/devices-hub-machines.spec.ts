@@ -14,6 +14,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { startFakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -30,7 +31,7 @@ async function openDevices(page: Page) {
   await goToApp(page);
   const card = page.getByTestId("identity-me-profile");
   await expect(card).toBeVisible({ timeout: 20_000 });
-  await card.click();
+  await pressUserCard(card);
   const menu = page.getByTestId("profile-menu");
   await expect(menu).toBeVisible({ timeout: 10_000 });
   await menu.getByTestId("profile-menu-devices").click();
