@@ -21,7 +21,7 @@ const CONTENT_WAIT_MS = 450;
 const FOLLOW_EVERY_MS = 40;
 /** The tab stays out of sight for this long at most, whatever the shell does. */
 const HIDDEN_MAX_MS = 900;
-/** The picture starts to fade here, on the tab already (`FADE_FROM` in window_flight.rs). */
+/** The picture starts to fade here, on the tab already (`FADE_FROM` in window_flight_picture.rs). */
 export const TAB_SHOWS_AT = 0.55;
 
 /** The four numbers of a CSS `cubic-bezier(...)`. */
