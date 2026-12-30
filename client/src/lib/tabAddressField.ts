@@ -39,10 +39,10 @@ const TAB_GAP = 6;
  * a mistake. The field ends before the tab it would cut, if it keeps its least
  * width, or else covers it whole; and on the left it covers it whole.
  */
-export function clearOfNeighbours(span: { left: number; width: number }, neighbours: readonly Span[], row: Span): { left: number; width: number } {
+export function clearOfCutTabs(span: { left: number; width: number }, others: readonly Span[], row: Span): { left: number; width: number } {
   let { left } = span;
   let right = left + span.width;
-  const cutBy = (edge: number) => neighbours.find((n) => n.left < edge - 0.5 && n.right > edge + 0.5);
+  const cutBy = (edge: number) => others.find((n) => n.left < edge - 0.5 && n.right > edge + 0.5);
   const after = cutBy(right);
   if (after) right = after.left - TAB_GAP - left >= FIELD_MIN ? after.left - TAB_GAP : Math.max(right, Math.min(after.right, row.right));
   const before = cutBy(left);
