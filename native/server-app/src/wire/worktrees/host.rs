@@ -49,7 +49,6 @@ pub(crate) fn worktree_root_in(db: &topics_server_core::Db) -> PathBuf {
     wt::worktree_root_dir(&process_env, root_setting_in(db).as_deref())
 }
 
-/// A chat that spoke within this window still holds its worktree.
 /// Most the worktrees may hold in blocks of their own, in GB.
 /// `TOPICS_WORKTREES_MAX_GB` changes it, 0 switches it off.
 const DISK_CAP_GB: u64 = 40;
@@ -59,6 +58,7 @@ fn disk_cap(written: Option<String>) -> Option<u64> {
     (gb > 0).then(|| gb.saturating_mul(1 << 30))
 }
 
+/// A chat that spoke within this window still holds its worktree.
 const CHAT_QUIET_MS: f64 = 10.0 * 60_000.0;
 
 pub struct Neighbours {

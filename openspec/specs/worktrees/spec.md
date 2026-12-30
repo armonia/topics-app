@@ -450,6 +450,10 @@ them gives back: an APFS clone's shared blocks SHALL NOT count. Over it, the who
 folders of no card or of a `done` one, the oldest first, until under; the others SHALL stay, and a round that ends over the cap
 SHALL say so in the log. The pass at a birth SHALL NOT weigh.
 
+The weights SHALL survive a restart (`disk-weights.json` in the folder of the cleanup; missing or unreadable = none known).
+A round SHALL weigh at most 20 folders, the never weighed first, then the oldest weights over 6 h; it SHALL remove nothing
+until every counted folder has a weight, and SHALL weigh a folder again right before removing it.
+
 #### Scenario: over the disk cap
 - **GIVEN** more own bytes than the cap, three finished folders, one with an open card, one with somebody inside, one with unsaved work
 - **THEN** the oldest finished SHALL go until under the cap, and the other three SHALL stay

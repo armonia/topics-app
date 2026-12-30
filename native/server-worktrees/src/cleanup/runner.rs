@@ -135,8 +135,6 @@ pub struct GcRunner {
     failed: Mutex<HashMap<String, (u32, i64)>>,
     pass: Flight<Option<GcRunSummary>>,
     cap: Flight<usize>,
-    /// Own bytes of a folder and when they were read.
-    sizes: Mutex<HashMap<String, (i64, u64)>>,
     merged_branches: MergedBranchReader,
     leftover: LeftoverPass,
 }
@@ -172,7 +170,6 @@ impl GcRunner {
             failed: Mutex::default(),
             pass: Flight::new(),
             cap: Flight::new(),
-            sizes: Mutex::default(),
             merged_branches: MergedBranchReader::default(),
             leftover: LeftoverPass::default(),
         }
