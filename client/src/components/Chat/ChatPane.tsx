@@ -1321,7 +1321,7 @@ function ChatPaneComponent({
             />
           </div>
         )}
-        <div className="foot-ground flow-root">
+        <div className="over-field flow-root">
         {pendingPlan && (
           <PlanApprovalBar
             busy={planBusy}
