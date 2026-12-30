@@ -47,6 +47,10 @@ const KEY = 'topics:page-audio';
 const MAX_RECORDS = 300;
 /** A page that moves this soon after an agent's command was moved by it. */
 const AGENT_MOVE_MS = 10_000;
+/** The commands that can take a page elsewhere; the others only look at it. */
+const MOVING_TOOLS = new Set([
+  'browser_open', 'browser_act', 'browser_eval', 'browser_verify', 'browser_upload', 'browser_load_state', 'browser_import_chrome',
+]);
 
 let records = readRecords();
 /** By the shell, all at once; by the mirrors of this document, one each. */
@@ -146,7 +150,8 @@ export async function asAgent<T>(contextId: string, tool: string, args: unknown,
   const url = (args as { url?: unknown } | null)?.url;
   // Before it loads: the other ways to another site are seen once they are there.
   if (tool === 'browser_open' && typeof url === 'string' && isAgentPage(contextId)) noteAgentPage(contextId, url);
-  acted.set(contextId, Date.now());
+  if (!MOVING_TOOLS.has(tool)) return run();
+  acted.set(contextId, Infinity);
   try {
     return await run();
   } finally {

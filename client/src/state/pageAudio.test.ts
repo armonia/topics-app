@@ -60,6 +60,16 @@ describe('the sound of a page', () => {
     expect(isPageMuted('a')).toBe(true);
   });
 
+  test('however long the command takes, and never for one that only looks', async () => {
+    noteAgentPage('a', 'https://one.test/');
+    togglePageAudio('a');
+    await asAgent('a', 'browser_screenshot', {}, async () => {});
+    notePagePlace('a', 'https://two.test/');
+    expect(isPageMuted('a')).toBe(false);
+    await asAgent('a', 'browser_eval', {}, async () => { notePagePlace('a', 'https://three.test/', Date.now() + 60_000); });
+    expect(isPageMuted('a')).toBe(true);
+  });
+
   test('the person who walks to another site keeps the sound on', async () => {
     noteAgentPage('a', 'https://one.test/');
     await asAgent('a', 'browser_act', { ref: 'e1' }, async () => {});

@@ -98,9 +98,11 @@ fn main() {
                     }
                     panes::sound(id)
                 };
-                // The first sound of all wakes the output, which takes longer than a measure.
-                let listen = || {
-                    let until = std::time::Instant::now() + Duration::from_secs(10);
+                // The first sound of all wakes the output, which takes longer than a measure;
+                // from then on one that is late is a fault.
+                let mut patience = Duration::from_secs(10);
+                let mut listen = || {
+                    let until = std::time::Instant::now() + std::mem::replace(&mut patience, Duration::from_secs(3));
                     loop {
                         let db = level();
                         if loud(db) || std::time::Instant::now() > until {
