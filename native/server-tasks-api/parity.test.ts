@@ -374,6 +374,9 @@ const steps: Step[] = [
   { name: "mail waits listed without the withdrawn one", method: "GET", path: "/api/mail-waits" },
   { name: "pr wait", method: "POST", path: s("/pr-waits"), body: { repo: "a/b", number: "12", until: "merged", expires_at: "2030-01-01" } },
   { name: "pr wait refused", method: "POST", path: s("/pr-waits"), body: {} },
+  { name: "pr wait withdrawn", method: "DELETE", path: s("/pr-waits/pr-1") },
+  { name: "pr wait of another chat", method: "DELETE", path: s("/pr-waits/pr-other") },
+  { name: "pr wait unknown", method: "DELETE", path: s("/pr-waits/nothing") },
   // ── The delivery gates ──
   card("gated", "A card delivered through every gate"),
   { name: "hook refuses", method: "PATCH", path: s("/tasks/{gated}"), body: { status: "review", summary: "Done." }, before: gate({ hooks: { run: async () => ({ ok: false, reason: "the hook says no" }) } }) },
