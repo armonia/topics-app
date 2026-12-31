@@ -85,19 +85,7 @@ impl SessionSubjects for Subjects<'_> {
     }
 
     fn card_for_session(&self, session_key: &str) -> Option<String> {
-        let topic = self.0.topic_by_session_key(session_key)?;
-        let id = topic["id"].as_str()?;
-        self.0
-            .db("card of session", |db| {
-                db.query_row(
-                    "SELECT id FROM tasks WHERE status = 'in_progress' AND assigned_topic_id = ?1 \
-                     UNION ALL SELECT t.id FROM task_attempts a JOIN tasks t ON t.id = a.task_id WHERE a.topic_id = ?1 AND a.state = 'running' AND t.status = 'in_progress' LIMIT 1",
-                    [id],
-                    |r| r.get::<_, String>(0),
-                )
-                .optional()
-            })
-            .flatten()
+        self.0.db("card of session", |db| Ok(crate::wire::attention::card_at_work(db, session_key))).flatten()
     }
 }
 

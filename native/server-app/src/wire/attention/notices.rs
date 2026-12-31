@@ -249,6 +249,11 @@ impl AttentionPorts for StorePorts {
         topics_server_attention::wiring::announcement(&Words, fact)
     }
 
+    fn is_server_task(&self, subject: &str, task_id: &str) -> bool {
+        let commands = self.app.upgrade().and_then(|app| app.services.find::<topics_server_fleet::api::commands::Commands>());
+        commands.is_some_and(|c| c.is_chat_server_task(subject, task_id))
+    }
+
     fn is_subagent(&self, subject: &str) -> bool {
         let Some(id) = Self::agent_of(subject) else { return false };
         self.query(|db| db.query_row("SELECT 1 FROM subagents WHERE id = ? LIMIT 1", [id], |_| Ok(())).optional()).flatten().is_some()
