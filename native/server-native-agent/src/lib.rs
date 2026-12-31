@@ -5,6 +5,8 @@
 //! [`api`] is what other crates use. [`ports`] is what this crate needs from
 //! files other cards translate; the host implements those traits.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 pub mod access;
 pub mod api;
 pub mod engine;

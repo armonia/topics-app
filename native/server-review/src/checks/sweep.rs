@@ -18,20 +18,25 @@ const LEGS: usize = 240;
 /// Commit, tries and time of the latest measure, in table `tasks`.
 pub const REMEASURE_COLUMNS: [&str; 3] = ["remeasure_commit", "remeasure_tries", "remeasure_at"];
 
-/// Opening of the question a commit with no verdict leaves when nobody can take it back.
+/// Opening of the question older sweeps left on a commit with no verdict; no longer written, still taken back.
 const NO_OUTCOME_ASK: &str = "La barra non dà un esito"; // allow-italian: user-facing board text
 
 fn has_ask(t: &SweepTask) -> bool {
     !is_blank(t.human_ask.as_deref().unwrap_or(""))
 }
 
-/// A question that is somebody's: the sweep's own one is taken back as soon as an agent can have the card.
+/// A question that is somebody's: the sweep's own old one does not count.
 fn asks_something(t: &SweepTask) -> bool {
     has_ask(t) && !t.human_ask.as_deref().unwrap_or("").trim_start().starts_with(NO_OUTCOME_ASK)
 }
 
 fn filled(text: &Option<String>) -> Option<&str> {
     text.as_deref().filter(|t| !t.is_empty())
+}
+
+/// A node's mirror of another board's card (`isNodeMirror`).
+fn is_node_mirror(t: &SweepTask) -> bool {
+    t.claude_task_id.as_deref().is_some_and(|id| id.starts_with("node-run:"))
 }
 
 /// One sha may be the short form of the other.
@@ -121,6 +126,12 @@ impl ReviewSweep {
         lock(&self.0.state).measuring.contains(task_id)
     }
 
+    /// Is there a verdict this machine still owes on this card? Never on a board with no declared check, never on
+    /// a node's mirror: the origin board owns that card.
+    pub fn owes_measure(&self, t: &SweepTask) -> bool {
+        !is_node_mirror(t) && unmeasured_in_review(t) && self.0.desk.declares_bar(&t.project_id)
+    }
+
     /// Will the sweep still measure this commit by itself, or are its tries spent?
     pub fn will_measure(past: Option<&RemeasureRecord>, commit: &str) -> bool {
         past.is_none_or(|p| p.commit != commit || p.tries < TRIES)
@@ -142,6 +153,9 @@ impl ReviewSweep {
 
     fn first_step(&self, t: &SweepTask) -> Result<Step, String> {
         let inner = &self.0;
+        if is_node_mirror(t) || !inner.desk.declares_bar(&t.project_id) {
+            return Ok(Step::Wait);
+        }
         let now = (inner.now)();
         if lock(&inner.state).last_attempt.get(&t.id).is_some_and(|(commit, at)| *commit == t.delivery_commit && now - at < PAUSE_MS) {
             return Ok(Step::Wait);
@@ -204,26 +218,24 @@ impl Inner {
             lock(&self.state).last_attempt.remove(&t.id);
             return Ok(());
         }
-        // The commit goes back to the agent, once: two past the cap marks it as done. A person is asked only when nobody can take it.
+        // One note per commit, and the card stays where it is: two past the cap marks the note as written.
         if asks_something(t) || commit.is_empty() || !prev.is_some_and(|p| p.tries <= TRIES + 1) {
             return Ok(());
         }
-        let covers = desk.reviewer_covers(&t.project_id);
-        // It stays in review either way.
-        let ask = |question: &str| drop(desk.ask_person(&t.id, &t.project_id, question));
-        // The question an earlier sweep wrote would keep the card from going back.
-        if has_ask(t) {
-            ask("");
-        }
-        let back = desk.bounce_with_reason(&t.project_id, &t.id, &desk.no_outcome_message(&commit, TRIES), true)?;
-        if back || !covers {
+        let note = || -> Result<(), String> {
+            // The question an older sweep wrote is taken back: the note says it now.
+            if has_ask(t) {
+                desk.ask_person(&t.id, &t.project_id, "")?;
+            }
+            desk.add_note(&t.id, &desk.no_outcome_message(&commit, TRIES))?;
             desk.set_remeasure(&t.id, &RemeasureRecord { commit: commit.clone(), at: now, tries: TRIES + 2 })?;
-        }
-        if !back && !covers {
-            ask(&format!(
-                "{NO_OUTCOME_ASK} su `{}` dopo {TRIES} misure: leggi l'ultima riga dei check e decidi se serve un commit nuovo.", // allow-italian: user-facing board text
-                head16(&commit, 8)
-            ));
+            if let Some(fresh) = desk.task(&t.id) {
+                desk.broadcast_updated(&fresh.project_id, &t.id);
+            }
+            Ok(())
+        };
+        if let Err(error) = note() {
+            desk.warn(&format!("[review-sweep] {}: nota senza esito non scritta: {error}", head16(&t.id, 8))); // allow-italian: the line Bun logs
         }
         Ok(())
     }
@@ -301,9 +313,6 @@ mod tests {
         fn after_delivery(&self, _: &str, _: &str) -> BoxFuture<Result<(), String>> {
             done(Ok(()))
         }
-        fn bounce_with_reason(&self, _: &str, _: &str, _: &str, _: bool) -> Result<bool, String> {
-            Ok(false)
-        }
         fn return_conflict(&self, _: &str, _: &str) -> BoxFuture<Result<bool, String>> {
             self.returned.fetch_add(1, Ordering::SeqCst);
             done(Ok(true))
@@ -315,8 +324,11 @@ mod tests {
             self.asked.fetch_add(1, Ordering::SeqCst);
             done(Some("CONFLICTING".into()))
         }
-        fn reviewer_covers(&self, _: &str) -> bool {
-            false
+        fn declares_bar(&self, _: &str) -> bool {
+            true
+        }
+        fn add_note(&self, _: &str, _: &str) -> Result<(), String> {
+            Ok(())
         }
         fn conflict_for_person(&self, _: &str, _: bool) -> bool {
             self.person
@@ -358,6 +370,7 @@ mod tests {
             checks_commit: None,
             created_at: String::new(),
             land_intent: Some("human".into()),
+            claude_task_id: None,
         };
         for person in [false, true] {
             let desk = Arc::new(Desk { person, ..Desk::default() });

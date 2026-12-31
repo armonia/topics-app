@@ -12,7 +12,7 @@ import { beginAsk, endAsk } from "../lib/ask-user-bridge";
 import { awaitingPersonSince } from "../lib/awaiting-person";
 import { createTurnLedger } from "../lib/turn-ledger";
 import { createTurnCeiling, setSharedTurnCeiling, sharedTurnCeiling, turnCeilingDefaults } from "../services/turn-ceiling";
-import { heatReading, heldTurnFile, openTurnSessions, PERSON_WAITS_MS, personWaits, wireTurnCeiling } from "./turn-ceiling-wiring";
+import { heatReading, heldTurnFile, openTurnSessions, PERSON_WAITS_MS, personWaits, resumesCut, wireTurnCeiling } from "./turn-ceiling-wiring";
 
 const ROOT = testTmpDir("turn-ceiling-wiring");
 afterAll(() => { rmSync(ROOT, { recursive: true, force: true }); });
@@ -161,5 +161,24 @@ describe("the line across a restart", () => {
     expect(store.all().map((t) => t.id)).toEqual(["m"]);
     store.delete("m");
     expect(store.lineMarks.all()).toEqual([["a", 1]]);
+  });
+});
+
+/** @covers TURN-CEILING-10 */
+describe("which turn resumes a cut chat", () => {
+  test("only a recent last turn ended in error", () => {
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE messages (session_key TEXT, role TEXT, end_reason TEXT, timestamp TEXT, sort_order INTEGER)");
+    const row = (key: string, role: string, reason: string | null, at: string, order: number) =>
+      db.run("INSERT INTO messages VALUES (?, ?, ?, ?, ?)", [key, role, reason, at, order]);
+    row("cut", "assistant", "error", "2026-12-29T17:11:57.000Z", 1);
+    row("cut", "user", null, "2026-12-29T17:12:00.000Z", 2);
+    row("mended", "assistant", "error", "2026-12-29T17:00:00.000Z", 1);
+    row("mended", "assistant", "done", "2026-12-29T17:30:00.000Z", 2);
+    row("restart", "assistant", "cut-by-restart", "2026-12-29T17:00:00.000Z", 1);
+    row("old", "assistant", "error", "2026-12-28T17:00:00.000Z", 1);
+    const cut = (key: string) => resumesCut(db, key, Date.parse("2026-12-29T18:00:00.000Z"));
+    expect(cut("cut")).toBe(true);
+    expect(["mended", "restart", "old", "never"].filter(cut)).toEqual([]);
   });
 });

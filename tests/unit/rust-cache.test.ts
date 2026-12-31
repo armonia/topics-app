@@ -69,7 +69,7 @@ describe("the crates of the tauri job are written on main and read in the queue"
  * The repository has one 10 GB quota and GitHub evicts the least recently read entry. On 30/12/2026, 27 GB were saved
  * in three hours and the two entries of main were gone 50 minutes after a group had read them.
  */
-function quotaGaps(ciText: string, channelsText: string, sidecarText: string): string[] {
+function quotaGaps(ciText: string, channelsText: string, sidecarText: string, checkText: string): string[] {
   const out: string[] = [];
   const steps = (t: string) => Object.values(parse(t).jobs ?? {}).flatMap((j) => j.steps ?? []);
   // `bun install` takes about 6 s without the entry and 4 s with it: 150 MB per pull request and per group for nothing.
@@ -83,29 +83,43 @@ function quotaGaps(ciText: string, channelsText: string, sidecarText: string): s
   for (const s of steps(sidecarText)) {
     if (s.uses?.startsWith("Swatinem/rust-cache@") && s.with?.["save-if"] !== "${{ github.event_name == 'push' }}") out.push("sidecar smoke saves on a pull request");
   }
+  // The pull request rehearsal of the Mac reads the entry main writes for the queue, and saves none.
+  const reader = steps(checkText).find((s) => s.uses?.startsWith("Swatinem/rust-cache@"));
+  const writer = parse(WARM).jobs?.tauri?.steps?.find((s) => s.uses?.startsWith("Swatinem/rust-cache@"));
+  if (String(reader?.with?.["save-if"]) !== "false") out.push("the Mac check saves on a pull request");
+  if (reader?.with?.["shared-key"] !== "tauri-macos-latest" || reader?.with?.workspaces !== writer?.with?.workspaces) {
+    out.push("the Mac check does not read main's entry");
+  }
   return out;
 }
 
 describe("an entry only its own scope can read does not take the quota of main", () => {
   const CHANNELS = read(".github/workflows/channels.yml");
   const SIDECAR = read(".github/workflows/sidecar-smoke.yml");
-  it("nothing large is saved outside main", () => expect(quotaGaps(CI, CHANNELS, SIDECAR)).toEqual([]));
+  const CHECK = read(".github/workflows/tauri-macos-check.yml");
+  it("nothing large is saved outside main", () => expect(quotaGaps(CI, CHANNELS, SIDECAR, CHECK)).toEqual([]));
 
   it("mutation: node_modules cached again, red", () => {
     const m = CI.replace("      - name: Install server deps (root)\n", "      - uses: actions/cache@v4\n        with:\n          path: |\n            node_modules\n          key: x\n      - name: Install server deps (root)\n");
     expect(m).not.toBe(CI);
-    expect(quotaGaps(m, CHANNELS, SIDECAR)).toContain("ci.yml caches node_modules");
+    expect(quotaGaps(m, CHANNELS, SIDECAR, CHECK)).toContain("ci.yml caches node_modules");
   });
 
   it("mutation: channels saves on a pull request again, red", () => {
     const m = CHANNELS.replace("github.event_name != 'pull_request' && ", "");
     expect(m).not.toBe(CHANNELS);
-    expect(quotaGaps(CI, m, SIDECAR)).toContain("channels saves on a pull request");
+    expect(quotaGaps(CI, m, SIDECAR, CHECK)).toContain("channels saves on a pull request");
   });
 
   it("mutation: sidecar smoke saves on a pull request again, red", () => {
     const m = SIDECAR.replaceAll("save-if: ${{ github.event_name == 'push' }}", "save-if: true");
     expect(m).not.toBe(SIDECAR);
-    expect(quotaGaps(CI, CHANNELS, m)).toContain("sidecar smoke saves on a pull request");
+    expect(quotaGaps(CI, CHANNELS, m, CHECK)).toContain("sidecar smoke saves on a pull request");
+  });
+
+  it("mutation: the Mac check saves again, red", () => {
+    const m = CHECK.replace('save-if: "false"', 'save-if: "true"');
+    expect(m).not.toBe(CHECK);
+    expect(quotaGaps(CI, CHANNELS, SIDECAR, m)).toContain("the Mac check saves on a pull request");
   });
 });

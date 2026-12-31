@@ -6,6 +6,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { sqliteRetryCeilingStore } from "../services/retry-ceiling-store";
+import { isNodeMirror } from "../services/node-child-run";
 import { noOutcomeMessage } from "../services/red-bounce";
 import type { Task } from "../services/tasks";
 import type { createCiPhase } from "./tasks-ci-phase";
@@ -21,10 +22,7 @@ export interface ReviewSweepDeps {
   nodeMeter: { measure(taskId: string): Promise<unknown> };
   bounceRed: CiPhase["bounceRed"];
   afterDelivery: CiPhase["afterDelivery"];
-  bounceWithReason: CiPhase["bounceWithReason"];
   reviewPrMergeable?: NonNullable<TasksCore["opts"]>["reviewPrMergeable"];
-  /** The board's reviewer covers classes: a bar with no outcome is never a person's, not even when nobody can take it back. */
-  reviewerCovers?: (projectId: string) => boolean;
   /** How many remeasures may run at once: the same cap the checks gate itself holds (default 1). */
   maxConcurrent?: number;
   /** Where the measure count lives, so it outlives a restart. Required: a silent in-memory fallback would lose it. */
@@ -40,10 +38,10 @@ export interface ReviewSweepDeps {
   githubCiGreen?: (t: Task) => Promise<boolean>;
 }
 
-/** Opening of the question a commit with no verdict leaves when nobody can take it back. */
+/** Opening of the question older sweeps left on a commit with no verdict; no longer written, still taken back. */
 export const NO_OUTCOME_ASK = "La barra non dà un esito"; // allow-italian: user-facing board text
 
-/** A question that is somebody's: the sweep's own one does not count, it is taken back as soon as an agent can have the card. */
+/** A question that is somebody's: the sweep's own old one does not count. */
 const asksSomething = (t: { humanAsk?: string | null }): boolean => {
   const ask = (t.humanAsk ?? "").trim();
   return !!ask && !ask.startsWith(NO_OUTCOME_ASK);
@@ -109,6 +107,19 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
   const { svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery } = deps;
   const maxConcurrent = Math.max(1, deps.maxConcurrent ?? 1);
 
+  /** The board declares at least one check: with none there is no bar, so no verdict can ever come. */
+  function declaresBar(projectId: string): boolean {
+    try { return svc.getBoardSettings(projectId).reviewChecks.length > 0; } catch { return false; }
+  }
+
+  /**
+   * Is there a verdict this machine still owes on this card? Never on a board with no declared check, never on
+   * a node's mirror: the origin board owns that card, and this machine cannot know whether it closed it.
+   */
+  function owesMeasure(t: Parameters<typeof unmeasuredInReview>[0] & Pick<Task, "projectId" | "claudeTaskId">): boolean {
+    return !isNodeMirror(t) && declaresBar(t.projectId) && unmeasuredInReview(t);
+  }
+
   /*
    * A CARD IN REVIEW WITH NO VERDICT ON WHAT IT DELIVERS IS MEASURED AGAIN.
    *
@@ -122,8 +133,10 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
    *   - green, and its pull request no longer merges into main (4c0e7985).
    * The first kind gets its bar measured here, one card at a time and at most
    * `REVIEW_REMEASURE_TRIES` times per commit, `REVIEW_REMEASURE_PAUSE_MS`
-   * apart; a red then goes back to the agent like any red, and a commit that
-   * still has no verdict after that is a person's. The second goes back to its
+   * apart; a red then goes back to the agent like any red. A commit that still
+   * has no verdict after that STAYS IN REVIEW with one note: no outcome is not
+   * a red, and sending it back restarted 80 idle cards at one restart
+   * (30/12/2026). The second kind goes back to its
    * agent to bring main in, asked of GitHub at most once per pause per card.
    */
   const REVIEW_REMEASURE_PAUSE_MS = 30 * 60_000;
@@ -146,6 +159,7 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
   const reread = new Set<string>();
 
   async function remeasureInReview(t: Task): Promise<void> {
+    if (isNodeMirror(t) || !declaresBar(t.projectId)) return;
     const now = Date.now();
     const lastAttempt = lastAttemptAt.get(t.id);
     if (lastAttempt?.commit === t.deliveryCommit && now - lastAttempt.at < REVIEW_REMEASURE_PAUSE_MS) return;
@@ -161,22 +175,16 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
         lastAttemptAt.delete(t.id);
         return;
       }
-      // The commit goes back to the agent, once: two past the cap marks it as done. A person is asked only when nobody
-      // can take it (somebody holds the card, or its work is a person's).
+      // One note per commit, and the card stays where it is: two past the cap marks the note as written.
       if (asksSomething(t) || !t.deliveryCommit || !prev || prev.tries > REVIEW_REMEASURE_TRIES + 1) return;
-      const covers = !!deps.reviewerCovers?.(t.projectId);
-      const ask = (humanAsk: string): void => {
-        try {
-          const asked = svc.update({ taskId: t.id, actor: "human", by: "system", projectId: t.projectId, patch: { humanAsk } });
-          broadcastToAll({ type: "task:updated", projectId: t.projectId, task: asked });
-        } catch { /* stays in review either way */ }
-      };
-      // The question an earlier sweep wrote would keep the card from going back.
-      const asked = !!(t.humanAsk ?? "").trim();
-      if (asked) ask("");
-      const back = deps.bounceWithReason(t.projectId, t.id, noOutcomeMessage(t.deliveryCommit, REVIEW_REMEASURE_TRIES), { as: "no-outcome" });
-      if (back || !covers) reviewRemeasures.set(t.id, { commit: t.deliveryCommit, at: now, tries: REVIEW_REMEASURE_TRIES + 2 });
-      if (!back && !covers) ask(`${NO_OUTCOME_ASK} su \`${t.deliveryCommit.slice(0, 8)}\` dopo ${REVIEW_REMEASURE_TRIES} misure: leggi l'ultima riga dei check e decidi se serve un commit nuovo.`); // allow-italian: user-facing board text
+      try {
+        // The question an older sweep wrote is taken back: the note says it now.
+        if ((t.humanAsk ?? "").trim()) svc.update({ taskId: t.id, actor: "human", by: "system", projectId: t.projectId, patch: { humanAsk: "" } });
+        svc.addComment({ taskId: t.id, author: "system", kind: "service", once: true, content: noOutcomeMessage(t.deliveryCommit, REVIEW_REMEASURE_TRIES) });
+        reviewRemeasures.set(t.id, { commit: t.deliveryCommit, at: now, tries: REVIEW_REMEASURE_TRIES + 2 });
+        const fresh = svc.get(t.id)?.task;
+        if (fresh) broadcastToAll({ type: "task:updated", projectId: fresh.projectId, task: fresh });
+      } catch (err) { console.warn(`[review-sweep] ${t.id.slice(0, 8)}: nota senza esito non scritta:`, err); }
       return;
     }
     lastAttemptAt.set(t.id, { commit: t.deliveryCommit!, at: now });
@@ -258,5 +266,5 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
     return past?.commit !== commit || past.tries < REVIEW_REMEASURE_TRIES;
   }
 
-  return { unmeasuredInReview, remeasureInReview, probeConflict, hasFreeSlot, isMeasuring, willMeasure };
+  return { unmeasuredInReview: owesMeasure, remeasureInReview, probeConflict, hasFreeSlot, isMeasuring, willMeasure };
 }

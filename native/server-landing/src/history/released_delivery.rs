@@ -2,6 +2,8 @@
 //! the delivery is on main AND no worktree still on it holds uncommitted work.
 //! Anything unknown answers no.
 
+use std::path::Path;
+use topics_server_core::work_branch;
 use super::text::filled;
 use crate::ports::history::RepoReads;
 
@@ -37,10 +39,11 @@ pub fn released_delivery_safe(deps: &dyn ReleasedDeliveryDeps, repo: Option<&str
 
 /// An ancestor of main or of origin's main.
 pub fn commit_in_main(repos: &dyn RepoReads, repo: &str, commit: &str) -> Option<bool> {
-    if repos.commit_is_ancestor(repo, commit, "main") == Some(true) {
+    let work = work_branch::of(Path::new(repo));
+    if repos.commit_is_ancestor(repo, commit, &work) == Some(true) {
         return Some(true);
     }
-    repos.commit_is_ancestor(repo, commit, "origin/main")
+    repos.commit_is_ancestor(repo, commit, &format!("origin/{work}"))
 }
 
 /// The tip is inside main, or the content verdict says so.

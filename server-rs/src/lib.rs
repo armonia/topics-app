@@ -9,12 +9,15 @@ pub mod boot;
 pub mod channel;
 pub mod config;
 mod daemon;
+pub mod external_proxy;
 mod files_slice;
 mod metering_slice;
 mod tasks_api_slice;
 pub mod gate;
 pub mod listen;
 pub mod memory;
+#[path = "../../native/turn-host/src/outbound_client.rs"]
+mod outbound_client;
 pub mod program;
 pub mod proxy;
 pub mod sign_of_life;

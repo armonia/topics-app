@@ -1,5 +1,6 @@
 //! `AbortPorts`: `POST /api/chat/abort`.
 
+use topics_server_chat::api::TurnSteer;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -142,6 +143,14 @@ impl AbortPorts for Ports {
     }
 
     fn note_ledger_stopped(&self, _session_key: &str) {}
+
+    fn return_handed_over(&self, session_key: &str) {
+        let back = super::router_state(&self.app).intake.room.drop_handed_over(session_key);
+        let Some(steer) = self.app.services.find::<TurnSteer>() else { return };
+        for id in back {
+            steer.held_in_line(session_key, &id);
+        }
+    }
 
     fn log_stop_pressed(&self, session_key: &str, topic_id: Option<&str>) {
         self.db("activity log", |db| {

@@ -30,6 +30,13 @@ pub fn fetch_remote_base(ports: &dyn BranchPorts, repo: &Path, branch: &str) -> 
     RemoteBase { reference: have.ok().then_some(reference), fetch_error }
 }
 
+/// `origin/<branch>` shares no commit with the local one: it is not where this
+/// repository merges, so nothing is judged against it.
+pub fn unrelated_origin(repo: &Path, branch: &str) -> bool {
+    // `merge-base` exits 1 only when there is no common ancestor.
+    git(repo, &["merge-base", &format!("refs/heads/{branch}"), &format!("refs/remotes/origin/{branch}")]).code == 1
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LandingBase {

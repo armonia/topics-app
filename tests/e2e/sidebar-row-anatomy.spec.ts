@@ -1,5 +1,5 @@
 /**
- * A ROW OF THE COLUMN HAS ONE SHAPE, measured: what follows the name stands on
+ * A ROW OF THE COLUMN HAS ONE SHAPE, measured: every row is as tall as the others, what follows the name stands on
  * the row's own middle, the arrows stand in one column, the
  * name keeps sixteen letters, one row says one state, and its two lines slide
  * together from any point of it.
@@ -42,7 +42,10 @@ const anatomy = (page: Page) => page.evaluate(() => {
     const lines = name.parentElement!.classList.contains("flex-col") ? [...name.parentElement!.children] : [name];
     const box = el.getBoundingClientRect();
     return {
-      name: name.textContent ?? "", height: box.height, middle: mid(el),
+      name: name.textContent ?? "", middle: mid(el),
+      // The height that is drawn: inside an open project a row also owns a transparent edge above and below.
+      height: box.height - 2 * (parseFloat(getComputedStyle(el).getPropertyValue("--row-hair")) || 0),
+      tile: el.closest("[data-pinned-tile]") !== null,
       off: [...el.querySelectorAll(":scope > .row-counts, :scope > .row-end, .state-sign, .row-end > *")]
         // A time that left the row for want of room has no box, or lies on the line the row hides.
         .filter((x) => x.getClientRects().length > 0 && x.getBoundingClientRect().top < box.bottom && !hidden(x, end)).map((x) => Math.abs(mid(x) - mid(el))),
@@ -90,6 +93,9 @@ for (const view of [
       await unfoldFamily(page);
       const rows = await anatomy(page);
       expect(rows.length).toBeGreaterThan(12);
+      // ONE HEIGHT for every row, whatever it is and however many lines it says (LAYOUT-47).
+      const tall = view.touch ? 40 : 32;
+      expect(rows.filter((r) => !r.tile && Math.abs(r.height - tall) > 0.5).map((r) => `«${r.name}» ${r.height}px`), `rows that are not ${tall}px`).toEqual([]);
       for (const r of rows) {
         for (const off of r.off) expect(off, `«${r.name}»: something is off the middle of its row`).toBeLessThan(0.1);
         expect(Math.abs(r.above - r.below), `«${r.name}»: the air above and below its text`).toBeLessThanOrEqual(2);

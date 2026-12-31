@@ -300,7 +300,7 @@ impl ChangesGit for Changes {
             worktree: query.worktree.map(|(cwd, branch)| WorktreeAnchor { cwd: cwd.to_string(), branch: branch.map(str::to_string) }),
             repo_path: query.repo_path.map(str::to_string),
             delivery: Some(Delivery { branch: query.delivery_branch.map(str::to_string), commit: query.delivery_commit.map(str::to_string) }),
-            main_ref: None,
+            main_ref: query.repo_path.or(query.worktree.map(|(cwd, _)| cwd)).map(|at| topics_server_core::work_branch::of(Path::new(at))),
         };
         let found = diff_range::resolve_task_diff_range(self, &anchors)?;
         Some(TaskDiffRange { cwd: found.cwd, range: found.range, live: found.live, source: found.source })

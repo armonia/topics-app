@@ -23,7 +23,11 @@ pub const FRESH_MAX_AGE_MS: i64 = 10 * 60_000;
 /// Reason shown on the card when nothing was ever read about the queue.
 pub const QUEUE_UNKNOWN_REASON: &str = "stato della merge queue di main sconosciuto (GitHub non risponde): niente merge locale né push di main, il land riprova al giro successivo"; // allow-italian: reason shown on the card
 
-const QUERY: &str = "query=query($o:String!,$n:String!){repository(owner:$o,name:$n){mergeQueue(branch:\"main\"){url}}}";
+/// The queue of the integration branch: it is the one a card's pull request would join.
+fn query(branch: &str) -> String {
+    let branch = serde_json::Value::from(branch);
+    format!("query=query($o:String!,$n:String!){{repository(owner:$o,name:$n){{mergeQueue(branch:{branch}){{url}}}}}}")
+}
 
 /// `true`/`false` = GitHub answered; `None` = nobody could tell.
 pub type QueueQuery = Box<dyn Fn(&str, &str) -> Option<bool> + Send + Sync>;
@@ -35,7 +39,8 @@ pub fn gh_merge_queue_query(runner: &dyn Runner, cwd: &str, repo: &str) -> Optio
     let owner = parts.next().filter(|o| !o.is_empty())?;
     let name = parts.next().filter(|n| !n.is_empty())?;
     let (o, n) = (format!("o={owner}"), format!("n={name}"));
-    let out = gh::spawn(runner, &["gh", "api", "graphql", "-f", QUERY, "-f", &o, "-f", &n], cwd);
+    let query = query(&topics_server_core::work_branch::of(std::path::Path::new(cwd)));
+    let out = gh::spawn(runner, &["gh", "api", "graphql", "-f", &query, "-f", &o, "-f", &n], cwd);
     if out.code != 0 {
         return None;
     }

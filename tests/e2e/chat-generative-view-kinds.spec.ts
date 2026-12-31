@@ -15,8 +15,8 @@ hermetic(test);
 /**
  * TABLE, TIMELINE, AND THE SAME VIEWS IN SOMEONE ELSE'S HOST (GENUI-06..08).
  *
- * The trip of topic:11111111: her trains Borgofinto → Centrale as a table, his door
- * to door plan (T1 → Lidofinto by bus 1149 or taxi, back to T2 for easyJet
+ * The trip of topic:11111111: the trains Borgofinto → Centrale as a table, the door
+ * to door plan (T1 → Lidofinto by bus 999 or taxi, back to T2 for VoloFinto
  * XX 5678 at 14:10) as a timeline. Stored through the route `show_view` calls,
  * seeded as the server stores a turn, then checked where a person sees them:
  * in the chat, as a page on desktop and phone in both themes, and inside an
@@ -53,12 +53,12 @@ test.describe("generative views: table and timeline", () => {
     const row = (role: "user" | "assistant", content: string, blocks?: unknown[]) =>
       request.post(`${E2E_BASE}/api/test/topics/${topicId}/session-row`, { data: { role, content, ...(blocks ? { blocks } : {}) }, ignoreHTTPSErrors: true });
     await row("user", "come ci arriviamo, porta a porta?");
-    await row("assistant", "Lei in AVE, tu in bus.", [
+    await row("assistant", "Uno in treno, l'altro in bus.", [
       { kind: "tool", toolCall: { id: "b1", name: "Bash", args: { command: "echo orari" }, status: "success", detail: { type: "shell", command: "echo orari", output: "ok" } } },
       { kind: "tool", toolCall: { id: "b2", name: "Bash", args: { command: "echo bus" }, status: "success", detail: { type: "shell", command: "echo bus", output: "ok" } } },
       view("toolu_t1", trainsTable(), tableId, "table · 3 rows"),
       view("toolu_t2", doorToDoorTimeline(), timelineId, "timeline · 6 steps"),
-      { kind: "text", text: "Lei prende il Rapido delle 08:05, tu il bus 1149 delle 16:50." },
+      { kind: "text", text: "Il primo prende il Rapido delle 08:05, il secondo il bus 999 delle 16:50." },
     ]);
   });
   test.afterAll(async ({ request }) => {
@@ -84,7 +84,7 @@ test.describe("generative views: table and timeline", () => {
     await expect(timeline).toHaveAttribute("data-view", "timeline");
 
     // Table: the recommended row, the best duration and the best price, and an
-    // unknown value said as unknown (the AVE price nobody read).
+    // unknown value said as unknown (the Rapido price nobody read).
     const tv = table.getByTestId("table-view");
     await expect(tv).toBeVisible();
     await expect(tv.locator('[data-recommended="true"]:visible')).toContainText("Rapido Ferroprova");

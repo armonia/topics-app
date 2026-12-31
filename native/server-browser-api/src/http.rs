@@ -24,8 +24,17 @@ const MAX_BODY: usize = 64 * 1024 * 1024;
 
 type Http = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 
+/// TCP under the TLS layer, giving up on a silent address (MP-DIAL-01).
+fn tcp() -> HttpConnector {
+    let mut http = HttpConnector::new();
+    // TLS is the layer above: `https` URLs must get through this one.
+    http.enforce_http(false);
+    http.set_connect_timeout(Some(crate::connect_ceiling::CONNECT_CEILING));
+    http
+}
+
 fn client(tls: ClientConfig) -> Http {
-    let https = HttpsConnectorBuilder::new().with_tls_config(tls).https_or_http().enable_http1().build();
+    let https = HttpsConnectorBuilder::new().with_tls_config(tls).https_or_http().enable_http1().wrap_connector(tcp());
     Client::builder(TokioExecutor::new()).build(https)
 }
 
@@ -41,7 +50,7 @@ static VERIFIED: LazyLock<Http> = LazyLock::new(|| {
         .expect("ring speaks the default protocol versions")
         .https_or_http()
         .enable_http1()
-        .build();
+        .wrap_connector(tcp());
     Client::builder(TokioExecutor::new()).build(https)
 });
 

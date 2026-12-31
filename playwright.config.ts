@@ -758,6 +758,10 @@ export default defineConfig({
         "**/bell-and-back.spec.ts",
         // The anatomy of a row, to the tenth of a point: the desktop shell, the iPad and the iPhone draw it with WebKit.
         "**/sidebar-row-anatomy.spec.ts",
+        // Who gives way to a project's name, to the tenth of a point: same reason.
+        "**/sidebar-name-room.spec.ts",
+        // What a browser remembers of a module that failed is its own business: the desktop shell and the phone are WebKit.
+        "**/chunk-network-drop.spec.ts",
         // The files of a project as rows, at 1440 and with a finger at 390: the desktop shell and the phone are WebKit.
         "**/sidebar-open-files.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.

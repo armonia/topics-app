@@ -19,7 +19,7 @@ export function FirstRunAndUpdates({ DevOverlay }: FirstRunAndUpdatesProps) {
       {/* The one host of the forms that live where they are used: providers,
           tools, calendar (SETHOME-01). */}
       <HomePanelHost />
-      <Suspense fallback={null}><FirstRunHost /></Suspense>
+      <LateNotice><FirstRunHost /></LateNotice>
 
       {import.meta.env.DEV && DevOverlay && <DevOverlay />}
 

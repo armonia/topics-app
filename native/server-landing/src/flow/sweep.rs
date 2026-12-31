@@ -81,6 +81,10 @@ impl Flow {
         if self.is_held(id)? {
             return Ok(true);
         }
+        // A node's mirror in review is the origin board's: nothing here measures, returns or lands it.
+        if text(card, "claudeTaskId").is_some_and(|k| k.starts_with("node-run:")) {
+            return Ok(true);
+        }
         if self.card_turn_is_live(card) {
             return Ok(false);
         }
