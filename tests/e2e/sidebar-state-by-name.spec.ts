@@ -42,8 +42,8 @@ async function openScene(page: Page, request: Parameters<typeof openRowScene>[1]
       tabs: Array.from({ length: n }, (_, i) => ({ contextId: `${scene.ids[name]}-${i}`, url: `https://example.com/${i}`, title: `Pagina ${i + 1}` })),
     }])),
   } }));
-  // A terminal that has something to read.
-  await openRowScene(page, request, scene, { width, extra: [attentionUpdated(`terminal:${scene.terminal}`, { state: "finished", unread: 1 })] });
+  // A terminal too has something to read.
+  await openRowScene(page, request, scene, { width, states: [attentionUpdated(`terminal:${scene.terminal}`, { state: "finished", unread: 1 })] });
   for (const name of [ROWS.family, ROWS.both]) {
     const arrow = page.getByRole("treeitem", { name, exact: true }).getByTestId("subagents-accordion");
     await expect(arrow).toBeVisible({ timeout: 20_000 });
@@ -51,7 +51,8 @@ async function openScene(page: Page, request: Parameters<typeof openRowScene>[1]
   }
   await expect(page.getByTestId("topic-card-row")).toHaveCount(4);
   await page.mouse.move(1000, 800);
-  await expect(page.getByTestId("folder-board")).toHaveCount(1);
+  await expect(page.getByTestId(`project-board-${SHOP}`)).toHaveCount(1);
+  await expect(page.locator(".row-card").filter({ has: page.locator('[data-row-name="terminal"]') }).locator(".state-sign")).toHaveCount(1);
 }
 
 /** Every row drawn: its sign from its name, the ends of its pills and of its time, its numbers. */
