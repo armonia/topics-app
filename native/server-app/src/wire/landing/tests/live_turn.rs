@@ -6,7 +6,7 @@ use super::*;
 /// A card delivered while its turn is still open: offering it to the lander is no
 /// failure, and it lands once the turn is over.
 ///
-/// @covers RUSTSRV-15
+/// @covers RUSTSRV-17
 #[tokio::test(flavor = "multi_thread")]
 async fn the_automatic_land_waits_for_the_open_turn() {
     let folder = Folder::new("live-turn");
@@ -28,7 +28,7 @@ async fn the_automatic_land_waits_for_the_open_turn() {
 
 /// A person's land does not wait: it merges, then cuts the turn and closes its attempt.
 ///
-/// @covers RUSTSRV-15
+/// @covers RUSTSRV-17
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_land_merges_a_card_whose_turn_is_open_and_cuts_it() {
     let folder = Folder::new("live-turn-person");
