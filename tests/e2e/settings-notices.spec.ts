@@ -9,15 +9,13 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { sendToSettings } from "./helpers/settings-section";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
 
 async function openNotifications(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    window.location.hash = "#impostazioni/notifications";
-    window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "settings" } }));
-  });
+  await sendToSettings(page, "notifications");
   await expect(page.getByTestId("notice-sound-classic")).toBeEnabled();
 }
 

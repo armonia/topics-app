@@ -14,6 +14,7 @@ import { goToApp } from "./helpers";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { sendToSettings } from "./helpers/settings-section";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -85,10 +86,7 @@ async function stage(page: Page, hub: boolean): Promise<Stage> {
 }
 
 async function openSystem(page: Page, entry?: string) {
-  await page.evaluate((hash) => {
-    window.location.hash = hash;
-    window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "settings" } }));
-  }, `#impostazioni/system${entry ? `/${entry}` : ""}`);
+  await sendToSettings(page, `system${entry ? `/${entry}` : ""}`);
   await expect(page.getByTestId("settings-section-system")).toBeVisible({ timeout: 15_000 });
 }
 

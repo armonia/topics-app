@@ -4,12 +4,23 @@ import { expect, type Page } from "@playwright/test";
 
 export const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 
+/**
+ * Opens the page at an address. The app listens for the event only after its
+ * first read of the panes: one sent right after the load can land on nobody
+ * (seen on WebKit), so it is sent again until the page shows.
+ */
+export async function sendToSettings(page: Page, place: string) {
+  await expect(async () => {
+    await page.evaluate((hash) => {
+      window.location.hash = hash;
+      window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "settings" } }));
+    }, `#impostazioni/${place}`);
+    await expect(page.getByTestId("settings-pane")).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 export async function openPlace(page: Page, place: string) {
-  await page.evaluate((hash) => {
-    window.location.hash = hash;
-    window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "settings" } }));
-  }, `#impostazioni/${place}`);
-  await expect(page.getByTestId("settings-pane")).toBeVisible();
+  await sendToSettings(page, place);
   await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", place.split("/")[0]!);
 }
 
