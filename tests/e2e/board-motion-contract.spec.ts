@@ -456,12 +456,12 @@ test.describe("board motion contract", () => {
     await page.mouse.move(r.x + 200, r.y + 300);
     await page.mouse.wheel(90, 0);
     const end = await still();
-    const centred = await row.evaluate((el) => {
+    const onColumn = await row.evaluate((el) => {
       const mid = el.getBoundingClientRect().left + el.clientWidth / 2, max = el.scrollWidth - el.clientWidth;
       if (el.scrollLeft < 2 || el.scrollLeft > max - 2) return true;
       return [...el.children].some((c) => { const b = c.getBoundingClientRect(); return Math.abs(b.left + b.width / 2 - mid) < 3; });
     });
-    expect(centred, `the row stopped between two columns, at ${end}`).toBe(true);
+    expect(onColumn, `the row stopped between two columns, at ${end}`).toBe(true);
   });
 
   test("on the phone, the first tap after a drag does not re-snap the row under the finger", async ({ page }) => {
