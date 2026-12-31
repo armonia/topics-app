@@ -5654,7 +5654,6 @@
     ],
     "tests/e2e/board.spec.ts": [
       "altro",
-      "atteso",
       "colonne",
       "dst",
       "mio",
