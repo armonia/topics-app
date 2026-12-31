@@ -206,7 +206,8 @@ async fn read(ctx: &Ctx, tls: bool, req: Request) -> Option<Ask> {
         user_agent: header("user-agent"),
         machine_id: header("x-topics-machine-id"),
         epoch: header("x-topics-primary-epoch"),
-        ip: Some(caller.address.to_string()),
+        // Through the tunnel a loopback peer is the relay on this computer, not who asked.
+        ip: (!(caller.via_tunnel && caller.is_loopback())).then(|| caller.address.to_string()),
         device_id: caller.device.clone(),
         owner: caller.role.map(|_| caller.is_owner()),
         loopback: !caller.via_tunnel && caller.is_loopback(),

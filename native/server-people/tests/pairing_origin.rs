@@ -37,8 +37,6 @@ fn what_is_not_an_address_stays_unknown() {
     read_as("ignota", &["", "   ", "not-an-address", "who.am.i", "1.2.3", "::ffff:"]);
 }
 
-/// The server hands over addresses it has parsed, so none of these arrives today.
-#[ignore = "defect: 10., 127., 192.168. and 169.254. are matched as text, and a wrapped address written in hex reads as public (origin_of in solo/pairing.rs)"]
 #[test]
 fn a_text_that_only_starts_like_an_address_stays_unknown() {
     read_as("ignota", &["10.example.org", "127.example.org", "192.168.example.org", "999.1.1.1"]);

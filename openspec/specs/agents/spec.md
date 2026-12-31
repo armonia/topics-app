@@ -1288,9 +1288,11 @@ The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a
 ### Requirement: PERSON-SIG-01 — Only the controls over the agents are the person's, and no key means the old mark
 
 Reserved to the person is ONLY the direction that concedes or approves, where an agent doing it alone would dodge a review or grant itself a permission. Inventory (the direction that concedes; revoking, switching off, Annulla and an ok on a card not in review stay open to every agent):
-- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled card on (create, `PATCH enabled:true`, on its board or through `/api/scheduled-jobs`), and a scheduled job too while `scheduledDelivery.agentJobs` is `ask`, the default (PERSON-SIG-16); moving that setting from `ask` to `auto`, or setting a new receiver or sending command there (PERSON-SIG-16); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the approval of a card named in a question panel's answer; starting the subscription checkout, only while a key is registered (PERSON-SIG-17).
+- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled card on (create, `PATCH enabled:true`, on its board or through `/api/scheduled-jobs`), and a scheduled job too while `scheduledDelivery.agentJobs` is `ask`, the default (PERSON-SIG-16); moving that setting from `ask` to `auto`, or setting a new receiver or sending command there (PERSON-SIG-16); `delegateSightOk:true` on the board settings; starting the subscription checkout, only while a key is registered (PERSON-SIG-17).
 - (b) agents with an independent signed reviewer: the sight-ok when the board delegates it.
 - (a) everything else, with the agent's own token.
+
+The oks on cards (the sight-ok on a card in review, the approval of a card named in a question panel's answer) are NOT in this inventory: a click from the interface is enough, key registered or not (PERSON-SIG-12). A request carrying an agent credential, or no interface mark, SHALL NOT count as that ok, except the reviewer of (b).
 
 The confirmation of a mail or a Google write (panel or card thread) is NOT in this inventory and SHALL ask for no signature, key registered or not: the click from the interface is enough. A request carrying an agent credential, or no interface mark, SHALL NOT count as that yes (403 on the panel, a plain note in the card thread), and without a yes nothing is sent (OUTBOUND-03).
 
@@ -1300,6 +1302,11 @@ With no key registered, the interface mark alone passes off macOS (web, headless
 - **GIVEN** a key is registered
 - **WHEN** a reserved action carries the interface mark and no signature
 - **THEN** it answers 403, and the same request signed by the app passes
+
+#### Scenario: An ok on a card is one click
+- **GIVEN** a key is registered and a card in review
+- **WHEN** its sight-ok, or an answer that approves it, arrives from the interface with no signature
+- **THEN** it passes, while an agent credential does not
 
 #### Scenario: A send is confirmed with one click
 - **GIVEN** a key is registered and a mail or a Google write waiting for its confirmation
