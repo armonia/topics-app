@@ -254,10 +254,8 @@ test.describe("Versions", () => {
     expect(linked.ok()).toBe(true);
     await openBoard(page);
     await versionCard(page, NEXT).click();
-    // A card that waits is said among the waits too, with what it waits for: its own place is the group.
-    const panel = page.getByTestId("goal-panel");
-    await expect(panel.getByTestId("goal-technical-list")).toContainText(NOTES);
-    await panel.getByTestId("goal-group").getByText(NOTES).click();
+    // The panel names the card twice, among the waits and among the cards to look at: the waits say what it waits for.
+    await page.getByTestId("goal-panel").getByTestId("goal-technical-list").getByText(NOTES).click();
     const drawer = page.getByTestId("task-detail-drawer");
     await expect(drawer.getByTestId("card-chain-before")).toContainText(STUCK);
     await expect(drawer.getByTestId("task-blocked-by-chip")).toHaveCount(0);
