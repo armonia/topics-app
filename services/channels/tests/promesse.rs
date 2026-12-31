@@ -304,3 +304,26 @@ fn a_new_time_moves_the_open_promise_instead_of_adding_one() {
     assert_eq!(due_at(&db), vec![Some(dec10(18, 45))]);
     assert_eq!(logged(&db, "promessa_spostata"), 1);
 }
+
+// 22/12 21:27 and 23/12 23:49 (Discord): two delivery times that never became a deadline, one read as «l'01:00» and one
+// said in the evening for the next morning
+#[test]
+fn a_time_said_in_the_evening_for_the_night_or_the_morning_is_a_deadline() {
+    use chrono::TimeZone;
+    let at = |d: u32, h: u32, m: u32| chrono::Local.with_ymd_and_hms(2026, 12, d, h, m, 0).unwrap().timestamp_millis();
+    for (text, said, due) in [
+        ("Te la consegno qui con il link entro l'01:00.", at(22, 21, 27), at(23, 1, 0)),
+        ("ti porto qui la r50 entro le 9:00.", at(23, 23, 49), at(24, 9, 0)),
+        ("Te la porto qui entro l'una", at(22, 21, 27), at(23, 1, 0)),
+        ("Te la porto qui verso l’1", at(22, 21, 27), at(23, 1, 0)),
+    ] {
+        let db = store::open(":memory:").unwrap();
+        owner_turn(&db, "39333@s.whatsapp.net");
+        jarvis_channels::promises::record_sent(&db, "f", "39333@s.whatsapp.net", None, text, "invio:1", said, said);
+        assert_eq!(due_at(&db), vec![Some(due)], "{text}");
+    }
+    // a time just gone is still no time, evening or not
+    assert_eq!(jarvis_channels::promises::delivery_time("Te la porto qui entro le 23:30", at(23, 23, 49)), None);
+    // «l'8» is a date, not a clock time
+    assert!(!is_promise("Te lo mando entro l'8 gennaio"));
+}

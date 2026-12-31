@@ -13,7 +13,7 @@ export const shown = (target: Locator, timeout: number) => target.waitFor({ stat
 
 /** Visible now, and not dropped while the layout of a new width settles. */
 export async function stays(field: Locator): Promise<boolean> {
-  return (await shown(field, 3_000)) && !(await field.waitFor({ state: "hidden", timeout: 700 }).then(() => true, () => false));
+  return (await shown(field, 1_000)) && !(await field.waitFor({ state: "hidden", timeout: 700 }).then(() => true, () => false));
 }
 
 /**

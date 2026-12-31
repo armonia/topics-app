@@ -1,6 +1,7 @@
 //! `server/routes/topics-ui-state.ts`.
 
-use serde_json::{Map, Value};
+use serde_json::Value;
+use topics_server_core::pane_marks;
 
 use super::js;
 use crate::ports::TopicsPorts;
@@ -78,14 +79,12 @@ pub fn remove_topic_from_ui_state_value(parsed: &mut Value, topic_id: &str, now:
     }
 
     if !removed.is_empty() {
-        if !record.get("tombstones").is_some_and(Value::is_object) {
-            record.insert("tombstones".into(), Value::Object(Map::new()));
+        for pid in &removed {
+            let key = pid.as_ref().map(js::to_string).unwrap_or_else(|| "undefined".into());
+            pane_marks::mark_closed(record, &key, now);
         }
-        if let Some(Value::Object(tombstones)) = record.get_mut("tombstones") {
-            for pid in &removed {
-                let key = pid.as_ref().map(js::to_string).unwrap_or_else(|| "undefined".into());
-                tombstones.insert(key, Value::from(now));
-            }
+        let mut evicted = Vec::new();
+        if let Some(Value::Object(tombstones)) = record.get("tombstones") {
             // Keep the newest ids only.
             let mut ids = js::keys(tombstones);
             if ids.len() > TOMBSTONES_MAX {
@@ -95,10 +94,11 @@ pub fn remove_topic_from_ui_state_value(parsed: &mut Value, topic_id: &str, now:
                     None => 0.0,
                 };
                 ids.sort_by(|a, b| stamp(b).partial_cmp(&stamp(a)).unwrap_or(std::cmp::Ordering::Equal));
-                for id in &ids[TOMBSTONES_MAX..] {
-                    tombstones.shift_remove(id);
-                }
+                evicted = ids.split_off(TOMBSTONES_MAX);
             }
+        }
+        for id in &evicted {
+            pane_marks::retract_close(record, id);
         }
         changed = true;
     }
@@ -107,11 +107,14 @@ pub fn remove_topic_from_ui_state_value(parsed: &mut Value, topic_id: &str, now:
 
 /// The inverse of the stamping above: retracts a topic's close markers.
 pub fn retract_topic_tombstone_from_ui_state_value(parsed: &mut Value, topic_id: &str) -> bool {
-    let Some(Value::Object(tombstones)) = parsed.get_mut("tombstones") else { return false };
+    let Some(record) = parsed.as_object_mut() else { return false };
+    let Some(Value::Object(tombstones)) = record.get("tombstones") else { return false };
     let suffix = format!(":{topic_id}");
-    let before = tombstones.len();
-    tombstones.retain(|key, _| key != topic_id && !key.ends_with(&suffix));
-    tombstones.len() != before
+    let gone: Vec<String> = tombstones.keys().filter(|key| *key == topic_id || key.ends_with(&suffix)).cloned().collect();
+    for key in &gone {
+        pane_marks::retract_close(record, key);
+    }
+    !gone.is_empty()
 }
 
 /// Drops the pin of a project from the sidebar state.
