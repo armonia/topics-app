@@ -204,7 +204,7 @@ describe("rules on values", () => {
       op: "decision",
       held: { measurable: d.int(8) > 0, latestGB: 5, heldGB: d.pick([null, 1, 2.9, 3, 5.2, 20]), coveredMs: 1000 },
       swap: { sustained: d.int(3) === 0, pagesReadBackPerS: null, debtGBPerMin: null, swapPct: null, coveredMs: 0 },
-      floorGB: d.pick([0, 3, 6]), loadPerCore: d.pick([undefined, 0.5, 2, 2.1]), otherRoundRelease: d.pick([null, { at: 0, running: true }, { at: 0, running: false }, { at: 900_000, running: true }]),
+      floorGB: d.pick([0, 3, 6]), loadPerCore: d.pick([undefined, 0.5, 2, 2.1, 3.5]), otherRoundRelease: d.pick([null, { at: 0, running: true }, { at: 0, running: false }, { at: 900_000, running: true }]),
       olderWaiter: d.int(2) === 0, now: d.pick([119_999, 120_000, 1_000_000]), spent: { calmFloor: d.pick([0, 179_999, 180_000]), load: d.pick([0, 1_800_000]), other: d.pick([0, 60_000, 1_800_000]) },
       maxWaitMs: d.pick([60_000, 1_800_000]), sinceBootMs: d.pick([undefined, -1, 0, 599_999, 600_000]),
     }));
