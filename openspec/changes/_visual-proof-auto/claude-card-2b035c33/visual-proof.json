@@ -1,0 +1,12 @@
+[
+ {
+  "component": "client/src/components/Dashboard/PeopleUsageBox.tsx",
+  "widths": {
+   "375": "people-375-light.jpg",
+   "768": "people-768-dark.jpg",
+   "1440": "people-1440-light.jpg",
+   "3440": "people-3440-dark.jpg"
+  },
+  "reference": "The «Who used it» box on a return to the Dashboard with GET /api/usage/people held unanswered: the rows are on screen from the last read, where the box drew a three-line skeleton before. Its look is unchanged."
+ }
+]
