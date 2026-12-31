@@ -15,7 +15,8 @@ import { stopNativeChildrenOf } from "../lib/native-subagents";
 import { releaseHumanHold } from "../lib/human-hold";
 import { recordTurnEnd } from "../providers/turn-end-registry";
 import { cancelled } from "../providers/stop-reason";
-import { dropTakenLine } from "../lib/waiting-messages";
+import { dropHandedOver, dropTakenLine } from "../lib/waiting-messages";
+import { noteSteerHeld } from "../lib/turn-steer";
 
 /** POST /api/chat/abort. */
 export function createChatAbortRoutes(
@@ -151,6 +152,8 @@ export function createChatAbortRoutes(
       // every window before this route's `stream:end`, and must itself say that
       // a person stopped it, or another device drains its queue into the Stop.
       if (cause === "user") ctx.turnLedger?.noteEnd(sessionKey, { stopped: true });
+      // Before anything below ends the turn: its end is what would send them.
+      if (cause === "user") for (const id of dropHandedOver(sessionKey)) noteSteerHeld(sessionKey, id);
       // The registry above is memory, and the server reloads on every save: the
       // durable trace is what keeps the resume sweep from resending a stopped
       // message after the next restart (topic c5d57a41, 24/09). A person's
