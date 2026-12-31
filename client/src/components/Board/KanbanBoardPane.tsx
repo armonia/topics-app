@@ -789,6 +789,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       decideWhen={columnKey === 'review' ? decideWhen : undefined}
       elsewhere={columnKey === 'review' && !lane ? elsewhere : undefined}
       unloaded={status === 'done' && !merged ? doneUnloaded : 0}
+      named={tabsOn}
       onLoadMore={status === 'done' && !merged ? loadOlderDone : undefined}
       paneBoardId={projectId}
       paneSettings={settings}

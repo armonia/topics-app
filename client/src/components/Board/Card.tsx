@@ -193,13 +193,15 @@ export type ColumnProps = {
   inLane?: boolean;
   /** Every card of the column, the ones drawn inside a version included (`columnTotals`); absent = the cards at hand. */
   total?: number;
+  /** The row over the columns already names this one with its number (`ColumnTabs`, a phone). */
+  named?: boolean;
   /** Done cards the capped read left on the server (`unloadedDone.ts`): counted as hidden. */
   unloaded?: number;
   /** Asks the server for the next page of those cards. */
   onLoadMore?: () => void;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, dropId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, total, unloaded = 0, lead, decideWhen, onLoadMore, elsewhere, foldEmpty = false }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, dropId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, total, unloaded = 0, lead, decideWhen, onLoadMore, elsewhere, foldEmpty = false, named = false }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -398,6 +400,8 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, dropId, label, t
   );
   // A column that scrolls on its own: its cards go behind its head and on behind the bar.
   const ownScroll = layout !== 'list' && !inLane;
+  // Said once on a phone: the head stays for a screen reader. In progress keeps it, there it says what holds the agents.
+  const quiet = named && status !== 'in_progress';
   const notes = <>
       {status === 'in_progress' && !archived && <CheckQueueChip />}
       {/* HUBBR-20: how many of this column a provider's wall holds, and until when. */}
@@ -415,9 +419,10 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, dropId, label, t
       data-drop-active={isOver ? 'into' : undefined}
       data-lane-column={inLane || undefined}
       data-empty={allTasks.length === 0 && !draft && !lead ? 'true' : undefined} data-slim={slim || undefined}
+      style={quiet ? { '--head-h': '0rem' } as React.CSSProperties : undefined}
       className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${ownScroll ? 'under-chrome-column' : ''} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
     >
-      <div className={`flex items-center justify-between px-3 ${ownScroll ? `h-9 shrink-0 ${bare ? 'relative z-2' : 'under-chrome-column-head'}` : 'py-2'}`}>
+      <div className={quiet ? 'sr-only' : `flex items-center justify-between px-3 ${ownScroll ? `h-9 shrink-0 ${bare ? 'relative z-2' : 'under-chrome-column-head'}` : 'py-2'}`}>
         <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
           <StatusIcon status={status} />
           {label ?? STATUS_LABEL[status]}
