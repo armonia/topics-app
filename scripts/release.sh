@@ -269,7 +269,8 @@ warm_indexes() { # warm_indexes <sha>
   fi
 }
 
-rust_on() { [ "$(cat "${TOPICS_HOME:-$HOME/.topics}/server-engine" 2>/dev/null)" = rust ]; }
+# A release with the sources of the server needs the program built from them.
+has_server() { [ -d "$RELEASES/$1/server-rs" ]; }
 server_program() { # server_program <command> <args...>
   local bun; bun=$("$(dirname "$0")/pinned-bun.sh" 2>/dev/null || command -v bun)
   "$bun" "$(dirname "$0")/server-program.ts" "$@"
@@ -280,7 +281,7 @@ cmd_switch() {
   sha=$(resolve_sha "${1:?usage: release.sh switch <sha>}") || die 2 "rev sconosciuta: $1"
   ready "$sha" || die 4 "${sha:0:10} non e' una release pronta: prima release.sh build"
   cur=$(link_target current)
-  if rust_on; then
+  if has_server "$sha"; then
     local program
     program=$(server_program ensure "$REPO" "$sha") || {
       say "WAITING, ${sha:0:10} not switched on (current stays on ${cur:0:10}): $program"
@@ -340,6 +341,8 @@ cmd_prune() {
     [ -d "$RELEASES/$s" ] && [ ! -L "$RELEASES/$s" ] || continue
     [ "$s" = "$cur" ] || [ "$s" = "$prev" ] && continue
     in_use "$s" && { say "tengo ${s:0:10}: un processo vivo gira da li'"; continue; }
+    # The way back of the server starts on the folder its program was healthy on.
+    grep -qF "$RELEASES/$s" "${TOPICS_HOME:-$HOME/.topics}/server-engine-healthy" 2>/dev/null && continue
     if ready "$s"; then
       n=$((n + 1)); [ "$n" -le "$keep" ] && continue
     elif [ -z "$(find "$RELEASES/$s" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
@@ -347,7 +350,7 @@ cmd_prune() {
     fi
     remove_release "$s" && say "tolta ${s:0:10}"
   done
-  if rust_on; then server_program prune "$REPO" "$RELEASES" >>"$LOG" 2>&1; fi
+  if [ -d "$RELEASES/$cur/server-rs" ]; then server_program prune "$REPO" "$RELEASES" >>"$LOG" 2>&1; fi
   return 0
 }
 

@@ -160,7 +160,7 @@ pub fn refuse_newer_checkout(root: &Path) -> Result<(), Error> {
         return Ok(());
     }
     Err(format!(
-        "refusing to start: {} has {} migration(s) this binary does not embed ({}). Build the Rust server from this checkout, or go back to Bun (bun run server:bun)",
+        "refusing to start: {} has {} migration(s) this binary does not embed ({}). Build the Rust server from this checkout, or run the program of an earlier version on its own checkout",
         root.display(),
         unknown.len(),
         unknown.join(", ")
