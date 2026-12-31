@@ -399,8 +399,9 @@ pastiglie erano l'unica via d'accesso, questa riga no — le stesse persone, e
 anche quelle non connesse, stanno nel Profilo, che il menu della card apre.
 
 **LA CARD È L'UNICA PORTA.** SHALL portare la faccia, il NOME SENZA COGNOME e il
-CONSUMO di Topics (memoria, CPU, fluidità), più quanti agenti lavorano. Un fatto
-sta in un posto solo: la card NON SHALL portare i problemi del Sistema (sono righe
+CONSUMO di Topics (memoria, CPU, fluidità), e nessun altro numero. Un fatto
+sta in un posto solo: la card NON SHALL portare quanti agenti lavorano (è sul tasto
+Agenti), quante cose aspettano (è sulla campanella), i problemi del Sistema (sono righe
 della campanella, HUBBR-06), le quote, il carico del Mac (è nel menu) né una spia
 di collegamento (SIDEBAR-STATUS-01). Il numero della memoria SHALL portare con
 un clic a Processi, dove si legge cosa pesa, e il suo tooltip SHALL dirlo; il
@@ -899,11 +900,10 @@ i task in memoria) SHALL essere leggibile in quel livello, e cio' che e' piu'
 grande di una schermata SHALL scendere di un livello ancora invece di allungare
 il primo: la macchina in se' (processi, dischi, il server) e' l'esempio.
 
-Il pulsante che apre il menu SHALL portare, gia' a menu chiuso, il numero degli
-agenti che stanno lavorando, come pastiglia numerica dello stesso stile dei badge
-di notifica. Quel numero e la lista SHALL venire dalla STESSA derivazione: un
-badge che conta con una regola sua e' un badge che un giorno dice due mentre la
-lista ne mostra tre, e chi guarda crede al badge.
+Il pulsante che apre il menu NON SHALL portare un numero: accanto a un nome si
+legge come qualcosa che riguarda la persona. Quanti agenti lavorano SHALL dirlo il
+tasto Agenti in cima alla colonna; il suggerimento del pulsante e la coda di
+«Agenti e lavori» SHALL contare le righe che quel livello elenca.
 
 #### Scenario: un gruppo con sottolivello
 - **GIVEN** un desktop col menu della card aperto
@@ -922,9 +922,8 @@ lista ne mostra tre, e chi guarda crede al badge.
 
 #### Scenario: due agenti al lavoro
 - **GIVEN** due sessioni che stanno rispondendo
-- **THEN** il pulsante in fondo alla colonna SHALL mostrare 2 a menu chiuso
+- **THEN** il tasto Agenti SHALL mostrare 2 e il pulsante in fondo alla colonna nessun numero
 - **AND** il livello degli agenti SHALL elencare quelle due sessioni
-- **AND** il numero sul pulsante SHALL essere esattamente quante righe elenca
 
 #### Scenario: le prestazioni non si aprono dentro
 - **GIVEN** un desktop col menu della card aperto

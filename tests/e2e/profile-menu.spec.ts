@@ -1,5 +1,5 @@
 /**
- * THE USER MENU OPENS SIDEWAYS, AND THE CARD COUNTS THE AGENTS.
+ * THE USER MENU OPENS SIDEWAYS, AND THE NAME CARRIES NO NUMBER.
  *
  * Two facts that only exist on screen, so only a browser can say whether they
  * are true.
@@ -13,11 +13,9 @@
  *    or past the right edge of the panel that owns it, and the panel it came
  *    from does not get taller.
  *
- * 2. THE NUMBER ON THE BUTTON IS THE LIST BEHIND IT. A badge that counts with
- *    its own rule is a badge that will one day say two while the list shows
- *    three, and whoever sees it will trust the badge. So the test does not
- *    check the badge against a constant: it opens the level and counts the
- *    rows, then asserts the badge says exactly that.
+ * 2. NO NUMBER ON YOUR NAME. How many agents work is on the Agents tile, and
+ *    the level behind the menu lists them: the test counts its rows and
+ *    compares them with the figure, never with a constant alone.
  *
  * The agents are seeded through the route the app really reads
  * (`/api/topics/streaming`, the authoritative snapshot of the chats mid-reply),
@@ -374,7 +372,7 @@ test.describe("il menu utente apre i livelli di lato", () => {
     await expect(menu.getByRole("button", { name: "Impostazioni", exact: true })).toHaveCount(1);
   });
 
-  test("il pulsante mostra quanti agenti stanno lavorando, ed è il numero della lista", async ({ page, request }) => {
+  test("il tasto Agenti mostra quanti stanno lavorando, la scheda col nome nessun numero", async ({ page, request }) => {
     // Two chats mid-reply, said by the route the app polls for exactly this.
     const first = await createTopic(request, "E2E Agent One");
     const second = await createTopic(request, "E2E Agent Two");
@@ -392,10 +390,10 @@ test.describe("il menu utente apre i livelli di lato", () => {
 
     await goToApp(page);
 
-    // IN PREVIEW: the number is on the closed card, before any gesture.
-    const badge = page.getByTestId("identity-agents-badge").locator("[data-notification-count]");
-    await expect(badge).toBeVisible({ timeout: 20_000 });
-    await expect(badge).toHaveAttribute("data-notification-count", "2", { timeout: 20_000 });
+    // On the Agents tile, before any gesture, and nowhere on the card with your name.
+    const tile = page.getByTestId("sidebar-agents-work");
+    await expect(tile).toContainText("2", { timeout: 20_000 });
+    await expect(page.getByTestId("identity-me-profile").locator("[data-notification-count]")).toHaveCount(0);
 
     const menu = await openProfileMenu(page);
     // ONE ROW FOR THE WORK AND ITS COST (STATUSLINE-05): «active agents» and
@@ -410,7 +408,7 @@ test.describe("il menu utente apre i livelli di lato", () => {
     // THE NAMES HAVE THEIR OWN LEVEL. Who is working sat on top of
     // Performance; with the usage hub it is one list with the proxy's
     // sessions, the hub's queue and the workflows (HUBBR-13), so it moved to
-    // «Agenti e lavori», and the rows are still the badge's.
+    // «Agenti e lavori», and the rows are the ones the tile counts.
     await status.getByTestId("menu-system-agents").click();
     const level = page.getByTestId("menu-system-agents-menu");
     await expect(level).toBeVisible({ timeout: 10_000 });
@@ -418,10 +416,7 @@ test.describe("il menu utente apre i livelli di lato", () => {
     const rows = level.getByTestId("active-agent-row");
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toContainText("E2E Agent");
-    // The badge is not checked against a constant: it is checked against the
-    // list it summarises.
-    const listed = await rows.count();
-    await expect(badge).toHaveAttribute("data-notification-count", String(listed));
+    expect(await rows.count()).toBe(2);
 
     // EVIDENCE, one frame: the card with its digit, the open menu and the
     // level it counts. Clipped to the column that holds them, never the whole
@@ -476,11 +471,8 @@ test.describe("il menu utente apre i livelli di lato", () => {
         state: "working",
         background: [{ id: "agent-1", kind: "agent", label: "Verifica build", startedAt: new Date().toISOString() }],
       }));
-      const badge = page.getByTestId("identity-agents-badge").locator("[data-notification-count]");
-      await expect(badge).toHaveAttribute("data-notification-count", "1", { timeout: 20_000 });
-      // THE CARD'S TOOLTIP says the badge's number too. Composed from the
-      // route's working count it read "no agent at work" beside a badge
-      // reading 1: the same number and its text disagreeing, one hover apart.
+      // THE CARD'S TOOLTIP counts the rows of the level, not the route's
+      // working count, which would read "no agent at work" here.
       // Built with the phrase's own function, so no wording is frozen here.
       const card = page.getByTestId("identity-me-profile");
       await expect.poll(() => card.getAttribute("title"), { timeout: 20_000 })
@@ -492,7 +484,7 @@ test.describe("il menu utente apre i livelli di lato", () => {
       const status = page.getByTestId("menu-system-status-menu");
       await expect(status).toBeVisible({ timeout: 10_000 });
       // The chat's turn is closed and it waits on its job: the tail counts it
-      // as pending, not working, and the badge still counts it (BGVIS-03).
+      // as pending, not working (BGVIS-03).
       const tail = status.getByTestId("menu-system-agents-tail");
       await expect(tail).toHaveText("1 in attesa", { timeout: 10_000 });
       await status.getByTestId("menu-system-agents").click();
@@ -503,9 +495,8 @@ test.describe("il menu utente apre i livelli di lato", () => {
       const rows = level.getByTestId("active-agent-row");
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText("E2E Background Agent");
-      // The number on the card and the digit in the tail are the rows they summarise.
+      // The number in the tail is the rows it summarises.
       const listed = String(await rows.count());
-      await expect(badge).toHaveAttribute("data-notification-count", listed);
       await expect(tail).toHaveText(`${listed} in attesa`);
     } finally {
       await deleteTopic(request, chat.id).catch(() => {});

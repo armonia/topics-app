@@ -309,6 +309,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
       {menu && (
         <ContextMenuPortal
           open
+          width="row"
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}

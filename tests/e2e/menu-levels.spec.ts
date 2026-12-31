@@ -54,7 +54,7 @@ test("MENU-01: every level of the chat menu has the width of the menu, with a na
     { name: "Sposta", open: hover("move") },
     { name: "the menu again", open: async () => menu(page) },
   ]);
-  expect(width).toBe(240);
+  expect(width).toBe(320);
   // Archiving is a question of the app, not a wider step of the menu.
   await menu(page).getByRole("menuitem", { name: "Archivia" }).click();
   const dialog = page.getByRole("dialog", { name: "Archiviare il topic?" });

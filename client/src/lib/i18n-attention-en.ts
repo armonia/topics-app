@@ -126,8 +126,6 @@ const ATTENTION_EN: Dict = {
   'bell.time.min': '{n} min',
   'bell.time.yesterday': 'yesterday',
   'inbox.button.total': 'To look at: {n}',
-  'sidebar.profileDoorWaits': '{n} waiting for you',
-  'sidebar.profileDoorOther': '{n} more to look at',
   'bell.action.answer': 'Answer',
   'bell.action.openPlan': 'Open the plan',
   'bell.action.openCard': 'Open the card',

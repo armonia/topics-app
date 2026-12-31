@@ -41,7 +41,7 @@ function MenuHeaderBody({ header }: { header: MenuHeaderModel }) {
  * `onClose`. An optional `header` (avatar, name, a line under it) sits above
  * the items.
  */
-export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align = 'left', side = 'below', id, className }: {
+export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align = 'left', side = 'below', width = 'menu', id, className }: {
   items: MenuItemModel[];
   header?: MenuHeaderModel;
   onSelect: (id: string) => void;
@@ -53,6 +53,8 @@ export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align 
   align?: 'left' | 'right';
   /** Whether the anchored menu hangs under its parent or stands over it. */
   side?: 'below' | 'above';
+  /** A role of the one scale (`MENU_WIDTH`). */
+  width?: 'menu' | 'row';
   id?: string;
   className?: string;
 }) {
@@ -80,8 +82,8 @@ export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align 
         tabIndex={-1}
         onKeyDown={onKeyDown}
         style={{
-          width: menuWidthCss('menu'),
-          ...(atPoint && { left: `min(${x}px, calc(100vw - ${MENU_WIDTH.menu + POPOVER_MARGIN}px))`, top: y, maxHeight: `calc(100dvh - ${y}px - 8px)` }),
+          width: menuWidthCss(width),
+          ...(atPoint && { left: `min(${x}px, calc(100vw - ${MENU_WIDTH[width] + POPOVER_MARGIN}px))`, top: y, maxHeight: `calc(100dvh - ${y}px - 8px)` }),
         }}
         className={clsx(
           FLOAT_SURFACE, LAYER_FLOAT,
