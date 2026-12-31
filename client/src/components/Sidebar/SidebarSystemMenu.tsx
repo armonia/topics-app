@@ -1,10 +1,10 @@
 import { ageText } from '../../../../shared/duration';
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { Activity, Bot, Cpu, Tag } from 'lucide-react';
+import { Activity, Bot, LifeBuoy, ShieldCheck } from 'lucide-react';
 import { getVersion, relaunch, reloadAllWindows } from '@/lib/shell/app';
 import { isDesktop } from '@/lib/shell';
 import { STATUS_INK } from '@/lib/statusVisual';
+import { WARNING_TEXT } from '@/lib/popoverStyles';
 import { useSystemStatus } from '@/hooks/useSystemStatus';
 import { usePerfMetrics } from '@/hooks/usePerfMetrics';
 import { useFps, useFpsActive } from '@/lib/fpsMonitor';
@@ -16,15 +16,15 @@ import { useServiceWorkerUpdate } from '@/hooks/useServiceWorkerUpdate';
 
 import { useLoad } from '@/state/systemLoad';
 import { useT } from '@/hooks/useT';
-import { LoadFigureChips } from './UserBarFigures';
+import { MemoryFigureChip } from './UserBarFigures';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { refreshGateWaits, useGateWaits } from '../../state/gateWaits';
-import { WorkSignals } from './AgentLines';
 import { PerfSection } from './PerfSection';
-import { VersionChip } from './VersionChip';
+import { LiveTerminalsLevel } from '../Shared/LiveTerminalsLevel';
+import { FirstRunRow, SupportRow } from './IdentityMenuItems';
+import { SystemMenuItem, SystemProblemCount } from './SystemMenuItem';
 import { bundleDrift } from './bundleDrift';
 import { reportLoadFailure } from '@/lib/chunkReloadGuard';
-import type { WorkSignal } from './workSignals';
 import { apiFetch } from '../../lib/shell/net';
 import { useHubEverRead, useHubLive } from '@/state/hubLive';
 import { useActiveAgentRows } from '@/state/signals';
@@ -145,25 +145,17 @@ export interface SidebarSystemMenuProps {
    *  that owns this menu has already decided, and deciding twice is how the
    *  trigger and its panel end up sized for two different hands. */
   isMobile?: boolean;
-  /** The two digits of the row's tail, picked by `workSignals`: the agents at
-   *  work (the card badge's number, from the rows this row's level lists) and
-   *  the installation's open chats. They ride on the same row as the
-   *  machine's numbers because «who is working» and «what it costs» are one
-   *  question at two zooms. */
-  signals?: WorkSignal[];
+  /** Whether the terminals running on the computer are listed (`showLiveTerminals`). */
+  terminals?: boolean;
   /** Closes the menu that hosts this one: a row that opens a pane leaves the menu. */
   onNavigate?: () => void;
   /** A level asked for by a door (the palette, HUBBR-19): System opens on it. */
   openLevel?: UserMenuLevel | null;
-  /** Rows the host puts between that level and the version, which stays last
-   *  (the desktop menu: the devices). */
+  /** Rows the host puts between System and the last row (the devices). */
   beforeVersion?: ReactNode;
-  /** Where the version row is drawn, when the host pins it below its scrolling
-   *  body (the desktop menu): the body scrolls, the last row stays in sight. */
-  versionHost?: HTMLElement | null;
 }
 
-export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals = [], onNavigate, openLevel = null, beforeVersion, versionHost = null }: SidebarSystemMenuProps) {
+export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, terminals = true, onNavigate, openLevel = null, beforeVersion }: SidebarSystemMenuProps) {
   const tr = useT();
   // The machine's Processes read the usage hub: without it the row does not exist (HUBBR-04).
   const hubPresent = useHubEverRead();
@@ -303,41 +295,37 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
     void reloadAllWindows();
   };
 
-  const versionRow = (
-    <>
-      {/* THE VERSION OPENS SIDEWAYS TOO. It used to be a chip carrying its own
-          popover, which landed ON TOP of the menu it was opened from: the one
-          row of this panel that answered somewhere else. The chip stays as the
-          tail (the number, the drift dot, the «dev» badge are read without
-          opening anything) and the row is the trigger. */}
-      <SubmenuItem
-        icon={Tag}
-        label={tr('statusBar.version.title')}
-        testId="menu-version"
-        className="p-3 space-y-3"
-        onOpenChange={setMostraVersione}
-        tail={
-          <span className="flex flex-shrink-0 items-center gap-1.5 text-compact tabular-nums">
-            {updateAvailable && (
-              <span data-testid="menu-version-update-dot" title={tr('statusBar.updateAvailable')} className="h-1.5 w-1.5 rounded-full bg-primary" />
-            )}
-            <VersionChip
-              appVersion={version}
-              shellVersion={versioneGuscio}
-              drift={drift}
-              devInstall={devInstall}
-              hmrAge={isDev && lastChange ? changeAge(lastChange) : undefined}
-              desktop={isDesktop}
-            />
-          </span>
-        }
-      >
+  const helpRow = (
+    // One fact in the tail: the update that waits, or the number that runs. A
+    // bundle behind its server says so with the colour, and the level in words.
+    <SubmenuItem
+      icon={LifeBuoy}
+      label={tr('userBar.help')}
+      testId="menu-version"
+      onOpenChange={setMostraVersione}
+      tail={
+        <span
+          data-testid="menu-version-tail"
+          data-version-anchor
+          data-update={updateAvailable || undefined}
+          className={`flex-shrink-0 tabular-nums ${updateAvailable ? 'text-primary' : drift ? WARNING_TEXT : 'text-app-text-secondary'}`}
+        >
+          {updateAvailable ? tr('userBar.updateReady') : `v${version}`}
+        </span>
+      }
+    >
+      <div className="py-1">
+        <FirstRunRow onClose={() => onNavigate?.()} />
+        <SupportRow onClose={() => onNavigate?.()} />
+      </div>
+      <div className="border-t border-app-border p-3">
         <Suspense fallback={<div className="min-h-24 text-mini text-app-text-muted">{tr('common.loading')}</div>}>
           <VersionPanel
             appVersion={version}
             shellVersion={versioneGuscio}
             drift={drift}
-            isDev={isDev}
+            devInstall={devInstall}
+            hmrAge={isDev && lastChange ? changeAge(lastChange) : undefined}
             buildDate={typeof __BUILD_TIME__ !== 'undefined' && __BUILD_TIME__ ? formatBuildDate(__BUILD_TIME__) : ''}
             buildSha={typeof __BUILD_SHA__ !== 'undefined' ? __BUILD_SHA__ : ''}
             onOpenChangelog={() => { setMostraVersione(false); onOpenChangelog(version); }}
@@ -350,59 +338,27 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
             }}
           />
         </Suspense>
-      </SubmenuItem>
-    </>
+      </div>
+    </SubmenuItem>
   );
 
   return (
     <div data-testid="sidebar-system-menu">
-      {/* ONE ROW FOR THE WORK AND ITS COST, and a LEVEL, not an accordion.
-          «Active agents» and «performance» were two rows one above the other,
-          and they are the same question at two zooms: who is working, and what
-          the machine is paying for it. The accordion under this row pushed the
-          version and the restart down the panel every time it opened. */}
-      {/* NAMED FOR WHAT IT HOLDS (18/12). It was «Sistema», the same word as
-          the System page's door, and two rows with one name are a coin toss.
-          Now «Activity» (`userBar.activity`), as the Mac's Activity Monitor:
-          what is running (agents, processes) and what it costs, with the
-          performance detail one level in. One word, so the row stays one line
-          with its tail at 288. */}
+      {/* SYSTEM: how the agents' ground is, who works, what it costs, what runs.
+          The row says the one thing that asks for a hand, the problems found;
+          every other figure is on the row of the level it is about. */}
       <SubmenuItem
-        icon={Cpu}
-        label={tr('userBar.activity')}
+        icon={ShieldCheck}
+        label={tr('system.row')}
         testId="menu-system-status"
         defaultOpen={openLevel === 'agents' || openLevel === 'performance'}
-        // The tallest level of the menu: the names of what is running, then
-        // the numbers. On a short window the two together are more than the
-        // screen, and the placement can only move a panel, not shrink it.
+        // On a short window the level is taller than the screen, and the
+        // placement can only move a panel, not shrink it.
         className="max-h-[min(78vh,560px)] overflow-y-auto"
         onOpenChange={setMostraStato}
-        tail={
-          <>
-            <WorkSignals signals={signals} />
-            {/* ALWAYS RENDERED, numbers or not: this span is what carries the
-                tooltip, and a host that appears only once a sample has landed
-                is a tooltip that is missing exactly when somebody opens the
-                menu to find out why nothing is being measured.
-                `mouseenter`/`focus` rather than hover styling because it lives
-                inside a <button>: the button is the thing that gets hovered,
-                this is the thing that has to notice. */}
-            <span
-              data-testid="metrics-total"
-              title={usageTitle}
-              onMouseEnter={showInventory}
-              onFocus={showInventory}
-              className="flex flex-shrink-0 items-center gap-1.5 text-app-text-secondary tabular-nums"
-            >
-              {/* No Mac load here (18/12): it is the first line of the
-                  performance level, and the row has to stay on one line. */}
-              {/* The card's own chips: same icons, same sentences (as the
-                  accessible names; the tooltip here is the inventory's). */}
-              <LoadFigureChips load={load} labelled={false} />
-            </span>
-          </>
-        }
+        tail={<SystemProblemCount testId="menu-system-problems" />}
       >
+        <SystemMenuItem testId="menu-system-health" label={tr('system.rowHealth')} isMobile={isMobile} onNavigate={onNavigate} />
         {/* PERFORMANCE, ONE BRANCH: what the work costs in megabytes and
             frames. Who is working has its own level right below
             («Agenti e lavori»): the branches answer the questions this level
@@ -415,6 +371,19 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           defaultOpen={openLevel === 'performance'}
           width="panel"
           className="max-h-[min(78vh,560px)] overflow-y-auto"
+          tail={
+            // Always rendered: it carries the tooltip that says why a number is
+            // missing. `mouseenter` and `focus`, because it is inside a button.
+            <span
+              data-testid="metrics-total"
+              title={usageTitle}
+              onMouseEnter={showInventory}
+              onFocus={showInventory}
+              className="flex flex-shrink-0 items-center text-app-text-secondary tabular-nums"
+            >
+              <MemoryFigureChip load={load} />
+            </span>
+          }
         >
           <PerfSection />
           <Suspense fallback={null}>
@@ -451,9 +420,9 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
             </span>
           ) : atWork > 0 || pendingN > 0 ? (
             <span data-testid="menu-system-agents-tail" className="flex-shrink-0 text-app-text-secondary tabular-nums">
-              {atWork > 0 && tr('agentsJobs.tail.working', { n: atWork })}
-              {atWork > 0 && pendingN > 0 && ' · '}
-              {pendingN > 0 && <span className={STATUS_INK.pending}>{tr('agentsJobs.tail.pending', { n: pendingN })}</span>}
+              {atWork > 0
+                ? tr('agentsJobs.tail.working', { n: atWork })
+                : <span className={STATUS_INK.pending}>{tr('agentsJobs.tail.pending', { n: pendingN })}</span>}
             </span>
           ) : undefined}
         >
@@ -461,6 +430,9 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
             <AgentsJobsLevel onNavigate={onNavigate} />
           </Suspense>
         </SubmenuItem>
+
+        {/* EVERY TERMINAL RUNNING ON THE COMPUTER, outside Topics too. */}
+        {terminals && <LiveTerminalsLevel onClose={() => onNavigate?.()} />}
 
         {/* The usage per project lives in the Dashboard now, opened from the
             usage row in the menu with your name (HUBBR-12): kept here too it
@@ -479,7 +451,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
 
       {beforeVersion}
 
-      {versionHost ? createPortal(versionRow, versionHost) : versionRow}
+      {helpRow}
 
     </div>
   );

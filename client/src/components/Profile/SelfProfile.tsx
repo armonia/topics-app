@@ -1,5 +1,5 @@
 import '../../lib/i18n-settings-words';
-import { Globe2, ShieldCheck, UserPlus } from 'lucide-react';
+import { Building2, Globe2, ShieldCheck, UserPlus, Users } from 'lucide-react';
 import { useT } from '@/hooks/useT';
 import type { PersonSummary } from '@/lib/api';
 import { ProfileHeader, ProfileTopicsStats } from './ProfileHeader';
@@ -50,9 +50,14 @@ import { useSelf } from './useSelf';
 /** The panels the profile can open on itself. `null` is the page alone. */
 export type ProfilePanel = 'followers' | 'following' | 'friends' | 'privacy' | 'people' | 'outside' | null;
 
-export function SelfProfile({ open, onOpen }: {
+/** A door beside the two counters, in their own shape. */
+const DOOR = 'inline-flex items-center gap-1 rounded px-1 py-0.5 text-prose text-app-text-secondary hover:bg-app-hover hover:text-app-text coarse:min-h-11';
+
+export function SelfProfile({ open, onOpen, onOpenOrganizations }: {
   open: ProfilePanel;
   onOpen: (panel: ProfilePanel) => void;
+  /** The organizations are a page of this pane, not a dropdown of the profile. */
+  onOpenOrganizations: () => void;
 }) {
   const t = useT();
   const { me, directory, ready, error, reload, update } = useSelf();
@@ -122,12 +127,20 @@ export function SelfProfile({ open, onOpen }: {
         afterCounters={
           <>
             <span className="text-app-text-tertiary">·</span>
+            <button type="button" onClick={toggle('friends')} aria-expanded={open === 'friends'} data-testid="profile-friends-open" className={DOOR}>
+              <Users size={13} />
+              {t('profile.friend.mine')}
+            </button>
+            <button type="button" onClick={onOpenOrganizations} data-testid="profile-organizations-open" className={DOOR}>
+              <Building2 size={13} />
+              {t('profile.organizations')}
+            </button>
             <button
               type="button"
               onClick={toggle('people')}
               aria-expanded={open === 'people'}
               data-testid="profile-people-open"
-              className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-prose text-app-text-secondary hover:bg-app-hover hover:text-app-text coarse:min-h-11"
+              className={DOOR}
             >
               <UserPlus size={13} />
               {t('profile.people')}
@@ -183,8 +196,7 @@ export function SelfProfile({ open, onOpen }: {
               <PeopleList people={others} emptyText={t('profile.people.empty')} testId="list-people" />
             )}
             {/* Friendship is asked and answered, so it is the one panel with
-                more than a list inside: it is opened by the sidebar link that
-                reads "manage friends", never by a counter. */}
+                more than a list inside. */}
             {open === 'friends' && <FriendsTab />}
             {open === 'followers' && (
               <PeopleList

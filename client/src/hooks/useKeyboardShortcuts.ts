@@ -26,7 +26,7 @@ import type { UtilityPanelType } from '../state/pane/adapters/utilityPanelId';
 import { isDesktop, isTauri } from '../lib/shell';
 import { reloadAllWindows } from '../lib/shell/app';
 import { hasOpenModalSurface } from '../lib/modalSurface';
-import { openUserMenu } from '../lib/openUserMenu';
+import { openSettings } from '../components/SettingsPage/settingsNav';
 import { leaveRenameField } from '../state/inlineRename';
 import type { Topic } from '../types';
 import { undo as undoUndo, redo as undoRedo, isTextInputFocused, isRawKeySurfaceFocused } from '../contexts/UndoContext';
@@ -629,8 +629,8 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
 
       // ⌘, — Settings, as on every macOS app. The command palette announced it
       // next to "Settings" (ActionPill shortcut="⌘,") long before anybody
-      // listened for it. Every setting is a level of the user menu now, so the
-      // shortcut opens the menu, with its first row focused (USERMENU-06).
+      // listened for it. It opens the Settings page, as its row in the user
+      // menu says (USERMENU-06).
       //
       // `isMod` is `metaKey || ctrlKey`, so Ctrl+, lands here too, and on
       // Windows that is the ONLY way in: `metaKey` is always false there. The
@@ -643,7 +643,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
       // nothing to yield to.
       if (isMod && !e.shiftKey && e.key === ',' && (e.metaKey || !isRawKeySurfaceFocused(e.target))) {
         e.preventDefault();
-        openUserMenu();
+        openSettings();
         return;
       }
 

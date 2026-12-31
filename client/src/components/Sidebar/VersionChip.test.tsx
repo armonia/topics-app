@@ -41,9 +41,7 @@ describe('the version chip on a development machine', () => {
     expect(html).toContain('2.2.179');
   });
 
-  test('the two facts are readable without opening the popover', () => {
-    // The badge is a sibling of the button, not a child of the panel: nothing
-    // has to be clicked or hovered for the second number to exist on screen.
+  test('the two facts stand side by side at the head of the level', () => {
     expect(html).toContain('data-testid="version-install-badge"');
     expect(html).toContain('dev');
   });
@@ -83,9 +81,11 @@ describe('whoever hosts the chip really feeds it both facts', () => {
   // every screen. Reading the old file would have left two assertions that
   // cannot fail, on a file with no chip in it.
   const HOST = readFileSync(join(import.meta.dir, 'SidebarSystemMenu.tsx'), 'utf8');
+  const PANEL = readFileSync(join(import.meta.dir, 'VersionPanel.tsx'), 'utf8');
 
   test('the shell version read through the bridge reaches the chip', () => {
     expect(HOST).toContain('shellVersion={versioneGuscio}');
+    expect(PANEL).toContain('shellVersion={shellVersion}');
     expect(HOST).toContain('getVersion()');
   });
 
@@ -94,6 +94,7 @@ describe('whoever hosts the chip really feeds it both facts', () => {
     // bundle: on the machine that builds Topics only `devReload` is true.
     expect(HOST).toContain('devInstall={devInstall}');
     expect(HOST).toContain('devReload');
+    expect(PANEL).toContain('devInstall={devInstall}');
   });
 });
 

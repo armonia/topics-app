@@ -1,6 +1,6 @@
 /**
- * VersionChip - the number at the bottom right of the sidebar, and everything
- * it has to admit about itself.
+ * VersionChip - the version at the head of the version's level, and everything
+ * it has to admit about itself. The menu's row says the number alone.
  *
  * THREE NUMBERS LIVE ON A DEVELOPMENT MACHINE, all of them true at once: the
  * installed native shell (what the updater replaces), the client bundle in
@@ -15,13 +15,6 @@
  * screen: a badge beside it names the shell version when the two disagree, and
  * says "dev" when this is a development install, where the shell is precisely
  * the piece that does not arrive on its own.
- *
- * IT IS NOT A BUTTON ANY MORE. It used to carry its own popover, which opened
- * ON TOP of the menu the chip lives in; the row around it is the trigger now
- * (`SidebarSystemMenu`, a submenu level like every other nested thing in that
- * menu), and a button inside a button is invalid HTML the browser takes apart
- * on its own. What is left here is what the chip was always for: the number,
- * the stale-bundle dot and the «dev» badge, READ without opening anything.
  *
  * It lives in its own file so the divergence can be MOUNTED in a unit test.
  * `SidebarStatusBar` pulls in the perf metrics, the system status, the shell
@@ -77,7 +70,7 @@ export function VersionChip({
           AND NO PILL WHEN THE LEVEL OPENS: that was the open state of the
           chip as a trigger. The row is the trigger now and carries the hover,
           so a pill inside it drew one row highlighted twice. */}
-      <span data-version-anchor className="text-app-text-muted">
+      <span data-testid="version-chip" className="text-compact tabular-nums text-app-text-secondary">
         v{appVersion}
         {/* A stale bundle gets a mark, not a banner: the number is read
             many times a day and the drift is rare, so it costs one dot

@@ -1,13 +1,9 @@
 /**
- * «SISTEMA» IN THE USER MENU: the door to the agents' system page, with the
- * number of problems the health check found in its tail (nothing when there
- * are none, amber for warnings, red as soon as one is an error).
- *
- * It was a row of its own at the foot of the column, above the user card. On
- * 18/12 it moved in here (asked: merge the System button into the user's
- * dropdown): one door at the foot of the column instead of two. The count
- * is repeated nowhere on the card: each problem is a row of the bell's group
- * «Sistema», from the same store.
+ * THE DOOR TO THE SYSTEM PAGE (health, tools, memories, log), with the number
+ * of problems the health check found in its tail: nothing when there are none,
+ * amber for warnings, red as soon as one is an error. A row of the Settings
+ * page, and the first of the menu's System level, whose own row says the same
+ * number (`SystemProblemCount`).
  */
 import { Stethoscope } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -21,33 +17,42 @@ import { MenuRowButton } from '../Shared/MenuRowButton';
 addCatalogue('it', SYSTEM_ROW_IT);
 addCatalogue('en', SYSTEM_ROW_EN);
 
-export function SystemMenuItem({ onNavigate }: { onNavigate?: () => void }) {
+export function SystemProblemCount({ testId }: { testId: string }) {
   const tr = useT();
   const { problems } = useSystemHealth();
-  const count = problems?.length ?? 0;
-  const severity = problems ? highestSeverity(problems) : null;
+  if (!problems?.length) return null;
+  const severity = highestSeverity(problems);
   return (
-    // The menu's own row: same gap and padding as the levels around it, so
-    // the label starts on the same column (POPOVER_ITEM's gap is 2 px less).
+    <span
+      data-testid={testId}
+      data-severity={severity}
+      className={`flex-shrink-0 font-medium tabular-nums ${severity === 'error' ? DANGER_TEXT : WARNING_TEXT}`}
+    >
+      {tr('system.rowProblems', { n: problems.length })}
+    </span>
+  );
+}
+
+export function SystemMenuItem({ testId = 'menu-system-page', label, isMobile = false, onNavigate }: {
+  testId?: string;
+  label?: string;
+  isMobile?: boolean;
+  onNavigate?: () => void;
+}) {
+  const tr = useT();
+  return (
     <MenuRowButton
-      testId="menu-system-page"
+      testId={testId}
       title={tr('system.rowTitle')}
+      isMobile={isMobile}
       onClick={() => {
         onNavigate?.();
         window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'system-page' } }));
       }}
     >
       <Stethoscope size={14} className="flex-shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate text-left">{tr('system.row')}</span>
-      {count > 0 && (
-        <span
-          data-testid="menu-system-page-count"
-          data-severity={severity}
-          className={`flex-shrink-0 text-mini font-semibold tabular-nums ${severity === 'error' ? DANGER_TEXT : WARNING_TEXT}`}
-        >
-          {tr('system.rowProblems', { n: count })}
-        </span>
-      )}
+      <span className="min-w-0 flex-1 truncate text-left">{label ?? tr('system.row')}</span>
+      <SystemProblemCount testId={`${testId}-count`} />
     </MenuRowButton>
   );
 }

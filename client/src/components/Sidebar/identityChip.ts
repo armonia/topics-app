@@ -123,29 +123,6 @@ export function meRowClass(open: boolean): string {
 }
 
 /**
- * THE GROUPS ARE ONE SLOT, and this is where the counting used to happen.
- *
- * There was a cap (two marks on the line) and a `splitOrgs` that decided which
- * groups stayed and which collapsed into a `+n` chip beside them. It was an
- * honest answer to "the line is finite" and it produced a subject whose WIDTH
- * depended on how many groups you had joined that week: one chip, two chips,
- * two chips and a counter. A place whose shape changes with the data is a
- * place you re-read instead of glancing at, which is the very defect the band
- * was rebuilt to remove, and it survived inside one of its three subjects.
- *
- * Now the groups are ONE card, always, whatever the count: the marks stack
- * inside it and the number rides along. Nothing is hidden that was visible
- * before, because the `+n` chip was never showing the groups either, it was
- * showing their number and a door. The door is now the card itself.
- *
- * How many marks stack inside that one card before the count carries the rest.
- * Two, and for the same reason two of anything fits here: past that they are
- * twelve-pixel discs nobody can tell apart, each as wide as the digit that
- * would count them.
- */
-export const ORG_MARKS_IN_CHIP = 2;
-
-/**
  * THE DIM INK OF A CHIP, and why it is not `--text-muted`.
  *
  * The secondary things in the band (the people count, the word "friends", the

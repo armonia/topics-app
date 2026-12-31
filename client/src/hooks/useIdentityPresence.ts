@@ -93,7 +93,8 @@ interface OrgApi {
  *  show them all anyway, and every extra org is one more fetch. */
 const MAX_ORG = 8;
 
-export function useIdentityPresence(enabled = true, intervalMs = INTERVAL_MS): PresenceIdentity {
+/** `orgs`: who is around in each organisation, one more read per organisation. The user card needs only me. */
+export function useIdentityPresence({ orgs: withOrgs = false, intervalMs = INTERVAL_MS } = {}): PresenceIdentity {
   const [state, setStato] = useState<PresenceIdentity>(() => ({ ...EMPTY, io: keptMe() }));
 
   const read = useCallback(async () => {
@@ -105,8 +106,10 @@ export function useIdentityPresence(enabled = true, intervalMs = INTERVAL_MS): P
       // A face and a name, every minute: not the all-time stats behind them.
       peopleApi.list({ stats: false }),
       // The sharing store asks the same list at boot: one GET between the two.
-      coalescedFetch('/api/auth/orgs', { credentials: 'same-origin' }, { ttlMs: BOOT_READ_TTL_MS })
-        .then((r) => (r.ok ? r.json() : null)),
+      withOrgs
+        ? coalescedFetch('/api/auth/orgs', { credentials: 'same-origin' }, { ttlMs: BOOT_READ_TTL_MS })
+          .then((r) => (r.ok ? r.json() : null))
+        : null,
     ]);
 
     const rubrica: PersonWithProfile[] = rubricaRes.status === 'fulfilled' ? rubricaRes.value.people : [];
@@ -145,10 +148,9 @@ export function useIdentityPresence(enabled = true, intervalMs = INTERVAL_MS): P
     }));
 
     setStato({ orgs: withMembers, io, pronto: true });
-  }, []);
+  }, [withOrgs]);
 
   useEffect(() => {
-    if (!enabled) return;
     let alive = true;
     const giro = () => { if (alive) void read(); };
     // After the first paint, not during it: at the bottom of the sidebar none
@@ -171,7 +173,7 @@ export function useIdentityPresence(enabled = true, intervalMs = INTERVAL_MS): P
       window.removeEventListener('topics:auth-device-revoked', giro);
       window.removeEventListener('topics:identity-changed', giro);
     };
-  }, [enabled, intervalMs, read]);
+  }, [intervalMs, read]);
 
   return state;
 }

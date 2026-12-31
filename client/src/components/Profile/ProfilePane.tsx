@@ -91,11 +91,11 @@ export function ProfilePane() {
       <div className="under-chrome-scroll scroll-under-chrome min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 md:px-5">
         <ProfileHomeTools />
         {page === 'organization' ? (
-          <OrganizationPage />
+          <OrganizationPage onBack={() => setPage('profile')} />
         ) : personId !== null ? (
           <PersonProfile personId={personId} onBack={() => setPersonId(null)} />
         ) : (
-          <SelfProfile open={panel} onOpen={setPanel} />
+          <SelfProfile open={panel} onOpen={setPanel} onOpenOrganizations={() => setPage('organization')} />
         )}
       </div>
     </div>

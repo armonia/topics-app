@@ -243,6 +243,8 @@ const SETTINGS_EN = {
   'profile.failedWhy': 'Reason: {why}',
   'profile.back': 'Your profile',
   'profile.people': 'People',
+  'profile.organizations': 'Organizations',
+  'profile.online': 'Here now',
   // ── Organization projects (Settings › Organization). The six blurbs are keys
   //    too: the line that says what a workspace is for is the only part of a
   //    suggestion anyone actually reads.

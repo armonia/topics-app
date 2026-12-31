@@ -22,6 +22,7 @@ import { useSystemStatus } from '@/hooks/useSystemStatus';
 import { isDesktop } from '@/lib/shell';
 import { useT } from '@/hooks/useT';
 import type { BundleDrift } from './bundleDrift';
+import { VersionChip } from './VersionChip';
 import { Spinner } from '../Shared/Spinner';
 
 function platformLabel(): string {
@@ -40,7 +41,8 @@ export function VersionPanel({
   appVersion,
   shellVersion,
   drift,
-  isDev,
+  devInstall,
+  hmrAge,
   buildDate,
   buildSha,
   onOpenChangelog,
@@ -55,7 +57,10 @@ export function VersionPanel({
    *  is rebuilt by hand, so it can sit days behind. Null when they agree, or
    *  when one of the two facts is missing. */
   drift?: BundleDrift | null;
-  isDev: boolean;
+  /** The server hot-delivers the bundle: a development install. */
+  devInstall: boolean;
+  /** Last code change under the dev server, already formatted. */
+  hmrAge?: string;
   buildDate: string;
   /** Git short-hash of the webapp build ('' when unavailable) — the freshness
    *  signal: the semver only moves on release bumps. */
@@ -109,10 +114,7 @@ export function VersionPanel({
       <div className="flex items-baseline justify-between">
         <span className="text-prose font-semibold text-app-text">Topics</span>
         <span className="flex items-center gap-1.5">
-          <span className="text-compact tabular-nums text-app-text-secondary">v{appVersion}</span>
-          {isDev && (
-            <span className="px-1 rounded bg-amber-500/15 text-amber-500 font-medium text-mini leading-tight">dev</span>
-          )}
+          <VersionChip appVersion={appVersion} shellVersion={shellVersion} drift={drift} devInstall={devInstall} hmrAge={hmrAge} desktop={isDesktop} />
         </span>
       </div>
       <div className="space-y-1 text-mini text-app-text-muted">

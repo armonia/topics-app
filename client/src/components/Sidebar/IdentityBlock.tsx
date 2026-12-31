@@ -60,13 +60,11 @@ import { useIdentityMenuData, type IdentityMenuData } from '@/hooks/useIdentityM
 import { OPEN_USER_MENU_EVENT, type OpenUserMenuDetail, type UserMenuRequest } from '@/lib/openUserMenu';
 import { useLoadSampler } from '@/hooks/useLoadSampler';
 import { friendChips, firstName } from './friendChips';
-import { workSignals } from './workSignals';
 import { activeAgentCount, pendingAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/state/signals';
 import { useOutsideAgents } from '../../state/atWork';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useTopics, useTerminalSessions } from '@/contexts/TopicsContext';
 import { useLocale, useT } from '@/hooks/useT';
-import { MOD } from '@/lib/shortcutLabel';
 import { FpsFigureChip, LoadFigureChips } from './UserBarFigures';
 
 export function IdentityBlock({ commands }: { commands: SidebarCommands }) {
@@ -222,22 +220,6 @@ function UserCard({ identity, commands }: {
   const DeviceIcon = local ? Monitor : Smartphone;
 
   const awaitingDone = agentCounts ? agentCounts.awaiting - agentCounts.awaitingInput : 0;
-  // Two counts and no more: what is answering now, and how much is open. The
-  // sessions parked on a question and the turns nobody read are the `waiting`
-  // lines just below, spelled out in words.
-  //
-  // THE WORKING DIGIT IS THE BADGE'S NUMBER (BGVIS-03): the tail sums up the
-  // level it opens, and a chat waiting on background work is a row of that
-  // level. Read from the server's presence it would count by a rule of its own
-  // (archived chats, sessions with no chat), and could say 1 beside a list
-  // that reads "no agent is working". The open digit stays the installation's
-  // count, which no list here names row by row.
-  // The chats that wait on their own work get their own indigo digit, as on the folder.
-  const signals = workSignals({
-    openSessions: counts?.openSessions ?? 0,
-    workingSessions: activeAgents - pendingAgents,
-    pendingSessions: pendingAgents,
-  }).map((s) => (s.kind === 'working' ? { ...s, title: agentsTitle } : s));
   // THE TOOLTIP'S PHRASE SAYS THE SAME NUMBER. The route's `workingSessions`
   // counts open streams and busy terminals, so it leaves a chat waiting on
   // background work out by construction: composed from it, the tooltip read
@@ -278,7 +260,6 @@ function UserCard({ identity, commands }: {
         title={[
           `${who.nome}${who.dettaglio ? ` \u00b7 ${who.dettaglio}` : ''}`,
           summary ?? '', ...waiting,
-          tr('userBar.menuShortcut', { keys: `${MOD},` }),
         ].filter(Boolean).join('\n')}
       >
         {/* THE FACE, and only when there is a person: a disc holding the
@@ -329,7 +310,6 @@ function UserCard({ identity, commands }: {
             anchorEl={card}
             onClose={() => setOpen(false)}
             identity={identity}
-            signals={signals}
             commands={commands}
             openLevel={request.level}
             focusFirstRow={request.focusFirst === true}
