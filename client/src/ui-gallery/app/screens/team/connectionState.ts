@@ -26,5 +26,5 @@ export const connectionOf = (id: string): ConnectionSeed | undefined => CONNECTI
 export function connectionState(seed: ConnectionSeed, slice: ConnectionsSlice, vault: Vault): ConnectionStateId {
   const own = slice.states[seed.id]?.state;
   if (own) return own;
-  return seed.id === 'halley' && halleyPasswordSavedAt(vault) ? 'connected' : seed.state;
+  return seed.id === 'comunepro' && halleyPasswordSavedAt(vault) ? 'connected' : seed.state;
 }

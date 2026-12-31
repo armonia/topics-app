@@ -59,7 +59,7 @@ export const ORBIT_WORLD: OrgWorld = {
     numbers: ORBIT_NUMBERS,
     numbersSource: ORBIT_NUMBERS_SOURCE,
     servedSource: ORBIT_SERVED_SOURCE,
-    clientTown: 'roma',
+    clientTown: 'metropoli',
   },
   people: {
     areaLabel: ORBIT_AREA_LABEL,

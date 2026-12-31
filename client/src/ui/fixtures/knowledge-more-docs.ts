@@ -226,9 +226,9 @@ export const DOCS: ItemSeed[] = [
       siteCheck: 'Uguale all\'originale sul sito', // allow-italian: fixture data, shown as written
     },
     refs: [
-      { label: 'L.R. Valdesempio 1/2020, art. 10', item: 'lr-7-2025', article: 'a10c2' },
+      { label: 'L.R. Valdesempio 1/2020, art. 10', item: 'lr-9-2024', article: 'a10c2' },
       { label: 'Regolamento opere di bonifica, delibera del Consiglio dei Delegati 5/2022', item: 'regolamento-opere-bonifica', pending: true }, // allow-italian: fixture data, shown as written
-      { label: 'L.R. Valdesempio 3/1985', item: 'lr-13-1983' },
+      { label: 'L.R. Valdesempio 3/1985', item: 'lr-3-1980' },
     ],
     flowRefs: [],
     keywords: "rapporto annuale consorzio polizia idraulica rete canali irrigazione manutenzione km ettari pozzi", // allow-italian: fixture data, shown as written

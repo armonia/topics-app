@@ -16,7 +16,7 @@ export type Vault = Record<string, string>;
 /** The slice name: older saves of the preview already hold it under this name. */
 export const VAULT_SLICE = 'flowRunVault';
 
-export const HALLEY_VAULT = 'halley/robot.protocollo';
+export const HALLEY_VAULT = 'comunepro/robot.protocollo';
 
 /** The vault and its setter. Not a hook (ctx.slice reads the store), so event handlers may call it too. */
 export function vaultSlice(ctx: ScreenCtx) {

@@ -180,16 +180,16 @@ export const PROCEDURES: ProcedureSeed[] = [
     approver: 'Direzione', // allow-italian: fixture data, shown as written
     writtenAt: '2026-09-18',
     base: [
-      { norm: 'lr-7-2025/a10c2', label: 'L.R. 1/2020, art. 10, comma 2' },
+      { norm: 'lr-9-2024/a10c2', label: 'L.R. 1/2020, art. 10, comma 2' },
       { norm: 'rd-368/a133', label: 'R.D. 368/1904, art. 133' },
-      { norm: 'lr-13-1983/sanzioni', label: 'L.R. 3/1985' },
+      { norm: 'lr-3-1980/sanzioni', label: 'L.R. 3/1985' },
     ],
     steps: [
       { id: 's1', text: 'Il sorvegliante o l\'ufficiale idraulico accerta la violazione sul posto e la localizza sulla mappa', norm: 'libro-anno-2025/p215', caseKind: 'verbale' }, // allow-italian: fixture data, shown as written
       { id: 's2', text: 'Indicare la norma violata: R.D. 368/1904 per le opere di bonifica, R.D. 523/1904 per il reticolo regionale', norm: 'rd-368/a133' }, // allow-italian: fixture data, shown as written
-      { id: 's3', text: 'Redigere il verbale e contestarlo: il Consorzio lo fa da solo, come Autorità di Polizia Idraulica, senza aspettare la Regione', norm: 'lr-7-2025/a10c2' }, // allow-italian: fixture data, shown as written
-      { id: 's4', text: 'Applicare la sanzione amministrativa pecuniaria secondo la L.R. 3/1985', norm: 'lr-13-1983/sanzioni' }, // allow-italian: fixture data, shown as written
-      { id: 's5', text: 'Passare alla Ragioneria la destinazione dei proventi: gestione e manutenzione delle opere vigilate', norm: 'lr-7-2025/a10c2' }, // allow-italian: fixture data, shown as written
+      { id: 's3', text: 'Redigere il verbale e contestarlo: il Consorzio lo fa da solo, come Autorità di Polizia Idraulica, senza aspettare la Regione', norm: 'lr-9-2024/a10c2' }, // allow-italian: fixture data, shown as written
+      { id: 's4', text: 'Applicare la sanzione amministrativa pecuniaria secondo la L.R. 3/1985', norm: 'lr-3-1980/sanzioni' }, // allow-italian: fixture data, shown as written
+      { id: 's5', text: 'Passare alla Ragioneria la destinazione dei proventi: gestione e manutenzione delle opere vigilate', norm: 'lr-9-2024/a10c2' }, // allow-italian: fixture data, shown as written
     ],
     mistakes: 'Citare una sola norma quando il tratto è nel reticolo regionale · mandare il verbale alla Regione invece di contestarlo.', // allow-italian: fixture data, shown as written
     comments: [{ who: 'TEC', text: 'ok, è come lavoriamo.', at: '2026-09-18' }], // allow-italian: fixture data, shown as written

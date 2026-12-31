@@ -346,7 +346,7 @@ export const SETTINGS_COPY_EN: SettingsCopy = {
       injection: 'Text of documents treated as data, never as instructions',
       password: (robot) => `Password of the ${robot} robot`,
       renewed: (when) => `renewed ${when}`,
-      expired: (when) => `renewed ${when}, then changed in Halley on 05/11: to renew`,
+      expired: (when) => `renewed ${when}, then changed in ComunePro on 05/11: to renew`,
       renew: 'Renew now',
       job: { title: 'Robot password renewal', steps: ['Creates the new password', 'Puts it in the keychain', 'Tries the robot sign-in'], done: 'Password renewed' },
     },

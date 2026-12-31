@@ -26,8 +26,8 @@ export function adminSidebar(activeId: AdminSurface): SidebarModel {
     pinned: [
       { id: 'pin-m365', label: 'Microsoft 365', monogram: 'M', color: '#c2410c' },
       { id: 'pin-pec', label: 'PEC', kind: 'mail' },
-      { id: 'pin-halley', label: 'ProtocolloPro', monogram: 'H', color: '#1d4ed8' },
-      { id: 'pin-prunes', label: 'CatastoPro', monogram: 'P', color: '#92400e' },
+      { id: 'pin-comunepro', label: 'ProtocolloPro', monogram: 'H', color: '#1d4ed8' },
+      { id: 'pin-visurepro', label: 'CatastoPro', monogram: 'P', color: '#92400e' },
     ],
     pinnedChats: [{ id: 'chat-pa', title: 'Piano commerciale PA' }], // allow-italian: fixture data, shown as written
     orgs: [

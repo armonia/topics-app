@@ -123,10 +123,10 @@ export const PONTESEMPIO_WORLD: OrgWorld = {
     questions: PONTESEMPIO_KNOWLEDGE_QUESTIONS,
     /* The day each fixed document was last loaded or updated in Topics; the book is the PDF of March 2026. */
     updated: {
-      'lr-7-2025': '2025-06-06',
+      'lr-9-2024': '2025-06-06',
       'rd-368-1904': '2026-09-25',
       'rd-523-1904': '2026-09-25',
-      'lr-13-1983': '2026-09-25',
+      'lr-3-1980': '2026-09-25',
       'regolamento-polizia-idraulica': '2026-09-25',
       'piano-classifica-1998': '2026-09-30',
       'dlgs-546-1992': '2026-09-25',
@@ -179,8 +179,8 @@ export const PONTESEMPIO_WORLD: OrgWorld = {
   },
   programRoles: {
     send: ['send', 'pec-aruba'],
-    registry: ['halley'],
-    writes: ['halley', 'prunes', 'teamsystem', 'publisys', 'palegal', 'traspare', 'm365'],
+    registry: ['comunepro'],
+    writes: ['comunepro', 'visurepro', 'pagapro', 'publisys', 'palegal', 'traspare', 'm365'],
   },
   dataTables: [
     { id: 'pec', flows: ['pontesempio-pec'] }, // allow-italian: address segment and flow id, compared by value
@@ -208,7 +208,7 @@ export const PONTESEMPIO_WORLD: OrgWorld = {
     persons: ['cn-legale', 'ag-contratti', 'cn-protocollo', 'ag-segnalazioni'],
     flows: ['pontesempio-pec', 'pontesempio-contratti', 'pontesempio-fatture'],
     flowSteps: [['pontesempio-pec', 's3'], ['pontesempio-contratti', 's6']],
-    programs: ['halley', 'prunes', 'teamsystem', 'qgis'],
+    programs: ['comunepro', 'visurepro', 'pagapro', 'qgis'],
     contracts: ['ct-ingegneria-lotto1', 'ct-energia-pozzi', 'ct-albo-legali', 'ct-noleggio-escavatori'],
     clauses: [['ct-ingegneria-lotto1', 'art-1'], ['ct-energia-pozzi', 'art-8']],
     contractObligations: ['ct-ingegneria-lotto1', 'ct-albo-legali'],
@@ -219,10 +219,10 @@ export const PONTESEMPIO_WORLD: OrgWorld = {
     signatures: ['ct-ingegneria-lotto1', 'ct-energia-pozzi'],
     compares: [['ct-ingegneria-lotto1', 1, 2], ['ct-albo-legali', 1, 2], ['ct-energia-pozzi', 1, 2]],
     attachments: [['ct-ingegneria-lotto1', 'at-ing1-v2'], ['ct-ingegneria-lotto1', 'at-ing1-lotto'], ['ct-energia-pozzi', 'at-en-v2']],
-    rules: ['lr-7-2025', 'dlgs-546-1992', 'proc-pec'],
-    ruleParts: [['lr-7-2025', 'art-10-c2-b'], ['proc-pec', 's4']],
-    ruleVersions: ['lr-7-2025', 'proc-pec'],
-    ruleUsage: ['lr-7-2025'],
+    rules: ['lr-9-2024', 'dlgs-546-1992', 'proc-pec'],
+    ruleParts: [['lr-9-2024', 'art-10-c2-b'], ['proc-pec', 's4']],
+    ruleVersions: ['lr-9-2024', 'proc-pec'],
+    ruleUsage: ['lr-9-2024'],
     documents: ['libro-anno-2025', 'send-2026'],
     documentVersions: ['libro-anno-2025'],
     documentUsage: ['libro-anno-2025'],

@@ -9,7 +9,7 @@
 import type { FieldKind } from '../types';
 import type { ConnectionKind, ProgramStateKind, Verdict } from '../programs/model';
 
-export type ProgramId = 'halley' | 'prunes' | 'teamsystem' | 'publisys' | 'palegal' | 'traspare' | 'anac' | 'qgis' | 'autocad' | 'm365' | 'pec';
+export type ProgramId = 'comunepro' | 'visurepro' | 'pagapro' | 'publisys' | 'palegal' | 'traspare' | 'anac' | 'qgis' | 'autocad' | 'm365' | 'pec';
 
 export interface ProgramArea {
   id: string;
@@ -54,7 +54,7 @@ export interface ProgramSeed {
 
 export const PROGRAMS: ProgramSeed[] = [
   {
-    id: 'halley', name: 'ProtocolloPro', sub: 'protocollo, atti, albo', maker: 'ProtocolloPro', area: 'protocol', // allow-italian: fixture data, shown as written
+    id: 'comunepro', name: 'ProtocolloPro', sub: 'protocollo, atti, albo', maker: 'ProtocolloPro', area: 'protocol', // allow-italian: fixture data, shown as written
     description: 'Protocollo, atti e albo dell\'ente. Topics lo usa come l\'ufficio: accede con un utente di servizio e ripete i passi.', // allow-italian: fixture data, shown as written
     holds: [{ kind: 'number', name: 'Protocollo' }, { kind: 'folder', name: 'Fascicolo' }], // allow-italian: fixture data, shown as written
     reads: [
@@ -91,7 +91,7 @@ export const PROGRAMS: ProgramSeed[] = [
     color: '#c2410c',
   },
   {
-    id: 'prunes', name: 'CatastoPro', sub: 'Advanced Systems', maker: 'Advanced Systems', area: 'cadastre',
+    id: 'visurepro', name: 'CatastoPro', sub: 'Advanced Systems', maker: 'Advanced Systems', area: 'cadastre',
     description: 'Catasto, ruoli e riscossione. Topics legge, non scrive: le modifiche restano a chi usa CatastoPro.', // allow-italian: fixture data, shown as written
     holds: [{ kind: 'record', name: 'Contribuente' }, { kind: 'record', name: 'Avviso' }, { kind: 'record', name: 'Ruolo' }], // allow-italian: fixture data, shown as written
     reads: [
@@ -104,7 +104,7 @@ export const PROGRAMS: ProgramSeed[] = [
     color: '#92400e',
   },
   {
-    id: 'teamsystem', name: 'ContabilePro', maker: 'ContabilePro', area: 'accounting', // allow-italian: fixture data, shown as written
+    id: 'pagapro', name: 'ContabilePro', maker: 'ContabilePro', area: 'accounting', // allow-italian: fixture data, shown as written
     description: 'Contabilità e registrazione delle fatture. Non ha API: un agente sul PC della ragioneria lo usa come una persona.', // allow-italian: fixture data, shown as written
     holds: [{ kind: 'number', name: 'Fattura' }, { kind: 'person', name: 'Fornitore' }], // allow-italian: fixture data, shown as written
     reads: [
@@ -228,7 +228,7 @@ const NOTE_SOURCES = { date: '2026-11-05', sources: 14 };
 
 export const MIGRATIONS: MigrationSeed[] = [
   {
-    program: 'halley', holdsLabel: 'Protocollo e atti', research: NOTE_SOURCES, // allow-italian: fixture data, shown as written
+    program: 'comunepro', holdsLabel: 'Protocollo e atti', research: NOTE_SOURCES, // allow-italian: fixture data, shown as written
     alternatives: [
       { id: 'suite-a', name: 'Suite PA nazionale A', holds: 'sì', connection: 'api', connectionNote: 'API documentate', cloud: 'sì', effort: 'media, 3-4 mesi' }, // allow-italian: fixture data, shown as written
       { id: 'suite-b', name: 'Suite PA nazionale B', holds: 'sì', connection: 'mcp-official', connectionNote: 'MCP annunciato', cloud: 'sì', effort: 'alta, 6 mesi' }, // allow-italian: fixture data, shown as written
@@ -253,7 +253,7 @@ export const MIGRATIONS: MigrationSeed[] = [
     },
   },
   {
-    program: 'prunes', holdsLabel: 'Catasto e ruoli', research: NOTE_SOURCES, // allow-italian: fixture data, shown as written
+    program: 'visurepro', holdsLabel: 'Catasto e ruoli', research: NOTE_SOURCES, // allow-italian: fixture data, shown as written
     alternatives: [
       { id: 'gest-catasto', name: 'Gestionale catasto consortile', holds: 'sì', connection: 'api', connectionNote: 'API REST', cloud: 'sì, qualificato ACN', effort: 'alta, 6-8 mesi' }, // allow-italian: fixture data, shown as written
       { id: 'riuso-consorzio', name: 'Software in riuso da un altro consorzio', holds: 'parziale', connection: 'file', connectionNote: 'da valutare', cloud: 'no', effort: 'alta, serve chi lo mantiene' }, // allow-italian: fixture data, shown as written
@@ -275,7 +275,7 @@ export const MIGRATIONS: MigrationSeed[] = [
     },
   },
   {
-    program: 'teamsystem', holdsLabel: 'Contabilità', research: NOTE_SOURCES, // allow-italian: fixture data, shown as written
+    program: 'pagapro', holdsLabel: 'Contabilità', research: NOTE_SOURCES, // allow-italian: fixture data, shown as written
     alternatives: [
       { id: 'cont-a', name: 'Contabilità armonizzata A', holds: 'sì', connection: 'api', connectionNote: 'API documentate', cloud: 'sì', effort: 'media, 4-5 mesi' }, // allow-italian: fixture data, shown as written
       { id: 'cont-b', name: 'Contabilità armonizzata B', holds: 'sì', connection: 'mcp-official', connectionNote: 'MCP annunciato', cloud: 'sì', effort: 'alta, 6 mesi' }, // allow-italian: fixture data, shown as written
@@ -423,12 +423,12 @@ export interface PcSeed {
   /** The line under the table for a PC that cannot take the agent. */
   advice?: string;
   /** The window the remote control shows on this PC. */
-  window: 'teamsystem' | 'halley' | 'qgis' | 'desktop';
+  window: 'pagapro' | 'comunepro' | 'qgis' | 'desktop';
 }
 
 export const COMPUTERS: PcSeed[] = [
-  { id: 'PC-RAGIONERIA-02', office: 'Ragioneria', os: 'Windows 10', ramGb: 4, year: 2015, kind: 'agent', programs: ['teamsystem'], does: 'agente: ContabilePro', version: '1.8.2', lastSeenMin: 0, window: 'teamsystem' }, // allow-italian: fixture data, shown as written
-  { id: 'PC-PROTOCOLLO-01', office: 'Protocollo', os: 'Windows 11', ramGb: 8, kind: 'remote-only', programs: [], does: 'solo controllo remoto', version: '1.8.2', lastSeenMin: 2, window: 'halley' }, // allow-italian: fixture data, shown as written
+  { id: 'PC-RAGIONERIA-02', office: 'Ragioneria', os: 'Windows 10', ramGb: 4, year: 2015, kind: 'agent', programs: ['pagapro'], does: 'agente: ContabilePro', version: '1.8.2', lastSeenMin: 0, window: 'pagapro' }, // allow-italian: fixture data, shown as written
+  { id: 'PC-PROTOCOLLO-01', office: 'Protocollo', os: 'Windows 11', ramGb: 8, kind: 'remote-only', programs: [], does: 'solo controllo remoto', version: '1.8.2', lastSeenMin: 2, window: 'comunepro' }, // allow-italian: fixture data, shown as written
   { id: 'PC-TECNICO-04', office: 'Ufficio tecnico', os: 'Windows 10', ramGb: 8, kind: 'agent', programs: ['qgis', 'autocad'], does: 'agente: MappePro, DisegnoPro', version: '1.8.0', lastSeenMin: 1, window: 'qgis' }, // allow-italian: fixture data, shown as written
   {
     id: 'PC-PERSONALE-01', office: 'Personale', os: 'Windows 7', ramGb: 2, kind: 'none', programs: [], does: '', lastSeenMin: 0, tooOld: true, window: 'desktop', // allow-italian: fixture data, shown as written
@@ -437,7 +437,7 @@ export const COMPUTERS: PcSeed[] = [
 ];
 
 /** The Topics server for the programs that run in a browser. */
-export const SERVER_PC = { id: 'Server Topics', where: 'Italia', traits: 'browser senza finestra', programs: ['halley', 'traspare', 'palegal'] as ProgramId[] }; // allow-italian: fixture data, shown as written
+export const SERVER_PC = { id: 'Server Topics', where: 'Italia', traits: 'browser senza finestra', programs: ['comunepro', 'traspare', 'palegal'] as ProgramId[] }; // allow-italian: fixture data, shown as written
 
 /** The offices a new PC can be linked to. */
 export const PC_OFFICES = ['Ragioneria', 'Protocollo', 'Ufficio tecnico', 'Personale', 'Segreteria', 'Catasto e ruoli']; // allow-italian: fixture data, shown as written
@@ -459,15 +459,15 @@ export interface DocumentLocation {
 }
 
 export const DOCUMENT_LOCATIONS: DocumentLocation[] = [
-  { id: 'protocolli', document: 'Protocolli in entrata e in uscita', keywords: 'protocollo registro numero mittente posta', program: 'halley', path: ['Protocollo', 'Registro'], fetch: 'Il robot filtra per data e numero e legge la scheda del protocollo.', example: '12 protocolli dell\'ultima settimana (esempio)' }, // allow-italian: fixture data, shown as written
-  { id: 'fascicoli', document: 'Fascicoli', keywords: 'fascicolo titolario pratica archivio', program: 'halley', path: ['Protocollo', 'Fascicoli'], fetch: 'Il robot apre il fascicolo dal numero e legge i documenti collegati.', example: '3 fascicoli aperti da ieri (esempio)' }, // allow-italian: fixture data, shown as written
-  { id: 'delibere', document: 'Delibere e determine', keywords: 'delibera determina determinazione atti consiglio', program: 'halley', path: ['Atti', 'Delibere e determine'], fetch: 'Il robot cerca per anno e numero e scarica il PDF firmato.', example: '5 atti dell\'ultimo mese (esempio)' }, // allow-italian: fixture data, shown as written
-  { id: 'albo', document: 'Albo pretorio', keywords: 'albo pubblicazione pretorio avviso pubblico', program: 'halley', path: ['Albo', 'Pubblicazioni in corso'], fetch: 'Il robot legge l\'elenco delle pubblicazioni e le date di scadenza.', example: '8 pubblicazioni in corso (esempio)' }, // allow-italian: fixture data, shown as written
-  { id: 'avvisi', document: 'Avvisi di pagamento dei contributi', keywords: 'avviso avvisi contributo contributi pagamento cartella', program: 'prunes', path: ['Riscossione', 'Avvisi'], fetch: 'Lettura diretta dal database: anno, importo e stato, senza aprire il programma.', example: 'Avvisi dell\'anno in corso, con stato pagato o aperto (esempio)' }, // allow-italian: fixture data, shown as written
-  { id: 'ruoli', document: 'Ruoli', keywords: 'ruolo ruoli emissione scadenze riscossione', program: 'prunes', path: ['Ruoli', 'Emissioni'], fetch: 'Lettura diretta dal database: emissione e scadenze di ogni ruolo.', example: 'Ruoli emessi negli ultimi due anni (esempio)' }, // allow-italian: fixture data, shown as written
-  { id: 'contribuenti', document: 'Contribuenti e immobili', keywords: 'contribuente contribuenti immobili catasto consortile particelle intestatario', program: 'prunes', path: ['Catasto', 'Contribuenti'], fetch: 'Lettura diretta dal database: codice, nome e immobili del contribuente.', example: 'Un contribuente di esempio con 3 immobili' }, // allow-italian: fixture data, shown as written
-  { id: 'fatture', document: 'Fatture passive registrate', keywords: 'fattura fatture passive acquisti registrazione iva fornitore', program: 'teamsystem', path: ['Contabilità', 'Acquisti', 'Registrazione fattura'], fetch: 'L\'agente sul PC della ragioneria apre la registrazione e legge il numero.', example: 'Registrazione 2026/1188, Ricambi Sud (esempio)' }, // allow-italian: fixture data, shown as written
-  { id: 'fornitori', document: 'Anagrafica fornitori', keywords: 'fornitore fornitori anagrafica partita iva', program: 'teamsystem', path: ['Contabilità', 'Anagrafiche', 'Fornitori'], fetch: 'L\'agente cerca il fornitore per nome o partita IVA e legge la scheda.', example: 'Un fornitore di esempio con partita IVA e condizioni' }, // allow-italian: fixture data, shown as written
+  { id: 'protocolli', document: 'Protocolli in entrata e in uscita', keywords: 'protocollo registro numero mittente posta', program: 'comunepro', path: ['Protocollo', 'Registro'], fetch: 'Il robot filtra per data e numero e legge la scheda del protocollo.', example: '12 protocolli dell\'ultima settimana (esempio)' }, // allow-italian: fixture data, shown as written
+  { id: 'fascicoli', document: 'Fascicoli', keywords: 'fascicolo titolario pratica archivio', program: 'comunepro', path: ['Protocollo', 'Fascicoli'], fetch: 'Il robot apre il fascicolo dal numero e legge i documenti collegati.', example: '3 fascicoli aperti da ieri (esempio)' }, // allow-italian: fixture data, shown as written
+  { id: 'delibere', document: 'Delibere e determine', keywords: 'delibera determina determinazione atti consiglio', program: 'comunepro', path: ['Atti', 'Delibere e determine'], fetch: 'Il robot cerca per anno e numero e scarica il PDF firmato.', example: '5 atti dell\'ultimo mese (esempio)' }, // allow-italian: fixture data, shown as written
+  { id: 'albo', document: 'Albo pretorio', keywords: 'albo pubblicazione pretorio avviso pubblico', program: 'comunepro', path: ['Albo', 'Pubblicazioni in corso'], fetch: 'Il robot legge l\'elenco delle pubblicazioni e le date di scadenza.', example: '8 pubblicazioni in corso (esempio)' }, // allow-italian: fixture data, shown as written
+  { id: 'avvisi', document: 'Avvisi di pagamento dei contributi', keywords: 'avviso avvisi contributo contributi pagamento cartella', program: 'visurepro', path: ['Riscossione', 'Avvisi'], fetch: 'Lettura diretta dal database: anno, importo e stato, senza aprire il programma.', example: 'Avvisi dell\'anno in corso, con stato pagato o aperto (esempio)' }, // allow-italian: fixture data, shown as written
+  { id: 'ruoli', document: 'Ruoli', keywords: 'ruolo ruoli emissione scadenze riscossione', program: 'visurepro', path: ['Ruoli', 'Emissioni'], fetch: 'Lettura diretta dal database: emissione e scadenze di ogni ruolo.', example: 'Ruoli emessi negli ultimi due anni (esempio)' }, // allow-italian: fixture data, shown as written
+  { id: 'contribuenti', document: 'Contribuenti e immobili', keywords: 'contribuente contribuenti immobili catasto consortile particelle intestatario', program: 'visurepro', path: ['Catasto', 'Contribuenti'], fetch: 'Lettura diretta dal database: codice, nome e immobili del contribuente.', example: 'Un contribuente di esempio con 3 immobili' }, // allow-italian: fixture data, shown as written
+  { id: 'fatture', document: 'Fatture passive registrate', keywords: 'fattura fatture passive acquisti registrazione iva fornitore', program: 'pagapro', path: ['Contabilità', 'Acquisti', 'Registrazione fattura'], fetch: 'L\'agente sul PC della ragioneria apre la registrazione e legge il numero.', example: 'Registrazione 2026/1188, Ricambi Sud (esempio)' }, // allow-italian: fixture data, shown as written
+  { id: 'fornitori', document: 'Anagrafica fornitori', keywords: 'fornitore fornitori anagrafica partita iva', program: 'pagapro', path: ['Contabilità', 'Anagrafiche', 'Fornitori'], fetch: 'L\'agente cerca il fornitore per nome o partita IVA e legge la scheda.', example: 'Un fornitore di esempio con partita IVA e condizioni' }, // allow-italian: fixture data, shown as written
   { id: 'cedolini', document: 'Cedolini e anagrafica dipendenti', keywords: 'cedolino cedolini paghe dipendenti stipendi personale', program: 'publisys', path: ['Cartella condivisa del Personale', 'Cedolini'], fetch: 'Legge i PDF del mese dalla cartella condivisa; il PC del personale non ha l\'agente.', example: 'PDF dei cedolini del mese (esempio)' }, // allow-italian: fixture data, shown as written
   { id: 'ricorsi', document: 'Ricorsi e udienze', keywords: 'ricorso ricorsi udienza udienze contenzioso giudice tar cgt', program: 'palegal', path: ['Contenzioso', 'Ricorsi'], fetch: 'Il robot nel browser apre la scheda del ricorso e legge udienze ed esiti.', example: 'Ricorsi aperti con la prossima udienza (esempio)' }, // allow-italian: fixture data, shown as written
   { id: 'gare', document: 'Gare e CIG', keywords: 'gara gare cig bando appalto offerte accordo quadro', program: 'traspare', path: ['Gare', 'Procedure in corso'], fetch: 'Il robot nel browser legge CIG, stato e scadenza delle offerte.', example: 'Gare in corso con il CIG (esempio)' }, // allow-italian: fixture data, shown as written
@@ -507,7 +507,7 @@ export interface CatalogEntry {
 
 export const CATALOG: CatalogEntry[] = [
   {
-    id: 'cat-prunes', name: 'CatastoPro', maker: 'Advanced Systems', initial: 'P', color: '#92400e', tag: 'in-use', program: 'prunes',
+    id: 'cat-visurepro', name: 'CatastoPro', maker: 'Advanced Systems', initial: 'P', color: '#92400e', tag: 'in-use', program: 'visurepro',
     description: 'Catasto consortile, ruoli e riscossione.', // allow-italian: fixture data, shown as written
     connection: 'database', connectionNote: 'database · lettura', facts: ['MCP: non pubblicato'], links: ['sito del produttore', 'capitolato ente'], // allow-italian: fixture data, shown as written
     sectors: ['consorzi di bonifica'], functions: ['catasto', 'ruoli', 'riscossione'], hooks: ['api'], regions: ['valdesempio'], // allow-italian: fixture data, shown as written
@@ -531,7 +531,7 @@ export const CATALOG: CatalogEntry[] = [
     sectors: ['consorzi di bonifica', 'enti pubblici'], functions: ['catasto', 'ruoli', 'riscossione'], hooks: ['file'], regions: ['valdesempio'], // allow-italian: fixture data, shown as written
   },
   {
-    id: 'cat-halley', name: 'ProtocolloPro', maker: 'ProtocolloPro', initial: 'H', color: '#1d4ed8', tag: 'in-use', program: 'halley',
+    id: 'cat-comunepro', name: 'ProtocolloPro', maker: 'ProtocolloPro', initial: 'H', color: '#1d4ed8', tag: 'in-use', program: 'comunepro',
     description: 'Protocollo, atti e albo.', // allow-italian: fixture data, shown as written
     connection: 'browser', connectionNote: 'solo robot', facts: ['cloud qualificato ACN'], links: ['sito del produttore'], // allow-italian: fixture data, shown as written
     sectors: ['enti pubblici', 'consorzi di bonifica'], functions: ['protocollo', 'atti', 'albo'], hooks: ['robot'], regions: ['valdesempio'], // allow-italian: fixture data, shown as written
@@ -555,7 +555,7 @@ export const CATALOG: CatalogEntry[] = [
     sectors: ['enti pubblici'], functions: ['protocollo'], hooks: ['api'], regions: ['valdesempio'], // allow-italian: fixture data, shown as written
   },
   {
-    id: 'cat-teamsystem', name: 'ContabilePro', maker: 'ContabilePro', initial: 'T', color: '#0f766e', tag: 'in-use', program: 'teamsystem', // allow-italian: fixture data, shown as written
+    id: 'cat-pagapro', name: 'ContabilePro', maker: 'ContabilePro', initial: 'T', color: '#0f766e', tag: 'in-use', program: 'pagapro', // allow-italian: fixture data, shown as written
     description: 'Contabilità e registrazione delle fatture.', // allow-italian: fixture data, shown as written
     connection: 'pc-agent', connectionNote: 'agente sul PC', facts: [], links: ['sito del produttore'], // allow-italian: fixture data, shown as written
     sectors: ['enti pubblici', 'consorzi di bonifica'], functions: ['contabilità', 'fatture'], hooks: ['robot'], regions: ['valdesempio'], // allow-italian: fixture data, shown as written
@@ -631,7 +631,7 @@ export const FACET_RULES: FacetRule[] = [
   { kind: 'function', value: 'cad, tavole, territorio', words: ['cad', 'tavol', 'gis', 'mappe', 'particell'] }, // allow-italian: fixture data, shown as written
   { kind: 'function', value: 'pec, posta', words: ['pec', 'posta', 'mail'] }, // allow-italian: fixture data, shown as written
   { kind: 'hook', value: 'MCP o API', words: ['mcp', 'api', 'collegar'] }, // allow-italian: fixture data, shown as written
-  { kind: 'region', value: 'Valdesempio', words: ['valdesempio', 'napoli', 'borgoprova'] },
+  { kind: 'region', value: 'Valdesempio', words: ['valdesempio', 'capoprova', 'borgoprova'] },
 ];
 
 /** Maps the display value of a function facet back to the entries' own function words. */
@@ -714,7 +714,7 @@ export const AGENT_MASK_FIELDS: Array<{ id: string; label: string; column: 0 | 1
 
 export const AGENT_TASK = {
   pc: 'PC-RAGIONERIA-02',
-  program: 'teamsystem' as ProgramId,
+  program: 'pagapro' as ProgramId,
   description: 'Una pratica del flusso «Fattura passiva → pagamento», visto dato dal responsabile della ragioneria ieri alle 18:40. Fornitore di esempio.', // allow-italian: fixture data, shown as written
   windowTitle: 'Contabilità · Registrazione fattura di acquisto', // allow-italian: fixture data, shown as written
   menu: ['Anagrafiche', 'Contabilità generale', 'Registrazione acquisti', 'Registri IVA', 'Scadenzario'], // allow-italian: fixture data, shown as written
@@ -736,13 +736,13 @@ export interface RemoteReason {
   label: string;
   /** How the person at the PC reads it: «il robot di ProtocolloPro». */
   consent: string;
-  window: 'teamsystem' | 'halley' | 'qgis' | 'desktop';
+  window: 'pagapro' | 'comunepro' | 'qgis' | 'desktop';
 }
 
 export const REMOTE_REASONS: RemoteReason[] = [
-  { id: 'halley-password', pc: 'PC-PROTOCOLLO-01', label: 'Cambiare la password del robot di ProtocolloPro', consent: 'il robot di ProtocolloPro', window: 'halley' }, // allow-italian: fixture data, shown as written
-  { id: 'halley-check', pc: 'PC-PROTOCOLLO-01', label: 'Controllare la schermata di ProtocolloPro', consent: 'la schermata di ProtocolloPro', window: 'halley' }, // allow-italian: fixture data, shown as written
-  { id: 'ts-agent', pc: 'PC-RAGIONERIA-02', label: 'Controllare l\'agente di ContabilePro', consent: 'l\'agente di ContabilePro', window: 'teamsystem' }, // allow-italian: fixture data, shown as written
+  { id: 'halley-password', pc: 'PC-PROTOCOLLO-01', label: 'Cambiare la password del robot di ProtocolloPro', consent: 'il robot di ProtocolloPro', window: 'comunepro' }, // allow-italian: fixture data, shown as written
+  { id: 'comunepro-check', pc: 'PC-PROTOCOLLO-01', label: 'Controllare la schermata di ProtocolloPro', consent: 'la schermata di ProtocolloPro', window: 'comunepro' }, // allow-italian: fixture data, shown as written
+  { id: 'ts-agent', pc: 'PC-RAGIONERIA-02', label: 'Controllare l\'agente di ContabilePro', consent: 'l\'agente di ContabilePro', window: 'pagapro' }, // allow-italian: fixture data, shown as written
   { id: 'qgis-agent', pc: 'PC-TECNICO-04', label: 'Controllare il collegamento con MappePro', consent: 'il collegamento con MappePro', window: 'qgis' }, // allow-italian: fixture data, shown as written
 ];
 

@@ -49,7 +49,7 @@ export const PARCEL_CHECK: ParcelViewModel = {
     },
     canals: [
       {
-        id: 'c-airone', name: 'Canale Poggiolo', width: 7,
+        id: 'c-ginepro', name: 'Canale Poggiolo', width: 7,
         path: 'M62 0 C 120 180, 150 300, 205 420 S 300 640, 268 820',
         label: { at: [176, 318], rotate: -66, text: 'Canale Poggiolo' },
       },
@@ -531,14 +531,14 @@ export const BLOCK_WORDS: Record<BlockId, string[]> = {
 };
 
 const NORM_ITEM: Record<string, string> = {
-  'lr-7-2025': 'L.R. Valdesempio 9/2024',
+  'lr-9-2024': 'L.R. Valdesempio 9/2024',
   'dlgs-546-1992': 'D.Lgs. 546/1992', // allow-italian: fixture data, shown as written
   'rd-368': 'R.D. 368/1904',
   'rd-523': 'R.D. 523/1904',
-  'lr-13-1983': 'L.R. Valdesempio 4/1990',
+  'lr-3-1980': 'L.R. Valdesempio 4/1990',
 };
 
-/** `lr-7-2025/a9c3` becomes `L.R. Valdesempio 9/2024, art. 9 c.3`. */
+/** `lr-9-2024/a9c3` becomes `L.R. Valdesempio 9/2024, art. 9 c.3`. */
 export function normLabel(id: string): string {
   const [item, article] = id.split('/');
   const base = NORM_ITEM[item] ?? item;

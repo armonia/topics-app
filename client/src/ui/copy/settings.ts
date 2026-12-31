@@ -205,7 +205,7 @@ export interface SettingsCopy {
       injection: string;
       password: (robot: string) => string;
       renewed: (when: string) => string;
-      /** The robot password Halley changed on 05/11 and nobody renewed since. */
+      /** The robot password ComunePro changed on 05/11 and nobody renewed since. */
       expired: (when: string) => string;
       renew: string;
       job: { title: string; steps: string[]; done: string };

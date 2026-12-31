@@ -498,8 +498,8 @@ const LABOUR_AGREEMENT: KnowledgeDoc = {
   title: 'Contratto collettivo nazionale di lavoro dei servizi ambientali 18 maggio 2022', // allow-italian: fixture data, shown as written
   subtitle: 'Testo unico firmato al CNEL il 10/07/2024', // allow-italian: fixture data, shown as written
   issuer: 'Utilitalia, Confindustria Cisambiente, Legacoop Produzione e Servizi, Confcooperative Lavoro e Servizi, AGCI Servizi, Assoambiente; FP CGIL, FIT CISL, Uiltrasporti, Fiadel', // allow-italian: fixture data, shown as written
-  url: 'https://www.legacoop.coop/testo-unico-per-i-ccnl-delligiene-ambientale/', host: 'legacoop.coop',
-  textUrl: 'https://www.citta-pulita.example/wp-content/uploads/2026/09/ccnl-vigente-2022.pdf',
+  url: 'https://associazione.example/testo-unico-per-i-ccnl-delligiene-ambientale/', host: 'legacoop.coop',
+  textUrl: 'https://citta-pulita.example/ccnl.pdf',
   note: 'Decorre dal 1° gennaio 2022, scadenza al 31 dicembre 2024 (art. 72)', // allow-italian: fixture data, shown as written
   status: { text: 'Testo vigente', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [
@@ -796,7 +796,7 @@ const PROC_REPORTS: KnowledgeDoc = {
   versions: [
     { id: 'v1', label: 'Versione 1', detail: "Scritta dall'agente segnalazioni il 04/11 alle 18:20.", status: { text: 'Da approvare', tone: 'amber' }, current: true }, // allow-italian: fixture data, shown as written
   ],
-  keywords: 'procedura segnalazione ama verifica roma utenze non domestiche', // allow-italian: fixture data, shown as written
+  keywords: 'procedura segnalazione città pulita verifica roma utenze non domestiche', // allow-italian: fixture data, shown as written
 };
 
 const PROC_FORMS: KnowledgeDoc = {

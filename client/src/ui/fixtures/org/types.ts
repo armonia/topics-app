@@ -167,7 +167,7 @@ export interface CaseSeed {
   };
   /** Ids of related cases. */
   related?: string[];
-  /** Knowledge ids the case cites, `<item>/<article>` (e.g. `lr-7-2025/a9c3`). */
+  /** Knowledge ids the case cites, `<item>/<article>` (e.g. `lr-9-2024/a9c3`). */
   norms?: string[];
   primaryAction: CasePrimaryAction;
   /** One line under the title: what the AI understood, e.g. «Legale · costituzione entro 04/01». */

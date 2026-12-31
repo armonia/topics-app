@@ -1018,7 +1018,7 @@ const TENDERS: OrbitCard[] = [
       read('Durata', '36 mesi', 'bando', 'Durata: 36 mesi', 98), // allow-italian: fixture data, shown as written
       read('Scadenza offerte', '27/11/2026 ore 12:00', 'bando', 'Termine per le offerte: 27/11/2026 ore 12:00', 99), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Gara vicina ai cantieri del Collina: preparare la scheda per la valutazione della Tecnica.', // allow-italian: fixture data, shown as written
+    proposal: 'Gara vicina ai cantieri del Colle Modello: preparare la scheda per la valutazione della Tecnica.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'GA-033', flow: 'orbit-gara', step: 's2',
@@ -1054,7 +1054,7 @@ const TENDERS: OrbitCard[] = [
   {
     id: 'GA-031', flow: 'orbit-gara', step: 's3',
     title: 'Igiene urbana, Comune collinare (esempio): manca un chiarimento', // allow-italian: fixture data, shown as written
-    detail: 'provincia di Avellino · 3.950.000,00 euro · 48 mesi', place: 'Comune collinare (esempio)', // allow-italian: fixture data, shown as written
+    detail: 'provincia di Montefinto · 3.950.000,00 euro · 48 mesi', place: 'Comune collinare (esempio)', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-02', '10:20'), 'agent:ag-gare'),
       entry('lavorazione', at('11-02', '10:30'), 'agent:ag-gare'),
@@ -1065,7 +1065,7 @@ const TENDERS: OrbitCard[] = [
     originals: [
       paper('bando', 'Bando di gara, igiene urbana', 'tender', 'portale gare', at('11-02', '10:10'), [ // allow-italian: fixture data, shown as written
         'Bando di gara: procedura aperta per il servizio di igiene urbana', // allow-italian: fixture data, shown as written
-        'Stazione appaltante: Comune collinare (esempio), provincia di Avellino', // allow-italian: fixture data, shown as written
+        'Stazione appaltante: Comune collinare (esempio), provincia di Montefinto', // allow-italian: fixture data, shown as written
         'Importo a base di gara: 3.950.000,00 euro, IVA esclusa', // allow-italian: fixture data, shown as written
         'Durata: 48 mesi', // allow-italian: fixture data, shown as written
         'Utenze servite: 7.800 domestiche e 640 non domestiche', // allow-italian: fixture data, shown as written
@@ -1565,19 +1565,19 @@ const CONTRACT_CARDS: OrbitCard[] = [
     reviewer: 'orbit-dg', priority: 'alta',
     originals: [
       paper('pec', 'PEC del Comune di Castelmodello', 'mail', 'PEC del Comune', at('10-26', '10:20'), [ // allow-italian: fixture data, shown as written
-        'Oggetto: contratto di gestione integrata dei rifiuti e spazzamento, CIG X000000001, richiesta di variante', // allow-italian: fixture data, shown as written
+        'Oggetto: contratto di gestione integrata dei rifiuti e spazzamento, CIG EXCD3FED69, richiesta di variante', // allow-italian: fixture data, shown as written
         'Si chiede di estendere lo spazzamento estivo alle frazioni costiere dal 1 giugno al 30 settembre di ogni anno.', // allow-italian: fixture data, shown as written
         'Il RUP del contratto', // allow-italian: fixture data, shown as written
       ]),
       paper('variante', 'Bozza della variante', 'letter', 'Word, bozza del Legale', at('10-30', '11:40'), [ // allow-italian: fixture data, shown as written
-        'Atto di variante al contratto del 22/01/2026, CIG X000000001', // allow-italian: fixture data, shown as written
+        'Atto di variante al contratto del 22/01/2026, CIG EXCD3FED69', // allow-italian: fixture data, shown as written
         'Oggetto: estensione dello spazzamento estivo nelle frazioni costiere', // allow-italian: fixture data, shown as written
         'Importo della variante: 477.761,29 euro, pari al 4,2% del valore del contratto', // allow-italian: fixture data, shown as written
         "Modifica l'art. 4 del contratto; le altre clausole restano invariate.", // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('CIG', 'X000000001', 'variante', 'CIG X000000001', 99),
+      read('CIG', 'EXCD3FED69', 'variante', 'CIG EXCD3FED69', 99),
       read('Importo della variante', '477.761,29 euro', 'variante', 'Importo della variante: 477.761,29 euro', 97), // allow-italian: fixture data, shown as written
       read('Quota del valore', '4,2%', 'variante', 'pari al 4,2% del valore del contratto', 97), // allow-italian: fixture data, shown as written
       read('Periodo', 'dal 1 giugno al 30 settembre', 'pec', 'dal 1 giugno al 30 settembre di ogni anno', 90), // allow-italian: fixture data, shown as written
@@ -1602,13 +1602,13 @@ const CONTRACT_CARDS: OrbitCard[] = [
     originals: [
       paper('firma', 'Pagina delle firme, versione 2', 'letter', 'Word, firmato digitalmente', at('11-04', '16:00'), [ // allow-italian: fixture data, shown as written
         'Contratto per il servizio di raccolta e trasporto dei rifiuti urbani e di igiene urbana, Comune di Albereto', // allow-italian: fixture data, shown as written
-        'CIG X000000002',
+        'CIG EXB8617656',
         'Importo contrattuale: 6.840.000,00 euro, durata 7 anni con eventuale proroga di 12 mesi', // allow-italian: fixture data, shown as written
         'Versione 2, firmata digitalmente per VERDEA S.r.l. il 04/11/2026', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('CIG', 'X000000002', 'firma', 'CIG X000000002', 99),
+      read('CIG', 'EXB8617656', 'firma', 'CIG EXB8617656', 99),
       read('Importo', '6.840.000,00 euro', 'firma', 'Importo contrattuale: 6.840.000,00 euro', 99), // allow-italian: fixture data, shown as written
       read('Durata', '7 anni, più 12 mesi di proroga eventuale', 'firma', 'durata 7 anni con eventuale proroga di 12 mesi', 97), // allow-italian: fixture data, shown as written
       read('Firma', '04/11/2026', 'firma', 'firmata digitalmente per VERDEA S.r.l. il 04/11/2026', 99), // allow-italian: fixture data, shown as written

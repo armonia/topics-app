@@ -87,7 +87,7 @@ export interface LiveProgramState {
 export function programState(seed: ProgramSeed, st: ProgramsView, pcs: LivePc[]): LiveProgramState {
   if (st.connected[seed.id]) return { kind: 'ok' };
   // The robot cannot log in until the new password is saved: the same fact the stopped run (n11) and the Registro tell.
-  if (seed.id === 'halley' && !st.halleyPasswordAt) return { kind: 'failed' };
+  if (seed.id === 'comunepro' && !st.halleyPasswordAt) return { kind: 'failed' };
   const check = st.checks[seed.id];
   if (check && !check.ok) return { kind: 'failed' };
   if (seed.pcs?.length && seed.state !== 'to-connect') {
@@ -165,7 +165,7 @@ export function searchDocuments(query: string): DocumentLocation[] {
 export function accessLinesOf(seed: AccessSeed, st: ProgramsView, c: UiCopy['programs']): Array<{ label: string; value: string }> {
   const check = st.checks[seed.id];
   return seed.access.map((a) => {
-    if (a.key === 'password' && seed.id === 'halley') {
+    if (a.key === 'password' && seed.id === 'comunepro') {
       return st.halleyPasswordAt
         ? { label: c.list.detail.accessLabels.password, value: c.common.todayAt(st.halleyPasswordAt) }
         : { label: c.list.detail.passwordLabel, value: c.list.detail.passwordExpiredValue };

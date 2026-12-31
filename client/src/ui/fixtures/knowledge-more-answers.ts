@@ -14,7 +14,7 @@ export const SUGGESTIONS: string[] = [
 ];
 
 /** The passages the composed answer rests on, by the id the search uses: `k:<item>/<article>`. */
-export const CURATED_SOURCES = ['k:lr-7-2025/a10c2', 'k:libro-anno-2025/p212', 'k:libro-anno-2025/p215'];
+export const CURATED_SOURCES = ['k:lr-9-2024/a10c2', 'k:libro-anno-2025/p212', 'k:libro-anno-2025/p215'];
 
 /**
  * The words of the first suggestion that must all be in a question for the

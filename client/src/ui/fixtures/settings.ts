@@ -130,7 +130,7 @@ export const SECTOR_PACKAGES: SectorPackage[] = [
       { id: 'accesso', label: 'Accesso agli atti', flow: 'accesso' }, // allow-italian: fixture data, shown as written
     ],
     connections: ['ProtocolloPro (robot)', 'CatastoPro (database in lettura)', 'ContabilePro (agente sul PC)'], // allow-italian: fixture data, shown as written
-    norms: [{ label: 'R.D. 368/1904' }, { label: 'L.R. 9/2024', item: 'lr-7-2025' }],
+    norms: [{ label: 'R.D. 368/1904' }, { label: 'L.R. 9/2024', item: 'lr-9-2024' }],
     standards: ['AgID', 'GDPR', 'NIS2'],
   },
   {
@@ -232,7 +232,7 @@ export interface StartupStepSeed {
 export const STARTUP_STEPS: StartupStepSeed[] = [
   {
     id: 'connect', weeks: [1, 1], doneOn: addDays(DEMO_TODAY, -28),
-    tasks: [{ id: 'pec', done: true }, { id: 'm365', done: true }, { id: 'prunes', done: true }, { id: 'halley', done: true }, { id: 'agent', done: true }],
+    tasks: [{ id: 'pec', done: true }, { id: 'm365', done: true }, { id: 'visurepro', done: true }, { id: 'comunepro', done: true }, { id: 'agent', done: true }],
   },
   {
     id: 'documents', weeks: [1, 2], doneOn: addDays(DEMO_TODAY, -21),
@@ -283,9 +283,9 @@ export const IP_RANGES: Array<{ id: string; cidr: string; note: string }> = [
 
 export const CONNECTORS = ['MappePro', 'Microsoft 365', 'CatastoPro (sola lettura)', 'Archivio PEC']; // allow-italian: fixture data, shown as written
 export const ROBOTS: Array<{ id: string; name: string }> = [
-  { id: 'halley', name: 'ProtocolloPro' },
-  { id: 'prunes', name: 'CatastoPro' },
-  { id: 'teamsystem', name: 'ContabilePro' },
+  { id: 'comunepro', name: 'ProtocolloPro' },
+  { id: 'visurepro', name: 'CatastoPro' },
+  { id: 'pagapro', name: 'ContabilePro' },
 ];
 
 export const REGIONS: RegionId[] = ['it-mi', 'it-rm', 'eu-fra', 'eu-par'];
@@ -294,8 +294,8 @@ export const REGIONS: RegionId[] = ['it-mi', 'it-rm', 'eu-fra', 'eu-par'];
 export const STEP_SPEED: Array<{ id: string; label: string; median: number; p95: number; limit: number }> = [
   { id: 'prepare', label: 'Prepara gli allegati', median: 2.1, p95: 6.8, limit: 10 }, // allow-italian: fixture data, shown as written
   { id: 'classify', label: 'Riconosce il tipo (AI)', median: 4.0, p95: 9.1, limit: 15 }, // allow-italian: fixture data, shown as written
-  { id: 'prunes', label: 'Cerca in CatastoPro', median: 0.3, p95: 0.9, limit: 2 }, // allow-italian: fixture data, shown as written
-  { id: 'halley', label: 'Protocollo in ProtocolloPro (robot)', median: 31, p95: 52, limit: 90 }, // allow-italian: fixture data, shown as written
+  { id: 'visurepro', label: 'Cerca in CatastoPro', median: 0.3, p95: 0.9, limit: 2 }, // allow-italian: fixture data, shown as written
+  { id: 'comunepro', label: 'Protocollo in ProtocolloPro (robot)', median: 31, p95: 52, limit: 90 }, // allow-italian: fixture data, shown as written
   { id: 'open', label: 'Apertura «Da fare»', median: 0.3, p95: 0.6, limit: 1 }, // allow-italian: fixture data, shown as written
 ];
 
@@ -387,8 +387,8 @@ export const STARTUP_TEXT: Record<StartupStepId, { title: string; text: string; 
     tasks: {
       pec: 'Casella PEC collegata', // allow-italian: fixture data, shown as written
       m365: 'Microsoft 365 collegato', // allow-italian: fixture data, shown as written
-      prunes: 'CatastoPro in lettura', // allow-italian: fixture data, shown as written
-      halley: 'Robot di ProtocolloPro provato', // allow-italian: fixture data, shown as written
+      visurepro: 'CatastoPro in lettura', // allow-italian: fixture data, shown as written
+      comunepro: 'Robot di ProtocolloPro provato', // allow-italian: fixture data, shown as written
       agent: 'Agente sul PC della ragioneria', // allow-italian: fixture data, shown as written
     },
   },

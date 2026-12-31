@@ -13,7 +13,7 @@ const NORMATTIVA = 'Normattiva, il portale della legislazione italiana'; // allo
 
 export const LAWS: ItemSeed[] = [
   {
-    id: 'lr-7-2025',
+    id: 'lr-9-2024',
     collection: 'norme',
     label: 'L.R. Valdesempio 1/2020',
     title: 'Legge Regionale Valdesempio 10 febbraio 2020, n. 1', // allow-italian: fixture data, shown as written
@@ -78,7 +78,7 @@ export const LAWS: ItemSeed[] = [
     ],
     facts: [
       { label: 'Data', value: '10 febbraio 2020' }, // allow-italian: fixture data, shown as written
-      { label: 'Sostituisce', value: 'L.R. 2/2001', item: 'lr-4-2003' }, // allow-italian: fixture data, shown as written
+      { label: 'Sostituisce', value: 'L.R. 2/2001', item: 'lr-4-1990' }, // allow-italian: fixture data, shown as written
       { label: 'Testo ufficiale BUR', value: 'da caricare', pending: true }, // allow-italian: fixture data, shown as written
     ],
     ruleRows: [
@@ -86,7 +86,7 @@ export const LAWS: ItemSeed[] = [
       { label: 'Destinazione dei proventi', value: 'Ragioneria' }, // allow-italian: fixture data, shown as written
     ],
     versions: [
-      { id: 'v-lr-4-2003', label: 'L.R. Valdesempio 2/2001', detail: 'Norme in materia di bonifica integrale, abrogata dalla L.R. 1/2020. Resta solo come storico.', status: { text: 'abrogata', tone: 'red' }, item: 'lr-4-2003' }, // allow-italian: fixture data, shown as written
+      { id: 'v-lr-4-1990', label: 'L.R. Valdesempio 2/2001', detail: 'Norme in materia di bonifica integrale, abrogata dalla L.R. 1/2020. Resta solo come storico.', status: { text: 'abrogata', tone: 'red' }, item: 'lr-4-1990' }, // allow-italian: fixture data, shown as written
       { id: 'v-lr-7-riassunto', label: "L.R. Valdesempio 1/2020, riassunto del Rapporto annuale 2025", detail: 'È il testo che l\'AI usa oggi: gli articoli 5, 9 e 10 come li ha pubblicati il Consorzio.', status: { text: 'in uso', tone: 'green' }, current: true }, // allow-italian: fixture data, shown as written
       { id: 'v-lr-7-burc', label: 'Testo ufficiale del BUR', detail: 'Da caricare: quando arriva sostituisce il riassunto e le regole ricavate si ricontrollano.', status: { text: 'da caricare', tone: 'amber' }, pending: true }, // allow-italian: fixture data, shown as written
     ],
@@ -104,14 +104,14 @@ export const LAWS: ItemSeed[] = [
     refs: [
       { label: 'R.D. 368/1904', item: 'rd-368' },
       { label: 'R.D. 523/1904', item: 'rd-523' },
-      { label: 'L.R. Valdesempio 3/1985', item: 'lr-13-1983' },
-      { label: 'L.R. Valdesempio 2/2001, abrogata', item: 'lr-4-2003' }, // allow-italian: fixture data, shown as written
+      { label: 'L.R. Valdesempio 3/1985', item: 'lr-3-1980' },
+      { label: 'L.R. Valdesempio 2/2001, abrogata', item: 'lr-4-1990' }, // allow-italian: fixture data, shown as written
     ],
     flowRefs: [],
     keywords: 'bonifica comprensori consorzio regione valdesempio polizia idraulica',
   },
   {
-    id: 'lr-4-2003',
+    id: 'lr-4-1990',
     collection: 'norme',
     label: 'L.R. Valdesempio 2/2001',
     title: 'Legge Regionale Valdesempio 15 marzo 2001, n. 2', // allow-italian: fixture data, shown as written
@@ -129,13 +129,13 @@ export const LAWS: ItemSeed[] = [
     ],
     facts: [
       { label: 'Data', value: '15 marzo 2001' }, // allow-italian: fixture data, shown as written
-      { label: 'Abrogata da', value: 'L.R. 1/2020', item: 'lr-7-2025' }, // allow-italian: fixture data, shown as written
+      { label: 'Abrogata da', value: 'L.R. 1/2020', item: 'lr-9-2024' }, // allow-italian: fixture data, shown as written
       { label: 'Testo ufficiale BUR', value: 'da caricare', pending: true }, // allow-italian: fixture data, shown as written
     ],
     ruleRows: [{ label: 'Uso nelle risposte', value: 'solo come storico' }], // allow-italian: fixture data, shown as written
     versions: [
-      { id: 'v-lr-4-2003', label: 'L.R. Valdesempio 2/2001', detail: 'Il testo che valeva prima del 10 febbraio 2020.', status: { text: 'abrogata', tone: 'red' }, current: true }, // allow-italian: fixture data, shown as written
-      { id: 'v-lr-7-2025', label: 'L.R. Valdesempio 1/2020', detail: 'La legge che la sostituisce.', status: { text: 'in vigore', tone: 'green' }, item: 'lr-7-2025' }, // allow-italian: fixture data, shown as written
+      { id: 'v-lr-4-1990', label: 'L.R. Valdesempio 2/2001', detail: 'Il testo che valeva prima del 10 febbraio 2020.', status: { text: 'abrogata', tone: 'red' }, current: true }, // allow-italian: fixture data, shown as written
+      { id: 'v-lr-9-2024', label: 'L.R. Valdesempio 1/2020', detail: 'La legge che la sostituisce.', status: { text: 'in vigore', tone: 'green' }, item: 'lr-9-2024' }, // allow-italian: fixture data, shown as written
     ],
     original: {
       heading: 'BOLLETTINO UFFICIALE DELLA REGIONE VALDESEMPIO', // allow-italian: fixture data, shown as written
@@ -146,7 +146,7 @@ export const LAWS: ItemSeed[] = [
       ],
       notLoaded: 'Il testo firmato non è caricato: la legge è abrogata e si tiene solo come storico.', // allow-italian: fixture data, shown as written
     },
-    refs: [{ label: 'L.R. Valdesempio 1/2020, che la abroga', item: 'lr-7-2025' }], // allow-italian: fixture data, shown as written
+    refs: [{ label: 'L.R. Valdesempio 1/2020, che la abroga', item: 'lr-9-2024' }], // allow-italian: fixture data, shown as written
     flowRefs: [],
   },
   {
@@ -193,7 +193,7 @@ export const LAWS: ItemSeed[] = [
       ],
       notLoaded: "Il testo dell'originale non è ancora caricato dalla fonte ufficiale.", // allow-italian: fixture data, shown as written
     },
-    refs: [{ label: 'L.R. Valdesempio 1/2020, art. 10', item: 'lr-7-2025', article: 'a10c2' }],
+    refs: [{ label: 'L.R. Valdesempio 1/2020, art. 10', item: 'lr-9-2024', article: 'a10c2' }],
     flowRefs: [],
     keywords: 'bonifica canali scarico attraversamento polizia idraulica permesso concessione', // allow-italian: fixture data, shown as written
   },
@@ -241,12 +241,12 @@ export const LAWS: ItemSeed[] = [
       ],
       notLoaded: "Il testo dell'originale non è ancora caricato dalla fonte ufficiale.", // allow-italian: fixture data, shown as written
     },
-    refs: [{ label: 'L.R. Valdesempio 1/2020, art. 10', item: 'lr-7-2025', article: 'a10c2' }],
+    refs: [{ label: 'L.R. Valdesempio 1/2020, art. 10', item: 'lr-9-2024', article: 'a10c2' }],
     flowRefs: [],
     keywords: 'opere idrauliche alveo sponde reticolo regionale polizia idraulica',
   },
   {
-    id: 'lr-13-1983',
+    id: 'lr-3-1980',
     collection: 'norme',
     label: 'L.R. Valdesempio 3/1985',
     title: 'Legge Regionale Valdesempio 20 aprile 1985, n. 3', // allow-italian: fixture data, shown as written
@@ -273,7 +273,7 @@ export const LAWS: ItemSeed[] = [
       { label: 'Verbale di polizia idraulica', value: 'sanzione', flow: 'verbale-polizia-idraulica' }, // allow-italian: fixture data, shown as written
       { label: 'Destinazione dei proventi', value: 'Ragioneria' }, // allow-italian: fixture data, shown as written
     ],
-    versions: [{ id: 'v-lr-13-1983', label: 'L.R. Valdesempio 3/1985', detail: 'Testo vigente. Il testo ufficiale non è ancora caricato.', status: { text: 'in vigore', tone: 'green' }, current: true }], // allow-italian: fixture data, shown as written
+    versions: [{ id: 'v-lr-3-1980', label: 'L.R. Valdesempio 3/1985', detail: 'Testo vigente. Il testo ufficiale non è ancora caricato.', status: { text: 'in vigore', tone: 'green' }, current: true }], // allow-italian: fixture data, shown as written
     original: {
       heading: 'BOLLETTINO UFFICIALE DELLA REGIONE VALDESEMPIO', // allow-italian: fixture data, shown as written
       publication: [
@@ -282,7 +282,7 @@ export const LAWS: ItemSeed[] = [
       ],
       notLoaded: "Il testo dell'originale non è ancora caricato dalla fonte ufficiale.", // allow-italian: fixture data, shown as written
     },
-    refs: [{ label: 'L.R. Valdesempio 1/2020, art. 10', item: 'lr-7-2025', article: 'a10c2' }],
+    refs: [{ label: 'L.R. Valdesempio 1/2020, art. 10', item: 'lr-9-2024', article: 'a10c2' }],
     flowRefs: [],
     keywords: 'sanzioni verbale polizia idraulica proventi',
   },

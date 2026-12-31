@@ -38,8 +38,8 @@ const CHATS: Partial<Record<OrgKey, Array<{ id: string; title: string; age: stri
 const PINS = [
   { id: 'm365', label: 'Microsoft 365', monogram: 'M', color: '#c2410c' },
   { id: 'pec', label: 'PEC', kind: 'mail' as const },
-  { id: 'halley', label: 'ProtocolloPro', monogram: 'H', color: '#1d4ed8' },
-  { id: 'prunes', label: 'CatastoPro', monogram: 'P', color: '#92400e' },
+  { id: 'comunepro', label: 'ProtocolloPro', monogram: 'H', color: '#1d4ed8' },
+  { id: 'visurepro', label: 'CatastoPro', monogram: 'P', color: '#92400e' },
 ];
 
 export function pathOfSidebarRow(id: string): string | undefined {
@@ -97,8 +97,8 @@ export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permis
   const role = ROLES.find((r) => r.id === persona.role);
   // The ProtocolloPro robot of the Consorzio stops on 05/11 (password changed in ProtocolloPro, n11) and stays stopped until a new one is
   // in the vault, from whichever screen, or while someone disconnected it: the strip asks the connection, as n16 does.
-  const halley = connectionOf('halley');
-  const halleyNow = halley ? connectionState(halley, (state.slices.connections as ConnectionsSlice | undefined) ?? CONNECTIONS_INITIAL, (state.slices[VAULT_SLICE] as Vault | undefined) ?? {}) : 'connected';
+  const comunepro = connectionOf('comunepro');
+  const halleyNow = comunepro ? connectionState(comunepro, (state.slices.connections as ConnectionsSlice | undefined) ?? CONNECTIONS_INITIAL, (state.slices[VAULT_SLICE] as Vault | undefined) ?? {}) : 'connected';
   const halleyStopped = persona.orgs.includes('pontesempio') && halleyNow !== 'connected';
   const numbers: Array<[string, string]> = [['robot', String(robots)], ['agenti PC', '2'], ['collaudi', String(testing)]]; // allow-italian: fixture data, shown as written
   return {

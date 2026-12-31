@@ -81,7 +81,7 @@ export interface UsageGroupModel {
 /** An answer of the question box: a sentence made of quoted passages, each with its number. */
 export interface PassageModel {
   n: number;
-  /** `L.R. Valdesempio 7/2025 · Art. 10, comma 2` */
+  /** `L.R. Valdesempio 9/2024 · Art. 10, comma 2` */
   label: string;
   /** The words of the document, the matched ones marked. */
   excerpt: RichTextModel;

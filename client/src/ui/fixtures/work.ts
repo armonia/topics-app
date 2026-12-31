@@ -154,11 +154,11 @@ export const PROCEDURE_REVIEW = {
 
 /** The knowledge items the cases cite, as their norms are written. */
 const NORM_ITEM_LABEL: Record<string, string> = {
-  'lr-7-2025': 'L.R. 9/2024',
+  'lr-9-2024': 'L.R. 9/2024',
   'dlgs-546-1992': 'D.Lgs. 546/1992',
   'rd-368': 'R.D. 368/1904',
   'rd-523': 'R.D. 523/1904',
-  'lr-13-1983': 'L.R. 4/1990',
+  'lr-3-1980': 'L.R. 4/1990',
   'piano-classifica-1996': 'Piano di Classifica 1996', // allow-italian: fixture data, shown as written
 };
 

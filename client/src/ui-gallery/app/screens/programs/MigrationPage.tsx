@@ -21,7 +21,7 @@ export function MigrationPage({ ctx }: { ctx: ScreenCtx }) {
   const [slice, update] = ctx.slice('programs', INITIAL_PROGRAMS);
   const [vault] = vaultSlice(ctx);
   const st = viewOf(slice, vault);
-  const [sel, setSel] = ctx.ui('programs.migration.program', 'halley');
+  const [sel, setSel] = ctx.ui('programs.migration.program', 'comunepro');
   const [view, setView] = ctx.ui<MigrationView>('programs.migration.view', 'competitors');
   const [pickedId, setPickedId] = ctx.ui('programs.migration.alt', '');
   const seed = programSeed(sel) ?? PROGRAMS[0];
@@ -58,7 +58,7 @@ export function MigrationPage({ ctx }: { ctx: ScreenCtx }) {
   const pec = FLOWS.find((f) => f.id === 'pec');
   const flows = flowsUsing(seed);
   const matters = [
-    ...(seed.id === 'halley' && pec ? [{ label: m.peopleMatter.pecPerMonth, value: c.common.number(pec.perMonth) }] : []),
+    ...(seed.id === 'comunepro' && pec ? [{ label: m.peopleMatter.pecPerMonth, value: c.common.number(pec.perMonth) }] : []),
     { label: m.flowsUse, value: String(flows.length) },
     ...mig.advice.matters,
   ];
