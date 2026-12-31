@@ -2,42 +2,24 @@
  * MAIL RULES (rule P9): the rules of each mailbox in the order they run, a form for a new one, and the history of
  * what they did. The actions on offer are alert, card, draft. There is no send, here or in the server's type.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { addCatalogue } from '../../lib/i18n';
-import MAIL_RULES_IT from '../../lib/i18n-mail-rules-it';
-import MAIL_RULES_EN from '../../lib/i18n-mail-rules-en';
+import { useMailRules } from './useMailRules';
 import { mailRulesApi } from '../../lib/apiSystem';
 import { useBoardProjects } from '../../lib/boardProjectsStore';
 import {
-  conditionParts, movedPosition, refusalMessage, rulesByMailbox,
-  type MailRuleView, type MailRuleAction, type MailRuleActionRow, type MailRuleMailbox,
+  conditionParts, movedPosition, rulesByMailbox,
+  type MailRuleView, type MailRuleAction, type MailRuleMailbox,
 } from '../../lib/mailRules';
 import { Select } from '../Shared/Select';
 import { Checkbox, TextField } from '../../ui/primitives/Field';
 import { Button } from '../../ui/primitives/Button';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 
-addCatalogue('it', MAIL_RULES_IT);
-addCatalogue('en', MAIL_RULES_EN);
-
 export function MailRulesSection() {
   const tr = useT();
-  const [rules, setRules] = useState<MailRuleView[] | null>(null);
-  const [boxes, setBoxes] = useState<MailRuleMailbox[]>([]);
-  const [history, setHistory] = useState<MailRuleActionRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  const reload = useCallback(() => Promise.all([mailRulesApi.list(), mailRulesApi.actions()]).then(([list, actions]) => {
-    setRules(list.rules); setBoxes(list.mailboxes); setHistory(actions.actions); setError(null);
-  }).catch(() => setError(tr('mailRules.loadFailed'))), [tr]);
-  useEffect(() => { void reload(); }, [reload]);
-
-  const act = async (run: () => Promise<unknown>) => {
-    try { await run(); } catch (err) { setError(refusalMessage(err, tr('mailRules.saveFailed'))); return; }
-    await reload();
-  };
+  const { rules, boxes, history, error, act } = useMailRules();
 
   const groups = rulesByMailbox(rules ?? []);
   return (
@@ -100,7 +82,7 @@ function RuleRow({ rule, siblings, onMove, onToggle, onRemove }: {
   );
 }
 
-function NewRule({ boxes, onSave }: {
+export function NewRule({ boxes, onSave }: {
   boxes: MailRuleMailbox[];
   onSave: (rule: { mailbox: string; name: string; condition: MailRuleView['condition']; actions: MailRuleAction[]; stop: boolean }) => Promise<void>;
 }) {

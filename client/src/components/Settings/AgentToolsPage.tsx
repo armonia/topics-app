@@ -1,17 +1,12 @@
 import '../../lib/i18n-settings-words';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Plug, RefreshCw, Sparkles, SquareTerminal, Trash2, Unplug } from 'lucide-react';
 import { ICON_BUTTON, ROW, TEXT_BUTTON } from '../Sidebar/menuRowStyles';
 import { PALLINO_ATTESA, PALLINO_OK } from '../Sidebar/chromeSignals';
 import { useT } from '../../hooks/useT';
-import { agentToolsApi, mcpApi, type AgentToolsInventory } from '../../lib/api';
-import { openExternalOnce } from '../../lib/openExternal';
+import { agentToolsApi, mcpApi } from '../../lib/api';
+import { useAgentTools } from './useAgentTools';
 import { openUserMenu } from '../../lib/openUserMenu';
-
-const SIGN_IN_POLL_MS = 2000;
-const SIGN_IN_WAIT_MS = 120_000;
-
-type Mcp = AgentToolsInventory['mcp'][number];
 
 /**
  * ONE PAGE FOR EVERYTHING THE AGENTS CAN REACH: MCP servers (active, parked,
@@ -25,69 +20,11 @@ type Mcp = AgentToolsInventory['mcp'][number];
  */
 export function AgentToolsPage({ agents, onLimit }: { agents?: { id: string; name: string }[]; onLimit?: (agentId: string) => void } = {}) {
   const t = useT();
-  const [inv, setInv] = useState<AgentToolsInventory | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const { inv, error, busy, run, authorize, addSource, removeSource } = useAgentTools();
   const [extra, setExtra] = useState({ mcp: '', skills: '' });
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const next = await agentToolsApi.inventory(signal);
-      if (!signal?.aborted) { setInv(next); setError(null); }
-    } catch (e) {
-      if (!signal?.aborted) setError(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    void load(ctrl.signal);
-    return () => ctrl.abort();
-  }, [load]);
-
-  const run = async (key: string, action: () => Promise<unknown>) => {
-    setBusy(key);
-    try { await action(); await load(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
-  };
-
-  // Names waiting for the browser sign-in to finish: the server mounts them
-  // only at the OAuth callback, so the page keeps asking until it happens.
-  const [waiting, setWaiting] = useState<string[]>([]);
-  useEffect(() => {
-    if (waiting.length === 0) return;
-    const started = Date.now();
-    const timer = setInterval(() => {
-      if (Date.now() - started > SIGN_IN_WAIT_MS) { setWaiting([]); return; }
-      void load();
-    }, SIGN_IN_POLL_MS);
-    return () => clearInterval(timer);
-  }, [waiting.length, load]);
-  useEffect(() => {
-    if (!inv || waiting.length === 0) return;
-    const still = waiting.filter((n) => inv.mcp.find((m) => m.name === n)?.state === 'needs-auth');
-    if (still.length !== waiting.length) setWaiting(still);
-  }, [inv, waiting]);
-
-  const authorize = (m: Mcp) => run(m.name, async () => {
-    const { authorizeUrl } = await mcpApi.startOauth(m.name);
-    openExternalOnce(authorizeUrl);
-    setWaiting((w) => (w.includes(m.name) ? w : [...w, m.name]));
-  });
-
-  const removeSource = (kind: 'mcp' | 'skills', label: string) => {
-    if (!inv) return;
-    const rest = inv.sources.filter((s) => s.kind === kind && s.extra && s.label !== label).map((s) => s.label);
-    void run(`remove-${kind}`, () => agentToolsApi.configure(kind === 'mcp' ? { extraMcpFiles: rest } : { extraSkillDirs: rest }));
-  };
-
-  const addSource = (kind: 'mcp' | 'skills') => {
-    const value = extra[kind].trim();
-    if (!value || !inv) return;
-    const current = inv.sources.filter((s) => s.kind === kind && s.extra).map((s) => s.label);
-    void run(`add-${kind}`, async () => {
-      await agentToolsApi.configure(kind === 'mcp' ? { extraMcpFiles: [...current, value] } : { extraSkillDirs: [...current, value] });
-      setExtra((e) => ({ ...e, [kind]: '' }));
-    });
+  const addTyped = (kind: 'mcp' | 'skills') => {
+    void addSource(kind, extra[kind], () => setExtra((x) => ({ ...x, [kind]: '' })));
   };
 
   if (error && !inv) return <p data-testid="agent-tools-error" className="px-3 py-2 text-mini text-app-text-muted">{t('agentTools.error', { message: error })}</p>;
@@ -210,7 +147,7 @@ export function AgentToolsPage({ agents, onLimit }: { agents?: { id: string; nam
         ))}
       </ul>
       {(['mcp', 'skills'] as const).map((kind) => (
-        <form key={kind} className={`${ROW} pt-1`} onSubmit={(e) => { e.preventDefault(); addSource(kind); }}>
+        <form key={kind} className={`${ROW} pt-1`} onSubmit={(e) => { e.preventDefault(); addTyped(kind); }}>
           <input
             data-testid={`agent-tools-add-${kind}-input`}
             value={extra[kind]}

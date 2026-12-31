@@ -3,7 +3,7 @@
  * "this computer" (see `lib/hubMachines.ts` for why they come from the hub).
  *
  * Split in two like `BrowserStoreReapRows`: `HubMachineRows` reads the hub and
- * holds the confirmation, `HubMachineList` is a function of its props with no
+ * holds the confirmation (`useHubMachines`), `HubMachineList` is a function of its props with no
  * hooks, so a test can call it and read the tree.
  *
  * A MACHINE ACTION IS ASKED TWICE. "Switch off all" deletes servers (a job in
@@ -11,11 +11,12 @@
  * own sentence with a red button and Cancel, the same shape as revoking a
  * device. Cancel takes the focus.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Cloud, Monitor, Power } from 'lucide-react';
 import { hubMachineDetail, hubMachineDot, type Tr } from './hubMachineView';
 import type { Machine } from '../../types';
-import { pairHubMachines, readHubMachines, runHubMachineAction, type HubMachine, type HubMachineAction, type NodeKeys } from '../../lib/hubMachines';
+import { pairHubMachines, type HubMachine, type HubMachineAction, type NodeKeys } from '../../lib/hubMachines';
+import { useHubMachines } from '../../hooks/useHubMachines';
 import { useActiveLocale, useT } from '../../hooks/useT';
 
 const ROW = 'flex items-center gap-2 px-3 py-1 text-mini coarse:min-h-11 coarse:text-compact';
@@ -107,33 +108,13 @@ export function HubMachineList({ machines, confirming, busy, error, onAsk, onCan
   );
 }
 
-/** Reads the hub on mount (the level mounts when it opens) and after an action. */
 export function HubMachineRows({ nodes, nodeKeys, onMachines }: { nodes?: readonly Machine[]; nodeKeys?: ReadonlyMap<string, NodeKeys>; onMachines?: (list: HubMachine[]) => void }) {
   const tr = useT();
   const locale = useActiveLocale();
-  const [machines, setMachines] = useState<HubMachine[] | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { machines, confirming, busy, error, ask, cancel, run } = useHubMachines();
   const cancelRef = useRef<HTMLButtonElement>(null);
-
-  const read = useCallback(() => readHubMachines().then(setMachines), []);
-  useEffect(() => {
-    let alive = true;
-    void readHubMachines().then((list) => { if (alive) setMachines(list); });
-    return () => { alive = false; };
-  }, []);
   useEffect(() => { onMachines?.(machines ?? []); }, [machines, onMachines]);
   useEffect(() => { if (confirming) cancelRef.current?.focus(); }, [confirming]);
-
-  const run = useCallback(async (action: HubMachineAction) => {
-    setBusy(true);
-    const refused = await runHubMachineAction(action);
-    setBusy(false);
-    setError(refused);
-    setConfirming(null);
-    await read();
-  }, [read]);
 
   if (!machines || machines.length === 0) return null;
   return (
@@ -142,8 +123,8 @@ export function HubMachineRows({ nodes, nodeKeys, onMachines }: { nodes?: readon
       confirming={confirming}
       busy={busy}
       error={error}
-      onAsk={(k) => { setError(null); setConfirming(k); }}
-      onCancel={() => setConfirming(null)}
+      onAsk={ask}
+      onCancel={cancel}
       onRun={(a) => void run(a)}
       tr={tr}
       locale={locale}
