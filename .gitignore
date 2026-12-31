@@ -541,3 +541,9 @@ __pycache__/
 /native/gate/target/
 /native/disk/target/
 /native/server-files/target/
+
+# The merge queue's spec selection (GATE-48): what must hold before E2E_QUEUE_SELECT is set, and the
+# replay of the red queue runs that backs it. select.ts, ci.yml and the spec point here, and the first
+# delivery lost both: `docs/*` dropped them without a word.
+!docs/e2e-queue-selection.md
+!docs/e2e-queue-selection-runs.tsv
