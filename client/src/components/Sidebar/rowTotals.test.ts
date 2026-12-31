@@ -16,7 +16,7 @@ import { climbFrom } from './questionPlaces';
 import { boardWorkCounts, cardsStanding } from '@/lib/boardTabCounts';
 import { openCardsByTopic } from './topicCards';
 import { cardsSegment } from './useChatCounts';
-import { cardsBeyond, rowTotals, unlistedAsking, wantingState, wantingWords, wantsOf, type RowFacts } from './rowTotals';
+import { cardsBeyond, rowTotals, tierWith, unlistedAsking, wantingState, wantingWords, wantsOf, type RowFacts } from './rowTotals';
 
 const row = (id: string, type: SidebarItem['type'], over: Partial<SidebarItem> = {}): SidebarItem =>
   ({ id, type, name: id, icon: '', lastActivity: 0, notificationCount: 0, archived: false, ...over }) as SidebarItem;
@@ -164,6 +164,25 @@ describe('how many rows have something for the person', () => {
     });
     const facts: RowFacts = { isWorking: () => false, wantsOf: (i) => wantsOf(i, attention, new Map()), unlistedUnder: () => undefined, cardsOf: () => undefined, pagesOf: () => undefined };
     expect(rowTotals(rows, facts).wanting.map((r) => `${r.id} ${r.wants}`).sort()).toEqual(['channel:news unread', 'read unread']);
+  });
+
+  test('a channel that does not answer is an error of its project and of its folder, in number and in colour', () => {
+    const channel = (chat: string, unread: number, down: boolean) => ({ projectPath: SHOP, chat, service: 'discord', name: chat, last: 1, state: null, arrivals: [], down, why: null, unread, since: unread });
+    const rows = buildSidebarItems({
+      topics: { read: topics.read!, post: topics.post! }, workspaceProjects: [SHOP, BLOG], terminalSessions: [], browserContexts: [], showArchived: false, attention,
+      openPanels: [SHOP, BLOG].map((p) => `project:${encodeURIComponent(p)}`), projectOpenPanes: { ...panes(SHOP, ['read']), ...panes(BLOG, ['post']) },
+      // Down with news in it too: one row, one thing.
+      channels: new Map([[SHOP, [channel('mute', 0, true), channel('mute-with-news', 2, true), channel('fine', 0, false)]]]),
+    });
+    const facts: RowFacts = { isWorking: () => false, wantsOf: (i) => wantsOf(i, attention, new Map()), unlistedUnder: () => undefined, cardsOf: () => undefined, pagesOf: () => undefined };
+    const of = (items: readonly SidebarItem[]) => rowTotals(items, facts).wanting;
+    const shopRows = of(rows.filter((r) => r.id === `project:${SHOP}`));
+    expect(shopRows.map((r) => `${r.id} ${r.wants}`).sort()).toEqual(['channel:mute failed', 'channel:mute-with-news failed', 'read unread']);
+    expect([wantingState(shopRows), tierWith('done', shopRows), tierWith(null, shopRows)]).toEqual(['error', 'error', 'error']);
+    // Who is stopped on the person comes first, on the folder that holds both; with no failure nothing changes.
+    const both = of(rows);
+    expect(both.length).toBe(4);
+    expect([wantingState(both), tierWith('needs-you', both), tierWith('done', []), tierWith(null, [])]).toEqual(['needs-you', 'needs-you', 'done', null]);
   });
 
   test('its colour is the most urgent one, and its words say what it is made of', () => {

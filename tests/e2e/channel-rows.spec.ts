@@ -313,7 +313,18 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   chmodSync(dirname(DB), 0o555);
   await expect(row(page, "800").getByTestId("row-end")).toHaveText("Non collegato", { timeout: 20_000 });
   await expect(row(page, "800")).toHaveText(/#lancio/);
+  // Its project counts it as an error and says it with the same red, open and shut (LAYOUT-47).
+  const parent = page.locator(".row-card").filter({ has: page.getByTestId("project-toggle-acquario") });
+  const sign = parent.locator('.state-sign:not([data-state="working"])');
+  await expect(sign).toHaveAttribute("data-state", "error");
+  await expect(sign).toHaveAttribute("title", /error/);
   await page.screenshot({ path: `${SHOTS}/channel-rows-down-1440.png` });
+  const said = await sign.textContent();
+  await expand(page, "acquario", false);
+  await expect(parent.locator("> .row-end")).toHaveAttribute("data-fill", "error");
+  await expect(sign).toHaveText(said!);
+  await page.screenshot({ path: `${SHOTS}/channel-rows-down-shut-1440.png` });
+  await expand(page, "acquario");
 
   // The server never answers this time: what is on screen comes from the device.
   await page.route((url) => url.pathname === "/api/agent-channels/column", () => {});
