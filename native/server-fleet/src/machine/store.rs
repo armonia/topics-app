@@ -185,6 +185,22 @@ fn daemon_version(base_dir: &std::path::Path) -> String {
         .unwrap_or_else(|| "0.0.0".into())
 }
 
+/// Insert or refresh the row of the machine called `host`, and answer its id.
+pub(crate) fn upsert_local_row(db: &Connection, host: &str, version: &str) -> rusqlite::Result<String> {
+    let now = now();
+    if let Some(existing) = one(db, "hostname", host)? {
+        let id = text(&existing.id).to_string();
+        db.execute("UPDATE machines SET daemon_version = ?1, status = 'online', last_heartbeat_at = ?2, last_seen_at = ?2, updated_at = ?2 WHERE id = ?3", params![version, now, id])?;
+        return Ok(id);
+    }
+    let id = random_uuid();
+    db.execute(
+        "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, acknowledged_warnings, created_at, updated_at) VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'online', ?6, ?6, NULL, ?6, ?6)",
+        params![id, host, host::arch(), host::platform(), version, now],
+    )?;
+    Ok(id)
+}
+
 /// A random version 4 UUID.
 pub fn random_uuid() -> String {
     let mut b = [0u8; 16];
@@ -266,22 +282,7 @@ impl MachineStore {
         let (host, version) = (self.hostname.clone(), daemon_version(&self.base_dir));
         let row = self
             .change(move |db| {
-                let now = now();
-                let id = match one(db, "hostname", &host)? {
-                    Some(existing) => {
-                        let id = text(&existing.id).to_string();
-                        db.execute("UPDATE machines SET daemon_version = ?1, status = 'online', last_heartbeat_at = ?2, last_seen_at = ?2, updated_at = ?2 WHERE id = ?3", params![version, now, id])?;
-                        id
-                    }
-                    None => {
-                        let id = random_uuid();
-                        db.execute(
-                            "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, acknowledged_warnings, created_at, updated_at) VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'online', ?6, ?6, NULL, ?6, ?6)",
-                            params![id, host, host::arch(), host::platform(), version, now],
-                        )?;
-                        id
-                    }
-                };
+                let id = upsert_local_row(db, &host, &version)?;
                 one(db, "id", &id)
             })
             .await?;
