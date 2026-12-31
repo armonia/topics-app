@@ -58,15 +58,20 @@ async function openScene(browser: Browser, request: APIRequestContext, width: nu
   return { page, live, close: () => context.close() };
 }
 
-/** The most rows drawn under a shut row, read at every frame from half a second after its press (the fold itself is over). */
-const watch = (page: Page, box: string, ms: number) => page.evaluate(async ({ box, ms }) => {
+/** Shut, a row is alone: then, at every frame, the most that comes back under it. */
+async function watch(page: Page, box: string, ms: number): Promise<string[]> {
+  await expect(page.locator(headOf(box)), "still drawn under what was shut").toHaveCount(1, { timeout: 8_000 });
+  return backUnder(page, box, ms);
+}
+const backUnder = (page: Page, box: string, ms: number) => page.evaluate(async ({ box, ms }) => {
   const under = () => [...document.querySelectorAll<HTMLElement>(`${box} .row-card`)].slice(1).filter((r) => r.getBoundingClientRect().height > 0).map((r) => r.querySelector("[data-row-name]")?.textContent ?? "?");
   if (!document.querySelector(`${box} .row-card`)) throw new Error(`no row for ${box}`);
   const from = performance.now();
   let most: string[] = [];
   while (performance.now() - from < ms) {
     await new Promise((r) => requestAnimationFrame(r));
-    if (performance.now() - from > 500) { const now = under(); if (now.length > most.length) most = now; }
+    const now = under();
+    if (now.length > most.length) most = now;
   }
   return most;
 }, { box, ms });
@@ -86,10 +91,11 @@ function keepTalking(live: Awaited<ReturnType<typeof openRowScene>>): () => void
 for (const width of [256, 288, 390]) {
   test(`shut one inside the other, with agents at work, nothing is left under them (${width})`, async ({ browser, request }) => {
     const { page, live, close } = await openScene(browser, request, width);
-    const quiet = keepTalking(live);
+    let quiet = () => {};
     try {
       // A chat of the project in front: the one a shut project used to keep.
       if (width !== 390) await page.locator(COLUMN).getByRole("treeitem", { name: ROWS.still, exact: true }).click();
+      quiet = keepTalking(live);
       await press(page, "project", SHOP);
       expect.soft(await watch(page, project(SHOP), 2_000), "the project").toEqual([]);
       await press(page, "folder", INNER);
