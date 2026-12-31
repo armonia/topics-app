@@ -5,7 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { attentionOf, type AttentionRows } from '../../state/attention';
 import { useSignalsStore } from '../../state/signals';
 import { useBoardTasks } from '../../lib/boardTasksStore';
-import { openersOf, standsWaiting, useChatsAskingOwner } from '../../state/chatStandsWaiting';
+import { openersOf, standsWaiting, useChatsAskingOwner, useParkedChats } from '../../state/chatStandsWaiting';
 import { useCloseStates } from '../../state/closeStates';
 import { terminalSubject, topicSubject } from '../../../../shared/attention';
 import { agentsAtWorkUnder, type ChildAgentRow } from '../../../../shared/live-work';
@@ -30,6 +30,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
   const { live, hydrated } = useSignalsStore(useShallow((s) => ({ live: s.liveStreamTopics, hydrated: s.hydratedStreamTopics })));
   const verdicts = useCloseStates();
   const askOwner = useChatsAskingOwner();
+  const parked = useParkedChats();
   const board = useBoardTasks();
   const facts = useMemo((): RowFacts => {
     const sent = openersOf(board);
@@ -49,7 +50,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
     isWorking: (item) => {
       if (item.type === 'channel') return item.channel?.state === 'working' && !item.channel.down;
       const subject = item.topic ? topicSubject(item.topic.id) : item.terminal && item.terminal.type !== 'shell' ? terminalSubject(item.terminal.id) : null;
-      if (!subject) return false;
+      if (!subject || (item.topic && parked.has(item.topic.id))) return false;
       const view = attentionOf(attention, subject);
       if (view.lit && (view.tier === 'needs-you' || view.tier === 'error')) return false;
       // A closed turn that only waits (an agent, a card, an hour) is not work: its row says so, and so does the sum.
@@ -66,7 +67,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
     pagesOf: (id) => pages.get(id),
     };
     return facts;
-  }, [verdicts, askOwner, board, attention, questions, unlisted, children, cards, pages, live, hydrated]);
+  }, [verdicts, askOwner, parked, board, attention, questions, unlisted, children, cards, pages, live, hydrated]);
   return useCallback((items) => rowTotals(items, facts), [facts]);
 }
 

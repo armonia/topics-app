@@ -78,6 +78,12 @@ function useParkedOnPerson(): string {
   return [asked, waits.split(' ').filter((id) => live.has(id) || hydrated.has(id)).join(' ')].filter(Boolean).join(' ');
 }
 
+/** The chats whose open turn is parked on the person: they ask, and do not work. */
+export function useParkedChats(): ReadonlySet<string> {
+  const ids = useParkedOnPerson();
+  return useMemo(() => new Set(ids ? ids.split(' ') : []), [ids]);
+}
+
 /** The chats that wait for the person of this app: the same set until one comes or goes. */
 export function useChatsAskingOwner(): ReadonlySet<string> {
   const states = useCloseStates();
