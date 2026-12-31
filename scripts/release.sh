@@ -289,6 +289,13 @@ cmd_switch() {
       cmd_prune; exit 5
     }
     say "Rust program of ${sha:0:10}: $program"
+    # A program the supervisor gave up on (server-way-back.ts) is not switched on again: it
+    # would be left at its first start, and `current` would not say what runs.
+    # `bun run server:retry` forgets it.
+    if [ "$cur" != "$sha" ] && grep -q "^$(basename "$(dirname "$program")") " "${TOPICS_HOME:-$HOME/.topics}/server-engine-rejected" 2>/dev/null; then
+      say "REFUSED, ${sha:0:10} has a server program that failed (current stays on ${cur:0:10}): bun run server:retry to try it again"
+      exit 5
+    fi
   fi
   if [ "$cur" != "$sha" ]; then
     [ -n "$cur" ] && point previous "$cur"

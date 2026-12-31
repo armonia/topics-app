@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { healthProblem, judge, PROBE_PATHS, type CheckDeps } from "./server-engine";
+import { checkTiming, healthProblem, judge, PROBE_PATHS, type CheckDeps } from "./server-engine";
 
 const state = { pid: 7, port: 1, token: "t" };
 const timing = { bootMs: 10_000, prepareMs: 60_000, stableMs: 5_000, everyMs: 1_000, strikes: 3 };
@@ -25,6 +25,10 @@ function world(problems: (string | null)[], over: Partial<CheckDeps> = {}): Chec
 }
 
 describe("judge", () => {
+  test("a start has two minutes: real ones take over 45 s now and then", () => {
+    expect(checkTiming().bootMs).toBe(120_000);
+  });
+
   test("healthy through the stable window passes", async () => {
     expect(await judge(7, world([null]), timing)).toEqual({ ok: true, reason: "healthy" });
   });

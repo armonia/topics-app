@@ -527,3 +527,35 @@ describe("release-mirror-public.sh sweep", () => {
     expect(readFileSync(join(dest, ".bundle-generations.json"), "utf-8")).toBe("new");
   });
 });
+
+/** @covers RUSTSRV-06 */
+describe("a release whose server program was given up on", () => {
+  it("is not switched on again until the failure is forgotten", () => {
+    const s = sandbox();
+    const key = "c".repeat(40);
+    s.fakeReady(s.head);
+    s.run("switch", s.head);
+    const next = s.second();
+    s.fakeReady(next);
+    mkdirSync(join(s.releases, next, "server-rs"));
+    // `server-program.ts` is asked for the program of the release: a stand-in answers.
+    const scripts = join(s.root, "scripts");
+    mkdirSync(scripts);
+    copyFileSync(join(SCRIPTS, "release.sh"), join(scripts, "release.sh"));
+    writeFileSync(join(scripts, "pinned-bun.sh"), `#!/bin/bash\ncommand -v bun\n`, { mode: 0o755 });
+    writeFileSync(join(scripts, "server-program.ts"), `if (process.argv[2] === "ensure") console.log("/programs/${key}/topics-server-rs");\n`);
+    const home = join(s.root, "home");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "server-engine-rejected"), `${key} it hangs\n`);
+    const run = () => spawnSync("bash", [join(scripts, "release.sh"), "switch", next], { env: s.env, encoding: "utf-8" });
+
+    const refused = run();
+    expect(refused.status).toBe(5);
+    expect(refused.stderr).toContain("REFUSED");
+    expect(s.target("current")).toBe(s.head);
+
+    rmSync(join(home, "server-engine-rejected"));
+    expect(run().status).toBe(0);
+    expect(s.target("current")).toBe(next);
+  });
+});

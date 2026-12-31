@@ -5,7 +5,7 @@
  * @covers RUSTSRV-06, RUSTSRV-10, RUSTSRV-11
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -87,6 +87,7 @@ if (mode() === "hang-at-start") setInterval(() => {}, 1000);
 else {
   const server = Bun.serve({ port: 0, idleTimeout: 0, async fetch(req) {
     if (mode() === "hang") await new Promise(() => {});
+    if (new URL(req.url).pathname === "/api/notifications") { appendFileSync(world + "/told", (await req.text()) + "\\n"); return Response.json({ ok: true }); }
     if (req.method === "POST") { setTimeout(() => process.exit(76), 50); return new Response("", { status: 202 }); }
     return Response.json({ db: "ok", bundle: { ok: true } });
   } });
@@ -96,12 +97,13 @@ else {
 }
 `;
 
-interface World { home: string; old: string; next: string; say(key: string, mode: string): void; starts(): { key: string; at: number; root: string }[]; log(): string; verdict(): { ok: boolean; reason: string } | null }
+interface World { root: string; told(): { title: string; body: string; push: boolean }[]; home: string; old: string; next: string; say(key: string, mode: string): void; starts(): { key: string; at: number; root: string }[]; log(): string; verdict(): { ok: boolean; reason: string } | null }
 
 /** A repository two keys long, the newer checked out, and the supervisor's loop on it. */
-function world(programs: ("old" | "next")[], env: Record<string, string> = {}, modes: Partial<Record<"old" | "next", string>> = {}): World {
+function world(programs: ("old" | "next")[], env: Record<string, string> = {}, modes: Partial<Record<"old" | "next", string>> = {}, release = false): World {
   const root = temp();
-  const [repo, home, data] = ["repo", "home", "data"].map((name) => join(root, name)) as [string, string, string];
+  let repo = join(root, "repo");
+  const [home, data] = ["home", "data"].map((name) => join(root, name)) as [string, string];
   for (const dir of [repo, home, data]) mkdirSync(dir);
   const git = (...args: string[]) => {
     const out = spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", env: gitEnv() });
@@ -130,8 +132,18 @@ function world(programs: ("old" | "next")[], env: Record<string, string> = {}, m
   }
   // The program before this one passed its boot check when it was in service.
   // It ran on a release folder of its own, which has none of the newer migrations.
-  const oldRoot = join(root, "release-old");
-  mkdirSync(oldRoot);
+  // In release mode the two are releases, and the loop runs the one `current` names.
+  const releases = join(root, "releases");
+  const oldRoot = release ? join(releases, "old") : join(root, "release-old");
+  mkdirSync(oldRoot, { recursive: true });
+  if (release) {
+    writeFileSync(join(oldRoot, ".release-ok"), "");
+    writeFileSync(join(repo, ".release-ok"), "");
+    const nextRoot = join(releases, "next");
+    renameSync(repo, nextRoot);
+    repo = nextRoot;
+    symlinkSync(nextRoot, join(releases, "current"));
+  }
   if (programs.includes("old")) markHealthy(home, old, oldRoot);
 
   const supervisor = readFileSync(join(SCRIPTS, "start-prod.sh"), "utf8");
@@ -152,7 +164,8 @@ function world(programs: ("old" | "next")[], env: Record<string, string> = {}, m
   loops.push(child);
   const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
   return {
-    home, old, next, say,
+    root, home, old, next, say,
+    told: () => read(join(root, "told")).split("\n").filter(Boolean).map((line) => JSON.parse(line)),
     starts: () => read(join(root, "starts")).split("\n").filter(Boolean).map((line) => ({ key: line.split(" ")[0]!, at: Number(line.split(" ")[1]), root: line.split(" ")[2]! })),
     log: () => read(log),
     verdict: () => { try { return JSON.parse(read(join(home, "server-engine-verdict.json"))); } catch { return null; } },
@@ -186,19 +199,36 @@ describe.skipIf(process.platform === "win32")("a failing program", () => {
     }, 90_000);
   }
 
-  for (const [mode, env, said] of [
-    ["hang", {}, "healthz failed 3 times"],
-    ["cpu", { TOPICS_SENTINEL_WINDOW_S: "2", TOPICS_SENTINEL_CPU_PCT: "50", TOPICS_SENTINEL_CALL_S: "5" }, "CPU at"],
-  ] as const) {
-    test(`${mode} after it was healthy: the sentinel goes back to the previous program`, async () => {
-      const w = world(["old", "next"], { ...FAST, ...env });
-      await until(healthy(w, w.next), w);
-      w.say(w.next, mode);
-      await until(healthy(w, w.old), w);
-      expect(rejectedKeys(w.home)).toEqual([w.next]);
-      expect(w.log()).toContain(said);
-    }, 90_000);
+  test("hang after it was healthy: the sentinel goes back to the previous program", async () => {
+    const w = world(["old", "next"], FAST);
+    await until(healthy(w, w.next), w);
+    w.say(w.next, "hang");
+    await until(healthy(w, w.old), w);
+    expect(rejectedKeys(w.home)).toEqual([w.next]);
+    expect(w.log()).toContain("healthz failed 3 times");
+    // Said to the app and the phones by the server that took over.
+    await until(() => w.told().length > 0, w);
+    expect(w.told()[0]).toMatchObject({ push: true, body: expect.stringContaining("the program of the previous version runs next") });
+  }, 90_000);
+
+  for (const programs of [["old", "next"], ["next"]] as const) {
+    test(`heavy on the CPU with ${programs.length === 2 ? "a" : "no"} previous program: said, never restarted`, async () => {
+      const w = world([...programs], { ...FAST, TOPICS_SENTINEL_WINDOW_S: "2", TOPICS_SENTINEL_CPU_PCT: "50", TOPICS_SENTINEL_CALL_S: "5" }, { next: "cpu" });
+      await until(() => w.told().some((n) => n.body.includes("CPU at")), w, 80_000);
+      await Bun.sleep(5000);
+      expect(w.starts().map((s) => s.key)).toEqual([w.next]);
+      expect(rejectedKeys(w.home)).toEqual([]);
+      expect(w.verdict()?.ok).toBe(true);
+    }, 120_000);
   }
+
+  test("in release mode `current` goes back with the program", async () => {
+    const w = world(["old", "next"], FAST, { next: "crash" }, true);
+    await until(healthy(w, w.old), w);
+    const current = join(w.root, "releases", "current");
+    expect(realpathSync(current)).toBe(realpathSync(join(w.root, "releases", "old")));
+    expect(w.log()).toContain("the release goes back with it");
+  }, 90_000);
 
   test("with no previous program: the same one again, a limited number of times, and it says so", async () => {
     const w = world(["next"], FAST, { next: "crash" });
@@ -209,13 +239,4 @@ describe.skipIf(process.platform === "win32")("a failing program", () => {
     await Bun.sleep(2500);
     expect(w.starts()).toHaveLength(ATTEMPTS + 1);
   }, 90_000);
-
-  test("with no previous program, a server that still answers is restarted and then left running", async () => {
-    const w = world(["next"], { ...FAST, TOPICS_SENTINEL_WINDOW_S: "1", TOPICS_SENTINEL_CPU_PCT: "50", TOPICS_SENTINEL_CALL_S: "5" }, { next: "cpu" });
-    await until(() => (w.verdict()?.reason ?? "").startsWith("left running: CPU at"), w, 80_000);
-    const starts = w.starts().length;
-    expect(starts).toBe(ATTEMPTS + 1);
-    await Bun.sleep(3000);
-    expect(w.starts()).toHaveLength(starts);
-  }, 120_000);
 });

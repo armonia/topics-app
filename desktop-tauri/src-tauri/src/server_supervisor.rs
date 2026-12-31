@@ -1,14 +1,14 @@
 //! Keeping the bundled server running, and saying when it cannot.
 //!
 //! The server that crashes, hangs or cannot be spawned is started again, at most
-//! `Limits::restarts` times within `Limits::window`. Past that the person is told,
-//! and nothing more is started until they press «Retry», which opens a fresh
+//! `Limits::restarts` times in a row: only `Limits::healthy` of good health starts
+//! the count over, so failures spread apart still add up. Past that the person is
+//! told, and nothing more is started until they press «Retry», which opens a fresh
 //! round. A server ended by a quit, an update, a signal or code 0 was stopped on
 //! purpose. One that finds the data held by another server is tried again on its
 //! own schedule, outside the restart limit. Two servers on one database is what
 //! must never happen: nothing is started before the previous process has ended.
 
-use std::collections::VecDeque;
 use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -78,9 +78,10 @@ pub(crate) struct Limits {
     pub(crate) busy_pause: Duration,
     /// How long a start may go without the database before the person is told.
     pub(crate) explain: Duration,
-    /// How many times it is started again within `window`.
+    /// How many times in a row it is started again.
     pub(crate) restarts: usize,
-    pub(crate) window: Duration,
+    /// How long it has to answer before the failures before are forgotten.
+    pub(crate) healthy: Duration,
 }
 
 pub(crate) const LIMITS: Limits = Limits {
@@ -95,7 +96,7 @@ pub(crate) const LIMITS: Limits = Limits {
     busy_pause: Duration::from_secs(5),
     explain: Duration::from_secs(30),
     restarts: 5,
-    window: Duration::from_secs(600),
+    healthy: Duration::from_secs(600),
 };
 
 /// The time for the copy and the migrations grows with the database: ten
@@ -242,32 +243,35 @@ where
     }
 }
 
-/// Looks at a server that answers, until it ends or goes silent. `false`: it was
-/// stopped on purpose.
-async fn watch_over<C, P, F>(server: &mut Server, closing: &C, probe: &P, limits: Limits) -> bool
+/// Looks at a server that answers, until it ends or goes silent. `None`: it was
+/// stopped on purpose. Otherwise how long it answered for.
+async fn watch_over<C, P, F>(server: &mut Server, since: Instant, closing: &C, probe: &P, limits: Limits) -> Option<Duration>
 where
     C: Fn() -> bool,
     P: Fn() -> F,
     F: Future<Output = bool>,
 {
     let mut missed = 0;
+    let mut answered = since;
     loop {
         if let Some(exit) = server.exit() {
             if closing() || exit.stopped_on_purpose() {
-                return false;
+                return None;
             }
             if exit.code == Some(RESTART_ASKED) {
                 eprintln!("[sidecar] the server asked for a restart");
             }
-            return true;
+            // Silent for a while before it ended: that time was not good health.
+            return Some(if missed == 0 { since.elapsed() } else { answered - since });
         }
         if closing() || probe().await {
             missed = 0;
+            answered = Instant::now();
         } else {
             missed += 1;
             if missed >= limits.misses {
                 eprintln!("[sidecar] the server is running but gave no answer {missed} times in a row");
-                return true;
+                return Some(answered - since);
             }
         }
         tokio::time::sleep(limits.watch).await;
@@ -311,7 +315,7 @@ pub(crate) async fn supervise<C, L, P, F, N, R, W>(
     W: Future<Output = bool>,
 {
     let mut server: Option<Server> = None;
-    let mut restarts: VecDeque<Instant> = VecDeque::new();
+    let mut restarts = 0;
     let mut busy = 0;
     let mut say = move |event| {
         control.note(event);
@@ -358,9 +362,13 @@ pub(crate) async fn supervise<C, L, P, F, N, R, W>(
                         }
                         First::Answered => {
                             busy = 0;
+                            let since = Instant::now();
                             say(Event::Answered);
-                            if !watch_over(current, &closing, &probe, limits).await {
+                            let Some(healthy) = watch_over(current, since, &closing, &probe, limits).await else {
                                 return;
+                            };
+                            if healthy >= limits.healthy {
+                                restarts = 0;
                             }
                         }
                     }
@@ -370,13 +378,12 @@ pub(crate) async fn supervise<C, L, P, F, N, R, W>(
             if closing() {
                 return;
             }
-            restarts.retain(|at| at.elapsed() < limits.window);
-            if restarts.len() >= limits.restarts {
-                eprintln!("[sidecar] the server failed {} times: waiting for the person", restarts.len() + 1);
+            if restarts >= limits.restarts {
+                eprintln!("[sidecar] the server failed {} times in a row: waiting for the person", restarts + 1);
                 break 'attempt Event::Stranded;
             }
-            restarts.push_back(Instant::now());
-            eprintln!("[sidecar] starting the server again ({}/{})", restarts.len(), limits.restarts);
+            restarts += 1;
+            eprintln!("[sidecar] starting the server again ({restarts}/{})", limits.restarts);
             tokio::time::sleep(limits.restart_pause).await;
             continue 'run;
         };
@@ -389,7 +396,7 @@ pub(crate) async fn supervise<C, L, P, F, N, R, W>(
         if !retried().await {
             return;
         }
-        restarts.clear();
+        restarts = 0;
         busy = 0;
     }
 }
