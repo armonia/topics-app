@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { ClaudeCodeProvider } from "./claude-code";
 import { CodexProvider, globalOrchestratorWorkspace } from "./codex";
 import type { StreamHandler } from "./types";

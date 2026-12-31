@@ -11,8 +11,8 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { INTERFACE_MARK } from "../lib/person-signature-test-support";
-import { mintSessionToken, sessionHeaders } from "../lib/session-token";
-import { topicsHome } from "../services/daemon-state";
+import { mintSessionToken, sessionHeaders } from "../../scripts/lib/bridge/session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { commandJob, openJobsHarness, push, type JobsHarness } from "../../tests/helpers/scheduled-job-harness";
 
 let h: JobsHarness;

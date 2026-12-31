@@ -22,9 +22,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { mismatchedPrecompressedSiblings, missingBundleAssets } from "../server/lib/client-bundle";
-import { isInsideDir } from "../server/lib/path-containment";
-import { realPathForNewEntry } from "../server/lib/real-path";
+import { mismatchedPrecompressedSiblings, missingBundleAssets } from "./lib/bundle/client-bundle";
+import { isInsideDir } from "./lib/bundle/path-containment";
+import { realPathForNewEntry } from "./lib/bundle/real-path";
 import { publishBundle } from "./build-client-publish";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");

@@ -14,8 +14,8 @@ import { test, expect } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { EMBEDDED_MIGRATIONS } from "./migrations-embedded";
-import { closeDatabase, initDatabase } from "../db";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 
 const MIGRATIONS_DIR = join(import.meta.dir, "migrations");
 

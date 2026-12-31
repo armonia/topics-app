@@ -15,7 +15,7 @@ import { askOpenQuestion, closeOpenQuestion, closeQuestionsAnsweredBy, listOpenQ
 import { taskReadsOf } from "./answer-reads";
 import { collectFeedback } from "./delivery-feedback";
 import { callGetTask } from "../mcp/board-tools";
-import type { ParsedArgs } from "../mcp/topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 import type { DispatcherDeps, TaskDispatcher } from "./task-dispatcher-types";
 import { harness, poll, dispatch, report, PID, TASK } from "./task-dispatcher-remote-node-test-support";
 

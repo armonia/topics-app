@@ -32,7 +32,7 @@ const setEnv = (values: Record<string, string | undefined>) => {
 };
 setEnv(settings);
 
-const { getAiBridgeClient, __resetAiBridgeClientForTests } = await import("../../lib/ai-bridge-client");
+const { getAiBridgeClient, __resetAiBridgeClientForTests } = await import("../../../scripts/lib/bridge/ai-bridge-client");
 const { NativeProvider } = await import("./provider");
 
 let fake: FakeAnthropic;

@@ -31,7 +31,7 @@
  * clock slack, or a report already answered, must not name the next wake too.
  */
 import { closeSync, openSync, readSync, fstatSync } from "fs";
-import { findClaudeTranscript } from "../../lib/claude-transcript-path";
+import { findClaudeTranscript } from "../../../scripts/lib/usage/claude-transcript-path";
 import type { BackgroundWork } from "./background-work";
 import type { WakeEvent } from "../../../shared/types";
 

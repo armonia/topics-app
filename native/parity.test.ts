@@ -11,7 +11,6 @@ import { parsePorcelainZ, repoPrefixOf, scopeToPrefix } from "../server/lib/git-
 import { parseNumstatZ } from "../server/lib/git-numstat";
 import { loadNativeModuleAt } from "../server/lib/native-addon";
 import { walkFileTreeJs } from "../server/lib/file-tree";
-import { percentile } from "../scripts/measure-file-tree";
 
 const addonPath = resolve(process.env.TOPICS_NATIVE_ADDON_PATH ?? resolve(import.meta.dir, "topics_native.node"));
 const native = Bun.file(addonPath).size ? loadNativeModuleAt(addonPath) : null;
@@ -27,6 +26,15 @@ test("file-tree measurement uses the median pair and nearest-rank p95", () => {
 if (!gitStatus) console.log("SKIP native git status parity: build-native-addon.sh has not run");
 
 type Fixture = { root: string; cwd?: string };
+
+function percentile(values: number[], fraction: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  if (fraction === 0.5 && sorted.length % 2 === 0) {
+    const middle = sorted.length / 2;
+    return ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+  }
+  return sorted[Math.ceil(sorted.length * fraction) - 1] ?? 0;
+}
 
 function git(cwd: string, ...args: string[]): string {
   const result = Bun.spawnSync(["git", "-C", cwd, ...args], { env: gitEnv() });

@@ -16,7 +16,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import type { AttentionSnapshot } from "../../shared/attention";
 import { attentionActions, attentionOf, needsSeen, useAttentionStore } from "../../client/src/state/attention";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { configureNotificationRegistry, __resetNotificationRegistry } from "../notification-registry";
 import {
   attentionInitFrame,

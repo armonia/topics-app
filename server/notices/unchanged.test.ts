@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configureAttentionStore, openHold, resetAttentionStore, setSocketFocus, turnEnded, turnStarted } from "../attention/store";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { sendNotice } from "../push-service";
 
 let root = "";

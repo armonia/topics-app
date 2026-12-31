@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import type { GithubPort } from "./ci-evidence";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import { openDraftPullRequest, publishDeliveryBranch, publishedByOrigin, resetPublishCachesForTests } from "./publish-delivery-branch";
 
 const sh = (cwd: string, ...args: string[]) => {

@@ -15,7 +15,7 @@ import type { Database } from "bun:sqlite";
 import { jobSubject } from "../../../shared/attention";
 import type { RunRow, ScheduledJobRow } from "../store";
 import type { OwnerAlert } from "./owner-alert";
-import type { Destination, DeliverySettings } from "./settings";
+import type { Destination, DeliverySettings } from "../../../server/schedule/deliver/settings";
 import type { Sender } from "./send";
 
 export const DELIVERED_CHARS = 4000;

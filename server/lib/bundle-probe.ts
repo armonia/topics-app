@@ -1,4 +1,4 @@
-import { bundleBreakageReason } from "./client-bundle";
+import { bundleBreakageReason } from "../../scripts/lib/bundle/client-bundle";
 
 /**
  * A missing bundle while the server is UP is an alarm, not a detail.

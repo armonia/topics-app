@@ -30,7 +30,7 @@ use crate::App;
 
 const NO_PROCESSES: &str = "not wired: server-fleet::Commands";
 
-/// `isQuietMode` and `quietSkip` of `server/lib/quiet-mode.ts`.
+/// `isQuietMode` and `quietSkip` of `scripts/lib/db/quiet-mode.ts`.
 pub fn quiet(what: &str) -> bool {
     let on = std::env::var("TOPICS_QUIET").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
     let what = what.to_lowercase();

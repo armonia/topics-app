@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { buildSafeEnv, resolveCliPath } from "../providers/claude/cli-launch";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { RESUME_PROMPT, runExternalLimitResume, type StoppedSession } from "../services/external-limit-resume";
 

@@ -24,8 +24,8 @@
 import { dirname, join } from "node:path";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
+import { runBounded, SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 
 export interface WorkRefRun {
   code: number | null;

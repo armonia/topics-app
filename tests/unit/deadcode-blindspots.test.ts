@@ -81,11 +81,11 @@ describe("check-deadcode-blindspots — i pezzi puri", () => {
   it("legge dal report JSON di knip i file in cui la sonda è stata VISTA", () => {
     const report = JSON.stringify([
       { file: "client/src/lib/api.ts", exports: [{ name: "__knipBlindspotProbe" }] },
-      { file: "server/db.ts", types: [{ name: "Qualcosa" }] },
+      { file: "scripts/lib/db/db.ts", types: [{ name: "Qualcosa" }] },
     ]);
     const seen = filesWhereProbeWasSeen(report);
     expect(seen.has("client/src/lib/api.ts")).toBe(true);
-    expect(seen.has("server/db.ts")).toBe(false);
+    expect(seen.has("scripts/lib/db/db.ts")).toBe(false);
   });
 
   it("un report illeggibile non diventa «tutti ciechi» per sbaglio… anzi sì, e va bene così", () => {

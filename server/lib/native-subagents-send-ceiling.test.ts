@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { createTurnCeiling, setSharedTurnCeiling, sharedTurnCeiling, turnCeilingDefaults } from "../services/turn-ceiling";
 import type { Topic } from "../types";
 import { configureNativeSubagents, sendToNativeChild, _resetNativeSubagents } from "./native-subagents";

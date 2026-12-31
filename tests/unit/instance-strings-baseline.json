@@ -58,7 +58,7 @@
     "server/lib/listening-ports.ts": {
       "ip": 1
     },
-    "server/lib/person-identities.ts": {
+    "scripts/lib/person-identities.ts": {
       "account": 2
     },
     "server/lib/private-endpoint-url.ts": {
@@ -91,7 +91,7 @@
     "server/services/turn-checkpoints.ts": {
       "account": 2
     },
-    "server/utils/path-env.ts": {
+    "scripts/lib/path-env.ts": {
       "home": 1
     },
     "shared/relay-http.ts": {

@@ -25,8 +25,8 @@
  * signal open-pane can always get, so a `null` cwd (permission denied, pid
  * gone by the time we ask) means "can't tell" — and we never warn on a guess.
  */
-import { isInsideDir } from "./path-containment";
-import { SPAWN_TIMEOUT, spawnBounded } from "./bounded-spawn";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 
 /** Who (if anyone) is listening on the port right now. */
 export interface PortListener {

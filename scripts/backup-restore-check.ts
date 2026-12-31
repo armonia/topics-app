@@ -27,7 +27,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
-import { closeDatabase, initDatabase } from "../server/db";
+import { closeDatabase, initDatabase } from "./lib/db/db";
 import { verifyOffsite } from "./backup-offsite";
 import { backupsDirOf, liveDbPath, listSnapshots } from "./db-snapshot";
 

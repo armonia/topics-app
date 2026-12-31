@@ -16,7 +16,7 @@ import { join } from "path";
 import {
   KEYCHAIN_SOURCE, readCredentials, readKeychainCredentials, recoverAfter401, setKeychainRunnerForTests,
   writeCredentials, getAccessToken, setKeychainUnlockedForTests, type KeychainRunResult,
-} from "./auth";
+} from "../../../scripts/lib/auth/auth";
 import { claudeLoginSource } from './login-source';
 import { CloudApi } from "../claude-cloud/api";
 import { renewedDirLogin } from "../claude-cloud/creds";

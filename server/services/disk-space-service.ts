@@ -14,12 +14,12 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { spawnBounded } from "../lib/bounded-spawn";
+import { spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 import { CLEAR_TIMEOUT_MS, homeDir, runTool, type Located, type RunTool, type SpaceEntry } from "../lib/disk-space-entries";
 import type { ClearTarget, LeftAlone } from "../lib/disk-space-target";
 import { isHeld, isToolBusy, readMachineUse, type MachineUse } from "../lib/disk-space-use";
-import { getPrimaryRole } from "../lib/primary-role";
-import { readVolume } from "../lib/worktree-disk";
+import { getPrimaryRole } from "../../scripts/lib/db/primary-role";
+import { readVolume } from "../../scripts/lib/git/worktree-disk";
 
 interface Measure {
   /** Null when the last reading failed or ran out of time: "not measured", never zero. */

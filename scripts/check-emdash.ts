@@ -37,7 +37,7 @@ const ROOT = resolve(import.meta.dir, "..");
  * Tests, e2e specs and `scripts/` stay out: their strings are assertions and
  * logs for us, not copy for a user.
  */
-const SCAN_ROOTS = ["client/src", "server", "runtime", "shared"];
+const SCAN_ROOTS = ["client/src", "server", "runtime", "shared", "scripts/lib"];
 const EXTENSIONS = [".ts", ".tsx"];
 const SKIP_DIRS = new Set(["node_modules", "dist", "build", "__tests__", "__mocks__"]);
 const SKIP_FILE = /\.(test|spec|e2e)\.[cm]?tsx?$/;

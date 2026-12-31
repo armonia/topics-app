@@ -30,11 +30,11 @@ import { cardAttemptCap, cardCapQuestion, cardCostCapCents, stopCardsOverCap } f
 import { sweepStuckCards } from "../../../server/services/stuck-card";
 import { releaseWakingTasks } from "../../../server/services/tasks-wake";
 import { taskIdleDays, transcriptMtime } from "../../../server/services/worktree-task-idle";
-import { taskOfWorktree } from "../../../server/services/worktree-task-of";
+import { taskOfWorktree } from "../../../scripts/lib/git/worktree-task-of";
 import { createWorktreeOfTask } from "../../../server/services/task-worktree";
 import { isNodeCard } from "../../../server/lib/node-card";
 import { discardWorktree, worktreeRepoOf } from "../../../server/lib/worktree-discard";
-import { claudeTranscriptPath } from "../../../server/lib/claude-transcript-path";
+import { claudeTranscriptPath } from "../../../scripts/lib/usage/claude-transcript-path";
 import { outcomeOf, startRust, twins, type Request } from "./harness";
 
 const NOW = "2026-07-09T10:00:00.000Z";

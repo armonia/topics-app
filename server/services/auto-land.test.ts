@@ -200,9 +200,9 @@ describe("mayLandAloneByPlace / classifyDelivery: technical code lands alone, a 
     ["server/push-triggers.ts", "reaches a person"], ["server/presence.ts", "reaches a person"], ["server/services/discord-presence.ts", "reaches a person"],
     ["server/routes/notifications.ts", "reaches a person"], ["server/routes/agent-channels.ts", "reaches a person"], ["server/routes/voice.ts", "reaches a person"],
     // Security and money.
-    ["server/lib/authGate.ts", "security or money"], ["server/lib/agent-env.ts", "security or money"], ["server/lib/child-env.ts", "security or money"],
-    ["server/lib/session-token.ts", "security or money"], ["server/lib/stripe.ts", "security or money"], ["server/usage/pricing.ts", "security or money"],
-    ["server/services/relay-client.ts", "security or money"], ["server/lib/licenza.ts", "security or money"],
+    ["server/lib/authGate.ts", "security or money"], ["server/lib/agent-env.ts", "security or money"], ["scripts/lib/bridge/child-env.ts", "security or money"],
+    ["scripts/lib/bridge/session-token.ts", "security or money"], ["scripts/lib/stripe.ts", "security or money"], ["scripts/lib/usage/pricing.ts", "security or money"],
+    ["scripts/lib/relay-client.ts", "security or money"], ["scripts/lib/licenza.ts", "security or money"],
     // Dependencies and the runner, whatever the language.
     ["package.json", "dependencies or runner"], ["bun.lock", "dependencies or runner"], ["bunfig.toml", "dependencies or runner"],
     ["desktop-tauri/src-tauri/Cargo.toml", "dependencies or runner"], ["api/go.mod", "dependencies or runner"], ["requirements-dev.txt", "dependencies or runner"],

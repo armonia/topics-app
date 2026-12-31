@@ -24,7 +24,7 @@ import { gzipSync } from "node:zlib";
 import { Database } from "bun:sqlite";
 import { freshDb, svc } from "../services/tasks-test-db";
 import { migrationIndexStatements } from "../db/migration-indexes-test-support";
-import { refreshPlannerStats } from "../db";
+import { refreshPlannerStats } from "../../scripts/lib/db/db";
 import type { TaskService } from "../services/tasks-service-types";
 import { boardIdOfRow } from "../../shared/project-family";
 import { PROJECT_LIST_OMITTED_TASK_FIELDS } from "../../shared/board-feed";

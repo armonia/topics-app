@@ -333,7 +333,7 @@ export function creaCapoTubo(opts: CapoTuboOpts) {
  *
  * Esiste qui per la stessa ragione del relay finto: **due implementazioni
  * tengono onesto un formato**. Il proxy della macchina
- * (`server/services/relay-client.ts`) è l'altra, e nessuna delle due può
+ * (`scripts/lib/relay-client.ts`) è l'altra, e nessuna delle due può
  * scivolare — la testa di risposta la scrive uno e la legge l'altro, e se uno
  * dei due cominciasse a dipendere da un campo che il formato non promette,
  * l'altro smetterebbe di capirlo.
@@ -462,7 +462,7 @@ export function creaOspiteHttp(opts: GuestHttpOpts) {
  *
  * Esiste qui per la stessa ragione di `creaOspiteHttp`: **due implementazioni
  * tengono onesto un formato**. Il proxy della macchina
- * (`server/services/relay-client.ts`) è l'altra, e nessuna delle due può
+ * (`scripts/lib/relay-client.ts`) è l'altra, e nessuna delle due può
  * scivolare — la testa di apertura la scrive uno e la legge l'altro, il credito
  * lo conta uno e lo restituisce l'altro. Il giorno in cui uno dei due
  * cominciasse a dipendere da un campo che il formato non promette, questo

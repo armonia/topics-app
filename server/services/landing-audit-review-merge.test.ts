@@ -19,7 +19,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { auditLandings, type AuditTask, type LandingAuditDeps, type LandingState } from "./landing-audit";
-import { classifyCommitLanding } from "./landing-verdict";
+import { classifyCommitLanding } from "../../scripts/lib/git/landing-verdict";
 
 const dirs: string[] = [];
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });

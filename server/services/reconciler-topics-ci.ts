@@ -4,7 +4,7 @@
  * the agent. The attempt number is GitHub's own, so the cap survives a restart.
  */
 import { githubPort, runAttempt, type GithubPort, type GithubRun } from "./ci-evidence";
-import { classifyEjection } from "./merge-queue-ejection";
+import { classifyEjection } from "../../scripts/lib/ci/merge-queue-ejection";
 
 export type MachineRed =
   /** Nothing to rerun: green, no run, or a red the code wrote. */

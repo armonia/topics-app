@@ -2,9 +2,9 @@
  * Idle GC, vacuum and loop-lag timers, and the graceful shutdown.
  */
 import { sharedMachineHeat } from "../services/machine-heat";
-import { closeDatabase } from "../db";
+import { closeDatabase } from "../../scripts/lib/db/db";
 import { startToolOutputBackfill } from "../lib/tool-output-store";
-import { releaseLock } from "../services/daemon-state";
+import { releaseLock } from "../../scripts/lib/state/daemon-state";
 import { giroIdleGc, IDLE_GC_EVERY_MS } from "../lib/idle-gc";
 import { runIncrementalVacuum, INCREMENTAL_VACUUM_EVERY_MS } from "../lib/db-incremental-vacuum";
 import { createKeepAwake } from "../services/keep-awake";
@@ -15,14 +15,14 @@ import { readSelfMemory, startLoopLagSampler } from "../lib/loop-lag-sampler";
 import { startStallProfiler } from "../lib/loop-lag-profile";
 import { startHeapCensus } from "../lib/heap-census";
 import { disconnectBridge } from "../routes/terminal";
-import { procFootprintKB } from "../lib/fleet-usage";
+import { procFootprintKB } from "../../scripts/lib/usage/fleet-usage";
 import { stopReviewChecks } from "../services/review-checks-brakes";
 import { chromiumSidecar } from "../browser-engine-registry";
 import { stopAllProviders } from "../providers";
 import { closeGateway } from "../mcp/gateway";
 import type { AfterRelay } from "./scope";
 import { late } from "./late";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 
 export function bootTimersShutdown(scope: AfterRelay) {
   const { activeStreams, browserService, budgetGovernor, ctx, dispatchTimer, heartbeatTimer, macBridge, landingAuditBoot, landingAuditTimer, openBrokerChatTurns, previewBrowser, relayLicenzaTimer, scheduleEngine, stopUiStateBackup, swapFreezer, taskDispatcher, webrtcBridge, whatIsStillWorking, worktreeGcBoot, worktreeGcTimer, wsHeartbeatTimer } = scope;

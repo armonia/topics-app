@@ -93,7 +93,7 @@ function declarationsIn(dirs: string[]): Map<string, string[]> {
 }
 
 const client = declarationsIn(['client/src']);
-const backend = declarationsIn(['server', 'shared']);
+const backend = declarationsIn(['server', 'shared', 'scripts/lib']);
 const duplicates = [...client.keys()].filter((n) => backend.has(n)).sort();
 
 describe('nessuno specchio di tipi fra client e server', () => {

@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 // Reference mailbox adapter for Gmail on the `gws` CLI. Run by the inbox round as
 // the command of a mailbox: JSON request on stdin, JSON answer on stdout (see
-// server/mail/inbox/contract.ts). `list` and `watch` are implemented. The `gws` binary is
+// scripts/mail-adapters/lib/contract.ts). `list` and `watch` are implemented. The `gws` binary is
 // found on the PATH, or at TOPICS_GWS_CLI. Configuration it needs, such as the
 // credentials directory, comes from the mailbox's `adapter.env`.
-import { createGmailList, type GwsCall } from "../../server/mail/inbox/gmail-adapter";
-import { createPubsubHttp, runGmailWatch } from "../../server/mail/inbox/gmail-watch";
+import { createGmailList, type GwsCall } from "./lib/gmail-adapter";
+import { createPubsubHttp, runGmailWatch } from "./lib/gmail-watch";
 
 const gws: GwsCall = async (resource, method, params) => {
   const cli = process.env.TOPICS_GWS_CLI?.trim() || "gws";

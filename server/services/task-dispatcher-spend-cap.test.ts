@@ -27,7 +27,7 @@ import { createSpendBrake } from "./task-dispatcher-spend-cap";
 import { daySpendSentence } from "./dispatch-block-signal";
 import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
 import { readSpendCaps } from "./dispatch-capacity";
-import type { SessionUsage } from "./transcript-usage";
+import type { SessionUsage } from "../../scripts/lib/usage/transcript-usage";
 import type { TurnEndInfo } from "../providers/stop-reason";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
 

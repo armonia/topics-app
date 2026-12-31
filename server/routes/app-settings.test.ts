@@ -23,7 +23,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSyn
 import { homedir, tmpdir } from "os";
 import { dirname, join } from "path";
 import { Database } from "bun:sqlite";
-import { initDatabase, closeDatabase, getDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../scripts/lib/db/db";
 import { getAppSettings, updateAppSettings } from "../services/app-settings";
 import { createAppSettingsRouter } from "./app-settings";
 import { createProvidersRouter } from "./providers";
@@ -601,7 +601,7 @@ describe("the migration: an existing row gains three NULLs, never a default", ()
   // the migration would write its own number into the row every user already
   // has (SQLite fills an added column with it), and the reaper would hand that
   // number to Tauri: a DEFAULT 7 deletes stores 53 days sooner than decided.
-  // The file itself runs here, the way the runner in server/db.ts runs it
+  // The file itself runs here, the way the runner in scripts/lib/db/db.ts runs it
   // (`db.exec` in a transaction), on a settings row that already has values.
   test("applied to a settings row with values: every value kept, the three new columns NULL", () => {
     const sql = readFileSync(join(import.meta.dir, "..", "db", "migrations", "20261024120001-browser-store-reap.sql"), "utf-8");

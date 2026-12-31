@@ -14,9 +14,9 @@
 import { homedir, hostname as osHostname } from "node:os";
 import { join } from "node:path";
 import type { AppContext } from "../types";
-import { getPrimaryRole } from "../lib/primary-role";
+import { getPrimaryRole } from "../../scripts/lib/db/primary-role";
 import { reclaimPrimary, restartThisServerSoon, setPrimaryFence } from "../lib/primary-fence";
-import { resolveSecretsDir } from "../lib/data-dir";
+import { resolveSecretsDir } from "../../scripts/lib/state/data-dir";
 import type { RowCounts, SwitchManifest } from "../lib/primary-switch";
 import { NODE_PRIMARY_COMMIT_PATH, NODE_PRIMARY_CONFIRM_PATH, NODE_PRIMARY_HAVE_PATH, NODE_PRIMARY_INCOMING_PATH, PRIMARY_CONFIRM_HEADER } from "./nodes-primary";
 import { NODE_SESSION_COOKIE, readNodeToken } from "../services/node-client";

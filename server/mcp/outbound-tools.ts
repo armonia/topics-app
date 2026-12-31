@@ -13,7 +13,7 @@
  * agent's own subprocess is a rule the agent enforces on itself.
  */
 import { randomUUID } from "node:crypto";
-import { createOutageClock, httpJson, HttpAnswerError, type ParsedArgs } from "./topics-http";
+import { createOutageClock, httpJson, HttpAnswerError, type ParsedArgs } from "../../scripts/lib/topics-http";
 
 /**
  * The annotations, written out instead of imported from the dispatcher.

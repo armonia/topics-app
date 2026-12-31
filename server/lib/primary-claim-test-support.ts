@@ -10,9 +10,9 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ClaimCommandRunner, type ClaimDeps, PRIMARY_ALIVE_WINDOW_MS, RESTORE_OUTPUT_ENV } from "./primary-claim";
-import { createPrimaryRole, type PrimaryRole } from "./primary-role";
+import { createPrimaryRole, type PrimaryRole } from "../../scripts/lib/db/primary-role";
 import { DB_NAME, PRIMARY_STATE_FILE } from "./primary-switch";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 
 export const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 export const NOW = Date.parse("2026-11-28T12:00:00.000Z");

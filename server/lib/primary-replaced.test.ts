@@ -12,12 +12,12 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase, initDatabase, isFencedWriteError } from "../db";
+import { closeDatabase, initDatabase, isFencedWriteError } from "../../scripts/lib/db/db";
 import { bootHoldRefusal, setPrimaryFence } from "./primary-fence";
 import {
   createPrimaryRole, fenceInternalWrites, holdInternalWritesUntilNodesAnswer, initPrimaryRole, isThisServerPrimary, onStaleAnswer, type PrimaryRole,
   releaseBootHold,
-} from "./primary-role";
+} from "../../scripts/lib/db/primary-role";
 import { applyPendingPrimaryChange, DB_NAME, readRetired } from "./primary-switch";
 import { nodeForUrl, wireReplacedPrimary } from "./primary-replaced";
 import { createNodeClient } from "../services/node-client";

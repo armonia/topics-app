@@ -13,7 +13,7 @@
 import type { AppContext, StoredMessage, Topic } from "../types";
 import { commandPreview } from "../../shared/command-preview";
 import type { ChildAgentRow, LiveChildren, LiveWork, LiveWorkRow } from "../../shared/live-work";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { endedSubagents, lastUnreportedTurn, runningSubagents } from "../lib/subagent-store";
 import { childPhase } from "../lib/subagent-runtime";
 import { liveWorkRows, endedTtlMs } from "../lib/live-work";

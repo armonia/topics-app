@@ -1,5 +1,5 @@
 //! A SECRET IS READ WHEN ITS SOURCE CHANGES, NOT ON EVERY ROUND
-//! (`server/lib/secret-cache.ts`). Every read of a Keychain item is a
+//! (`scripts/lib/auth/secret-cache.ts`). Every read of a Keychain item is a
 //! `security` process. The answer stays in memory, keyed by the stamp of the
 //! file that holds it: the credential file, or the login Keychain database,
 //! rewritten whenever an item changes. Nothing is written to disk or logged.

@@ -2,7 +2,7 @@
  * The sweeps of what the previous process left behind, and the holds that keep turns from being cut while they run.
  */
 import { finalizeOrphanedRunningTools } from "../lib/boot-orphan-tools";
-import { readState } from "../services/daemon-state";
+import { readState } from "../../scripts/lib/state/daemon-state";
 
 /** Rows a turn started before the previous boot still writes into: the window reaches back this far past it. */
 const ORPHAN_SCAN_MARGIN_MS = 24 * 60 * 60_000;
@@ -10,7 +10,7 @@ import { loadOwedAnswers } from "../lib/owed-answers";
 import { aiBridgeEnabled } from "../providers/claude-code";
 import { sessionKeyOfBrokerId, nativeDetachedEnabled, openRowSince } from "../providers/native/detached-turn";
 import { classifyNativeBootSessions } from "../lib/boot-native-turns";
-import { getAiBridgeClient } from "../lib/ai-bridge-client";
+import { getAiBridgeClient } from "../../scripts/lib/bridge/ai-bridge-client";
 import { runBootPartialSweep } from "../lib/boot-partial-sweep";
 import type { AfterTerminalsWs } from "./scope";
 import { late } from "./late";

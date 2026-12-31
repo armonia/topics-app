@@ -5,7 +5,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveAppDataDir } from "./data-dir";
+import { resolveAppDataDir } from "../../scripts/lib/state/data-dir";
 import type { AgentToolFilter, AgentToolsSettings } from "../../shared/agent-tools";
 
 const EMPTY: AgentToolsSettings = { extraMcpFiles: [], extraSkillDirs: [], parkedMcp: [], agentFilters: {} };

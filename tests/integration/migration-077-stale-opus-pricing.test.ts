@@ -1,7 +1,7 @@
 /**
  * Bonifica dello storico: `077-fix-stale-opus-pricing.sql`.
  *
- * `server/usage/pricing.ts` non conteneva nessun modello in uso, quindi ogni
+ * `scripts/lib/usage/pricing.ts` non conteneva nessun modello in uso, quindi ogni
  * Opus cadeva sul ripiego di famiglia e veniva tariffato 15$/75$ per milione
  * invece dei 5$/25$ veri: il TRIPLO. La migration divide per tre — e la parte
  * che conta non è la divisione, è QUALI righe la prendono.

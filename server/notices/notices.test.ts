@@ -18,7 +18,7 @@ import { hashToken } from "../lib/device-auth";
 import { setRootAnchorForTests } from "../lib/person-key-store";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import type { OutboundMessage } from "../../shared/ws-outbound";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { sendNotice } from "../push-service";
 import { createNotificationsRouter } from "../routes/notifications";
 import { createPushRouter } from "../routes/push";

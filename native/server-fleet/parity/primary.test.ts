@@ -22,11 +22,11 @@ import * as store from "../../../server/lib/primary-lease-store";
 import { PrimaryLease } from "../../../server/lib/primary-lease";
 import * as replaced from "../../../server/lib/primary-replaced";
 import * as replica from "../../../server/lib/primary-replica";
-import * as role from "../../../server/lib/primary-role";
+import * as role from "../../../scripts/lib/db/primary-role";
 import * as sw from "../../../server/lib/primary-switch";
 import * as markers from "../../../server/lib/primary-switch-markers";
-import { workingSetMediaRelativePaths } from "../../../server/lib/primary-switch-files";
-import { ID_SEGMENT, INSTANCE_ENTRIES } from "../../../server/lib/instance-files";
+import { workingSetMediaRelativePaths } from "../../../scripts/lib/primary-switch-files";
+import { ID_SEGMENT, INSTANCE_ENTRIES } from "../../../scripts/lib/instance-files";
 import { startDriver } from "./primary";
 
 const NOW = "2026-01-02T03:04:05.000Z";

@@ -24,8 +24,8 @@ import type { WorktreeSummarySource } from "../services/worktree-summary";
 import { currentPolicy, parsePolicyShape, policyErrors, policyToSettingsBody, type PolicyError } from "../services/worktree-policy";
 import { worktreeGcModeLoosens } from "../services/worktree-gc-mode";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
-import { guardNodesCall } from "../lib/primary-role";
-import { isNodeDevice, mayDriveNodeRuns } from "../lib/node-scope";
+import { guardNodesCall } from "../../scripts/lib/db/primary-role";
+import { isNodeDevice, mayDriveNodeRuns } from "../../scripts/lib/db/node-scope";
 
 export const NODE_WORKTREES_PATH = "/api/nodes/worktrees";
 export const NODE_WORKTREE_POLICY_PATH = "/api/nodes/worktree-policy";

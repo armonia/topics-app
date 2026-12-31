@@ -22,7 +22,7 @@ import * as W from "../../shared/relay-ws";
 import * as C from "../../shared/relay-crypto";
 import * as I from "../../shared/relay-identita";
 import { creaOspiteHttp, creaOspiteWs, creaRelayFinto, SEGRETO_FINTO } from "../../shared/relay-fake";
-import { createHostProofSync, creaProxyTubo, creaRelayClient, type ProxyPipeDeps } from "../../server/services/relay-client";
+import { createHostProofSync, creaProxyTubo, creaRelayClient, type ProxyPipeDeps } from "../../scripts/lib/relay-client";
 import { leggiInstallationId, leggiRelayConfig, leggiRelaySegreto, leggiRelayUrl } from "../../server/services/relay-config";
 import { decodeProperties, encodeProperties } from "../../server/phone-sim/bplist";
 import { captureConsole, findInspectorSocket } from "../../server/phone-sim/ios-inspector";

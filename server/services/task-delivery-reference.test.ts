@@ -13,8 +13,8 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
-import { deliveryPointer, resolveMainRef } from "./own-commits";
-import { worktreeDiffStat } from "./branch-status";
+import { deliveryPointer, resolveMainRef } from "../../scripts/lib/git/own-commits";
+import { worktreeDiffStat } from "../../scripts/lib/git/branch-status";
 import { resolveDeliveryReference, type DeliveryReferenceDeps } from "./task-delivery-reference";
 
 function git(cwd: string, ...args: string[]): string {

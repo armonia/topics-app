@@ -20,7 +20,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from "fs"
 import { tmpdir } from "os";
 import { join } from "path";
 import { createTaskAutoMerge, type AutoMergeDeps, type TaskMergeTarget } from "./task-automerge";
-import { RESIDUE_SUBJECT } from "./worktree-residue";
+import { RESIDUE_SUBJECT } from "../../scripts/lib/git/worktree-residue";
 import { slackMs } from "../../tests/helpers/time-slack";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
@@ -269,7 +269,7 @@ describe("il land riallinea il ramo su main da sé", () => {
    * script's version, and it is still ONE merge commit.
    */
   test("una migration per lato: il manifest viene rigenerato dallo script dentro il merge di riallineamento", async () => {
-    const MANIFEST = "server/db/migrations-embedded.ts";
+    const MANIFEST = "scripts/lib/db/migrations-embedded.ts";
     const repo = repoWithOldBranch({
       radice: [[".gitattributes", `${MANIFEST} merge=union\n`], [MANIFEST, "import a from './migrations/001-a.sql';\n"], ["runtime/db/migrations/001-a.sql", "-- a\n"]],
       avanzamentoMain: [["runtime/db/migrations/003-c.sql", "-- c\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport c from './migrations/003-c.sql';\n"]],

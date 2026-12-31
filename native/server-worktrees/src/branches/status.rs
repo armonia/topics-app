@@ -1,4 +1,4 @@
-//! `server/services/branch-status.ts`: what is already on main. "Merged" means there
+//! `scripts/lib/git/branch-status.ts`: what is already on main. "Merged" means there
 //! is nothing left to lose, so whatever cannot be read is "unmerged" or `None`.
 
 use std::path::Path;

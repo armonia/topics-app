@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { ensureIsolatedWorkspace } from "../providers/native/production-isolation";
 import { createNativeChatSweeper, sweepNativeChatCheckouts } from "./native-chat-sweep";
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "native-chat-sweep-")));
 const remote = join(base, "remote.git");

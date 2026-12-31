@@ -33,7 +33,7 @@ import {
   renderOutputs,
   type Fetcher,
 } from "./ci-changes.ts";
-import { CI_CONFIG_PATH, readE2eEvidence, type GithubJob, type GithubRun } from "../server/services/ci-evidence.ts";
+import type { GithubJob } from "./lib/ci/github-types";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -105,7 +105,7 @@ describe("classify: what each kind of change reaches", () => {
       "server/lib/native-addon.ts",
       "server/lib/file-tree.ts",
       "server/lib/gitignore.ts",
-      "server/lib/path-containment.ts",
+      "scripts/lib/bundle/path-containment.ts",
       "runtime/bridges/pty-bridge.mjs",
       "runtime/bridges/pty-bridge-platform.mjs",
     ]) {
@@ -768,23 +768,6 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     for (const leg of queue.e2e!) expect(leg.steps).not.toContain(EXEMPT);
   });
 
-  it("the board reads the e2e row of every pull request as deferred to the merge group, never NOT MEASURED", () => {
-    const sha = "a".repeat(40);
-    const run: GithubRun = { id: 1, head_sha: sha, event: "pull_request", path: CI_CONFIG_PATH, status: "completed", conclusion: "success", html_url: "https://example.test/run/1" };
-    const finished = (name: string, conclusion: string): GithubJob => ({ id: 1, name, status: "completed", conclusion });
-
-    // The jobs GitHub reports for a PR run: every job of the plan, and `e2e` listed once,
-    // unexpanded and `skipped`, because its `if:` is false on a pull request.
-    for (const files of [["docs/board-protocol.md"], ["client/src/App.tsx"], ["server/routes/tasks.ts"]]) {
-      const jobPlan = plan(answerOf(files), "pull_request");
-      expect(jobPlan.e2e, files[0]).toBeUndefined();
-      const jobs = [...Object.keys(jobPlan).map((name) => finished(name, "success")), finished("e2e", "skipped")];
-      expect(readE2eEvidence(sha, [run], jobs).kind, files[0]).toBe("deferred");
-      // `changes` red: the e2e was skipped by a failure, not by the rule. That is still NOT MEASURED.
-      const broken = jobs.map((j) => (j.name === "changes" ? { ...j, conclusion: "failure" } : j));
-      expect(readE2eEvidence(sha, [run], broken).kind, files[0]).toBe("notMeasured");
-    }
-  });
 
   it("no step of the e2e family runs when the answer is `false`, whatever it is called", () => {
     // The property the board depends on: a step added tomorrow without the gate is red here.

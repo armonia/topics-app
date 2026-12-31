@@ -285,7 +285,7 @@ export interface HistoryResponse {
   turn?: ServerTurnState;
 }
 
-/** Whether a session has a turn open, from the server's ledger (`server/lib/turn-ledger.ts`). */
+/** Whether a session has a turn open, from the server's ledger (`turn-ledger`). */
 export interface ServerTurnState {
   sessionKey?: string;
   boot: string;

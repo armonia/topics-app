@@ -12,8 +12,8 @@
  * like the model and the effort: an edit applies from the next message.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { resolveAppDataDir } from "./data-dir";
-import { AGENT_ENGINE, instanceEntryPath } from "./instance-files";
+import { resolveAppDataDir } from "../../scripts/lib/state/data-dir";
+import { AGENT_ENGINE, instanceEntryPath } from "../../scripts/lib/instance-files";
 
 export interface AgentEngineProfile {
   /** Compact this agent's chats past this many prompt tokens (`compactionThresholds`). */

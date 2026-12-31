@@ -16,7 +16,7 @@ import { join } from "node:path";
 import {
   fenceInternalWrites, initPrimaryRole, isThisServerPrimary, PAIRING_MACHINE_HEADER, PRIMARY_EPOCH_HEADER, PRIMARY_MACHINE_HEADER,
   type PrimaryRole, releaseBootHold, STALE_EPOCH_CODE,
-} from "./primary-role";
+} from "../../scripts/lib/db/primary-role";
 import { setPrimaryFence } from "./primary-fence";
 import { retireOnStaleAnswer } from "./primary-replaced";
 import { readRetired, RESTORE_STATUS_FILE } from "./primary-switch-markers";

@@ -8,14 +8,14 @@
 import { join } from "path";
 import { tmpdir } from "os";
 import { existsSync, mkdirSync, writeFileSync, unlinkSync, chmodSync } from "fs";
-import { getDatabase } from "../db";
-import { topicsHome } from "../services/daemon-state";
+import { getDatabase } from "../../scripts/lib/db/db";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { topicsMcpBridgeLaunch } from "../lib/topics-mcp-bridge-argv";
-import { issueSessionTokenFile } from "../lib/session-token";
+import { issueSessionTokenFile } from "../../scripts/lib/bridge/session-token";
 import { resolveInheritedMcp } from "./mcp-inheritance";
 import { forkStartFor } from "../lib/chat-fork";
 import { readForkOrigin } from "../lib/chat-fork-store";
-import { claudeTranscriptPath, findClaudeTranscript } from "../lib/claude-transcript-path";
+import { claudeTranscriptPath, findClaudeTranscript } from "../../scripts/lib/usage/claude-transcript-path";
 import { restoreSweptTranscript } from "../lib/transcript-keeper";
 import { hasPriorMessagesInDB } from "./claude/history-replay";
 import { transcriptLostHistory } from "./claude/transcript-history";

@@ -7,20 +7,20 @@
  * then fired in every Claude session of the machine. Now the server writes it at
  * boot and hands it to its own spawns through `--settings` (`topics-hooks.ts`).
  *
- * The text is EMBEDDED (`with { type: "text" }`): the `bun build --compile`
- * sidecar has no `scripts/` dir to read it from. `scripts/claude-hooks/post-hook.sh`
- * stays the source.
+ * Writing the scripts is `scripts/lib/hook-scripts.ts`, shared with the
+ * installer; here is what only the server knows.
  */
-import { mkdirSync, readFileSync, statSync } from "node:fs";
+import { WORKTREE_HOOK_SCRIPT, hookScriptPath, worktreeHookPath, writeHookScript } from "../../scripts/lib/hook-scripts";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { resolveClaudeWorktreeHooks } from "../services/app-settings";
-import { writeFileAtomic } from "./atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { liveCheckoutGuardSource } from "./live-checkout-branch-guard";
-import { mergeHooks, topicsHooksSettings, topicsWorktreeHooksSettings, type HooksBlock } from "./topics-hooks";
-import POST_HOOK_SCRIPT from "../../scripts/claude-hooks/post-hook.sh" with { type: "text" };
-import WORKTREE_HOOK_TEXT from "../../scripts/claude-hooks/worktree-hook.sh" with { type: "text" };
+import { mergeHooks, topicsHooksSettings, topicsWorktreeHooksSettings, type HooksBlock } from "../../scripts/lib/topics-hooks";
 import { TOPICS_SECRET_CLI_RULE } from "./topics-secret-path";
+
+export { WORKTREE_HOOK_SCRIPT, hookScriptPath, worktreeHookPath, writeHookScript };
 
 /**
  * The live checkout guard of a dispatched session, next to the other hooks
@@ -46,21 +46,8 @@ export function writeLiveCheckoutGuard(home: string = topicsHome(), liveRoot?: s
   return path;
 }
 
-/** The worktree hook's text (`scripts/claude-hooks/worktree-hook.sh`, the source), embedded like the post hook. */
-export const WORKTREE_HOOK_SCRIPT: string = WORKTREE_HOOK_TEXT;
 
-export function hookScriptPath(home: string = topicsHome()): string {
-  return join(home, "claude-hooks", "post-hook.sh");
-}
 
-/**
- * The Claude Code worktree hook (WorktreeCreate / WorktreeRemove), next to the
- * post hook. It is also the library of `scripts/topics-worktree` and of the
- * optional `post-checkout` git hook, which look for it here.
- */
-export function worktreeHookPath(home: string = topicsHome()): string {
-  return join(home, "claude-hooks", "worktree-hook.sh");
-}
 
 /**
  * Where the worktree hook reads which binary makes the checkouts (the turn
@@ -98,23 +85,3 @@ export function delegationHookPath(home: string = topicsHome()): string {
   return join(home, "claude-hooks", "delegation-nudge.sh");
 }
 
-/**
- * Write `content` at `path`, mode 0755, only when what is there differs (text
- * or mode). Returns whether it wrote. Throws on a disk error: the caller decides
- * how loud to be.
- */
-export function writeHookScript(path: string, content: string = POST_HOOK_SCRIPT): boolean {
-  let same = false;
-  try {
-    same = readFileSync(path, "utf-8") === content && (statSync(path).mode & 0o777) === 0o755;
-  } catch {
-    // Missing or unreadable: write it.
-  }
-  if (same) return false;
-  mkdirSync(dirname(path), { recursive: true });
-  // Temp + rename, mode set on the temp: the live sessions run this file on
-  // every hook, and a plain write truncates it first. A hook starting in that
-  // window would run an empty or half-written script.
-  writeFileAtomic(path, content, { mode: 0o755 });
-  return true;
-}

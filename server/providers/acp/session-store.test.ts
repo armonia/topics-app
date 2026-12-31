@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { Database } from "bun:sqlite";
-import { initDatabase, closeDatabase, getDatabase } from "../../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../../scripts/lib/db/db";
 import {
   forgetProviderSession,
   readProviderSession,

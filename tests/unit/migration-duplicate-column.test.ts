@@ -9,7 +9,7 @@ import { Database } from "bun:sqlite";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../../server/db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 
 const MIGRATION = "012-ui-state-payload-version.sql";
 const SOURCE = resolve(import.meta.dir, "../../runtime/db/migrations", MIGRATION);

@@ -1,5 +1,5 @@
 //! Bakes `runtime/db/migrations/*.sql` into the crate, the counterpart of
-//! `server/db/migrations-embedded.ts`. Reading the very same files means there
+//! `scripts/lib/db/migrations-embedded.ts`. Reading the very same files means there
 //! is no second copy that can drift.
 
 use std::{env, fs, path::PathBuf};

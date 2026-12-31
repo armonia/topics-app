@@ -72,7 +72,7 @@
  * a human gesture and one at a time.
  */
 import type { AppContext, RouteHandler } from "../types";
-import { actingPersonId, canAdministerOrg, installationOrgId } from "../lib/orgs";
+import { actingPersonId, canAdministerOrg, installationOrgId } from "../../scripts/lib/orgs";
 import { resolvePrincipals } from "../lib/principals";
 import { profiloGitHub, profiloInCache, loginValido, type OpzioniGitHub } from "../lib/github-profile";
 import type { ProfiloGitHub as GitHubProfile } from "../lib/github-profile";

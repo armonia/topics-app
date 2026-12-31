@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { chooseMergeTarget, createTaskAutoMerge, landFallout, normalizePatch, worktreeDirtProbe, worktreeRealDirt, type GitRunResult, type LandSkipCode, type TaskMergeTarget } from "./task-automerge";
-import { worktreeRegistrationLost } from "./worktree-registration";
+import { worktreeRegistrationLost } from "../../scripts/lib/git/worktree-registration";
 
 /**
  * THE PROBE HAS THREE ANSWERS, NOT TWO. A folder whose `.git` is a `gitdir:`
@@ -491,7 +491,7 @@ describe("task-automerge", () => {
     // sembra ovvio che due file con lo stesso numero siano un guasto. Lo erano
     // finche' `schema_migrations` aveva `version` come chiave primaria e il
     // runner saltava per NUMERO. Oggi la chiave e' il NOME
-    // (`server/db.ts`: `name TEXT PRIMARY KEY`, e il salto e' `applied.has(file)`),
+    // (`scripts/lib/db/db.ts`: `name TEXT PRIMARY KEY`, e il salto e' `applied.has(file)`),
     // quindi due migration nate nello stesso SECONDO in due worktree che non si
     // vedevano si applicano ENTRAMBE: nessuna delle due dipende dall'altra, e non
     // c'e' nessun ordine atteso da rompere.

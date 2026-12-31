@@ -15,7 +15,7 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, initDatabase } from "./db";
+import { closeDatabase, initDatabase } from "../scripts/lib/db/db";
 import { PARTIAL_SESSIONS_SQL } from "./lib/boot-partial-sweep";
 import { LAST_RECENT_MESSAGES_AT_SQL, RECENT_MESSAGES_WINDOW_MS } from "./lib/ripresa-boot";
 import {

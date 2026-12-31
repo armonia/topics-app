@@ -1,4 +1,4 @@
-//! `server/services/own-commits.ts`: the commits of a branch that no other local
+//! `scripts/lib/git/own-commits.ts`: the commits of a branch that no other local
 //! branch has. `None` always means "could not count", never "none".
 
 use std::collections::{HashMap, HashSet};

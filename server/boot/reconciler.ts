@@ -5,10 +5,10 @@
 import { outsideOrUndone } from "../services/work-on-main";
 import type { Database } from "bun:sqlite";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
-import { isThisServerPrimary } from "../lib/primary-role";
+import { isThisServerPrimary } from "../../scripts/lib/db/primary-role";
 import { providerHold } from "../lib/provider-hold";
-import { quietSkip } from "../lib/quiet-mode";
-import { commitIsAncestor, publishedMainRef } from "../services/branch-status";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
+import { commitIsAncestor, publishedMainRef } from "../../scripts/lib/git/branch-status";
 import { commitOutsideMain } from "../services/branch-outside-main";
 import { carriedByMain } from "../services/reconciler-topics-carried";
 import { readWorkflowRules } from "../services/board-workflow";

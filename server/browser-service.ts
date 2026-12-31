@@ -12,7 +12,7 @@ import { loadStorageState, saveStorageState, debouncedSaver, saveLastUrl, loadLa
 import { withSharedSessions, publishSharedSessionsSafe } from "./browser-shared-sessions";
 import { seedSharedFromNative } from "./browser-session-handoff";
 import { toServableUrl } from "./browser-local-file-url";
-import { resolveAppDataDir } from "./lib/data-dir";
+import { resolveAppDataDir } from "../scripts/lib/state/data-dir";
 import {
   siteDataRecords as recordsFromState,
   forgetSilosInState,

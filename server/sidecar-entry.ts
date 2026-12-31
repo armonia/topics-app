@@ -6,7 +6,7 @@
  * without a second runtime on the machine. In a checkout the daemon is a script
  * next to the server and Bun runs it; in the bundle there is no script and no
  * Bun, only this binary, so the binary has to be able to be the daemon too.
- * Given `--ai-bridge-daemon` it is. See `server/lib/ai-bridge-daemon-argv.ts`
+ * Given `--ai-bridge-daemon` it is. See `scripts/lib/bridge/ai-bridge-daemon-argv.ts`
  * for the measurement that made this necessary.
  *
  * Both branches are DYNAMIC imports on purpose: a static import of `server.ts`
@@ -16,7 +16,7 @@
  * Nothing imports this file: it is declared as an entry in `knip.jsonc`.
  */
 import { DISK_ROUND_FLAG } from "./lib/disk-scanner";
-import { AI_BRIDGE_DAEMON_FLAG } from "./lib/ai-bridge-daemon-argv";
+import { AI_BRIDGE_DAEMON_FLAG } from "../scripts/lib/bridge/ai-bridge-daemon-argv";
 import { TOPICS_MCP_BRIDGE_FLAG } from "./lib/topics-mcp-bridge-argv";
 
 if (process.argv.includes("--native-selftest")) {

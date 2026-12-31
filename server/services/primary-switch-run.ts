@@ -34,8 +34,8 @@ import {
   collectAttachmentFiles, collectStateFiles, collectTranscripts, countRows, DB_NAME, OUTGOING_DIR, sameCounts, sha256File,
   RETIRED_FILE, snapshotDatabase, writeRetired,
 } from "../lib/primary-switch";
-import type { PrimaryRole } from "../lib/primary-role";
-import { resolveDataDir } from "../lib/data-dir";
+import type { PrimaryRole } from "../../scripts/lib/db/primary-role";
+import { resolveDataDir } from "../../scripts/lib/state/data-dir";
 
 /** The target, as the machines table knows it. */
 export interface SwitchTarget { id: string; hostname: string; name: string }

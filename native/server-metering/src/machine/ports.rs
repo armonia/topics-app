@@ -7,7 +7,7 @@ use super::card_price::{CardPriceBoard, CardPriceTask, LiveMemory};
 use super::fleet::PsRow;
 use super::usage_ledger::{SessionLedger, SessionUsage, TaskSnapshot, TurnEnd};
 
-/// The ps parser and the summary of `server/lib/fleet-summary.ts`, and the
+/// The ps parser and the summary of `scripts/lib/usage/fleet-summary.ts`, and the
 /// machine readings of `machine-cores.ts`, `machine-cpu.ts`, `spawn-metrics.ts`.
 pub trait FleetHost: Send + Sync {
     fn parse_ps_rows(&self, text: &str) -> Vec<PsRow>;

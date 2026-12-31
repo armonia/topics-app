@@ -19,7 +19,7 @@ import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { resolveAcpAgents } from "./index";
-import { initDatabase, closeDatabase } from "../db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 import { updateAppSettings } from "../services/app-settings";
 
 const ENV = ["ACP_AGENTS", "TOPICS_AGENT_RUNTIME"] as const;

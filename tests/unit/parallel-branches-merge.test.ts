@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { declaredQueueChanges, QUEUE_CHANGES_DIR, undeclaredDrift } from "../../scripts/ci-queue-changes.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..");
-const REAL_FILES = ["server/db/migrations-embedded.ts", "server/db/migrations-embedded.macro.ts"];
+const REAL_FILES = ["scripts/lib/db/migrations-embedded.ts", "scripts/lib/db/migrations-embedded.macro.ts"];
 
 describe("two branches that add to the same lists", () => {
   it("merge without a driver, and the merged tree declares both changes and embeds both migrations", () => {

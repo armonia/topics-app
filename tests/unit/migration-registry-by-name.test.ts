@@ -19,7 +19,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase } from "../../server/db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 
 const daPulire: string[] = [];
 

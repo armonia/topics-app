@@ -71,7 +71,7 @@ import { readTaskWeight, type TaskWeight } from "../../shared/board";
 import { readGlobalCap, sizingDispatchCap, structuralDispatchCapacity } from "./dispatch-capacity";
 import { resolveAgentRuntime } from "./app-settings";
 import { topicSessionKeyMatchesSql } from "./agent-census";
-import { topicsHome } from "./daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { worktreeCargoEnv } from "./worktree-for-agent";
 
 /** Cosa sa lo spawn del topic che sta per far partire. */

@@ -17,7 +17,7 @@ import { effectivePolicyForTopic, type PermissionPolicy } from "../../server/lib
 import { createProjectsRouter } from "../../server/routes/projects";
 import { createTopicsRouter } from "../../server/routes/topics";
 import { createTaskService } from "../../server/services/tasks";
-import { topicsHome } from "../../server/services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import type { AppContext, RouteHandler, Topic } from "../../server/types";
 
 // setupTestDataDir wants the path as testTmpDir gave it; projects want the real one (macOS symlinks /tmp).

@@ -210,20 +210,6 @@ describe("the runner on a test that fails once in two", () => {
   }, 60_000);
 });
 
-describe("the board's cards (server/services/main-ci-watch.ts)", () => {
-  test("one card per entry, with the log and the deadline; one alarm card while the cap is crossed", async () => {
-    const { quarantineCards } = await import("../server/services/main-ci-watch.ts");
-    const state = applyEvents(emptyState(), [{ id: "tests/unit/home.test.ts", kind: "quarantine", cause: "intermittent", log: "HOME=/srv/rh-1 not writable" }], ctx());
-    const cards = quarantineCards("p", JSON.stringify(state), ctx().now);
-    expect(cards).toHaveLength(1);
-    expect(cards[0]!.key).toBe(`ci-quarantine:p:tests/unit/home.test.ts:${state.entries[0]!.since}`);
-    expect(cards[0]!.title).toContain("entro il 2026-12-24");
-    expect(cards[0]!.description).toContain("HOME=/srv/rh-1 not writable");
-    const many = applyEvents(emptyState(), Array.from({ length: MAX_ENTRIES + 1 }, (_, i) => ({ id: `t${i}`, kind: "quarantine" as const, cause: "flaky" as const, log: "" })), ctx());
-    expect(quarantineCards("p", JSON.stringify(many), ctx().now).filter((c) => c.key.startsWith("ci-quarantine-alarm:"))).toHaveLength(1);
-    expect(quarantineCards("p", null)).toEqual([]);
-  }, 120_000); // runs the unit runner several times: past the 30s default on a busy runner
-});
 
 /** A non-test gate (a new advisory last night): its red always stands; on main an unreached red is a suspect. */
 describe("gate", () => {

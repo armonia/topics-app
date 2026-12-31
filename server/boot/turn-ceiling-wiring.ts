@@ -7,12 +7,12 @@
 import type { Database } from "bun:sqlite";
 import os from "node:os";
 import { join } from "node:path";
-import { writeFileAtomic } from "../lib/atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { awaitingPersonSince } from "../lib/awaiting-person";
-import { resolveStateDir } from "../lib/data-dir";
+import { resolveStateDir } from "../../scripts/lib/state/data-dir";
 import { readJsonStateFile } from "../lib/state-file";
 import { setHeldTurnStore, type HeldTurn, type HeldTurnStore } from "../lib/turn-ceiling-door";
-import { machineCores } from "../lib/machine-cores";
+import { machineCores } from "../../scripts/lib/usage/machine-cores";
 import { sharedMachineHeat, type MachineHeat } from "../services/machine-heat";
 import { createTurnCeiling, machineNoun, setSharedTurnCeiling, turnCeilingDefaults, type HeatReading, type LineMarks } from "../services/turn-ceiling";
 import { registeredProviders } from "../providers";

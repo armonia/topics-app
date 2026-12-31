@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runGit } from "../lib/run-git";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { hasOpenTodos, LAST_ASSISTANT_SQL, lastAssistantMessages, pickFinished, sessionIsLive, sessionsWithUnsavedWork, sweepFinishedSessions, type ArchiveVerdict, type LiveProbes } from "./finished-session-archive";
 import { DEFAULT_CLOSE_PHRASES, parsePhrases, readClosePhrase } from "../../shared/close-phrase";
 import { resolveFinishedSessionPhrases } from "./attention-settings";

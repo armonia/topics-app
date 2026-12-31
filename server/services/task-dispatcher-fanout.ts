@@ -6,7 +6,7 @@
  */
 import { awaitsHuman } from "../../shared/workflow";
 import { type Task } from "./tasks";
-import { type SessionUsage } from "./transcript-usage";
+import { type SessionUsage } from "../../scripts/lib/usage/transcript-usage";
 import type { TaskAttemptStore } from "./task-attempts";
 import { attemptHasWork, formatFanoutComment } from "../../shared/task-attempt";
 import { taskModelSelection, taskModelValue } from "../../shared/task-coding-models";

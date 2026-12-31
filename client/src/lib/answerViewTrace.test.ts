@@ -7,7 +7,7 @@
  * @covers CHAT-SCROLL-02
  */
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
-import { formatClientTraceLines } from '../../../server/routes/client-trace';
+import { formatClientTraceLines } from '../../../scripts/lib/client-trace-lines';
 import type { OpenQuestion } from '../types';
 import { describeChatView, traceViewAfterAnswer } from './answerViewTrace';
 import { answerOpenQuestion } from './openQuestionAnswer';

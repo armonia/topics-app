@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import os from "node:os";
-import { runBounded } from "./bounded-spawn";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
 
 const MB = 1024 * 1024;
 

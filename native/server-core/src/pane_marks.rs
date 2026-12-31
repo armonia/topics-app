@@ -1,4 +1,4 @@
-//! `server/lib/pane-close-marks.ts`: the close markers of `pane-store-v2`.
+//! `scripts/lib/db/pane-close-marks.ts`: the close markers of `pane-store-v2`.
 //!
 //! A close without its seq beats every later reopen, and one that keeps the
 //! seq of an older close loses to a tab it should have closed. So a new marker

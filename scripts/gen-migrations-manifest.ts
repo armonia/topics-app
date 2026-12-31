@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Restores server/db/migrations-embedded.ts. Nothing to regenerate: the manifest is a fixed module that Bun fills
+// Restores scripts/lib/db/migrations-embedded.ts. Nothing to regenerate: the manifest is a fixed module that Bun fills
 // from runtime/db/migrations/ while it transpiles it (migrations-embedded.macro.ts).
 //
 // Kept for the branches cut while the manifest was a generated list, one line per migration: merging main into one
@@ -11,7 +11,7 @@ import { join } from "path";
 
 const MANIFEST = `/**
  * The migrations baked into the \`bun build --compile\` server sidecar, where
- * runtime/db/migrations/ does not exist on disk (server/db.ts, resolveMigrations).
+ * runtime/db/migrations/ does not exist on disk (scripts/lib/db/db.ts, resolveMigrations).
  *
  * NOTHING TO EDIT OR REGENERATE HERE when you add a migration. The list is not in
  * git: Bun reads the folder while it transpiles this module (a macro), so tests
@@ -31,5 +31,5 @@ export interface EmbeddedMigration {
 export const EMBEDDED_MIGRATIONS: EmbeddedMigration[] = embedMigrations();
 `;
 
-writeFileSync(join(import.meta.dir, "..", "server", "db", "migrations-embedded.ts"), MANIFEST);
-console.log("[gen-migrations] server/db/migrations-embedded.ts reads runtime/db/migrations/ by itself: nothing to generate");
+writeFileSync(join(import.meta.dir, "lib", "db", "migrations-embedded.ts"), MANIFEST);
+console.log("[gen-migrations] scripts/lib/db/migrations-embedded.ts reads runtime/db/migrations/ by itself: nothing to generate");

@@ -15,7 +15,7 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use crate::off_loop::off_the_loop_of;
 use crate::writer_watch::{held_here, inside_a_write, AskedWrite, WriterHold};
 
-/// `PRAGMA busy_timeout` of `server/db.ts`.
+/// `PRAGMA busy_timeout` of `scripts/lib/db/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 const READERS: usize = 4;
 /// Page cache of one reader, in KiB. It holds what the file map cannot: the pages

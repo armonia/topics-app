@@ -13,21 +13,14 @@ Paths are from the repository root. The header of each program says how to run i
 | `scripts/apple-signing-setup.sh` | the owner of the Apple account, once per certificate: makes CI sign and notarize |
 | `scripts/autoland-stats.ts` | the owner of the board, to judge whether the automatic land holds |
 | `scripts/backfill-message-senders.ts` | the owner of a database with channel messages older than `sender`, once |
-| `scripts/bench/cloud-vs-local/stop-probe.ts` | whoever changes how a cloud session is stopped (spends quota) |
 | `scripts/bench/concurrency.ts` | whoever measures N agents at once on the native runtime (spends quota) |
 | `scripts/bench/footprint-bounds.ts` | on the Mac with the app running, before quoting the footprint in the READMEs |
 | `scripts/bench/ide-footprint.sh` | on the Mac, whoever refreshes the IDE comparison of `bench/README.md` |
 | `scripts/bench/native-concurrency.sh` | whoever refreshes the Nth-session cost of `bench/README.md` (spends quota) |
-| `scripts/bench/review-list.ts` | whoever changes how the board reads its cards, to time the list on 500 of them |
 | `scripts/bench/session-memory.ts` | whoever refreshes the memory-per-session figures in `bench/results` (spends quota) |
-| `scripts/bench/stt-prompt-bench.ts` | whoever changes the prompt sent to the speech providers |
 | `scripts/bench/turn-time.ts` | whoever refreshes the turn-time figures in `bench/results` (spends quota) |
-| `scripts/board-arms.ts` | the owner of the board, to compare the cost of a card with the same work in chat (spends quota) |
 | `scripts/board-doctor.ts` | the owner of the board, to find the cards that need an action (`docs/board-protocol.md`) |
 | `scripts/boot-audit.mjs` | whoever works on how long a refresh takes to show the first card (`docs/perf-map.md`) |
-| `scripts/browser-orphan-bar.sh` | whoever changes the sweep of orphan Chromium processes, before delivering |
-| `scripts/card-round-causes.ts` | the owner of the board, to see why cards go another round |
-| `scripts/card-weight-replay.ts` | whoever changes the measured weight of a card, to replay the last 72 hours |
 | `scripts/check-cross-shell.sh` | whoever changes the native shell: compiles the Windows and Linux branches (`CONTRIBUTING.md`) |
 | `scripts/check-frames.mjs` | whoever works on dropped frames during a gesture (`docs/perf-map.md`) |
 | `scripts/check-idle-writes.mjs` | whoever changes what an idle window writes (`docs/perf-map.md`) |
@@ -74,6 +67,5 @@ Nothing but a test imports these, on purpose: the test is the gate.
 |---|---|
 | `scripts/bench/ai-latency-shape.ts` | `tests/e2e/bench-ai-latency.spec.ts`: the writer of the record that `bench/ai-latency.ts` judges |
 | `scripts/ci-queue-changes.ts` | `scripts/ci-pr-jobs.test.ts`: the gate on what the merge queue runs |
-| `scripts/measure-file-tree.ts` | `native/parity.test.ts` (its percentile); by hand, to time the file tree in JS and in Rust |
 | `scripts/route-inventory.ts` | `tests/unit/route-access.test.ts`: the writing routes read off the code |
 | `scripts/workflow-expression.ts` | the tests that evaluate the `if:` and `runs-on` of the workflows |

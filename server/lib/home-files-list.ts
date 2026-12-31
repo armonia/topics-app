@@ -5,7 +5,7 @@
  */
 import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import type { HomeEntry } from "../../shared/home-files";
 import { isInSecretFolder, isSecretFile } from "./home-files-path";
 import { isTopicsSecretPath } from "./topics-secret-path";

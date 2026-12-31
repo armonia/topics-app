@@ -49,7 +49,7 @@ import {
 } from "../shared/browser-snapshot-core";
 import { writeFile, mkdir, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { topicsHome } from "./services/daemon-state";
+import { topicsHome } from "../scripts/lib/state/daemon-state";
 
 const observeCache = new Map<string, IndexedElement[]>();
 /** Last ref-based snapshot per context — powers incremental diffs in observe/act. */

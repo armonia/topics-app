@@ -25,7 +25,7 @@ import { execFileSync } from "child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase } from "../../server/db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 import { MIGRATIONS_DIR, findNumberCollisions, legacyNumbered } from "../../scripts/check-migration-numbers";
 import { STAMP_FILE, freeStamp, stampOf } from "../../scripts/new-migration";
 
@@ -74,12 +74,12 @@ function repoConLegacy(): string {
   daPulire.push(dir);
   mkdirSync(join(dir, MIGRATIONS_DIR), { recursive: true });
   mkdirSync(join(dir, "scripts"), { recursive: true });
-  mkdirSync(join(dir, "server", "db"), { recursive: true });
+  mkdirSync(join(dir, "scripts", "lib", "db"), { recursive: true });
   for (const f of LEGACY) writeFileSync(join(dir, MIGRATIONS_DIR, f), sqlDi(f));
   copyFileSync(join(REPO_ROOT, "scripts", "new-migration.ts"), join(dir, "scripts", "new-migration.ts"));
   // The real manifest and its macro: two cards merge because neither has to touch them.
   for (const f of ["migrations-embedded.ts", "migrations-embedded.macro.ts"]) {
-    copyFileSync(join(REPO_ROOT, "server", "db", f), join(dir, "server", "db", f));
+    copyFileSync(join(REPO_ROOT, "scripts", "lib", "db", f), join(dir, "scripts", "lib", "db", f));
   }
   git(dir, "init", "-q", "-b", "main");
   git(dir, "add", "-A");
@@ -187,7 +187,7 @@ describe("prefisso timestamp", () => {
     // And the embedded manifest of the merged tree, with no regeneration, carries
     // both: the compiled binary would otherwise boot with the schema of one.
     const read = Bun.spawnSync([process.execPath, "-e",
-      `const { EMBEDDED_MIGRATIONS } = await import(${JSON.stringify(join(repo, "server", "db", "migrations-embedded.ts"))});` +
+      `const { EMBEDDED_MIGRATIONS } = await import(${JSON.stringify(join(repo, "scripts", "lib", "db", "migrations-embedded.ts"))});` +
       `console.log(JSON.stringify(EMBEDDED_MIGRATIONS.map((m) => m.name)));`], { cwd: repo });
     expect(JSON.parse(read.stdout.toString())).toEqual([...LEGACY.slice().sort(), ...[a, b].sort()]);
 

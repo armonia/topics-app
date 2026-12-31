@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { closeDatabase, initDatabase } from "../../server/db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { listSnapshots, pruneCandidates, pruneSnapshots, snapshotDb } from "../../scripts/db-snapshot";
 import { restoreCheck } from "../../scripts/backup-restore-check";
 import { PROJECT_ROOT, testTmpDir } from "./helpers";

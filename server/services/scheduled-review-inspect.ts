@@ -8,8 +8,8 @@
  */
 import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
+import { runBounded, SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { turnHostBinary } from "../providers/native/turn-host-binary";
 import type { InspectionReport, TestFailure } from "./scheduled-review";
 import { ensureScratchDir } from "./worktree-scratch";

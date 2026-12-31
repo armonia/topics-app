@@ -18,7 +18,7 @@ import { mkdtempSync, rmSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { hasPriorMessagesInDB, loadActiveBranchForReplay, renderReplayPrologue, type ReplayTurn } from "./claude/history-replay";
-import { initDatabase, closeDatabase, getDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../scripts/lib/db/db";
 
 let tempDir: string;
 let originalDataDir: string | undefined;

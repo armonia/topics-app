@@ -28,14 +28,14 @@
  */
 import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, isAbsolute, sep, basename, dirname } from "node:path";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import {
   canonicalPath, isClaudeCodeLock, listRepoWorktrees, lockedByTopics, readOwnerMarker, unlockOwned, worktreeAdminDir,
   type ListedWorktree, type WorktreeCreator,
 } from "./worktree-owner";
-import { ARCHIVE_REF_PREFIX } from "./worktree-archive";
+import { ARCHIVE_REF_PREFIX } from "../../scripts/lib/git/worktree-archive";
 import { folderOwned, quarantineFolder, surelyAbsent, type QuarantinedFolder } from "./worktree-root-ledger";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 
 export { canonicalPath };
 

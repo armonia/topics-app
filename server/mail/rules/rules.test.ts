@@ -16,7 +16,7 @@ import { resetBridgeTopicMapCacheForTests } from "../../services/bridge-topic-ma
 import { clientJobsToRules, legacyTableToJobs, pythonDictConstant } from "./client-jobs";
 import { chatWake } from "../waits/chat-wake";
 import type { InboxAlert } from "../inbox/inbox";
-import type { Mailbox } from "../inbox/mailboxes";
+import type { Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 import { commandClassifier, modelRequest } from "./classify";
 import { cardText, createMailRules, type RulesOptions } from "./engine";
 import { actionHistory, createRule, moveRule, owedMessages, validateRule } from "./store";

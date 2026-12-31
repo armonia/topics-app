@@ -8,7 +8,7 @@
 // message does not tell them apart; the usage endpoint does.
 
 import { setProviderHold, clearProviderHold, providerHold, recordPlanUsage, type UsageWindowKind } from "../../lib/provider-hold";
-import { recoverAfter401, tokenUrlFromEnv } from "./auth";
+import { recoverAfter401, tokenUrlFromEnv } from "../../../scripts/lib/auth/auth";
 import type { PlanUsage, PlanUsageWindow } from "../../../shared/provider-hold";
 
 // The override is for tests, on the loopback only: this address gets the access token.

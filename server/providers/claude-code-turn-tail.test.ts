@@ -69,7 +69,7 @@ done`);
 }
 
 async function seedTopic(sessionKey: string, id: string) {
-  const { initDatabase, getDatabase } = await import("../db");
+  const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT);
   const now = new Date().toISOString();
   getDatabase().prepare(
@@ -144,14 +144,14 @@ beforeAll(async () => {
   setEnv("HOME", tempDir);
   setEnv("TOPICS_AI_BRIDGE", "1");
   setEnv("TOPICS_AI_BRIDGE_SOCKET", SOCK);
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
 });
 
 afterAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
-  try { const { closeDatabase } = await import("../db"); closeDatabase(); } catch { /* not opened */ }
+  try { const { closeDatabase } = await import("../../scripts/lib/db/db"); closeDatabase(); } catch { /* not opened */ }
   try {
     const pidPath = SOCK.replace(/\.sock$/, ".pid");
     if (existsSync(pidPath)) process.kill(Number(readFileSync(pidPath, "utf8").trim()), "SIGTERM");
@@ -167,7 +167,7 @@ async function detachedTurn(sessionKey: string, thenResult: boolean) {
   const gate = join(tempDir, `${sessionKey.replace(/\W/g, "_")}.go`);
   setEnv("TOPICS_CLAUDE_CLI_PATH", gatedCli(`${sessionKey.replace(/\W/g, "_")}.sh`, gate, thenResult));
   const provider = await newProvider();
-  const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+  const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
   const client: any = getAiBridgeClient();
   const sink = counting();
   const turn = provider.sendChat(sessionKey, "go", sink.handler).catch(() => {});
@@ -247,7 +247,7 @@ while [ ! -f '${gate}' ]; do sleep 0.02; done
 printf '%s\\n' '${text("late, written while nobody listened")}'
 exit 0`));
     const provider = await newProvider();
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const client: any = getAiBridgeClient();
     const realFrame = client.handleFrame.bind(client);
     try {
@@ -320,7 +320,7 @@ describe("claude-code provider · a re-adoption under a child that keeps writing
     await seedTopic(sessionKey, "t-tail-readopt");
     const COUNT = 600;
     setEnv("TOPICS_CLAUDE_CLI_PATH", countingCli("cli-readopt.sh", COUNT, "0.005"));
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const client: any = getAiBridgeClient();
     const first = await newProvider();
     const turn1 = counting();
@@ -367,7 +367,7 @@ describe("claude-code provider · after a failed re-adoption the next re-attach 
   printf '%s\\n' '${text("old1,")}' '${text("old2,")}' '${RESULT}'
 done`));
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const client: any = getAiBridgeClient();
     const first = await newProvider();
     const turn1 = counting();

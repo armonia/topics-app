@@ -19,7 +19,7 @@
  */
 import { readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { relative, isAbsolute, sep } from "node:path";
-import { SPAWN_TIMEOUT, spawnBounded } from "./bounded-spawn";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 import { killProcessTree } from "./process-tree";
 
 export interface Leftover { pid: number; cwd: string; cmd: string }
