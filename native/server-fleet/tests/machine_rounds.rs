@@ -235,3 +235,40 @@ async fn the_host_answers_on_this_system() {
     assert!(!host::cpu_times().unwrap().is_empty());
     assert!(machine_cores() >= 1);
 }
+
+/** @covers MACHINE-86 */
+#[tokio::test]
+async fn asking_which_machine_this_is_writes_nothing_while_the_row_is_fresh() {
+    let root = dir("local-row");
+    let database = root.join("db.sqlite");
+    let db = Connection::open(&database).unwrap();
+    db.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         CREATE TABLE machines (id TEXT PRIMARY KEY, name TEXT, hostname TEXT UNIQUE, arch TEXT, platform TEXT, daemon_version TEXT, status TEXT, last_heartbeat_at TEXT, last_seen_at TEXT, acknowledged_warnings TEXT, base_url TEXT, slots INTEGER, created_at TEXT, updated_at TEXT);",
+    )
+    .unwrap();
+    drop(db);
+    let db = Db::new(Some(database.clone()), OWNED_TABLES.iter().map(|t| t.to_string()));
+    let store = MachineStore::with_hostname(db, root.clone(), Arc::new(World::default()), "me".into());
+    let beat = |sql: &str| -> String {
+        let db = Connection::open(&database).unwrap();
+        if !sql.is_empty() {
+            db.execute(sql, []).unwrap();
+        }
+        db.query_row("SELECT last_heartbeat_at || ' ' || status FROM machines", [], |r| r.get(0)).unwrap()
+    };
+
+    store.upsert_local().await.unwrap();
+    let first = beat("");
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    store.upsert_local().await.unwrap();
+    assert_eq!(beat(""), first, "a fresh row is left alone");
+
+    // Old heartbeat (the next tick of the timer) and a row marked offline: both are written again.
+    beat("UPDATE machines SET last_heartbeat_at = '2000-01-01T00:00:00.000Z'");
+    store.upsert_local().await.unwrap();
+    assert!(beat("").as_str() > "2001", "an old heartbeat is refreshed");
+    beat("UPDATE machines SET status = 'offline'");
+    store.upsert_local().await.unwrap();
+    assert!(beat("").ends_with(" online"));
+}
