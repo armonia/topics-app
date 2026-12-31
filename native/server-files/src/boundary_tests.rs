@@ -167,7 +167,8 @@ fn the_known_folders_are_the_union_of_their_sources() {
            CREATE TABLE topics (project_path TEXT); INSERT INTO topics VALUES ('/chat'), (''), (NULL);
            CREATE TABLE worktrees (abs_path TEXT); INSERT INTO worktrees VALUES ('/worktree');
            CREATE TABLE terminal_sessions (cwd TEXT); INSERT INTO terminal_sessions VALUES ('/terminal');
-           CREATE TABLE ui_state (value TEXT); INSERT INTO ui_state VALUES ('{"id":"project:%2Fpane"}'), ('{"nodes":["project:/sidebar"]}');"#,
+           CREATE TABLE ui_state (key TEXT, value TEXT);
+           INSERT INTO ui_state VALUES ('pane-store-v2', '{"id":"project:%2Fpane"}'), ('sidebar-state', '{"nodes":["project:/sidebar"]}'), ('task-browser-tabs:c', '{"title":"project:/title"}');"#,
     )
     .unwrap();
     assert_eq!(recorded_paths(&db).unwrap(), ["/registered", "/chat", "/worktree", "/terminal", "/pane", "/sidebar"]);
