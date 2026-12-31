@@ -335,7 +335,7 @@ async fn a_final_write_the_database_refused_lands_once_it_is_free() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn deleting_a_project_stops_the_turns_of_its_chats() {
     let (app, fake) = with_fake("live-project").await;
-    sql(&app, "INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p', 'p', '/work/project', 'x', 'x'), ('q', 'q', '/work/other', 'x', 'x')".into()).await;
+    sql(&app, "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'p', 'p', '/work/project', 'x', 'x'), ('q', 'q', 'q', '/work/other', 'x', 'x')".into()).await;
     let _turn = silent_turn(&app, 600_000, 600_000);
     let streams = app.services.get::<topics_server_prompt::service::PromptService>();
     let working = || streams.streams().is_streaming("topic:b").is_some();
@@ -349,7 +349,9 @@ async fn deleting_a_project_stops_the_turns_of_its_chats() {
     let (status, said) = ask(&app, "DELETE", "/api/projects/p", &[], json!({})).await;
     assert_eq!((status, &said["ok"]), (200, &json!(true)), "{said}");
     assert_eq!(lock(&fake.aborts).len(), 1, "the engine was not told to stop");
-    assert!(!working() && !answer(&app).1, "the turn goes on after its project is gone");
+    assert!(!working(), "the turn goes on after its project is gone");
+    let open = app.ctx.db.read(|db| db.query_row("SELECT COUNT(*) FROM messages WHERE session_key = 'topic:b' AND partial != 0", [], |r| r.get::<_, i64>(0))).await.expect("messages");
+    assert_eq!(open, 0, "an answer is still being written");
     let chats = app.ctx.db.read(|db| db.query_row("SELECT COUNT(*) FROM topics WHERE id = 'b' AND archived = 0", [], |r| r.get::<_, i64>(0))).await.expect("chats");
     assert_eq!(chats, 1, "the chat itself stays");
 }
