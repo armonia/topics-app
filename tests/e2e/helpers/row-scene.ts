@@ -75,7 +75,7 @@ export async function seedRowScene(request: APIRequestContext): Promise<RowScene
   scene.terminal = (await createTerminalSession(request, { cwd: path(SHOP), name: "Server del negozio" })).id;
   for (const project of [SHOP, STUDIO, RECIPES, PHOTOS]) {
     await seedProjectPane(request, path(project));
-    await seedProjectInnerPanes(request, path(project), project === SHOP ? [{ id: "browser:row-scene", type: "browser", title: "Anteprima del negozio", url: "http://localhost:5173" }, { id: `terminal:${scene.terminal}`, type: "terminal", title: "Server del negozio" }] : [], inner(project));
+    await seedProjectInnerPanes(request, path(project), project === SHOP ? [{ id: "browser:row-scene", type: "browser", title: "Anteprima del negozio", url: "http://localhost:59999" }, { id: `terminal:${scene.terminal}`, type: "terminal", title: "Server del negozio" }] : [], inner(project));
   }
   const card = async (project: string, text: string, status: string, from?: string) => {
     const board = projectIdForPath(path(project));

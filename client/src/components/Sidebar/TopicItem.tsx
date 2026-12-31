@@ -513,7 +513,7 @@ export const TopicItem = memo(function TopicItem({
         </button>
       ) : (depth > 0 || lead) && !channelMark ? (
         // Under a parent the arrow's column IS the step in: the names of a level start at one x, arrow or not.
-        <span className={ROW_LEAD_SLOT}><StateGlyph state={state} going={going} /></span>
+        <span className={ROW_LEAD_SLOT}><StateGlyph state={state} going={going} on={waits?.on} /></span>
       ) : null}
 
       {/* IL GLIFO D'ARCHIVIO IN TESTA NON C'È PIÙ, ed è la metà visibile della

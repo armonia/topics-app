@@ -226,8 +226,9 @@ for (const width of [256, 288]) test(`under the pointer nothing moves and no com
     }
     // A press on the pill of a chat is the pill's: nothing begins to close.
     const both = page.getByRole("treeitem", { name: ROWS.both, exact: true });
+    const unfolded = await both.getAttribute("aria-expanded");
     await both.locator("button.row-count:not([data-fold])").click();
-    await expect(both).toHaveAttribute("aria-selected", "true");
+    await expect(both, "its cards fold").not.toHaveAttribute("aria-expanded", unfolded!);
     await expect(page.locator('.row-actions[data-pending="true"]')).toHaveCount(0);
   } finally { await context.close(); }
 });

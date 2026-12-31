@@ -193,7 +193,7 @@ test.describe("the column with twenty pieces of work", () => {
     await expect(rows.getByTestId("card-held")).toHaveCount(2);
     const off = await rows.evaluateAll((els) => els.map((el) => {
       const row = el.getBoundingClientRect();
-      const name = el.querySelector(".truncate")!.getBoundingClientRect();
+      const name = el.querySelector("[data-row-name]")!.getBoundingClientRect();
       return Math.abs(name.y + name.height / 2 - (row.y + row.height / 2));
     }));
     expect(Math.max(...off)).toBeLessThanOrEqual(1);
@@ -209,7 +209,7 @@ test.describe("the column with twenty pieces of work", () => {
       await rows.first().scrollIntoViewIfNeeded();
       const seen = await rows.evaluateAll((els) => els.map((el) => {
         const box = (e: Element) => e.getBoundingClientRect();
-        const row = box(el); const name = box(el.querySelector(".truncate")!); const time = box(el.querySelector('[data-testid="row-work-time"]')!); const mark = el.querySelector('[data-part="mark"]'); const held = el.querySelector('[data-testid="card-held"]');
+        const row = box(el); const name = box(el.querySelector("[data-row-name]")!); const time = box(el.querySelector('[data-testid="row-work-time"]')!); const mark = el.querySelector('[data-part="mark"]'); const held = el.querySelector('[data-testid="card-held"]');
         // The name's letters end 7px under its middle, tails included: the marks start below them.
         // A time that does not fit whole beside the name leaves the line: then nothing can lie over it.
         const end = time.top < row.top + row.height / 2 ? time.left : row.right;

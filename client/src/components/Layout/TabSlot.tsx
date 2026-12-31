@@ -25,6 +25,7 @@ import { useState, type ReactNode } from 'react';
 import { FolderTree } from 'lucide-react';
 import { FACT_SIGNALS, signOf } from '../../lib/rowState';
 import { useStandsWaiting } from '../../state/chatStandsWaiting';
+import { useWaitingWords, type WaitingWords } from '../Shared/useWaitingWords';
 import type { PaneType } from '../../types';
 import { tabSlotCommand, tabSlotSignal } from '../../lib/tabSlot';
 import { useT } from '../../hooks/useT';
@@ -114,7 +115,9 @@ function ChatSlot(props: TabSlotProps) {
   // Parked on a question for the user: a bell on the tab face, not only in the tooltip.
   const waiting = useSessionActivity(props.topicId ?? undefined)?.tier === 'input';
   // With its turn closed on something that is not the person: the hourglass, not the mark of work.
-  const standsBy = useStandsWaiting(props.topicId ?? undefined);
+  const stands = useStandsWaiting(props.topicId ?? undefined);
+  const words = useWaitingWords(props.topicId ?? '');
+  const standsBy = stands && (words ?? true);
   // The ring around its agents' number: the chat that waits for them is pending, not working.
   const ringState = useTopicLoaderState(props.topicId ?? undefined) ?? 'working';
   return (
@@ -122,7 +125,7 @@ function ChatSlot(props: TabSlotProps) {
       {...props}
       waiting={waiting}
       standsBy={standsBy}
-      working={atWork && !(standsBy && agents === 0)}
+      working={atWork && !(stands && agents === 0)}
       agents={agents}
       ringState={ringState === 'waiting' ? 'working' : ringState}
       canStop={loading && !!props.onStop}
@@ -203,7 +206,7 @@ function SlotView({
   /** Chat parked on a question for the user: the bell shows when nothing else takes the slot. */
   waiting?: boolean;
   /** It waits for something that is not the person. */
-  standsBy?: boolean;
+  standsBy?: boolean | WaitingWords;
   /** The type's own loader, drawn when working and nothing asks for you. */
   glyph: ReactNode;
   attentionTestId?: string;
@@ -229,7 +232,7 @@ function SlotView({
       <div className="tab-slot-signal">
         {/* A chat's own tab brings its deck in sight on the same press; a project's has to say which chat. */}
         {showQuestions && (
-          <QuestionsChip topicIds={askingChats} onFill={onFill} {...(type === 'project' ? { onOpen: openChatWithQuestions } : { ownId: askingChats[0], going: (working || standsBy) && asks.blocking === 0 })} />
+          <QuestionsChip topicIds={askingChats} onFill={onFill} {...(type === 'project' ? { onOpen: openChatWithQuestions } : { ownId: askingChats[0], going: (working || !!standsBy) && asks.blocking === 0 })} />
         )}
         {showCounts && counts}
         {signal.kind === 'freeze' && freeze && <SwapFreezeLabel freeze={freeze} variant="glyph" />}
@@ -292,7 +295,9 @@ function SlotView({
           <Stopped size={SLOT_PX - 4} className={onFill ? ON_FILL_TEXT_SOFT : FACT_SIGNALS['needs-you'].ink} aria-label={tr('sidebar.state.needsYou')} data-testid="pane-tab-waiting" />
         )}
         {standsBy && !waiting && !showQuestions && signal.kind === 'none' && (
-          <Waits size={SLOT_PX - 6} className={onFill ? ON_FILL_TEXT_SOFT : FACT_SIGNALS.waiting.ink} aria-label={tr('rowState.waiting')} data-testid="pane-tab-stands-by" />
+          <div className={`inline-flex ${onFill ? ON_FILL_TEXT_SOFT : FACT_SIGNALS.waiting.ink}`} role="img" aria-label={tr('rowState.waiting')} title={standsBy === true ? tr('rowState.waiting') : standsBy.text} data-testid="pane-tab-stands-by" data-loader-state="pending" data-waiting-on={standsBy === true ? undefined : standsBy.on}>
+            <Waits size={SLOT_PX - 6} aria-hidden="true" />
+          </div>
         )}
         {signal.kind === 'attention' && (
           <NotificationBadge count={signal.count} variant={onFill ? 'onFill' : 'default'} title={attentionTitle} testId={attentionTestId} compact />

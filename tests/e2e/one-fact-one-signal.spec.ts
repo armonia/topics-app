@@ -8,8 +8,11 @@
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { attentionUpdated } from "./helpers/attention";
+import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { attentionUpdated, sessionKeyOf } from "./helpers/attention";
 import { dropRowScene, openRowScene, QUESTION, RECIPES, ROWS, seedRowScene, type RowScene } from "./helpers/row-scene";
+import { E2E_BASE } from "./helpers/test-server";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 
 hermetic(test);
 test.setTimeout(90_000);
@@ -81,14 +84,29 @@ for (const view of [{ name: "288", width: 1440, height: 900, column: 288, touch:
 
 test("the tab of a chat that asks while it works is lit as its row, and one that waits has the hourglass", async ({ page, request }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const live = await openRowScene(page, request, scene, { states: states(), settings: { tabsPosition: "top" } });
-  for (const frame of verdicts()) live.send(frame);
-  const tab = (name: string) => page.locator('[role="tab"]').filter({ hasText: name }).first();
-  await row(page, ROWS.unread).click();
-  await expect(tab(ROWS.both)).toHaveAttribute("data-attention-fill", "needs-you", { timeout: 15_000 });
-  expect(await ground(tab(ROWS.both))).toBe(AMBER);
-  await expect(tab(ROWS.both).getByTestId("questions-chip")).toBeVisible();
-  await expect(tab(ROWS.still)).not.toHaveAttribute("data-attention-fill", /./);
-  await expect(tab(ROWS.still).getByTestId("pane-tab-stands-by")).toBeVisible();
-  await page.screenshot({ path: info.outputPath("tabs.png") });
+  await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top", language: "it" })));
+  const names = { asks: "Colori dei pulsanti", waits: "Foto delle schede", front: "Testi della vetrina" };
+  const ids: Record<string, string> = {};
+  for (const name of Object.values(names)) ids[name] = (await createTopic(request, name, { provider: "topics" })).id;
+  try {
+    const key = await sessionKeyOf(request, ids[names.asks]!);
+    const pinned = await request.post(`${E2E_BASE}/api/sessions/${encodeURIComponent(key)}/open-questions`, { data: { class: "decision", question: "Tengo il vecchio colore?", options: [{ label: "Sì" }, { label: "No" }] } });
+    expect(pinned.status(), await pinned.text()).toBe(201);
+    await resetPaneStore(request, [ids[names.front]!, ids[names.asks]!, ids[names.waits]!]);
+    const ws = await interceptWebSocket(page);
+    await page.goto("/");
+    const tab = (name: string) => page.locator('[role="tab"]').filter({ hasText: name }).first();
+    await expect(tab(names.asks)).toBeVisible({ timeout: 30_000 });
+    ws.send(attentionUpdated(`topic:${ids[names.asks]}`, { state: "working" }) as never);
+    ws.send({ ...verdicts()[0]!, topicId: ids[names.waits] } as never);
+    await expect(tab(names.asks)).toHaveAttribute("data-attention-fill", "needs-you", { timeout: 15_000 });
+    expect(await ground(tab(names.asks))).toBe(AMBER);
+    await expect(tab(names.asks).getByTestId("questions-chip")).toBeVisible();
+    await expect(tab(names.waits)).not.toHaveAttribute("data-attention-fill", /./);
+    await expect(tab(names.waits).getByTestId("pane-tab-stands-by")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("tabs.png"), clip: { x: 0, y: 0, width: 1440, height: 120 } });
+  } finally {
+    for (const id of Object.values(ids)) await deleteTopic(request, id).catch(() => {});
+    await resetPaneStore(request, []).catch(() => {});
+  }
 });
