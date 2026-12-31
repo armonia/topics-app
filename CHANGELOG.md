@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.193 — 2026-12-31
+
+### Sotto il cofano
+- The seventh design group, a window that rests, and tabs that stay where you left them (#6705)
+- Attach the files a chat puts in its evidence folder (#6733)
+
 ## 2.5.192 — 2026-12-31
 
 ### Sotto il cofano
