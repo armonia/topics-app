@@ -1480,6 +1480,28 @@
         }
       },
       {
+        "name": "cancel_pr_wait",
+        "description": "Withdraw a wait made with wait_for_pr: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_pr returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "wait_for_local",
         "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
         "inputSchema": {
@@ -4510,6 +4532,28 @@
         }
       },
       {
+        "name": "cancel_pr_wait",
+        "description": "Withdraw a wait made with wait_for_pr: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_pr returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "wait_for_local",
         "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
         "inputSchema": {
@@ -7345,6 +7389,28 @@
         }
       },
       {
+        "name": "cancel_pr_wait",
+        "description": "Withdraw a wait made with wait_for_pr: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_pr returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "wait_for_local",
         "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
         "inputSchema": {
@@ -9919,6 +9985,28 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "cancel_pr_wait",
+        "description": "Withdraw a wait made with wait_for_pr: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_pr returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -12537,6 +12625,28 @@
         }
       },
       {
+        "name": "cancel_pr_wait",
+        "description": "Withdraw a wait made with wait_for_pr: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_pr returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "wait_for_local",
         "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
         "inputSchema": {
@@ -15030,6 +15140,28 @@
         }
       },
       {
+        "name": "cancel_pr_wait",
+        "description": "Withdraw a wait made with wait_for_pr: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wait_id": {
+              "type": "string",
+              "description": "The id wait_for_pr returned."
+            }
+          },
+          "required": [
+            "wait_id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "wait_for_local",
         "description": "Declare that this chat resumes when something happens on the machine that runs Topics, instead of a `sleep` loop: a file exists, contains a text or changes, or a process or a launchd job finishes. Give exactly one of path, pid, launchd_label. The deadline is required (at most 30 days). The server watches and gives you ONE message in this chat with the outcome, or when the deadline passes. No model turn runs while it waits: end your turn after calling it. If the event is already there the call says so and you carry on.",
         "inputSchema": {
@@ -16766,6 +16898,7 @@
     "browser_verify",
     "cancel_local_wait",
     "cancel_mail_wait",
+    "cancel_pr_wait",
     "close_browser_pane",
     "close_goal",
     "comment_global_task",
@@ -16850,6 +16983,7 @@
       "browser_verify",
       "cancel_local_wait",
       "cancel_mail_wait",
+      "cancel_pr_wait",
       "close_browser_pane",
       "close_goal",
       "comment_task",
@@ -16928,6 +17062,7 @@
       "browser_verify",
       "cancel_local_wait",
       "cancel_mail_wait",
+      "cancel_pr_wait",
       "close_browser_pane",
       "comment_task",
       "create_scheduled_job",
@@ -16991,6 +17126,7 @@
       "browser_verify",
       "cancel_local_wait",
       "cancel_mail_wait",
+      "cancel_pr_wait",
       "close_browser_pane",
       "comment_task",
       "create_scheduled_job",
