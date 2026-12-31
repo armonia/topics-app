@@ -513,10 +513,6 @@ interface ClockStats { frames: number; draws: number; paints: number; }
 const STILL_STEPS = 10;
 const STILL_DT = 0.05;
 
-/** Half a second of movement: long enough for its dots to be there. */
-const STILL_STEPS = 10;
-const STILL_DT = 0.05;
-
 /**
  * ONE clock for every loader. It runs only while at least one client is
  * registered and the window is visible; a hidden window cancels the pending
@@ -582,13 +578,6 @@ export function createLoaderClock(env: ClockEnv) {
     advance(at, true);
     if (unseen > 0 || everyFrame) id = env.raf(loop);
     else next(time);
-  };
-
-  /** One frame for a mark born while nothing moves: with none drawn, a row at work beside another app looked idle. */
-  const drawStill = (cl: ClockClient): void => {
-    for (let i = 0; i < STILL_STEPS; i++) cl.body.step(cl.activity(), i * STILL_DT, STILL_DT);
-    cl.body.draw(cl.color());
-    stats.draws++;
   };
 
   /** One frame for a mark born while nothing moves: with none drawn, a row at work beside another app looked idle. */
