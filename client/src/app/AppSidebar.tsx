@@ -48,12 +48,15 @@ interface AppSidebarProps {
 /** Where the coloured number of the row under the pointer or the focus stands at the very end, its circle goes before it (index.css). */
 function placeCircle({ target }: { target: EventTarget }) {
   const row = (target as Element).closest<HTMLElement>('.row-card');
-  const sign = row?.querySelector('.state-sign:not([data-state="working"])')?.getBoundingClientRect();
   if (!row) return;
   const { right } = row.getBoundingClientRect();
-  const last = !!sign && right - sign.right < (row.querySelector(':scope > .row-actions[data-stop]') ? 60 : 32);
+  const sign = row.querySelector(':scope:not(.nav-tile, :has(> .row-counts)) .state-sign:not([data-state="working"])')?.getBoundingClientRect();
+  const rail = row.querySelector(':scope > .row-actions[data-stop]') ? 60 : 32;
+  const last = !!sign && right - sign.right < rail;
   row.toggleAttribute('data-number-last', last);
-  if (last) row.style.setProperty('--number', `${right - sign.left}px`);
+  if (!last) return;
+  row.style.setProperty('--number', `${right - sign.left}px`);
+  row.style.setProperty('--fade', `${right - sign.left + rail - 8}px`);
 }
 
 /**
