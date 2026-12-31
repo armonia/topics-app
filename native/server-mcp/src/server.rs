@@ -237,6 +237,7 @@ impl Bridge {
             "wait_for_local" => self.wait_for_local(args).await,
             "cancel_local_wait" => self.cancel_local_wait(args).await,
             "cancel_mail_wait" => self.cancel_mail_wait(args).await,
+            "cancel_pr_wait" => self.cancel_pr_wait(args).await,
             "read_mail" => self.read_mail(args).await,
             "search_mail" => self.search_mail(args).await,
             "move_session_to_project" => self.move_to_project(args).await,

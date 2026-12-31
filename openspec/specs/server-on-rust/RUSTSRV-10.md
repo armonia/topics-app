@@ -146,3 +146,8 @@ under them.
 - **GIVEN** a card an agent is putting to wait for a mail, whose git has not answered yet
 - **WHEN** the mail comes, or the wait is withdrawn
 - **THEN** the card SHALL NOT be parked on that wait, and the agent SHALL be told that the mail came, or that the wait is over
+
+#### Scenario: a known folder is resolved while the writer is busy
+- **GIVEN** a folder whose project row exists, archived or not, and a long write in progress
+- **WHEN** its board is resolved for dispatch
+- **THEN** the project SHALL be returned before that write ends, and nothing SHALL be logged about registering it

@@ -31,6 +31,8 @@ pub struct ScanOptions {
     pub window_ms: Option<f64>,
     pub active_ms: Option<f64>,
     pub now_ms: Option<f64>,
+    /// How old the dates of the files may be when another census read them.
+    pub listing_max_age: std::time::Duration,
 }
 
 /// The project helpers of `lib/external-claude-sessions.ts`, and process liveness.
