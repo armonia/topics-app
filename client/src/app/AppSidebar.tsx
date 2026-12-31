@@ -45,6 +45,17 @@ interface AppSidebarProps {
   children: ReactNode;
 }
 
+/** Where the coloured number of the row under the pointer or the focus stands at the very end, its circle goes before it (index.css). */
+function placeCircle({ target }: { target: EventTarget }) {
+  const row = (target as Element).closest<HTMLElement>('.row-card');
+  const sign = row?.querySelector('.state-sign:not([data-state="working"])')?.getBoundingClientRect();
+  if (!row) return;
+  const { right } = row.getBoundingClientRect();
+  const last = !!sign && right - sign.right < (row.querySelector(':scope > .row-actions[data-stop]') ? 60 : 32);
+  row.toggleAttribute('data-number-last', last);
+  if (last) row.style.setProperty('--number', `${right - sign.left}px`);
+}
+
 /**
  * The sidebar column and the phone's bottom chrome: header, topic list slot,
  * version banner slot, identity band, transport alarm and the row of doors.
@@ -87,6 +98,8 @@ export function AppSidebar({
         // (`ScrollThumb` takes them off): constants, so React never puts them back.
         data-at-top=""
         data-at-bottom=""
+        onPointerOver={placeCircle}
+        onFocus={placeCircle}
         // `group/sidebar`: some sidebar affordances light up only when you hover
         // over it (the "+" of the groups at the bottom). The hover group lives
         // HERE and not on the single bar because the hidden target would

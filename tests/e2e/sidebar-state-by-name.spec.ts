@@ -210,7 +210,7 @@ for (const width of [256, 288]) test(`under the pointer nothing moves and no com
       return [r.left, r.right, r.top].map((v) => Math.round(v * 10) / 10).join(" ");
     }));
     const project = (name: string) => page.locator(".row-card").filter({ has: page.getByTestId(`project-toggle-${name}`) });
-    for (const target of [...[ROWS.family, ROWS.both, ROWS.unread, ROWS.still].map((name) => page.getByRole("treeitem", { name, exact: true })), project(SHOP), project(STUDIO)]) {
+    for (const target of [...[ROWS.family, ROWS.both, ROWS.unread, ROWS.asks, ROWS.failed, ROWS.still].map((name) => page.getByRole("treeitem", { name, exact: true })), project(SHOP), project(STUDIO)]) {
       await page.mouse.move(1000, 800);
       const rail = target.locator("> .row-actions");
       await expect(rail).toHaveCSS("opacity", "0");
@@ -219,10 +219,10 @@ for (const width of [256, 288]) test(`under the pointer nothing moves and no com
       await expect(rail).toHaveCSS("opacity", "1");
       const name = await target.locator("[data-row-name]").first().textContent();
       expect(await at(), `«${name}»: something moved under the pointer`).toEqual(rest);
-      // With no counts the circle is at the end, in the place of the time.
-      const pills = await target.locator(".row-counts").count() ? await pressed(target) : [];
+      const pills = await pressed(target);
       expect(pills.filter((p) => p.covered || p.stolen > 0 || p.opacity !== "1"), `«${name}»: a pill under a command`).toEqual([]);
-      if (pills.length === 0) await expect(target.locator("> .row-end")).toHaveCSS("opacity", "0");
+      // With no counts the time gives its place.
+      if (await target.locator(".row-counts").count() === 0) await expect(target.locator("> .row-end")).toHaveCSS("opacity", "0");
     }
     // A press on the pill of a chat is the pill's: nothing begins to close.
     const both = page.getByRole("treeitem", { name: ROWS.both, exact: true });

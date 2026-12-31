@@ -13,7 +13,8 @@ ad alta voce della riga SHALL essere nella lingua dell'app.
 AL PASSAGGIO DEL MOUSE NIENTE SI SPOSTA, E UN COMANDO NON STA MAI SOPRA UNA PILLOLA: chi va a premerne una non deve chiudere
 la riga. Su una riga con pillole il cerchio che chiude SHALL stare subito prima di loro: al posto dei puntini di chi lavora, che
 non aprono niente e si spengono finché c'è; sulla fine del nome, che sfuma; oppure, dopo un numero colorato, in una corsia sua,
-riservata anche a riposo. Ogni pillola, compreso il numero colorato, resta in vista e si preme per intero. Senza pillole SHALL stare in fondo, al posto dell'orario. «Ferma», su
+riservata anche a riposo. Ogni pillola, compreso il numero colorato, resta in vista e si preme per intero. Senza pillole SHALL stare in fondo, al posto dell'orario; se
+il nome è lungo e in fondo c'è il numero colorato, subito prima del numero, sulla fine del nome, senza togliergli lettere a riposo. «Ferma», su
 un turno al lavoro, SHALL prendere il posto dei puntini, e il cerchio la corsia. Il «+» di un progetto
 aperto SHALL comparire subito prima del cerchio, con la stessa regola. Una cartella non ha
 comandi e non ha corsia. Dalla tastiera i comandi SHALL comparire allo stesso modo, e Invio su una pillola SHALL aprire ciò che
