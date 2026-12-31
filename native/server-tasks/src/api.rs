@@ -160,6 +160,9 @@ pub struct Task {
     /// `{ firstMs, reviseAtMs, revisedMs }`, what the card left with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub estimate: Option<Value>,
+    /// The work done each time its agent stopped and was sent on again, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub work_cuts: Vec<i64>,
     pub agent_tokens: i64,
     pub agent_cache_read_tokens: i64,
     pub agent_cost_cents: f64,

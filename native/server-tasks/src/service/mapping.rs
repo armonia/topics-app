@@ -89,6 +89,22 @@ pub(crate) fn labels_for(svc: &TaskService, ids: &[String]) -> Result<HashMap<St
     Ok(out)
 }
 
+/// Where each card's work was taken up again after its agent had stopped
+/// (`workCutsFor`). A wait inside a turn is not a cut: the turn never ended.
+fn work_cuts_for(svc: &TaskService, ids: &[String]) -> Result<HashMap<String, Vec<i64>>> {
+    let found = rows(
+        svc.db,
+        "SELECT task_id, worked_ms FROM task_work_marks \
+          WHERE task_id IN (SELECT value FROM json_each(?)) AND kind = 'resume' AND reason = 'next-turn' ORDER BY id",
+        &[&id_param(ids)],
+    )?;
+    let mut out: HashMap<String, Vec<i64>> = HashMap::new();
+    for r in &found {
+        out.entry(text(r, "task_id").unwrap_or_default()).or_default().push(int(r, "worked_ms").unwrap_or(0));
+    }
+    Ok(out)
+}
+
 fn work_row(r: &Row) -> WorkRow {
     WorkRow {
         id: text(r, "id").unwrap_or_default(),
@@ -240,6 +256,7 @@ impl QueueRank {
 struct Batch {
     now: String,
     labels: HashMap<String, Vec<Value>>,
+    work_cuts: HashMap<String, Vec<i64>>,
     waiting_on: HashMap<String, i64>,
     topics: HashMap<String, (Option<String>, Option<String>)>,
     /// The blocker a card names, by the id of the waiting card.
@@ -371,6 +388,7 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
     let mut b = Batch {
         now: topics_server_core::js::iso_time(topics_server_core::js::now_ms()),
         labels: labels_for(svc, &ids)?,
+        work_cuts: work_cuts_for(svc, &ids)?,
         waiting_on: HashMap::new(),
         topics: HashMap::new(),
         blockers: HashMap::new(),
@@ -737,6 +755,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         estimate: int(r, "estimate_first_ms").filter(|ms| *ms != 0).map(|first| {
             json!({ "firstMs": first, "reviseAtMs": raw(r, "estimate_revise_at_ms"), "revisedMs": raw(r, "estimate_revised_ms") })
         }),
+        work_cuts: b.work_cuts.get(&id).cloned().unwrap_or_default(),
         agent_tokens: count("agent_tokens"),
         agent_cache_read_tokens: count("agent_cache_read_tokens"),
         agent_cost_cents: real(r, "agent_cost_cents").unwrap_or(0.0),
