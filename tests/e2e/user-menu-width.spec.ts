@@ -13,6 +13,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { member, setSidebarWidth, stubIdentity } from "./helpers/identity-stub";
+import { fakeTauriShell } from "./helpers/fake-tauri-shell";
+import { noticeBar, openNotices } from "./helpers/system-notice";
 import { openProfileMenu } from "./helpers/open-perf-panel";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { pressUserCard } from "./helpers/user-card";
@@ -83,6 +85,20 @@ test("MENU-01: the open menu follows the column while it is dragged", async ({ p
   await page.locator("[data-sidebar]").first().evaluate((el) => { (el as HTMLElement).style.width = "380px"; });
   await expect.poll(async () => (await edges(card)).width).toBeGreaterThan(LIST);
   await expectAcross(card, menu);
+});
+
+test("MENU-01: the box of the system notices stands on its line the same way", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fakeTauriShell(page, () => async (cmd: string) => {
+    if (cmd !== "server_notice") throw new Error(`unmocked command: ${cmd}`);
+    return { state: "bun" };
+  });
+  await goToApp(page);
+  for (const width of [256, 400]) {
+    await setSidebarWidth(page, width);
+    const panel = await openNotices(page);
+    await expectAcross(noticeBar(page), panel);
+  }
 });
 
 test("USERMENU-01: at 834 px the same menu, inside the window", async ({ page }) => {

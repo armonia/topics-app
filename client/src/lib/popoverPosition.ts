@@ -1,4 +1,5 @@
 import { visibleBottom } from './onScreenKeyboard';
+import { POPOVER_MARGIN } from './popoverStyles';
 
 /**
  * popoverPosition — ONE viewport-aware placement function for every anchored
@@ -229,4 +230,14 @@ export function placeAtPoint(
     return Math.max(margin, max);
   };
   return { left: axis(point.x, menu.width, vw), top: axis(point.y, menu.height, vh) };
+}
+
+/**
+ * The left of a menu that stands on a row of the sidebar: the row's own edge.
+ * The column's rows sit closer to the window's edge than a menu may, and there
+ * the clamp would leave the two a couple of pixels apart.
+ */
+export function flushLeft(anchor: AnchorRect, menuWidth: number, clamped: number): number {
+  const fits = anchor.left >= 0 && anchor.left + menuWidth <= window.innerWidth - POPOVER_MARGIN;
+  return fits ? anchor.left : clamped;
 }

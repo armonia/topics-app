@@ -12,7 +12,7 @@ import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
 // modali, questo file entra nel grafo che i test unitari importano davvero —
 // e con l'alias due suite morivano su «Cannot find module» prima di eseguire
 // una riga.
-import { naturalHeight, placePanel } from '../../lib/popoverPosition';
+import { flushLeft, naturalHeight, placePanel } from '../../lib/popoverPosition';
 import { toFixed } from '../../lib/fixedFrame';
 import { useOnScreenKeyboard } from '../../lib/onScreenKeyboard';
 import { MOBILE_SHEET_MAX_H, POPOVER_PANEL, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER, menuWidthCss, type MenuWidth } from '../../lib/popoverStyles';
@@ -167,6 +167,8 @@ export function Menu({
     hostRefs,
   });
 
+  // A menu as wide as the sidebar row it stands on starts at that row's edge.
+  const across = typeof width === 'object' && 'sidebar' in width;
   const reposition = useCallback(() => {
     const anchor = anchorRef.current;
     const panel = panelRef.current;
@@ -179,9 +181,10 @@ export function Menu({
     const cut = parseFloat(panel.style.maxHeight) || null;
     if (cut === null) wholeRef.current = { height: p.height, max: parseFloat(getComputedStyle(panel).maxHeight) || Infinity };
     const height = naturalHeight({ height: p.height, scroll: panel.scrollHeight + panel.offsetHeight - panel.clientHeight }, cut, wholeRef.current);
-    const { maxHeight, ...at } = placePanel(anchor.getBoundingClientRect(), { width: p.width, height }, { align, side, gap, cuts: shrinks || keyboardUp || side === 'top' });
-    setPos({ ...toFixed(at), maxHeight });
-  }, [anchorRef, align, side, gap, keyboardUp, sheet, shrinks]);
+    const row = anchor.getBoundingClientRect();
+    const { maxHeight, ...at } = placePanel(row, { width: p.width, height }, { align, side, gap, cuts: shrinks || keyboardUp || side === 'top' });
+    setPos({ ...toFixed(across ? { ...at, left: flushLeft(row, p.width, at.left) } : at), maxHeight });
+  }, [anchorRef, align, side, gap, keyboardUp, sheet, shrinks, across]);
 
   // Measure the real panel and place it BEFORE paint; keep it placed while open.
   useLayoutEffect(() => {

@@ -293,7 +293,7 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
         <>
           <div className="relative flex h-11 items-center px-1">
             <button type="button" data-testid="agents-jobs-back" onClick={closeLevel} className="flex h-11 items-center gap-0.5 px-2 text-body-lg text-primary">
-              <ChevronLeft size={18} aria-hidden="true" />{tr('userBar.activity')}
+              <ChevronLeft size={18} aria-hidden="true" />{tr('system.row')}
             </button>
             <span className="pointer-events-none absolute inset-x-0 text-center text-body-lg font-semibold text-app-text">{tr('agentsJobs.open')}</span>
             <button type="button" data-testid="agents-jobs-close" aria-label={tr('agentsJobs.close')} onClick={() => onNavigate?.()} className="ml-auto grid h-11 w-11 place-items-center text-app-text-secondary">
