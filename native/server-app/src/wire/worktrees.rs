@@ -31,6 +31,7 @@ use topics_server_system_around::security::small;
 use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_worktrees::api::{self as wt, is_valid_worktree_name, GcRunner, WorktreeError, WorktreeManager, WorktreeStore};
 
+use crate::wire::capacity::peaks::app_data_dir;
 use crate::App;
 
 mod collector;
@@ -59,7 +60,10 @@ pub fn install(app: &Arc<App>) {
     app.services.put(WorktreeManager::new(store, Arc::new(lifecycle::Lifecycle(neighbours.clone()))));
     let collector = Arc::new(collector::Collector(neighbours.clone()));
     let checkouts = Arc::new(host::Checkouts(neighbours));
-    app.services.put(wt::CardCloser::new(collector.clone(), checkouts.clone(), app.ctx.db.clone(), dirs::app_data_dir(), wt::CloseWaits::default()));
+    let closer = wt::CardCloser::new(collector.clone(), checkouts.clone(), app.ctx.db.clone(), app_data_dir(app), wt::CloseWaits::default());
+    // Where an earlier release told chats to write: those folders still have to leave.
+    closer.also_clean(app.ctx.data_dir.clone());
+    app.services.put(closer);
     app.services.put(Arc::new(GcRunner::new(collector, checkouts, app.ctx.db.clone())));
 }
 
