@@ -5,7 +5,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { hermetic } from './fixtures/hermetic';
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
-import { openPerfPanel, openProfileMenu } from "./helpers/open-perf-panel";
+import { openPerfPanel, openSystemLevel } from "./helpers/open-perf-panel";
 
 /**
  * IL PANNELLO PRESTAZIONI, SUL PERCORSO CHE L'UTENTE PERCORRE DAVVERO.
@@ -169,12 +169,12 @@ test.describe('pannello prestazioni', () => {
     await page.goto('/');
     await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
     // ONE gesture: open the menu. The panel stays closed — that is the point.
-    await openProfileMenu(page);
-    // The TOTAL's tooltip, the big number on the row: read by hovering it,
-    // without expanding the panel. Scoped to the menu, because the user card
-    // now carries a `metrics-total` of its own (STATUSLINE-04) and that one
-    // has no tooltip: it IS the glance.
-    const totale = page.locator('[data-testid="sidebar-system-menu"] [data-testid="metrics-total"]');
+    await openSystemLevel(page);
+    // The TOTAL's tooltip, the memory on the Performance row: read without
+    // expanding the panel. Scoped to the row, because the user card carries a
+    // `metrics-total` of its own (STATUSLINE-04) and that one has no tooltip:
+    // it IS the glance.
+    const totale = page.locator('[data-testid="menu-system-performance"] [data-testid="metrics-total"]');
     await expect(totale).toBeVisible({ timeout: 15_000 });
     await expect.poll(async () => (await totale.getAttribute('title')) ?? '', { timeout: 10_000 })
       .toContain('594');

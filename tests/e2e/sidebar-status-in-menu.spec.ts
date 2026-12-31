@@ -84,8 +84,6 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     const menu = page.getByTestId("profile-menu");
     await expect(menu).toBeVisible({ timeout: 10_000 });
     await expect(menu.getByTestId("sidebar-system-menu")).toBeVisible();
-    // The numbers read without expanding the panel (PERFPANEL-01).
-    await expect(menu.getByTestId("metrics-total")).toBeVisible();
     await expect(menu.locator("[data-version-anchor]")).toBeVisible();
     // The card did NOT move into its own menu: it is the door, and a door
     // inside the room it opens is the shape that closes on itself. Both where
@@ -95,6 +93,10 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     await expect(card).toBeVisible();
     // And it is the only popover on screen: one door, one panel.
     await expect(page.locator('[role="dialog"]')).toHaveCount(1);
+    // The memory reads without expanding the panel (PERFPANEL-01): on the
+    // Performance row, inside the System level.
+    await menu.getByTestId("menu-system-status").click();
+    await expect(page.locator('[data-testid="menu-system-performance"] [data-testid="metrics-total"]')).toBeVisible();
   });
 
   test("la card non ha spie, e non cambia misura al click", async ({ page }) => {

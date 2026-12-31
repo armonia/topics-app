@@ -396,7 +396,7 @@ La riga SHALL esistere solo quando c'è qualcuno: NON SHALL essere disegnata a
 zero. È l'opposto della regola che valeva per le tre pastiglie (restavano a zero
 perché il loro posto si imparasse) ed è coerente col motivo di quella regola: le
 pastiglie erano l'unica via d'accesso, questa riga no — le stesse persone, e
-anche quelle non connesse, stanno a un click nel menu della card.
+anche quelle non connesse, stanno nel Profilo, che il menu della card apre.
 
 **LA CARD È L'UNICA PORTA.** SHALL portare la faccia, il NOME SENZA COGNOME e il
 CONSUMO di Topics (memoria, CPU, fluidità), più quanti agenti lavorano. Un fatto
@@ -408,8 +408,7 @@ resto della card apre il menu. Il nome SHALL leggersi intero già nella
 colonna più stretta, quando lo spazio c'è.
 Il cognome è la metà che una colonna da 240px tronca comunque, e resta nel
 tooltip, nel nome accessibile e nel blocco account. Aprendola SHALL comparire un
-menu solo, che tiene: account, amici, organizzazioni, i comandi della colonna e
-lo stato della macchina.
+menu solo: l'account e le quattro righe di USERMENU-01.
 
 **LE LISTE SI APRONO DI LATO**, come ogni altro sottolivello di questo menu:
 vedi STATUSLINE-05, che è il requisito dove quella regola vive. Qui c'era la
@@ -424,7 +423,7 @@ dal dizionario.
 
 - **GIVEN** una persona con amici, nessuno dei quali online
 - **THEN** la riga delle chip NON esiste
-- **AND** la card è comunque lì, e il menu elenca gli amici
+- **AND** la card è comunque lì, e il Profilo elenca gli amici
 
 #### Scenario: tre persone connesse
 
@@ -646,8 +645,8 @@ installato (quello che l'updater sostituisce davvero), il bundle client in
 Il chip SHALL continuare a seguire il CLIENT: è il segnale «il deploy è
 atterrato», e sovrascriverlo con il numero del guscio faceva leggere un client
 appena consegnato col numero vecchio. Ma quando guscio e client divergono il
-chip SHALL DIRLO, nominando il numero del guscio, senza che si debba aprire
-niente: altrimenti l'avviso di nuova versione che il guscio merita davvero
+chip SHALL DIRLO, nominando il numero del guscio, in testa al livello «Aiuto e
+versione»: altrimenti l'avviso di nuova versione che il guscio merita davvero
 sembra un difetto dell'avviso.
 
 L'avviso di aggiornamento del guscio NON SHALL essere zittito in modalità di
@@ -655,8 +654,10 @@ sviluppo: la consegna a caldo aggiorna il client, non il guscio, e tacerlo
 toglierebbe l'unico segnale che dice a che versione è l'app installata.
 
 Lo stato «installazione di sviluppo» (`devReload`, cioè `topics-dev.json`)
-SHALL essere leggibile ACCANTO AL NUMERO e non solo dentro il pannello della
-versione, perché è la ragione per cui il secondo numero resta indietro.
+SHALL essere leggibile ACCANTO AL NUMERO, nello stesso chip, perché è la ragione
+per cui il secondo numero resta indietro. La riga del menu porta un fatto solo
+(USERMENU-01): il numero, in tono d'avviso quando il bundle è più vecchio del
+server.
 
 *(Diceva «dalla riga di stato». Quella riga sul desktop non esiste più — il suo
 contenuto è nel menu «Topics», SIDEBAR-STATUS-01 — e il vincolo era sul posto
@@ -727,9 +728,8 @@ tre pastiglie in fondo e un menu in alto — e portavano tutte nella stessa casa
 In alto SHALL restare la sola parola «Topics», accanto ai comandi della finestra:
 NON SHALL essere un accordion e NON SHALL portare un pallino suo.
 
-Dentro il menu le statistiche SHALL essere RIGHE, una per fatto — prestazioni,
-versione, riavvio — larghe quanto le voci che stanno sopra (cronologia,
-impostazioni) e con lo stesso attacco a sinistra. NON SHALL essere una striscia
+Dentro il menu lo stato SHALL essere RIGHE — Sistema, Aiuto e versione — larghe
+quanto le altre e con lo stesso attacco a sinistra. NON SHALL essere una striscia
 orizzontale di cifre: una striscia dice le stesse cose in un carattere che si
 legge solo avvicinandosi, e in un menu fatto di righe si legge come un residuo.
 E SHALL essere la STESSA implementazione su desktop e su telefono: due copie
@@ -783,17 +783,16 @@ schermo anche sotto i 768px SENZA aprire il cassetto; l'identita' no.
 - **AND** succede senza che nessuno abbia aperto niente
 
 #### Scenario: i numeri si leggono dal menu
-- **GIVEN** un desktop
-- **WHEN** si apre il menu dalla card dell'utente
-- **THEN** la riga delle prestazioni dice memoria e CPU senza espandere altro
+- **GIVEN** un desktop, con memoria e CPU già sulla card
+- **WHEN** si apre il menu dalla card dell'utente e la riga Sistema
+- **THEN** la riga delle prestazioni dice la memoria, col suo inventario nel tooltip
 - **AND** premendola il pannello delle prestazioni compare DI LATO, non dentro
   la colonna (STATUSLINE-05)
 
 #### Scenario: una riga per fatto, come le voci sopra
 - **GIVEN** un desktop col menu della card aperto
-- **THEN** prestazioni, versione e riavvio sono tre righe distinte, una sotto
-  l'altra
-- **AND** ciascuna attacca dove attacca «Cronologia» ed è larga quanto lei
+- **THEN** Sistema e Aiuto e versione sono righe distinte
+- **AND** ciascuna attacca dove attacca «Impostazioni» ed è larga quanto lei
 
 #### Scenario: l'identita' non si muove
 - **GIVEN** un desktop
@@ -863,9 +862,8 @@ un colore scelto con la stessa forma si legge come uno stato che non c'e'.
 
 ### Requirement: STATUSLINE-05 — I livelli del menu utente si aprono DI LATO, e gli agenti in corso si contano dal pulsante
 
-Le voci del menu della card SHALL essere raggruppate per gerarchia, separate da
-una riga sottile, ciascuna con la sua icona: account, persone, comandi della
-colonna, macchina e app.
+Le voci del menu della card SHALL essere l'account e, sotto una riga sottile, le
+quattro di USERMENU-01, ciascuna con la sua icona.
 
 NESSUNA ECCEZIONE, ed e' la meta' che mancava: la regola valeva per le liste di
 persone e per gli agenti, mentre «prestazioni e sistema» e «versione» si
@@ -890,35 +888,16 @@ il secondo il menu.
 Gli agenti attivi SHALL essere UNA riga di riepilogo col conteggio, e l'elenco
 SHALL stare nel livello che quella riga apre.
 
-QUELLA RIGA E' ANCHE QUELLA DELLE PRESTAZIONI. «Chi sta lavorando» e «quanto
-costa questa macchina» erano due voci una sopra l'altra, e sono la stessa
-domanda a due ingrandimenti: il numero senza i nomi non dice cosa spegnere, i
-nomi senza il numero non dicono se conviene. SHALL essere una voce sola, che in
-coda porta i conteggi e il consumo (memoria e CPU, leggibili senza aprire
-niente) e nel livello i nomi di chi lavora («Agenti e lavori», HUBBR-13, coi
-filtri In corso, In attesa e Finiti) accanto alle misure («Prestazioni»).
+CHI LAVORA E QUANTO COSTA STANNO NELLO STESSO LIVELLO, «Sistema»: il numero senza
+i nomi non dice cosa spegnere, i nomi senza il numero non dicono se conviene. Il
+livello SHALL avere una riga coi nomi di chi lavora («Agenti e lavori», HUBBR-13,
+coi filtri In corso, In attesa e Finiti) e una con le misure («Prestazioni»), e
+ognuna SHALL dire in coda il suo fatto. La riga che apre il livello NON SHALL
+ripeterli: cinque cifre in fila tagliavano il suo nome e nessuna si leggeva.
 Il dettaglio di QUANTO PESA CIASCUNA SEZIONE (le sessioni, i pannelli browser,
 i task in memoria) SHALL essere leggibile in quel livello, e cio' che e' piu'
 grande di una schermata SHALL scendere di un livello ancora invece di allungare
 il primo: la macchina in se' (processi, dischi, il server) e' l'esempio.
-
-I COMANDI DELLA COLONNA SHALL essere GERARCHIZZATI, non una fila piatta. Sei
-righe alla pari («mostra archiviati», «vista per stato», «riunisci i pannelli»,
-«disponi a griglia», «cronologia», «impostazioni») costringono a leggerle tutte
-per trovarne una: SHALL essere raccolte per soggetto (cosa mostra la colonna,
-com'e' disposta la finestra), e la voce che le raccoglie SHALL dire in coda come
-sta adesso, cosi' il raggruppamento non costa lo sguardo che fa risparmiare.
-
-LE IMPOSTAZIONI SHALL portare direttamente alla loro sezione. Aprire il
-pannello e poi cercare la riga dentro sono due ricerche per una intenzione
-sola: il livello SHALL elencare le sezioni, e ciascuna SHALL aprire il pannello
-GIA' su quella. L'elenco SHALL essere lo stesso dato da cui il pannello disegna
-la sua colonna, mai una seconda lista scritta a mano.
-
-IL CONTEGGIO DEGLI AMICI SHALL comparire solo quando c'e' qualcuno online (o
-qualcuno da accettare). «0 di 7 online» spende la coda della riga sull'unico
-stato che non ha niente da dire, e un totale che non cambia mai non e' una
-notizia: e' la stessa regola che le chip in fondo alla colonna gia' seguono.
 
 Il pulsante che apre il menu SHALL portare, gia' a menu chiuso, il numero degli
 agenti che stanno lavorando, come pastiglia numerica dello stesso stile dei badge

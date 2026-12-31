@@ -1,18 +1,18 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { openProfileMenu } from "./open-perf-panel";
+import { openProfileMenu, pickSettingsSection } from "./open-perf-panel";
 
 /**
  * EVERY SETTING HAS ONE HOME, and these are its doors.
  *
- * The user menu keeps what is daily: usage, people, devices (with the Machines
- * section inside) as a level, activity, and ONE Settings row whose marks open
- * the other pages (the user card on the desktop, the title menu on the phone:
- * `openProfileMenu` picks). Appearance, notifications and the column are those
- * pages; the plan is a row of the «Models and accounts» page. The
+ * The user menu is the account and four rows: Settings, System, devices (with
+ * the Machines section inside) and help with the version (the user card on the
+ * desktop, the title menu on the phone: `openProfileMenu` picks). Appearance,
+ * notifications and the column are sections of the Settings page, picked in its
+ * index; the plan is a row of the «Models and accounts» section. The
  * other forms live where they are used and one host draws them
  * (`openHomePanel`): AI providers beside the model selector, MCP tools beside
  * the composer's «+», the calendar beside its tile (SETHOME-01). The profile,
- * the followers and the organisation are the Profile tab. A spec asks for the
+ * the friends and the organisation are the Profile tab. A spec asks for the
  * level, the panel or the page, never for the row that opens it on one screen
  * only.
  */
@@ -30,16 +30,14 @@ export type UserMenuLevelName = keyof typeof LEVEL_ROW;
 export type SettingsPageName = keyof typeof SETTINGS_PAGE;
 
 /**
- * Opens a page of the Settings through the user menu, the two presses of
- * SETPAGE-08; hands back the page's section.
+ * Opens a page of the Settings through the user menu (SETPAGE-08): the row, then
+ * the section in the index; hands back the page's section.
  */
 export async function openSettingsFromMenu(page: Page, name: SettingsPageName): Promise<Locator> {
   const section = SETTINGS_PAGE[name];
   await openProfileMenu(page);
-  await page.getByTestId(`topics-menu-settings-${section}`).click();
-  const panel = page.getByTestId(`settings-section-${section}`);
-  await expect(panel).toBeVisible({ timeout: 15_000 });
-  return panel;
+  await page.getByTestId("topics-menu-settings-row").click();
+  return pickSettingsSection(page, section);
 }
 
 /** Opens the user menu and one of its levels (the plan's is on its Settings
@@ -77,6 +75,17 @@ async function requestProfilePage(page: Page, pagina: string, landed: Locator): 
     }, pagina);
     await expect(landed).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 20_000 });
+}
+
+/**
+ * Asks for the user menu without a level, the way `/comandi` and the first-run
+ * setup do: the focus lands on its first row. Once, not retried: wrap it where
+ * the app may not be listening yet.
+ */
+export async function requestUserMenu(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent("topics:open-user-menu", { detail: {} }));
+  });
 }
 
 /** Asks the app to open the user menu on a level, the way the bell's gear and

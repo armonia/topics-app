@@ -16,8 +16,9 @@
  *    field lands there (letters, space, Home, End, arrows, Enter), Escape in
  *    the field closes only the panel, a selector's list and a confirmation
  *    opened from a level do not take the menu down with them;
- *  · ⌘, opens the menu with its first row focused, and no element of the old
- *    panel exists; the bell's gear still lands on Notifications;
+ *  · the menu asked for by a command opens with its first row focused, and no
+ *    element of the old panel exists; the bell's gear still lands on
+ *    Notifications;
  *  · on a phone, a form level is a full-width sheet.
  *
  * The Claude plan is a fact of the machine's credentials, which the isolated
@@ -33,7 +34,7 @@ import { test, expect, type Page, type WebSocketRoute } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { openProfileMenu } from "./helpers/open-perf-panel";
-import { openHomePanel, openSettingsFromMenu, openUserMenuLevel } from "./helpers/user-menu";
+import { openHomePanel, openSettingsFromMenu, openUserMenuLevel, requestUserMenu } from "./helpers/user-menu";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
@@ -236,12 +237,12 @@ test.describe("il menu utente è la casa di ogni impostazione", () => {
     expect(m.right).toBeLessThanOrEqual(row.x + row.width);
   });
 
-  test("USERMENU-06c: ⌘, apre il menu utente con il fuoco sulla prima riga, e l'ingranaggio del campanello porta a Notifiche", async ({ page }) => {
+  test("USERMENU-06c: un comando apre il menu utente con il fuoco sulla prima riga, e l'ingranaggio del campanello porta a Notifiche", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
     await goToApp(page);
     const menu = page.getByTestId("profile-menu");
     await expect(async () => {
-      await page.keyboard.press("Meta+Comma");
+      await requestUserMenu(page);
       await expect(menu).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
     await expect(page.getByTestId("account-identity")).toBeFocused();
@@ -266,7 +267,7 @@ test.describe("un modulo nel menu resta un modulo", () => {
     return { level, field };
   }
 
-  test("USERMENU-06g: ⌘, con il menu già aperto non lo rimonta: il testo a metà resta e il fuoco va sulla prima riga", async ({ page }) => {
+  test("USERMENU-06g: chiesto di nuovo con il menu già aperto non lo rimonta: il testo a metà resta e il fuoco va sulla prima riga", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
     await goToApp(page);
     const level = await openUserMenuLevel(page, "nodes");
@@ -274,7 +275,7 @@ test.describe("un modulo nel menu resta un modulo", () => {
     await field.click();
     await page.keyboard.type("https://half");
     await expect(field).toHaveValue("https://half");
-    await page.keyboard.press("Meta+Comma");
+    await requestUserMenu(page);
     await expect(page.getByTestId("account-identity")).toBeFocused();
     await expect(level).toBeVisible();
     await expect(field).toHaveValue("https://half");
@@ -299,12 +300,12 @@ test.describe("un modulo nel menu resta un modulo", () => {
     await expect(page.getByTestId("settings-section-agents")).toBeVisible();
   });
 
-  test("USERMENU-06i: dopo ⌘, il fuoco dato alla prima riga non viene ripreso da un cambio del menu", async ({ page }) => {
+  test("USERMENU-06i: dopo il comando il fuoco dato alla prima riga non viene ripreso da un cambio del menu", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
     await goToApp(page);
     const menu = page.getByTestId("profile-menu");
     await expect(async () => {
-      await page.keyboard.press("Meta+Comma");
+      await requestUserMenu(page);
       await expect(menu).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
     const first = page.getByTestId("account-identity");

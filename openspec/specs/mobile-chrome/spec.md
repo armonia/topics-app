@@ -41,7 +41,7 @@ solo: l'identità, poi le stesse righe del menu del desktop (USERMENU-01).
 
 #### Scenario: il menu Topics si raggiunge dal menu utente
 - **GIVEN** il foglio aperto
-- **THEN** la riga «Impostazioni», l'Attività e la versione si vedono insieme, senza scendere di piano
+- **THEN** le righe Impostazioni, Sistema, Dispositivi e Aiuto e versione si vedono insieme, senza scendere di piano
 
 ### Requirement: MOBILE-CHROME-08 — La fila in basso tiene raggi, aria e bilanciamento
 

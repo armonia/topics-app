@@ -455,7 +455,7 @@ test.describe("the foot of the column", () => {
     });
   }
 
-  test("CHIPS-04: with nobody here there is no row, and the menu still lists the friends", async ({ page }) => {
+  test("CHIPS-04: with nobody here there is no row, and the profile still lists the friends", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "STATUSLINE-04" });
     // The opposite of the rule the three old chips followed (they stayed at
     // zero so their place could be learned): this row is not the only way in,
@@ -470,17 +470,17 @@ test.describe("the foot of the column", () => {
     await expect(page.getByTestId("friend-chip")).toHaveCount(0);
     await shootColumn(page, "nobody-here.png");
 
-    // The card is still the door, and the friends are behind it: both of
-    // them, present or not, which is what "the menu lists them" means.
+    // The card is still the door, and the friends are behind it (the account
+    // row, then the profile's friends panel): both of them, present or not.
     const menu = await openMenu(page);
-    await menu.getByTestId("profile-menu-friends").click();
-    // The list lives in the LEVEL beside the menu now (STATUSLINE-05), not
-    // unfolded inside it.
-    const friendsLevel = page.getByTestId("profile-menu-friends-menu");
-    await expect(friendsLevel.getByTestId("presence-person")).toHaveCount(2);
-    await expect(friendsLevel.locator('[data-testid="presence-person"][data-online="true"]')).toHaveCount(0);
-    await expect(friendsLevel).toContainText("Anna Prova");
-    await expect(friendsLevel).toContainText("Bruno Prova");
+    await menu.getByTestId("account-identity").click();
+    await page.getByTestId("profile-friends-open").click();
+    const panel = page.getByTestId("profile-friends-panel");
+    const list = panel.getByTestId("list-friends");
+    await expect(list.locator("li")).toHaveCount(2);
+    await expect(panel.locator('[data-testid^="friend-online-"]')).toHaveCount(0);
+    await expect(list).toContainText("Anna Prova");
+    await expect(list).toContainText("Bruno Prova");
   });
 
   test("CHIPS-05: three friends here are three chips, and a chip is a door to that person", async ({ page }) => {

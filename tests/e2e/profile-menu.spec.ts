@@ -110,14 +110,14 @@ test.describe("il menu utente apre i livelli di lato", () => {
     await goToApp(page);
     const menu = await openProfileMenu(page);
 
-    const row = menu.getByTestId("profile-menu-friends");
+    const row = menu.getByTestId("profile-menu-devices");
     await expect(row).toBeVisible();
     await expect(row).toHaveAttribute("aria-haspopup", "menu");
     await expect(row).toHaveAttribute("aria-expanded", "false");
     const before = await box(menu);
 
     await row.click();
-    const level = page.getByTestId("profile-menu-friends-menu");
+    const level = page.getByTestId("profile-menu-devices-menu");
     await expect(level).toBeVisible({ timeout: 10_000 });
     await expect(row).toHaveAttribute("aria-expanded", "true");
 
@@ -130,9 +130,8 @@ test.describe("il menu utente apre i livelli di lato", () => {
       child.left,
       `the level starts at ${child.left}, the panel that owns it ends at ${parent.right}`,
     ).toBeGreaterThanOrEqual(parent.right - 4);
-    // AND NO WIDER THAN THE MENU. On a fresh install this level holds only the
-    // hint on how friends arrive, and that one unwrapped sentence pulled it to
-    // 441px beside a 288px menu: the level wraps it at the host's width.
+    // AND NO WIDER THAN THE MENU: a level wraps its sentences at the host's
+    // width instead of being pulled out by the longest one.
     expect(child.right - child.left, `the level is ${child.right - child.left}px, the menu ${parent.right - parent.left}px`)
       .toBeLessThanOrEqual(parent.right - parent.left + 1);
 
@@ -161,12 +160,8 @@ test.describe("il menu utente apre i livelli di lato", () => {
     const rows = await menu.locator('[aria-haspopup="menu"], [aria-haspopup="dialog"]').evaluateAll(
       (els) => els.map((el) => el.getAttribute("data-testid") ?? ""),
     );
-    // The five groups plus the two that used to be accordions: if this list
-    // ever shrinks to the point of proving nothing, the count says so.
-    expect(rows.length, `rows with a level: ${rows.join(", ")}`).toBeGreaterThanOrEqual(5);
-    expect(rows, "the two former accordions are levels now").toEqual(
-      expect.arrayContaining(["menu-system-status", "menu-version"]),
-    );
+    // Written out: a walk over an empty or shorter list would prove nothing.
+    expect(rows, "the rows with a level").toEqual(["menu-system-status", "profile-menu-devices", "menu-version"]);
 
     for (const id of rows) {
       const row = menu.getByTestId(id);
@@ -192,8 +187,8 @@ test.describe("il menu utente apre i livelli di lato", () => {
   test("da tastiera: destra apre, sinistra torna indietro, Escape chiude un livello per volta", async ({ page }) => {
     await goToApp(page);
     const menu = await openProfileMenu(page);
-    const row = menu.getByTestId("profile-menu-friends");
-    const level = page.getByTestId("profile-menu-friends-menu");
+    const row = menu.getByTestId("profile-menu-devices");
+    const level = page.getByTestId("profile-menu-devices-menu");
 
     await row.focus();
     await page.keyboard.press("ArrowRight");
@@ -268,9 +263,9 @@ test.describe("il menu utente apre i livelli di lato", () => {
     const row = menu.getByTestId("profile-menu-devices");
     const count = row.getByTestId("devices-count");
     await expect(count).toBeVisible({ timeout: 10_000 });
-    const sibling = await box(menu.getByTestId("profile-menu-friends"));
+    const sibling = await box(menu.getByTestId("menu-version"));
     const own = await box(row);
-    expect(own.height, `devices row ${own.height}px, friends row ${sibling.height}px`).toBe(sibling.height);
+    expect(own.height, `devices row ${own.height}px, version row ${sibling.height}px`).toBe(sibling.height);
 
     await row.click();
     const level = page.getByTestId("profile-menu-devices-menu");
@@ -327,9 +322,9 @@ test.describe("il menu utente apre i livelli di lato", () => {
     await expect(level.getByText("stai qui")).toHaveCount(1);
   });
 
-  test("il menu e il livello della versione non seguono una colonna larga, e il numero non ha un tooltip né un secondo evidenziato", async ({ page }) => {
-    // The column at its widest drag: the menu keeps the width of its role, and
-    // its levels keep the menu's (MENU-01).
+  test("il menu è largo come la card, il livello della versione no, e il numero non ha un tooltip né un secondo evidenziato", async ({ page }) => {
+    // The column at its widest drag: the menu spans the card it stands on, and
+    // its levels keep the width of their role (MENU-01).
     await page.addInitScript(() => {
       const raw = localStorage.getItem("app-settings");
       const settings: Record<string, unknown> = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
@@ -342,7 +337,8 @@ test.describe("il menu utente apre i livelli di lato", () => {
     const host = await box(menu);
     const card = await box(page.getByTestId("identity-me-profile"));
     expect(card.right - card.left, "the column did not widen, so this proves nothing").toBeGreaterThan(340);
-    expect(host.right - host.left).toBe(320);
+    expect(host.right - host.left, "the menu is not as wide as the card").toBe(card.right - card.left);
+    expect(host.left, "the menu does not start where the card starts").toBe(card.left);
 
     // The number carried a tooltip repeating what the level says one click away.
     const anchor = menu.locator("[data-version-anchor]");
@@ -368,20 +364,14 @@ test.describe("il menu utente apre i livelli di lato", () => {
     const menu = await openProfileMenu(page);
 
     // THE EXACT LIST, written out: a row added to the menu has to be added here
-    // by hand. No usage hub and no live-terminals setting off: the rows of this
-    // installation. The account block is the head, not a row.
-    const rows = [
-      "menu-usage", "profile-menu-friends", "profile-menu-orgs",
-      "topics-menu-settings-row", "live-terminals",
-      "menu-system-status", "profile-menu-devices", "menu-version",
-    ];
+    // by hand. The account block is the head, not a row.
+    const rows = ["topics-menu-settings-row", "menu-system-status", "profile-menu-devices", "menu-version"];
     await expect(menu.getByTestId("topics-menu-settings-row")).toBeVisible();
-    const found = await menu.evaluate((panel) => Array.from(panel.querySelectorAll('button, [data-testid="topics-menu-settings-row"]'))
-      // Outside the account block, and the marks of the one Settings row are that row.
-      .filter((el) => !el.closest('[data-testid="account-identity"]') && !el.parentElement?.closest('[data-testid="topics-menu-settings-row"]'))
+    const found = await menu.evaluate((panel) => Array.from(panel.querySelectorAll("button"))
+      .filter((el) => !el.closest('[data-testid="account-identity"]'))
       .map((el) => el.getAttribute("data-testid")));
     expect(found).toEqual(rows);
-    await expect(menu.getByRole("menuitem", { name: "Impostazioni", exact: true })).toHaveCount(1);
+    await expect(menu.getByRole("button", { name: "Impostazioni", exact: true })).toHaveCount(1);
   });
 
   test("il pulsante mostra quanti agenti stanno lavorando, ed è il numero della lista", async ({ page, request }) => {
@@ -498,15 +488,13 @@ test.describe("il menu utente apre i livelli di lato", () => {
       expect(await card.getAttribute("title")).not.toContain(presenceSummary(presence, "it"));
 
       const menu = await openProfileMenu(page);
-      // The chat's turn is closed and it waits on its job: the tail counts it
-      // as pending (indigo), not working, and the badge still counts it (BGVIS-03).
-      const tailPending = menu.getByTestId("presence-summary").locator('[data-signal="pending"]');
-      await expect(tailPending).toHaveText("1", { timeout: 10_000 });
-      await expect(tailPending).toHaveAttribute("data-loader-state", "pending");
-      await expect(menu.getByTestId("presence-summary").locator('[data-signal="working"]')).toHaveCount(0);
       await menu.getByTestId("menu-system-status").click();
       const status = page.getByTestId("menu-system-status-menu");
       await expect(status).toBeVisible({ timeout: 10_000 });
+      // The chat's turn is closed and it waits on its job: the tail counts it
+      // as pending, not working, and the badge still counts it (BGVIS-03).
+      const tail = status.getByTestId("menu-system-agents-tail");
+      await expect(tail).toHaveText("1 in attesa", { timeout: 10_000 });
       await status.getByTestId("menu-system-agents").click();
       const level = page.getByTestId("menu-system-agents-menu");
       await expect(level).toBeVisible({ timeout: 10_000 });
@@ -518,7 +506,7 @@ test.describe("il menu utente apre i livelli di lato", () => {
       // The number on the card and the digit in the tail are the rows they summarise.
       const listed = String(await rows.count());
       await expect(badge).toHaveAttribute("data-notification-count", listed);
-      await expect(tailPending).toHaveText(listed);
+      await expect(tail).toHaveText(`${listed} in attesa`);
     } finally {
       await deleteTopic(request, chat.id).catch(() => {});
     }

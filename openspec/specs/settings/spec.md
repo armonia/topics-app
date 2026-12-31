@@ -331,20 +331,30 @@ nuovo nella stessa richiesta, senza che serva riavviare l'applicazione.
 - **GIVEN** una cartella che contiene la riga di comando dell'agente
 - **THEN** SHALL essere accettato il binario trovato dentro
 
-### Requirement: USERMENU-01 — Il menu utente è corto, e le preferenze stanno nelle Impostazioni
+### Requirement: USERMENU-01 — Il menu utente ha quattro righe, e ognuna dice al massimo un fatto
 
-Il menu utente SHALL tenere solo ciò che si usa ogni giorno, sotto il blocco
-dell'account: Consumi, Amici, Gruppi; UNA riga «Impostazioni» (SETPAGE-08) e i
-Terminali vivi; Attività, Dispositivi con le Macchine e la versione. Otto righe
-al massimo; nove dove c'è l'usage hub, che aggiunge «Account e quote», perché il
-limite del giorno si guarda ogni giorno. NON SHALL avere i livelli «Aspetto»,
-«Notifiche» e «Vista», il Piano, gli Strumenti degli agenti, la porta del
-Sistema, i comandi sui pannelli (che restano righe del campo), né la prima
-configurazione e il supporto. Il Piano, gli Strumenti degli agenti, il Sistema
-e lo Spazio su disco SHALL stare nella pagina «Modelli e account»; prima
-configurazione e supporto in fondo alla pagina «Aspetto». I moduli che non sono
-l'account (Provider e chiavi, Strumenti MCP, Calendario) vivono dove si usano
-(SETHOME-01).
+Sotto il blocco dell'account, che apre il Profilo, il menu utente SHALL avere
+quattro righe, in ordine: Impostazioni (SETPAGE-08), Sistema, Dispositivi con le
+Macchine, Aiuto e versione. In coda ogni riga SHALL dire un fatto solo, o niente:
+la scorciatoia; quanti problemi ha il Sistema, se ce ne sono; le richieste di
+altri computer, altrimenti quanti dispositivi sono connessi; l'aggiornamento
+pronto, altrimenti la versione. Nessun nome SHALL essere tagliato dal fatto che
+gli sta accanto. Sulla riga dell'account il fatto è chi aspetta una risposta alla
+sua richiesta di amicizia, e allora la riga apre gli amici.
+
+Ciò che si guarda ogni tanto NON SHALL avere una riga sua, e SHALL stare a due
+clic dal menu aperto, col suo nome nella ricerca delle Impostazioni e nel campo
+(⌘K):
+
+- Account e quote, Consumi: Impostazioni, pagina «Modelli e account»;
+- Amici, Organizzazioni: Profilo, accanto a «Persone», con chi c'è adesso;
+- Terminali vivi, Agenti e lavori, Prestazioni, Contesto, Processi,
+  Funzionalità, la salute con strumenti e memorie: il livello Sistema;
+- Prima configurazione e supporto: il livello «Aiuto e versione», e in fondo alla
+  pagina «Aspetto».
+
+I moduli che non sono l'account (Provider e chiavi, Strumenti MCP, Calendario)
+vivono dove si usano (SETHOME-01).
 
 Tema, testo, larghezza chat, densità, finestre fluttuanti, lingua e scorciatoie
 SHALL stare nella pagina «Aspetto». Ogni controllo SHALL applicare il valore al
@@ -357,8 +367,13 @@ cambio, senza «Salva».
 - **AND** `GET /api/ui-state/theme` rilegge `dark`
 
 #### Scenario: il menu corto
-- **WHEN** apro il menu utente senza usage hub
-- **THEN** le righe sono, in ordine: Consumi, Amici, Gruppi, Impostazioni, Terminali vivi, Attività, Dispositivi, Versione, e nessun'altra
+- **WHEN** apro il menu utente, con o senza usage hub
+- **THEN** le righe sono, in ordine: Impostazioni, Sistema, Dispositivi, Aiuto e versione, e nessun'altra
+
+#### Scenario: una voce uscita dal menu
+- **GIVEN** il menu utente aperto
+- **WHEN** premo il mio nome e poi «Amici»
+- **THEN** ci sono gli amici, con un segno su chi c'è adesso, e le richieste con Accetta e Rifiuta
 
 ### Requirement: USERMENU-02 — La pagina «Colonna» dice lo stato che c'è, non quello che verrà
 
@@ -535,22 +550,23 @@ appena lo si usa (un clic o un tasto dentro): la sua conferma e un testo
 scritto a metà non SHALL perdersi. Il contenuto di un livello o di un pannello
 con un modulo SHALL avere il ruolo `dialog` col nome del modulo, non `menu`.
 
-⌘, SHALL aprire il menu utente con il fuoco sulla prima riga; premuto col menu
-già aperto NON SHALL rimontarlo (un testo scritto a metà resta). L'ingranaggio
+⌘, SHALL aprire la pagina Impostazioni (SETPAGE-08). Il menu chiesto da un comando
+(`/config`, la prima configurazione) SHALL avere il fuoco sulla prima riga; chiesto
+col menu già aperto NON SHALL rimontarlo (un testo scritto a metà resta). L'ingranaggio
 del campanello apre Notifiche, la riga delle richieste dei Dispositivi apre
 Macchine. Una preferenza senza controllo SHALL uscire da `AppSettings` (oggi
 `voiceMode`); una che si aggiunge SHALL anche togliersi (oggi `keepLiveSites`,
 da Sistema, Prestazioni).
 
-#### Scenario: ⌘, apre il menu
+#### Scenario: ⌘, apre le Impostazioni
 - **WHEN** premo ⌘,
-- **THEN** è aperto il menu utente con il fuoco sulla riga dell'account
+- **THEN** è aperta la pagina Impostazioni e il menu utente è chiuso
 - **AND** non esiste nessun elemento `settings-panel` né `topics-menu-settings`
-- **AND** il menu non ha le righe Piano, Provider AI, Strumenti, Calendario, Nodi
+- **AND** il menu, aperto da un comando, ha il fuoco sulla riga dell'account e non ha le righe Piano, Provider AI, Strumenti, Calendario, Nodi
 
-#### Scenario: ⌘, col menu aperto
+#### Scenario: il menu chiesto col menu aperto
 - **GIVEN** il livello Piano aperto e un gettone scritto a metà
-- **WHEN** premo ⌘,
+- **WHEN** un comando chiede il menu
 - **THEN** il fuoco è sulla riga dell'account, il livello è ancora aperto e il gettone è ancora nel campo
 
 #### Scenario: un campo dentro un modulo
@@ -613,9 +629,9 @@ a mano. Con `prefers-reduced-motion: reduce` nulla SHALL animarsi.
 
 ### Requirement: USERMENU-09 — Sul telefono il menu del titolo ha lo stesso blocco dell'identità
 
-Sotto 768 px il menu del titolo SHALL avere in cima lo stesso blocco
-dell'identità del menu utente del desktop: account (accedi, esci), Amici,
-Gruppi, Dispositivi. SHALL essere lo stesso componente montato in due host, non
+Sotto 768 px il menu del titolo SHALL avere lo stesso contenuto
+del menu utente del desktop: account (accedi, esci) e le quattro righe di
+USERMENU-01. SHALL essere lo stesso componente montato in due host, non
 una seconda copia.
 
 Le voci delle Impostazioni che oggi sono l'unica casa sul telefono di accedi,

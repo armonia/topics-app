@@ -33,19 +33,20 @@ test.describe("Impostazioni · lingua e organizzazioni", () => {
     test.info().annotations.push({ type: "spec", description: "SETORG-01" });
     await page.goto("/");
     await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 15000 });
-    // ⌘, opens the user menu: its rows and the marks of the Settings row.
-    const menu = page.getByTestId("profile-menu");
+    // ⌘, opens the Settings page, with its index; the menu has its own rows.
+    const index = page.getByTestId("settings-pane").locator('[data-testid^="settings-nav-"]');
     await expect(async () => {
       await page.keyboard.press("Meta+Comma");
-      await expect(menu).toBeVisible({ timeout: 2000 });
+      await expect(index.first()).toBeVisible({ timeout: 2000 });
     }).toPass({ timeout: 20000 });
+    await openProfileMenu(page);
+    const menu = page.getByTestId("profile-menu");
 
     // Le voci del menu, non una a caso: TUTTE. Una lista mezza tradotta è
     // peggio di una non tradotta, perché sembra che le due metà siano cose
     // diverse.
-    const voci = menu.locator('[role="menuitem"]');
-    await expect(menu.getByTestId("topics-menu-settings-appearance")).toBeVisible();
-    const testi = (await voci.allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+    await expect(menu.getByTestId("topics-menu-settings-row")).toBeVisible();
+    const testi = [...await menu.locator("button").allInnerTexts(), ...await index.allInnerTexts()].map((t) => t.trim()).filter(Boolean);
     expect(testi.length, "il menu deve avere delle voci").toBeGreaterThan(6);
 
     // Le parole inglesi che c'erano. Se tornano, questo morde.
@@ -111,13 +112,11 @@ test.describe("Impostazioni · lingua e organizzazioni", () => {
     // in two hosts. There is no panel any more.
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
 
-    // THE DOOR HAS ITS NAME ON IT: the Groups level of the user menu, and
-    // «Manage» at its foot opens the organisation page in the Profile tab.
+    // THE DOOR HAS ITS NAME ON IT: the menu's account row opens the profile,
+    // and «Organizations» there opens the organisation page in the same tab.
     await openProfileMenu(page);
-    await page.getByTestId("profile-menu-orgs").click();
-    const level = page.getByTestId("profile-menu-orgs-menu");
-    await expect(level).toBeVisible({ timeout: 10000 });
-    await level.getByTestId("org-open-manage").click();
+    await page.getByTestId("account-identity").click();
+    await page.getByTestId("profile-organizations-open").click();
 
     // And behind it they really are, called by name: a door that opens an
     // empty page would move the problem instead of closing it.

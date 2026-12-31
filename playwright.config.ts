@@ -706,6 +706,8 @@ export default defineConfig({
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
       testMatch: [
+        // The user menu is measured to the pixel over the card: the shell is WebKit.
+        "**/user-menu-width.spec.ts",
         // A report written again: the new one must not move under the reader (no scroll anchoring here).
         "**/chat-rewritten-report.spec.ts",
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.

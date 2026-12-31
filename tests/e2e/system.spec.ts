@@ -8,7 +8,7 @@
 import { test, expect } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
-import { openMachinePanel, openProfileMenu } from "./helpers/open-perf-panel";
+import { openMachinePanel, openSystemLevel } from "./helpers/open-perf-panel";
 import { hermetic } from "./fixtures/hermetic";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
@@ -45,16 +45,15 @@ test.describe("System & Infrastructure", () => {
 
   test("status bar shows system info", async ({ page }) => {
     await goToApp(page);
-    await openProfileMenu(page);
+    await openSystemLevel(page);
 
-    // The headline reads WITHOUT opening the panel: memory and CPU on the row
+    // The headline reads WITHOUT opening the panel: the memory on the row
     // itself, with the whole breakdown in its tooltip (PERFPANEL-01). Scoped
-    // to the menu: the user card carries a `metrics-total` of its own now
+    // to the row: the user card carries a `metrics-total` of its own
     // (STATUSLINE-04), and the row is the one with the tooltip.
-    const total = page.getByTestId("sidebar-system-menu").getByTestId("metrics-total");
+    const total = page.getByTestId("menu-system-performance").getByTestId("metrics-total");
     await expect(total).toBeVisible({ timeout: 15000 });
 
-    await page.getByTestId("menu-system-status").click();
     // The status rows of this installation sit under Performance, beside the
     // agents: «This computer» became the machine's Processes (with the hub).
     await page.getByTestId("menu-system-performance").click();

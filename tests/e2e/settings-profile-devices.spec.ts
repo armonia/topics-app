@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { hermetic, resetToBaseline } from "./fixtures/hermetic";
 import { openOwnProfile, openUserMenuLevel, requestUserMenuLevel } from "./helpers/user-menu";
 import { pressUserCard } from "./helpers/user-card";
+import { openProfileMenu } from "./helpers/open-perf-panel";
 
 // The boundary between this file and the previous one: without it this spec
 // inherits whatever the tests before it left behind in the shared DB.
@@ -45,7 +46,7 @@ async function apriImpostazioni(page: Page) {
   // Profile tab): waiting for it here made the wait fail for a reason that has
   // nothing to do with the panel this file is about.
   await expect(page.locator('[aria-label="Topics sidebar"]')).toBeVisible({ timeout: 20000 });
-  const pannello = page.getByTestId("profile-menu");
+  const pannello = page.getByTestId("settings-pane");
   await expect(async () => {
     await page.keyboard.press("Meta+Comma");
     await expect(pannello).toBeVisible({ timeout: 2000 });
@@ -54,11 +55,13 @@ async function apriImpostazioni(page: Page) {
 }
 
 test.describe("Impostazioni: profilo e dispositivi sono due domande", () => {
-  test("SETTINGS-01: ⌘, apre il menu utente, senza una riga Impostazioni, e i Dispositivi sono un suo livello", async ({ page }) => {
+  test("SETTINGS-01: ⌘, apre la pagina Impostazioni, e i Dispositivi sono un livello del menu utente", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "APPSET-03" });
     await page.goto("/");
-    const menu = await apriImpostazioni(page);
+    await apriImpostazioni(page);
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
+    await openProfileMenu(page);
+    const menu = page.getByTestId("profile-menu");
     await expect(menu.getByTestId("topics-menu-settings")).toHaveCount(0);
     await expect(menu.getByTestId("profile-menu-devices")).toBeVisible();
     await page.screenshot({ path: join(SHOTS, "settings-due-voci.png") });

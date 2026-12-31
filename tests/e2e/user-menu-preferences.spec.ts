@@ -1,6 +1,7 @@
 /**
- * EVERY SETTING LIVES IN THE USER MENU: the preferences as direct controls, the
- * forms as wider levels (the 02/10/2026 change), and no Settings panel.
+ * WHERE THE SETTINGS LIVE, seen from the user menu: the preferences are
+ * sections of the Settings page one row away, devices are a level of the menu,
+ * and there is no Settings panel.
  *
  * Every assertion here is about a door that moved (change
  * `sidebar-menu-settings`): the control has to be where the person now looks,
@@ -23,7 +24,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { openProfileMenu } from "./helpers/open-perf-panel";
-import { openOrganizationPage, openOwnProfile, openUserMenuLevel, openSettingsFromMenu } from "./helpers/user-menu";
+import { openOrganizationPage, openOwnProfile, openUserMenuLevel, openSettingsFromMenu, requestUserMenu } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -281,16 +282,18 @@ test.describe("il menu utente: i dispositivi si gestiscono dove si vedono", () =
     await expect(revoked.getByTestId("device-revoked-when")).toHaveText("revocato 2 g fa");
   });
 
-  test("USERMENU-06: ⌘, apre il menu utente, il Piano e le Macchine sono suoi livelli, e Macchine ha l'aggiunta di un nodo ma non l'elenco dei dispositivi", async ({ page }) => {
+  test("USERMENU-06: ⌘, apre la pagina Impostazioni, il menu non ha righe per Piano e form, e Macchine ha l'aggiunta di un nodo ma non l'elenco dei dispositivi", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
     await goToApp(page);
     const menu = page.getByTestId("profile-menu");
     await expect(async () => {
       await page.keyboard.press("Meta+Comma");
-      await expect(menu).toBeVisible({ timeout: 2_000 });
+      await expect(page.getByTestId("settings-pane")).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
+    await expect(menu).toHaveCount(0);
     // No Settings window and no row that opens one: one home per setting.
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
+    await openProfileMenu(page);
     await expect(menu.getByTestId("topics-menu-settings")).toHaveCount(0);
     // The machines inside Devices; the plan on its Settings page; the forms
     // live where they are used (SETHOME-01).
@@ -340,14 +343,15 @@ test.describe("chi sei sta nella tab Profilo", () => {
 });
 
 test.describe("il menu da tastiera", () => {
-  test("USERMENU-07: dalla card, con le frecce, fino alla pagina Aspetto e al tema", async ({ page, request }) => {
+  test("USERMENU-07: dalla card, con le frecce, fino alle Impostazioni (Aspetto) e al tema", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-07" });
     await request.put("/api/ui-state/theme", { data: JSON.stringify("system"), headers: { "Content-Type": "application/json" } });
     try {
       await goToApp(page);
       await openProfileMenu(page);
-      const row = page.getByTestId("topics-menu-settings-appearance");
-      // Down the first level until the Appearance row holds the focus.
+      const row = page.getByTestId("topics-menu-settings-row");
+      // Down the first level until the Settings row holds the focus; the page
+      // opens on Appearance.
       for (let i = 0; i < 40; i += 1) {
         if (await row.evaluate((el) => el === document.activeElement)) break;
         await page.keyboard.press("ArrowDown");
@@ -449,12 +453,15 @@ test.describe("in a 390 window with a mouse the menu is a sheet, and its levels 
   // A narrow desktop window, not a phone: the pointer is a mouse.
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: false, isMobile: false });
 
-  test("USERMENU-09b: ⌘, opens the sheet under a resting pointer, and the row under it does not open its level by hover", async ({ page }) => {
+  test("USERMENU-09b: a command opens the sheet under a resting pointer, and the row under it does not open its level by hover", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-09" });
     await goToApp(page);
     // Where the sheet is going to rise: the pointer rests in the lower half.
     await page.mouse.move(195, 700);
-    await page.keyboard.press("Control+,");
+    await expect(async () => {
+      await requestUserMenu(page);
+      await expect(page.getByTestId("sidebar-topics-menu-panel")).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     // Devices is a row of the sheet's root that opens a level. Out and back onto
     // it, so the hover measured below is a true entry and not a row born under
     // a pointer that sat there already.
@@ -463,7 +470,7 @@ test.describe("in a 390 window with a mouse the menu is a sheet, and its levels 
     const box = await row.boundingBox();
     expect(box, "the row is laid out").not.toBeNull();
     await page.mouse.move(10, 10, { steps: 2 });
-    // The person moves onto the row, as the hand does after a shortcut.
+    // The person moves onto the row, as the hand does after a command.
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2, { steps: 4 });
     const level = page.getByTestId("profile-menu-devices-menu");
     // A NEGATIVE needs a happens-after: hover opened a level 120 ms after the

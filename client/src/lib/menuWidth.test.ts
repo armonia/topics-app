@@ -24,6 +24,7 @@ const EXCEPTIONS: Array<{ role: RegExp; owner: string }> = [
   { role: /\bwidth=\{\{\s*anchor\b/, owner: 'components/Shared/Select.tsx' },
   { role: /\bwidth=\{[^}]*\{\s*field:/, owner: 'components/Shared/SuggestionMenu.tsx' },
   { role: /\bwidth=\{\{\s*card\b/, owner: 'components/Board/SessionPeek.tsx' },
+  { role: /\bwidth=\{\{\s*sidebar\b/, owner: 'components/Sidebar/PresencePopover.tsx' },
 ];
 
 /** The end of the opening tag at `from`, skipping `>` inside braces. */
@@ -82,6 +83,9 @@ describe('MENU-01: one scale of menu widths', () => {
     expect(menuWidthPx({ anchor: 233.4 })).toBe(233);
     expect(menuWidthPx({ anchor: 900 })).toBe(320);
     expect(menuWidthPx('menu')).toBe(MENU_WIDTH.menu);
+    // The user menu: as wide as the column's rows, never under a list.
+    expect(menuWidthPx({ sidebar: 244 })).toBe(MENU_WIDTH.list);
+    expect(menuWidthPx({ sidebar: 388.2 })).toBe(388);
     expect(menuWidthCss('panel')).toBe(`min(420px, calc(100vw - ${2 * POPOVER_MARGIN}px))`);
   });
 });

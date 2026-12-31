@@ -60,7 +60,7 @@ const SETTINGS_PAGE_EN: Dict = {
   'settingsPage.words.boardRow': 'kanban cards tasks',
   'settingsPage.item.archived': 'Show archived',
   'settingsPage.words.archived': 'hidden old chats archive',
-  'settingsPage.item.liveTerminals': 'Live terminals in the “+” menu',
+  'settingsPage.item.liveTerminals': 'Live terminals in the user menu, under System',
   'settingsPage.words.liveTerminals': 'shell console command line',
   'settingsPage.item.closeArchives': 'Closing a tab archives it',
   'settingsPage.words.closeArchives': 'x close archive disappears',
