@@ -289,7 +289,7 @@ fn start_primary(m: &Machines, local_id: &str) {
             events.publish(json!({ "type": "primary:hold", "hold": hold, "payload_version": 1 }));
         })
     };
-    let chosen = m.role.is_primary();
+    let mut chosen = m.role.is_primary();
     let mut leased = false;
     if !ports::quiet_mode() {
         let secrets = Arc::new(ports::SecretFiles(m.app.clone()));
@@ -313,6 +313,11 @@ fn start_primary(m: &Machines, local_id: &str) {
             .map(|(id, name)| topics_server_fleet::api::primary::PrimaryHoldNode { id, name })
             .collect::<Vec<_>>()
     };
+    // With the lease, the store says who the primary is.
+    if !leased && !ports::quiet_mode() {
+        super::first_epoch::at_boot(&m.db, &m.role, !nodes(&m.db, &m.state_dir, local_id).is_empty());
+        chosen = m.role.is_primary();
+    }
     if !leased && chosen && m.role.epoch() > 0 && !nodes(&m.db, &m.state_dir, local_id).is_empty() && !ports::quiet_mode() {
         let (db, state_dir, local) = (m.db.clone(), m.state_dir.clone(), local_id.to_string());
         let (db2, state_dir2) = (m.db.clone(), m.state_dir.clone());

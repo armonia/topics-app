@@ -68,6 +68,7 @@ const APP_SHELL_IT = {
   'app.primaryHold.confirmTitle': 'Scrivere comunque?',
   'app.primaryHold.confirmBody': 'Se un altro nodo ha preso il posto mentre eri spento, le scritture di qui andranno perse.',
   'app.primaryHold.error.localOnly': 'Si può fare solo dal computer stesso.',
+  'app.primaryHold.error.personOnly': 'Serve la tua firma: confermalo dall’app Topics o con la passkey.',
   'app.primaryHold.error.failed': 'Non sono riuscito a sbloccare le scritture: riprova.',
   'app.showArchived': 'Mostra archiviati',
   'app.viewGroup': 'Vista',

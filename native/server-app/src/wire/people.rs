@@ -149,8 +149,9 @@ fn apply(app: &App, ctx: &Ctx, effects: Vec<Effect>) {
             Effect::CloseDevice(device) => app.services.get::<DeviceSocketsPort>().0.close(&device),
             Effect::RecordChannel { device_id, machine_id, epoch } => match app.services.find::<PrimaryRole>() {
                 Some(role) => {
-                    if let Err(error) = role.record_channel(&PairingClaim { device_id, machine_id, epoch }) {
-                        eprintln!("[primary] channel not recorded: {error}");
+                    match role.record_channel(&PairingClaim { device_id, machine_id: machine_id.clone(), epoch }) {
+                        Ok(()) => crate::wire::fleet::machines::paired_as_node(app, &role, &machine_id, epoch),
+                        Err(error) => eprintln!("[primary] channel not recorded: {error}"),
                     }
                 }
                 // Only when the machines area failed to start, which it has said.

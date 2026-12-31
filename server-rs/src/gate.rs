@@ -19,6 +19,7 @@ use hyper::{Method, Request, Response, StatusCode, Uri};
 use serde_json::{json, Value};
 use topics_gate::rusqlite::Connection;
 use topics_gate::{Config, Headers, Outcome, Role};
+use topics_server_fleet::primary::role::PrimaryRole;
 
 use crate::channel::{Caller, Via};
 use crate::proxy::plain;
@@ -172,7 +173,7 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
         let effects = json!({ "touch": outcome.effects.touch_last_seen, "markNode": outcome.effects.mark_node });
         crate::solo_hub::apply_effects(&solo.ctx, &effects).await;
         if outcome.refusal.is_some() {
-            return refused(&outcome);
+            return superseded(app.solo.as_deref(), &pathname, req.headers(), &outcome).unwrap_or_else(|| refused(&outcome));
         }
     }
     let known = outcome.identity.as_ref().is_some_and(|id| id.device_id.is_some());
@@ -192,6 +193,23 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
         plain_door_cookies(&mut response);
     }
     response
+}
+
+/// A primary that was replaced while it was away calls a node with a credential
+/// the copy may not know. A bare 401 would leave it primary: an unknown device
+/// that declares an older epoch is told the epoch is over, and acts on it only
+/// when a node it paired says so.
+fn superseded(app: Option<&topics_server_app::App>, pathname: &str, headers: &hyper::HeaderMap, outcome: &Outcome) -> Option<Response<Body>> {
+    if outcome.refusal.as_ref()?.status != 401 || !pathname.starts_with("/api/nodes/") {
+        return None;
+    }
+    let declared: std::collections::HashMap<String, String> =
+        headers.iter().filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string()))).collect();
+    let stale = app?.services.find::<PrimaryRole>()?.reject_stale(&declared)?;
+    let mut res = Response::new(Body::from(stale.body));
+    *res.status_mut() = StatusCode::from_u16(stale.status).unwrap_or(StatusCode::CONFLICT);
+    res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    Some(res)
 }
 
 fn refused(outcome: &Outcome) -> Response<Body> {

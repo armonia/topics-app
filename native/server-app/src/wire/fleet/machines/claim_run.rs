@@ -7,9 +7,10 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 use topics_server_fleet::ports::primary::Secrets as _;
-use topics_server_fleet::primary::claim::{claim_primary, claim_settings_from_env, commit_with, ClaimDeps, ClaimLease};
+use topics_server_fleet::primary::claim::{claim_primary, claim_settings_from_env, commit_with, preview_claim, ClaimDeps, ClaimLease};
 use topics_server_fleet::primary::holder::LEASE_HOLDER_FILE;
 use topics_server_fleet::primary::lease::{runtime_from_env, Runtime};
+use topics_server_fleet::primary::markers::RetiredPhase;
 use topics_server_fleet::primary::switch::Switch;
 
 use super::ports;
@@ -47,6 +48,56 @@ pub async fn primary_claim(app: Arc<App>, body: HashMap<String, Value>) -> (u16,
     done.await.unwrap_or_else(|error| refused(500, "error", &format!("the claim stopped: {error}")))
 }
 
+/// What a claim would bring: shares the one-at-a-time flag, so that a preview
+/// never runs over a claim.
+pub async fn primary_claim_preview(app: Arc<App>) -> (u16, Value) {
+    if RUNNING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return refused(409, "claim_in_progress", "a claim is running");
+    }
+    let running = Running;
+    let done = tokio::task::spawn_blocking(move || {
+        let _running = running;
+        // A switch that stayed uncertain left this server aside: its way back is the reclaim.
+        if app.services.find::<Machines>().and_then(|m| m.fence.state()).is_some_and(|f| matches!(f.phase, RetiredPhase::Uncertain | RetiredPhase::Sent)) {
+            return refused(409, "retired_uncertain", "a switch from this computer stayed uncertain: check the other one, then take the primary back (bun run primary reclaim)");
+        }
+        let deps = match claim_deps(&app, None) {
+            Ok(deps) => deps,
+            Err(answer) => return answer,
+        };
+        let report = preview_claim(&deps);
+        let status = if report["ok"] == true { 200 } else { 409 };
+        (status, report)
+    });
+    done.await.unwrap_or_else(|error| refused(500, "error", &format!("the preview stopped: {error}")))
+}
+
+fn claim_deps(app: &Arc<App>, lease: Option<ClaimLease>) -> Result<ClaimDeps, (u16, Value)> {
+    let Some(m) = app.services.find::<Machines>() else {
+        return Err(refused(503, "unavailable", "the primary role is not wired on this server"));
+    };
+    let env = ports::lease_settings();
+    let switch = match Switch::new(Arc::new(ports::InstanceList)) {
+        Ok(switch) => switch,
+        Err(error) => return Err(refused(503, "unavailable", &error)),
+    };
+    let secrets = ports::SecretFiles(m.app.clone());
+    let fence = m.fence.clone();
+    Ok(ClaimDeps {
+        role: m.role.clone(),
+        lease,
+        hostname: topics_server_fleet::machine::host::hostname(),
+        version: server_version(&m.root),
+        state_dir: m.state_dir.clone(),
+        receive: receive_checks(&m),
+        commit: commit_with(switch),
+        settings: claim_settings_from_env(&env),
+        read_secret: Box::new(move |name| secrets.read(name)),
+        restart: Box::new(move || fence.host().restart_server()),
+        log: |line| eprintln!("{line}"),
+    })
+}
+
 async fn claim(app: Arc<App>, force: bool) -> (u16, Value) {
     let Some(m) = app.services.find::<Machines>() else {
         return refused(503, "unavailable", "the primary role is not wired on this server");
@@ -65,24 +116,9 @@ async fn claim(app: Arc<App>, force: bool) -> (u16, Value) {
         }
         Runtime::On { store, clocks } => Some(ClaimLease::new(store, clocks, holder_file)),
     };
-    let switch = match Switch::new(Arc::new(ports::InstanceList)) {
-        Ok(switch) => switch,
-        Err(error) => return refused(503, "unavailable", &error),
-    };
-    let secrets = ports::SecretFiles(m.app.clone());
-    let fence = m.fence.clone();
-    let deps = ClaimDeps {
-        role: m.role.clone(),
-        lease,
-        hostname: topics_server_fleet::machine::host::hostname(),
-        version: server_version(&m.root),
-        state_dir: m.state_dir.clone(),
-        receive: receive_checks(&m),
-        commit: commit_with(switch),
-        settings: claim_settings_from_env(&env),
-        read_secret: Box::new(move |name| secrets.read(name)),
-        restart: Box::new(move || fence.host().restart_server()),
-        log: |line| eprintln!("{line}"),
+    let deps = match claim_deps(&app, lease) {
+        Ok(deps) => deps,
+        Err(answer) => return answer,
     };
     let report = claim_primary(Arc::new(deps), force).await;
     let status = if report["ok"] == true { 200 } else { 409 };

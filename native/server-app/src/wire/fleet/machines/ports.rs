@@ -106,6 +106,7 @@ impl NodeWiring for NodeLink {
     }
 
     fn pairing_headers(&self) -> Vec<(String, String)> {
+        super::first_epoch::pairing_a_node(&self.role);
         wiring::pairing_headers(&self.role)
     }
 
