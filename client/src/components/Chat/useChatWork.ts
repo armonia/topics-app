@@ -46,8 +46,9 @@ export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefOb
   const layout = useMemo(() => workLayout(size.width - taken, size.measure, panel, phone), [size, taken, panel, phone]);
   const wide = layout.mode === 'panel';
   const setOpen = (open: boolean) => {
-    if (!wide) { setPicked({ id: topic.id, panel, sheet: open }); return; }
-    setPicked({ id: topic.id, panel: open, sheet });
+    // Over a narrow chat it is the same panel: a chat that widens keeps what was opened, or shut, by hand.
+    if (!wide) { setPicked({ id: topic.id, panel: phone ? panel : open, sheet: open }); return; }
+    setPicked({ id: topic.id, panel: open, sheet: open && sheet });
     try { localStorage.setItem(openKey(topic.id), open ? 'open' : 'closed'); } catch { /* the panel still opens */ }
   };
   const rows = visibleRows(useLiveWork(topic.id), useDismissedSubAgents());
