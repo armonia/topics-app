@@ -54,6 +54,7 @@ test.beforeAll(async ({ request }) => {
     const res = await request.post(`${E2E_BASE}/api/sidebar-folders`, { data: { name, items: held } });
     expect(res.status(), await res.text()).toBe(201);
     folders.push(((await res.json()) as { folderId: string }).folderId);
+    if (name === SHUT) expect((await request.patch(`${E2E_BASE}/api/sidebar-folders/${folders.at(-1)!}`, { data: { open: false } })).ok()).toBe(true);
   }
 });
 test.afterAll(async ({ request }) => {
@@ -64,14 +65,6 @@ test.afterAll(async ({ request }) => {
 });
 
 const toggle = (page: Page, name: string) => page.getByTestId(`project-toggle-${name}`);
-
-async function shut(page: Page, testId: string): Promise<void> {
-  const arrow = page.getByTestId(testId);
-  await expect(async () => {
-    if ((await arrow.getAttribute("aria-expanded")) === "true") await arrow.click();
-    await expect(arrow).toHaveAttribute("aria-expanded", "false", { timeout: 1_000 });
-  }).toPass({ timeout: 20_000 });
-}
 
 /** Every folder and project drawn: what of its name is read, where its pill stands, the room after it, its commands in sight. */
 const rows = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid="sidebar-folders"] .row-head')].map((row) => {
@@ -109,16 +102,15 @@ function expectClear(rest: Row, row: Row, n: number, how: string): void {
 for (const width of [256, 288]) {
   test(`LAYOUT-46: in a folder a name takes the empty room before losing a letter, and the pointer moves nothing (${width})`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.addInitScript((sidebarWidth) => {
+    await page.addInitScript(([sidebarWidth, closed]) => {
       localStorage.setItem("app-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("app-settings") ?? "{}"), sidebarWidth }));
-    }, width);
+      // The app unfolds the project of an open tab by itself, at any moment, unless this device remembers it shut.
+      localStorage.setItem("topics-project-folders", JSON.stringify({ [closed]: false }));
+    }, [width, `project:${root}/${TIMED}`] as const);
     await goToApp(page);
     await expect(toggle(page, TIMED)).toBeVisible({ timeout: 20_000 });
-    // With no chat a project has no arrow and counts as open: it has the «+» beside the circle.
-    await shut(page, `project-chevron-${TIMED}`);
-    await shut(page, `folder-chevron-${SHUT}`);
-    // At rest nothing holds the pointer or the focus: the arrow just pressed would keep its row lit.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    // The others have no chat: no arrow, and they count as open, with the «+» beside the circle.
+    await expect(page.getByTestId(`project-chevron-${TIMED}`)).toHaveAttribute("aria-expanded", "false");
     await page.mouse.move(900, 700);
     await expect.poll(async () => (await rows(page)).filter((r) => r.pill !== null).length, { timeout: 20_000 }).toBe(LADDER.length + 2);
     const rest = await rows(page);
