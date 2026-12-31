@@ -48,7 +48,8 @@ impl Arm {
         }
     }
 
-    /// Whether the engine is the `claude` program, which has to be on this machine.
+    /// Whether the `claude` program has to be on this machine: one arm is it, and the
+    /// board does not start a card without it, though Topics' own engine runs the card.
     pub fn needs_claude(self) -> bool {
         matches!(self, Arm::Card | Arm::ClaudeCode)
     }

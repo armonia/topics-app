@@ -22,8 +22,9 @@ in `server-rs.yml`.
 
 ## What runs for real and what does not
 
-- **Real**: the server, the broker, the turn host of chats and channels, the `claude`
-  program of cards, the shell of every tool call, the worktree of the card.
+- **Real**: the server, the broker, the turn host, the shell of every tool call, the
+  worktree of the card. A card runs on Topics' own engine too, but the board starts one
+  only where `claude` is installed: without it the card is not measured.
 - **Fake**: the model. It answers each request with the next round of the recording,
   and every tool call reads as many characters as the recorded one gave back.
 - **Imitated**: the channel's own program. Its chat is made and asked here with the request
