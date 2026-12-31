@@ -129,7 +129,14 @@ export function parseFile(source: string, file: string, crate: string): ParsedFi
   const list = tokens(source);
   const parsed: ParsedFile = { items: [], testModules: [], aliases: [] };
   const words = (from: number, to: number, into = new Set<string>()) => {
-    for (let i = from; i < to; i++) if (list[i]!.kind === "word") into.add(list[i]!.text);
+    let attribute = 0;
+    for (let i = from; i < to; i++) {
+      const t = list[i]!;
+      if (t.kind === "mark" && t.text === "#" && list[i + 1]?.text === "[") attribute = closing(list, i + 1);
+      if (t.kind === "word") into.add(t.text);
+      // `#[serde(default = "f")]` on a field: a call written as text.
+      else if (t.kind === "text" && i < attribute) for (const w of t.text.match(/\w+/g) ?? []) into.add(w);
+    }
     return into;
   };
 
