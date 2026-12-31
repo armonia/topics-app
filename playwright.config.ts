@@ -1107,6 +1107,7 @@ export default defineConfig({
         // What is centred in a pinned tile, to the half pixel, and the page of an agent under its chat: the app of the Mac
         // is this engine. A spec asked for here and not listed is skipped without a word.
         "**/sidebar-pinned-tiles.spec.ts",
+        "**/sidebar-closed-is-closed.spec.ts",
         "**/agent-page-under-its-chat.spec.ts",
         "**/pane-unsaved-work.spec.ts",
         // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
