@@ -250,7 +250,7 @@ const APP_WORKSPACE_IT = {
   'privacy.showStats.label': 'Statistiche d\u2019uso',
   'privacy.showStats.help': 'I tuoi prompt, i token e il consumo. Spento, il server non li manda a nessun altro.',
   'privacy.showEmail.label': 'Indirizzo email',
-  'privacy.showEmail.help': 'Nasce spento: un indirizzo pubblicato non si ritira piu\u2019.',
+  'privacy.showEmail.help': 'Nasce spento: un indirizzo pubblicato non si ritira più.',
   'privacy.showFollowers.label': 'Follower e seguiti',
   'privacy.showFollowers.help': 'I due contatori e le due liste. Spento, restano visibili solo a te.',
   'privacy.showPresence.label': 'Presenza',

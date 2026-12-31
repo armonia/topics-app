@@ -113,7 +113,7 @@ for (const width of [390, 834, 1440, 3440]) {
 }
 
 // The pictures are taken only when SETTINGS_SHOTS names a folder.
-for (const [width, height] of (process.env.SETTINGS_SHOTS ? [[1440, 1400], [390, 1900]] as const : [])) {
+for (const [width, height] of (process.env.SETTINGS_SHOTS ? [[1440, 1400], [834, 1500], [390, 1900]] as const : [])) {
   test(`SETPAGE-10f: the evidence pictures at ${width}`, async ({ page, context }) => {
     await page.setViewportSize({ width, height });
     await fake(page, context, ["I progetti in colonna tengono la loro forma quando si aprono", "I tuoi messaggi si raggiungono dal bordo destro della chat", "Il consumo è in percentuale della quota"]);

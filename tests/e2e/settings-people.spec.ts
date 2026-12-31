@@ -143,9 +143,9 @@ test("SETPAGE-09b: a licence is pasted, read back as Team, and removed after the
   await expect(current).toContainText("Piano team · 4 posti");
   await expect(page.getByTestId("settings-plan-token")).toHaveCount(0);
   await page.getByTestId("settings-plan-remove").click();
-  const question = page.getByRole("alertdialog");
+  const question = page.getByRole("dialog", { name: "Togli la licenza" });
   await expect(question).toBeVisible();
-  await page.keyboard.press("Enter");
+  await question.getByRole("button", { name: "Conferma" }).click();
   await expect(current).toContainText("Piano gratuito");
   expect(world.calls).toContain("DELETE /api/license");
 });
@@ -258,7 +258,7 @@ for (const width of [390, 834, 1440, 3440]) {
 }
 
 // The pictures are taken only when SETTINGS_SHOTS names a folder.
-for (const [width, height] of (process.env.SETTINGS_SHOTS ? [[1440, 2300], [390, 3000]] as const : [])) {
+for (const [width, height] of (process.env.SETTINGS_SHOTS ? [[1440, 2300], [834, 2300], [390, 3000]] as const : [])) {
   test(`SETPAGE-09j: the evidence pictures at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await fake(page);
