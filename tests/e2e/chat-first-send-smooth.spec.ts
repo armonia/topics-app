@@ -469,7 +469,8 @@ function analyse(frames: Frame[], mutations: Mutation[], draftTabId: string, t0:
   // first token it neither moves nor changes height. Its WIDTH follows its own
   // text (the timer ticking, the phrase rotating, the token count that comes
   // with the first event of the stream), and moves nothing: the line is
-  // left-aligned and nothing sits after it on the row.
+  // left-aligned and nothing sits after it on the row. It rides on the composer
+  // (CHAT-WORK-02), so it is judged against the card, which goes down once.
   const firstToken = frames.findIndex((f) => f.assistantHasText);
   if (firstToken < 0) out.push("loading: the first token never arrived");
   const waiting = frames.slice(0, firstToken < 0 ? frames.length : firstToken).map((f, i) => ({ f, i })).filter(({ f }) => f.indicator);
@@ -481,7 +482,8 @@ function analyse(frames: Frame[], mutations: Mutation[], draftTabId: string, t0:
     const a = drawn[k - 1]!.f.indicator!, b = drawn[k]!.f.indicator!;
     if (Math.abs(a.h - b.h) > TOL) out.push(`${at(drawn[k]!.i)} loading: indicator height ${a.h} -> ${b.h}`);
     if (Math.abs(a.x - b.x) > TOL) out.push(`${at(drawn[k]!.i)} loading: indicator moved ${(b.x - a.x).toFixed(1)}px sideways`);
-    if (Math.abs(a.y - b.y) > TOL) out.push(`${at(drawn[k]!.i)} loading: indicator moved ${(b.y - a.y).toFixed(1)}px`);
+    const cardMoved = (drawn[k]!.f.card?.y ?? 0) - (drawn[k - 1]!.f.card?.y ?? 0);
+    if (Math.abs(b.y - a.y - cardMoved) > TOL) out.push(`${at(drawn[k]!.i)} loading: indicator moved ${(b.y - a.y - cardMoved).toFixed(1)}px on the composer`);
   }
 
   // ── Pinned to the bottom ──────────────────────────────────────────────

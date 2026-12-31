@@ -742,6 +742,13 @@
 :root[data-keyboard-tight] .yields-to-keyboard {
   display: none;
 }
+:root[data-keyboard-tight] .composer-row {
+  flex-wrap: nowrap;
+}
+:root[data-keyboard-tight] .composer-words {
+  order: 0;
+  flex-basis: 0%;
+}
 
 /* PWA viewport - apply safe areas properly */
 @supports (padding: env(safe-area-inset-top)) {

@@ -221,7 +221,7 @@ function AddMenu({
           `align="left"` perché il trigger adesso è il primo elemento della riga.
           restoreFocus=false preserva il comportamento storico di non riprendersi
           il fuoco alla chiusura. */}
-      <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" restoreFocus={false}>
+      <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" restoreFocus={false} shrinks>
         {/* What the message leaves with, first: each row says its value and opens what changes it. */}
         {profile && <ProfileRow testId="composer-model-row" icon={Cpu} label={tr('chat.composer.model')} value={profile.said.model} onClick={() => { setOpen(false); requestAnimationFrame(() => profile.open()); }} className={rowClass} />}
         {profile?.said.effort && <ProfileRow testId="composer-effort-row" icon={Gauge} label={tr('chat.composer.effort')} value={profile.said.effort} departs={profile.said.effortDeparts} onClick={() => { setOpen(false); requestAnimationFrame(() => profile.open('effort')); }} className={rowClass} />}
