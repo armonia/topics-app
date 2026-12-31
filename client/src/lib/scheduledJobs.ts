@@ -6,6 +6,7 @@
  */
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, type JobSchedule } from '../../../shared/schedule';
 import { requestIfChanged } from './apiBase';
+import { jobRequest, type JobCommand } from './automations';
 import { apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
 import type { ScheduledStatus } from '../../../shared/scheduled-cards';
@@ -115,6 +116,16 @@ export const scheduledJobsApi = {
   answerStep: (id: string, runId: string, step: number, answer: 'approve' | 'reject') => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/${answer}`, { method: 'POST', personGesture: true, body: JSON.stringify({ step }) }),
   runs: (id: string, limit = 20) => call<{ runs: JobRun[] }>(`${BASE}/${encodeURIComponent(id)}/runs?limit=${limit}`).then((r) => r.runs),
 };
+
+/** A command on a job of `jarvis-channels`. The mark says the person clicked, which is all the server asks: never `personGesture`, so no signature is asked. */
+export function sendJobCommand(jobId: string, c: JobCommand): Promise<Response> {
+  const { path, method, body } = jobRequest(jobId, c);
+  return apiFetch(path, {
+    method,
+    headers: { 'X-Topics-Action-Origin': 'interface', ...(body ? { 'content-type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+}
 
 export type Preview = { ok: true; at: Date[] } | { ok: false; error: string };
 
