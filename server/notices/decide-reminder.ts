@@ -10,7 +10,7 @@ import { projectIdForPath } from "../../shared/board-base";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { readMutedProjects } from "../lib/muted-projects";
 import { quietSkip } from "../lib/quiet-mode";
-import { isTopicSilenced, type SilenceableTopic } from "../push-triggers";
+import { isTopicSilenced } from "../push-triggers";
 import { readNoticePreference } from "./preferences";
 import { routeNotice } from "./routing";
 
@@ -25,7 +25,7 @@ export interface DecideReminderDeps {
   now?: () => number;
   /** `openQuestions` of the attention store. */
   questions: () => { subject: string; askedAt: string }[];
-  topicOf: (topicId: string) => SilenceableTopic | null | undefined;
+  topicOf: (topicId: string) => Parameters<typeof isTopicSilenced>[0];
   sendToPerson: (personId: string, message: OutboundMessage) => unknown;
 }
 

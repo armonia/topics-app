@@ -15,8 +15,7 @@ import {
   resetAttentionStore, setCard, setClosed, turnStarted,
 } from "../attention/store";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
-import type { SilenceableTopic } from "../push-triggers";
-import { ringOpenDecisions } from "./decide-reminder";
+import { ringOpenDecisions, type DecideReminderDeps } from "./decide-reminder";
 import { noticePersonOf, readNoticePreference, writeNoticePreference } from "./preferences";
 import { DEFAULT_NOTICE_PREFERENCE, type NoticePreference } from "./routing";
 
@@ -30,7 +29,7 @@ let clock = T0;
 let start = T0;
 let pushes = 0;
 let rings: { at: number; frame: Record<string, unknown> }[] = [];
-let topics: Record<string, SilenceableTopic> = {};
+let topics: Record<string, NonNullable<ReturnType<DecideReminderDeps["topicOf"]>>> = {};
 
 function wire(): void {
   configureAttentionStore({
