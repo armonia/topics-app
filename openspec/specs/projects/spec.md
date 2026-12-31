@@ -374,6 +374,35 @@ Un riferimento a una cartella SPARITA NON SHALL far fallire la scrittura: non
 aggiunge nessuna radice, e rifiutarlo bloccherebbe la sincronizzazione di un
 dispositivo per una fotografia vecchia.
 
+La cartella di Topics (`~/.topics`) e quella di Claude (`~/.claude`) contengono
+chiavi: in sé NON SHALL mai essere una radice, qualunque discorso o progetto vi
+sia stato aperto sopra, archiviato o no. Una cartella che vi sta DENTRO e che è
+registrata per suo conto — una copia di lavoro, la cartella di un agente — SHALL
+restare apribile.
+
+I file con cui Topics e gli agenti si presentano (il gettone del server, quello
+degli agganci, le credenziali di Claude e di git, le chiavi private di SSH) NON
+SHALL aprirsi dalle porte dei file, dovunque stiano e comunque siano scritti in
+maiuscolo o minuscolo. I file che un progetto tiene per sé, come il suo `.env`,
+restano della persona.
+
+Un collegamento dentro le cartelle dei media SHALL essere seguito solo se porta
+alla copia nello stesso posto o dentro un progetto conosciuto, con la stessa
+regola per ogni porta: `/api/media`, `/media/`, `/uploads/` e le immagini messe
+dentro un documento.
+
+**Limite noto.** Una cartella già accettata che DOPO diventa un collegamento, per
+esempio cambiando ramo git, viene seguita: la radice è il percorso vero del
+momento in cui si legge. Chi può farlo scrive già in quel progetto.
+
+#### Scenario: un discorso archiviato aperto sulla cartella delle chiavi
+- **GIVEN** un discorso archiviato su `~/.claude` o su `~/.topics`, e un altro su una cartella al suo interno
+- **THEN** i file della prima SHALL essere rifiutati e quelli della seconda SHALL aprirsi, tranne le credenziali
+
+#### Scenario: un'immagine di un documento passa da un collegamento
+- **GIVEN** un collegamento nelle cartelle dei media che porta a una cartella qualunque del disco
+- **THEN** l'immagine NON SHALL entrare nel documento
+
 #### Scenario: un dispositivo appaiato registra la cartella delle chiavi
 - **GIVEN** un percorso fuori da ogni progetto conosciuto
 - **THEN** SHALL essere rifiutato, e il file dentro quella cartella SHALL restare irraggiungibile
