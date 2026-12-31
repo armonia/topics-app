@@ -168,7 +168,7 @@ impl DeliverySources for Sweeps {
         self.desk.delivery_ref(task).map(|found| DeliveredBranch { repo: found.repo_path, branch: found.branch })
     }
     fn main_ref(&self, repo: &str) -> Option<String> {
-        Some(trees::resolve_main_ref(Path::new(repo)).to_string())
+        Some(trees::resolve_main_ref(Path::new(repo)))
     }
     fn own_commit(&self, repo: &str, branch: &str, main_ref: &str) -> Option<OwnCommit> {
         let options = trees::OwnCommitsOptions { main_ref, ..Default::default() };

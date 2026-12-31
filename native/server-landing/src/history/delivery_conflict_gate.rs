@@ -44,7 +44,7 @@ pub fn conflict_refusal_for_branch(runner: &dyn Runner, text: &dyn LandText, rep
         card.and_then(|c| c.db.query_row(known, [sha], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok().flatten())
     };
     let who = changed_by(runner, repo, &main, commit, &files, &delivered);
-    let message = conflict_instructions(&Instructions { files: &files, who: &who, new_branch: None, node: true });
+    let message = conflict_instructions(&Instructions { files: &files, who: &who, new_branch: None, node: true, work: Some(&work) });
     match card.map(|card| take_round(card, commit)) {
         // Past the cap, or a round that could not be counted: never an uncounted send-back.
         Some(Ok(false) | Err(_)) => None,

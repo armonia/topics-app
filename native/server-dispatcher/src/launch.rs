@@ -430,7 +430,8 @@ impl Engine {
         }
 
         let mut carried: Option<CarriedWorktree> = None;
-        let base_branch = text(&task, "baseBranch").unwrap_or("main").to_string();
+        let work_branch = topics_server_core::work_branch::of(std::path::Path::new(&resolved.path));
+        let base_branch = text(&task, "baseBranch").unwrap_or(&work_branch).to_string();
         if reuse.is_none() && agent_cwd.is_none() && flag(&settings, "useWorktree") {
             let store_id = resolved.project_store_id.as_deref().filter(|s| !s.is_empty());
             let Some(store_id) = store_id.filter(|_| ports.has_worktrees()) else {
@@ -444,6 +445,7 @@ impl Engine {
                 task_id,
                 project_store_id: store_id,
                 base_branch: text(&task, "baseBranch"),
+                work_branch: &work_branch,
                 published_only: support::is_mirror_card(Some(&task)),
                 landing_state: task.get("landingState").and_then(Value::as_str),
                 land_intent: text(&task, "landIntent"),

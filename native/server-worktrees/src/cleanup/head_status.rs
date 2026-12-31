@@ -27,7 +27,7 @@ pub fn head_status_of_checkout(ports: &dyn WorktreePorts, path: &Path, branch: O
         return BranchState::Unmerged;
     }
     if let Some(branch) = branch.filter(|b| !b.is_empty() && mode != Mode::Detached && head_is_on_branch(path, b)) {
-        match branch_status_from_repo(repo, Some(branch), &crate::branches::integration_branch(repo)) {
+        match branch_status_from_repo(repo, Some(branch), &topics_server_core::work_branch::of(repo)) {
             BranchStatus::Gone => {}
             BranchStatus::Merged => return BranchState::Merged,
             BranchStatus::Unmerged => return BranchState::Unmerged,

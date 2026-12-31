@@ -39,9 +39,11 @@ fn ref_name(name: &str) -> String {
     }
 }
 
-pub fn resolve_main_ref(repo: &Path) -> &'static str {
-    let published = git(repo, &["rev-parse", "--verify", "--quiet", "origin/main^{commit}"]).ok();
-    if published && !unrelated_origin(repo, "main") { "origin/main" } else { "main" }
+pub fn resolve_main_ref(repo: &Path) -> String {
+    let work = topics_server_core::work_branch::of(repo);
+    let remote = format!("origin/{work}");
+    let published = git(repo, &["rev-parse", "--verify", "--quiet", &format!("{remote}^{{commit}}")]).ok();
+    if published && !unrelated_origin(repo, &work) { remote } else { work }
 }
 
 /// Is `commit` in the history of `reference`? `None` when git cannot tell.

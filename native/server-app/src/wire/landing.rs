@@ -706,7 +706,7 @@ impl RepoReads for LandingHost {
         status_of(trees::commit_status_from_repo(self, Path::new(repo), Some(commit), main_ref))
     }
     fn branch_is_merged(&self, repo: &str, branch: &str) -> bool {
-        trees::branch_status_from_repo(Path::new(repo), Some(branch), &trees::integration_branch(Path::new(repo))) == trees::BranchStatus::Merged
+        trees::branch_status_from_repo(Path::new(repo), Some(branch), &topics_server_core::work_branch::of(Path::new(repo))) == trees::BranchStatus::Merged
     }
     fn branch_exists(&self, repo: &str, branch: &str) -> bool {
         trees::branch_exists_in_repo(Path::new(repo), Some(branch))

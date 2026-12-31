@@ -643,7 +643,7 @@ impl GcRunner {
 }
 
 fn branch_state(repo: &Path, branch: &str) -> BranchState {
-    state_of(branch_status_from_repo(repo, Some(branch), &crate::branches::integration_branch(repo)))
+    state_of(branch_status_from_repo(repo, Some(branch), &topics_server_core::work_branch::of(repo)))
 }
 
 fn state_of(status: BranchStatus) -> BranchState {

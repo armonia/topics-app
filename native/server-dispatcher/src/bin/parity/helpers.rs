@@ -419,6 +419,7 @@ async fn carry(name: &str, a: &Value) -> Answer {
                 task_id: t(a, "taskId"),
                 project_store_id: t(a, "projectStoreId"),
                 base_branch: s(a, "baseBranch"),
+                work_branch: "main",
                 published_only: b(a, "publishedOnly"),
                 landing_state: s(a, "landingState"),
                 land_intent: s(a, "landIntent"),
