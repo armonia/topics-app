@@ -758,6 +758,8 @@ export default defineConfig({
         "**/sidebar-row-anatomy.spec.ts",
         // The files of a project as rows, at 1440 and with a finger at 390: the desktop shell and the phone are WebKit.
         "**/sidebar-open-files.spec.ts",
+        // A page of a project clicked by a device that never opened it: the desktop shell and the phone are WebKit.
+        "**/sidebar-page-cold.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
         // Drafts live in browser storage and are read back after a reload: the engine that ships.

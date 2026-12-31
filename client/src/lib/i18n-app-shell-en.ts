@@ -414,6 +414,7 @@ const APP_SHELL_EN = {
   'app.closeArchives': 'Closing a tab archives it',
   'app.closeArchives.hint': 'Off: a closed tab stays listed, without a background',
   'app.pinnedClosable': 'Pinned tabs can be closed',
+  'app.pageGone': 'This page is gone',
   'app.pinnedClosed': 'It is pinned: unpin it to close it',
   'app.tabsPosition.topHint': 'In the top bar; pinned and closed ones stay at the side',
   'stepper.decrease': 'Decrease {name}',
