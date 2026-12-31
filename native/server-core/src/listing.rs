@@ -1,7 +1,7 @@
 //! The files under a folder with their dates, read once for the readers that ask together.
 //!
 //! Two censuses of the sessions Topics did not start run every ten seconds each, and each
-//! asked the date of ten thousand transcripts: 6% of a processor, half of it the same
+//! asked the date of ten thousand transcripts: 5% of a processor, half of it the same
 //! answer read again (31/12).
 
 use std::collections::BTreeMap;

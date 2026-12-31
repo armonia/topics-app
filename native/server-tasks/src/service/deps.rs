@@ -185,7 +185,7 @@ impl<'a> Look<'a> {
 
     /// Reads these cards and the chain below them a level at a time. Asked one card
     /// at a time, the same facts were three queries for every open card of a board,
-    /// at every read of it (a tenth of all the server's work, 31/12). What is not
+    /// at every read of it (2 to 6% of a processor, 31/12). What is not
     /// gathered is still read when it is asked for.
     fn gather(&mut self, mut ids: Vec<String>) -> Result<()> {
         while !ids.is_empty() {
