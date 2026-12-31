@@ -14,6 +14,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useIdentityPresence } from '../../hooks/useIdentityPresence';
 import { useT } from '../../hooks/useT';
+import { PressArea } from '../../ui/primitives/Bare';
 import { IdentitySection } from './IdentitySection';
 import { OrgProjectsSection } from './OrgProjectsSection';
 
@@ -60,10 +61,10 @@ export function OrganizationPage({ onBack }: { onBack: () => void }) {
   const online = useMemo(() => new Set(orgs.flatMap((o) => o.people.filter((p) => p.presente).map((p) => p.id))), [orgs]);
   return (
     <>
-    <button type="button" onClick={onBack} data-testid="organization-back" className="mb-3 inline-flex items-center gap-1.5 text-compact text-app-text-secondary hover:text-primary coarse:min-h-11">
+    <PressArea onClick={onBack} data-testid="organization-back" className="mb-3 inline-flex items-center gap-1.5 text-compact text-app-text-secondary hover:text-primary coarse:min-h-11">
       <ArrowLeft size={13} />
       {t('profile.back')}
-    </button>
+    </PressArea>
     <Page
       testid="settings-page-organization"
       titleKey="settings.page.organization.title"

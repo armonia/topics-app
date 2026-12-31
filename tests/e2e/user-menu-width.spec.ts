@@ -7,7 +7,7 @@
  * left it to the place that took it in: two presses from the open menu, and by
  * name from the page's search and from ⌘K.
  *
- * @covers MENU-01, USERMENU-01, SETPAGE-08
+ * @covers MENU-01, USERMENU-01, USERMENU-09, SETPAGE-08
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -58,7 +58,7 @@ const ROWS = ["topics-menu-settings-row", "menu-system-status", "profile-menu-de
 
 for (const scheme of ["light", "dark"] as const) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 3440, height: 1440 }]) {
-    test(`MENU-01: ${viewport.width} px, ${scheme}: from the card's left edge to its right edge, whatever the column`, async ({ page }) => {
+    test(`MENU-01i: ${viewport.width} px, ${scheme}: from the card's left edge to its right edge, whatever the column`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize(viewport);
       // 400 is where the column stops: 420 is asked for, and clamped, as a drag past the end is.
@@ -76,7 +76,7 @@ for (const scheme of ["light", "dark"] as const) {
   }
 }
 
-test("MENU-01: the open menu follows the column while it is dragged", async ({ page }) => {
+test("MENU-01j: the open menu follows the column while it is dragged", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await goToApp(page);
   await setSidebarWidth(page, 256);
@@ -87,7 +87,7 @@ test("MENU-01: the open menu follows the column while it is dragged", async ({ p
   await expectAcross(card, menu);
 });
 
-test("MENU-01: the box of the system notices stands on its line the same way", async ({ page }) => {
+test("MENU-01k: the box of the system notices stands on its line the same way", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await fakeTauriShell(page, () => async (cmd: string) => {
     if (cmd !== "server_notice") throw new Error(`unmocked command: ${cmd}`);
@@ -101,7 +101,7 @@ test("MENU-01: the box of the system notices stands on its line the same way", a
   }
 });
 
-test("USERMENU-01: at 834 px the same menu, inside the window", async ({ page }) => {
+test("USERMENU-01b: at 834 px the same menu, inside the window", async ({ page }) => {
   await page.setViewportSize({ width: 834, height: 1112 });
   await goToApp(page);
   await setSidebarWidth(page, 256);
@@ -111,7 +111,7 @@ test("USERMENU-01: at 834 px the same menu, inside the window", async ({ page })
   expect(await rowsOf(menu)).toEqual(ROWS);
 });
 
-test("USERMENU-09: on the phone the same rows, as wide as the sheet, each big enough for a finger", async ({ page }) => {
+test("USERMENU-09c: on the phone the same rows, as wide as the sheet, each big enough for a finger", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await goToApp(page);
   await (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu").click();
@@ -133,7 +133,7 @@ test("USERMENU-09: on the phone the same rows, as wide as the sheet, each big en
   await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "index");
 });
 
-test("USERMENU-01: a row says one fact at its end, or none", async ({ page }) => {
+test("USERMENU-01c: a row says one fact at its end, or none", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route("**/api/system/agents-health*", (r) => r.fulfill(json({
     problems: [
@@ -167,7 +167,7 @@ const MOVED: ReadonlyArray<{ was: string; press: [string, string]; search: [stri
 ];
 
 for (const { was, press, search, palette, there } of MOVED) {
-  test(`USERMENU-01: «${was}» is two presses from the open menu, and found by name`, async ({ page }) => {
+  test(`USERMENU-01d: «${was}» is two presses from the open menu, and found by name`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await stubIdentity(page, {
       orgs: [{ id: "o1", name: "Gruppo 1" }],
@@ -198,7 +198,7 @@ for (const { was, press, search, palette, there } of MOVED) {
   });
 }
 
-test("USERMENU-09: who asks to be your friend is said on your row, and the press opens the answer", async ({ page }) => {
+test("USERMENU-09d: who asks to be your friend is said on your row, and the press opens the answer", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await stubIdentity(page, { orgs: [], members: [], people: [{ id: "io", displayName: "Utente Locale", isMe: true }], friends: [] });
   await page.route("**/api/friendships", (r) => r.fulfill(json({

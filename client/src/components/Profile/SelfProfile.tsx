@@ -3,6 +3,7 @@ import { Building2, Globe2, ShieldCheck, UserPlus, Users } from 'lucide-react';
 import { useT } from '@/hooks/useT';
 import type { PersonSummary } from '@/lib/api';
 import { ProfileHeader, ProfileTopicsStats } from './ProfileHeader';
+import { PressArea } from '../../ui/primitives/Bare';
 import { ProfileDropdown } from './ProfileDropdown';
 import { PeopleList } from './PeopleList';
 import { FriendsTab } from './FriendsTab';
@@ -127,16 +128,15 @@ export function SelfProfile({ open, onOpen, onOpenOrganizations }: {
         afterCounters={
           <>
             <span className="text-app-text-tertiary">·</span>
-            <button type="button" onClick={toggle('friends')} aria-expanded={open === 'friends'} data-testid="profile-friends-open" className={DOOR}>
+            <PressArea onClick={toggle('friends')} aria-expanded={open === 'friends'} data-testid="profile-friends-open" className={DOOR}>
               <Users size={13} />
               {t('profile.friend.mine')}
-            </button>
-            <button type="button" onClick={onOpenOrganizations} data-testid="profile-organizations-open" className={DOOR}>
+            </PressArea>
+            <PressArea onClick={onOpenOrganizations} data-testid="profile-organizations-open" className={DOOR}>
               <Building2 size={13} />
               {t('profile.organizations')}
-            </button>
-            <button
-              type="button"
+            </PressArea>
+            <PressArea
               onClick={toggle('people')}
               aria-expanded={open === 'people'}
               data-testid="profile-people-open"
@@ -144,7 +144,7 @@ export function SelfProfile({ open, onOpen, onOpenOrganizations }: {
             >
               <UserPlus size={13} />
               {t('profile.people')}
-            </button>
+            </PressArea>
           </>
         }
         actions={

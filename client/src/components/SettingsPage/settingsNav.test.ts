@@ -48,7 +48,7 @@ describe('SETPAGE-02: the search finds a setting by what the person wants', () =
     expect(first.word).toBeNull();
   });
 
-  test('SETPAGE-08: what lives in another page is found too, and says where it is', () => {
+  test('SETPAGE-02h: what lives in another page is found too, and says where it is', () => {
     expect(searchSettings('amici', it)[0]).toMatchObject({ id: 'friends', section: null, where: 'Profilo' });
     expect(searchSettings('membri', it)[0]).toMatchObject({ id: 'organizations', word: 'membri' });
   });
