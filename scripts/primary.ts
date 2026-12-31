@@ -25,6 +25,11 @@
  * its nodes to answer before it writes; when the nodes are gone for good, this
  * ends the wait by hand (`POST /__daemon/primary-release`). Exit 0 released,
  * 1 not waiting.
+ *
+ * The Rust server takes these commands only with the person's signature, which
+ * this script cannot make: the refusal says so, and the Topics app does them
+ * (tray, "Nodo principale"; the banner for the wait). `claim` first prints how
+ * old the copy is and what it lacks (`POST /__daemon/primary-claim-preview`).
  */
 import { readState } from "./lib/state/daemon-state";
 
@@ -41,31 +46,44 @@ if (!state) {
   process.exit(1);
 }
 
-let res: Response | null = null;
-let lastError = "";
-// The server answers TLS or plain HTTP depending on its certificates, as `server-watch.sh` tries.
-for (const scheme of ["https", "http"]) {
-  try {
-    res = await fetch(`${scheme}://127.0.0.1:${state.port}/__daemon/primary-${command}`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${state.token}`, "content-type": "application/json" },
-      body: JSON.stringify(command === "switch"
-        ? { machine, ...(Number.isFinite(minutes) ? { drainTimeoutMs: minutes * 60_000 } : {}) }
-        : command === "claim" ? { force: [machine, ...rest].includes("--force") } : {}),
-      tls: { rejectUnauthorized: false },
-    } as RequestInit);
-    break;
-  } catch (err) {
-    lastError = err instanceof Error ? err.message : String(err);
+async function post(path: string, body: unknown): Promise<Response> {
+  let lastError = "";
+  // The server answers TLS or plain HTTP depending on its certificates, as `server-watch.sh` tries.
+  for (const scheme of ["https", "http"]) {
+    try {
+      return await fetch(`${scheme}://127.0.0.1:${state!.port}/__daemon/${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${state!.token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+        tls: { rejectUnauthorized: false },
+      } as RequestInit);
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
   }
-}
-if (!res) {
   console.error(`the server did not answer: ${lastError}`);
   process.exit(1);
 }
+
+if (command === "claim") {
+  // What the copy would bring, before it is taken. A server without the preview answers something else.
+  const preview = await (await post("primary-claim-preview", {})).json().catch(() => null) as Record<string, unknown> | null;
+  if (preview?.outcome === "preview") {
+    console.log(`newest write in the copy: ${preview.newestWrite ?? "unknown"}${preview.stale ? " (more than a day old)" : ""}`);
+    console.log(`not in the copy: ${(preview.notInTheCopy as string[]).join(", ")}`);
+    if (preview.warning) console.log(`warning: ${preview.warning}`);
+  }
+}
+const res = await post(`primary-${command}`, command === "switch"
+  ? { machine, ...(Number.isFinite(minutes) ? { drainTimeoutMs: minutes * 60_000 } : {}) }
+  : command === "claim" ? { force: [machine, ...rest].includes("--force") } : {});
 const report = await res.json().catch(() => null) as Record<string, unknown> | null;
 if (!report) {
   console.error(`unreadable answer, HTTP ${res.status}`);
+  process.exit(1);
+}
+if (report.code === "person_only") {
+  console.error(`refused: ${report.error}\nThis takes your signature: do it from the Topics app on this computer.`);
   process.exit(1);
 }
 if (command === "reclaim") {

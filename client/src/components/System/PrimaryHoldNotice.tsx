@@ -30,6 +30,7 @@ export function PrimaryHoldNotice() {
     const outcome = await releasePrimaryHold();
     setBusy(false);
     if (outcome === 'localOnly') setError(tr('app.primaryHold.error.localOnly'));
+    else if (outcome === 'personOnly') setError(tr('app.primaryHold.error.personOnly'));
     else if (outcome === 'failed') setError(tr('app.primaryHold.error.failed'));
   };
 

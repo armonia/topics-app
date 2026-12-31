@@ -68,6 +68,7 @@ const APP_SHELL_EN = {
   'app.primaryHold.confirmTitle': 'Write anyway?',
   'app.primaryHold.confirmBody': 'If another node took over while this one was off, what is written here will be lost.',
   'app.primaryHold.error.localOnly': 'This can only be done from the computer itself.',
+  'app.primaryHold.error.personOnly': 'This takes your signature: confirm it from the Topics app or with your passkey.',
   'app.primaryHold.error.failed': 'Could not unlock writes: try again.',
   'app.showArchived': 'Show archived',
   'app.viewGroup': 'View',

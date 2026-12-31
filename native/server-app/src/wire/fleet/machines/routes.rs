@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value};
 use topics_server_core::{js, Ctx, Reply, Role};
 use topics_server_fleet::api::machine::{Machine, StoreError};
 use topics_server_fleet::api::nodes::{Choice, NodeCallError, NodeFailureReason};
+use topics_server_fleet::api::primary::PRIMARY_HOLD_RELEASE_PATH;
 use topics_server_fleet::machine::inputs::{normalize_repository_key, offload_config_is_valid, parse_policy_shape, query_value, url_host};
 use topics_server_fleet::machine::metrics::read_local_metrics;
 use topics_server_fleet::machine::providers::{self, match_server, Whereabouts};
@@ -752,13 +753,17 @@ async fn primary_hold(Extension(m): St, ctx: Ctx, method: Method, body: Bytes) -
 
 /// Ended only from this computer, as the approval of a pairing is: never the
 /// tunnel, never a guest.
-async fn primary_hold_release(Extension(m): St, ctx: Ctx, method: Method) -> Response {
+async fn primary_hold_release(Extension(m): St, ctx: Ctx, method: Method, headers: HeaderMap, body: Bytes) -> Response {
     if method != Method::POST {
         return not_found();
     }
     let local = ctx.caller.is_loopback() && !ctx.caller.via_tunnel;
     if !local || ctx.caller.role == Some(Role::Guest) {
         return coded(403, "local_session_required", "the wait for the nodes is ended only from this computer");
+    }
+    let Some(app) = m.app.upgrade() else { return internal("the server is stopping") };
+    if let Some(refusal) = crate::wire::person_signed(app, PRIMARY_HOLD_RELEASE_PATH, headers, body.to_vec()).await {
+        return answer(403, refusal);
     }
     if !m.hold.release_by_hand() {
         return coded(409, "not_waiting", "this server is not waiting for its nodes");

@@ -121,10 +121,15 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
         (&Method::GET, "/__daemon/background-browser") => background_browser(&control.app),
         (&Method::GET, "/__daemon/idle") => idle(&control).await,
         (&Method::POST, "/__daemon/restart-when-idle") => restart_when_idle(&control).await,
-        (&Method::POST, "/__daemon/primary-reclaim") => primary_reclaim(&control).await,
-        (&Method::POST, "/__daemon/primary-release") => primary_release(&control.app),
-        (&Method::POST, "/__daemon/primary-claim") => primary_claim(&control, req).await,
-        (&Method::POST, "/__daemon/primary-switch") => primary_switch(&control, req).await,
+        (&Method::POST, "/__daemon/primary-reclaim") => by_the_person(&control, "/__daemon/primary-reclaim", req).await,
+        (&Method::POST, "/__daemon/primary-release") => by_the_person(&control, "/__daemon/primary-release", req).await,
+        (&Method::POST, "/__daemon/primary-claim") => by_the_person(&control, "/__daemon/primary-claim", req).await,
+        // Restores the replica aside and says how old it is: nothing changes, so no signature.
+        (&Method::POST, "/__daemon/primary-claim-preview") => {
+            let (status, answer) = topics_server_app::wire::primary_claim_preview(control.app.clone()).await;
+            reply(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), answer)
+        }
+        (&Method::POST, "/__daemon/primary-switch") => by_the_person(&control, "/__daemon/primary-switch", req).await,
         (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,
         _ => next.run(req).await,
     }
@@ -172,19 +177,23 @@ async fn restart_when_idle(control: &Control) -> Response<Body> {
     reply(StatusCode::ACCEPTED, body)
 }
 
-/// `handlePrimarySwitch`: hands the primary to a paired node.
-async fn primary_switch(control: &Control, req: Request<Body>) -> Response<Body> {
-    let body = axum::body::to_bytes(req.into_body(), 64 * 1024).await.ok();
-    let body = body.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let (status, answer) = topics_server_app::wire::primary_switch(control.app.clone(), body).await;
-    reply(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), answer)
-}
-
-/// `handlePrimaryClaimRequest`: takes the primary from a computer that is gone.
-async fn primary_claim(control: &Control, req: Request<Body>) -> Response<Body> {
-    let body = axum::body::to_bytes(req.into_body(), 64 * 1024).await.ok();
-    let body = body.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let (status, answer) = topics_server_app::wire::primary_claim(control.app.clone(), body).await;
+/// The four commands that move the primary: the token of the state file says the
+/// caller is on this computer, the signature that it is the person.
+async fn by_the_person(control: &Control, target: &'static str, req: Request<Body>) -> Response<Body> {
+    // The token was judged already, as the way in; left here it would read as an agent's credential.
+    let mut headers = req.headers().clone();
+    headers.remove(header::AUTHORIZATION);
+    let body = axum::body::to_bytes(req.into_body(), 64 * 1024).await.unwrap_or_default();
+    if let Some(refusal) = topics_server_app::wire::person_signed(control.app.clone(), target, headers, body.to_vec()).await {
+        return reply(StatusCode::FORBIDDEN, refusal);
+    }
+    let body = serde_json::from_slice(&body).unwrap_or_default();
+    let (status, answer) = match target {
+        "/__daemon/primary-reclaim" => return primary_reclaim(control).await,
+        "/__daemon/primary-release" => return primary_release(&control.app),
+        "/__daemon/primary-claim" => topics_server_app::wire::primary_claim(control.app.clone(), body).await,
+        _ => topics_server_app::wire::primary_switch(control.app.clone(), body).await,
+    };
     reply(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), answer)
 }
 
