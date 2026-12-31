@@ -58,7 +58,7 @@ fn fingerprint(status: &Value) -> u64 {
 }
 
 /// `.git/` of a repository, or the folder a worktree's `.git` file points at.
-fn git_dir(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn git_dir(dir: &Path) -> Option<PathBuf> {
     let dot = dir.join(".git");
     if dot.is_dir() {
         return Some(dot);
@@ -213,7 +213,7 @@ impl Watchers {
             Ok(watcher) => {
                 let weak = Arc::downgrade(self);
                 let root = dir.to_path_buf();
-                std::thread::spawn(move || debounce(&weak, &root, &changes));
+                std::thread::Builder::new().name("git-changes".into()).spawn(move || debounce(&weak, &root, &changes)).expect("a thread starts");
                 let unused = self.lock().watched.insert(dir.to_path_buf(), watcher);
                 // Outside the lock: a watcher's callback takes it.
                 drop(unused);

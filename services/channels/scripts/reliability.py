@@ -4,7 +4,7 @@
 Per gli ultimi N giorni, per canale e per proprietario/ospiti: messaggi chiusi senza nessun invio, tempo alla prima
 risposta, turni che hanno tenuto ferma la chat oltre 15 minuti, turni falliti, invii falliti.
 `--thresholds` esce 1 se: risposta mancante al proprietario > 2%, p90 della prima risposta al proprietario > 10 min,
-un turno di chat fermo oltre 30 min nelle ultime 24 h, e sulla consegna delle ultime 24 h: un messaggio perso in uscita,
+un turno di chat che per oltre 30 min non manda nessun messaggio alla persona (ultime 24 h), e sulla consegna delle ultime 24 h: un messaggio perso in uscita,
 un messaggio WhatsApp senza ricevuta di consegna dopo un'ora, eventi Discord arrivati più volte (sessioni del gateway
 rimaste vive: 20 messaggi o più), una conversazione ferma sull'ultimo messaggio del proprietario (non una presa d'atto),
 una promessa aperta senza seguito, un lavoro annunciato e non registrato.
@@ -38,6 +38,7 @@ CLOSE_MARKS = ("testo_finale_privato", "ospite_senza_risposta", "risposta_in_str
                "bg_staccato_non_letto", "bg_non_letto", "risposta_a_voce", "voce_non_riuscita", "invito_privato",
                "ripresa_fallita", "scaduto_dopo_invio", "quota:in_attesa", "quota:lasciato", "richiesta_a_jarvis",
                "richiesta_al_proprietario", "richiesta_senza_novita")
+LATE_MARKS = ("bg_non_letto", "bg_staccato_non_letto")
 
 
 def connect(path):
@@ -92,6 +93,7 @@ def load(db_path, cfg_path):
 
     out = defaultdict(list)  # id del turno -> righe outbox
     outbox_failed = []
+    conversation_sends = defaultdict(list)  # (chat, thread) -> when a message reached the person, whatever sent it
     orphans = []  # `manda:` senza id (JARVIS_TURN_ID assente): si attribuiscono dopo, per chat e ora
     for r in db.execute("SELECT id, channel, chat, thread, origin, status, created, sent_at, error FROM outbox"):
         r = dict(r)
@@ -101,6 +103,8 @@ def load(db_path, cfg_path):
         r["delivered"] = r["status"] == "sent" or (r["status"] == "revocato" and "già nella chat" in (r["error"] or ""))
         if r["status"] in ("failed", "cancelled"):
             outbox_failed.append(r)
+        if r["delivered"] and r["origin"] != "revoca":
+            conversation_sends[(r["chat"], r["thread"] or "")].append(r["at"])
         kind, _, rest = r["origin"].partition(":")
         if kind in REPLY_PREFIXES + ("conferma",):
             tid = rest.split(":")[0]
@@ -118,7 +122,7 @@ def load(db_path, cfg_path):
             logs[int(m.group(1))].append((t, what, detail))
         elif what in ("attesa_detta", "fermato_dal_proprietario"):
             key_logs[detail].append((t, what))
-    return turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans
+    return turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans, conversation_sends
 
 
 def classify(t, owner_discord):
@@ -140,7 +144,7 @@ def classify(t, owner_discord):
 def analyse(args):
     now = int(time.time() * 1000)
     since = now - args.days * 86_400_000
-    turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans = load(args.db, args.config)
+    turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans, conversation_sends = load(args.db, args.config)
 
     for t in turns.values():
         t["kind"], t["role"] = classify(t, owner_discord)
@@ -245,7 +249,10 @@ def analyse(args):
 
     def close_of(tid):
         t = turns[tid]
-        xs = [x for x, what, _ in logs.get(tid, []) if what in CLOSE_MARKS or what.startswith("annullato:")]
+        marks = [(x, what) for x, what, _ in logs.get(tid, []) if what in CLOSE_MARKS or what.startswith("annullato:")]
+        # a later round writes a failed read of the launches under the same turn id, hours after the chat was freed:
+        # it dates the close only when the turn left no other mark
+        xs = [x for x, what in marks if what not in LATE_MARKS] or [x for x, _ in marks]
         xs += [r["created"] for r in out.get(tid, []) if r["kind"] == "turno"]
         nxt = next((x for x in by_key[t["key"]] if x["id"] > tid and x["status"] != "unito"), None)
         lim = nxt["arrival"] if nxt else now
@@ -300,6 +307,12 @@ def analyse(args):
 
     window = [t for t in turns.values() if t["arrival"] >= since]
     orphans_since = [r for r in orphans if r["created"] >= since]
+
+    def longest_silence(t, end):
+        """The longest stretch of the turn, from arrival to end, in which the person received nothing."""
+        sends = conversation_sends.get((t["chat"], t["thread"] or ""), []) + sent_times(t["id"])
+        marks = [t["arrival"], *sorted(x for x in sends if t["arrival"] < x < end), end]
+        return max(b - a for a, b in zip(marks, marks[1:]))
 
     # ---- 1-2: senza risposta e prima risposta, per canale e ruolo
     groups = defaultdict(lambda: {"chiusi": 0, "senza": [], "lat": [], "aperti": 0})
@@ -410,14 +423,15 @@ def analyse(args):
     miss = len(o["senza"]) / o["chiusi"] if o["chiusi"] else 0
     p90 = pct(o["lat"], .9) or 0
     day = now - 86_400_000
-    recent = [x for x in chat_long if x[1] > 30 * MIN and x[3] >= day]
+    # a long turn that keeps writing is working, not stuck: what counts is how long the person heard nothing
+    recent = [x for x in chat_long if x[3] >= day and longest_silence(x[0], x[3]) > 30 * MIN]
     bad = []
     if miss > 0.02:
         bad.append(("risposta_mancante", f"risposta mancante al proprietario {100 * miss:.1f}% > 2%"))
     if p90 > 10 * MIN:
         bad.append(("p90_prima_risposta", f"p90 prima risposta al proprietario {fmt_min(p90)} > 10m"))
     if recent:
-        bad.append(("turno_fermo", f"{len(recent)} turni di chat pending oltre 30 min nelle ultime 24 h ({', '.join(str(x[0]['id']) for x in recent[:8])})"))
+        bad.append(("turno_fermo", f"{len(recent)} turni di chat senza un messaggio alla persona per oltre 30 min nelle ultime 24 h ({', '.join(str(x[0]['id']) for x in recent[:8])})"))
     for label, ids in delivery_last_day(args.db, now):
         refs = f" ({', '.join(map(str, ids[:8]))})" if ids else ""
         print(f"{label}: {len(ids)}{refs}")
@@ -447,7 +461,7 @@ BOARD_FINGERPRINT = "channel-reliability:"
 BOARD_TITLES = {
     "risposta_mancante": "Canali: troppi messaggi del proprietario senza risposta",
     "p90_prima_risposta": "Canali: la prima risposta al proprietario è lenta",
-    "turno_fermo": "Canali: un turno di chat è fermo da oltre 30 minuti",
+    "turno_fermo": "Canali: una chat è rimasta senza messaggi per oltre 30 minuti",
     "senza_risposta": "Canali: una conversazione è ferma sull'ultimo messaggio del proprietario",
     "promessa_senza_seguito": "Canali: una promessa fatta in chat non ha avuto seguito",
     "lavoro_non_seguito": "Canali: un lavoro annunciato in chat non è stato seguito",

@@ -66,7 +66,7 @@ impl SideHost for Side {
 
 /// One thread: a pass at boot, then every six hours.
 pub(super) fn start(app: Arc<App>, handle: Handle) {
-    std::thread::spawn(move || {
+    std::thread::Builder::new().name("transcripts".into()).spawn(move || {
         let side = Side { app: app.clone(), handle };
         let mut first = true;
         loop {
@@ -89,5 +89,5 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
             first = false;
             std::thread::sleep(TRANSCRIPT_KEEP_EVERY);
         }
-    });
+    }).expect("a thread starts");
 }

@@ -32,6 +32,7 @@ export const HAND_CHECKS: Record<string, { cmd: string; why: string }> = {
   },
   "disk-budget": { cmd: "bun run scripts/disk-budget-check.ts", why: "measures the live data folder" },
   "renderer-growth": { cmd: "bun run scripts/renderer-growth-check.ts", why: "measures the running app, on macOS" },
+  "webkit-rest": { cmd: "bun run scripts/bench/webkit-rest-bar.ts", why: "needs a test server and WebKitGTK, on Linux" },
   lockfile: {
     cmd: "bun install --frozen-lockfile && cd client && bun install --frozen-lockfile && cd ../landing && bun install --frozen-lockfile",
     why: "the three lockfiles at once, which CI covers in separate steps",

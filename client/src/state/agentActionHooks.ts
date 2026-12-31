@@ -18,6 +18,7 @@ import {
   terminalBelongsToProject,
   useProjectAwaitingInput,
   useProjectLoading,
+  openChatsOfProject,
   useProjectWork,
   useSignalsStore,
   useTerminalWork,
@@ -28,8 +29,6 @@ import {
   useTopicLoading,
   useTopicWaitingOn,
 } from './signals';
-import { topicList } from '../lib/topicList';
-import { isInProject } from './projectRoots';
 
 // The loading hooks of `signals.ts` say WHETHER a subject works; these say which action
 // it is doing, so the loader plays the right movement. Each returns undefined
@@ -89,10 +88,7 @@ export function useProjectAction(projectPath: string | undefined): AgentAction |
   // changes identity when the set of children does.
   const childKeys = useMemo(() => {
     if (!projectPath || !loading || waiting) return '';
-    const keys: string[] = [];
-    for (const t of topicList(topics)) {
-      if (isInProject(t.projectPath, projectPath) && (live.has(t.id) || hydrated.has(t.id))) keys.push(t.id);
-    }
+    const keys = openChatsOfProject(projectPath, topics, live, hydrated);
     for (const ts of terminalSessions) {
       if (ts.type === 'shell' || !ts.cwd || !terminalBelongsToProject(ts.cwd, projectPath)) continue;
       if (phaseActive.has(ts.id)) keys.push(ts.id);

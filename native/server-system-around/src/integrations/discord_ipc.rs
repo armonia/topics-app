@@ -160,14 +160,14 @@ pub fn net_connector() -> Connector {
         let file = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
         let mut reader = file.try_clone()?;
         let (send, recv) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
+        std::thread::Builder::new().name("discord-read".into()).spawn(move || {
             let mut buf = [0u8; 4096];
             while let Ok(n) = reader.read(&mut buf) {
                 if n == 0 || send.send(buf[..n].to_vec()).is_err() {
                     break;
                 }
             }
-        });
+        }).expect("a thread starts");
         Ok(Box::new(Pipe(file, recv, Vec::new())) as Box<dyn Wire>)
     })
 }

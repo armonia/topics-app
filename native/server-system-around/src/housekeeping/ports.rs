@@ -9,6 +9,10 @@ pub trait ProjectWatchHost: Send + Sync {
     fn reaches_protected_app_data(&self, path: &str) -> bool;
     /// `invalidateGitCache`: returns the new generation.
     fn invalidate_git_cache(&self, path: &str) -> u64;
+    /// Does git ignore every one of these paths? Then no status can have moved.
+    fn git_ignores(&self, _path: &str, _changed: &[std::path::PathBuf]) -> bool {
+        false
+    }
     /// `setGitStatusFileWatcher`.
     fn set_git_status_watcher(&self, path: &str, active: bool);
     /// `refreshGitStatus`.
@@ -23,6 +27,9 @@ impl<T: ProjectWatchHost + ?Sized> ProjectWatchHost for std::sync::Arc<T> {
     }
     fn invalidate_git_cache(&self, path: &str) -> u64 {
         (**self).invalidate_git_cache(path)
+    }
+    fn git_ignores(&self, path: &str, changed: &[std::path::PathBuf]) -> bool {
+        (**self).git_ignores(path, changed)
     }
     fn set_git_status_watcher(&self, path: &str, active: bool) {
         (**self).set_git_status_watcher(path, active)
