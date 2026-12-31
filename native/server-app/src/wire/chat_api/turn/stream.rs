@@ -75,9 +75,7 @@ impl StreamPorts for Ports {
     }
 
     fn stop_ping(&self) {
-        if let Some(ping) = lock(&self.live).ping.take() {
-            ping.abort();
-        }
+        self.stop_comments();
     }
 
     fn close_client(&self) {
