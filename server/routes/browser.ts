@@ -14,7 +14,7 @@ import {
   handleBrowserPoint,
   clearBrowserCaches,
 } from "../browser-tools-handler";
-import { resetMoondreamCounter } from "../../cli/lib/moondream-client";
+import { resetMoondreamCounter } from "../../runtime/lib/moondream-client";
 import { probeFraming } from "../browser-framing";
 import { isPortListening, loopbackPortOf } from "../lib/loopback-probe";
 import type { BrowserActAction } from "../browser-tools";

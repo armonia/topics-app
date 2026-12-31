@@ -1,4 +1,4 @@
-//! `cli/lib/moondream-client.ts`: the vision fallback of the browser
+//! `runtime/lib/moondream-client.ts`: the vision fallback of the browser
 //! tools, with a budget of calls per context. The HTTP call is a port.
 //!
 //! `Err` of the two calls is where the Bun function throws.

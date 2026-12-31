@@ -37,7 +37,7 @@ import {
 import { handleBrowserVerify, type BrowserVerifyCheck } from "./browser-verify";
 import type { BrowserActAction } from "./browser-tools";
 import { isPassthroughProvider } from "./browser-tools-adapters";
-import { describeImage, pointObject } from "../cli/lib/moondream-client";
+import { describeImage, pointObject } from "../runtime/lib/moondream-client";
 import { basename, extname } from "node:path";
 import { realpathSync } from "node:fs";
 import { checkUploadPath } from "./lib/upload-allowlist";

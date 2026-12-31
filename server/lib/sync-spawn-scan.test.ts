@@ -14,7 +14,7 @@
  * @covers LOOP-SPAWN-01
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -66,6 +66,7 @@ function walk(dir: string, out: string[]): void {
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name === "migrations") continue;
     const p = join(dir, name);
+    if (lstatSync(p).isSymbolicLink()) continue;
     if (statSync(p).isDirectory()) walk(p, out);
     else if (/\.(ts|mjs)$/.test(name) && !/\.(test|fixture|harness)\.ts$/.test(name)) out.push(p);
   }
@@ -85,6 +86,7 @@ function syncSpawnCalls(rel: string, source: string): Array<{ where: string; tex
 describe("synchronous spawns in the server", () => {
   const files: string[] = [];
   walk(SERVER, files);
+  walk(join(ROOT, "runtime"), files);
   const calls = files.flatMap((f) => syncSpawnCalls(relative(ROOT, f), readFileSync(f, "utf8")));
 
   test("each one is listed with its reason", () => {

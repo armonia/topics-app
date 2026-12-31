@@ -1,1 +1,1 @@
-../../cli/lib/moondream-client.ts
+../../runtime/lib/moondream-client.ts
