@@ -1,6 +1,8 @@
 /**
  * The squares drawn on the flight's sheet: where each one is at a moment of the
  * flight, and how round its corner is.
+ *
+ * @covers KANBAN-108
  */
 import { describe, expect, test } from 'bun:test';
 import { cornerOf, speckAt, type Stop } from './zoomSquares';
