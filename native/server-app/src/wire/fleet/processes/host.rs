@@ -296,6 +296,13 @@ impl Host for WireHost {
 
     fn push_background_changed(&self, session_key: &str, topic_id: Option<&str>) {
         command_work::push_background_changed(&Frames(&self.ctx), topic_id, session_key, None);
+        // A shell that just opened a port is a server from here on: the work its
+        // chat waits for is written again without it. Off this thread, it reads
+        // the state this call may come from.
+        if let Some(app) = self.app.upgrade() {
+            let session_key = session_key.to_owned();
+            self.handle.spawn_blocking(move || crate::wire::agents_around::sync_waits(&app, &session_key));
+        }
     }
 
     fn publish(&self, frame: Value) {
