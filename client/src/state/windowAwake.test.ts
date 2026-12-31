@@ -1,8 +1,10 @@
 /**
  * @covers RUNTIME-11
+ * @covers IDLE-08
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { isWindowAwake, isWindowFocused } from './windowAwake';
+import { syncAnimationPause } from '../hooks/useAnimationPause';
 import { liveBrowserViews, markBrowserViewDead, markBrowserViewLive, markBrowserViewUnattended } from '../lib/shell/nativeBrowserRoster';
 
 /**
@@ -135,5 +137,22 @@ describe('isWindowFocused: is the person looking at this window (ATTN-06)', () =
     } finally {
       markBrowserViewDead('pane-browser-behind');
     }
+  });
+});
+
+describe('a window the shell says nobody can see (IDLE-08)', () => {
+  afterEach(() => {
+    delete (globalThis as { __topicsWindowUnseen?: boolean }).__topicsWindowUnseen;
+  });
+
+  test('is neither awake nor looked at, though WebKit still calls it visible and focused', () => {
+    (globalThis as { __topicsWindowUnseen?: boolean }).__topicsWindowUnseen = true;
+    expect(isWindowAwake()).toBe(false);
+    expect(isWindowFocused()).toBe(false);
+    const toggled: Record<string, boolean | undefined> = {};
+    syncAnimationPause({ classList: { toggle: (name: string, on?: boolean) => (toggled[name] = on) as boolean } });
+    expect(toggled['window-unseen']).toBe(true);
+    (globalThis as { __topicsWindowUnseen?: boolean }).__topicsWindowUnseen = false;
+    expect(isWindowAwake()).toBe(true);
   });
 });
