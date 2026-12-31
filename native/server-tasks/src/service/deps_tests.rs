@@ -407,7 +407,7 @@ fn a_pair_written_in_both_places_is_told_once() {
 }
 
 /// Read a card at a time, the chain of a board of 350 open cards was a thousand
-/// queries at every read of it, and a tenth of the server's work (31/12).
+/// queries at every read of it, and 2 to 6% of a processor (31/12).
 #[test]
 fn a_longer_board_asks_no_more_queries() {
     let db = board();
