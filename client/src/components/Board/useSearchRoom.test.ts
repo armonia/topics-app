@@ -21,6 +21,10 @@ describe('who gives way in the bar', () => {
   test('no project filter in the row: the hint has it all', () => {
     expect(fitSearch({ ...row, picker: 0, pickerWithFirst: 0, room: 240 }).hint).toBe('long');
   });
+  test('no project filter in the row and the long hint does not fit: the field still takes the room there is', () => {
+    expect(fitSearch({ ...row, picker: 0, pickerWithFirst: 0, room: 200 })).toEqual({ hint: 'short', empty: 200, filled: 200 });
+    expect(fitSearch({ ...row, picker: 0, pickerWithFirst: 0, room: 90 }).empty).toBe(112);
+  });
   test('a field with words in it grows, but never over the first project', () => {
     expect(fitSearch({ ...row, room: 900 }).filled).toBe(384);
     expect(fitSearch({ ...row, room: 500 }).filled).toBe(260);

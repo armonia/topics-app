@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 use topics_server_attention::api::AttentionStore;
 use topics_server_attention::attention::wire::pane_tombstoned;
 use topics_server_core::rusqlite::{self, Connection};
-use topics_server_core::{dirs, js, Ctx};
+use topics_server_core::{dirs, js, pane_marks, Ctx};
 use topics_server_prefs::js::{decode_uri_component, query_param};
 use topics_server_prefs::ui_state_write::{self as writes, Put, PANE_STORE_KEY};
 use topics_server_prefs::ui_state;
@@ -311,7 +311,7 @@ async fn put(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) ->
             Ok((sanitized, value, refused))
         })
         .await;
-    let (sanitized, value, refused) = match prepared {
+    let (mut sanitized, value, refused) = match prepared {
         Ok(done) => done,
         Err(why) => return http::db_failed(why),
     };
@@ -330,6 +330,8 @@ async fn put(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) ->
         Ok(Put::Stale { server_seq }) => http::json(409, json!({ "error": "stale_base", "server_seq": server_seq })),
         Ok(Put::Written { server_seq, previous }) => {
             if key == PANE_STORE_KEY {
+                // The windows get the closes as they were stored.
+                pane_marks::date_closes(&mut sanitized, server_seq);
                 cascade(&app, &ctx, previous, sanitized.clone()).await;
             }
             ctx.events.publish(with_source(json!({ "type": "ui-state:updated", "key": key, "value": sanitized, "payload_version": 2, "server_seq": server_seq }), source));
@@ -408,7 +410,10 @@ async fn bulk(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -
         cascade(&app, &ctx, previous, next.clone()).await;
     }
     let (mut entries, mut server_seqs) = (Map::new(), Map::new());
-    for ((key, sanitized, _), server_seq) in cleaned.into_iter().zip(sequences) {
+    for ((key, mut sanitized, _), server_seq) in cleaned.into_iter().zip(sequences) {
+        if key == PANE_STORE_KEY {
+            pane_marks::date_closes(&mut sanitized, server_seq);
+        }
         server_seqs.insert(key.clone(), server_seq.into());
         entries.insert(key, json!({ "data": sanitized, "payload_version": 2, "server_seq": server_seq }));
     }

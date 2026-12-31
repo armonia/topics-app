@@ -73,13 +73,15 @@ for (const width of WIDTHS) {
         await page.goto(E2E_BASE);
         await expect(page.getByText("Preventivo cliente").first()).toBeVisible();
         await check(page, `home ${width} ${shapeName}`, shape);
-        await page.goto(`${E2E_BASE}/tab/chat/${ids[0]}`);
-        await check(page, `chat ${width} ${shapeName}`, shape);
         for (const door of DOORS) {
           await page.goto(E2E_BASE);
           await page.getByTestId(door).tap();
           await check(page, `${door} ${width} ${shapeName}`, shape);
         }
+        // Last: the app opens again where it was left, and inside a chat the doors are not there.
+        await page.goto(`${E2E_BASE}/tab/chat/${ids[0]}`);
+        await expect(page.getByTestId("chat-input-area").first()).toBeVisible();
+        await check(page, `chat ${width} ${shapeName}`, shape);
       });
 
       test(`settings forms, ${width} ${shapeName}`, async ({ page }) => {

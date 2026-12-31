@@ -56,6 +56,7 @@ import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
 import { useSharedNow } from '../../state/useSharedNow';
 import { BellTime, HubRow, RowShell, useBellButton } from './BellRows';
+import { RowActions } from './BellRowActions';
 import { History } from './BellHistory';
 import { StaleList } from './BellStale';
 import { MailWaitsList } from '../MailWaits/MailWaitsList';
@@ -475,14 +476,15 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
         </>
       )}
       actions={permission ? (
-        <>
+        <RowActions main={(
           <button type="button" tabIndex={-1} disabled={busy} onClick={() => void decide('allow')} className={button.primary} data-testid="bell-allow">
             {tr('bell.action.allow')}
           </button>
+        )}>
           <button type="button" tabIndex={-1} disabled={busy} onClick={() => void decide('deny')} className={button.secondary} data-testid="bell-deny">
             {tr('bell.action.deny')}
           </button>
-        </>
+        </RowActions>
       ) : (
         <button type="button" tabIndex={-1} onClick={() => onOpen(item)} className={button.primary} data-testid="bell-answer">
           {tr(DECIDE_ACTION[item.reason ?? ''] ?? 'bell.open')}

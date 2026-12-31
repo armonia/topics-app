@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.192",
+    "date": "2026-12-31",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Seven reviewed pieces of work after the phone, one round of checks (#6692)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.191",
     "date": "2026-12-30",
     "sections": {
@@ -29,6 +45,11 @@
       "internal": [
         {
           "it": "One train: the redesign, the sixth group and nine more reviewed pieces (#6638)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The phone redesign and nine reviewed pieces of work, one round of checks (#6669)",
           "en": "",
           "scope": null
         }

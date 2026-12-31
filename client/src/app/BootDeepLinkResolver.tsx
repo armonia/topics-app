@@ -216,7 +216,8 @@ export function BootDeepLinkResolver({ isDetached }: { isDetached: boolean }) {
         // which by construction is no longer in the URL, we consumed it.
         const target = currentTabTarget() ?? (BOOT_TAB_PERMALINK ? boot : null);
         if (done || !target) return;
-        openTabInApp(target, { notify });
+        // A repeat: the first opening already brought the thing in front, the column is the person's by now.
+        openTabInApp(target, { notify, reveal: false });
         // ONE re-assertion only for a TAB permalink, then stop.
         // Belt AND braces: the tab already has its ack (`topics:tab-opened`) and
         // its focus intent with a TTL in usePanelLifecycle, so this
