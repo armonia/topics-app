@@ -558,3 +558,25 @@ fn a_held_message_sent_again_into_the_pause_is_still_one_row() {
     assert!(state.room.adopt("topic:t1").is_empty());
     assert_eq!(shelf.all().len(), 1);
 }
+
+/// @covers CHAT-QUEUE-10
+#[test]
+fn a_message_held_by_the_ceiling_and_then_by_the_pause_is_said_taken_by_a_persons_turn() {
+    let state = IntakeState::default();
+    let mut round = say(HELD);
+    round["clientMessageId"] = "channels-turn-1".into();
+    round["dispatched"] = true.into();
+    round["turnKind"] = "auto".into();
+    let (_, full) = answered(intake(&FakePort::new(world(json!({ "machineFull": true }))), &state, request(round.clone())));
+    assert_eq!(full["code"], "machine_busy");
+
+    // A place frees, but the project is paused by then.
+    let paused = json!({ "origin": { "kind": "automation", "source": "cron" }, "projectId": "p", "projectPaused": true });
+    let again = ChatRequest { server_built: true, from_waiting: true, ..request(round) };
+    assert_eq!(answered(intake(&FakePort::new(world(paused)), &state, again)).1["code"], "project_paused");
+
+    let port = FakePort::new(world(json!({ "projectId": "p", "projectPaused": true })));
+    let Outcome::Proceed(scope) = intake(&port, &state, request(say(ASKED))) else { panic!("should proceed") };
+    let taken: Vec<Value> = port.recorded().into_iter().filter(|e| e[0] == "waitingTaken").map(|e| e[1].clone()).collect();
+    assert_eq!(taken, [json!([full["steerId"], scope.carried[0].0])]);
+}

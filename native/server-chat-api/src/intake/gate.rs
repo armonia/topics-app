@@ -715,8 +715,10 @@ fn read_of(waiting: &Waiting) -> String {
 
 /// The row of a message that waited: `(rowId, content)`.
 fn store_waiting(port: &impl IntakePort, state: &IntakeState, session_key: &str, topic: Option<&Value>, waiting: &Waiting) -> Result<(String, String), String> {
-    // Written by a turn that never reached the model: the row is there.
+    // Written by the pause, or by a turn that never reached the model: the row is
+    // there. Its sender may hold the id of a 202 of the machine ceiling.
     if let Some(row) = &waiting.row {
+        port.waiting_taken(session_key, &waiting.id, row);
         return Ok((row.clone(), waiting.text.clone()));
     }
     let marks = waiting_marks(port, waiting);
