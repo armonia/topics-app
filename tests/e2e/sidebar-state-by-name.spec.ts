@@ -194,11 +194,16 @@ test("under the pointer nothing moves: the circle takes the place of the last pi
       await expect(target.locator("> .row-actions")).toHaveCSS("opacity", "1");
       expect(await at(), "something moved under the pointer").toEqual(rest);
       const circle = (await target.locator("> .row-actions button").last().locator("svg, span").first().boundingBox())!;
-      const seen = await target.locator(".row-count").evaluateAll((list) => list.filter((p) => p.getBoundingClientRect().width > 5).map((p) => ({ right: p.getBoundingClientRect().right, opacity: getComputedStyle(p).opacity })));
+      const seen = await target.locator(".row-count").evaluateAll((list) => list.filter((p) => p.getBoundingClientRect().width > 5).map((p) => {
+        // It goes out by its ink, or by a cut when pills after it have already left for want of room.
+        const { width, right } = p.getBoundingClientRect(), { opacity, clipPath } = getComputedStyle(p);
+        const cut = Number(/^inset\(\S+ ([\d.]+)px/.exec(clipPath)?.[1] ?? 0);
+        return { right, out: opacity === "0" || cut >= width };
+      }));
       if (seen.length > 0) {
-        expect(seen.at(-1)!.opacity, "the last pill stays under the circle").toBe("0");
+        expect(seen.at(-1)!.out, "the last pill stays under the circle").toBe(true);
         for (const pill of seen.slice(0, -1)) {
-          expect(pill.opacity).toBe("1");
+          expect(pill.out, "a pill before the last went out too").toBe(false);
           expect(pill.right, "the circle over a pill in sight").toBeLessThanOrEqual(circle.x);
         }
       } else await expect(target.locator("> .row-end")).toHaveCSS("opacity", "0");
