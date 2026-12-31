@@ -19,7 +19,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, rmSync } from "fs";
 import { dirname } from "path";
-import { claudeTranscriptPath } from "../../lib/claude-transcript-path";
+import { claudeTranscriptPath } from "../../../scripts/lib/usage/claude-transcript-path";
 import { newBackgroundWork, noteBackgroundLine } from "./background-work";
 import { resolveWakeSource } from "./wake-source";
 

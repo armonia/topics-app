@@ -29,7 +29,7 @@
  * ── STRIPE RESTA UN CORRIERE ────────────────────────────────────────────────
  * Questo servizio non concede niente e non può. Scrive un blob firmato in un
  * campo di testo; chi lo riceve lo RIVERIFICA con la chiave pubblica
- * (`server/lib/licenza.ts`), che resta l'unica porta di ciò che è concesso. Chi
+ * (`scripts/lib/licenza.ts`), che resta l'unica porta di ciò che è concesso. Chi
  * bucasse l'account Stripe potrebbe scrivere `license_token: "pippo"` in un
  * metadato e otterrebbe `bad_signature`, cioè il piano gratuito. La separazione
  * regge perché la privata sta qui e QUI non è dentro il prodotto spedito.
@@ -46,7 +46,7 @@
  *   CONIO_WEBHOOK_SECRET=whsec_… STRIPE_SECRET_KEY=sk_live_… \
  *     bun scripts/conio-licenze.ts [porta]
  */
-import { verificaFirmaWebhook } from "../server/lib/stripe";
+import { verificaFirmaWebhook } from "./lib/stripe";
 import { caricaPrivata, coniaGettone, leggiCaricoNonVerificato, POSTI_MAX, KID_DEFAULT } from "./conio-lib";
 import type { KeyObject } from "node:crypto";
 

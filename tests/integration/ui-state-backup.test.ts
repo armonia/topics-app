@@ -11,7 +11,7 @@ import { PROJECT_ROOT, testTmpDir } from "./helpers";
 
 /* DATA_DIR E' AMBIENTE CONDIVISO, e questo file lo scrive.
  *
- * `server/db.ts:17` risolve la cartella dati come `process.env.DATA_DIR ||
+ * `scripts/lib/db/db.ts:17` risolve la cartella dati come `process.env.DATA_DIR ||
  * join(dataRoot, "data")`: l'ambiente vince sull'argomento esplicito. Bun
  * carica piu' file di test nello STESSO processo, quindi una scrittura non
  * restituita decide dove finisce il database di tutti i file caricati dopo.
@@ -73,7 +73,7 @@ describe("ui-state-backup", () => {
     expect(parsed.rows.find((r: any) => r.key === "test:backup")).toBeDefined();
     expect(parsed.rows.find((r: any) => r.key === "test:backup").server_seq).toBe(99);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -83,7 +83,7 @@ describe("ui-state-backup", () => {
     const files = fs.readdirSync(join(TEST_HOME, "ui-state-backups"));
     expect(files.some((f) => f.endsWith(".tmp"))).toBe(false);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -100,7 +100,7 @@ describe("ui-state-backup", () => {
     const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
     expect(files.length).toBe(24);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -119,7 +119,7 @@ describe("ui-state-backup", () => {
       expect(a).toBeGreaterThanOrEqual(b);
     }
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -130,7 +130,7 @@ describe("ui-state-backup", () => {
     const mode = fs.statSync(file).mode & 0o777;
     expect(mode).toBe(0o600);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 });

@@ -15,7 +15,7 @@ import {
   contextTokensFromUsage,
   contextUpdateFromUsage,
 } from "./usage-update";
-import { classifyContext, DEFAULT_CONTEXT_WINDOW } from "./context-window";
+import { classifyContext, DEFAULT_CONTEXT_WINDOW } from "../../scripts/lib/usage/context-window";
 
 describe("contextTokensFromUsage — il numeratore, uguale per ogni provider", () => {
   it("somma input + cache_read + cache_creation", () => {

@@ -31,9 +31,9 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { claudeProjectDirName } from "./claude-transcript-path";
+import { claudeProjectDirName } from "../../scripts/lib/usage/claude-transcript-path";
 import { DEFAULT_ACTIVE_MS, parseTranscriptFacts, type TranscriptFacts } from "./external-claude-sessions";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 
 import type { ResumablePage, ResumableSession, ResumableTitleSource } from "../../shared/resumable-sessions";
 

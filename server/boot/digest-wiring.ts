@@ -4,8 +4,8 @@
  * Off until `scheduledDelivery.digest.hours` is set; only the primary sends.
  */
 import { boardCommentPoster, cardQuestionOf, createDigestService } from "../digest/service";
-import { DIGEST_STATE, instanceEntryPath } from "../lib/instance-files";
-import { isThisServerPrimary } from "../lib/primary-role";
+import { DIGEST_STATE, instanceEntryPath } from "../../scripts/lib/instance-files";
+import { isThisServerPrimary } from "../../scripts/lib/db/primary-role";
 import { createTaskService } from "../services/tasks";
 import type { NeedsYouRow } from "../../shared/needs-you";
 import type { createScheduleDelivery } from "../schedule/deliver/wiring";

@@ -30,10 +30,10 @@ import { callCreateScheduledJob, callDeleteScheduledJob, callListScheduledJobs, 
 import { RUN_COMMAND_BOARD_DESCRIPTION, callRunCommand, isBoardProfile } from "./command-tools";
 import { answerResourceMethod, callShowView, showViewCallResult } from "./view-tools";
 import { hasCommandShell } from "../lib/command-process";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { homedir } from "os";
 import { agentTypeDescription, readAgentProfiles } from "../lib/agent-profiles";
-import type { ParsedArgs } from "./topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 import { TOOLS, runScriptDescription } from "./tool-catalog";
 import {
   callBrowserBridge, callCloseBrowserPane, callFocusBrowserTab, callImportChrome, callListBrowserTabs, callOpenBrowserPane, callRequestLogin,
@@ -95,7 +95,7 @@ interface JsonRpcNotification {
 const MCP_PROTOCOL_VERSION = "2024-11-05";
 
 
-export type { ParsedArgs } from "./topics-http";
+export type { ParsedArgs } from "../../scripts/lib/topics-http";
 
 /**
  * Tools a dispatched board agent never needs — every schema here would ride

@@ -1,9 +1,9 @@
 import { TERMINAL_ROSTER_WARMING_CODE, TERMINAL_ROSTER_WARMING_RETRY_AFTER_S } from "../../shared/terminal-messages";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { warnThrottled } from "../lib/warn-throttled";
 import fs from "fs";
 import { decideOnRestart } from "../lib/terminal-restart-policy";
-import { claudeTranscriptPath } from "../lib/claude-transcript-path";
+import { claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
 import { restoreSweptTranscript } from "../lib/transcript-keeper";
 import { reportChildEnd } from "../lib/subagent-runtime";
 import { sessionSockets, sessions } from "./terminal-state";

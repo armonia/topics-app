@@ -48,17 +48,17 @@ export interface OrgPhrases {
   tables: Record<string, OrgTableWords>;
 }
 
-/** The Italian forms of the name with its article, for the sentences that need one («del Consorzio», «di ORBIT»). allow-italian: quotes the words on screen */
+/** The Italian forms of the name with its article, for the sentences that need one («del Consorzio», «di VERDEA»). allow-italian: quotes the words on screen */
 export interface OrgArticled {
-  /** «ORBIT», «il Consorzio di Pontesempio». */
+  /** «VERDEA», «il Consorzio di Pontesempio». */
   the: string;
-  /** «di ORBIT», «del Consorzio di Pontesempio». allow-italian: quotes the words on screen */
+  /** «di VERDEA», «del Consorzio di Pontesempio». allow-italian: quotes the words on screen */
   of: string;
-  /** «da ORBIT», «dal Consorzio di Pontesempio». allow-italian: quotes the words on screen */
+  /** «da VERDEA», «dal Consorzio di Pontesempio». allow-italian: quotes the words on screen */
   from: string;
-  /** «per ORBIT», «per il Consorzio di Pontesempio». */
+  /** «per VERDEA», «per il Consorzio di Pontesempio». */
   for: string;
-  /** «in tutta ORBIT», «in tutto il Consorzio». allow-italian: quotes the words on screen */
+  /** «in tutta VERDEA», «in tutto il Consorzio». allow-italian: quotes the words on screen */
   inAll: string;
 }
 

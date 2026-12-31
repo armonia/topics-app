@@ -81,11 +81,11 @@
 import { existsSync } from "fs";
 import { join } from "path";
 import { Database } from "bun:sqlite";
-import { projectIdForPath } from "../server/services/tasks";
-import { branchExistsInRepo, commitStatusFromRepo, countCommitsAhead, publishedMainRef, resolveCommit, type BranchStatus } from "../server/services/branch-status";
-import { classifyBranchLanding, classifyCommitLanding, indiceRigheMain, type LandingEsito, type LandingVerdict } from "../server/services/landing-verdict";
-import { scanWorkspaceProjects } from "../server/services/project-path-resolver";
-import { resolveAppDataDir } from "../server/lib/data-dir";
+import { projectIdForPath } from "../shared/board";
+import { branchExistsInRepo, commitStatusFromRepo, countCommitsAhead, publishedMainRef, resolveCommit, type BranchStatus } from "./lib/git/branch-status";
+import { classifyBranchLanding, classifyCommitLanding, indiceRigheMain, type LandingEsito, type LandingVerdict } from "./lib/git/landing-verdict";
+import { scanWorkspaceProjects } from "./lib/workspace-scan";
+import { resolveAppDataDir } from "./lib/state/data-dir";
 
 const argv = process.argv.slice(2);
 const flag = (name: string): string | null => {

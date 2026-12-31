@@ -1090,7 +1090,7 @@ il commit precedente di main ha un push run di `ci.yml` concluso `success`.
 Il gateway esterno di agenti è spento dal 03/11/2026 e Topics ne ha tolto ogni
 pezzo. Il suo nome SHALL comparire solo nei registri dell'elenco chiuso
 (changelog, change archiviate, risultati dei banchi, migrazioni già applicate,
-la vecchia radice dati in `server/lib/data-dir.ts`). Un file fuori elenco che lo
+la vecchia radice dati in `scripts/lib/state/data-dir.ts`). Un file fuori elenco che lo
 riporta SHALL far fallire il cancello, indicando il file.
 
 #### Scenario: La parola rimessa in un file qualunque

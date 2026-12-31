@@ -170,7 +170,7 @@ const BUN_DRIVER = `
 const REPO = ${JSON.stringify(REPO)};
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 console.log = console.warn = console.error = (...a) => process.stderr.write(a.join(" ") + "\\n");
-const { initDatabase } = await import(REPO + "/server/db");
+const { initDatabase } = await import(REPO + "/scripts/lib/db/db");
 initDatabase(REPO);
 const { ClaudeCodeProvider } = await import(REPO + "/server/providers/claude-code");
 const METHODS = ["onTextDelta", "onThinkingDelta", "onThinkingStart", "onThinkingEnd", "onToolStart", "onToolResult", "onToolArgsUpdate",
@@ -190,10 +190,10 @@ ClaudeCodeProvider.observeProcessEnded((key, cause, byPerson) => host("ended", [
 async function given() {
   const { PERMISSION_PROMPT_TOOL, permissionModeForAutonomy } = await import(REPO + "/server/lib/autonomy-mode");
   const hooks = await import(REPO + "/server/lib/topics-hook-script");
-  const settings = await import(REPO + "/server/lib/topics-hooks");
+  const settings = await import(REPO + "/scripts/lib/topics-hooks");
   const prompt = await import(REPO + "/server/lib/topics-agent-prompt");
   const { PARTIAL_ARGS_EMIT_MS } = await import(REPO + "/server/providers/partial-tool-input");
-  const { topicsHome } = await import(REPO + "/server/services/daemon-state");
+  const { topicsHome } = await import(REPO + "/scripts/lib/state/daemon-state");
   const { agentBaseEnv } = await import(REPO + "/server/lib/agent-env");
   const { ASK_TRANSPORT_CEILING_MS } = await import(REPO + "/server/lib/ask-user-bridge");
   return {
@@ -495,7 +495,7 @@ async function makeSides(bridge: boolean, cliPath?: string, daemon: Daemon = "sc
   await bun.boot({});
   const given = await bun.ask("given");
   // The Rust side reads a database with Bun's schema.
-  const initOnly = Bun.spawnSync([process.execPath, "-e", `const { initDatabase, closeDatabase } = await import(${JSON.stringify(join(REPO, "server/db"))}); initDatabase(${JSON.stringify(REPO)}); closeDatabase();`], {
+  const initOnly = Bun.spawnSync([process.execPath, "-e", `const { initDatabase, closeDatabase } = await import(${JSON.stringify(join(REPO, "scripts/lib/db/db"))}); initDatabase(${JSON.stringify(REPO)}); closeDatabase();`], {
     env: { ...(process.env as Record<string, string>), DATA_DIR: join(rust.dir, "data"), TOPICS_DATA_DIR: join(rust.dir, "data") },
   });
   expect(initOnly.exitCode).toBe(0);

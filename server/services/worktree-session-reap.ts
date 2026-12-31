@@ -7,7 +7,7 @@
 import type { Database } from "bun:sqlite";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { SUBAGENT_RESUME_WINDOW_MS } from "../lib/subagent-store";
 import { worktreeRootDir } from "./worktree-root";
 import {

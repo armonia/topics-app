@@ -8,10 +8,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cloudApiIsReal, type CloudCredentials } from "./api";
-import { runBounded } from "../../lib/bounded-spawn";
-import { createSecretCache, isLastingAnswer, keychainStamp, readSecretFile } from "../../lib/secret-cache";
-import { defaultKeychainUnlocked } from "../../lib/keychain-unlocked";
-import { keychainLockedOut } from "../native/auth";
+import { runBounded } from "../../../scripts/lib/git/bounded-spawn";
+import { createSecretCache, isLastingAnswer, keychainStamp, readSecretFile } from "../../../scripts/lib/auth/secret-cache";
+import { defaultKeychainUnlocked } from "../../../scripts/lib/auth/keychain-unlocked";
+import { keychainLockedOut } from "../../../scripts/lib/auth/auth";
 
 interface OAuthBlob {
   accessToken: string;

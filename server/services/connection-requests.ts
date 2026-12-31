@@ -18,8 +18,8 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { writeFileAtomic } from "../lib/atomic-write";
-import { resolveDataDir, resolveStateDir } from "../lib/data-dir";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
+import { resolveDataDir, resolveStateDir } from "../../scripts/lib/state/data-dir";
 import type { ConnectionAnswer, ConnectionRequest, ConnectionRequestStatus, ConnectionRow } from "../../shared/connections";
 import { loadConnections, processConnection, saveConnections, type CommandRunner } from "./connections-registry";
 

@@ -168,7 +168,7 @@ jobs:
   #
   # Four jobs wait for it: `prepare-e2e` and `e2e`, `process-groups` and `tauri`.
   # `unit`, `gates` and `check` do NOT: they always run, so the verdicts the
-  # board reads from them (UNIT_JOB, GATES_JOB in server/services/ci-evidence.ts)
+  # board reads from them (UNIT_JOB and GATES_JOB of the delivery check)
   # never depend on a path.
   #
   # NOT `on.pull_request.paths`. A workflow that a path filter keeps from starting
@@ -221,12 +221,13 @@ jobs:
     steps:
       # Only the directories the script reads: it builds the import closure of what
       # the macOS and Windows legs execute (scripts/ci-changes.ts, osSensitiveFiles),
-      # and the test that guards the list checks that closure stays inside these five.
+      # and the test that guards the list checks that closure stays inside these six.
       # Cone mode also brings every file at the root (.bun-version, package.json).
       - uses: actions/checkout@v5
         with:
           sparse-checkout: |
             native
+            runtime
             scripts
             server
             shared
@@ -2373,7 +2374,7 @@ jobs:
   #     using the PC, when it sees the job below running. It publishes PC_CI=1
   #     on the repository while it can take shards; with PC_CI=0 the job does
   #     not wait for it.
-  #  2. The permanent node topics-permanent-node (one Hetzner cx53 always on, 29.49 EUR a
+  #  2. The permanent node topics-permanent-node (one rented server always on, a flat
   #     month, shared with a Topics node that comes first): 4 persistent
   #     runners `permanent` and one `permanent-prep` (deploy/permanent-node/ci-runners.sh). A
   #     run books the idle ones by adding its own label to them

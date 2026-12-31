@@ -13,7 +13,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { TOOL_HANDLERS, isToolAllowedForProfile, toolsForProfile } from "./topics-mcp-server";
 
-const GOLDEN = join(import.meta.dir, "tool-surface.golden.json");
+const GOLDEN = join(import.meta.dir, "..", "..", "shared", "tool-surface.golden.json");
 const PROFILES = [undefined, "dispatch", "codex-dispatch", "global-orchestrator"] as const;
 const PLATFORMS: NodeJS.Platform[] = ["darwin", "win32"];
 

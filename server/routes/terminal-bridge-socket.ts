@@ -1,5 +1,5 @@
 import { dispatchBridgeLine } from "../lib/terminal-guards";
-import { withoutGatewayToken } from "../lib/child-env";
+import { withoutGatewayToken } from "../../scripts/lib/bridge/child-env";
 import { STANDALONE_NO_PTY_CODE } from "../../shared/terminal-messages";
 import { spawn } from "child_process";
 import { basename, dirname, join } from "path";
@@ -9,10 +9,10 @@ import { createHash } from "crypto";
 import net from "net";
 import fs from "fs";
 import { tmpdir } from "os";
-import { augmentPath } from "../utils/path-env";
+import { augmentPath } from "../../scripts/lib/path-env";
 import { identifyBridgeProcess, withBridgeProcess, type ActiveBridge, type PtyBridgeRuntimeStatus } from "../lib/pty-bridge-process";
-import { envDataDir } from "../lib/data-dir";
-import { registerFleetSocket } from "../lib/fleet-usage";
+import { envDataDir } from "../../scripts/lib/state/data-dir";
+import { registerFleetSocket } from "../../scripts/lib/usage/fleet-usage";
 import { formatTerminalKillLog } from "../lib/terminal-kill";
 // The same verdict the AI bridge already reached for the same question: a late
 // pong is not a dead daemon if bytes are still arriving. See `startBridgeWatchdog`.
@@ -84,7 +84,7 @@ let SOCKET_PATH = getSocketPath();
 // The bridge is detached and launchd-reparented, so no ppid walk from the server
 // can find it — nor the tree of `claude` CLIs, MCP servers and headless Chromes
 // underneath it, which is where most of Topics' RAM actually lives. Declaring the
-// socket lets /api/system/status resolve it by command line. See server/lib/fleet-usage.ts.
+// socket lets /api/system/status resolve it by command line. See scripts/lib/usage/fleet-usage.ts.
 registerFleetSocket("pty-bridge", SOCKET_PATH);
 
 /**

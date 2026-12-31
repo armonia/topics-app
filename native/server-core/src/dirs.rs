@@ -1,4 +1,4 @@
-//! Where Bun keeps things (`server/lib/data-dir.ts`), from the same environment.
+//! Where Bun keeps things (`scripts/lib/state/data-dir.ts`), from the same environment.
 
 use std::path::{Path, PathBuf};
 

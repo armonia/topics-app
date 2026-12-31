@@ -12,7 +12,7 @@
  */
 import { accessSync, constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { runBounded } from "./bounded-spawn";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
 import { buildFolders, emptyPackage, rustTarget } from "./disk-space-rust";
 import { CLEAR_RULES, clearTarget, NPM_KEEP_LOGS, type ClearRule, type ClearTarget } from "./disk-space-target";
 

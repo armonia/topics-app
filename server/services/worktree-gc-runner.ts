@@ -20,31 +20,31 @@
  * che il file usa gia' per `previewManager` (un `let` assegnato piu' tardi,
  * letto solo quando un turno arriva davvero in review).
  */
-import { taskOfWorktree } from "./worktree-task-of";
+import { taskOfWorktree } from "../../scripts/lib/git/worktree-task-of";
 import { existsSync } from "node:fs";
 import { createCardCloseRoad, type CardCloseDeps, type CardCloseRoad } from "./card-close-cleanup";
 import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
 import { sweepWorktrees, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
 import { worktreeDirtProbe } from "./task-automerge";
-import { branchStatusFromRepo } from "./branch-status";
+import { branchStatusFromRepo } from "../../scripts/lib/git/branch-status";
 import { abandonNoticeFromRepo } from "./worktree-abandon-notice";
-import { formatMb, parseSlimSkip, slimWorktree } from "./worktree-slim";
+import { formatMb, parseSlimSkip, slimWorktree } from "../../scripts/lib/git/worktree-slim";
 import { archiveForCard, folderBranch, holdsWorkOffBranch, pinBeforeFree } from "./worktree-gc-pin";
 import { createMergedBranchReader, type MergedPrLookup } from "./merged-pr-files";
 import { createLeftoverPass } from "./leftover-branches";
 import type { MergedPrIndex } from "./merged-pr-index";
 import { createTaskSlim } from "./worktree-gc-slim-task";
-import { commitWorktreeResidue } from "./worktree-residue";
+import { commitWorktreeResidue } from "../../scripts/lib/git/worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import { createOnlyCopyGuard } from "./worktree-gc-salvage";
 import { cleanupMode, resolveWorktreeGcMode } from "./worktree-gc-mode";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
 import { headIsOnBranch, headStatusOfCheckout } from "./worktree-head-status";
 
 export { taskIdleDays };
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import { resolveGcForeign, resolveWorktreeAbandonDays, resolveWorktreeMaxPerProject, resolveWorktreeQuarantineDays } from "./app-settings";
 import { runRootPass, type RootPassDeps, type RootPassResult, type StoredWorktree } from "./worktree-gc-root-pass";
 import { capPass, foreignPass, listOnlySummary, plannedToGo, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";

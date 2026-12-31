@@ -18,7 +18,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import { isWorktreeJunk, realDirtPaths } from "./worktree-junk";
 
 export const CUSTODY_REF_PREFIX = "refs/topics/archive/custody/";

@@ -1,4 +1,4 @@
-//! External processes with a real deadline (`server/lib/bounded-spawn.ts`), and
+//! External processes with a real deadline (`scripts/lib/git/bounded-spawn.ts`), and
 //! the environment git gets (`git-ceiling.ts`, `git-identity.ts`).
 
 use std::collections::HashMap;

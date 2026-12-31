@@ -90,7 +90,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_PROJECT_ID, THRESHOLDS, type SizeClass } from "./board-baseline";
 import { agentAuthorSql } from "../shared/comment-author";
-import { splitAheadCommits, type GitRunner } from "../server/services/own-commits";
+import { splitAheadCommits, type GitRunner } from "./lib/git/own-commits";
 
 // ── Parametri dichiarati ─────────────────────────────────────────────────────
 

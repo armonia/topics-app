@@ -19,13 +19,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "b
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultRunGit as ownCommitsRunGit } from "./own-commits";
+import { defaultRunGit as ownCommitsRunGit } from "../../scripts/lib/git/own-commits";
 import { defaultRunGit as automergeRunGit, runRepoScript } from "./task-automerge";
-import { defaultRunGit as residueRunGit } from "./worktree-residue";
-import { commitIsAncestor, gitExit, gitOut } from "./branch-status";
+import { defaultRunGit as residueRunGit } from "../../scripts/lib/git/worktree-residue";
+import { commitIsAncestor, gitExit, gitOut } from "../../scripts/lib/git/branch-status";
 import { run as inventoryRun } from "./branch-inventory";
 import { runGitCap } from "../routes/tasks";
-import { gitEnvFor } from "../lib/git-identity";
+import { gitEnvFor } from "../../scripts/lib/git/git-identity";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const MARK = "t14-contract-mark";

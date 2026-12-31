@@ -4,7 +4,7 @@
 // plants the delivered branch, moves the card to review, requeues it after a restart.
 // This file translates the four NodeDeps calls into those of the sessions API.
 
-import type { CloudAccountRotation } from "./accounts";
+import type { CloudAccountRotation } from "../../../scripts/lib/auth/accounts";
 import { readFile } from "node:fs/promises";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
 import { CloudQuotaError, CloudWaitError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
@@ -19,7 +19,7 @@ import { deliveryBundle } from "./delivery-bundle";
 import { isPermissionAsk } from "./events";
 import { watchPush, type PushWatch } from "./push-refusal";
 import { decideCloudPermission } from "./permission-policy";
-import { runGit } from "../../lib/run-git";
+import { runGit } from "../../../scripts/lib/git/run-git";
 import { parseBridgeRequests, type ActionResult, type BridgeRequest } from "../../services/mac-bridge";
 import { newestClaudeId } from "../native/model-catalog";
 

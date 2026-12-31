@@ -14,7 +14,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { recordSubjectNotice } from "../../attention/owner-notices";
-import { isQuietNow, localClock, type DeliverySettings } from "./settings";
+import { isQuietNow, localClock, type DeliverySettings } from "../../../server/schedule/deliver/settings";
 import type { Sender } from "./send";
 
 export type OwnerAlertResult = "sent" | "already_today" | "quiet";

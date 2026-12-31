@@ -12,7 +12,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import type { Database } from "bun:sqlite";
 import { zonedWallToMs } from "../lib/device-time-zone";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { logActivity, logStreamError, logStreamHardTimeout } from "../db/activity-log";
 import { createTaskService } from "./tasks";
 import { createCures } from "./topics-check-cures";
@@ -41,7 +41,7 @@ let d: Database;
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "topics-check-daily-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(realMigDir)) if (f.endsWith(".sql")) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));

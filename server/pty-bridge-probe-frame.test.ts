@@ -2,7 +2,7 @@
  * @covers TERM-01
  *
  * parseProbeFrame — pure parse/validate for one JSON-line frame on the probe
- * socket (server/pty-bridge.mjs, probeBridge()). Extracted so it is testable
+ * socket (runtime/bridges/pty-bridge.mjs, probeBridge()). Extracted so it is testable
  * without importing pty-bridge.mjs, whose module-level `start()` would spin up
  * the whole daemon.
  *
@@ -13,7 +13,7 @@
  * frames so the caller can `continue`, and the handler runs outside any try.
  */
 import { describe, expect, test } from "bun:test";
-import { parseProbeFrame } from "./pty-bridge-platform.mjs";
+import { parseProbeFrame } from "../runtime/bridges/pty-bridge-platform.mjs";
 
 describe("parseProbeFrame", () => {
   test("parses a valid frame object", () => {

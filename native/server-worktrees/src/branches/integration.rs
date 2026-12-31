@@ -1,4 +1,4 @@
-//! `server/services/integration-branch.ts`.
+//! `scripts/lib/git/integration-branch.ts`.
 
 use std::path::Path;
 

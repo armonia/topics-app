@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase } from "../../server/db";
+import { closeDatabase } from "../../scripts/lib/db/db";
 import type { AppContext, Topic } from "../../server/types";
 import { createAppContext, timingSafeEqualStr } from "../../server/utils";
 import { startDriver } from "./driver";

@@ -1,6 +1,6 @@
 import { readFileSync, mkdirSync, readdirSync, unlinkSync } from "fs";
 import { join } from "path";
-import { writeFileAtomic } from "../lib/atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import type { UsageRecord, UsageSummary, DaySummary } from "./types";
 
 let USAGE_DIR = "";

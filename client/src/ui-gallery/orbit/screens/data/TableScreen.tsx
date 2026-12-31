@@ -1,5 +1,5 @@
 /**
- * orbit-data: «Dati» of ORBIT. `/conoscenza/dati` is the overview (what is open, what is (allow-italian: quotes the Italian interface)
+ * orbit-data: «Dati» of VERDEA. `/conoscenza/dati` is the overview (what is open, what is (allow-italian: quotes the Italian interface)
  * stopped, the contracts, what falls due this week, every table with its
  * counts); `/conoscenza/dati/:table` is one table with the filter bar, the
  * grouping and the order, the columns to show, the ticked rows to give to

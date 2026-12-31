@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-/// `SPAWN_TIMEOUT` of `server/lib/bounded-spawn.ts`.
+/// `SPAWN_TIMEOUT` of `scripts/lib/git/bounded-spawn.ts`.
 pub mod timeouts {
     use std::time::Duration;
     pub const QUERY: Duration = Duration::from_secs(30);

@@ -6,10 +6,10 @@
  * once that tip is under an archive ref too. Commits on a detached HEAD are
  * reached by the folder alone: nothing is pinned and the folder stays.
  */
-import { branchExistsInRepo } from "./branch-status";
+import { branchExistsInRepo } from "../../scripts/lib/git/branch-status";
 import { custodyRefName } from "./branch-custody";
-import type { GitRunner } from "./own-commits";
-import { alreadyArchived, archiveBranchRef, writeArchiveRef } from "./worktree-archive";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
+import { alreadyArchived, archiveBranchRef, writeArchiveRef } from "../../scripts/lib/git/worktree-archive";
 import { headHoldsCommitsOffBranch, otherBranchOffMain } from "./worktree-head-status";
 
 type PinRow = { absPath: string; branchName: string | null };

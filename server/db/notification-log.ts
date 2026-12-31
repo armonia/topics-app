@@ -18,7 +18,7 @@
  */
 
 import type { Database } from "bun:sqlite";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import {
   NOTIFICATION_DEDUPE_MS,
   NOTIFICATION_MAX_AGE_DAYS,

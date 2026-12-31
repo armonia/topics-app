@@ -24,7 +24,7 @@ import {
   chmodSync,
 } from "node:fs";
 import type { Page, BrowserContext } from "playwright-core";
-import { resolveDataDir, resolveStateDir } from "./lib/data-dir";
+import { resolveDataDir, resolveStateDir } from "../scripts/lib/state/data-dir";
 
 // Il formato sta in `shared/browser-login-state.ts`: lo leggono anche il client
 // e (per struct gemella) il pane nativo in Rust.

@@ -19,11 +19,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { bootPrimaryChange, setPrimaryFence } from "./primary-fence";
 import { countRows, DB_NAME, type RetiredState, writeRetired } from "./primary-switch";
-import { RETIRED_DB_NAME } from "./data-dir";
-import { fenceInternalWrites } from "./primary-role";
+import { RETIRED_DB_NAME } from "../../scripts/lib/state/data-dir";
+import { fenceInternalWrites } from "../../scripts/lib/db/primary-role";
 
 const REPLICA_BIN = Bun.which("litestream");
 const STAMP = "2026-01-01T00:00:00.000Z";

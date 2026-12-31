@@ -1,6 +1,6 @@
 /** Tools that block on a human: ask_user_question and the approval_prompt permission channel. */
-import { createOutageClock, httpJson } from "./topics-http";
-import type { ParsedArgs } from "./topics-http";
+import { createOutageClock, httpJson } from "../../scripts/lib/topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 import { sleep } from "./bridge-shared";
 import { TURN_ABORTED_ASK_REASON } from "../lib/abort-cause";
 import { existsSync } from "node:fs";

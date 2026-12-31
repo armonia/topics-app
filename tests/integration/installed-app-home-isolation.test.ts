@@ -42,7 +42,7 @@
  * took it off): the app data root fell back to it, so a fresh install created
  * `media/` and `workspace/` under a name the person had never installed. Since
  * change `agents-in-topics-home` the rule (`resolveAppDataDir`,
- * server/lib/data-dir.ts) knows no other folder than the Topics home.
+ * scripts/lib/state/data-dir.ts) knows no other folder than the Topics home.
  *
  * @covers RUNTIME-19
  */

@@ -2,7 +2,7 @@ import { drainOutput } from "../lib/drain-output";
 import type { AppContext, RouteHandler } from "../types";
 import { sliceFromCursor } from "../lib/log-cursor";
 import { detectScripts, resolveScript, MANIFESTS } from "../lib/project-scripts";
-import { augmentEnv, wrapPty, stripAnsi } from "../utils/path-env";
+import { augmentEnv, wrapPty, stripAnsi } from "../../scripts/lib/path-env";
 import { getDescendantPids, killProcessTree } from "../lib/process-tree";
 import { getListeningPorts } from "../lib/listening-ports";
 import { ownersFromTrees, ownServerPort, portsInUse, type PortInUse } from "../lib/occupied-ports";

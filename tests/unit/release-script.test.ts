@@ -105,9 +105,9 @@ describe("release.sh switch: a pending index on a large table", () => {
     s.fakeReady(s.head);
     const d = join(s.releases, s.head);
     mkdirSync(join(d, "scripts"), { recursive: true });
-    mkdirSync(join(d, "server", "db", "migrations"), { recursive: true });
+    mkdirSync(join(d, "runtime", "db", "migrations"), { recursive: true });
     copyFileSync(join(SCRIPTS, "release-warm-indexes.ts"), join(d, "scripts", "release-warm-indexes.ts"));
-    copyFileSync(resolve(SCRIPTS, "../server/db/migrations", MIGRATION), join(d, "server", "db", "migrations", MIGRATION));
+    copyFileSync(resolve(SCRIPTS, "../runtime/db/migrations", MIGRATION), join(d, "runtime", "db", "migrations", MIGRATION));
     mkdirSync(join(s.repo, "data"));
     const db = new Database(join(s.repo, "data", "topics.db"));
     db.run("CREATE TABLE schema_migrations (version INTEGER NOT NULL, name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");

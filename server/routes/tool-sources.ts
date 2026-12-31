@@ -20,7 +20,7 @@ import { claudeConfigHome } from "../memory/stores";
 import { CHARS_PER_TOKEN, measureTranscript } from "../context/startup";
 import { ToolUsageIndex } from "../context/tool-usage";
 import { isObject, readSettingsFile, settingsOf } from "./harness-startup";
-import { resolveAppDataDir } from "../lib/data-dir";
+import { resolveAppDataDir } from "../../scripts/lib/state/data-dir";
 import { USAGE_WINDOW_DAYS, type ToolSource, type ToolSourcesResponse } from "../../shared/tool-sources";
 import { skillState } from "../../shared/skill-state";
 import type { Startup } from "../../shared/harness-startup";

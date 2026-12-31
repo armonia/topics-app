@@ -16,7 +16,7 @@
 import { describe, expect, test } from "bun:test";
 import { ClaudeCodeProvider } from "./claude-code";
 import { SidechainTracker } from "./claude/sidechain-tracker";
-import { callsCostUsd } from "../usage/pricing";
+import { callsCostUsd } from "../../scripts/lib/usage/pricing";
 
 function makeProviderWithStubProcess(sessionKey: string, provider = new ClaudeCodeProvider({ type: "claude-code" })) {
   const pp: any = {

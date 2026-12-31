@@ -199,7 +199,7 @@ describe("the tasks.requires migration", () => {
     const db = new Database(":memory:");
     db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, text TEXT NOT NULL)");
     db.run("INSERT INTO tasks (id, text) VALUES ('t1', 'old card')");
-    db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261204152558-task-requires.sql"), "utf8"));
+    db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261204152558-task-requires.sql"), "utf8"));
     const cols = db.query("PRAGMA table_info(tasks)").all() as { name: string; notnull: number; dflt_value: unknown }[];
     const requires = cols.find((c) => c.name === "requires");
     expect(requires).toBeDefined();

@@ -15,7 +15,9 @@
 # (medium), BENCH_JOBS (jobs dir, reused so an interrupted run resumes),
 # BENCH_OUT, QUOTA_MAX (80), BENCH_MAX_OUTPUT (empty: each arm keeps its default cap),
 # BENCH_TASK_DIR (downloaded dataset, for the list), BENCH_TASK_LIST (space separated
-# task names, instead of the first BENCH_TASKS), TOPICS_BENCH_MODEL (claude-sonnet-5-5).
+# task names, instead of the first BENCH_TASKS), TOPICS_BENCH_MODEL (claude-sonnet-5-5),
+# BENCH_ARMS (topics claude-code; also jcode, see jcode_agent.py, and codex, which
+# takes CODEX_AUTH_JSON_PATH and an OpenAI model name in TOPICS_BENCH_MODEL).
 set -euo pipefail
 : "${QUOTA_COMMAND:?command printing plan usage as JSON}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -54,15 +56,27 @@ quota_ok() {
 arm() { # arm <name> <task> <agent args...>
   local name="$1" task="$2"; shift 2
   [ -n "$(ls -d "$JOBS/$name/$task"/*/"$task"__*/result.json 2>/dev/null)" ] && return 0
+  local vendor=anthropic
+  [ "$name" != codex ] || vendor=openai
   harbor run -d "$DATASET" -i "$task" -n 1 -y -q -o "$JOBS/$name/$task" \
-    -m "anthropic/$MODEL" --effort "$EFFORT" "$@" > "$JOBS/$name-$task.log" 2>&1 || true
+    -m "$vendor/$MODEL" --effort "$EFFORT" "$@" > "$JOBS/$name-$task.log" 2>&1 || true
+}
+
+export PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"
+run_arm() { # run_arm <name> <task>
+  case "$1" in
+    topics) arm topics "$2" -a topics_agent:TopicsNativeAgent ;;
+    claude-code) arm claude-code "$2" -a claude-code ${CC_CAP[@]+"${CC_CAP[@]}"} ;;
+    jcode) arm jcode "$2" -a jcode_agent:JcodeAgent ;;
+    codex) arm codex "$2" -a codex ;;
+    *) echo "unknown arm $1" >&2; return 1 ;;
+  esac
 }
 
 for t in $TASKS; do
   quota_ok || { echo "quota above ${QUOTA_MAX}% or unreadable: stop before $t" >&2; break; }
   echo "$(date -u +%FT%TZ) start $t"
-  ( export PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"; arm topics "$t" -a topics_agent:TopicsNativeAgent ) &
-  arm claude-code "$t" -a claude-code ${CC_CAP[@]+"${CC_CAP[@]}"} &
+  for a in ${BENCH_ARMS:-topics claude-code}; do run_arm "$a" "$t" & done
   wait
   echo "$(date -u +%FT%TZ) end $t"
 done

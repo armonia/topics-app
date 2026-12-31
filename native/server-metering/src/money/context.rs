@@ -1,4 +1,4 @@
-//! `server/usage/context-window.ts`, `declared-windows.ts` and `usage-update.ts`.
+//! `scripts/lib/usage/context-window.ts`, `declared-windows.ts` and `usage-update.ts`.
 
 use std::collections::HashMap;
 

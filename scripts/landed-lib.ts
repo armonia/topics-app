@@ -6,7 +6,7 @@
  * (worktree) e `branch-audit` (rami) devono rispondere alla STESSA domanda: due
  * copie della regola divergono, e il giorno che divergono una delle due cancella
  * qualcosa che l'altra teneva. È la versione sincrona, per script, di
- * `server/services/branch-status.ts` — se NOISE_RE cambia lì, cambia qui.
+ * `scripts/lib/git/branch-status.ts` — se NOISE_RE cambia lì, cambia qui.
  *
  * Perché non `merge-base`: la consegna atterra in squash, quindi il ramo di un
  * task landato NON è mai antenato di main. Chiedere la discendenza risponde

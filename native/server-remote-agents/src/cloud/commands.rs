@@ -1,5 +1,5 @@
-//! External commands with a real deadline (`server/lib/bounded-spawn.ts`,
-//! `server/lib/run-git.ts`), and git on top of them.
+//! External commands with a real deadline (`scripts/lib/git/bounded-spawn.ts`,
+//! `scripts/lib/git/run-git.ts`), and git on top of them.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

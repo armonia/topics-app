@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { ClaudeCodeProvider } from "./claude-code";
-import { initDatabase, closeDatabase } from "../db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 // Namespace import: the file must load, and fail on the assertion, where the
 // registry lacks the function.
 import * as registry from "./index";

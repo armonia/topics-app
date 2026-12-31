@@ -1,5 +1,5 @@
 /**
- * orbit-person: one person or one agent of ORBIT.
+ * orbit-person: one person or one agent of VERDEA.
  *
  * A person: what they have in hand, what waits for their check, the contracts
  * they follow or approve (with their step), the obligations of those

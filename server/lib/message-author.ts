@@ -16,7 +16,7 @@
  * `null` è una risposta, e i conteggi la saltano invece di attribuirla a
  * qualcuno.
  */
-import { actingPersonId } from "./orgs";
+import { actingPersonId } from "../../scripts/lib/orgs";
 
 type Db = Parameters<typeof actingPersonId>[0];
 

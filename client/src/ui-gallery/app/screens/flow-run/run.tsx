@@ -3,7 +3,7 @@
  * with the run laid on it (the steps it went through, the case it took, the
  * step it is at), and when it stopped for an error, what the robot saw, what was tried and what to do about it.
  * The stopped run is `P.flowRun('pec', 'e-0412')`: the robot cannot enter
- * Halley after the change of the password. Riprova works once the password (allow-italian: quotes the Italian interface)
+ * ProtocolloPro after the change of the password. Riprova works once the password (allow-italian: quotes the Italian interface)
  * in the vault is new.
  */
 import { ChevronLeft, ChevronRight, Hand, KeyRound, LifeBuoy, RotateCw, Bell, FolderOpen, SlidersHorizontal, Sparkles } from 'lucide-react';
@@ -29,7 +29,7 @@ import { findFlow, flowModelOf } from '../flow-build/model';
 import { PasswordHost } from './password';
 import { usePasswordDialog } from './password-state';
 import { VIEWS, credentialOf, toJobView, useFlowSlice, useRunOverrides, viewPath } from './shared';
-import { HALLEY_VAULT, vaultSlice } from '../../store/vault';
+import { REGISTRY_VAULT, vaultSlice } from '../../store/vault';
 import { personDue, runDuration, statusText } from './runs-text';
 import { resumeStopped } from './resume';
 
@@ -62,7 +62,7 @@ export function RunScreen({ ctx, flow, runId }: { ctx: ScreenCtx; flow: FlowSeed
   const stopStep = flow.steps.find((s) => s.id === run.stepId);
   const program = stopStep?.program ?? '';
   const robotCfg = stopStep ? configOf(flow, stopStep, [st.activeOv]) : undefined;
-  const vaultRef = robotCfg?.type === 'robot' && robotCfg.program !== 'Halley' ? robotCfg.vault : HALLEY_VAULT;
+  const vaultRef = robotCfg?.type === 'robot' && robotCfg.program !== 'ProtocolloPro' ? robotCfg.vault : REGISTRY_VAULT;
   const credential = credentialOf(vault, vaultRef);
   const waiting = waitingWith(run, all);
   // The stopped run this one waits behind; none once someone took it over by hand (the robot is still to be fixed).

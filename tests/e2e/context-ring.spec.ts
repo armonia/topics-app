@@ -16,7 +16,7 @@ hermetic(test);
  * /api/context/live` — e verifichiamo tutto il resto per davvero: quale numero
  * disegna il ring, da quale sorgente dice di averlo preso, e cosa dice la
  * pastiglia d'avviso. La forma della risposta è quella prodotta da
- * `classifyContext` (server/usage/context-window.ts), coperta a sua volta dai
+ * `classifyContext` (scripts/lib/usage/context-window.ts), coperta a sua volta dai
  * suoi unit test.
  *
  * IL RIQUADRO NON C'È PIÙ, ed è il cambiamento che questo file pinna: l'avviso

@@ -28,7 +28,7 @@ a capire *perché* i campi sono quelli.
 ## Le tre regole che decidono se una misura vale
 
 1. **I token li legge il reader del server.** Dove puoi, dai un
-   `transcriptPath`: i numeri escono da `server/services/transcript-usage.ts`,
+   `transcriptPath`: i numeri escono da `scripts/lib/usage/transcript-usage.ts`,
    lo stesso modulo che scrive `tasks.agent_tokens`. Un braccio `board` può dare
    un `taskId` (quelle colonne vengono dallo stesso reader). I numeri scritti a
    mano in `usage` si accettano ma restano marcati `declared`: non sono passati

@@ -15,7 +15,7 @@
  * cases is "is what answers MINE", and this module can ask it in the strongest
  * form: it just spawned the process, so it knows the pid.
  *
- * `server/lib/port-squatter.ts` already carries this doctrine for the HTTP
+ * `scripts/lib/state/port-squatter.ts` already carries this doctrine for the HTTP
  * port, written after nine hours of a foreign server answering on 3333. The
  * sidecar was the one door still unguarded.
  */

@@ -24,8 +24,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { sweepWorktrees, type GcWorktree, type TaskStatus, type WorktreeGcDeps } from "./worktree-gc";
 import { worktreeDirtProbe } from "./task-automerge";
-import { branchStatusFromRepo } from "./branch-status";
-import { archiveBranchRef, ARCHIVE_REF_PREFIX } from "./worktree-archive";
+import { branchStatusFromRepo } from "../../scripts/lib/git/branch-status";
+import { archiveBranchRef, ARCHIVE_REF_PREFIX } from "../../scripts/lib/git/worktree-archive";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 /**

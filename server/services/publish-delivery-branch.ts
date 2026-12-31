@@ -16,7 +16,7 @@ import type { PublishMode } from "../../shared/types";
 import { branchGit, ensureBranchOnOrigin, isPlainBranchName } from "./branch-on-origin";
 import { CI_BASE_BRANCH, githubPort, type GithubPort } from "./ci-evidence";
 import { cardTag, closeOtherRounds } from "./ci-supersede";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import { isNodeMirror } from "./node-child-run";
 import type { Task } from "./task-shapes";
 

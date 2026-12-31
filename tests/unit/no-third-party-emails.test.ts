@@ -2,7 +2,7 @@
  * NESSUN INDIRIZZO EMAIL DI UNA PERSONA IN UN FILE TRACCIATO.
  *
  * ── Il guasto che lo fa nascere ─────────────────────────────────────────────
- * `server/db/migrations/20260818152057-armonia-bootstrap.sql` conteneva
+ * `runtime/db/migrations/20260818152057-armonia-bootstrap.sql` conteneva
  * `UPDATE people SET email = '<indirizzo gmail di una persona reale>' WHERE
  * email IS NULL`. Il repo e' PUBBLICO, quindi quell'indirizzo era leggibile da
  * chiunque; e su ogni installazione NUOVA — dove il proprietario nasce senza

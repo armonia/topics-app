@@ -9,13 +9,13 @@
  * A merge that only brings main into the branch (the board's realign before a
  * land) is no work of the card: its first parent is judged instead.
  */
-import { publishedMainRef, publishMainDisabled } from "./branch-status";
-import { integrationBranch } from "./integration-branch";
+import { publishedMainRef, publishMainDisabled } from "../../scripts/lib/git/branch-status";
+import { integrationBranch } from "../../scripts/lib/git/integration-branch";
 
 export type GitCall = (argv: string[], cwd: string) => Promise<{ code: number; out: string; err: string }>;
 
 /** Rewritten by the board itself inside a realign merge (`refreshMigrationsManifest`). */
-const REGENERATED_IN_MERGE = new Set(["server/db/migrations-embedded.ts"]);
+const REGENERATED_IN_MERGE = new Set(["scripts/lib/db/migrations-embedded.ts"]);
 
 /** The first parent of `sha` when it is a merge that adds nothing but main to it; null otherwise. */
 async function behindMainMerge(run: GitCall, repoPath: string, sha: string, mainRef: string): Promise<string | null> {

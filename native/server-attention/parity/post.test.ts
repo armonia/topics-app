@@ -20,7 +20,7 @@ import { boardCommentPoster } from "../../../server/digest/service";
 import { readDigestState, writeDigestState } from "../../../server/digest/state";
 import { answerMailFromChat, answerPendingMailFromThread, createMailLedger, mailDeliveryKey, messageIdOf, pickChatMailRow } from "../../../server/lib/outbound-mail-ledger";
 import * as rec from "../../../server/lib/outbound-mail-reconcile";
-import { senderAddressOf } from "../../../server/mail/address";
+import { senderAddressOf } from "../../../scripts/mail-adapters/lib/address";
 import { MAIL_SQL, mailbox } from "../../../server/mail/inbox/inbox-test-support";
 import { mailWaitHoldSql } from "../../../server/mail/waits/claim-hold";
 import * as waits from "../../../server/mail/waits/store";

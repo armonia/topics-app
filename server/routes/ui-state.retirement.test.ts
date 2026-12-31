@@ -17,7 +17,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { createUiStateRouter, PANE_STORE_KEY } from "./ui-state";
 import { createOpenRouter } from "./open";
-import { computeCascade } from "../services/pane-retirement-cascade";
+import { computeCascade } from "../../shared/pane-retirement-cascade";
 import { applyPaneCascade, listOpen, reconcile, retiredIds } from "../services/retirement";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { tabCloseArchives } from "../lib/tab-close-policy";

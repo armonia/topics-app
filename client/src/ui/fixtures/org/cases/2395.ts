@@ -3,12 +3,12 @@
  * Bracciolo (earth moved and material dumped inside the 4 m strip). Flow
  * `concessioni`, hydraulic police branch (steps `v1`..`v5`), office Tecnico.
  *
- * Real: the Torrente Sassoso in Bracciolo (DATI-VERI.md), the Consorzio as
- * hydraulic police authority (L.R. 7/2025 art. 10 c.2), R.D. 523/1904,
- * sanctions per L.R. 13/1983, the 90 days to notify a report not contested on
- * the spot (art. 14 L. 689/1981), SEND for notices with legal value. An
- * example: the parcel, the company, the measures, the report number. No
- * sanction amount is written: L.R. 13/1983 is not in the knowledge base yet.
+ * All invented: the Torrente Sassoso in Bracciolo, the parcel, the company,
+ * the measures, the report number. The rules are R.D. 523/1904, the example
+ * regional laws, the 90 days to notify a report not contested on the spot
+ * (art. 14 L. 689/1981) and SEND. No sanction amount is written.
+ *
+ *
  */
 import type { CaseSeed } from '../types';
 import { original } from './originals';
@@ -63,7 +63,7 @@ export const CASE_2395: CaseSeed = {
   ],
   steps: [
     { id: 'accertamento', label: 'Accertamento', flowStep: 'v1', state: 'done', at: '2026-10-20 10:40', by: "Ufficiale idraulico (esempio)" }, // allow-italian: fixture data, shown as written
-    { id: 'protocollo', label: 'Protocollato', flowStep: 'v2', state: 'done', at: '2026-10-21 09:15', by: 'Halley' }, // allow-italian: fixture data, shown as written
+    { id: 'protocollo', label: 'Protocollato', flowStep: 'v2', state: 'done', at: '2026-10-21 09:15', by: 'ContaPro' }, // allow-italian: fixture data, shown as written
     { id: 'notifica', label: 'Notifica via SEND', flowStep: 'v3', state: 'current' }, // allow-italian: fixture data, shown as written
     { id: 'difese', label: 'Scritti difensivi, 30 giorni', flowStep: 'v4', state: 'todo' }, // allow-italian: fixture data, shown as written
     { id: 'ordinanza', label: 'Ordinanza o archiviazione', flowStep: 'v5', state: 'todo' }, // allow-italian: fixture data, shown as written
@@ -82,12 +82,12 @@ export const CASE_2395: CaseSeed = {
   ],
   history: [
     { at: '2026-10-20 10:40', who: 'Ufficiale idraulico (esempio)', what: 'Accertamento sul Torrente Sassoso, 4 foto' }, // allow-italian: fixture data, shown as written
-    { at: '2026-10-21 09:15', who: 'Halley', what: 'Verbale protocollato: 2026/0017764', doc: 'd-verbale' }, // allow-italian: fixture data, shown as written
+    { at: '2026-10-21 09:15', who: 'ContaPro', what: 'Verbale protocollato: 2026/0017764', doc: 'd-verbale' }, // allow-italian: fixture data, shown as written
     { at: '2026-10-21 09:16', who: 'Regola del flusso', what: 'Notifica entro il 18/01/2027' }, // allow-italian: fixture data, shown as written
     { at: '2026-10-22 12:05', who: 'AI', what: "Proprietario del fondo trovato nelle visure: domicilio digitale in INI-PEC" }, // allow-italian: fixture data, shown as written
   ],
   related: ['2419'],
-  norms: ['lr-7-2025/a10c2', 'rd-523', 'lr-13-1983'],
+  norms: ['lr-9-2024/a10c2', 'rd-523', 'lr-3-1980'],
   primaryAction: {
     label: 'Notifica il verbale con SEND', // allow-italian: fixture data, shown as written
     kind: 'send-pec',

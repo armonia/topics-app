@@ -21,7 +21,7 @@ const previousDataDir = process.env.DATA_DIR;
 process.env.DATA_DIR = STATE;
 const { createProcessesRouter } = await import("./processes");
 const { processDetectionViewIsOpen, stopProcessDetectionForTests } = await import("./processes-detection");
-const { serverSpawnCounts } = await import("../lib/spawn-metrics");
+const { serverSpawnCounts } = await import("../../scripts/lib/bridge/spawn-metrics");
 const { flushState } = await import("./processes-persist");
 
 const PROJECT = realpathSync(mkdtempSync(join(tmpdir(), "topics-scripts-ports-project-")));

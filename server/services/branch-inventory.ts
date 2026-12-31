@@ -24,9 +24,9 @@
  */
 
 import { existsSync } from "node:fs";
-import type { GitRunner } from "./own-commits";
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit as defaultRunGitLib } from "../lib/run-git";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit as defaultRunGitLib } from "../../scripts/lib/git/run-git";
 
 /**
  * THE SCAN, kept apart from the pairing so that both halves can be measured.

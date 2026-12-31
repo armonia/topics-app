@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CloudApi, CloudApiError, setCloudApiBase } from "../../../server/providers/claude-cloud/api";
-import { ACCOUNT_BLOCK_MS, cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts, type CloudAccountRotation } from "../../../server/providers/claude-cloud/accounts";
+import { ACCOUNT_BLOCK_MS, cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts, type CloudAccountRotation } from "../../../scripts/lib/auth/accounts";
 import { createAccountLoad } from "../../../server/providers/claude-cloud/account-load";
 import { cloudCapacity, cloudOffReason } from "../../../server/providers/claude-cloud/capacity";
 import { chooseDirLogin, cloudConfigDirs, cloudQuotaLeft, credentialsFor, dirKeychainService, pickDirLoginAsync, readDirLoginAsync, renewedDirLogin, resolveCloudAccount, switcherAccountQuota } from "../../../server/providers/claude-cloud/creds";
@@ -25,8 +25,8 @@ import { CloudSessionRunner } from "../../../server/providers/claude-cloud/sessi
 import { sessionPrompt } from "../../../server/providers/claude-cloud/session-prompt";
 import { createCloudSlots, isQuotaRefusal, measureCloudSlots } from "../../../server/providers/claude-cloud/slots";
 import { parseBridgeRequests } from "../../../server/services/mac-bridge";
-import { runGit } from "../../../server/lib/run-git";
-import { getDatabase, initDatabase } from "../../../server/db";
+import { runGit } from "../../../scripts/lib/git/run-git";
+import { getDatabase, initDatabase } from "../../../scripts/lib/db/db";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;

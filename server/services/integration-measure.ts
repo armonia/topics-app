@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { CheckRun, ReviewCheck } from "../../shared/board";
 import type { IntegrationMeasure } from "./integration-queue";
-import { INTEGRATION_BRANCH_PREFIX } from "./own-commits";
+import { INTEGRATION_BRANCH_PREFIX } from "../../scripts/lib/git/own-commits";
 import { ensureScratchDir } from "./worktree-scratch";
 import { addDetachedWorktree } from "./worktree-add";
 

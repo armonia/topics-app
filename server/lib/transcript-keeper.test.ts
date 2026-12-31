@@ -14,7 +14,7 @@ import { Database } from "bun:sqlite";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { join } from "path";
-import { claudeProjectDirName, claudeTranscriptPath } from "./claude-transcript-path";
+import { claudeProjectDirName, claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
 import { keepLiveTranscripts, keepTranscript, keeperDirFor, restoreSweptTranscript, restoreTranscript } from "./transcript-keeper";
 
 let ID = "";

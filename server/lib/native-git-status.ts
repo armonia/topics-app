@@ -1,4 +1,4 @@
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import type { Database } from "bun:sqlite";
 import { loadNativeModule, nativeModuleLoadError } from "./native-addon";
 import type { NativeGitNumstat, NativeGitStatus, NativeGitStatusEntry, NativeModule } from "./native-addon";

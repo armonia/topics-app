@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 
 const DEAD = ["scheduled_card_instances", "scheduled_cards", "task_dependencies"];
 const REPO_ROOT = join(import.meta.dir, "..", "..");

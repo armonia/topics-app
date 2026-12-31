@@ -41,7 +41,7 @@ process.env.TOPICS_CREDENTIALS_KEYCHAIN = "0";
 delete process.env.TOPICS_NATIVE_DETACHED;
 delete process.env.ANTHROPIC_BASE_URL;
 
-const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../lib/ai-bridge-client");
+const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
 const { NativeProvider } = await import("../providers/native/provider");
 const { brokerIdFor } = await import("../providers/native/detached-turn");
 const { createChatRouter } = await import("./chat");

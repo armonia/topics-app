@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { branchContentIsOnMain, branchContentWasOnMain } from "./branch-status";
+import { branchContentIsOnMain, branchContentWasOnMain } from "../../scripts/lib/git/branch-status";
 import { createLeftoverBranchSweep } from "./leftover-branches";
 import { checkMergedPr } from "./merged-pr-files";
 import { squashRepo, type SquashRepo } from "./merged-pr.harness";

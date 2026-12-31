@@ -14,7 +14,7 @@ use super::pass::{SenseOptions, SenseVerdict};
 use super::ports::{ProcessRequest, ReviewPolicy, ReviewSystem};
 use super::replay::ReplayComment;
 
-/// `SPAWN_TIMEOUT` of `server/lib/bounded-spawn.ts`.
+/// `SPAWN_TIMEOUT` of `scripts/lib/git/bounded-spawn.ts`.
 pub(super) const QUERY_MS: u64 = 30_000;
 pub(super) const WRITE_MS: u64 = 120_000;
 pub(super) const LONG_MS: u64 = 600_000;

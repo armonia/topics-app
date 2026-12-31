@@ -13,7 +13,7 @@ use crate::{loopback, tools, Deps, FramingProbe, Reply, Request};
 use crate::Database;
 
 /// The recorder a native pane injects, the same file Bun embeds.
-const RRWEB: &str = include_str!("../../../server/assets/rrweb.min.js");
+const RRWEB: &str = include_str!("../../../runtime/assets/rrweb.min.js");
 static SOURCE_MAP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)\n//# sourceMappingURL=.*$").expect("a constant pattern"));
 /// Pane ids in the pane store, and the context field of task tabs.
 static CONTEXT_IDS: LazyLock<[Regex; 2]> = LazyLock::new(|| {

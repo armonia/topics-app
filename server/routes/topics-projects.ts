@@ -1,5 +1,5 @@
 import { canonicalProjectPath } from "../lib/canonical-project-path";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { worktreeRootDir } from "../services/worktree-manager";
 import { readOwnerMarker } from "../services/worktree-owner";
 import { existsSync, readdirSync, statSync } from "fs";

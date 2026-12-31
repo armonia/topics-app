@@ -11,7 +11,7 @@
  */
 import { spawnCapped } from "./ci-evidence";
 import { outsidePublishedMain } from "./branch-outside-main";
-import { commitIsAncestor, publishedMainRef } from "./branch-status";
+import { commitIsAncestor, publishedMainRef } from "../../scripts/lib/git/branch-status";
 import { landedMergeRange } from "./task-diff-range";
 
 export interface UnpushedCard {

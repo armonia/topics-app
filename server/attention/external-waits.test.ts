@@ -238,7 +238,7 @@ describe("a card in waiting assigned to a topic", () => {
   });
 
   it("reads an open pr wait as a pending `pr` task of the chat, and drops it once it is no longer open", () => {
-    db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261221182438-pr-waits.sql"), "utf8"));
+    db.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261221182438-pr-waits.sql"), "utf8"));
     const insert = db.prepare("INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, state, created_at) VALUES (?, ?, 'o/r', ?, 'merged', ?, ?, ?)");
     insert.run("p1", SK, 42, "2026-07-20T00:00:00.000Z", "open", AT);
     insert.run("p2", SK, 43, "2026-07-20T00:00:00.000Z", "matched", AT);

@@ -24,7 +24,7 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const MIGRAZIONI = join(import.meta.dir, "..", "..", "server", "db", "migrations");
+const MIGRAZIONI = join(import.meta.dir, "..", "..", "runtime", "db", "migrations");
 
 describe("le organizzazioni non si annidano", () => {
   it("nessuna migration introduce un genitore su `orgs`", () => {

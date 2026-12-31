@@ -1,4 +1,4 @@
-//! The write fence of a primary switch (`setDatabaseReadOnly` of `server/db.ts`).
+//! The write fence of a primary switch (`setDatabaseReadOnly` of `scripts/lib/db/db.ts`).
 //!
 //! Bun has one handle and sets `query_only` on it. This server writes through
 //! many connections, some opened on the spot, so the refusal sits in SQLite
@@ -108,6 +108,8 @@ mod tests {
 
         set(&dir.join("a.db"), false);
         write(&fenced).unwrap();
+        // Windows does not remove a file a connection still holds open.
+        drop([fenced, other]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

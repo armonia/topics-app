@@ -34,7 +34,7 @@ const B_LINES = 400;
 
 beforeAll(async () => {
   if (CASE !== "probe" && CASE !== "exit-grace") throw new Error(`unknown LATE_SCAN_CASE ${CASE}`);
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "late-scan-boot-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -73,7 +73,7 @@ done
 
 afterAll(async () => {
   try { const { getProvider } = await import("../../server/providers"); (getProvider("claude-code") as { stop?: () => void } | undefined)?.stop?.(); } catch { /* already gone */ }
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   const pidFile = join(tempDir, "ai-bridge.pid");
   try { if (existsSync(pidFile)) process.kill(Number(readFileSync(pidFile, "utf8").trim()), "SIGTERM"); } catch { /* already gone */ }
@@ -97,7 +97,7 @@ async function setup(label: string) {
   setupTestDataDir(dataRoot);
   const { createTopicsRouter } = await import("../../server/routes/topics");
   const providers = await import("../../server/providers");
-  const bridge = await import("../../server/lib/ai-bridge-client");
+  const bridge = await import("../../scripts/lib/bridge/ai-bridge-client");
   const ctx = await createTestAppContext();
   const frames: Array<{ type?: string; sessionKey?: string; stopCause?: string }> = [];
   (ctx as { broadcastToAll: (m: unknown) => void }).broadcastToAll = (m) => frames.push(m as never);

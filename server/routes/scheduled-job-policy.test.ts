@@ -9,9 +9,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { INTERFACE_MARK } from "../lib/person-signature-test-support";
-import { mintSessionToken, sessionHeaders } from "../lib/session-token";
+import { mintSessionToken, sessionHeaders } from "../../scripts/lib/bridge/session-token";
 import { agentChatPin } from "../schedule/unsigned-start";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { commandJob as job, openJobsHarness, push, type JobsHarness } from "../../tests/helpers/scheduled-job-harness";
 
 let h: JobsHarness;

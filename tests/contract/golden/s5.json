@@ -1058,49 +1058,49 @@
     {
      "command": "topics: report the session's phase and current tool to the app",
      "event": "SessionStart",
-     "file": "server/lib/topics-hooks.ts",
+     "file": "scripts/lib/topics-hooks.ts",
      "matcher": null,
      "source": "topics"
     },
     {
      "command": "topics: report the session's phase and current tool to the app",
      "event": "SessionEnd",
-     "file": "server/lib/topics-hooks.ts",
+     "file": "scripts/lib/topics-hooks.ts",
      "matcher": null,
      "source": "topics"
     },
     {
      "command": "topics: report the session's phase and current tool to the app",
      "event": "UserPromptSubmit",
-     "file": "server/lib/topics-hooks.ts",
+     "file": "scripts/lib/topics-hooks.ts",
      "matcher": null,
      "source": "topics"
     },
     {
      "command": "topics: report the session's phase and current tool to the app",
      "event": "PreToolUse",
-     "file": "server/lib/topics-hooks.ts",
+     "file": "scripts/lib/topics-hooks.ts",
      "matcher": null,
      "source": "topics"
     },
     {
      "command": "topics: report the session's phase and current tool to the app",
      "event": "PostToolUse",
-     "file": "server/lib/topics-hooks.ts",
+     "file": "scripts/lib/topics-hooks.ts",
      "matcher": null,
      "source": "topics"
     },
     {
      "command": "topics: report the session's phase and current tool to the app",
      "event": "Notification",
-     "file": "server/lib/topics-hooks.ts",
+     "file": "scripts/lib/topics-hooks.ts",
      "matcher": null,
      "source": "topics"
     },
     {
      "command": "topics: report the session's phase and current tool to the app",
      "event": "Stop",
-     "file": "server/lib/topics-hooks.ts",
+     "file": "scripts/lib/topics-hooks.ts",
      "matcher": null,
      "source": "topics"
     }

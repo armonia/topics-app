@@ -21,7 +21,7 @@ import { CLI_SEARCH_DIRS, resolveCliPath, runCli } from "../lib/outbound-cli";
 import { OutboundConfigError, pickAccount, readMailConfig, type EnvMap, type MailAccount } from "../lib/outbound-config";
 import { CONFIRM_LABEL } from "../lib/outbound-gate";
 import { createMailLedger, DEADLINE_DETAIL, messageIdOf, pickChatMailRow, registerPendingMailAnswer, registerMailChatAnswer, type MailLedger, type MailPayload, type MailSentRecord } from "../lib/outbound-mail-ledger";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 import { READ_OUTPUT_CHARS, reconcileMail, SENT_LOOKBACK_MS } from "../lib/outbound-mail-reconcile";
 import { discardStaging, verifyFrozen } from "../lib/outbound-staging";
 

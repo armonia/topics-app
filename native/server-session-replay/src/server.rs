@@ -85,7 +85,7 @@ pub struct Server {
 }
 
 impl Server {
-    /// `checkout`: where the server finds `server/ai-bridge.mjs`, the daemon that keeps the engines.
+    /// `checkout`: where the server finds `runtime/bridges/ai-bridge.mjs`, the daemon that keeps the engines.
     pub fn start(program: &Path, checkout: &Path, scratch: Scratch, model: &str) -> Result<Self, String> {
         let root = &scratch.root;
         let path = root.join("server.log");

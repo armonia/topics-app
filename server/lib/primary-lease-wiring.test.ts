@@ -14,7 +14,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PrimaryHoldStatus } from "../../shared/primary-hold";
-import { fenceInternalWrites, initPrimaryRole, isThisServerPrimary, type PrimaryRole, releaseBootHold } from "./primary-role";
+import { fenceInternalWrites, initPrimaryRole, isThisServerPrimary, type PrimaryRole, releaseBootHold } from "../../scripts/lib/db/primary-role";
 import { setPrimaryFence } from "./primary-fence";
 import { bootHoldStatus, resetBootHold } from "./primary-boot-hold";
 import { PrimaryLease, WINDOW_MS } from "./primary-lease";
@@ -23,7 +23,7 @@ import { LEASE_HOLDER_FILE } from "./primary-lease-instance";
 import { type LeaseHooks, wirePrimaryLease } from "./primary-lease-wiring";
 import { FakeBucket, FakeMachine, type FakeView, runFor, serverAtEpoch3 } from "./primary-lease-test-support";
 
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const dirs: string[] = [];
 const openDatabases: Database[] = [];
 const leases: PrimaryLease[] = [];

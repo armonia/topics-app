@@ -17,11 +17,13 @@
  *   · due TIMESTAMP uguali non lo sono: vogliono dire «stesso secondo, due
  *     worktree che non si vedevano», nessuna delle due può dipendere
  *     dall'altra, e il runner le applica entrambe indicizzando per NOME
- *     (`server/db.ts`).
+ *     (`scripts/lib/db/db.ts`).
  */
 
 /** Dove vivono le migration, relativo alla radice del repo. */
-export const MIGRATIONS_DIR = "server/db/migrations";
+export const MIGRATIONS_DIR = "runtime/db/migrations";
+/** Where a base or a branch from before the move keeps them: read with {@link MIGRATIONS_DIR}. */
+export const LEGACY_MIGRATIONS_DIR = "server/db/migrations";
 
 /** `089-retirements.sql` → sì; `README.md`, `.gitkeep`, `draft.sql` → no. */
 const MIGRATION_FILE = /^(\d+)-.+\.sql$/;
@@ -30,7 +32,7 @@ const MIGRATION_FILE = /^(\d+)-.+\.sql$/;
  * Il prefisso delle migration NUOVE: 14 cifre, `YYYYMMDDHHMMSS` UTC.
  *
  * Sole cifre apposta: così `MIGRATION_FILE` qui sopra, il filtro di
- * server/db.ts e quello del manifest continuano a riconoscerle senza sapere
+ * scripts/lib/db/db.ts e quello del manifest continuano a riconoscerle senza sapere
  * niente del cambio, e `parseInt` le ordina dopo i contatori a tre cifre.
  */
 const STAMP_FILE = /^\d{14}-.+\.sql$/;

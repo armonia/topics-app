@@ -77,7 +77,7 @@ describe('turnUsageWire è la sola forma che i due contratti condividono', () =>
     // Se qualcuno rinomina un campo nello schema WS e non qui, il frame passa
     // lo `z.looseObject` con un campo in meno e il client mostra zero: un
     // silenzio, non un errore. Il confronto lo rende rumoroso.
-    const { turnUsageWire } = await import(join(ROOT, 'server', 'usage', 'turn-usage.ts'));
+    const { turnUsageWire } = await import(join(ROOT, 'scripts', 'lib', 'usage', 'turn-usage.ts'));
     const wire = turnUsageWire({
       calls: 3, prompt: 1_000, completion: 10,
       cacheRead: 800, cacheCreation: 150, cacheCreation1h: 150,

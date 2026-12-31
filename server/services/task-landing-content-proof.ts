@@ -6,8 +6,8 @@
  * land records as the landing is a main commit: the newest one naming the card,
  * else the head of main. Any doubt (unreadable diff, no commit) answers `null`.
  */
-import { branchContentIsOnMain } from "./branch-status";
-import type { GitRunner } from "./own-commits";
+import { branchContentIsOnMain } from "../../scripts/lib/git/branch-status";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 
 export type OnMainProof = { commit: string; repoPath: string };
 

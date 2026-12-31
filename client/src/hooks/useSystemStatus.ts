@@ -9,7 +9,7 @@ export type GatewayStatus = "online" | "offline" | "timeout" | "connection_refus
 /**
  * One live session inside the fleet, and WHICH PROJECT it belongs to.
  *
- * Mirror of `FleetSessionUsage` in `server/lib/fleet-usage.ts`. The three
+ * Mirror of `FleetSessionUsage` in `scripts/lib/usage/fleet-usage.ts`. The three
  * attribution fields are OPTIONAL: they arrive from the session registry, which
  * knows them for a terminal or a chat with a topic and not for a bare pid.
  *
