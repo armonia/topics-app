@@ -1,0 +1,42 @@
+# The Bun server left the repository: the steps that ran its suites went with it,
+# and the jobs that start a server compile the Rust one first.
+merge_group: process-groups step Setup Bun runs differently
+merge_group: process-groups step setup-node runs differently
+merge_group: process-groups step Install server deps runs differently
+merge_group: process-groups step Rebuild node-pty runs differently
+merge_group: process-groups step Restore executable bit on node-pty helpers runs differently
+merge_group: process-groups step Process group registry tests runs differently
+merge_group: process-groups step Command process tests runs differently
+merge_group: process-groups step Card command route tests runs differently
+merge_group: process-groups step Card status process cleanup tests runs differently
+merge_group: process-groups step Rust build folders tests runs differently
+merge_group: process-groups step Build the turn host dependencies runs differently
+merge_group: process-groups step Build the turn host runs differently
+merge_group: process-groups step Turn host, processes a chat leaves running runs differently
+merge_group: gates step Server contract (HTTP, WebSocket, SSE) runs differently
+merge_group: gates step Access gate in Rust, on the truth table of the Bun gate runs differently
+merge_group: gates step ./.github/actions/build-test-server runs differently
+merge_group: gates step Access gate in Rust, on its truth table runs differently
+merge_group: ink-budget step ./.github/actions/build-test-server runs differently
+merge_group: e2e step ./.github/actions/build-test-server runs differently
+merge_group: tauri step Native git status parity runs differently
+push: process-groups step Setup Bun runs differently
+push: process-groups step setup-node runs differently
+push: process-groups step Install server deps runs differently
+push: process-groups step Rebuild node-pty runs differently
+push: process-groups step Restore executable bit on node-pty helpers runs differently
+push: process-groups step Process group registry tests runs differently
+push: process-groups step Command process tests runs differently
+push: process-groups step Card command route tests runs differently
+push: process-groups step Card status process cleanup tests runs differently
+push: process-groups step Rust build folders tests runs differently
+push: process-groups step Build the turn host dependencies runs differently
+push: process-groups step Build the turn host runs differently
+push: process-groups step Turn host, processes a chat leaves running runs differently
+push: gates step Server contract (HTTP, WebSocket, SSE) runs differently
+push: gates step Access gate in Rust, on the truth table of the Bun gate runs differently
+push: gates step ./.github/actions/build-test-server runs differently
+push: gates step Access gate in Rust, on its truth table runs differently
+push: ink-budget step ./.github/actions/build-test-server runs differently
+push: e2e step ./.github/actions/build-test-server runs differently
+push: tauri step Native git status parity runs differently

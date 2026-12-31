@@ -108,23 +108,6 @@ export const SLIM_DIR_SIBLING_PROOFS: ReadonlyMap<string, string> = new Map([
 const MAX_DEPTH = 5;
 
 /**
- * Nomi da risparmiare, per chi non è d'accordo su uno di loro.
- *
- * Esiste per `target`: 3,3 GB dei 25 misurati, ma ricompilare un progetto Rust
- * costa minuti, mentre un `bun install` da cache locale costa secondi. Chi
- * lavora tutto il giorno sul guscio Tauri può volerlo tenere —
- * `TOPICS_WORKTREE_SLIM_SKIP=target` e resta dov'è.
- */
-export function parseSlimSkip(raw: string | undefined): ReadonlySet<string> {
-  return new Set(
-    (raw ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean),
-  );
-}
-
-/**
  * Primo cancello, puro: questo nome di cartella è un artefatto rigenerabile?
  *
  * `hasMarker` risponde «esiste questo file dentro la cartella?» — iniettata
@@ -401,7 +384,3 @@ export async function slimWorktree(root: string, skip: ReadonlySet<string> = new
   return { removed, bytes, refused, errors };
 }
 
-/** MB con una cifra, per i log e i commenti — `1,4 GB` non serve a nessuno qui. */
-export function formatMb(bytes: number): string {
-  return `${(bytes / 1_048_576).toFixed(1)} MB`;
-}

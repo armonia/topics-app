@@ -43,22 +43,6 @@
 export const HISTORY_FIRST_PAGE = 40;
 
 /**
- * Byte budget of the FIRST page of `/api/history`: the server walks the lean
- * rows from the tail and stops once the serialized size passes this, always
- * keeping at least one message. `total` still counts the whole thread, so the
- * client sees `messages.length < total`, marks the history partial and
- * completes it with `before` using the code it already has
- * (`useChat.completeHistory`).
- *
- * 256 KB, the same number as `CACHE_MAX_BYTES` in `client/src/hooks/useChat.ts`:
- * the first page and the local copy hold the same tail, so one budget for both
- * is one thing to reason about instead of two. A request that asks for the
- * whole thread (`limit: 0`) is never capped - the callers that need it need all
- * of it.
- */
-export const HISTORY_PAGE_MAX_BYTES = 256 * 1024;
-
-/**
  * The `limit` that means "no cap, the whole thread" to `/api/history` (see
  * `server/routes/history.ts`, `wantsAll`). The paths that must hold the whole
  * thread - a branch switch, a delete, the reload after an edit - keep sending

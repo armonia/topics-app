@@ -33,7 +33,6 @@
  */
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
-import { readServerSource } from "../helpers/server-source";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -45,45 +44,25 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
  * only assert that we can copy, which is the mistake this file exists to catch.
  */
 function providerPreferenceOrder(): string[] {
-  const src = read("server/providers/index.ts");
-  const block = src.match(/const PROVIDER_PREFERENCE_ORDER\s*=\s*\[([\s\S]*?)\]/);
-  expect(block, "PROVIDER_PREFERENCE_ORDER no longer parses out of server/providers/index.ts").toBeTruthy();
+  const src = read("native/server-providers/src/registry/registry.rs");
+  const block = src.match(/const PREFERENCE_ORDER[^=]*=\s*\[([\s\S]*?)\]/);
+  expect(block, "PREFERENCE_ORDER no longer parses out of the Rust registry").toBeTruthy();
   const names = [...block![1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
   expect(names.length).toBeGreaterThan(1);
   return names;
 }
 
 /**
- * The BOOT default, taken from the code: the env-driven ternary in `server.ts`
- * that names a provider before any preference order has run.
- *
- * This is the fact both documents got wrong. They described `PROVIDER_PREFERENCE_ORDER`
- * as the auto-detection rule ("first one connected wins"), but `recomputeDefault()`
- * (server/providers/index.ts) returns early while the current default is still
- * connected, so with a key set the order never executes at all. It chooses the
- * REPLACEMENT, and its own docstring calls it the order "di RIPIEGO".
+ * The BOOT default, taken from the code: the condition on the two keys that
+ * names a provider before any preference order has run (`recompute_default`
+ * keeps it while it is connected, so with a key set the order never executes).
  */
 function bootDefaultChain(): { pairs: [string, string][]; fallback: string } {
-  const src = readServerSource();
-  const decl = src.match(/const requestedProviderType\s*=([\s\S]*?);\n\n/);
-  expect(decl, "the requestedProviderType boot default no longer parses out of server.ts").toBeTruthy();
-  const credentialSource = read("server/services/api-provider-credentials.ts");
-  const envByProvider = new Map(
-    [...credentialSource.matchAll(/(openai|claude):\s*"([A-Z0-9_]+)"/g)].map((m) => [m[1], m[2]]),
-  );
-  const pairs = [...decl![1].matchAll(/(saved(Claude|Openai)ApiKey|process\.env\.([A-Z0-9_]+))\s*\?\s*['"]([a-z0-9-]+)['"]/g)].map(
-    (m) => {
-      const provider = m[4]!;
-      const envName = m[3] ?? envByProvider.get(provider);
-      expect(envName, `the ${provider} boot condition no longer resolves to an environment key`).toBeTruthy();
-      return [envName!, provider] as [string, string];
-    },
-  );
-  const tail = decl![1].match(/['"]([a-z0-9-]+)['"]\s*\)?\s*$/);
-  expect(tail, "the keyless fallback no longer parses out of server.ts").toBeTruthy();
-  // Fewer than two pairs means the parse broke, not that the rule got simpler.
-  expect(pairs.length).toBeGreaterThanOrEqual(2);
-  return { pairs, fallback: tail![1] };
+  const src = read("native/server-app/src/wire/providers.rs");
+  const decl = src.match(/claude\.is_none\(\) && openai\.is_some\(\) \{ "(\w+)"\.into\(\) \} else \{ "(\w+)"\.into\(\) \}/);
+  expect(decl, "the boot default no longer parses out of providers.rs").toBeTruthy();
+  const [, second, first] = decl!;
+  return { pairs: [["ANTHROPIC_API_KEY", first!], ["OPENAI_API_KEY", second!]], fallback: first! };
 }
 
 /**
@@ -136,7 +115,7 @@ function readmeBlock(label: string, options: { prose?: boolean } = {}): string {
   const lines = read("README.md").split("\n");
   // `prose: true` skips the variables TABLE. Anchoring on the `AI_PROVIDER` row
   // dragged in the rows under it — `OPENAI_API_KEY` among them — so "the keys are
-  // listed in the order server.ts tests them" measured the table's alphabet
+  // listed in the order the server tests them" measured the table's alphabet
   // instead of the paragraph's argument. The rule is explained in prose; that
   // is the text to read.
   const start = lines.findIndex(
@@ -212,7 +191,7 @@ describe("product docs match the code", () => {
 
   it("both documents state the env key that actually decides the default", () => {
     // The claim they used to make ("auto-detect, first one connected wins") is
-    // false the moment any of these variables is set: server.ts picks the
+    // false the moment any of these variables is set: the server picks the
     // default from them, and recomputeDefault() keeps it while it is connected.
     // Naming the variables IN THE ORDER THE CODE TESTS THEM is the whole point:
     // a reader with both ANTHROPIC_API_KEY and OPENAI_API_KEY set has to be able to
@@ -231,7 +210,7 @@ describe("product docs match the code", () => {
       }
       expect(
         at,
-        `${where} lists the keys in a different order than server.ts tests them`,
+        `${where} lists the keys in a different order than the server tests them`,
       ).toEqual([...at].sort((a, b) => a - b));
       expect(text, `${where} omits the keyless fallback (${fallback})`).toContain(fallback);
 
@@ -262,11 +241,11 @@ describe("product docs match the code", () => {
     // boot, with an empty key, as the last-resort default; `claude-code` is
     // registered by CLAUDE_CODE_ENABLED alone. Both then sit in the picker
     // looking available.
-    const providers = read("server/providers/index.ts");
+    const providers = read("native/server-providers/src/registry/init.rs");
     expect(
       providers,
       "claude-code no longer registers on the flag alone: this doc caveat can go",
-    ).toMatch(/explicitlyEnabled\s*\|\|\s*cliAvailable/);
+    ).toMatch(/claude_code_installed\(sources\) \|\| enabled/);
     const block = envProviderBlock();
     expect(block, ".env.example does not warn that CLAUDE_CODE_ENABLED registers a missing CLI").toContain(
       "CLAUDE_CODE_ENABLED",

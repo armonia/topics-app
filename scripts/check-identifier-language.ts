@@ -77,7 +77,7 @@ const DICTS = process.env.IDENTIFIER_LANGUAGE_DICT
       "/usr/share/dict/american-english",
     ];
 
-const ROOTS = ["client/src", "server", "runtime", "shared", "scripts", "tests"];
+const ROOTS = ["client/src", "runtime", "shared", "scripts", "tests"];
 
 /**
  * Words this project uses that no dictionary carries: coinages, abbreviations,

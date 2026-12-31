@@ -33,15 +33,3 @@ export function isGoogleCallTool(name: unknown): boolean {
   return typeof name === "string" && (name === "google_call" || name.endsWith("__google_call"));
 }
 
-/**
- * Close a Google confirmation nobody can execute any more: the call lived in
- * the turn that died, so a late yes has nothing to start. Mails are left out on
- * purpose, their register sends them after a restart. Mutates `tc`.
- */
-export function expireGoogleConfirm(tc: { name?: unknown; status?: unknown; error?: unknown; endedAt?: unknown }, now: number): boolean {
-  if (tc.status !== "waiting_for_input" || !isGoogleCallTool(tc.name)) return false;
-  tc.status = "error";
-  tc.error = CONFIRM_EXPIRED_ERROR;
-  if (tc.endedAt == null) tc.endedAt = now;
-  return true;
-}

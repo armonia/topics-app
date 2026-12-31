@@ -38,7 +38,6 @@
  * route is shut to a node credential until somebody names it here.
  */
 import type { Database } from "bun:sqlite";
-import { readChannelDeviceId } from "./primary-role";
 
 type Db = Pick<Database, "query">;
 
@@ -86,15 +85,6 @@ export function serverAgentHost(ua: string | null): string | null {
   return host ? host.slice(0, 60) : null;
 }
 
-/** Paired as a node credential? A missing table (schema older than the migration) is "no". */
-export function isNodeDevice(db: Db, deviceId: string): boolean {
-  try {
-    return db.query("SELECT 1 AS one FROM node_devices WHERE device_id = ?").get(deviceId) !== null;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * How a device came to be a node credential: `paired` by a pairing this server
  * approved after the node scope existed, `migrated` by the migration (a machine
@@ -129,47 +119,6 @@ export function restrictMachineLikeDevices(db: Database, now = Date.now()): Arra
   ).all() as Array<{ id: string; name: string }>;
   for (const row of rows) markNodeDevice(db, row.id, null, "migrated", now);
   return rows;
-}
-
-/**
- * May this node credential create, read and cancel runs here? Being a node is
- * not enough: every server that pairs this one gets a node credential, and a
- * run is a card that starts in `bypassPermissions`, so a run from anyone but
- * the primary is execution again. With a channel, only its device. Without one
- * (a node paired before the channel was recorded), the credentials that predate
- * the node scope, or the one machine credential when it is the only one.
- */
-export function mayDriveNodeRuns(db: Db, deviceId: string): boolean {
-  const channelDevice = readChannelDeviceId(db);
-  if (channelDevice) return channelDevice === deviceId;
-  const live = db.query(`SELECT n.device_id, n.origin FROM node_devices n JOIN devices d ON d.id = n.device_id
-      WHERE d.revoked_at IS NULL`).all() as { device_id: string; origin: string }[];
-  const own = live.find((n) => n.device_id === deviceId);
-  if (!own) return false;
-  return own.origin !== "paired" || live.length === 1;
-}
-
-/** Remember which credential created a run, so only it reads, bundles and cancels it. */
-export function recordNodeRunCaller(db: Db, taskId: string, deviceId: string, now = Date.now()): void {
-  const machine = db.query("SELECT machine_id FROM node_devices WHERE device_id = ?").get(deviceId) as { machine_id: string | null } | null;
-  db.query("INSERT OR REPLACE INTO node_run_callers (task_id, device_id, machine_id, created_at) VALUES (?, ?, ?, ?)")
-    .run(taskId, deviceId, machine?.machine_id ?? null, now);
-}
-
-/**
- * Is this task a run the caller may touch? Only a mirror (`node-run:`), never a
- * card of this board, and only one this caller created: the same device, or the
- * same machine paired again under a new device. A run created before callers
- * were recorded belongs to whoever may drive runs at all.
- */
-export function ownsNodeRun(db: Db, taskId: string, deviceId: string, runKeyPrefix: string): boolean {
-  const task = db.query("SELECT claude_task_id FROM tasks WHERE id = ?").get(taskId) as { claude_task_id: string | null } | null;
-  if (!task?.claude_task_id?.startsWith(runKeyPrefix)) return false;
-  const caller = db.query("SELECT device_id, machine_id FROM node_run_callers WHERE task_id = ?").get(taskId) as
-    { device_id: string; machine_id: string | null } | null;
-  if (!caller || caller.device_id === deviceId) return true;
-  const mine = db.query("SELECT machine_id FROM node_devices WHERE device_id = ?").get(deviceId) as { machine_id: string | null } | null;
-  return caller.machine_id !== null && mine?.machine_id === caller.machine_id;
 }
 
 /**

@@ -7,13 +7,10 @@
  * repair is on main. Nothing is spared: the next group runs every test again.
  */
 import type { Database } from "bun:sqlite";
-import { MAX_HOLD_HOURS, parseState, type State } from "../../../shared/ci-quarantine";
+import { MAX_HOLD_HOURS, type State } from "../../../shared/ci-quarantine";
 import type { QueueRedVerdict } from "./github-types";
-import { runGit } from "../git/run-git";
 
 export type { QueueRedVerdict };
-
-export type QueueRedGate = (repoPath: string, runId: number, ejectedAt: string | null, branch: string) => Promise<QueueRedVerdict>;
 
 /** How long a card waits for the learner to read its group. Past it, the learner is taken as down. */
 export const UNREAD_MINUTES = 30;
@@ -49,20 +46,6 @@ export function judgeQueueRed(
   if (standing.length) return { kind: "none" };
   return cured.length ? { kind: "cured", tests: cured } : { kind: "none" };
 }
-
-/** The state from the checkout's `origin/ci-state`, the repair cards from the board. */
-export function createQueueRedGate(db: Database): QueueRedGate {
-  return async (repoPath, runId, ejectedAt, branch) => {
-    const git = (args: string[]) => runGit(repoPath, args, { timeoutMs: 60_000, env: { GIT_TERMINAL_PROMPT: "0" } });
-    // By its own ref, never `FETCH_HEAD`: another fetch of the checkout in between rewrites that one.
-    if ((await git(["fetch", "--quiet", "origin", CI_STATE_FETCH])).code !== 0) return { kind: "none" };
-    const r = await git(["show", "origin/ci-state:quarantine.json"]);
-    if (r.code !== 0) return { kind: "none" };
-    return judgeQueueRed(parseState(r.stdout), runId, ejectedAt, (test, since) => repairClosedAt(db, test, since), new Date(), isRepairBranch(db, branch));
-  };
-}
-
-export const CI_STATE_FETCH = "+refs/heads/ci-state:refs/remotes/origin/ci-state";
 
 /** A branch whose card repairs a red of the queue or of main. */
 export function isRepairBranch(db: Database, branch: string): boolean {

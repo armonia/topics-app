@@ -43,7 +43,3 @@ export function isInsideDir(candidate: string, dir: string, platform: NodeJS.Pla
   return rel !== ".." && !rel.startsWith(".." + P.sep);
 }
 
-/** Any of these paths (working directories, script folders) is in or under `dir`. */
-export function anyInsideDir(paths: readonly string[], dir: string, platform: NodeJS.Platform = process.platform): boolean {
-  return paths.some((p) => !!p && isInsideDir(p, dir, platform));
-}

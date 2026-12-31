@@ -179,7 +179,6 @@ SERVER_PIDFILE="/tmp/topics-server.pid"
 # bypasses server.ts gracefulShutdown and orphans the PTY bridge + claude
 # children, the exact failure this script set out to avoid).
 SHUTTING_DOWN=0
-WATCH_SUPERVISOR_PID=""
 cleanup() {
   # Drop the traps FIRST so the `exit` below doesn't re-enter cleanup through
   # the EXIT trap, and flag the loop to stop.
@@ -189,8 +188,6 @@ cleanup() {
   # SIGTERM the server child so server.ts gracefulShutdown runs (clean bridge
   # disconnect) rather than the child being orphaned.
   [ -n "$SERVER_PID" ] && kill -TERM "$SERVER_PID" 2>/dev/null
-  [ -n "$WATCH_SUPERVISOR_PID" ] && kill -TERM "$WATCH_SUPERVISOR_PID" 2>/dev/null
-  [ -n "$WATCH_SUPERVISOR_PID" ] && wait "$WATCH_SUPERVISOR_PID" 2>/dev/null
   # Wait for the server to finish its graceful shutdown, bounded. Returning at once is wrong under systemd
   # with KillMode=process (deploy/permanent-node/topics-lossless.conf): the unit counts as stopped when THIS
   # process exits, the next instance starts beside the old server, and the final SIGKILL of the stop no
@@ -345,36 +342,6 @@ fi
 #   launchctl kickstart -k gui/$(id -u)/com.armonia.topics-server
 # (`bun --watch` is also rejected: it restarts via SIGKILL, bypassing
 # server.ts gracefulShutdown and orphaning the PTY bridge + claude children.)
-
-# ─── Server hot-reload (OPT-IN, GRACEFUL) — 2026-07-18 ─────────────────────
-# Default OFF → released/other installs stay byte-identical & STABLE. A dev
-# machine can `export TOPICS_SERVER_WATCH=1` in ~/.topics-server-env to get hot
-# reload done the SAFE way: on a server-source change we send SIGTERM to the
-# running server so server.ts gracefulShutdown runs (clean singleton-lock
-# release + bridge disconnect), and the restart loop below relaunches it — the
-# new process re-acquires the lock cleanly and the ai-bridge broker + PTY-bridge
-# sidecars reattach live chat/dispatch/terminal sessions (reload-resilience,
-# landed after the 2026-06-22 incident). This is deliberately NOT `bun --watch`
-# (SIGKILL → bypasses gracefulShutdown, races the lock) and NOT the old
-# fswatch-on-every-save (no debounce → pane flap): fswatch is debounced 2s so a
-# multi-file merge coalesces into ONE graceful reload. Only server/** + server.ts
-# and the shared/ files the server imports count (source-only; runtime writes go
-# to data/, ai-bridge/, /tmp, public/).
-# Un server piu' giovane di questa soglia sta ancora dentro l'init: la porta
-# HTTP non e' aperta, quindi non puo' rispondere a `restart-when-idle`.
-BIRTH_GRACE_S=25
-
-# RELEASE MODE (scripts/release.sh): the watcher stays, and skips every event while
-# release-run-dir.sh says the server runs a release (server-watch.sh asks per event), so the
-# switch and the way back need no restart of this supervisor.
-if [ "${TOPICS_SERVER_WATCH:-0}" = "1" ]; then
-  # The watcher has a separate supervisor because the server can stay healthy
-  # after either server-watch.sh or fswatch exits. The wrapper reports every
-  # exit and restarts with bounded backoff while this process remains alive.
-  # BUN: the reload gate of server-watch.sh builds the server with its own Bun.
-  BUN="$BUN" TOPICS_SERVER_WATCH_SCRIPT="$CODE_DIR/scripts/server-watch.sh" /bin/bash "$CODE_DIR/scripts/server-watch-supervisor.sh" "$APP_DIR" "$SERVER_PIDFILE" "$$" &
-  WATCH_SUPERVISOR_PID=$!
-fi
 
 # Restart-on-CRASH loop. An UNEXPECTED server exit drops us out of `wait` and we
 # relaunch after a delay; launchd KeepAlive=true is the outer backstop if

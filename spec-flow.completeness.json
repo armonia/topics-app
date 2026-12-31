@@ -50,30 +50,10 @@
       "tool": "stryker",
       "on": "nightly+pr",
       "targets": [
-        "scripts/lib/git/landing-verdict.ts",
-        "server/services/landing-files.ts",
-        "server/services/dispatch-card-price.ts",
-        "server/services/dispatch-card-weight.ts",
-        "server/services/dispatch-topic-identity.ts",
-        "server/providers/native/permissions.ts",
-        "server/providers/native/rm-guard.ts",
-        "server/providers/native/rm-guard-targets.ts",
-        "server/providers/native/rm-guard-words.ts"
+        "scripts/lib/git/landing-verdict.ts"
       ],
       "tests": [
-        "scripts/lib/git/landing-verdict.test.ts",
-        "server/services/landing-files.test.ts",
-        "server/services/dispatch-card-price.test.ts",
-        "server/services/dispatch-card-price.live.test.ts",
-        "server/services/dispatch-card-weight.test.ts",
-        "server/services/dispatch-topic-identity.test.ts",
-        "server/providers/native/permissions.test.ts",
-        "server/providers/native/permissions-regression.test.ts",
-        "server/providers/native/permissions-proof.test.ts",
-        "server/providers/native/permissions-holes.test.ts",
-        "server/providers/native/rm-guard.test.ts",
-        "server/providers/native/rm-guard-words.test.ts",
-        "tests/unit/native-permissions-rm-temp.test.ts"
+        "scripts/lib/git/landing-verdict.test.ts"
       ],
       "threshold": 0.9,
       "report": "reports/mutation/mutation.json",

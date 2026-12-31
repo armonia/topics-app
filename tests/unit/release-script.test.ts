@@ -414,10 +414,8 @@ describe("release.sh leave", () => {
 
 describe("start-prod.sh in release mode", () => {
   const src = readFileSync(join(SCRIPTS, "start-prod.sh"), "utf-8");
-  it("re-runs itself from the release, and the watcher and the boot check come from there", () => {
+  it("re-runs itself from the release, and the boot check comes from there", () => {
     expect(src).toContain('exec /bin/bash "$_rel/scripts/start-prod.sh"');
-    expect(src).toContain('"$CODE_DIR/scripts/server-watch-supervisor.sh"');
-    expect(src).toContain('TOPICS_SERVER_WATCH_SCRIPT="$CODE_DIR/scripts/server-watch.sh"');
     expect(src).toContain('"$CODE_DIR/scripts/release-boot-check.sh"');
     expect(src).toContain('TOPICS_STATE_ROOT="$APP_DIR" /bin/bash "$CODE_DIR/scripts/release-boot-check.sh"');
     expect(src).not.toMatch(/"\$APP_DIR\/scripts\//);

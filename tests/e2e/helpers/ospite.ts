@@ -15,7 +15,9 @@
  */
 import { expect, type APIRequestContext } from "@playwright/test";
 import { E2E_BASE, E2E_TUNNEL_BASE } from "./test-server";
-import { SESSION_COOKIE } from "../../../server/lib/device-auth";
+
+/** The cookie of a paired device (`native/server-people`). */
+const SESSION_COOKIE = "topics_device";
 
 /** Appaia un dispositivo e lo fa approvare dal proprietario come persona
  *  DIVERSA da sé: è il gesto che lo rende ospite, e non c'è altro modo. */
