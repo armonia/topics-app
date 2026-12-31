@@ -76,7 +76,8 @@ for (const device of [
         await page.getByTestId("settings-back").tap();
         await expect(pane).toHaveAttribute("data-place", "index");
       };
-      if (phone) await back();
+      // Index, then page: on the phone and on a tablet beside the column alike.
+      await back();
       const seen: Record<string, string[]> = {};
       for (const section of SETTINGS_SECTIONS) {
         await pane.getByTestId(`settings-nav-${section}`).tap();
@@ -85,7 +86,7 @@ for (const device of [
         const less = await small(page.getByTestId(`settings-section-${section}`));
         if (less.length) seen[section] = less;
         expect(await pane.evaluate((el) => el.scrollWidth - el.clientWidth), `${section}: sideways`).toBeLessThanOrEqual(0);
-        if (phone) await back();
+        await back();
       }
       expect(seen, "commands under a finger").toEqual({});
 
