@@ -7,7 +7,7 @@
  *
  * The SOUL is cut into sections at `## ` headings (text before the first
  * heading is a preamble). Each section goes to exactly one place:
- *   - heading also present in `server/agents/base/SOUL.md`: generic, dropped
+ *   - heading also present in `runtime/agents/base/SOUL.md`: generic, dropped
  *     (the shipped base already says it);
  *   - heading named with `--keep "<heading>"`: stays in the agent's SOUL
  *     (permissions that name people);

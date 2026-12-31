@@ -11,7 +11,7 @@ import { hashToken } from "./device-auth";
 import { resolveIdentity } from "./identity";
 import { TASKS_DDL } from "../db/test-schema";
 
-const migrationsDir = join(import.meta.dir, "../db/migrations");
+const migrationsDir = join(import.meta.dir, "../../runtime/db/migrations");
 const sql = (file: string) => readFileSync(join(migrationsDir, file), "utf-8");
 const BEFORE = ["080-devices.sql", "082-task-shares.sql", "083-grants.sql", "084-people-orgs.sql", "20261109100000-screen-devices.sql", "20261118110000-primary-state.sql"];
 const NODE_DEVICES = "20261119100000-node-devices.sql";

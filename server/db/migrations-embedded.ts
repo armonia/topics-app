@@ -1,6 +1,6 @@
 /**
  * The migrations baked into the `bun build --compile` server sidecar, where
- * server/db/migrations/ does not exist on disk (server/db.ts, resolveMigrations).
+ * runtime/db/migrations/ does not exist on disk (server/db.ts, resolveMigrations).
  *
  * NOTHING TO EDIT OR REGENERATE HERE when you add a migration. The list is not in
  * git: Bun reads the folder while it transpiles this module (a macro), so tests

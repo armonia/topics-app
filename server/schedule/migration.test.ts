@@ -14,7 +14,7 @@ import { syncAutomationAttention } from "./attention-sync";
 import { migratedDb } from "./command-test-support";
 import { createJobsService } from "./jobs-service";
 
-const dir = join(import.meta.dir, "../db/migrations");
+const dir = join(import.meta.dir, "../../runtime/db/migrations");
 
 describe("scheduled_cards to scheduled_jobs", () => {
   test("a synthetic DB keeps the same jobs and the same next occurrence", () => {

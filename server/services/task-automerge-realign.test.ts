@@ -271,9 +271,9 @@ describe("il land riallinea il ramo su main da sé", () => {
   test("una migration per lato: il manifest viene rigenerato dallo script dentro il merge di riallineamento", async () => {
     const MANIFEST = "server/db/migrations-embedded.ts";
     const repo = repoWithOldBranch({
-      radice: [[".gitattributes", `${MANIFEST} merge=union\n`], [MANIFEST, "import a from './migrations/001-a.sql';\n"], ["server/db/migrations/001-a.sql", "-- a\n"]],
-      avanzamentoMain: [["server/db/migrations/003-c.sql", "-- c\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport c from './migrations/003-c.sql';\n"]],
-      lavoroDelRamo: [["server/db/migrations/002-b.sql", "-- b\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport b from './migrations/002-b.sql';\n"]],
+      radice: [[".gitattributes", `${MANIFEST} merge=union\n`], [MANIFEST, "import a from './migrations/001-a.sql';\n"], ["runtime/db/migrations/001-a.sql", "-- a\n"]],
+      avanzamentoMain: [["runtime/db/migrations/003-c.sql", "-- c\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport c from './migrations/003-c.sql';\n"]],
+      lavoroDelRamo: [["runtime/db/migrations/002-b.sql", "-- b\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport b from './migrations/002-b.sql';\n"]],
     });
     const seen: string[] = [];
     const res = await landOn(repo, {
@@ -406,7 +406,7 @@ describe("il land riallinea il ramo su main da sé", () => {
 });
 
 describe("il cancello migration dopo il riallineamento", () => {
-  const stamp = (name: string) => [`server/db/migrations/${name}`, "SELECT 1;\n"] as [string, string];
+  const stamp = (name: string) => [`runtime/db/migrations/${name}`, "SELECT 1;\n"] as [string, string];
 
   test("due migration a TIMESTAMP diverso non sono una collisione: il land passa", async () => {
     // Il guasto misurato su `ddf66270`: il cancello prendeva il numero con
@@ -421,7 +421,7 @@ describe("il cancello migration dopo il riallineamento", () => {
     const res = await landOn(repo).tryMerge("t1", "Card con migration");
 
     expect(res.status).toBe("merged");
-    expect(log(repo, "main")).toContain("ramo: server/db/migrations/20260812120000-preview-retired.sql");
+    expect(log(repo, "main")).toContain("ramo: runtime/db/migrations/20260812120000-preview-retired.sql");
   }, WITH_REAL_GIT);
 
   test("due CONTATORI uguali restano una collisione, anche dopo che il ramo ha inglobato main", async () => {
@@ -439,7 +439,7 @@ describe("il cancello migration dopo il riallineamento", () => {
     if (res.status !== "skipped") return;
     expect(res.reason).toContain("089");
     expect(res.reason).toContain("Rinumera");
-    expect(log(repo, "main")).not.toContain("ramo: server/db/migrations/089-task-dispatch-weight.sql");
+    expect(log(repo, "main")).not.toContain("ramo: runtime/db/migrations/089-task-dispatch-weight.sql");
   }, WITH_REAL_GIT);
 });
 

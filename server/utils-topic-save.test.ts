@@ -62,7 +62,7 @@ beforeAll(() => {
   // Replicate the real layout in a tmpdir so migrations run as-is (same
   // pattern as db/activity-log.test.ts).
   tmpRoot = mkdtempSync(join(tmpdir(), "topic-save-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

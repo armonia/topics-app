@@ -12,7 +12,7 @@ import { createBrowserService } from "../browser-service";
 import { createNavigatePersister, resolveContextTopic } from "./resolve-context-topic";
 import { agentOwnerTest } from "../providers/agent-cli-priority";
 import { clearBrowserCaches } from "../browser-tools-handler";
-import { resetMoondreamCounter } from "../integrations/moondream-client";
+import { resetMoondreamCounter } from "../../cli/lib/moondream-client";
 import { type BrowserWsMessage } from "../../shared/browser-ws-messages";
 import { nativeDelegateRegistry } from "../browser-native-delegate";
 import { createDomHostRegistry } from "../lib/native-dom-host";

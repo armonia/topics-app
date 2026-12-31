@@ -106,8 +106,8 @@ describe("classify: what each kind of change reaches", () => {
       "server/lib/file-tree.ts",
       "server/lib/gitignore.ts",
       "server/lib/path-containment.ts",
-      "server/pty-bridge.mjs",
-      "server/pty-bridge-platform.mjs",
+      "runtime/bridges/pty-bridge.mjs",
+      "runtime/bridges/pty-bridge-platform.mjs",
     ]) {
       expect(OS_CLOSURE.has(file), `${file} is in the closure`).toBe(true);
       expect(classify([file], OS_CLOSURE).tauriSystems, file).toEqual([...ALL_TAURI_SYSTEMS]);

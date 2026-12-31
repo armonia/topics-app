@@ -234,7 +234,7 @@ const SUBAGENT_COALESCE_MS = 150;
  * broker runs too, on a named pipe, and the native turns live in it; the CLI's
  * sessions have not been tried through it there, so for them it stays OFF on
  * win32 and the direct child_process.spawn path runs byte-identically. Explicit override wins on any platform: TOPICS_AI_BRIDGE=1
- * forces on, =0 forces off. See server/ai-bridge.mjs + ai-bridge-client.
+ * forces on, =0 forces off. See runtime/bridges/ai-bridge.mjs + ai-bridge-client.
  */
 const USE_AI_BRIDGE = process.env.TOPICS_AI_BRIDGE === "1"
   || (process.env.TOPICS_AI_BRIDGE !== "0" && process.platform !== "win32");

@@ -27,7 +27,7 @@ import { RESTART_INTERRUPTED_MARKER } from "./boot-partial-sweep";
 import type { ContentBlock } from "../types";
 
 const SK = "topic:copia";
-const roleMigration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const roleMigration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const openDatabases: Database[] = [];
 
 function cutChat(): Database {

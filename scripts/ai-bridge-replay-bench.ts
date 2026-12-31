@@ -173,7 +173,7 @@ async function main(): Promise<void> {
   console.log(`[bench:${label}] ${sessions} sessioni × ${(seedBytes / 1048576).toFixed(2)} MB (${seedPath ? `semente reale ${seedPath}` : "sintetico"})`);
 
   const daemon = Bun.spawn(
-    [process.execPath, join(import.meta.dir, "..", "server", "ai-bridge.mjs"), "--socket", socketPath, "--store-dir", storeDir],
+    [process.execPath, join(import.meta.dir, "..", "runtime", "bridges", "ai-bridge.mjs"), "--socket", socketPath, "--store-dir", storeDir],
     { stdout: "ignore", stderr: "ignore" },
   );
   for (let i = 0; i < 200 && !existsSync(socketPath); i++) await new Promise((r) => setTimeout(r, 50));

@@ -34,7 +34,7 @@ function dbFresco(): Database {
   db.run(TASKS_DDL);
   db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
   for (const m of MIGRAZIONI) {
-    db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+    db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
   }
   return db;
 }

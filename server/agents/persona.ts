@@ -2,7 +2,7 @@
  * `assemblePersona` is the one place that builds an agent's persona out of
  * five layers, each read once and in this fixed order:
  *
- *   1. base      `server/agents/base/SOUL.md`   shipped with the app, generic
+ *   1. base      `runtime/agents/base/SOUL.md`   shipped with the app, generic
  *   2. rules     `<home>/RULES.md`              the user's always-valid directives
  *                                               (written by the migration)
  *   3. profile   `<home>/USER.md`, else         who the user is

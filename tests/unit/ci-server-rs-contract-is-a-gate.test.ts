@@ -49,5 +49,5 @@ test("the merge queue runs the two contracts when server/ or shared/ changed, an
 test("a pull request on the server's sources starts the workflow the board asks about", () => {
   expect(WORKFLOW).toMatch(/^name: Rust server$/m);
   const paths = JSON.parse(WORKFLOW.match(/^ {2}pull_request:\n(?: {4}#.*\n)* {4}paths: (\[.+\])$/m)![1]!);
-  for (const path of ["native/**", "server-rs/**", "server/db/migrations/**", "tests/contract/**"]) expect(paths).toContain(path);
+  for (const path of ["native/**", "server-rs/**", "runtime/db/migrations/**", "tests/contract/**"]) expect(paths).toContain(path);
 });

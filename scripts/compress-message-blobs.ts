@@ -20,7 +20,7 @@
  * di 440 colonne vere: **4,99x**, che su quei 769 MB vale **~615 MB**.
  *
  * PERCHE' NON UNA MIGRATION SQL. zstd non esiste in SQLite, e il watcher di
- * `start-prod.sh` applica un file `server/db/migrations/*.sql` al DB VIVO in
+ * `start-prod.sh` applica un file `runtime/db/migrations/*.sql` al DB VIVO in
  * pochi secondi (lo dice CLAUDE.md). Un lavoro da 13.000 righe e centinaia di
  * megabyte non va fatto da un hook che parte al salvataggio: va fatto quando
  * qualcuno lo chiede, a lotti, potendolo fermare.

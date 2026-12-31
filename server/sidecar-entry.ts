@@ -56,7 +56,7 @@ if (process.argv.includes("--native-selftest")) {
   // this same binary. Nothing is read from disk and no runtime is looked up.
   // The daemon reads its own flags (`--socket`, `--store-dir`, `--parent-pid`)
   // straight off process.argv and starts listening on import.
-  await import("./ai-bridge.mjs");
+  await import("../runtime/bridges/ai-bridge.mjs");
 } else if (process.argv.includes(TOPICS_MCP_BRIDGE_FLAG)) {
   // runtime-dep-ok: a STATIC specifier, embedded like the daemon above. The
   // agent CLI spawns this as its stdio MCP server; without the branch the

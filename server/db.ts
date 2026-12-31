@@ -304,7 +304,7 @@ interface MigrationEntry {
 
 /**
  * Resolve the ordered migration list from whichever source is available:
- *   • DISK (dev / launchd / bundled-with-source): read server/db/migrations/*.sql.
+ *   • DISK (dev / launchd / bundled-with-source): read runtime/db/migrations/*.sql.
  *     Byte-identical to the historical behaviour.
  *   • EMBEDDED (the `bun build --compile` server sidecar): `import.meta.dir` is a
  *     virtual path there and the migrations dir isn't on disk, so fall back to
@@ -349,7 +349,7 @@ function resolveMigrations(migrationsDir: string): MigrationEntry[] {
  * embedded manifest (compiled sidecar) — see resolveMigrations.
  */
 export function runMigrations(db: Database, baseDir: string): void {
-  const migrationsDir = join(baseDir, "server", "db", "migrations");
+  const migrationsDir = join(baseDir, "runtime", "db", "migrations");
   const migrations = resolveMigrations(migrationsDir);
   if (migrations.length === 0) return;
 

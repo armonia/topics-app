@@ -450,7 +450,7 @@ export const PROJECT_LINKS_DDL = readFileSync(join(import.meta.dir, "migrations"
  * tabelle li' assenti non puo' rompere il banco.
  */
 export function alterMigrationsAfter(dopo: string, tabelle: string[], radice: string): string[] {
-  const dir = join(radice, "server", "db", "migrations");
+  const dir = join(radice, "runtime", "db", "migrations");
   const soloAlter = new RegExp(`ALTER\\s+TABLE\\s+(${tabelle.join("|")})\\b`, "i");
   return readdirSync(dir)
     .filter((f) => f.endsWith(".sql") && f > dopo)

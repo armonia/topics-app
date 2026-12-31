@@ -23,7 +23,7 @@ const MIGRATIONS = [
 
 function dbFresco(): Database {
   const db = new Database(":memory:");
-  for (const m of MIGRATIONS) db.run(readFileSync(join(ROOT, "server/db/migrations", m), "utf8"));
+  for (const m of MIGRATIONS) db.run(readFileSync(join(ROOT, "runtime/db/migrations", m), "utf8"));
   // subjectRejection needs a real, non-revoked device row to accept the
   // share, or it reads the subject as unknown and 404s.
   for (const id of ["o1", "g1", "g2", "g3", "g4"]) {

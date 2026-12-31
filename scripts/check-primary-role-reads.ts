@@ -100,7 +100,7 @@ export interface Hit {
 
 function isOutOfScope(rel: string): boolean {
   // `migrations-embedded.ts` is generated from the `.sql` files, which are out of scope too.
-  return /\.test\.ts$|-test-support\.ts$|\.fixture\.ts$/.test(rel) || rel.startsWith("server/db/migrations/") || rel === "server/db/migrations-embedded.ts";
+  return /\.test\.ts$|-test-support\.ts$|\.fixture\.ts$/.test(rel) || rel.startsWith("runtime/db/migrations/") || rel === "server/db/migrations-embedded.ts";
 }
 
 const COMPARISONS = new Set([

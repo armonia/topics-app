@@ -48,7 +48,7 @@ describe("the project layer", () => {
     const d = new Database(":memory:");
     d.run("CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT, archived INTEGER NOT NULL DEFAULT 0)");
     d.run("CREATE TABLE app_settings (id INTEGER PRIMARY KEY)");
-    d.run(readFileSync(join(import.meta.dir, "../db/migrations/20261221030825-session-defaults.sql"), "utf8"));
+    d.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261221030825-session-defaults.sql"), "utf8"));
     d.run("INSERT INTO projects (id, path) VALUES ('p1', '/repo')");
     return d;
   }

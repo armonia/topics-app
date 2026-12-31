@@ -45,7 +45,7 @@ test("only the cards counted from the middle of their run lose the estimate", ()
             VALUES (?, 'p', ?, 'review', 't', 't', 120000, ?, ?, 100, 75, 150)`, [id, id, machine, iso(left)]);
     db.run("INSERT INTO task_work_marks (task_id, at, kind, worked_ms, estimate_ms, reason) VALUES (?, ?, 'estimate', 0, 100, 'closed-cards:50')", [id, iso(seen)]);
   }
-  const file = readFileSync(join(PROJECT_ROOT, "server/db/migrations/20261224152825-estimate-of-half-counted-runs.sql"), "utf8");
+  const file = readFileSync(join(PROJECT_ROOT, "runtime/db/migrations/20261224152825-estimate-of-half-counted-runs.sql"), "utf8");
   db.exec(file);
   db.exec(file); // twice is the same as once
 

@@ -19,7 +19,7 @@
  * copre solo ciò che nasce da qui in avanti: un file scritto a mano, o due
  * timestamp nello stesso secondo, li prende ancora A.
  *
- * Il confronto è fra `server/db/migrations/` sul branch e la base (`main` di
+ * Il confronto è fra `runtime/db/migrations/` sul branch e la base (`main` di
  * default). Le migration già sulla base sono APPLICATE sui database vivi:
  * non si rinominano, e infatti nessuno dei due cancelli le guarda.
  *
@@ -52,7 +52,7 @@
 import { execFileSync } from "child_process";
 import { existsSync } from "fs";
 import { join } from "path";
-import { MIGRATIONS_DIR, findNumberCollisions, legacyNumbered, migrationFileNames } from "../shared/migration-numbers";
+import { LEGACY_MIGRATIONS_DIR, MIGRATIONS_DIR, findNumberCollisions, legacyNumbered, migrationFileNames } from "../shared/migration-numbers";
 
 // La regola sta in shared/, i suoi nomi restano importabili da qui: i test del
 // cancello (tests/unit/migration-*.test.ts) chiedono la regola allo stesso
@@ -67,13 +67,13 @@ function git(repoRoot: string, args: string[]): string {
 
 /** I file migration TRACCIATI nel working tree (gli scratch non tracciati non contano). */
 export function branchMigrations(repoRoot: string): string[] {
-  return git(repoRoot, ["ls-files", "-z", "--", MIGRATIONS_DIR]).split("\0").filter(Boolean);
+  return git(repoRoot, ["ls-files", "-z", "--", MIGRATIONS_DIR, LEGACY_MIGRATIONS_DIR]).split("\0").filter(Boolean);
 }
 
 /** I file migration su un ref. Torna null se il ref non esiste. */
 export function baseMigrations(repoRoot: string, ref: string): string[] | null {
   try {
-    return git(repoRoot, ["ls-tree", "-r", "--name-only", "-z", ref, "--", MIGRATIONS_DIR])
+    return git(repoRoot, ["ls-tree", "-r", "--name-only", "-z", ref, "--", MIGRATIONS_DIR, LEGACY_MIGRATIONS_DIR])
       .split("\0")
       .filter(Boolean);
   } catch {

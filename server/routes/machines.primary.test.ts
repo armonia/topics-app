@@ -18,7 +18,7 @@ import { createMachineStore } from "../services/machine-store";
 import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
 import type { AppContext } from "../types";
 
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 

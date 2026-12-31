@@ -2545,7 +2545,7 @@
       "exp",
       "pfx"
     ],
-    "server/integrations/moondream-client.ts": [
+    "cli/lib/moondream-client.ts": [
       "MoondreamCaptionResponse",
       "MoondreamPointError",
       "MoondreamPointResponse",

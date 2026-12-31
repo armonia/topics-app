@@ -17,7 +17,7 @@ import {
 } from "./nodes-primary";
 import type { AppContext } from "../types";
 
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const roots: string[] = [];
 /** The one-time secret of a commit, as the sender holds it. */
 const SECRET = "a".repeat(64);

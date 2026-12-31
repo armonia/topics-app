@@ -116,6 +116,7 @@ const TEST_RUNTIME: readonly RegExp[] = [
   /^tests\/helpers\//,
   /^server\.ts$/,
   /^server\//,
+  /^runtime\//,
   /^shared\//,
 ];
 
@@ -189,8 +190,8 @@ export const OS_SENSITIVE_ENTRIES: readonly string[] = [
   "server/lib/disk-space-use.ts",
   "server/lib/git-status.native.test.ts",
   "server/lib/native-addon.ts",
-  "server/pty-bridge.mjs",
-  "server/pty-bridge-platform.mjs",
+  "runtime/bridges/pty-bridge.mjs",
+  "runtime/bridges/pty-bridge-platform.mjs",
   "tests/integration/pty-bridge-mjs.test.ts",
 ];
 
@@ -254,7 +255,7 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   const rebuilder = files.find((f) => matchesAny(REBUILDS_ALL, f));
   if (rebuilder) return { ...runEverything(`${rebuilder} re-judges every job`), screens, e2eFull: false };
 
-  const isSystemSensitive = (f: string) => matchesAny(TAURI_EVERY_SYSTEM, f) || (osSensitive ? osSensitive.has(f) : /^(server|shared)\//.test(f));
+  const isSystemSensitive = (f: string) => matchesAny(TAURI_EVERY_SYSTEM, f) || (osSensitive ? osSensitive.has(f) : /^(server|runtime|shared)\//.test(f));
   const outsideInert = files.find((f) => !matchesAny(E2E_INERT, f));
   const tauriHit = files.find((f) => matchesAny(TAURI_TRIGGERS, f));
   const processHit = files.find((f) => matchesAny(PROCESS_GROUPS_TRIGGERS, f));

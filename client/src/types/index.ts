@@ -109,7 +109,7 @@ export interface ChatMessage extends Message {
   activeBranchIndex?: number;     // Currently active sibling index
   // Per-message metadata (footer). Populated for assistant messages when the
   // upstream provider reports usage/cost; nullable so old rows don't render
-  // a footer. See `server/db/migrations/014-message-meta.sql`.
+  // a footer. See `runtime/db/migrations/014-message-meta.sql`.
   /** Total stream wall-clock duration in milliseconds (server measured). */
   latencyMs?: number | null;
   /** Prompt/input tokens reported by the provider. */
@@ -123,7 +123,7 @@ export interface ChatMessage extends Message {
   /**
    * Lo SCORPORO di `usagePromptTokens`: quanta parte era cache. Quote DISGIUNTE —
    * prompt = fresco + read + creation + creation1h, e `cacheCreationTokens` NON
-   * include `cacheCreation1hTokens`. Vedi `server/db/migrations/070`.
+   * include `cacheCreation1hTokens`. Vedi `runtime/db/migrations/070`.
    *
    * `null`/assente ≠ 0: assente vuol dire "non lo sappiamo" (riga anteriore alla
    * 070, provider che non riporta l'usage), 0 vuol dire "misurato, nessuna cache".
@@ -193,7 +193,7 @@ export interface UpdateTopicRequest {
   /**
    * Set Fast Mode for this topic. Persists; null/undefined leaves it unchanged.
    * The server broadcasts `topic:updated` so other open windows for the same
-   * topic stay in sync. See `server/db/migrations/024-topic-fast-mode.sql`.
+   * topic stay in sync. See `runtime/db/migrations/024-topic-fast-mode.sql`.
    */
   fastMode?: boolean | null;
   /**

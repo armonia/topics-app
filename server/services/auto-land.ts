@@ -140,7 +140,7 @@ export function classifyDelivery(files: readonly string[], judged: ReadonlySet<s
 export function touchesServer(files: readonly string[] | null): boolean {
   // `null` = unknown, and the careful reading of unknown is "it does".
   if (files === null) return true;
-  return files.some((f) => f.startsWith("server/") || f === "server.ts" || f.startsWith("shared/"));
+  return files.some((f) => f.startsWith("server/") || f.startsWith("runtime/") || f === "server.ts" || f.startsWith("shared/"));
 }
 
 /** What the runner needs from the router; every name is the router's own door. */

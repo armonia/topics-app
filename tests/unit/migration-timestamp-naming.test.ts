@@ -120,7 +120,7 @@ function cancello(repo: string, base: string): { code: number; out: string } {
 function applica(files: string[], contenuto: (f: string) => string): { name: string; version: number }[] {
   const baseDir = mkdtempSync(join(tmpdir(), "migration-run-"));
   daPulire.push(baseDir);
-  const dir = join(baseDir, "server", "db", "migrations");
+  const dir = join(baseDir, "runtime", "db", "migrations");
   mkdirSync(dir, { recursive: true });
   // `messages` deve esistere: dopo aver applicato qualcosa il runner chiama
   // backfillParentIds, che la interroga (stessa impalcatura di

@@ -23,7 +23,7 @@ import { encryptedChannelError } from "../routes/primary-switch-trigger";
 import { findCliTranscript } from "./subagent-migration";
 import { PARK_NOTE, runPrimarySwitch, type PrimarySwitchDeps, type WorkInFlight } from "../services/primary-switch-run";
 
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const SESSION = "0b7c2a52-6d1e-4a3f-9b58-1f2e3d4c5b6a";
 const roots: string[] = [];
 const open: Database[] = [];

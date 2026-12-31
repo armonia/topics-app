@@ -30,7 +30,7 @@ import { closeDatabase, initDatabase } from "../../server/db";
 
 const MIGRATION_NAME = "20261026220625-reprice-tool-costs-truncate.sql";
 const read = (name: string): string =>
-  fs.readFileSync(path.join(PROJECT_ROOT, "server/db/migrations", name), "utf-8");
+  fs.readFileSync(path.join(PROJECT_ROOT, "runtime/db/migrations", name), "utf-8");
 const REPRICE_SQL = read("20261024180000-reprice-5-5-history.sql");
 const MIGRATION_SQL = read(MIGRATION_NAME);
 

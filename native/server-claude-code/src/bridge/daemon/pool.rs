@@ -1,4 +1,4 @@
-//! Pooled hosts (`server/ai-bridge-pool.mjs`, protocol 5): several sessions
+//! Pooled hosts (`runtime/bridges/ai-bridge-pool.mjs`, protocol 5): several sessions
 //! share one process, each line of its pipes tagged `<tag>\t<payload>`. A
 //! payload starting with `\x01` is a frame of the pipe itself.
 

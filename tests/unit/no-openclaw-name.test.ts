@@ -34,7 +34,7 @@ const ALLOWED: readonly string[] = [
   "client/public/changelog.json",
   "openspec/changes/archive/",
   "bench/results/",
-  "server/db/migrations/",
+  "runtime/db/migrations/",
   // The imported channels service still reads the old gateway's config and cut-over formats (compat layer,
   // rollback script, docs). Removing that is a change of the service itself, not of this import.
   "services/channels/",
@@ -66,7 +66,7 @@ describe("the old gateway's name", () => {
 
   test("the list is a list of exact paths and folders, not a pattern that lets anything through", () => {
     expect(isAllowed("CHANGELOG.md")).toBe(true);
-    expect(isAllowed("server/db/migrations/20260101000000-x.sql")).toBe(true);
+    expect(isAllowed("runtime/db/migrations/20260101000000-x.sql")).toBe(true);
     expect(isAllowed("openspec/changes/archive/2026-01-01-x/proposal.md")).toBe(true);
     // A neighbour of an allowed file is not allowed.
     expect(isAllowed("shared/agent-home.ts")).toBe(false);

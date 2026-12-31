@@ -120,7 +120,7 @@ impl Install {
         let credentials = json!({"claudeAiOauth":{"accessToken":"stub-token","refreshToken":"stub-refresh","expiresAt":4102444800000u64}});
         std::fs::write(root.join("home/.claude/.credentials.json"), credentials.to_string()).unwrap();
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize().unwrap();
-        std::os::unix::fs::symlink(checkout.join("server/ai-bridge.mjs"), root.join("server/ai-bridge.mjs")).unwrap();
+        std::os::unix::fs::symlink(checkout.join("runtime/bridges/ai-bridge.mjs"), root.join("runtime/bridges/ai-bridge.mjs")).unwrap();
         let (url, model) = stub();
         Self { root, url, model, server: None, port: 0 }
     }

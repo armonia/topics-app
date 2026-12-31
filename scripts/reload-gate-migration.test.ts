@@ -45,8 +45,8 @@ function fakeAppDir(opts: {
 }): string {
   const dir = mkdtempSync(join(tmpdir(), "gate-test-"));
 
-  // server/db/migrations/
-  const migsDir = join(dir, "server", "db", "migrations");
+  // runtime/db/migrations/
+  const migsDir = join(dir, "runtime", "db", "migrations");
   mkdirSync(migsDir, { recursive: true });
 
   // server.ts finto che bun build risolve (albero JS minimale).
@@ -239,7 +239,7 @@ describe("server-reload-gate.sh — cancello migration SQL", () => {
 
   it.skipIf(!HAS_SQLITE3)("F: migration ROTTA senza DATA_DIR → exit 1 (percorso default = APP_DIR/data) (saltato senza sqlite3)", () => {
     // Questo è il caso che falsificava il cancello:
-    //   $ echo "CREATE TABEL rotta(" > server/db/migrations/29990101000000-prova-rotta.sql
+    //   $ echo "CREATE TABEL rotta(" > runtime/db/migrations/29990101000000-prova-rotta.sql
     //   $ bash scripts/server-reload-gate.sh <appdir>
     //   exit=0   ← SBAGLIATO, doveva essere 1
     //

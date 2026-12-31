@@ -192,7 +192,9 @@ function displayRoot(root: string, home: string): string {
  * returned, never git and never a cache that can expire under them.
  */
 function buildProbe(ROOT: string, run: GitCall = spawnCapped): RepoProbe {
-const MIGRATIONS = join(ROOT, "server", "db", "migrations");
+// A card worktree from before the move keeps them under server/.
+const CURRENT_MIGRATIONS = join(ROOT, "runtime", "db", "migrations");
+const MIGRATIONS = existsSync(CURRENT_MIGRATIONS) ? CURRENT_MIGRATIONS : join(ROOT, "server", "db", "migrations");
 
 const discoveredRoots = new Map<string, number>();
 function rememberRoot(root: string): void {
