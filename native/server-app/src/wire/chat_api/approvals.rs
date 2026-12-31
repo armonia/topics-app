@@ -4,6 +4,7 @@
 mod cards;
 mod permission_ports;
 pub(crate) use permission_ports::ask_reviewer;
+pub(in crate::wire) use relay::owed_by_call;
 pub(super) mod relay;
 mod tool_response_ports;
 
