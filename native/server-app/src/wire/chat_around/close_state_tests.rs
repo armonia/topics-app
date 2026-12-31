@@ -184,6 +184,32 @@ async fn the_archive_waits_for_the_end_of_work_turn_of_the_install() {
     assert_eq!(w.swept(), ["a"]);
 }
 
+/// @covers IDLE-06
+/// 30/12: a pass a second read again every message of every chat with a declaration,
+/// also of the ones nobody had touched for days.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_still_chat_is_read_once_and_a_chat_that_moves_at_once() {
+    let mut w = World::new("still");
+    w.hook = ClosingHook::Declared;
+    for id in ["a", "b", "c"] {
+        w.chat(id, &[("user", "x"), ("assistant", DONE)]);
+        w.declare(id, json!({ "state": "closable", "reason": "done" })).unwrap();
+        w.say(id, "user", "Look back.", Some(END_OF_WORK), None);
+        w.say(id, "assistant", "Noted.", None, Some("done"));
+    }
+    assert_eq!(w.of("a")["phase"], "closable");
+    let after_one = w.states.reads();
+    for _ in 0..20 {
+        assert!(w.pass().is_empty());
+    }
+    assert_eq!(w.states.reads(), after_one, "twenty passes with nothing moved read the chats again");
+    w.say("a", "user", "One more thing.", None, None);
+    assert_ne!(w.of("a")["phase"], "closable", "the person wrote: seen at the next pass");
+    assert_eq!(w.of("b")["phase"], "closable");
+    // The tail and the declaration of the chat that moved, and nothing of the others.
+    assert!(w.states.reads() - after_one <= 3, "{} readings for one chat", w.states.reads() - after_one);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_chat_waits_for_goes_to_the_other_one_and_comes_back() {
     let mut w = World::new("handoff");

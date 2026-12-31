@@ -413,11 +413,40 @@ test.describe("Sidebar folders", () => {
       await expect.poll(() => card("e2e-wrap", one!)).toEqual({ painted: 1, holds: true });
       await expect.poll(() => card("e2e-wrap-in", two!)).toEqual({ painted: 1, holds: true });
 
+      // At any depth the ends of the rows stand on one line: a box inside a box moved its times off the others.
+      const ends = () => page.evaluate(() => {
+        const rows = [...document.querySelectorAll('[data-testid="sidebar-folder-e2e-wrap"] .row-card > .row-end')].filter((e) => e.getClientRects().length > 0);
+        const at = rows.map((e) => Math.round(e.getBoundingClientRect().right * 10) / 10);
+        return { rows: at.length >= 4, lines: new Set(at).size };
+      });
+      await expect.poll(ends).toEqual({ rows: true, lines: 1 });
+
       // Shut, the inner one is a plain row again: a ground says «open».
       await page.getByTestId("folder-toggle-e2e-wrap-in").click();
       await expect.poll(async () => (await card("e2e-wrap-in", two!)).painted).toBe(0);
     });
   }
+
+  test("TOPIC-FOLDER-03p: an open folder is washed with its own colour, and one with none stays grey", async ({ page }) => {
+    const colors = { "e2e-wash-red": "#ff0000", "e2e-wash-blue": "#0000ff", "e2e-wash-none": null };
+    for (const [name, color] of Object.entries(colors)) {
+      const id = await makeFolder(page.request, name);
+      if (color) expect((await page.request.patch(`${E2E_BASE}/api/sidebar-folders/${id}`, { data: { color } })).ok()).toBe(true);
+    }
+    await open(page);
+    /** The ground's red, green and blue as painted on white, alpha included. */
+    const ground = (name: string) => page.evaluate((n) => {
+      const box = document.querySelector(`[data-testid="sidebar-folder-${n}"] [data-sidebar-folder-head]`)!.parentElement!;
+      const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d")!;
+      for (const c of ["#fff", getComputedStyle(box, "::before").backgroundColor]) { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); }
+      return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)] as [number, number, number];
+    }, name);
+    for (const name of Object.keys(colors)) await expect(folderBox(page, name)).toBeVisible();
+    const [red, blue, none] = await Promise.all(Object.keys(colors).map(ground));
+    expect(red![0] - red![2], "the red folder leans red").toBeGreaterThan(15);
+    expect(blue![2] - blue![0], "the blue folder leans blue").toBeGreaterThan(15);
+    expect(Math.max(...none!) - Math.min(...none!), "no colour, plain grey").toBeLessThan(4);
+  });
 
   for (const [where, size] of [["a desktop", { width: 1440, height: 900 }], ["a phone", { width: 375, height: 812 }]] as const) {
     test(`TOPIC-FOLDER-03o: a chat between two projects is drawn as their sibling, at both levels, on ${where}`, async ({ page, request }) => {
@@ -435,7 +464,8 @@ test.describe("Sidebar folders", () => {
           const name = row.querySelector("[data-row-name]")!.getBoundingClientRect();
           return [box.left, box.right, name.left].map(Math.round);
         });
-        for (const [project, chat] of [[one, chats[0]], [three, chats[1]]] as const) {
+        // Not the first project: a case above gives it an icon, and its name starts after it.
+        for (const [project, chat] of [[two, chats[0]], [three, chats[1]]] as const) {
           await expect(page.locator(`[data-folder-entry="${chat!.id}"]`)).toBeVisible();
           await expect.poll(async () => [await measure(chat!.id), await measure(key(project!))].map(String)).toEqual(Array(2).fill(String(await measure(key(project!)))));
         }

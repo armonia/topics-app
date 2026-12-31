@@ -24,6 +24,7 @@ import { useCallback, useEffect, useRef, useState, startTransition, type Dispatc
 import type { AppSettings } from '../types';
 import { useLayoutMobile } from './useMobile';
 import { useStorageSync } from './useStorageSync';
+import { useRevealLinked } from './useRevealLinked';
 import { loadSettings, saveSettings, SETTINGS_CHANGED_EVENT } from '../lib/settings';
 import { generateUUID } from '../utils/uuid';
 import { DRAG_SLOP_PX } from './useGridResize';
@@ -181,6 +182,8 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
     if (!isMobile || isDetached) return;
     writeMobileDrawerCollapsed(sidebarCollapsed);
   }, [isMobile, isDetached, sidebarCollapsed]);
+
+  useRevealLinked(isMobile, setSidebarCollapsed);
 
   // Remove pre-render sidebar-collapsed class now that React owns the state
   useEffect(() => {

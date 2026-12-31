@@ -138,12 +138,12 @@ impl Host for WireHost {
     }
 
     fn watch_exit(&self, pid: u32, gone: Box<dyn FnOnce() + Send>) {
-        std::thread::spawn(move || {
+        std::thread::Builder::new().name("process-end".into()).spawn(move || {
             while machine::is_pid_alive(pid) {
                 std::thread::sleep(Duration::from_secs(1));
             }
             gone();
-        });
+        }).expect("a thread starts");
     }
 
     fn kill_process_tree(&self, pid: u32, grace_ms: u64, group: bool) {

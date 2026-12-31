@@ -1,0 +1,19 @@
+# No node_modules cache: the installs take 2 s more without it, and its entries evicted the Rust cache of main (GATE-45).
+merge_group: unit-shard step Restore node_modules runs differently
+merge_group: e2e step Restore node_modules runs differently
+merge_group: pr-screens step Restore node_modules runs differently
+merge_group: gates step lockhash runs differently
+merge_group: gates step Restore node_modules runs differently
+merge_group: pr-unit step lockhash runs differently
+merge_group: pr-unit step Restore node_modules runs differently
+merge_group: pr-guards step lockhash runs differently
+merge_group: pr-guards step Restore node_modules runs differently
+push: unit-shard step Restore node_modules runs differently
+push: e2e step Restore node_modules runs differently
+push: pr-screens step Restore node_modules runs differently
+push: gates step lockhash runs differently
+push: gates step Restore node_modules runs differently
+push: pr-unit step lockhash runs differently
+push: pr-unit step Restore node_modules runs differently
+push: pr-guards step lockhash runs differently
+push: pr-guards step Restore node_modules runs differently

@@ -3,6 +3,7 @@
  * counts. Inputs are the hub's own shapes, trimmed, with placeholder names.
  * @covers HUBBR-06
  * @covers HUBBR-07
+ * @covers LEAK-06
  */
 import { describe, expect, test } from 'bun:test';
 import { NO_HUB, bellLayout, bellSum, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub, questionsOfCards, questionsOfLiveChats } from './bellGroups';
@@ -304,5 +305,20 @@ describe('AUTO-05: a failed round of an automation is counted', () => {
     expect(markAllSeenItems({ waiting: [], finished: [failed], working: [] })).toEqual([]);
     // With the needs-you list on the Dock the panel still counts it.
     expect(layout({ model: { waiting: [], finished: [failed!] }, needsYou: [] }).total).toBe(1);
+  });
+});
+
+describe('LEAK-06: the bell does not search what counts once per card', () => {
+  test('a board full of review cards reads each card a fixed number of times', () => {
+    let reads = 0;
+    // The answer of a card's own id, counted: a search of the counted rows per card read it once per row.
+    const cards = Array.from({ length: 400 }, (_, i) => {
+      const plain = card(`c${i}`, 'visual');
+      return Object.defineProperty({ ...plain }, 'id', { enumerable: true, get: () => { reads += 1; return plain.id; } });
+    });
+    const layout = bellLayout({ model: { waiting: [], finished: [] }, hub: NO_HUB, cards, now: NOW });
+    expect(layout.total).toBe(400);
+    expect(layout.other.some((g) => g.key === 'cards')).toBe(false);
+    expect(reads).toBeLessThan(400 * 10);
   });
 });

@@ -123,16 +123,17 @@ test.describe("the proxy's activity in the bell", () => {
     await page.screenshot({ path: testInfo.outputPath("vero-campanella-attivita-ora-scuro.png") });
 
     // From an account row to the whole week of the accounts.
+    await row("refresh-failed").hover();
     await row("refresh-failed").getByTestId("bell-account-history").click();
     await expect(panel(page).getByTestId("inbox-tab-history")).toHaveAttribute("aria-selected", "true");
     await expect(panel(page).getByTestId("bell-history-accounts")).toHaveAttribute("aria-pressed", "true");
     const events = panel(page).getByTestId("bell-proxy-row");
     await expect(events).toHaveCount(14);
     await expect(panel(page).getByTestId("bell-history-accounts")).toHaveAttribute("data-count", "14");
-    // Newest first, each under its day with its hour and minute.
+    // Newest first, each under its day: minutes under an hour, then the clock.
     await expect(events.first()).toHaveAttribute("data-type", "auto-switch");
     await expect(events.last()).toHaveAttribute("data-type", "upgrade");
-    for (const time of await events.getByTestId("bell-time").allTextContents()) expect(time).toMatch(/^\d{2}:\d{2}$/);
+    for (const time of await events.getByTestId("bell-time").allTextContents()) expect(time).toMatch(/^(\d{1,2} min|\d{2}:\d{2})$/);
     expect(await panel(page).getByTestId("bell-history-day").count()).toBeGreaterThanOrEqual(6);
     // The sentences of the hub's page, and its severity in colour and in words (allow-italian: the copy under test).
     const event = (type: string) => panel(page).locator(`[data-testid="bell-proxy-row"][data-type="${type}"]`);
