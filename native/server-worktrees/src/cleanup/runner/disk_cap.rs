@@ -1,15 +1,16 @@
 //! The caps of a round: how many folders and, over them, how much disk.
 
-use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use topics_server_core::js;
+use topics_server_files::paths;
 
 use super::{GcRunner, PassHost};
 use super::super::decide::TaskStatus;
-use super::super::disk::{exists, HOUR_MS};
+use super::super::disk::{canonical_text, exists, surely_absent, HOUR_MS};
 use super::super::gc_mode::write_state;
 use super::super::own_size::own_bytes;
 use super::super::passes::{plan_sweep, GcSettings, PlannedAction};
@@ -40,10 +41,10 @@ struct Scales {
 
 impl Scales {
     /// A missing or broken file is no weight known. What is no longer counted drops out.
-    fn load(dir: Option<&Path>, rows: &[StoredRow]) -> Scales {
+    fn load(dir: Option<&Path>, rows: &[StoredRow], strangers: &BTreeSet<String>) -> Scales {
         let raw = dir.and_then(|dir| std::fs::read(dir.join(WEIGHTS_FILE)).ok());
         let mut known: BTreeMap<String, Weight> = raw.and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
-        known.retain(|path, _| rows.iter().any(|r| r.abs_path == *path));
+        known.retain(|path, _| strangers.contains(path) || rows.iter().any(|r| r.abs_path == *path));
         Scales { known, fresh: HashSet::new() }
     }
 
@@ -60,6 +61,35 @@ impl Scales {
     fn total(&self) -> u64 {
         self.known.values().map(|w| w.bytes).sum()
     }
+}
+
+/// The folders under the roots that no row names, each to be weighed whole.
+/// `held` are the canonical paths of the rows' folders and of the roots
+/// themselves: never one of these, and what contains one is looked into.
+/// Only read: links are not followed.
+fn strangers_under(roots: &[String], held: &[PathBuf]) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    // (folder to look into, is it a root).
+    let mut stack: Vec<(PathBuf, bool)> = roots.iter().map(|root| (PathBuf::from(root), true)).collect();
+    while let Some((dir, is_root)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            // The root's own dot folders are the bookkeeping of Topics.
+            let skipped = is_root && entry.file_name().to_string_lossy().starts_with('.');
+            if skipped || !entry.file_type().is_ok_and(|t| t.is_dir()) || held.contains(&path) {
+                continue;
+            }
+            // At the first level a folder that is no checkout only groups others: a slug, `_cache`.
+            let groups = is_root && surely_absent(&path.join(".git"));
+            if groups || held.iter().any(|h| h.starts_with(&path)) {
+                stack.push((path, false));
+            } else {
+                found.insert(paths::text(&path));
+            }
+        }
+    }
+    found
 }
 
 impl GcRunner {
@@ -80,24 +110,36 @@ impl GcRunner {
         self.cap.run(pass).unwrap_or(0)
     }
 
+    /// What takes room under the roots without being in the table: counted, never touched.
+    fn strangers(&self) -> Result<BTreeSet<String>, String> {
+        let Some(roots) = self.host.roots() else { return Ok(BTreeSet::new()) };
+        let roots: Vec<String> = roots.all().iter().map(|root| canonical_text(root)).collect();
+        let rows = self.host.rows()?.into_iter().filter(|r| exists(&r.abs_path)).map(|r| canonical_text(&r.abs_path));
+        let held: Vec<PathBuf> = rows.chain(roots.iter().cloned()).map(PathBuf::from).collect();
+        Ok(strangers_under(&roots, &held))
+    }
+
     /// The disk cap of a round. The never weighed come first, the oldest folders
-    /// ahead; the folders go only once every one has a weight; what is left of the
-    /// limit reads the old weights again, the oldest first.
+    /// ahead and those without a row last; the folders go only once every one with
+    /// a row has a weight; what is left of the limit reads the old weights again,
+    /// the oldest first.
     fn disk_cap_pass(&self) -> Result<usize, String> {
         let settings = self.host.settings();
         let Some(max) = settings.max_bytes else { return Ok(0) };
         let mut rows: Vec<StoredRow> = self.rows()?.into_iter().filter(|r| self.is_ours(&r.abs_path) && exists(&r.abs_path)).collect();
         rows.sort_by_key(|r| r.created_at_ms.unwrap_or(0));
         let dir = self.host.report_dir();
-        let mut scales = Scales::load(dir.as_deref(), &rows);
-        for row in &rows {
-            if scales.left() > 0 && !scales.known.contains_key(&row.abs_path) {
-                scales.weigh(&row.abs_path);
+        let strangers = self.strangers()?;
+        let mut scales = Scales::load(dir.as_deref(), &rows, &strangers);
+        for path in rows.iter().map(|r| &r.abs_path).chain(&strangers) {
+            if scales.left() > 0 && !scales.known.contains_key(path) {
+                scales.weigh(path);
             }
         }
-        // With one folder unweighed the total says nothing: nothing goes.
+        // With one worktree unweighed the total says nothing: nothing goes. A
+        // folder without a row and without a weight only makes the total a floor.
         let every_one = rows.iter().all(|r| scales.known.contains_key(&r.abs_path));
-        let freed = if every_one { self.free_down_to(max, &rows, &mut scales, &settings) } else { Ok(0) };
+        let freed = if every_one { self.free_down_to(max, &rows, &strangers, &mut scales, &settings) } else { Ok(0) };
         let old = js::now_ms() - WEIGHT_GOOD_MS;
         let mut oldest: Vec<(i64, String)> = scales.known.iter().filter(|(_, w)| w.at <= old).map(|(path, w)| (w.at, path.clone())).collect();
         oldest.sort();
@@ -112,8 +154,8 @@ impl GcRunner {
 
     /// Over the disk cap the finished folders go, the oldest first, through the
     /// same sweep: an open card, somebody inside or unsaved work keeps a folder.
-    /// What cannot go is only reported.
-    fn free_down_to(&self, max: u64, rows: &[StoredRow], scales: &mut Scales, settings: &GcSettings) -> Result<usize, String> {
+    /// What cannot go is only reported, the `strangers` always.
+    fn free_down_to(&self, max: u64, rows: &[StoredRow], strangers: &BTreeSet<String>, scales: &mut Scales, settings: &GcSettings) -> Result<usize, String> {
         let mut held = scales.total();
         if held <= max {
             return Ok(0);
@@ -150,9 +192,12 @@ impl GcRunner {
             }
         }
         if held > max {
+            let unknown: u64 = strangers.iter().filter_map(|path| scales.known.get(path)).map(|w| w.bytes).sum();
             self.host.warn(&format!(
-                "[worktree-gc] over the disk cap: {} MB held by {left} worktrees, cap {} MB; the rest is open, in use or not saved",
+                "[worktree-gc] over the disk cap: {} MB held by {left} worktrees and {} folders Topics does not know ({} MB, never removed), cap {} MB; the rest is open, in use or not saved",
                 held >> 20,
+                strangers.len(),
+                unknown >> 20,
                 max >> 20
             ));
         }

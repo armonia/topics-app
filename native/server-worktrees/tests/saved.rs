@@ -210,9 +210,16 @@ struct Shelf {
 }
 
 impl Shelf {
+    /// Without the worktree `work`: no row of a shelf names it.
+    fn bench() -> Bench {
+        let b = Bench::new();
+        sh(&b.repo, &["worktree", "remove", &text(&b.wt)]);
+        b
+    }
+
     /// Saved checkouts of 1 MB: every one of them may go.
     fn saved(count: usize) -> Shelf {
-        let shelf = Shelf { b: Bench::new(), names: (0..count).map(|i| format!("f{i:02}")).collect() };
+        let shelf = Shelf { b: Shelf::bench(), names: (0..count).map(|i| format!("f{i:02}")).collect() };
         for name in &shelf.names {
             let wt = shelf.at(name);
             sh(&shelf.b.repo, &["worktree", "add", "-q", "-b", name, &text(&wt)]);
@@ -228,7 +235,7 @@ impl Shelf {
 
     /// Plain folders, enough where nothing is meant to go.
     fn plain(count: usize) -> Shelf {
-        let shelf = Shelf { b: Bench::new(), names: (0..count).map(|i| format!("f{i:02}")).collect() };
+        let shelf = Shelf { b: Shelf::bench(), names: (0..count).map(|i| format!("f{i:02}")).collect() };
         for name in &shelf.names {
             write(shelf.at(name).join("file"), "x");
         }
@@ -239,8 +246,14 @@ impl Shelf {
         self.b.base.join("worktrees/app").join(name)
     }
 
-    /// A runner of its own, as after a restart: only the files are shared.
     fn round(&self, max_bytes: u64) -> usize {
+        self.told(max_bytes).0
+    }
+
+    /// How many went and what the log says. A runner of its own, as after a
+    /// restart: only the files are shared.
+    fn told(&self, max_bytes: u64) -> (usize, String) {
+        let root = self.b.base.join("worktrees");
         let rows: Vec<_> = self
             .names
             .iter()
@@ -251,15 +264,33 @@ impl Shelf {
             self.names.iter().map(|name| (name.clone(), json!({ "taskId": name, "status": "done" }))).collect();
         let host: ScriptedHost = serde_json::from_value(json!({
             "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 100, "quarantineDays": 7, "savedOnly": true, "maxBytes": max_bytes },
-            "roots": { "root": text(&self.b.base.join("worktrees")), "extraRoots": [] },
+            "roots": { "root": text(&root), "extraRoots": [text(&root), text(&root.join("_cache/old"))] },
             "projects": [{ "id": "p", "slug": "app", "path": text(&self.b.repo) }],
             "rows": rows,
             "trash": text(&self.b.base.join("trash")),
             "reportDir": text(&self.b.base.join("reports")),
         }))
         .expect("host");
+        let host = Arc::new(host);
         let ports: StandIn = serde_json::from_value(json!({ "tasks": tasks })).expect("ports");
-        GcRunner::new(Arc::new(host), Arc::new(ports), Db::new(Some(self.b.base.join("topics.db")), [])).enforce_cap(None)
+        let runner = GcRunner::new(host.clone(), Arc::new(ports), Db::new(Some(self.b.base.join("topics.db")), []));
+        (runner.enforce_cap(None), host.taken().join("\n"))
+    }
+
+    /// A file of so many MB at a path under the root, in a folder no row names.
+    fn stranger(&self, path: &str, mb: usize) -> PathBuf {
+        let file = self.b.base.join("worktrees").join(path);
+        fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+        fs::write(&file, vec![7u8; mb << 20]).expect("write");
+        file
+    }
+
+    /// Every folder in the file of the weights, from the root.
+    fn weighed(&self) -> Vec<String> {
+        let file: serde_json::Value = serde_json::from_str(&self.b.read("disk-weights.json")).expect("a readable file of weights");
+        let root = self.b.base.join("worktrees");
+        let from_root = |path: &String| text(Path::new(path).strip_prefix(&root).expect("under the root")).replace('\\', "/");
+        file.as_object().expect("object").keys().map(from_root).collect()
     }
 
     fn there(&self) -> usize {
@@ -357,6 +388,61 @@ fn folders_that_stay_do_not_use_up_the_weighings() {
     shelf.weigh_as((0..22).map(|i| (i, 1 << 20, at)));
     assert_eq!(shelf.round(1), 1);
     assert!(!shelf.at("f21").exists());
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn folders_no_row_names_count_for_the_disk_cap_and_are_never_removed() {
+    let shelf = Shelf::saved(2);
+    write(shelf.at("f01").join("draft.txt"), "not saved");
+    let files = [
+        shelf.stranger("app/alien/big.bin", 2),
+        shelf.stranger("_cache/build/deep/big.bin", 4),
+        // A checkout at the first level: one folder, not its `src` and `docs`.
+        shelf.stranger("clone/.git/big.bin", 1),
+        shelf.stranger("clone/src/big.bin", 3),
+        shelf.stranger("clone/docs/big.bin", 4),
+        // Under another root, itself inside the first one.
+        shelf.stranger("_cache/old/app/lost/big.bin", 16),
+        // Topics' own.
+        shelf.stranger(".topics-owned/big.bin", 32),
+    ];
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(shelf.at("f01"), shelf.b.base.join("worktrees/_cache/link")).expect("symlink");
+
+    let (freed, log) = shelf.told(1);
+    let line = "over the disk cap: 31 MB held by 1 worktrees and 4 folders Topics does not know (30 MB, never removed), cap 0 MB;";
+    assert!(log.contains(line), "{log}");
+    assert_eq!((freed, shelf.there()), (1, 1), "only the saved one with a row goes");
+    assert_eq!(shelf.weighed(), ["_cache/build", "_cache/old/app/lost", "app/alien", "app/f01", "clone"]);
+    // A second round has their weights already: still nothing of theirs moves.
+    assert_eq!(shelf.round(1), 0);
+    assert!(files.iter().all(|file| file.exists()), "{files:?}");
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn over_the_disk_cap_with_no_worktree_at_all_the_log_still_says_so() {
+    let shelf = Shelf::plain(0);
+    let file = shelf.stranger("_scratch/try/big.bin", 2);
+    let (freed, log) = shelf.told(1 << 20);
+    assert_eq!(freed, 0);
+    assert!(log.contains("2 MB held by 0 worktrees and 1 folders Topics does not know (2 MB, never removed), cap 1 MB"), "{log}");
+    assert!(file.exists());
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn folders_no_row_names_are_weighed_after_the_worktrees_within_the_same_twenty() {
+    let shelf = Shelf::plain(3);
+    for i in 0..20 {
+        write(shelf.b.base.join(format!("worktrees/_cache/c{i:02}/file")), "x");
+    }
+    shelf.round(ROOMY);
+    assert!(shelf.weights().iter().all(Option::is_some));
+    assert_eq!(shelf.weighed().len(), 20);
+    shelf.round(ROOMY);
+    assert_eq!(shelf.weighed().len(), 23, "the first weights are kept, the rest follows");
 }
 
 #[test]

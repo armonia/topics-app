@@ -450,13 +450,22 @@ them gives back: an APFS clone's shared blocks SHALL NOT count. Over it, the who
 folders of no card or of a `done` one, the oldest first, until under; the others SHALL stay, and a round that ends over the cap
 SHALL say so in the log. The pass at a birth SHALL NOT weigh.
 
+The cap SHALL also count the folders under the roots that no row names: each child of a grouping folder (`<slug>/`, `_cache/`,
+`_scratch/`), and a checkout at the first level as one. Links SHALL NOT be followed, the root's own dot entries SHALL NOT count,
+and nothing SHALL count twice. Those folders SHALL NEVER be removed, moved or changed by the cap; the log SHALL say how many they
+are and what they weigh, with no worktree at all too. One of them without a weight SHALL NOT hold back a removal.
+
 The weights SHALL survive a restart (`disk-weights.json` in the folder of the cleanup; missing or unreadable = none known).
-A round SHALL weigh at most 20 folders, the never weighed first, then the oldest weights over 6 h; it SHALL remove nothing
-until every counted folder has a weight, and SHALL weigh a folder again right before removing it.
+A round SHALL weigh at most 20 folders, the never weighed first (those with a row ahead), then the oldest weights over 6 h; it
+SHALL remove nothing until every folder with a row has a weight, and SHALL weigh a folder again right before removing it.
 
 #### Scenario: over the disk cap
 - **GIVEN** more own bytes than the cap, three finished folders, one with an open card, one with somebody inside, one with unsaved work
 - **THEN** the oldest finished SHALL go until under the cap, and the other three SHALL stay
+
+#### Scenario: folders Topics does not know, over the disk cap
+- **GIVEN** a folder with no row beside the worktrees, one under `_cache/` and a checkout at the first level of the root, together over the cap
+- **THEN** each SHALL enter the total and the line of the log once, and all SHALL stay as they were; only worktrees with a row MAY go
 
 #### Scenario: a file nobody else has, in a folder that looks regenerable
 - **GIVEN** a clean, published folder and `out/video.mp4`, `build/notes.docx` or `run.log`, all ignored
