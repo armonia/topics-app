@@ -1,18 +1,19 @@
-"""Merge the Harbor trials of the two arms into bench/results/terminal-bench-pilot-*.json.
+"""Merge the Harbor trials of the arms into bench/results/terminal-bench-*.json.
 
 Usage: aggregate.py <jobs dir>[,<jobs dir>...] <out json> <model> <effort> <dataset>
 
 With several jobs dirs (one run-pilot.sh run each, same tasks) every dir is one
 sample: per task and arm `passed` counts the samples that passed out of `of`,
-tokens are summed over the samples, and a task is complete only when both arms
-have all of them.
+tokens are summed over the samples, and a task is complete only when every arm
+has all of them. The arms are the ones with a folder in the first jobs dir
+(topics, claude-code, jcode, codex): one that ran alone gets its own report.
 
 Per task and arm: passed (reward == 1), tokens as Harbor's AgentContext holds
 them (n_input_tokens = input + cache read + cache write, n_cache_tokens = cache
 read, n_output_tokens), the exception if any, and an `infra` flag for failures
 that are not the model's answer (container or harness errors, a provider error
 that ended the Topics turn, Claude Code API retries). Pass rate and token sums
-are computed over the tasks both arms completed.
+are computed over the tasks every arm completed.
 """
 import datetime
 import glob
@@ -39,7 +40,7 @@ def read_trial(path):
     if meta.get("turnEnd") == "error":
         infra.append(f"topics-turn-error:{meta.get('turnCause')}")
     if meta.get("error"):
-        infra.append("topics-driver-error")
+        infra.append("topics-driver-error" if "turnEnd" in meta else "agent-error")
     cc_log = os.path.join(trial_dir, "agent", "claude-code.txt")
     if os.path.exists(cc_log):
         retries = sum(1 for ln in open(cc_log, errors="replace") if '"subtype":"api_retry"' in ln)
@@ -85,8 +86,19 @@ def merge(samples):
     }
 
 
+# The command line of each arm, as run-pilot.sh writes it.
+AGENT_ARGS = {
+    "topics": "topics_agent:TopicsNativeAgent",
+    "claude-code": "claude-code",
+    "jcode": "jcode_agent:JcodeAgent",
+    "codex": "codex",
+}
+present = [a for a in AGENT_ARGS if os.path.isdir(os.path.join(dirs[0], a))]
+if not present:
+    sys.exit(f"no arm folder in {dirs[0]}")
+
 arms = {}
-for arm in ("topics", "claude-code"):
+for arm in present:
     per_dir = [read_arm(d, arm) for d in dirs]
     names = set.intersection(*(set(rows) for rows in per_dir))
     arms[arm] = {name: merge([rows[name] for rows in per_dir]) for name in sorted(names)}
@@ -96,7 +108,7 @@ for d in dirs:
     tasks_file = os.path.join(d, "tasks.txt")
     if os.path.exists(tasks_file):
         planned += [t for t in open(tasks_file).read().split() if t not in planned]
-common = sorted(set(arms["topics"]) & set(arms["claude-code"]))
+common = sorted(set.intersection(*(set(rows) for rows in arms.values())))
 
 
 def summary(rows):
@@ -131,13 +143,12 @@ json.dump({
                         "cache_read_tokens = Harbor n_cache_tokens, output_tokens = Harbor n_output_tokens; "
                         "a stream cut before its usage frame counts zero",
     "quota_max_observed_pct": quota_max,
-    "topics": {**summary(arms["topics"]), "per_task": arms["topics"]},
-    "claude_code": {**summary(arms["claude-code"]), "per_task": arms["claude-code"]},
+    **{arm.replace("-", "_"): {**summary(rows), "per_task": rows} for arm, rows in arms.items()},
     "regenerate": "bash bench/terminal-bench/run-pilot.sh  (env in bench/terminal-bench/README.md)",
     # What run-pilot.sh runs for every task of tasks_planned, one line per arm.
     "harbor_commands": {
         arm: f"harbor run -d {dataset} -i <task> -n 1 -y -q -o <jobs>/{arm}/<task> "
-             f"-m anthropic/{model} --effort {effort} -a {agent_arg}"
-        for arm, agent_arg in (("topics", "topics_agent:TopicsNativeAgent"), ("claude-code", "claude-code"))
+             f"-m {'openai' if arm == 'codex' else 'anthropic'}/{model} --effort {effort} -a {AGENT_ARGS[arm]}"
+        for arm in present
     },
 }, open(out, "w"), indent=2)
