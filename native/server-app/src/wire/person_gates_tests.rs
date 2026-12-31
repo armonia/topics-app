@@ -237,12 +237,13 @@ async fn a_click_starts_a_job_of_the_scheduler(app: &Arc<App>) {
 /// As approved by hand, on or off: with no key on macOS no route approves a card.
 async fn approve(app: &Arc<App>, id: &str, on: bool) {
     let id = id.to_string();
-    // A second notice of the same card within ten seconds is not written: the first ones are made old.
-    let old = "UPDATE notification_log SET created_at = '2026-01-01T00:00:00.000Z'";
+    // A second notice with the key of one written in the last ten seconds is dropped: the key is freed.
+    // Not by making the row old, which the retention would delete.
+    let freed = "UPDATE notification_log SET dedupe_key = dedupe_key || ' before'";
     app.ctx
         .db
         .write(move |db| {
-            db.execute(old, [])?;
+            db.execute(freed, [])?;
             db.execute("UPDATE scheduled_jobs SET enabled = ?1, awaiting_owner = 0 WHERE id = ?2", (on, &id))
         })
         .await
