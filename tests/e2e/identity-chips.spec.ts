@@ -248,6 +248,7 @@ async function shootColumn(page: Page, file: string): Promise<void> {
 
 test.describe("the foot of the column", () => {
   test("CHIPS-01: the card fits and the chips scroll, at 248, 256 and 400", async ({ page }) => {
+    test.setTimeout(90_000); // nine loads: WebKit on a busy runner takes over thirty seconds
     test.info().annotations.push({ type: "spec", description: "STATUSLINE-04" });
     // THREE POPULATIONS, because the failure modes are opposite: two and
     // three chips are the ordinary mornings and fit at every width, five is
