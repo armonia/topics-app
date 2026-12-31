@@ -1,7 +1,6 @@
 /**
- * The settings slice against Bun, byte for byte: one server with the Rust front
- * and the slice on, the same question put to the front and to the Bun behind it,
- * over one database and one data folder.
+ * The settings slice of the Rust server held to what Bun answered to the same
+ * questions over the same rows and files (`parity.cases.json`).
  *
  * The contract judges shapes where the values belong to the machine; here the
  * values are ours, and they are the awkward ones.
@@ -16,11 +15,41 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startTarget, type Target } from "../../tests/contract/target";
+import { recordedCases } from "../recorded";
+import { stableAnswers } from "../recorded-stable";
 
 const BINARY = join(import.meta.dir, "../../server-rs/target/release", process.platform === "win32" ? "topics-server-rs.exe" : "topics-server-rs");
 
 let target: Target;
-let bun: string;
+const cases = recordedCases(import.meta.path);
+const STARTED = Date.now();
+/** The answer as it is recorded: ids are counted from the start of each one. */
+// The database stamps whole seconds, which can fall before the start of the run.
+const stable = () => stableAnswers(STARTED - 60_000, () => ({
+  root: join(target.home, ".."), encodedRoot: encodeURIComponent(join(target.home, "..")), server: `127.0.0.1:${target.port}`, local: `localhost:${target.port}`,
+}));
+const seen = (value: any): any => {
+  const panes = new Map<string, string>();
+  const text = JSON.stringify(typeof value?.body === "string" ? { ...value, body: agenda(value.body) } : value)
+    // Made for this data folder or this publication.
+    .replace(/(publicKey\\":\\")[\w-]+/g, "$1<key>")
+    .replace(/\b[0-9a-f]{16}\b/g, "<view>")
+    .replace(/topics-project-panes-[0-9a-z]+/g, (key) => panes.get(key) ?? (panes.set(key, `topics-project-panes-<${panes.size}>`), panes.get(key)!));
+  return stable()(JSON.parse(text));
+};
+/** The agenda as the rules it was read from: which days they fall on moves with the calendar. */
+function agenda(body: string): string {
+  if (!body.startsWith('{"events":[')) return body;
+  const read = JSON.parse(body) as { events: Array<Record<string, string>>; syncedAt: string | null };
+  const clock = (series: string, at: string | undefined) =>
+    at && new Date(at).toLocaleTimeString("en-GB", { timeZone: series === "daily" ? "Europe/Rome" : "UTC" });
+  const events = read.events.map(({ id, start, end, ...rest }) => {
+    const series = id!.split("@")[0]!;
+    return JSON.stringify({ series, start: clock(series, start), end: clock(series, end), ...rest });
+  });
+  return JSON.stringify({ ...read, syncedAt: read.syncedAt && "<synced>", events: [...new Set(events)].sort().map((e) => JSON.parse(e)) });
+}
+
 const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
 
 /** The answers that are Bun's own, with the two ports and the moment of asking taken out. */
@@ -41,8 +70,7 @@ async function answer(base: string, method: string, path: string, body?: unknown
 
 async function same(method: string, path: string, body?: unknown, headers?: Record<string, string>) {
   const rust = await answer(target.base, method, path, body, headers);
-  const theirs = await answer(bun, method, path, body, headers);
-  expect(rust).toEqual(theirs);
+  expect(seen(rust)).toEqual(cases.take(`${method} ${path.replaceAll(String(target.port), "<port>").replace(/views\/[^/?]+/, "views/<view>").replace(/panes-[0-9a-z]+/, "panes-<pane>")}`));
   return rust;
 }
 
@@ -95,13 +123,13 @@ const views = [
   [],
 ];
 
+/** A trace line without the instant of its writing.*/
+const traced = (line: string) => line.slice(line.indexOf("pane-attach"));
+
 describe.skipIf(!existsSync(BINARY))("the settings slice, Rust against Bun", () => {
   beforeAll(async () => {
     process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify([BINARY]);
-    target = await startTarget({ env: { TOPICS_RUST_PREFS: "1", TOPICS_RUST_GATE: "1" } });
-    const state = JSON.parse(readFileSync(join(target.home, `../topics-home/front-${target.port}.json`), "utf8")) as { port: number };
-    bun = `http://127.0.0.1:${state.port}`;
-    expect(target.log()).toContain("are answered here");
+    target = await startTarget({ env: { TOPICS_RUST_PREFS: "1", TOPICS_RUST_GATE: "1", TZ: "UTC", TOPICS_RUST_SOLO: "1" } });
   }, 120_000);
 
   afterAll(async () => {
@@ -181,9 +209,13 @@ describe.skipIf(!existsSync(BINARY))("the settings slice, Rust against Bun", () 
     for (const lang of ["it", "en"]) {
       for (const view of views) {
         const rust = await answer(target.base, "POST", `/api/sessions/topic%3Ax/views?lang=${lang}`, view);
-        const theirs = await answer(bun, "POST", `/api/sessions/topic%3Ax/views?lang=${lang}`, view);
-        const scrub = (a: typeof rust) => ({ ...a, body: a.status === 201 ? a.body.replaceAll((JSON.parse(a.body) as { id: string }).id, "<id>") : a.body });
-        expect(scrub(rust)).toEqual(scrub(theirs));
+        const scrub = (a: typeof rust) => seen({ ...a, body: a.status === 201 ? a.body.replaceAll((JSON.parse(a.body) as { id: string }).id, "<id>") : a.body });
+        expect(scrub(rust)).toEqual(cases.take("view published"));
+        // Each view was published twice when the lists were recorded, once by each server.
+        await Bun.sleep(5);
+        await answer(target.base, "POST", `/api/sessions/topic%3Ax/views?lang=${lang}`, view);
+        // Two publications of one millisecond would be listed in no order.
+        await Bun.sleep(5);
         if (rust.status !== 201) continue;
         const { id } = JSON.parse(rust.body) as { id: string };
         await same("GET", `/api/views/${id}`);
@@ -202,7 +234,6 @@ describe.skipIf(!existsSync(BINARY))("the settings slice, Rust against Bun", () 
     await same("PUT", "/api/client-trace", {});
     await Bun.sleep(300);
     const lines = target.log().split("\n").filter((l) => l.includes("pane-attach"));
-    expect(lines.length).toBe(2);
-    expect(lines[0]).toBe(lines[1]);
+    expect(lines.map(traced)).toEqual([cases.take("trace line")]);
   });
 });
