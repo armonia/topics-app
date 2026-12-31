@@ -79,6 +79,8 @@ pub(super) struct Ports<'a> {
     pub method: &'a str,
     pub target: &'a str,
     pub body: &'a [u8],
+    /// Whose request this is: the agent token is read from here.
+    pub headers: &'a HeaderMap,
     /// The stream opened for an edit or a regeneration, until it is piped.
     pub reply: Mutex<Option<(HttpStream, watch::Sender<bool>)>>,
     /// The chat of this request and its provider, for the share of each message.
@@ -339,12 +341,7 @@ impl MovePorts for Ports<'_> {
         if self.host.ctx.caller.device.is_none() || self.headers_auth(headers) {
             return None;
         }
-        let canonical = self.canonical_project_path(path);
-        let known = self
-            .host
-            .read(|db| db.prepare("SELECT path FROM projects WHERE path IS NOT NULL AND path != ''")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>())
-            .unwrap_or_default();
-        (!known.iter().any(|p| Path::new(&canonical).starts_with(p))).then(|| "path must be inside a known project".into())
+        (!crate::wire::files::device_may_name(&self.host.app, path)).then(|| "path must be inside a known project".into())
     }
     fn canonical_project_path(&self, path: &str) -> String {
         topics_server_shared::server::canonical_project_path::canonical_project_path(path, &self.host.ctx.home.to_string_lossy())
@@ -668,10 +665,11 @@ impl SessionControlPorts for Ports<'_> {
     }
     fn resolve_project_ref(&self, reference: &str, trust_raw_paths: bool) -> Option<String> {
         let db = self.host.open_reader()?;
-        projects::resolve_project_ref(&super::super::topics::ports(self.host), &db, reference, trust_raw_paths).unwrap_or_else(|why| {
+        let found = projects::resolve_project_ref(&super::super::topics::ports(self.host), &db, reference, trust_raw_paths).unwrap_or_else(|why| {
             self.host.fail(why);
             None
-        })
+        });
+        found.filter(|dir| !trust_raw_paths || self.client_project_path_refusal(self.headers, dir).is_none())
     }
     /// Fire and forget: the hub is asked off this thread.
     fn seed_chat_project_unless_card(&self, session_key: &str, name: &str) {

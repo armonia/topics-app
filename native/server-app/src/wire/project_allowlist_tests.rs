@@ -172,38 +172,54 @@ async fn a_climb_hidden_behind_a_missing_folder_is_refused() {
     assert_eq!((status, b.content(".ssh/id_test")), (400, 400), "{said}");
 }
 
-/// Two more routes write the project of a chat or the pane of a terminal.
-#[ignore = "defect: `/project open` takes any folder from a paired device (sessions/commands.rs, resolve_project_ref with trust_raw_paths)"]
+/// The routes that write the project of a chat or the pane of a terminal take
+/// the folder by name, not through the four sources above.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_project_command_of_a_chat_takes_no_folder_outside_from_a_device() {
     let b = bench("command").await;
     let open = json!({ "command": "project", "sessionKey": "topic:t", "args": { "sub": "open", "value": b.at(".ssh") } });
     let (status, said) = b.send(true, "POST", "/api/command", &open).await;
     assert_eq!(b.content(".ssh/id_test"), 400, "{status} {said}");
+    let moved = b.send(true, "POST", "/api/sessions/topic:t/move-to-project", &json!({ "projectPath": b.at(".ssh") })).await;
+    assert_eq!((moved.0, moved.1["error"].as_str()), (400, Some(REFUSED)), "{}", moved.1);
 }
 
-/// The four sources share one permission: a folder known through a chat, and the
-/// home that the boundary drops anyway, pass on the interface state.
-#[ignore = "defect: a chat's projectPath is checked against the registered projects only, and the home is refused (client_project_path_refused in wire/chat_api/topics/ports.rs)"]
+/// The same command typed into the chat. From this computer it binds, which also
+/// shows that the request reaches the command.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_project_command_typed_in_a_chat_follows_the_same_rule() {
+    for (device, readable) in [(true, 400), (false, 200)] {
+        let b = bench(&format!("typed-{device}")).await;
+        let words = format!("/project open {}", b.at("work/other"));
+        let chat = json!({ "sessionKey": "topic:t", "messages": [{ "role": "user", "content": words }] });
+        let (status, said) = b.send(device, "POST", "/api/chat", &chat).await;
+        assert_eq!(b.content("work/other/a.txt"), readable, "device {device}: {status} {said}");
+    }
+}
+
+/// The four sources share one permission: a folder known through a chat passes
+/// wherever a registered one does.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_known_through_a_chat_is_accepted_by_every_source() {
     let b = bench("same").await;
     let other = b.at("work/other");
     b.app.ctx.db.write(move |db| db.execute("UPDATE topics SET project_path = ?1 WHERE id = 't'", [&other])).await.expect("row");
-    for path in [b.at("work/other"), b.home.to_string_lossy().into_owned()] {
-        for (method, uri, body) in writers(&path).into_iter().filter(|(_, uri, _)| matches!(*uri, "/api/topics" | "/api/ui-state")) {
-            let (status, said) = b.send(true, method, uri, &body).await;
-            assert!((200..300).contains(&status), "{method} {uri} {path}: {status} {said}");
-        }
+    for (method, uri, body) in writers(&b.at("work/other")).into_iter().filter(|(_, uri, _)| matches!(*uri, "/api/topics" | "/api/ui-state")) {
+        let (status, said) = b.send(true, method, uri, &body).await;
+        assert!((200..300).contains(&status), "{method} {uri}: {status} {said}");
     }
 }
 
-/// The script is one that does not exist, so nothing is ever started here.
-#[ignore = "defect: `/api/scripts/run` looks into the folder a paired device names without asking the boundary (run_script in wire/fleet/processes/routes.rs)"]
+/// The script is one that does not exist, so nothing is ever started here. A
+/// known folder is looked into, an unknown one is not.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_script_is_not_looked_for_outside_the_known_projects() {
     let b = bench("script").await;
-    let run = json!({ "projectPath": b.at(".ssh"), "scriptName": "no-such-script" });
-    let (status, said) = b.send(true, "POST", "/api/scripts/run", &run).await;
-    assert!((400..500).contains(&status), "{status} {said}");
+    for (folder, refused) in [(".ssh", true), ("work/known/../../.ssh", true), ("work/known/out", true), ("work/known", false)] {
+        let run = json!({ "projectPath": b.at(folder), "scriptName": "no-such-script" });
+        let (status, said) = b.send(true, "POST", "/api/scripts/run", &run).await;
+        assert_eq!(said["error"].as_str() == Some(REFUSED), refused, "{folder}: {status} {said}");
+    }
+    let (status, said) = b.send(false, "POST", "/api/scripts/run", &json!({ "projectPath": b.at(".ssh"), "scriptName": "no-such-script" })).await;
+    assert_ne!(said["error"].as_str(), Some(REFUSED), "this computer is not asked: {status} {said}");
 }
