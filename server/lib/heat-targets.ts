@@ -6,7 +6,7 @@
  * and everything below it, weighs nothing. Pure: table and lists come in, jobs
  * go out.
  */
-import { launchedElsewhere, localCpuPct, treeOf, type HeatProcess, type HeatRow } from "./heat-jobs";
+import { launchedElsewhere, localCpuPct, treeOf, type HeatProcess, type HeatRow } from "../../scripts/lib/usage/heat-jobs";
 import type { FreezableRun } from "../services/budget-governor";
 
 export interface HeatTarget {

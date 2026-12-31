@@ -21,7 +21,7 @@ import { existsSync } from "node:fs";
 import { CARD_NOTICE_SQL } from "../../shared/prompt-number";
 import { deriveToolDetail } from "../../shared/tool-detail";
 import type { TopicVerdict } from "../close-state/service";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import { realDirtPaths } from "./worktree-junk";
 
 /** How long a finished chat must sit untouched before it is archived. */

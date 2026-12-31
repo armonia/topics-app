@@ -1,7 +1,7 @@
 /** Topic goal tools: get_goal, close_goal, set_goal, update_goal_steps. */
 import { GOAL_STEP_STATUSES } from "../../shared/types";
-import { httpJson } from "./topics-http";
-import type { ParsedArgs } from "./topics-http";
+import { httpJson } from "../../scripts/lib/topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 import { assertImagesExist, assertPicturesAttached, questionTexts } from "./human-prompt-tools";
 import { cleanImageRef, cleanImageRefs } from "../../shared/ask-images";
 

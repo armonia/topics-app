@@ -22,7 +22,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { join } from "path";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "./helpers";
-import { closeDatabase } from "../../server/db";
+import { closeDatabase } from "../../scripts/lib/db/db";
 import { createTurnBodyPersist } from "../../server/lib/turn-body-persist";
 import type { ContentBlock, Topic } from "../../server/types";
 

@@ -12,7 +12,7 @@ import {
   createRelayIdentity, FORMA_RELAY_ID, HOST_PROOF_HEADER,
   LUNGHEZZA_RELAY_ID, HOST_PROOF_MAX_SKEW_MS, HOST_PROOF_TTL_MS, verifyHostProof,
 } from "./relay-identita";
-import { createHostProofSync } from "../server/services/relay-client";
+import { createHostProofSync } from "../scripts/lib/relay-client";
 
 describe("relay host proof", () => {
   it("binds the public relay ID to the private signing key", async () => {

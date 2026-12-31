@@ -18,8 +18,8 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { shouldRecycleSocket } from "../../server/lib/ai-bridge-errors";
-import { aiBridgeDaemonLaunch } from "../../server/lib/ai-bridge-daemon-argv";
+import { shouldRecycleSocket } from "../../scripts/lib/bridge/ai-bridge-errors";
+import { aiBridgeDaemonLaunch } from "../../scripts/lib/bridge/ai-bridge-daemon-argv";
 import { abandonRewind, admitFrame, closeAfterTail, rewind, type BrokerCursor } from "../../server/providers/claude/broker-cursor";
 
 const REPO = resolve(import.meta.dir, "../..");
@@ -363,7 +363,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 const bunDriver = join(root, "bun-driver.ts");
 writeFileSync(bunDriver, `
 import { createInterface } from "node:readline";
-const { AiBridgeClient } = await import(${JSON.stringify(join(REPO, "server/lib/ai-bridge-client.ts"))});
+const { AiBridgeClient } = await import(${JSON.stringify(join(REPO, "scripts/lib/bridge/ai-bridge-client.ts"))});
 const out = (v) => process.stdout.write(JSON.stringify(v) + "\\n");
 let client;
 const printer = (id) => ({
@@ -594,7 +594,7 @@ describe("pure rules", () => {
       mkdirSync(dataDir, { recursive: true });
       const env = { ...process.env, DATA_DIR: dataDir, TOPICS_DATA_DIR: dataDir };
       delete (env as Record<string, string | undefined>).TOPICS_AI_BRIDGE_SOCKET;
-      const script = `const { AiBridgeClient } = await import(${JSON.stringify(join(REPO, "server/lib/ai-bridge-client.ts"))}); process.stdout.write(new AiBridgeClient().socketPath); process.exit(0);`;
+      const script = `const { AiBridgeClient } = await import(${JSON.stringify(join(REPO, "scripts/lib/bridge/ai-bridge-client.ts"))}); process.stdout.write(new AiBridgeClient().socketPath); process.exit(0);`;
       const bun = Bun.spawnSync([process.execPath, "-e", script], { env, cwd: root }).stdout.toString();
       expect(await rust.ask({ op: "socketPath", cwd: root, dataDir })).toBe(bun);
     }
@@ -690,7 +690,7 @@ describe("pure rules", () => {
  */
 describe("Bun's broker tests against the Rust daemon", () => {
   const TESTS = [
-    "server/ai-bridge.test.ts", "server/ai-bridge-singleton.test.ts", "server/lib/ai-bridge-client.test.ts",
+    "server/ai-bridge.test.ts", "server/ai-bridge-singleton.test.ts", "scripts/lib/bridge/ai-bridge-client.test.ts",
     "server/lib/ai-bridge-loop-freeze.test.ts", "server/providers/claude-code-ai-bridge.test.ts",
     "server/providers/claude-code-broker-resilience.test.ts", "server/providers/claude-code-reattach.test.ts",
     "server/providers/claude-code-boot-replay.test.ts", "server/providers/claude-code-stream-lag.test.ts",
@@ -716,7 +716,7 @@ describe("Bun's broker tests against the Rust daemon", () => {
       writeFileSync(path, text.replaceAll(from, to));
     };
     const rust = JSON.stringify(RUST_DAEMON);
-    patch("server/lib/ai-bridge-daemon-argv.ts", "const script = resolve(", `return { cmd: ${rust}, args: [] };\n  const script = resolve(`);
+    patch("scripts/lib/bridge/ai-bridge-daemon-argv.ts", "const script = resolve(", `return { cmd: ${rust}, args: [] };\n  const script = resolve(`);
     patch("server/ai-bridge.test.ts", '[process.execPath, join(import.meta.dir, "ai-bridge.mjs")', `[${rust}`);
     patch("server/ai-bridge-singleton.test.ts", "[process.execPath, BRIDGE,", `[${rust},`);
     patch("server/lib/ai-bridge-loop-freeze.test.ts", '[process.execPath, join(import.meta.dir, "..", "ai-bridge.mjs"),', `[${rust},`);

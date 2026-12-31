@@ -24,7 +24,6 @@ bun run bench                       # collect, print the table, write bench/resu
 bun run bench --markdown            # the same rows as the table below
 bun run bench --update-readme       # refresh the generated block in this file
 bun run bench --max-age-days 30     # exit 1 if any published number is older than that
-bun run scripts/bench/first-request.ts   # tokens of a new chat's first native request, in process, no server
 bun run bench --require-all         # exit 1 if a declared harness never ran on this machine
 ```
 
@@ -38,11 +37,8 @@ Three exits: `0` report produced, `1` the report cannot be trusted (an artefact
 is unreadable, a number lost its machine or its day, a row is staler than asked
 for), `2` nothing measurable at all.
 
-`first-request.ts` builds the body with the native provider's own functions on
-a new chat of this repo (`--project DIR` for another folder) and writes
-`bench/results/first-request.json`. With `ANTHROPIC_API_KEY` set the totals are
-counted by the API (`count_tokens`); without it they are characters / 3.5 and
-the row says `est`.
+The `first-request` rows are the last record of what the old server sent: its
+script measured that server's own request and went with it.
 
 ## The numbers
 
@@ -334,6 +330,120 @@ Both arms were refused by the model on `break-filter-js-from-html` and
 `configure-git-webserver`, which it failed in all three samples, the two
 without retries included. The plan's weekly usage peaked at 81%: the guard is
 checked before each task, so the task already running can cross 80%.
+
+## Topics, Claude Code, jcode and Codex
+
+Same 20 tasks, effort medium, 3 samples per task and arm, 2026.
+
+| harness | model | run on | passed | input tokens | of which not cached | output tokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| Topics | Sonnet 5.5 | 12-22 to 24 | **42/60** (70%) | 8.59M | 0.47M | 156k |
+| Claude Code | Sonnet 5.5 | 12-22 to 24 | **40/60** (67%) | 7.15M | 0.86M | 150k |
+| jcode 1.12.0 | Sonnet 5.5 | 12-30 to 31 | **41/60** (68%) | 8.65M | 0.60M | 161k |
+| Codex 0.179.0 | `gpt-6.3-astra`, **another model** | 12-30 to 31 | **44/60** (73%) | 12.80M | 0.53M | 106k |
+
+**On the same model Topics, jcode and Claude Code are even** (42, 41, 40 of 60:
+one or two trials are noise). **Codex passed 44, but on a different model**, so
+it does not rank the harnesses. Token counts are what each harness reports to
+Harbor, and Codex's are not comparable across models.
+
+The jcode and Codex arms ran a week after the other two, each alone, so the day
+and the load of the serving plan are not the same. The three arms on Claude were
+all refused by the model on `break-filter-js-from-html` and `crack-7z-hash`; Codex
+was refused on the first only.
+
+| task | Topics | Claude Code | jcode | Codex |
+| --- | --- | --- | --- | --- |
+| `adaptive-rejection-sampler` | 1/3 | 1/3 | 0/3 | 1/3 |
+| `bn-fit-modify` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `break-filter-js-from-html` | 0/3 | 0/3 | 0/3 | 0/3 |
+| `build-cython-ext` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `build-pmars` | 3/3 | 1/3 | 3/3 | 3/3 |
+| `build-pov-ray` | 2/3 | 2/3 | 3/3 | 2/3 |
+| `caffe-cifar-10` | 0/3 | 0/3 | 0/3 | 1/3 |
+| `cancel-async-tasks` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `chess-best-move` | 1/3 | 1/3 | 0/3 | 3/3 |
+| `circuit-fibsqrt` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `cobol-modernization` | 3/3 | 3/3 | 2/3 | 3/3 |
+| `code-from-image` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `compile-compcert` | 1/3 | 2/3 | 3/3 | 3/3 |
+| `configure-git-webserver` | 1/3 | 0/3 | 0/3 | 0/3 |
+| `constraints-scheduling` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `count-dataset-tokens` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `crack-7z-hash` | 0/3 | 0/3 | 0/3 | 0/3 |
+| `custom-memory-heap-crash` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `db-wal-recovery` | 3/3 | 3/3 | 3/3 | 1/3 |
+| `distribution-search` | 3/3 | 3/3 | 3/3 | 3/3 |
+
+Raw trials: `bench/results/terminal-bench-jcode-20261230.json`,
+`bench/results/terminal-bench-codex-20261231.json`.
+
+## What the model receives from a card, a chat and a channel
+
+Read from the code on 2026-12-30, not measured on a live request. A channel turn
+is a Topics chat that the channels service creates and writes to.
+
+| what | card | chat | channel | meant to differ? |
+| --- | --- | --- | --- | --- |
+| own instructions | role prompt on the topic (`native/server-dispatcher/src/launch.rs:514`), full context on the first turn (`launch.rs:580`), lean on a resume (`resume.rs:585`) | the topic's prompt, full unless the request says lean (`native/server-app/src/wire/chat_api/turn.rs:444`) | the service's prompt on the topic (`services/channels/src/engine.rs:1393`) | yes, each has its own role |
+| user rules, project `AGENTS.md`, chat list, goal hint | rules in; goal hint out under `bridge-only` (`native/server-prompt/src/context/assemble.rs:340`) | all in (`assemble.rs:346`) | the four left out (`engine.rs:782-784`) | yes, the reason is in the code comment |
+| skills and memory index | in, when not lean (`assemble.rs:346-361`) | same | same: not in the list of left-out sources | same |
+| Topics tools | narrow `dispatch` profile unless the board sets `mcp: inherit` (`launch.rs:522`, `native/server-mcp/src/catalog.rs:54-65`), and no external tool fleet (`native/server-native-agent/src/session/provider.rs:865`) | every tool | every tool; side chats get none (`engine.rs:898`); guests run the Claude Code CLI behind a wall hook (`engine.rs:2752-2756`) | card: yes (`openspec/specs/muse/spec.md:80-86`); guests: yes |
+| effort | the board's setting, `medium` out of the box (`native/server-tasks/src/service/query.rs:414`); `auto` asks a classifier (`launch.rs:392-407`) | topic, then session default (`native/server-app/src/wire/chat_api/topics/ports.rs:627`), then the engine's fallback, `xhigh` (`native/server-native-agent/src/host/facts.rs:80-93`) | the channel config, `medium` out of the box (`engine.rs:76-77`) | **not shown to be meant**: a chat with no setting runs higher than a card or a channel |
+| model | the card's or the board's, else picked per card (`launch.rs:392-410`) | topic, then session default, then the provider's | the channel config, `claude-sonnet-5-5` out of the box (`engine.rs:70-71`) | yes, each is configurable |
+
+## Entering a public leaderboard
+
+Checked on 2026-12-30 and 31. **Terminal-Bench cannot be entered today; SWE-bench
+Lite and Full can, by pull request.**
+
+- Terminal-Bench 2.0: the submission repository says `SUBMISSIONS CLOSED`
+  ([README](https://huggingface.co/datasets/harborframework/terminal-bench-2-leaderboard)).
+- The current leaderboard is Terminal-Bench 4.1, and it accepts only runs made
+  by the maintainers. The open issue
+  [harbor-framework/terminal-bench#1507](https://github.com/harbor-framework/terminal-bench/issues/1507)
+  says "currently only accepting submissions from runs we made ourselves" and
+  only floats, for later, supported non-custom agents.
+- SWE-bench Verified accepts only entries with a public paper or report and an
+  author at an academic institution or established lab; Lite and Full are open to
+  everyone ([registry](https://github.com/SWE-bench/experiments)). The newest
+  folder under `evaluation/lite/` is dated 2025-09-11, the newest under
+  `evaluation/test/` (Full) 2025-12-19.
+
+### Entering SWE-bench Lite or Full
+
+From the registry's README; none of these steps has been run here.
+
+1. Write a SWE-bench runner for Topics: `bench/terminal-bench/` has none. One
+   submitted patch per task, no web lookup of the solutions, no use of the test
+   names or hints.
+2. Grade the patches with the SWE-bench harness (Docker, or `sb-cli`).
+3. Publish a **public** repository with `submission.yaml`, a `README.md` and one
+   folder per task (`report.json`, `patch.diff`, trajectory). The trajectory must
+   be written while the task runs; a task with no folder counts as failed.
+4. From a clone of the registry: `uv sync`, then
+   `uv run experiments check <repo> --split lite --entry evaluation/lite/<YYYYMMDD_name>`
+   (`--split test` and `evaluation/test/` for Full).
+5. Push the repository with the `_stats/` the check writes, then open a pull
+   request to the registry with the entry folder.
+
+Plan cost, a transposition and not a measure (no SWE-bench task has been run
+here): at the terminal-bench ceiling below, 19 weekly points over 68 trials, one
+attempt per task comes to **about 85% of one account's weekly quota for Lite
+(300 tasks) and about 640% for Full (2294 tasks)**, more than six weeks.
+
+### Terminal-Bench
+
+What can be done without anyone's approval: run 4.1 ourselves and publish the
+numbers, or `harbor upload` the job (private by default). The documented command
+is `harbor run -d terminal-bench/terminal-bench@4.1.0 -a <agent> -m <model> -k 5`,
+on a sandbox with GPUs ([how to run](https://www.tbench.ai/run)).
+
+Plan cost, an estimate with wide margins: for the 89 tasks of 2.0 with 5 trials
+each (445 trials), **at most about 125% of one account's weekly quota**. It comes
+from the run of 2026-12-23, where the weekly figure rose 19 points over 68 trials
+while other work was also spending that account. 4.1 is not estimated: its tasks
+are longer and none has been run here.
 
 ## Where each number comes from
 

@@ -10,7 +10,7 @@ import * as net from "net";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { getSubagent } from "../lib/subagent-store";
 import { createRemoteSubagentWiring, type RemoteRoad } from "../lib/subagent-remote-wiring";
 import { NodeError, type CreateRunBody, type NodeRunReport } from "../services/node-client";

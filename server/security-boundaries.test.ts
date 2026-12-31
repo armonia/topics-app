@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
 import type { AppContext, WSData } from "./types";
-import { closeDatabase } from "./db";
+import { closeDatabase } from "../scripts/lib/db/db";
 import { createAppContext } from "./utils";
 import { createFilesRouter } from "./routes/files";
 import { upgradeWebSocket } from "./lib/ws-upgrade";

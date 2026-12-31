@@ -1,4 +1,4 @@
-//! `server/lib/orgs.ts`: the one door for the questions about an organization.
+//! `scripts/lib/orgs.ts`: the one door for the questions about an organization.
 //! It reads only; a schema without the tables answers "nobody".
 
 use topics_server_core::rusqlite::{Connection, OptionalExtension, Params, Result};

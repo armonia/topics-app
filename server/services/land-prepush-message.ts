@@ -7,8 +7,8 @@
  */
 import { existsSync } from "fs";
 import { isAbsolute, join } from "path";
-import { runBounded } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 
 const HOOK_DEADLINE_MS = 60_000;
 

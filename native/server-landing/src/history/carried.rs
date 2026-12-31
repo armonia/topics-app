@@ -20,7 +20,7 @@ pub enum OutsideMain {
 }
 
 /// Rewritten by the board itself inside a realign merge.
-const REGENERATED_IN_MERGE: &str = "server/db/migrations-embedded.ts";
+const REGENERATED_IN_MERGE: &str = "scripts/lib/db/migrations-embedded.ts";
 
 fn base_name(main_ref: &str) -> &str {
     main_ref.rsplit('/').next().unwrap_or(main_ref)

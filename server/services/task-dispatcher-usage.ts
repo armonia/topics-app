@@ -5,7 +5,7 @@
  * markers and the machine-block note shown while a card waits.
  */
 import { type Task } from "./tasks";
-import { type SessionUsage } from "./transcript-usage";
+import { type SessionUsage } from "../../scripts/lib/usage/transcript-usage";
 import type { WorkHoldReason } from "../../shared/work-measure";
 import { daySpendSentence } from "./dispatch-block-signal";
 import { bookSessionCost, type SessionLedger } from "./task-dispatcher-spend-cap";

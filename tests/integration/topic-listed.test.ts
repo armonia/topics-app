@@ -41,7 +41,7 @@ describe("TOPIC-LISTED-01: a chat created for the person is listed", () => {
     expect((await call("PATCH", `/api/topics/${inProject.id}`, { listed: false })).status).toBe(200);
     expect((await listed())[inProject.id]).toBe(false);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 });

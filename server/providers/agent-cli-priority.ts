@@ -20,7 +20,7 @@
  * spawn path.
  */
 import { homedir } from "os";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { isAgentWorkspace, lowerPriority, type AgentOwnerTest } from "../lib/low-priority";
 import { readDispatchBinding } from "../services/agent-job-quota";
 

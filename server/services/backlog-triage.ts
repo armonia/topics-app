@@ -43,7 +43,7 @@ import { ownerWordsOf } from "./owner-request";
 import { tryGetProvider } from "../providers";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { CompletionOptions } from "../providers/types";
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { resolveLandingBase } from "./worktree-base-ref";
 import { dayOf, zonedParts } from "../lib/device-time-zone";
 import { PERSON_SIGNER } from "../lib/request-signer";

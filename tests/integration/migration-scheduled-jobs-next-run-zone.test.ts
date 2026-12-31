@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { freshDb, PID } from "../../server/services/tasks-test-db";
 
-const dir = join(import.meta.dir, "../../server/db/migrations");
+const dir = join(import.meta.dir, "../../runtime/db/migrations");
 const read = (file: string) => readFileSync(join(dir, file), "utf8");
 
 test("existing jobs keep their next_run_at and read NULL for the new column", () => {

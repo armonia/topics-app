@@ -36,7 +36,7 @@
  */
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { precompressedOrigin, unreachableAssets } from "../server/lib/client-bundle";
+import { precompressedOrigin, unreachableAssets } from "./lib/bundle/client-bundle";
 import { retainedAssets, SWEEP_MIN_AGE_MS } from "./build-client-publish";
 
 const PUBLIC_DIR = "public";
@@ -287,7 +287,7 @@ export function splitOrphansByAge(
  * a clean copy: 168 files, 0 orphans).
  */
 function orphanAssets(critical: string[]): string[] {
-  // The walk itself lives in `server/lib/client-bundle.ts`, where the publish
+  // The walk itself lives in `scripts/lib/bundle/client-bundle.ts`, where the publish
   // sweep reads it too: what this gate counts and what the sweep deletes have
   // to be the same set, or one of the two is measuring a tree the other one
   // never cleans.

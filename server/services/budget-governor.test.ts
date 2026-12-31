@@ -22,7 +22,7 @@ import {
   signalProcessTree,
   type FreezableRun,
 } from "./budget-governor";
-import { type HeatRow } from "../lib/heat-jobs";
+import { type HeatRow } from "../../scripts/lib/usage/heat-jobs";
 import { heatRows } from "../boot/machine-heat-wiring";
 import { readProcessStates, readProcessTable } from "../lib/process-snapshot";
 

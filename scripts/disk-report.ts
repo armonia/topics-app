@@ -31,7 +31,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { isSafeToDelete, landedVerdict, makeMainIndex } from "./landed-lib";
-import { resolveAppDataDir } from "../server/lib/data-dir";
+import { resolveAppDataDir } from "./lib/state/data-dir";
 
 const REPO = process.cwd();
 const WT_ROOT = join(homedir(), ".topics", "worktrees");
@@ -276,7 +276,7 @@ console.log(`\nrigenerabile senza perdite: ${human(regen)}`);
 // spazza. La misura è del `du`; il verdetto è scritto qui perché è un giudizio,
 // e un giudizio va firmato: chi lo cambia deve cambiare la riga, non un numero.
 console.log("\n=== Fuori da git (stato dell'app) ===\n");
-// The app data root: only server/lib/data-dir.ts knows the rule.
+// The app data root: only scripts/lib/state/data-dir.ts knows the rule.
 const APP_ROOT = resolveAppDataDir();
 const OUTSIDE: [string, "rigenerabile" | "ridondante" | "NON toccare", string][] = [
   [join(homedir(), ".topics", "backups"), "ridondante", "copie a mano del DB: una per operazione, 7 giorni (docs/backup-pre-migration-policy.md)"],

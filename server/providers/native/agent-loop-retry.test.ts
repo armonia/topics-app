@@ -24,7 +24,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { runAgentTurn, type AgentMessage } from "./agent-loop";
-import { resetExhaustedAccountsForTests } from "./auth";
+import { resetExhaustedAccountsForTests } from "../../../scripts/lib/auth/auth";
 import type { StreamHandler } from "../types";
 import type { RetryPolicy } from "./retry";
 import { clearProviderHold, holdForApiDown, providerHold, resetProviderHoldStore } from "../../lib/provider-hold";

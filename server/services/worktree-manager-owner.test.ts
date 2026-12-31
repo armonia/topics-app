@@ -14,7 +14,7 @@ import type { WorktreeStore } from "./worktree-store";
 import type { ProjectStore } from "./project-store";
 import type { AppContext, Worktree } from "../types";
 import { canonicalPath, listRepoWorktrees, readOwnerMarker } from "./worktree-owner";
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { folderOwned, hasRootSentinel, writeRootSentinel } from "./worktree-root-ledger";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 

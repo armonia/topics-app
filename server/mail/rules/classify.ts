@@ -5,9 +5,9 @@
  * never the body (the table has no column for it). `modelRequest` is the ONE place that builds what goes out,
  * so a test can pin the exact list of fields.
  */
-import { createSpawnAdapter, type AdapterRunner } from "../../schedule/deliver/adapter";
-import { withoutGatewayToken } from "../../lib/child-env";
-import type { Mailbox } from "../inbox/mailboxes";
+import { createSpawnAdapter, type AdapterRunner } from "../../../scripts/mail-adapters/lib/delivery-adapter";
+import { withoutGatewayToken } from "../../../scripts/lib/bridge/child-env";
+import type { Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 import { isCriticalSubject } from "./prefilter";
 import type { OwedMessage } from "./store";
 

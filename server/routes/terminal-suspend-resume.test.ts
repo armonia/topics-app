@@ -10,7 +10,7 @@ import net from "node:net";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { configureNativeSubagents, _resetNativeSubagents } from "../lib/native-subagents";
 import { insertSubagent } from "../lib/subagent-store";
 import { recordTurnStart } from "../providers/turn-end-registry";

@@ -6,7 +6,7 @@
  * number keeps meaning the same item: the previous state of that day is read
  * first, and its numbers are never handed to anything else.
  */
-import { localClock } from "../schedule/deliver/settings";
+import { localClock } from "../../server/schedule/deliver/settings";
 import { optionLabel, type DigestItem } from "./items";
 import type { DigestEntry, DigestState, EntryKind } from "./state";
 

@@ -7,7 +7,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { atomicTempPath, writeFileAtomic } from "./atomic-write";
+import { atomicTempPath, writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { isOrphanTmp } from "../usage/store";
 
 const dir = mkdtempSync(join(tmpdir(), "atomic-write-"));
@@ -61,7 +61,7 @@ test("a kill between the temp write and the rename leaves the old content whole"
   const preload = join(import.meta.dir, "..", "..", "tests", "integration", "helpers", "kill-on-rename.ts");
   const child = Bun.spawnSync(
     ["bun", "--preload", preload, "-e",
-      `const { writeFileAtomic } = await import(${JSON.stringify(join(import.meta.dir, "atomic-write.ts"))});
+      `const { writeFileAtomic } = await import(${JSON.stringify(join(import.meta.dir, "../../scripts/lib/state/atomic-write.ts"))});
        writeFileAtomic(${JSON.stringify(f)}, '{"new":true}');`],
     { env: { ...process.env, KILL_ON_RENAME_OF: "state.json" }, stderr: "pipe" },
   );

@@ -22,10 +22,10 @@ use super::rules::store;
 use crate::ports::inbox::*;
 
 const MIGRATIONS: [&str; 4] = [
-    include_str!("../../../../server/db/migrations/20261128100000-mail-inbox.sql"),
-    include_str!("../../../../server/db/migrations/20261129190000-mail-rules.sql"),
-    include_str!("../../../../server/db/migrations/20261212080000-mail-rule-chat-action.sql"),
-    include_str!("../../../../server/db/migrations/20261212180000-mail-inbox-last-bell.sql"),
+    include_str!("../../../../runtime/db/migrations/20261128100000-mail-inbox.sql"),
+    include_str!("../../../../runtime/db/migrations/20261129190000-mail-rules.sql"),
+    include_str!("../../../../runtime/db/migrations/20261212080000-mail-rule-chat-action.sql"),
+    include_str!("../../../../runtime/db/migrations/20261212180000-mail-inbox-last-bell.sql"),
 ];
 const TABLES: [&str; 5] = ["mail_messages", "mail_inbox_state", "mail_rules", "mail_rule_owed", "mail_rule_actions"];
 const START: i64 = 1_795_860_000_000; // 2026-11-28T10:00:00Z

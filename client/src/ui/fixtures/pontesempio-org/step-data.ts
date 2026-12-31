@@ -39,7 +39,7 @@ export const PONTESEMPIO_STEP_DATA: Record<string, Record<string, StepData>> = {
     s4: pair([calendar('Data di ricevimento')], [calendar('Scadenza a 30 giorni')]), // allow-italian: fixture data, shown as written
     s5: pair([figure('Differenze'), link('Abbinamento')], [bolt('Conferma'), mail('Risposta allo SdI')]), // allow-italian: fixture data, shown as written
     s6: pair([figure('Imponibile'), figure('Differenze')], [bolt('Visto')]), // allow-italian: fixture data, shown as written
-    s7: pair([bolt('Visto'), calendar('Scadenza a 30 giorni')], [record('Registrazione in TeamSystem'), file('Mandato di pagamento')]), // allow-italian: fixture data, shown as written
+    s7: pair([bolt('Visto'), calendar('Scadenza a 30 giorni')], [record('Registrazione in PersonalePro'), file('Mandato di pagamento')]), // allow-italian: fixture data, shown as written
   },
   'pontesempio-irrigazione': {
     s1: pair([file('Modulo del sito')], [folder('Bacino'), record('Particella'), folder('Coltura'), calendar('Giorni richiesti')]), // allow-italian: fixture data, shown as written

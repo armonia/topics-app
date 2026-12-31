@@ -64,7 +64,7 @@ describe("a closing statement, the verifiers' cases (card 5bf179ea)", () => {
 });
 
 describe("a closing statement on 100 real closing messages, hand labelled and anonymised", () => {
-  const corpus = JSON.parse(readFileSync(join(import.meta.dir, "../server/services/finished-session-archive.corpus.fixture.json"), "utf8")) as Array<{ text: string; done: boolean }>;
+  const corpus = JSON.parse(readFileSync(join(import.meta.dir, "./finished-session-archive.corpus.fixture.json"), "utf8")) as Array<{ text: string; done: boolean }>;
   const phrases = [...DEFAULT_CLOSE_PHRASES];
   test("no false positive, false negatives under 5%", () => {
     const fp = corpus.filter((c) => !c.done && closable(c.text, phrases)).map((c) => c.text);

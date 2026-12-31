@@ -23,7 +23,7 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase } from "../db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 import {
   registerProvider,
   removeProvider,

@@ -286,7 +286,7 @@ export const KIT_COPY_IT: KitCopy = {
         {
           label: 'Norme',
           items: [
-            { title: 'Legge regionale 4/2003, art. 13', detail: 'Contributo di bonifica' },
+            { title: 'Legge regionale 4/1990, art. 13', detail: 'Contributo di bonifica' },
           ],
         },
         {

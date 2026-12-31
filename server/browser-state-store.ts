@@ -1,8 +1,8 @@
 import type { BrowserContext } from "playwright-core";
 import { existsSync, mkdirSync, unlinkSync, readFileSync } from "fs";
 import { join } from "path";
-import { writeFileAtomic } from "./lib/atomic-write";
-import { resolveDataDir, resolveStateDir } from "./lib/data-dir";
+import { writeFileAtomic } from "../scripts/lib/state/atomic-write";
+import { resolveDataDir, resolveStateDir } from "../scripts/lib/state/data-dir";
 
 /**
  * Storage state shape derived directly from playwright-core's

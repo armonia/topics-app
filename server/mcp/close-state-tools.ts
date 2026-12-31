@@ -1,6 +1,6 @@
 /** The agent's end-of-work declaration: can this chat be closed, or what does it wait for (CHAT-CLOSE-02). */
 import { CLOSE_WAIT_KINDS, type CloseState, type CloseWait } from "../../shared/close-state";
-import { httpJson, type ParsedArgs } from "./topics-http";
+import { httpJson, type ParsedArgs } from "../../scripts/lib/topics-http";
 
 /** The kinds an agent can declare; every other `CloseWaitKind` is read by the server from its own records. */
 const DECLARABLE_KINDS = ["pr", "card", "person", "time"] as const satisfies readonly (typeof CLOSE_WAIT_KINDS)[number][];

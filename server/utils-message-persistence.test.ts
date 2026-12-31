@@ -18,7 +18,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase } from "./db";
+import { closeDatabase } from "../scripts/lib/db/db";
 import { createAppContext } from "./utils";
 import { beginAsk, hasPendingAsk } from "./lib/ask-user-bridge";
 import type { AppContext, Topic, ToolCall } from "./types";
@@ -26,7 +26,7 @@ import { mergeReattachedRow } from "./routes/reattachMerge";
 
 /* DATA_DIR E' AMBIENTE CONDIVISO, e questo file lo scrive.
  *
- * `server/db.ts:17` risolve la cartella dati come `process.env.DATA_DIR ||
+ * `scripts/lib/db/db.ts:17` risolve la cartella dati come `process.env.DATA_DIR ||
  * join(dataRoot, "data")`: l'ambiente vince sull'argomento esplicito. Bun
  * carica piu' file di test nello STESSO processo, quindi una scrittura non
  * restituita decide dove finisce il database di tutti i file caricati dopo.
@@ -66,7 +66,7 @@ function tool(id: string, over: Partial<ToolCall> = {}): ToolCall {
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "msg-persist-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

@@ -1,6 +1,6 @@
 import type { TerminalSessionType } from "../../shared/terminal-session-types";
 import { encodeExitReason, TERMINAL_WS_CLOSE_DORMANT } from "../../shared/terminal-messages";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { warnThrottled } from "../lib/warn-throttled";
 import { killChildren } from "../lib/terminal-guards";
 import fs from "fs";
@@ -12,7 +12,7 @@ import { isSwapFreezeHold } from "../lib/swap-freeze-hold";
 import type { ParkRefusal } from "../lib/terminal-idle-park";
 import { referencedSessionIdsIn } from "../lib/orphan-sessions";
 import { liveClaudeSessionId, panesToFollow } from "../lib/claude-live-session";
-import { claudeTranscriptPath } from "../lib/claude-transcript-path";
+import { claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
 import { reportChildEnd } from "../lib/subagent-runtime";
 import { terminalClosed } from "../attention/terminal-turns";
 import { type TerminalSession, parkedByServer, sessionSockets, sessions, terminalActivity, terminalBrowserCloser } from "./terminal-state";

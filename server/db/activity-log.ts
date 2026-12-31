@@ -17,7 +17,7 @@
  *    not a search index.
  */
 
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { STOP_PRESSED_LOG_TITLE, USER_ABORT_LOG_TITLE } from "../lib/cancelled-notice";
 
 /** Maximum rows kept in `activity_log`. Older rows are deleted on insert. */

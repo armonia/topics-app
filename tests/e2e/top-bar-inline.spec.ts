@@ -50,7 +50,7 @@ const spacing = (tab: Locator) => tab.evaluate((el) => {
   const extras = box(".tab-extras");
   const slot = box('[data-testid="pane-tab-slot"]')!;
   const own = el.getBoundingClientRect();
-  return { gap: (extras ?? slot).left - words.right, after: extras ? slot.left - extras.right : null, tail: own.right - slot.right, width: own.width, cut: slot.right > own.right + 0.5 };
+  return { gap: (extras ?? slot).left - words.right, after: extras ? slot.left - extras.right : null, tail: own.right - slot.right, width: own.width, cut: slot.right > own.right + 0.5, over: el.matches(":hover") };
 });
 
 let hub: FakeHub;
@@ -104,10 +104,17 @@ test("LAYOUT-TITLE-01d: the commands come right after the words, the same step a
       if (rest.after !== null) expect(rest.after, `${name} at ${width}: one step between the commands`).toBeCloseTo(8, 0);
       expect(rest.tail, `${name} at ${width}: the tab ends with its commands`).toBeCloseTo(6, 0);
       expect(rest.cut, `${name} at ${width}: a long name is cut, never the commands`).toBe(false);
-      await title(page).hover();
-      await expect(title(page).getByTestId("pane-tab-close")).toBeVisible();
-      const hovered = await spacing(title(page));
-      expect(hovered.width, `${name} at ${width}: the pointer changes no width`).toBeCloseTo(rest.width, 1);
+      // Away and over again until the two agree: a page that ends its load between them widens the
+      // tab by its icon, and that is not the pointer. A width the pointer changes never agrees.
+      await expect(async () => {
+        await page.mouse.move(width - 4, 890);
+        const away = await spacing(title(page));
+        await title(page).hover();
+        await expect(title(page).getByTestId("pane-tab-close")).toBeVisible({ timeout: 1_000 });
+        const hovered = await spacing(title(page));
+        expect([away.over, hovered.over], `${name} at ${width}: measured away from the pointer, then under it`).toEqual([false, true]);
+        expect(hovered.width, `${name} at ${width}: the pointer changes no width`).toBeCloseTo(away.width, 1);
+      }).toPass({ timeout: 12_000 });
     }
   }
 });

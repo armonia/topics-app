@@ -14,7 +14,7 @@
 import type { AppContext, RouteHandler } from "../types";
 import type { FolderEntryRef, SidebarFolderTree } from "../../shared/sidebar-folders";
 import { createFolder, deleteFolder, FolderRefusedError, hiddenFolders, loadFolderTree, moveInFolders, updateFolder, type FolderPatch } from "../services/sidebar-folders";
-import { actingPersonId, installationOrgId } from "../lib/orgs";
+import { actingPersonId, installationOrgId } from "../../scripts/lib/orgs";
 import { osservatoreDaDispositivo, vedeProgetto, visibilitaDi } from "../lib/project-visibility";
 import { stripCtrl } from "../lib/strip-ctrl";
 

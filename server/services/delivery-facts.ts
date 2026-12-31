@@ -1,4 +1,4 @@
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 
 // Moved out of routes/nodes.ts, which sits at the repo's 800-line bloat limit.
 

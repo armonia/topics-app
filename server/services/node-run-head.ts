@@ -1,4 +1,4 @@
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 
 /** `branchName` is the branch the worktree was BORN on; an agent may have checked out another since. */
 export type NodeRunWorktreeLookup = (taskId: string) => { absPath: string; branchName: string | null; mode: "branch" | "reuse" | "detached" } | null;

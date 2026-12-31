@@ -12,19 +12,19 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase, initDatabase, isFencedWriteError } from "../db";
+import { closeDatabase, initDatabase, isFencedWriteError } from "../../scripts/lib/db/db";
 import { bootHoldRefusal, setPrimaryFence } from "./primary-fence";
 import {
   createPrimaryRole, fenceInternalWrites, holdInternalWritesUntilNodesAnswer, initPrimaryRole, isThisServerPrimary, onStaleAnswer, type PrimaryRole,
   releaseBootHold,
-} from "./primary-role";
+} from "../../scripts/lib/db/primary-role";
 import { applyPendingPrimaryChange, DB_NAME, readRetired } from "./primary-switch";
 import { nodeForUrl, wireReplacedPrimary } from "./primary-replaced";
 import { createNodeClient } from "../services/node-client";
 
 const NODE_URL = "https://node.example.test:3333";
 const STAMP = "2026-01-01T00:00:00.000Z";
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 
 let root: string;
 let previousDataDir: string | undefined;

@@ -1,7 +1,7 @@
 import { cloudConfigDirs, pickDirLoginAsync } from "./creds";
-import { runBounded } from "../../lib/bounded-spawn";
-import { createSecretCache, isLastingAnswer, keychainStamp } from "../../lib/secret-cache";
-import { defaultKeychainUnlocked } from "../../lib/keychain-unlocked";
+import { runBounded } from "../../../scripts/lib/git/bounded-spawn";
+import { createSecretCache, isLastingAnswer, keychainStamp } from "../../../scripts/lib/auth/secret-cache";
+import { defaultKeychainUnlocked } from "../../../scripts/lib/auth/keychain-unlocked";
 
 export { defaultKeychainUnlocked };
 

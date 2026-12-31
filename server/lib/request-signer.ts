@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { agentAuthor, UNIDENTIFIED_AGENT_ID, UNKNOWN_AGENT_ID } from "../../shared/comment-author";
 import { carriesAgentCredential } from "../services/visual-ok-gate";
-import { topicsHome } from "../services/daemon-state";
-import { claimedSessionKey, SESSION_TOKEN_HEADER, sessionProof } from "./session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
+import { claimedSessionKey, SESSION_TOKEN_HEADER, sessionProof } from "../../scripts/lib/bridge/session-token";
 
 /** The signature a person writes with: `by`, `author`, the status row. */
 export const PERSON_SIGNER = "user";

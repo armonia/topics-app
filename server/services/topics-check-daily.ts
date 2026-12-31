@@ -22,7 +22,7 @@ import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { dayOf, zonedParts } from "../lib/device-time-zone";
-import { topicsHome } from "./daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { ciAbstentions, perfFindings, readPerfInput, realGh, type GhRun, type PerfFinding, type PerfInput } from "./topics-check-perf";
 import {
   CAUSE_TEXT, SAMPLE_INTERVAL_MS, parseSettings, readSamples, runProofs, voices,

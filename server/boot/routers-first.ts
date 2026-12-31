@@ -9,7 +9,7 @@ import { resolveContextTopic } from "./resolve-context-topic";
 import { filingChatOf } from "../routes/browser-open-pane-flow";
 import { rootSessionKeyOf } from "../lib/subagent-store";
 import { join } from "path";
-import { instanceEntryPath, WAITING_ITEMS } from "../lib/instance-files";
+import { instanceEntryPath, WAITING_ITEMS } from "../../scripts/lib/instance-files";
 import { announceTurnEnded, onTurnEnded } from "../lib/turn-ended";
 import { cutTurnResumable, riprendiTurniInterrotti } from "../lib/ripresa-boot";
 import { createResumeSweepClock, registerResumeNudge } from "../lib/resume-sweep-clock";
@@ -51,7 +51,7 @@ import { createUsageRouter } from "../routes/usage";
 import { createHubRouter, upstreamBase, HUB_DEFAULT_URL } from "../routes/hub";
 import { createHubLive } from "../lib/hub-live";
 import { configureHubProjectBudget } from "../usage/hub-project-budget";
-import { isThisServerPrimary } from "../lib/primary-role";
+import { isThisServerPrimary } from "../../scripts/lib/db/primary-role";
 import { createWaitingStore } from "../attention/waiting-items";
 import { collectNeedsYou, type NeedsYouCard } from "../attention/needs-you";
 import { badgeCount } from "../attention/dock-badge";
@@ -63,7 +63,7 @@ import type { NeedsYouRow } from "../../shared/needs-you";
 import { resolveDockCount, resolveFinishedSeenAfterHours, resolveFinishedSessionPhrases } from "../services/attention-settings";
 import { turnInLine } from "../services/turn-ceiling";
 import { hasOpenTodos, sessionIsLive, sessionsWithUnsavedWork, sweepFinishedSessions } from "../services/finished-session-archive";
-import { runGit } from "../lib/run-git";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
 import { createStatusRouter } from "../routes/status";
 import { createMemoryRouter } from "../routes/memory";
@@ -93,7 +93,7 @@ import { createDashboardRouter } from "../routes/dashboard";
 import { createAuthRouter } from "../routes/auth";
 import { refreshSocketPrincipal, socketMayReceiveFrame, socketMayReadTopic } from "../lib/socket-principals";
 import { leggiInstallationId } from "../services/relay-config";
-import { creaServizioLicenza } from "../lib/licenza";
+import { creaServizioLicenza } from "../../scripts/lib/licenza";
 import { createLicenseRouter } from "../routes/license";
 import { createBillingRouter } from "../routes/billing";
 import { createAccountRouter } from "../routes/account";
@@ -108,7 +108,7 @@ import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { topicSubject } from "../../shared/attention";
 import type { Complete } from "../services/voice-call/brain";
 import { revokeRemoteDelegatedCapability } from "../routes/machines";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 import type { AfterTracker } from "./scope";
 import { late } from "./late";
 
@@ -382,7 +382,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
   // chiave pubblica, quindi non c'è nessun momento dell'avvio in cui la macchina
   // aspetta una risposta da fuori per sapere cosa può fare. Senza gettone —
   // il caso normale — è il piano gratuito pieno, e nessuna riga di qui in poi
-  // può renderlo meno di così (`server/lib/licenza.ts`).
+  // può renderlo meno di così (`scripts/lib/licenza.ts`).
   const licenzaSvc = creaServizioLicenza({
     stateDir: ctx.STATE_DIR,
     env: process.env,

@@ -77,7 +77,7 @@ function dbFresco(): Database {
       FOREIGN KEY (session_key) REFERENCES topics(session_key) ON DELETE CASCADE
     )
   `);
-  const migDir = join(REPO_ROOT, "server", "db", "migrations");
+  const migDir = join(REPO_ROOT, "runtime", "db", "migrations");
   for (const prefix of ["027-", "096-"]) {
     const file = readdirSync(migDir).find((f) => f.startsWith(prefix))!;
     const sql = readFileSync(join(migDir, file), "utf-8")

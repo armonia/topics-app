@@ -23,7 +23,7 @@ import { slackMs } from "../tests/helpers/time-slack";
 // These tests fence that judgement. The first one is the one that matters: it
 // must be seen RED against the pre-fix daemon.
 
-const BRIDGE = join(import.meta.dir, "ai-bridge.mjs");
+const BRIDGE = join(import.meta.dir, "../runtime/bridges/ai-bridge.mjs");
 const PROBE_MS = 1_500; // the timeout inside probeBridge()
 
 type Cleanup = () => void;

@@ -88,7 +88,7 @@ pub struct GitOutput {
     pub stderr: String,
 }
 
-/// `runGit` of `server/lib/run-git.ts`: 124 is a timeout, never a verdict.
+/// `runGit` of `scripts/lib/git/run-git.ts`: 124 is a timeout, never a verdict.
 #[async_trait]
 pub trait Git: Send + Sync {
     async fn run(&self, cwd: &str, args: &[&str], timeout_ms: u64, env: &[(&str, &str)]) -> GitOutput;

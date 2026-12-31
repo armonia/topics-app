@@ -22,12 +22,12 @@
 # strip, and the "Browser" entry of the menu it opens, both measured on the
 # window this app draws at 1416x939.
 param(
-  [string]$Out = 'C:\Users\user\topics-win-check',
+  [string]$Out = "$env:USERPROFILE\topics-win-check",
   [string]$Label = 'fresh',
   # Not 13333: that is the app's own server, and a request logged there would
   # prove nothing about who made it.
   [int]$Port = 13444,
-  [string]$Exe = 'C:\Users\user\AppData\Local\Topics\app.exe',
+  [string]$Exe = "$env:LOCALAPPDATA\Topics\app.exe",
   # The "New" command in the top strip, as a fraction of the window.
   [double]$NewX = 0.252,
   [double]$NewY = 0.0215,

@@ -39,7 +39,7 @@
  * (ci-evidence never ran for it, or it was closed already) falls back to the
  * caller's own local-merge-and-push path, which this module never replaces.
  */
-import { runGit } from "../lib/run-git";
+import { runGit } from "../../scripts/lib/git/run-git";
 import type { GithubPort, QueuedPullRequest } from "./ci-evidence";
 import { otherBaseReason } from "./card-pull-request";
 import { QUEUE_UNKNOWN_REASON } from "./merge-queue";

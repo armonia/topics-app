@@ -28,12 +28,12 @@ import { walkActiveThread } from "../../../server/lib/thread-skeleton";
 import * as changes from "../../../server/lib/topic-changes";
 import { anyLiveClientChat, isClientChat } from "../../../server/lib/client-chat";
 import { gitDiffStat } from "../../../server/lib/git-diff-stat";
-import { defaultRunGit } from "../../../server/services/own-commits";
+import { defaultRunGit } from "../../../scripts/lib/git/own-commits";
 import { resolveTaskDiffRange, revsOfRange } from "../../../server/services/task-diff-range";
 import { parseHubBudgets, setHubBudgetSnapshotForTests } from "../../../server/usage/hub-project-budget";
-import { closeDatabase, initDatabase } from "../../../server/db";
+import { closeDatabase, initDatabase } from "../../../scripts/lib/db/db";
 import { findForkContinuation } from "../../../server/lib/transcript-fork";
-import { filesToCompress, readTranscriptJsonl, transcriptCompressDays } from "../../../server/lib/transcript-retention";
+import { filesToCompress, readTranscriptJsonl, transcriptCompressDays } from "../../../scripts/lib/retention/transcript-retention";
 import { chatIsOpenInAWindow } from "../../../server/lib/watched-chat";
 import { archiveTopicFully, reopenTopicFully } from "../../../server/services/archive-topic";
 import { bridgeIdsOfTopic, resetBridgeTopicMapCacheForTests, sessionKeyOfBridgeThread } from "../../../server/services/bridge-topic-map";
@@ -326,7 +326,7 @@ describe("claude transcripts", () => {
       for (const id of ["here", "raw", "far", "none"]) {
         for (const updatedAtMs of [0, 990]) {
           const bun = bunWithHome(home, `
-            const m = require("./server/lib/claude-transcript-path");
+            const m = require("./scripts/lib/usage/claude-transcript-path");
             const fs = require("fs");
             const cwd = ${JSON.stringify(cwd)}, id = ${JSON.stringify(id)};
             console.log(JSON.stringify({ candidates: m.claudeTranscriptCandidates(cwd, id), path: m.claudeTranscriptPath(cwd, id), found: m.findClaudeTranscript(cwd, id),

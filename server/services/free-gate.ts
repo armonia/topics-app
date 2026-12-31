@@ -9,7 +9,7 @@
 import type { CheckRun } from "./review-checks";
 import { countFreeGateRejections, freeGateOutcome, isFreeTaskModel } from "../../shared/free-models";
 import { newestClaudeId } from "../providers/native/model-catalog";
-import { cachedClaudeModels } from "../providers/claude-models";
+import { cachedClaudeModels } from "../../scripts/lib/auth/claude-models";
 
 export interface FreeGateVerdict { approve: boolean; reason: string }
 

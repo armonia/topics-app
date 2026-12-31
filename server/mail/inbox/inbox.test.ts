@@ -7,11 +7,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createOwnerAlert } from "../../schedule/deliver/owner-alert";
 import { createDeliveryRegistry } from "../../schedule/deliver/registry";
-import { parseDeliverySettings } from "../../schedule/deliver/settings";
-import type { AdapterCall, AdapterResult } from "../../schedule/deliver/adapter";
-import { commandListAdapter, LIST_TIMEOUT_MS, type ListAdapter } from "./contract";
+import { parseDeliverySettings } from "../../../server/schedule/deliver/settings";
+import type { AdapterCall, AdapterResult } from "../../../scripts/mail-adapters/lib/delivery-adapter";
+import { commandListAdapter, LIST_TIMEOUT_MS, type ListAdapter } from "../../../scripts/mail-adapters/lib/contract";
 import { CADENCE_MS, createInbox, FAST_CADENCE_MS, type InboxAlert, type InboxOptions } from "./inbox";
-import { mergeMailboxes, parseMailboxes } from "./mailboxes";
+import { mergeMailboxes, parseMailboxes } from "../../../scripts/mail-adapters/lib/mailboxes";
 import { clock, createTestDb, mailbox, message, scriptedAdapter, type TestDb } from "./inbox-test-support";
 import { commitRound, readState } from "./store";
 

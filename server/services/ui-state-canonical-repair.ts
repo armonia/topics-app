@@ -21,8 +21,8 @@
  */
 import type { Database } from "bun:sqlite";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
-import { canonicalPaneSnapshot, projectPanesKeyRenames, type ProjectPathPair, type UiStateKeyRename } from "../lib/canonical-pane-state";
-import { datePaneCloses } from "../lib/pane-close-marks";
+import { canonicalPaneSnapshot, projectPanesKeyRenames, type ProjectPathPair, type UiStateKeyRename } from "../../scripts/lib/db/canonical-pane-state";
+import { datePaneCloses } from "../../scripts/lib/db/pane-close-marks";
 import { PANE_STORE_KEY } from "../routes/ui-state";
 
 export interface CanonicalRepairReport {

@@ -20,14 +20,14 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { closeDatabase, getDatabase } from "../../../server/db";
+import { closeDatabase, getDatabase } from "../../../scripts/lib/db/db";
 import { flushState } from "../../../server/routes/processes-persist";
 import type { AppContext } from "../../../server/types";
 import { trackTestTmpDir } from "../../setup/test-tmp-dirs";
 import { testTmpBase } from "../../helpers/test-tmp-base";
 import { guardAgainstOrphans, releaseFromOrphanGuard, retireOrphanGuard } from "../../helpers/orphan-guard";
 import { killProcessTree } from "../../../server/lib/process-tree";
-import { topicsHome } from "../../../server/services/daemon-state";
+import { topicsHome } from "../../../scripts/lib/state/daemon-state";
 import { stopTurnBodyOf } from "../../../server/lib/turn-body-flush";
 
 /**
@@ -104,7 +104,7 @@ let dataDirBeforeSetup: { value: string | undefined } | null = null;
  * `beforeAll`, and pair it with `cleanupTestDataDir` in `afterAll`: the
  * cleanup puts `DATA_DIR` back.
  *
- * WHY THE CLEANUP PUTS IT BACK. `server/db.ts` resolves the data folder as
+ * WHY THE CLEANUP PUTS IT BACK. `scripts/lib/db/db.ts` resolves the data folder as
  * `process.env.DATA_DIR || <root>/data`, and `bun test` runs every file of a
  * shard in one process. A `DATA_DIR` left behind sends every later
  * `initDatabase(ownTmpRoot)` to the SAME folder: on 08/10/2026
@@ -127,7 +127,7 @@ export function setupTestDataDir(testDataDir: string): void {
         `Usa: const ROOT = testTmpDir("<label>")`,
     );
   }
-  // Hand back the previous file's handle BEFORE moving DATA_DIR. `server/db.ts`
+  // Hand back the previous file's handle BEFORE moving DATA_DIR. `scripts/lib/db/db.ts`
   // keeps `_db` in a PROCESS singleton and a shard runs hundreds of files in
   // one process, so an open handle survives the file that opened it: the next
   // `createTestAppContext` gets THAT database, under this file's name, with the
@@ -146,7 +146,7 @@ export function setupTestDataDir(testDataDir: string): void {
  * Chiamalo da `afterAll`, passando la RADICE che il file ha creato con
  * `testTmpDir` (non la sola `data/`, se ne ha derivate altre).
  *
- * L'ordine non e' un dettaglio, e' tutto il punto. `server/db.ts` tiene un
+ * L'ordine non e' un dettaglio, e' tutto il punto. `scripts/lib/db/db.ts` tiene un
  * singleton `_db` di PROCESSO, e `bun test` fa girare ogni file nello stesso
  * processo: cancellare la cartella lasciando la maniglia aperta consegna al file
  * successivo un DB che punta a un albero che non esiste piu', e il primo
@@ -181,7 +181,7 @@ export async function cleanupTestDataDir(dir: string): Promise<void> {
  *
  * -- WHY THERE IS A GUARD HERE ----------------------------------------------
  * The context opens the database, and WHICH database depends on `DATA_DIR`.
- * Without that variable `server/db.ts` falls back to the repo root, that is to
+ * Without that variable `scripts/lib/db/db.ts` falls back to the repo root, that is to
  * `data/topics.db`: the PRODUCTION DATABASE, the one belonging to the app the
  * user has open right now. A test that forgets `setupTestDataDir` does not
  * fail - it passes, and it passes by writing to the real data.

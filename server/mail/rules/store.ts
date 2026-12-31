@@ -1,7 +1,7 @@
 /** The tables of the rules (rule P9): the rules, the messages they still owe a look, and the history of the actions. */
 import type { Database } from "bun:sqlite";
 import { sessionKeyOfBridgeThread } from "../../services/bridge-topic-map";
-import { isWholeAddress, type Mailbox } from "../inbox/mailboxes";
+import { isWholeAddress, type Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 import type { StoredMessage } from "../inbox/store";
 import { ACTION_KINDS, RuleRefused, type ActionStatus, type MailRule, type RuleAction, type RuleActionRow, type RuleCondition } from "./types";
 

@@ -29,7 +29,7 @@
 import type { FreezeCause } from "../../shared/freeze-cause";
 import { EMPTY_FREEZE_STATE, freezePlan, type FreezeState, type FreezeTarget } from "../../shared/board";
 import { getDescendantPids } from "../lib/process-tree";
-import { weighingCommands, type HeatRow } from "../lib/heat-jobs";
+import { weighingCommands, type HeatRow } from "../../scripts/lib/usage/heat-jobs";
 
 /** A check run that may be paused. Registered by whoever spawned it. */
 export interface FreezableRun {

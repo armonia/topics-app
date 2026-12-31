@@ -18,8 +18,8 @@
 import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { writeFileAtomic } from "../lib/atomic-write";
-import { resolveDataDir, resolveStateDir } from "../lib/data-dir";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
+import { resolveDataDir, resolveStateDir } from "../../scripts/lib/state/data-dir";
 import {
   CONNECTION_EARLY_RENEW_MS,
   CONNECTION_MAX_RENEW_AGE_MS,

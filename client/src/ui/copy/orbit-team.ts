@@ -1,5 +1,5 @@
 /**
- * ORBIT edition, area «Squadra»: the teams with their leader and numbers, the
+ * VERDEA edition, area «Squadra»: the teams with their leader and numbers, the
  * page of one team, and the permission matrix (rows = sections, flows and
  * actions, columns = teams, a cell = a level). The person and agent pages keep
  * their words in `orbitAdmin.team`.

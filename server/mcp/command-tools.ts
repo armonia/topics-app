@@ -15,7 +15,7 @@
  * `LEAVES_THE_MACHINE` in `outbound-tools.ts` (the import back would be a cycle).
  */
 import { BIND_LOOPBACK_NOTE } from "../../shared/background-work";
-import { httpJson, type ParsedArgs } from "./topics-http";
+import { httpJson, type ParsedArgs } from "../../scripts/lib/topics-http";
 
 /**
  * The bridge of a board card's agent (`topicsMcpBridgeSpec`). The board judges

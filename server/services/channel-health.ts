@@ -4,7 +4,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { runBounded, type BoundedResult } from "../lib/bounded-spawn";
+import { runBounded, type BoundedResult } from "../../scripts/lib/git/bounded-spawn";
 import type { ChannelHealth } from "./channel-feed";
 
 const TTL_MS = 60_000;

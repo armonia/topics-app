@@ -19,7 +19,7 @@ function makeDb(opts: { card: boolean; used: number }): Database {
   const db = new Database(":memory:");
   db.run(TASKS_DDL);
   db.run(TASKS_FK_STUBS_DDL);
-  for (const f of ["056-compaction-markers.sql"]) db.run(readFileSync(join(import.meta.dir, "../db/migrations", f), "utf8"));
+  for (const f of ["056-compaction-markers.sql"]) db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations", f), "utf8"));
   db.run("CREATE TABLE session_context (session_key TEXT PRIMARY KEY, used_tokens INTEGER NOT NULL, window_tokens INTEGER NOT NULL, estimated INTEGER NOT NULL DEFAULT 0, model TEXT, measured_at TEXT NOT NULL)");
   db.run("INSERT INTO session_context VALUES (?, ?, 1000000, 0, NULL, '2026-12-07')", [SESSION, opts.used]);
   if (opts.card) {

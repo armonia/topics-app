@@ -1284,7 +1284,7 @@ export function findInnerShadows(source: string, file: string, router: string): 
 
 // --- the real routers -----------------------------------------------------------
 
-/** One source file the boot reads routers from: server.ts and the stage modules under server/boot/. */
+/** One source file the boot reads routers from: server.ts and the boot stage modules. */
 interface BootSource { path: string; src: string }
 
 /** Router variable in the boot sources -> factory source file. */

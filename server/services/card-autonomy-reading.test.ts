@@ -9,7 +9,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runMigrations } from "../db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { AUTONOMY_TTL_MS, boardAutonomy } from "./card-autonomy-reading";
 
 test("a file database is counted off the main thread, and the reading is kept", async () => {

@@ -413,7 +413,7 @@ struct BrokerSocket(String);
 /// the server was started in). An installed server has only the first.
 fn daemon_places(root: &Path) -> (Option<PathBuf>, PathBuf) {
     let name = if cfg!(windows) { "topics-ai-bridge.exe" } else { "topics-ai-bridge" };
-    (std::env::current_exe().ok().map(|exe| exe.with_file_name(name)), root.join("server").join("ai-bridge.mjs"))
+    (std::env::current_exe().ok().map(|exe| exe.with_file_name(name)), root.join("runtime").join("bridges").join("ai-bridge.mjs"))
 }
 
 /// Never the server binary itself: it does not take the daemon flag, and would
@@ -1215,7 +1215,7 @@ impl ClaudeHooks for Hooks {
 
 fn claude_code(app: &Arc<App>, config: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
     let runtime = Handle::try_current().map_err(|_| "claude-code needs a tokio runtime")?;
-    let broker = app.services.find::<AiBridgeClient>().ok_or("not wired: the ai-bridge daemon (no topics-ai-bridge next to the server, no server/ai-bridge.mjs under its root)")?;
+    let broker = app.services.find::<AiBridgeClient>().ok_or("not wired: the ai-bridge daemon (no topics-ai-bridge next to the server, no runtime/bridges/ai-bridge.mjs under its root)")?;
     let plugs = app.services.find::<Plugs>().ok_or("not wired: server-providers Plugs")?;
     let state_dir = dirs::state_dir(&app.root);
     let host = HostContext {

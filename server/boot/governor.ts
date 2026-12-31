@@ -16,9 +16,9 @@ import { getAgentPtyCliPids, retireTerminalSession } from "../routes/terminal";
 import { refreshLiveJobQuotas } from "../services/agent-job-quota";
 import { governorRead } from "../services/dispatch-capacity";
 import { formatMemorySignalLine } from "../services/mem-signal";
-import { fleetLoadSync, getFleetUsage, registerFleetProjectSource, procFootprintKB, procResidentKB, registeredFleetSocketPaths } from "../lib/fleet-usage";
+import { fleetLoadSync, getFleetUsage, registerFleetProjectSource, procFootprintKB, procResidentKB, registeredFleetSocketPaths } from "../../scripts/lib/usage/fleet-usage";
 import { treeFootprintKB } from "../lib/card-memory-peaks";
-import { machineCores } from "../lib/machine-cores";
+import { machineCores } from "../../scripts/lib/usage/machine-cores";
 import { heatRows, machinePersonalShells, offloadCommand, wireMachineHeat } from "./machine-heat-wiring";
 import { sharedMachineHeat } from "../services/machine-heat";
 import { createBudgetGovernor, freezableRuns, liveCheckTreeGB, setActiveBudgetGovernor, signalProcessTree } from "../services/budget-governor";
@@ -37,8 +37,8 @@ import { sampleCardLiveWeights } from "../services/card-live-sampler";
 import { getSessionConsumption } from "../services/session-consumption-wiring";
 import { startOrphanThaw } from "../services/orphan-thaw";
 import { thawRecordedTree } from "../services/swap-freeze-ledger";
-import { detachedSessionPids, lastFleetTable } from "../lib/fleet-usage";
-import { quietSkip } from "../lib/quiet-mode";
+import { detachedSessionPids, lastFleetTable } from "../../scripts/lib/usage/fleet-usage";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 
 export function bootGovernor(scope: AfterListen) {
   const { broadcastToAll, claudeSessionTracker, ctx, db, delegatedRevocations, dispatcherSvc, memSignal, memoryOwners, memoryPressureSignal, recordDispatchMemoryHistory, swapFreezeLedger, taskDispatcher, turniInVolo } = scope;

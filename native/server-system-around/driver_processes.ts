@@ -21,7 +21,7 @@ import { countLosses, lostUncommitted, parseDbTime, snapshotUncommitted } from "
 import * as terms from "../../server/lib/live-terminals";
 import { liveWorkRows } from "../../server/lib/live-work";
 import { loadTopLine, parsePs, topGroups } from "../../server/lib/load-top";
-import { decideOffload, parseOffloadGuardConfig } from "../../server/lib/offload-guard";
+import { decideOffload, parseOffloadGuardConfig } from "../../scripts/lib/offload-guard";
 import { pinnedBunPath } from "../../server/lib/pinned-bun-path";
 import { choosePtyBridgeCommand, newestFileMtime } from "../../server/lib/pty-bridge-selection";
 import { describeLeftovers, sweepRunLeftovers } from "../../server/lib/run-leftovers";

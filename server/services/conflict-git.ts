@@ -5,8 +5,8 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { conflictedFiles } from "./scheduled-review-inspect";
 import { normalizePatch } from "./task-automerge";
 import { ensureScratchDir } from "./worktree-scratch";
@@ -16,7 +16,7 @@ export type Git = (cwd: string, args: string[], timeoutMs?: number) => Promise<{
 export const defaultGit: Git = (cwd, args, timeoutMs = SPAWN_TIMEOUT.query) => runGit(cwd, args, { timeoutMs });
 
 /** Generated lists: regenerated from their sources, never part of a card's own work. */
-export const MIGRATIONS_MANIFEST = "server/db/migrations-embedded.ts";
+export const MIGRATIONS_MANIFEST = "scripts/lib/db/migrations-embedded.ts";
 const MANIFEST_SCRIPT = "scripts/gen-migrations-manifest.ts";
 
 /** `origin/main` when the repository has one, else the local `main`. A failed fetch compares against a stale copy. */

@@ -21,7 +21,7 @@
 import { existsSync, statSync, readFileSync, readdirSync } from "node:fs";
 import { join, dirname, extname } from "node:path";
 import { createHash } from "node:crypto";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 
 export const ICON_CONTENT_TYPE: Record<string, string> = {
   ".svg": "image/svg+xml",

@@ -146,6 +146,7 @@ const DURATIONS_PATH = resolve(import.meta.dir, "test-unit-durations.json");
 export const SUITE_ROOTS = [
   "client/src",
   "server",
+  "runtime",
   "shared",
   "relay",
   "tests/unit",

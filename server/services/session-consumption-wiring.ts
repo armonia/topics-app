@@ -8,18 +8,18 @@ import type { AppContext } from "../types";
 import { listSessionCliPids } from "../providers/session-pids";
 import { readNativeUsage } from "../providers/native-usage-registry";
 import { listNativeCommands } from "../lib/native-command-registry";
-import { detachedSessionPids, fleetCpuCores, getFleetUsage, lastFleetTable, resolveFleetRoots, responsiblePid } from "../lib/fleet-usage";
+import { detachedSessionPids, fleetCpuCores, getFleetUsage, lastFleetTable, resolveFleetRoots, responsiblePid } from "../../scripts/lib/usage/fleet-usage";
 import { listTerminalOwners } from "../routes/terminal";
 import { listSessionOwnedProcesses, listUnownedScriptPids } from "../routes/processes";
-import { createDetachedLineage } from "../lib/detached-lineage";
-import { listServerJobs } from "../lib/server-jobs";
+import { createDetachedLineage } from "../../scripts/lib/bridge/detached-lineage";
+import { listServerJobs } from "../../scripts/lib/bridge/server-jobs";
 import { runningSubagents } from "../lib/subagent-store";
 import { createTaskService } from "./tasks";
 import { projectIdForPath } from "../../shared/board";
 import type { Task } from "./task-shapes";
 import { projectLabel } from "../../shared/project-label";
 import { createSessionConsumption, type ConsumptionDeps, type ConsumptionTask, type SessionConsumptionService, type UsageReading } from "./session-consumption";
-import type { SessionUsage } from "./transcript-usage";
+import type { SessionUsage } from "../../scripts/lib/usage/transcript-usage";
 
 /** The dispatcher's transcript reader (children included), set by `server.ts` where it is built. */
 let transcriptUsage: ((sessionKey: string) => SessionUsage) | null = null;

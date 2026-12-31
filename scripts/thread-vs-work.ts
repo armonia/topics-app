@@ -29,7 +29,7 @@
  * quanto vale è metà del punto di questa misura.
  *
  * ── Da dove escono i numeri ─────────────────────────────────────────────────
- * Dal reader vero del server (`server/services/transcript-usage.ts`), lo stesso
+ * Dal reader vero del server (`scripts/lib/usage/transcript-usage.ts`), lo stesso
  * che alimenta `tasks.agent_tokens`: dedup per `message.id`, cache-read tenuti
  * separati dal lavoro. Non c'è una seconda aritmetica.
  *
@@ -57,8 +57,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createTranscriptUsageReader, type SessionUsage } from "../server/services/transcript-usage";
-import { claudeProjectDirName } from "../server/lib/claude-transcript-path";
+import { createTranscriptUsageReader, type SessionUsage } from "./lib/usage/transcript-usage";
+import { claudeProjectDirName } from "./lib/usage/claude-transcript-path";
 
 const MODEL = "claude-opus-5[1m]";
 const MAX_TURNS = 40;

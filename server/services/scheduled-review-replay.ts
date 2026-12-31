@@ -59,7 +59,6 @@ export interface ReplayReport {
 
 /** A diff longer than this many lines is read in several pieces (the prompt takes ~60 000 characters). */
 const LINES_PER_PIECE = 1000;
-export const MAX_PERSON_SHARE = 0.15;
 
 /** The pass would look at this card: its bar is green on the delivered commit, it has no bar, or it delivers nothing. */
 export function replayEligible(c: ReplayCard): boolean {

@@ -24,7 +24,7 @@ function db084(): Database {
   db.run(TASKS_DDL);
   db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT)");
   for (const m of ["080-devices.sql", "082-task-shares.sql", "083-grants.sql", "084-people-orgs.sql"]) {
-    db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+    db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
   }
   return db;
 }
@@ -181,7 +181,7 @@ describe("principali · il contatore di revisione", () => {
 describe("principali · schema più vecchio della 084", () => {
   it("si degrada al comportamento di prima: il dispositivo è il soggetto", () => {
     const db = new Database(":memory:");
-    db.run(readFileSync(join(RADICE, "server/db/migrations/080-devices.sql"), "utf8"));
+    db.run(readFileSync(join(RADICE, "runtime/db/migrations/080-devices.sql"), "utf8"));
     const r = resolvePrincipals(db, "d1");
     expect(r).toMatchObject({ list: [{ kind: "device", id: "d1" }], personId: null, confined: true });
   });

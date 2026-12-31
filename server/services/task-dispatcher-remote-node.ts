@@ -51,7 +51,7 @@ import { createRunWithBundle } from "./node-bundle-ladder";
 import { NODE_STALL_MS, observeRun, type StallWatch } from "./node-run-stall";
 import { type LaunchEntry, launchesInFlight, type ParkDeps, parkRun, runsOn } from "./task-dispatcher-remote-node-park";
 import { deviceTimeZone } from "../lib/device-time-zone";
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 import { SERVER_RESTART_NOTE } from "./rework-notes";
 
 /**

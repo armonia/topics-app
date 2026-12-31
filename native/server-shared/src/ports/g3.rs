@@ -10,11 +10,11 @@ use topics_gate::Headers;
 pub trait RequestSignerPort {
     /// `carriesAgentCredential` (`server/services/visual-ok-gate.ts`).
     fn carries_agent_credential(&self, headers: &Headers) -> bool;
-    /// A non-blank `X-Topics-Session-Token` (`server/lib/session-token.ts`).
+    /// A non-blank `X-Topics-Session-Token` (`scripts/lib/bridge/session-token.ts`).
     fn has_session_token(&self, headers: &Headers) -> bool;
-    /// `claimedSessionKey` (`server/lib/session-token.ts`).
+    /// `claimedSessionKey` (`scripts/lib/bridge/session-token.ts`).
     fn claimed_session_key(&self, headers: &Headers) -> Option<String>;
-    /// `sessionProof(…) === "valid"` (`server/lib/session-token.ts`).
+    /// `sessionProof(…) === "valid"` (`scripts/lib/bridge/session-token.ts`).
     fn session_proof_valid(&self, headers: &Headers, home: &str, session_key: &str) -> bool;
 }
 

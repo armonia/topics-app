@@ -133,7 +133,7 @@ cd topics-app
 bun install --frozen-lockfile
 (cd client && bun install --frozen-lockfile)
 bun run build:client                   # client → public/
-bun run start                          # http://localhost:3333
+bun run start                          # builds and starts the Rust server (needs rustup.rs), http://localhost:3333
 ```
 
 `public/` is a build artefact and nothing rebuilds it on its own: after a change

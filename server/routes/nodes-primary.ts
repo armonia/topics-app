@@ -16,7 +16,7 @@
  */
 import { hostname } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
-import { getPrimaryRole, guardNodesCall } from "../lib/primary-role";
+import { getPrimaryRole, guardNodesCall } from "../../scripts/lib/db/primary-role";
 import {
   clearRestoreStatus, commitIncoming, confirmsRestore, discardIncoming, isSafeBundleName, namesAlreadyCopied, readRestoreStatus, writeIncomingChunk,
   type ReceiveChecks, type SwitchManifest,

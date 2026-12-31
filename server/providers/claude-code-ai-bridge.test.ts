@@ -37,17 +37,17 @@ printf '{"type":"result","result":"pong","usage":{"input_tokens":3,"output_token
   chmodSync(fake, 0o755);
   setEnv("TOPICS_CLAUDE_CLI_PATH", fake);
   // Drop any singleton a prior broker test file created with a different socket.
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
 });
 
 afterAll(async () => {
   // Dispose the client FIRST so killing the daemon below doesn't trigger the
   // auto-reconnect (which would respawn a daemon and hang the process).
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* not opened */ }
   try {
@@ -62,7 +62,7 @@ afterAll(async () => {
 
 describe("claude-code provider · ai-bridge broker path", () => {
   test("a full turn completes through the detached daemon (onDone fires)", async () => {
-    const { initDatabase, getDatabase } = await import("../db");
+    const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
     initDatabase(REPO_ROOT);
     // claude_code_sessions.session_key has an FK to topics(session_key) — seed a topic.
     const now = new Date().toISOString();

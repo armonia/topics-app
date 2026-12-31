@@ -12,7 +12,7 @@ import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { updateAppSettings } from "../services/app-settings";
 import { validateSettingsPatch } from "../routes/app-settings";
 import { createTasksRouter } from "../routes/tasks";

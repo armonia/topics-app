@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../setup/bun-test-preload";
-import { runMigrations } from "../../server/db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { createTaskService } from "../../server/services/tasks";
 import { authorModel, MAX_ROUNDS, roundVerdict, otherModel, switchCardModel, type BounceKey } from "../../server/services/bounce-rounds";
 import { clearProviderHold, providerHold } from "../../server/lib/provider-hold";
