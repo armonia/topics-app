@@ -3,13 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
-export async function openSettingsAt(page: Page, place: string) {
-  await page.evaluate((hash) => {
-    window.location.hash = hash;
-    window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "settings" } }));
-  }, `#impostazioni/${place}`);
-  await expect(page.getByTestId("settings-pane")).toBeVisible();
-}
+export { sendToSettings as openSettingsAt } from "./settings-section";
 
 interface AxeWindow { axe: { run: (root: string) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: unknown; failureSummary?: string }> }> }> } }
 
