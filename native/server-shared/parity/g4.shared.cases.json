@@ -1,0 +1,12 @@
+{
+"memory-gate-settings.MEM_GATE_PRESSURE_LEVEL_RANGE":{"min":2,"max":5},
+"memory-gate-settings.DEFAULT_MEM_GATE_PRESSURE_LEVEL":2,
+"memory-gate-settings.MEM_GATE_FREE_MB_RANGE":{"min":0,"max":65536},
+"memory-gate-settings.DEFAULT_MEM_GATE_FREE_MB":1024,
+"memory-gate-settings.MEM_GATE_COMPRESSOR_PCT_RANGE":{"min":1,"max":100},
+"memory-gate-settings.DEFAULT_MEM_GATE_COMPRESSOR_PCT":20,
+"memory-gate-settings.MEM_GATE_SWAP_GROWTH_MB_RANGE":{"min":1,"max":65536},
+"memory-gate-settings.DEFAULT_MEM_GATE_SWAP_GROWTH_MB":1024,
+"memory-gate-settings.MEM_GATE_SWAP_GROWTH_MIN_RANGE":{"min":1,"max":60},
+"memory-gate-settings.DEFAULT_MEM_GATE_SWAP_GROWTH_MIN":15
+}

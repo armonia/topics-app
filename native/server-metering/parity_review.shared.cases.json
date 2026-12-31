@@ -1,0 +1,3 @@
+{
+"board.REAL_DATA_RULE":"A fix reading another module's data is tested on a real sample or the producer's builder, from the production state."
+}
