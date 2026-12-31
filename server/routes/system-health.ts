@@ -54,8 +54,9 @@ export function jobsInput(db: AppContext["db"]): HealthInput["jobs"] {
       continue;
     }
     if (action.kind !== "agent") continue;
+    // One that names no agent is not missing any: it opens a chat of its own and runs.
     const agent = action.agentId ?? action.agent;
-    jobs.push({ id: row.id, name: row.name, agentId: typeof agent === "string" && agent ? agent : null });
+    if (typeof agent === "string" && agent) jobs.push({ id: row.id, name: row.name, agentId: agent });
   }
   return jobs;
 }

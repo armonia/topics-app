@@ -233,7 +233,7 @@ test.describe("sidebar: an open project is one card", () => {
       }
 
       // Both badges drawn before the picture and the measures.
-      await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("data-notification-count", "4", { timeout: 20_000 });
+      await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("data-notification-count", "5", { timeout: 20_000 });
       await expect(page.getByTestId("sidebar-board-generale").getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(REVIEW_CARDS), { timeout: 20_000 });
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
       const m = await readIsland(page, OPEN);

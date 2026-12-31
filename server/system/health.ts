@@ -148,7 +148,7 @@ export interface HealthInput {
   stores: MemoryStore[];
   /** Outside memory systems declared in `memory-stores.json`. */
   outsideSystems?: OutsideSystem[];
-  /** Scheduled jobs whose action is an agent run; `agentId` null or unknown = nobody runs it. */
+  /** Scheduled jobs whose action is an agent run; one that names no agent is not listed (it runs in a chat of its own); an unknown `agentId` = nobody runs it. */
   jobs: Array<{ id: string; name: string; agentId: string | null }>;
   /** Chats of the channels (from the agents' rules) with the name that resolves for them. */
   chats: Array<{ id: string; name: string | null; agentId?: string }>;
