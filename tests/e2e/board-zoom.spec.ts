@@ -300,8 +300,8 @@ test.describe("From the whole board to the card", () => {
   });
 
   test("on a phone a row names the columns with their numbers: a tap goes to one, and it follows the scroll", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
     await openBoard(page);
+    await page.setViewportSize({ width: 390, height: 844 });
     const tabs = page.getByTestId("board-column-tabs"), tab = (id: string) => page.getByTestId(`board-column-tab-${id}`);
     const inMiddle = (scope: Locator, id: string) => expect.poll(async () => {
       const b = await scope.getByTestId(`kanban-column-${id}`).boundingBox();

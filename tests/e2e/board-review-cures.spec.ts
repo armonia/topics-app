@@ -272,7 +272,7 @@ test.describe("on a phone", () => {
     expect(search.height).toBeGreaterThanOrEqual(44);
     const bar = page.getByTestId("board-toolbar");
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth), "the bar does not scroll sideways").toBeLessThanOrEqual(1);
-    expect((await card(page, "gallery").boundingBox())!.y, "over the first card there is the bar, the search and the zoom's row (50 px), nothing else").toBeLessThan(160 + 50);
+    expect((await card(page, "gallery").boundingBox())!.y, "over the first card there is the bar, the search, the zoom's row (50 px) and the columns' names (44 px), nothing else").toBeLessThan(160 + 50 + 44);
     // The zoom is always in sight, not in the sheet: every stop is a finger's target with its name.
     for (const level of ["title", "compact", "full"]) expect((await page.getByTestId(`board-density-${level}`).boundingBox())!.height, level).toBeGreaterThanOrEqual(44);
 
