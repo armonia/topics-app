@@ -2,78 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "right-click-menus.spec.ts",
-      "title": "RC-08 editor tab: the file tab has its own menu",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
-      "sha": "f8d9481f0333f2ad2c4d3b25a5bfad1b94e771c2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51886304136",
-      "shard": "7",
-      "at": "2026-12-26T03:13:53.223Z"
-    },
-    {
-      "file": "chat-turn-end-still.spec.ts",
-      "title": "a turn with work enough to fold (twotool) does not fold under the eyes of the window that sent it",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
-      "sha": "f8d9481f0333f2ad2c4d3b25a5bfad1b94e771c2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51886304136",
-      "shard": "1",
-      "at": "2026-12-26T03:11:02.721Z"
-    },
-    {
-      "file": "sidebar-one-motion.spec.ts",
-      "title": "what sits on the header and the foot stays readable with rows under them",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: dark, scrolled 30\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 6\n\n- Array []\n+ Array [\n+   \"Chiudi la colonna (Ctrl+B): 2.53\",\n+   \"Da guardare: 2.53\",\n+   \"Search, open the command palette: 2.29\",\n+   \"New (Ctrl+N): 2.52\",\n+ ]",
-      "sha": "f8d9481f0333f2ad2c4d3b25a5bfad1b94e771c2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51886304136",
-      "shard": "5",
-      "at": "2026-12-26T03:16:18.929Z"
-    },
-    {
-      "file": "board-mobile-phone.spec.ts",
-      "title": "KANBAN-MOBILE-05: nel tema chiaro i chip delle card si leggono",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
-      "sha": "f8d9481f0333f2ad2c4d3b25a5bfad1b94e771c2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51886304136",
-      "shard": "5",
-      "at": "2026-12-26T03:16:18.929Z"
-    },
-    {
-      "file": "board-origin-filters.spec.ts",
-      "title": "screenshot 375px light: filtri, card, canali, workflow",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-board')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('kanban-board')",
-      "sha": "f28ea83ebcca956a2a1cab00f40d81d5bb8f1aa5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51887324186",
-      "shard": "2",
-      "at": "2026-12-26T03:30:27.415Z"
-    },
-    {
-      "file": "board-settings-dropdown.spec.ts",
-      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    24 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
-      "sha": "f28ea83ebcca956a2a1cab00f40d81d5bb8f1aa5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51887324186",
-      "shard": "8",
-      "at": "2026-12-26T03:28:59.789Z"
-    },
-    {
       "file": "live-terminals.spec.ts",
       "title": "LIVETERM-04: on the phone the branch is in the Topics menu, one tap away",
       "project": "webkit",
@@ -24000,6 +23928,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52985585177",
       "shard": "6",
       "at": "2026-12-31T15:21:49.262Z"
+    },
+    {
+      "file": "chat-empty-reload.spec.ts",
+      "title": "messages that arrived elsewhere bring the field down once, without a bounce",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the field only ever goes down\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   740.7,\n+ ]",
+      "sha": "68754da12591bb747f74df79bbbe08fd8071871a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52990843711",
+      "shard": "5",
+      "at": "2026-12-31T15:59:36.503Z"
+    },
+    {
+      "file": "project-icon-live.spec.ts",
+      "title": "named: an icon a manifest names in its own folder shows up, and comes back after a regeneration",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 0\nReceived: 1\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "68754da12591bb747f74df79bbbe08fd8071871a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52990843711",
+      "shard": "6",
+      "at": "2026-12-31T16:00:50.461Z"
+    },
+    {
+      "file": "tab-sheet.spec.ts",
+      "title": "one surface (TABSHEET-01): with a level open, a command of the strip on top still runs",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Reload ran and closed the sheet\n\nexpect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('tab-sheet')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Reload ran and closed the sheet with timeout 10000ms\n  - waiting for getByTestId('tab-sheet')\n    24 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "68754da12591bb747f74df79bbbe08fd8071871a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52990843711",
+      "shard": "6",
+      "at": "2026-12-31T16:00:50.461Z"
+    },
+    {
+      "file": "board-goal-dossier.spec.ts",
+      "title": "fits every width, light",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.evaluate: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('goal-panel')",
+      "sha": "68754da12591bb747f74df79bbbe08fd8071871a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52990843711",
+      "shard": "1",
+      "at": "2026-12-31T15:58:07.982Z"
+    },
+    {
+      "file": "chat-strips-in-transcript.spec.ts",
+      "title": "the strips are beside the text, out of the transcript and of the composer's block, and no reader moves while they come and go",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator:  getByTestId('subagents-strip').locator('[data-testid=\"live-command-row\"][data-process-id=\"84d3110c-9739-42a3-9a22-f1b389aea219\"]')\nExpected: visible\nReceived: hidden\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('subagents-strip').locator('[data-testid=\"live-command-row\"][data-process-id=\"84d3110c-9739-42a3-9a22-f1b389aea219\"]')\n    23 × locator resolved to <div data-open=\"false\" class=\"col-span-full \" data-testid=\"live-command-row\" data-process-id=\"84d3110c-9739-42a3-9a22-f1b389aea2…",
+      "sha": "68754da12591bb747f74df79bbbe08fd8071871a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52990843711",
+      "shard": "1",
+      "at": "2026-12-31T15:58:07.982Z"
+    },
+    {
+      "file": "chat-strips-in-transcript.spec.ts",
+      "title": "a command's row opens its live log under itself, as the row's own content: the log scrolls back to its first line, a second click shuts it and gives the view back, one log open at a time, the alarm clock is a sign",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.evaluate: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('subagents-strip').locator('[data-testid=\"live-command-row\"]').filter({ hasText: 'CMDWATCH-JOB' }).getByRole('button').first()",
+      "sha": "68754da12591bb747f74df79bbbe08fd8071871a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52990843711",
+      "shard": "1",
+      "at": "2026-12-31T15:58:07.982Z"
     }
   ]
 }
