@@ -31,7 +31,8 @@ footprint_kb() { awk -v rss="$1" '/phys_footprint:/ { v=$2; u=$3; k=(u=="GB")?10
 mem_kb() { local rss; rss=$(ps -o rss= -p "$1" 2>/dev/null | tr -d ' '); footprint "$1" 2>/dev/null | footprint_kb "${rss:-0}"; }
 WARMUP_S=${WARMUP_S:-0}
 
-server_pid() { pgrep -f "bun run .*topics-app/server.ts" | head -1; }
+# Since 29 December the live server is the Rust program; the Bun one stays as its fallback.
+server_pid() { pgrep -f "\.topics/server-rs/.*/topics-server-rs|bun run .*topics-app/server\.ts" | head -1; }
 # The Topics webview is the WebContent process whose parent chain leads to the
 # Topics app: pick the WebContent with the largest RSS among those launched by
 # the Topics app (responsible pid), falling back to WEBVIEW_PID.
@@ -52,6 +53,8 @@ webview_pid() {
 }
 S=$(server_pid); W=$(webview_pid)
 echo "server=$S webview=$W duration=${DURATION}s step=${STEP}s memory=phys_footprint"
+# A process that is not there measures 0% and passes: that is how the switch to Rust went unseen.
+[ -n "$S" ] && [ -n "$W" ] || { echo "FAIL nothing measured: server=${S:-not found} webview=${W:-not found}"; exit 2; }
 if [ "$WARMUP_S" -gt 0 ]; then
   up=$(ps -o etime= -p "$S" | tr -d ' ' | parse_cputime); wait_s=$(awk -v w="$WARMUP_S" -v u="$up" 'BEGIN{d=w-u; print (d>0)?int(d+1):0}')
   [ "$wait_s" -gt 0 ] && { echo "warmup: server up ${up}s, skipping ${wait_s}s of boot (WARMUP_S=$WARMUP_S)"; sleep "$wait_s"; }

@@ -160,5 +160,6 @@ export function openTaskFromUrl(): void {
   // From a CLOSED window the service worker opens the app straight on
   // `/topic/<id>` (the end-of-chat push): at boot we read that deep-link too.
   const topic = parseTopicLocation(window.location.pathname);
-  if (topic) openTopicInApp(topic);
+  // The opening after hydration (`BootDeepLinkResolver`) is the one that moves the phone's column.
+  if (topic) openTopicInApp(topic, { reveal: false });
 }

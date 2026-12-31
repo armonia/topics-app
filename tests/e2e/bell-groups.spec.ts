@@ -347,6 +347,7 @@ test.describe("the bell in groups", () => {
       await login.getByTestId("bell-renew").click();
       await expect(login.getByTestId("bell-renewed")).toBeVisible();
       expect(hub!.posts).toContainEqual({ path: "refresh", name: "prof-c" });
+      await decideRows.first().hover();
       await decideRows.first().getByTestId("bell-done").click();
       await expect(panel(page).getByTestId("inbox-now-count")).toHaveText(String(Number(pill) - 1));
       await expect(decide).not.toContainText("Passare studio-x al piano Launch");

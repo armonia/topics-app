@@ -6,6 +6,7 @@
 
 use serde_json::{json, Map, Value};
 use topics_server_core::js::stringify;
+use topics_server_core::pane_marks;
 use topics_server_core::rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension};
 
 use crate::ports::ProjectKeys;
@@ -79,17 +80,10 @@ fn splice_out(app: &mut Value, ids: &[String], captured: &mut Map<String, Value>
         Some(Value::Array(groups)) => groups.iter_mut().for_each(strip),
         _ => {}
     }
-    let mut tombstones = match app.get("tombstones") {
-        Some(Value::Object(known)) => known.clone(),
-        // An array takes the named properties and JSON drops them.
-        Some(Value::Array(_)) => return Ok(()),
-        _ => Map::new(),
-    };
     // Only what was really there gets a tombstone.
     for id in ids.iter().filter(|id| captured.contains_key(*id)) {
-        tombstones.insert(id.clone(), json!(now_ms));
+        pane_marks::mark_closed(app, id, now_ms);
     }
-    app.insert("tombstones".into(), Value::Object(tombstones));
     Ok(())
 }
 
@@ -156,9 +150,12 @@ pub fn relocate_into_project(
         writes.push((membership_key.clone(), membership));
 
         let mut out = Vec::new();
-        for (key, value) in writes {
+        for (key, mut value) in writes {
             let max: i64 = db.query_row("SELECT COALESCE(MAX(server_seq), 0) FROM ui_state", [], |r| r.get(0))?;
             let seq = max + 1;
+            if key == APP_KEY {
+                pane_marks::date_closes(&mut value, seq);
+            }
             db.execute(
                 "INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at)
          VALUES (?, ?, 2, ?, datetime('now'))

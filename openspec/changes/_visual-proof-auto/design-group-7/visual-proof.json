@@ -1,0 +1,12 @@
+[
+ {
+  "component": "client/src/components/Sidebar/BellRowActions.tsx",
+  "widths": {
+   "375": "bell-phone-light.jpg",
+   "768": "bell-phone-dark.jpg",
+   "1440": "bell-wide-light.jpg",
+   "3440": "bell-wide-dark.jpg"
+  },
+  "reference": "The buttons of the bell's rows, before (left) and after (right), at 390 and 1440 px, light and dark, with the pointer on a row at 1440: the main one ends on one line down the list, the others come out on its left. The panel has a width of its own past a phone, so 768 and 3440 repeat the two themes."
+ }
+]

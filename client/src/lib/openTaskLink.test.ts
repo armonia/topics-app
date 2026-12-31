@@ -1,6 +1,7 @@
 /**
  * @covers TASKLINK-01
  */
+import { REVEAL_LINKED_EVENT } from './revealLinked';
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import {
   buildTaskLink,
@@ -82,7 +83,8 @@ function stubWindow(href: string, opts?: { withHistory?: boolean; listeners?: bo
   const u0 = new URL(href);
   g.window = {
     location: { origin: u0.origin, href, pathname: u0.pathname, search: u0.search },
-    dispatchEvent: (e) => { events.push({ type: e.type, detail: e.detail }); return true; },
+    // `REVEAL_LINKED_EVENT` closes every opening and is `tabLink.test.ts`'s to prove.
+    dispatchEvent: (e) => { if (e.type !== REVEAL_LINKED_EVENT) events.push({ type: e.type, detail: e.detail }); return true; },
     history: opts?.withHistory === false ? undefined
       : { pushState: (_s, _t, url) => sync(url) },
     addEventListener: opts?.listeners === false ? undefined
