@@ -1195,7 +1195,8 @@ sono partiti sullo stesso giro. Il comando SHALL quindi aspettare anche:
 Non c'è un prezzo per comando: con la suite unit letta dalla CI della PR
 (`github-ci:unit`, KANBAN-84) nessun comando di consegna di topics-app supera 1 GB
 (tsc 460 MB, build vite 316 MB, misurati il 15/09), e la riga è il pavimento. SHALL
-fallire aperto solo sulla memoria: un giro aspetta al massimo 30 minuti IN TOTALE,
+fallire aperto solo sulla memoria, e mai sopra 3 di carico per core
+(KANBAN-CHECKS-LOAD-01): un giro aspetta al massimo 30 minuti IN TOTALE,
 poi i comandi rimasti partono comunque, mai con lo swap sostenuto; una memoria che
 non si misura (fuori da macOS) non fa aspettare. Il rilascio dopo un'attesa SHALL
 comparire nel log con i secondi aspettati, e ogni cambio di motivo di attesa una volta.

@@ -4,7 +4,7 @@
  * shutdown that takes the running trees with it. Real processes, like the
  * timing cases of review-checks.test.ts, with the same stretched windows.
  *
- * @covers KANBAN-15
+ * @covers KANBAN-15, KANBAN-CHECKS-LOAD-01
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "fs";
@@ -299,8 +299,10 @@ describe("the checks waiter: the window, the swap, one release per window", () =
     expect(releaseDecision({ ...base }).release).toBe(true);
     // The long budget applies: a load nobody here causes does not hold a round for ever.
     const spentLoad = spent({ load: 30 * 60_000 });
-    expect(releaseDecision({ ...base, spent: spentLoad, loadPerCore: 8 }))
+    expect(releaseDecision({ ...base, spent: spentLoad, loadPerCore: 2.5 }))
       .toEqual({ release: true, wait: null, anyway: true, heldBy: "load", budgetMs: 30 * 60_000, spentMs: 30 * 60_000 });
+    // Above three per core the budget opens nothing (KANBAN-CHECKS-LOAD-01).
+    expect(releaseDecision({ ...base, spent: spentLoad, loadPerCore: 3.5 })).toMatchObject({ release: false, wait: "load" });
     // The wait spent on something else is not the load's clock.
     expect(releaseDecision({ ...base, spent: spent({ other: 30 * 60_000 }), loadPerCore: 8 }).wait).toBe("load");
   });
