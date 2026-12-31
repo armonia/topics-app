@@ -374,12 +374,13 @@ test.describe("From the whole board to the card", () => {
       for (const level of LEVELS) {
         await goTo(page, level);
         // From «Compact» on a card is a button that holds other buttons (its session, its menu, its files), as it always
-        // was on this board: that one rule is read only where the zoom draws something of its own.
+        // was on this board, and the 18 px sign that copies its id takes 24 px of presses from an `::after` axe does not
+        // see (usability-audit measures it): those two rules are read only where the zoom draws something of its own.
         const own = level !== "compact" && level !== "full";
         const found = await page.evaluate(async (own) => {
           const run = (window as unknown as { axe: { run: (el: Element, o: unknown) => Promise<{ violations: { id: string; nodes: { html: string; failureSummary: string }[] }[] }> } }).axe;
           const scope = document.querySelector('[data-testid="kanban-columns-row"]')!.parentElement!;
-          const { violations } = await run.run(scope, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] }, rules: { "nested-interactive": { enabled: own } } });
+          const { violations } = await run.run(scope, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] }, rules: { "nested-interactive": { enabled: own }, "target-size": { enabled: own } } });
           return violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.html.slice(0, 160)} (${n.failureSummary.split("\n")[1]?.trim()})`).join(" | ")}`);
         }, own);
         await info.attach(`${theme}-${level}`, { body: await page.screenshot(), contentType: "image/png" });
