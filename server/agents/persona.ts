@@ -47,7 +47,7 @@ export interface AgentPersona {
   text: string;
 }
 
-const BASE_SOUL_PATH = join(import.meta.dir, "base", "SOUL.md");
+const BASE_SOUL_PATH = join(import.meta.dir, "..", "..", "runtime", "agents", "base", "SOUL.md");
 
 function readSafe(path: string): string {
   if (!existsSync(path)) return "";

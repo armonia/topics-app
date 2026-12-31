@@ -25,7 +25,7 @@ import { currentWakeStatus } from "../services/power-schedule";
 import { createStaleCache } from "../lib/stale-cache";
 import { rustFrontHealth } from "../lib/rust-front";
 
-const BASE_SOUL = join(import.meta.dir, "..", "agents", "base", "SOUL.md");
+const BASE_SOUL = join(import.meta.dir, "..", "..", "runtime", "agents", "base", "SOUL.md");
 
 const expandTilde = (p: string): string => p.replace(/^~(?=\/|$)/, homedir());
 

@@ -15,7 +15,7 @@
  * @covers GIT-DEADLINE-01
  */
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -80,6 +80,7 @@ function walk(dir: string, out: string[]): void {
     if (name === "node_modules" || name === "migrations") continue;
     if (name === "bounded-spawn.ts") continue; // it IS the deadline
     const p = join(dir, name);
+    if (lstatSync(p).isSymbolicLink()) continue;
     if (statSync(p).isDirectory()) walk(p, out);
     else if (/\.(ts|mjs)$/.test(name) && !/\.(test|fixture|harness)\.ts$/.test(name)) out.push(p);
   }
@@ -178,6 +179,7 @@ export function callsWithoutDeadline(source: string): number[] {
 describe("external processes in the server", () => {
   const files: string[] = [];
   walk(SERVER, files);
+  walk(join(ROOT, "runtime"), files);
   const unbounded: string[] = [];
   const usedAllow = new Set<number>();
 

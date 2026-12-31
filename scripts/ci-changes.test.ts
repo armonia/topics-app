@@ -433,7 +433,7 @@ describe("the lists against the import closure of what each job runs", () => {
     // A closure that quietly shrank to the entries would put every server file back on Ubuntu only.
     expect(OS_CLOSURE.size).toBeGreaterThan(30);
     // Every file of it is inside the directories the `changes` job checks out (ci.yml, sparse-checkout).
-    const outside = [...OS_CLOSURE].filter((f) => !/^(native|scripts|server|shared|tests)\//.test(f) && f.includes("/"));
+    const outside = [...OS_CLOSURE].filter((f) => !/^(native|runtime|scripts|server|shared|tests)\//.test(f) && f.includes("/"));
     expect(outside).toEqual([]);
   });
 

@@ -62,7 +62,7 @@ if (import.meta.main) {
   const soulFile = join(workspace, "SOUL.md");
   if (!existsSync(soulFile)) { console.error(`no SOUL.md at ${soulFile}`); process.exit(1); }
 
-  const baseSoul = readFileSync(join(import.meta.dir, "..", "server", "agents", "base", "SOUL.md"), "utf8");
+  const baseSoul = readFileSync(join(import.meta.dir, "..", "runtime", "agents", "base", "SOUL.md"), "utf8");
   const plan = planSoulSplit(readFileSync(soulFile, "utf8"), baseSoul, keep);
   const show = (label: string, xs: SoulSection[]): void => {
     console.log(`${label}: ${xs.length}`);
