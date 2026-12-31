@@ -10,6 +10,10 @@ pub trait KickoffPorts: Send + Sync {
     /// `mainClaimRule`, `mainSyncRule`, `realDataRule`, `planApproveLabel`,
     /// `planReviseLabel`, `outboundToolsRule`, `workRefRule`, `feedbackAnswerRule`.
     fn board_text(&self) -> Value;
+    /// The branch the project's repository integrates on (`work_branch::of`).
+    fn work_branch(&self, _project_id: &str) -> String {
+        "main".to_owned()
+    }
     /// The tags of `pickFeedback(comments)`.
     fn feedback_tags(&self, comments: &[Value]) -> Vec<String>;
     fn acceptance_bar_line(&self, bar: &str) -> String;
