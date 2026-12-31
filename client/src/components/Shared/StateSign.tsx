@@ -39,7 +39,7 @@ export function StateSign({ state, count = 1, label, testId = 'row-state', onPre
   const say = label ?? [tr(`rowState.${state}`), waits?.text, count > 1 && many].filter(Boolean).join(' · ');
   const Tag = onPress ? 'button' : 'span';
   return (
-    <Tag {...(onPress ? { type: 'button' as const, onClick: (e: MouseEvent) => { e.stopPropagation(); onPress(); } } : { role: 'img' })} aria-label={say} title={say} data-testid={testId} data-state={state} data-waiting-on={waits?.on} data-agents={waits?.agents || undefined} data-loader-state={state === 'working' ? 'working' : undefined} data-count={count > 1 ? count : undefined} data-quiet={quiet || undefined} className={onPress ? 'state-sign tap-expand-y' : 'state-sign'}>
+    <Tag {...(onPress ? { type: 'button' as const, onClick: (e: MouseEvent) => { e.stopPropagation(); onPress(); } } : { role: 'img' })} aria-label={say} title={say} data-testid={testId} data-state={state} data-waiting-on={waits?.on} data-agents={waits?.agents || undefined} data-loader-state={state === 'working' ? 'working' : undefined} data-count={count > 1 ? count : undefined} data-quiet={quiet || undefined} data-wide={(state === 'working' ? figure && count > 1 : true) && many.length > 1 ? '' : undefined} className={onPress ? 'state-sign tap-expand-y' : 'state-sign'}>
       {state === 'working' && <SparkLoader size={12} activity="think" onFill={onFill} />}
       {state === 'working' && figure && count > 1 && <span className="cap-box">{many}</span>}
       {state !== 'working' && <span className="cap-box">{many}</span>}

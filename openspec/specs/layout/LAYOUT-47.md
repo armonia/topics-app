@@ -43,8 +43,11 @@ nessuna chat ha aperto. Quante righe lavorano, il padre compreso se lavora, SHAL
 Se c'è anche qualcosa per la persona, prima il suo numero colorato, poi i puntini, più quieti. Aperto, il padre SHALL
 essere più quieto delle sue righe, con un contrasto di almeno 4,5:1. I totali SHALL partire dalle righe disegnate, mai da tutte le chat.
 
-IL NOME VINCE. Quando non ci sta tutto, SHALL uscire prima l'orario, poi i puntini che seguono un numero colorato, poi le
-pillole una alla volta: gli agenti fuori da Topics, i server, i sotto-agenti, le pagine; per ultimo il secondo numero delle card. Il nome di una chat SHALL tenere comunque le
+IL NOME VINCE, E CHI LAVORA SI LEGGE SEMPRE. Su una riga stretta SHALL restare il nome, il segno dello stato, i puntini con
+quante righe lavorano, e le card che aspettano la persona. Il resto SHALL uscire uno alla volta, intero, in quest'ordine: gli agenti
+fuori da Topics e i server, il secondo numero delle card (chi lavora), le pagine, i sotto-agenti; l'orario, che c'è solo senza
+pillole, esce prima del nome. Se nessuna card aspetta la persona, il loro totale esce prima che i puntini tolgano una lettera al
+nome di un progetto o di una cartella. Il nome di una chat SHALL tenere comunque le
 sue prime sedici lettere; quello di un progetto o di una cartella SHALL restare intero (LAYOUT-46). Una pillola resta sempre, le
 domande se ci sono, se no le card, e il suo suggerimento le dice tutte. Decide il CSS, senza misure in JavaScript.
 
@@ -71,7 +74,8 @@ UN RAGGIO SOLO. Le schede della colonna e i riquadri delle sezioni nella barra d
 - **GIVEN** un progetto con dodici card che aspettano la persona, tre al lavoro e altre in coda
 - **THEN** la sua pillola dice 12 e 3, in quest'ordine e coi due colori, e il suggerimento dice il totale e ogni stato
 - **WHEN** il nome ha bisogno di quel posto
-- **THEN** esce il secondo numero, intero, e il nome non perde una lettera
+- **THEN** esce il secondo numero, intero, poi le pagine e i sotto-agenti, e il nome non perde una lettera
+- **AND** i puntini con quante righe lavorano restano
 
 #### Scenario: il padre è la somma delle sue righe
 - **GIVEN** una cartella con due progetti, uno con chat al lavoro, sotto-agenti, card e pagine a più livelli

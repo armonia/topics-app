@@ -1,3 +1,4 @@
+import { fillsRow } from '../../lib/rowState';
 import { Kanban, SquareTerminal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { boardIdForPath } from '../../lib/board';
@@ -50,7 +51,7 @@ export function ProjectRowTail({ signals, name, totals, openCards, onOpenBoard, 
   if (outside) segments.push({ id: 'outside', icon: SquareTerminal, n: outside.n, label: outside.label, testId: 'project-hub-working' });
   return (
     <>
-      <RowCounts segments={segments} name={name} lead={16} whole quiet={!folded} />
+      <RowCounts segments={segments} name={name} lead={16} whole quiet={!folded} yields={totals.working > 0 && fillsRow(state)} />
       <RowEnd state={state} since={state === 'working' ? since : null} last={lastActivity} plain={!folded} />
     </>
   );

@@ -44,7 +44,7 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
   return (
     <>
       <StateSign state={state} count={count} label={label} onPress={onPress} testId={testId} />
-      {/* The first thing to leave a tight row. */}
+      {/* It never leaves: the pills give way to it, and only then the name. */}
       {work && <span className="sign-after">{work}</span>}
     </>
   );

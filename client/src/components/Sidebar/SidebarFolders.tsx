@@ -21,7 +21,7 @@ import { DisclosureBody } from '../Chat/DisclosureBody';
 import { FolderGlyph } from './FolderGlyph';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { sidebarRowCard, rowIndent, ROW_CARD, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_HEAD, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL } from '../../lib/selectionStyles';
-import { rowState } from '../../lib/rowState';
+import { fillsRow, rowState } from '../../lib/rowState';
 import { openChatWithQuestions } from '../../state/chatQuestions';
 import type { AttentionTier } from '../../types';
 import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
@@ -154,7 +154,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
           />
           {/* The empty stretch between the name and the counts answers like the name, and keeps the same air as on a project. */}
           <span aria-hidden="true" className="flex-1 self-stretch min-w-2 -mx-2" onClick={toggle} />
-          <RowCounts segments={segments} name={folder.name} lead={16} whole quiet={open} />
+          <RowCounts segments={segments} name={folder.name} lead={16} whole quiet={open} yields={atWork > 0 && fillsRow(state)} />
           <RowEnd state={state} last={counts.lastActivity || null} plain={open} />
         </div>
 
