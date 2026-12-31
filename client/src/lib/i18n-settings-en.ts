@@ -416,6 +416,7 @@ const SETTINGS_EN = {
   'settings.mediaCleanup.proofs': 'Proofs older than',
   'settings.mediaCleanup.videos': 'Test videos older than',
   'settings.freeModels': 'Free models',
+  'settings.freeModels.count': '{n} models',
   'settings.freeModels.none': 'No known limit',
   'worktrees.root.reset': 'Use the default',
   'worktrees.saveFailed': 'The setting could not be saved.',

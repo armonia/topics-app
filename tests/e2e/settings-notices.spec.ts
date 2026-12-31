@@ -230,3 +230,11 @@ test("NOTIF-ROUTE-06e: the quiet hours say who sounds all the same, and follow t
   await expect(page.getByTestId("notice-quiet-window")).toHaveCount(0);
   await expect(page.getByTestId("notice-quiet")).toHaveAttribute("aria-checked", "false");
 });
+
+test("NOTIF-ROUTE-06f: on a phone the volume has the whole line to move on", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await goToApp(page);
+  await openNotifications(page);
+  const rail = await page.getByTestId("notice-volume").getByRole("slider").boundingBox();
+  expect(rail!.width).toBeGreaterThan(120);
+});

@@ -263,7 +263,7 @@ function Figure({ id, name, title, value, points, floor, note }: { id: string; n
     <div data-testid={`settings-figure-${id}`} title={title} className="flex min-w-0 flex-col gap-2 rounded-lg border border-app-border bg-surface px-3.5 py-3">
       <div>
         <p className="text-compact text-app-text-secondary">{name}</p>
-        <p className="truncate text-title font-semibold tabular-nums text-app-text">{value}</p>
+        <p className="truncate text-display font-semibold leading-tight tabular-nums text-app-text">{value}</p>
       </div>
       <div className="flex h-10 items-end justify-end gap-px" role="img" aria-label={tr('settingsSystem.perf.history', { name })} data-points={points.length}>
         {points.slice(-30).map((point, i) => (

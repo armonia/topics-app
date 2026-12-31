@@ -77,7 +77,7 @@ export function SettingLine({ id, icon, label, hint, changed, control, lit, wide
         </div>
         {hint && <div className="text-compact leading-4.5 text-app-text-secondary">{hint}</div>}
       </div>
-      <div className={clsx('flex shrink-0 items-center justify-end', ONE_SELECT_WIDTH, wide && 'max-w-full')}>{control}</div>
+      <div className={clsx('flex shrink-0 items-center justify-end', ONE_SELECT_WIDTH, wide && 'w-full max-w-full [&>[role=radiogroup]]:w-full @2xl:w-auto @2xl:[&>[role=radiogroup]]:w-auto')}>{control}</div>
     </div>
   );
 }

@@ -285,6 +285,9 @@ async function shoot(page: Page, width: number, scheme: string) {
   for (const id of ["health", "agentsJobs", "performance", "terminals", "diskSpace", "agentTools"]) {
     await jump(page, id);
     await expect(spot(page, id).locator("h2").first()).toBeInViewport();
+    await expect(spot(page, id), "the light of a search is not part of the picture").not.toHaveAttribute("data-lit", "true");
+    await expect(page.getByTestId(`settings-system-jump-${id}`)).toHaveAttribute("aria-current", "location");
+    await page.mouse.move(0, 0);
     await page.screenshot({ path: `${SHOTS}/sistema-${id}-${width}-${scheme}.png` });
   }
 }

@@ -529,6 +529,7 @@ const SETTINGS_IT: Dict = {
   'settings.mediaCleanup.proofs': 'Prove più vecchie di',
   'settings.mediaCleanup.videos': 'Video di test più vecchi di',
   'settings.freeModels': 'Modelli gratuiti',
+  'settings.freeModels.count': '{n} modelli',
   'settings.freeModels.none': 'Nessun limite noto',
 };
 

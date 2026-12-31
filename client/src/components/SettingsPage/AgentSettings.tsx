@@ -35,9 +35,10 @@ import { TopSessionsSection } from '../Sidebar/TopSessionsSection';
 import { ProjectLimits } from './agents/ProjectLimits';
 import { ProviderRows } from './agents/ProviderRows';
 import { WorkCopies } from './agents/WorkCopies';
+import { PressArea } from '../../ui/primitives/Bare';
+import { JumpBar } from './JumpBar';
 import { SettingSpot } from './SettingSpot';
 import { useNow } from './useNow';
-import { PressArea } from '../../ui/primitives/Bare';
 
 const COMMAND_MINUTES = [10, 30, 60, 120, 0] as const;
 /** What the server does when nobody chose (`DEFAULT_COMMAND_MAX_MINUTES`). */
@@ -49,6 +50,8 @@ const CAPS = [
 ] as const;
 
 const JUMPS = ['providers', 'chats', 'limits', 'consumption', 'finished', 'worktrees'] as const;
+
+const agentPartId = (id: string) => `settings-part-${id}`;
 
 export function AgentSettings() {
   const tr = useT();
@@ -62,17 +65,11 @@ export function AgentSettings() {
   const signIn = (command: string) => window.dispatchEvent(new CustomEvent('topics:open-terminal-with-command', { detail: { command } }));
   const jump = (id: string) => {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById(`settings-part-${id}`)?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+    document.getElementById(agentPartId(id))?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
   };
   return (
     <>
-      <nav aria-label={tr('settingsPage.agents.jump')} className="sticky top-(--chat-gutter) z-20 -mx-2 -mb-2 flex gap-1 overflow-x-auto border-b border-app-border bg-surface px-2 py-1.5">
-        {JUMPS.map((id) => (
-          <PressArea key={id} onClick={() => jump(id)} className={`h-7 flex-none rounded-md px-2.5 text-compact text-app-text-secondary transition-colors hover:bg-app-hover hover:text-app-text coarse:h-11`}>
-            {tr(`settingsPage.agents.jump.${id}`)}
-          </PressArea>
-        ))}
-      </nav>
+      <JumpBar label={tr('settingsPage.agents.jump')} parts={JUMPS.map((id) => ({ id, label: tr(`settingsPage.agents.jump.${id}`) }))} partId={agentPartId} onJump={jump} testId="settings-agents-jump" />
 
       {accounts.present && accounts.decision && <div><Decide decision={accounts.decision} held={accounts.hold !== null} canHold={accounts.hub.gates !== undefined} run={accounts.run} clock={accounts.clock} /></div>}
       {accounts.failure && <p role="alert" className={`text-compact ${DANGER_TEXT}`}>{accounts.failure}</p>}

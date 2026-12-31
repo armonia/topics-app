@@ -16,7 +16,8 @@ import { useMachines } from '../../../state/machinesStore';
 import { AppPreview } from '../../../ui/settings/AppPreview';
 import { Button } from '../../../ui/primitives/Button';
 import { SecurityRow } from '../../Sidebar/MachineSecurityMark';
-import { usePreviewRows, usePreviewWords } from '../usePreview';
+import { usePreviewRows, usePreviewWords, useThemeOnScreen } from '../usePreview';
+import { useSettingsPageState } from '../settingsPageContext';
 import { TOUCH } from '../EntryRow';
 import { DeviceEditRow } from './DeviceName';
 
@@ -98,10 +99,11 @@ function OwnDevice({ device: d, run }: { device: PairedDevice; run: RunDeviceGes
 function DevicePicture({ phone }: { phone: boolean }) {
   const words = usePreviewWords();
   const rows = usePreviewRows();
+  const theme = useThemeOnScreen(useSettingsPageState().preferences.themeMode);
   return (
     <div aria-hidden="true" className="hidden flex-none flex-col items-center @lg:flex">
       <div className={phone ? 'h-26 w-14 overflow-hidden rounded-lg border-4 border-neutral-800' : 'h-24 w-36 overflow-hidden rounded-t-lg border-4 border-neutral-800'}>
-        <AppPreview theme="light" rows={rows} words={words} scale={phone ? '0.1rem' : '0.0875rem'} column={!phone} />
+        <AppPreview theme={theme} rows={rows} words={words} scale={phone ? '0.1rem' : '0.0875rem'} column={!phone} />
       </div>
       {!phone && <div className="h-1.5 w-42 rounded-b-md bg-neutral-400" />}
     </div>

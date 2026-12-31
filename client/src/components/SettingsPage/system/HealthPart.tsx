@@ -12,6 +12,7 @@ import { useSystemHealth } from '../../../state/systemHealth';
 import { Button } from '../../../ui/primitives/Button';
 import { LoadingState } from '../../../ui/primitives/States';
 import { SettingGroup } from '../../../ui/settings/SettingList';
+import { healthReason } from '../../../lib/healthReason';
 import { NotRead } from '../../Shared/NotRead';
 import { healthSentence } from '../../System/healthSentence';
 import { openHealthTarget } from '../../System/openHealthTarget';
@@ -98,7 +99,7 @@ export function HealthPart({ seen }: { seen: boolean }) {
         {broken.map((s) => (
           <Problem
             key={s.id} testId={`settings-health-service-${s.id}`} severity={s.state === 'error' ? 'error' : 'warning'}
-            title={`${tr(`systemHealth.name.${s.id}`)}: ${tr(`systemHealth.reason.${s.reason}`, s.params)}`}
+            title={`${tr(`systemHealth.name.${s.id}`)}: ${healthReason(s, tr)}`}
             detail={(
               <>
                 <p>{tr(`systemHealth.action.${s.reason}`, s.params)}</p>
@@ -123,7 +124,7 @@ export function HealthPart({ seen }: { seen: boolean }) {
                 <Check size={14} className={`flex-none ${s.state === 'off' ? 'text-app-text-muted' : 'text-emerald-600 dark:text-emerald-400'}`} aria-hidden="true" />
                 <span className="min-w-0">
                   <span className="block text-prose text-app-text">{tr(`systemHealth.name.${s.id}`)}</span>
-                  <span className="block break-words text-compact text-app-text-secondary">{tr(`systemHealth.reason.${s.reason}`, s.params)}</span>
+                  <span className="block break-words text-compact text-app-text-secondary">{healthReason(s, tr)}</span>
                 </span>
               </li>
             ))}

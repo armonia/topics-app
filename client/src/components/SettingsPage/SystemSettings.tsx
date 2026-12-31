@@ -11,13 +11,13 @@ import SETTINGS_SYSTEM_IT from '../../lib/i18n-settings-system-it';
 import SETTINGS_SYSTEM_EN from '../../lib/i18n-settings-system-en';
 import { useHubEverRead } from '../../state/hubLive';
 import { useDiskSpace } from '../Settings/useDiskSpace';
+import { JumpBar } from './JumpBar';
 import { SettingSpot } from './SettingSpot';
 import { AgentsJobsPart } from './system/AgentsJobsPart';
 import { AgentToolsPart } from './system/AgentToolsPart';
 import { DiskPart } from './system/DiskPart';
 import { HealthPart } from './system/HealthPart';
-import { JumpNav } from './system/JumpNav';
-import { partId } from './system/jumpToPart';
+import { jumpToPart, partId } from './system/jumpToPart';
 import { PerformancePart } from './system/PerformancePart';
 import { ProcessesPart } from './system/ProcessesPart';
 import { TerminalsPart } from './system/TerminalsPart';
@@ -48,7 +48,7 @@ export function SystemSettings() {
 
   return (
     <>
-      <JumpNav label={tr('settingsSystem.jump')} parts={parts.map((id) => ({ id, label: tr(`settingsSystem.jump.${id}`) }))} />
+      <JumpBar partId={partId} onJump={jumpToPart} testId="settings-system-jump" label={tr('settingsSystem.jump')} parts={parts.map((id) => ({ id, label: tr(`settingsSystem.jump.${id}`) }))} />
       <Part id="health" area={healthRef}><HealthPart seen={healthSeen} /></Part>
       <Part id="agentsJobs"><AgentsJobsPart /></Part>
       <Part id="performance" area={performanceRef}><PerformancePart seen={performanceSeen} disk={disk} /></Part>
