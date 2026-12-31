@@ -9,7 +9,7 @@
  * @covers KANBAN-114
  */
 import { describe, expect, test } from "bun:test";
-import CASES from "./heavy-command.cases.json";
+import CASES from "../../native/turn-host/src/heavy-command.cases.json";
 import { isHeavyCommand } from "./heavy-command";
 
 const HEAVY = [

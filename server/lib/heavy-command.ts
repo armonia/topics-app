@@ -9,7 +9,7 @@
  *
  * The line looks at what a command LAUNCHES: `which ffmpeg`, a path or a text
  * that names a tool weighs nothing. A command that sends a reply to a person
- * (`jc s`) never stands in it. The cases are in `heavy-command.cases.json`,
+ * (`jc s`) never stands in it. The cases are in `native/turn-host/src/heavy-command.cases.json`,
  * read by the tests of both engines.
  */
 
