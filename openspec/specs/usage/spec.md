@@ -541,22 +541,22 @@ and the call count SHALL remain readable in the element's title.
 
 ### Requirement: USAGE-13 — The turn multiplier needs both factors, and moves while the turn works
 
-The interface SHALL show the multiplier — tool calls × context — only when BOTH
-factors exist, SHALL update it as calls accumulate during the turn, and SHALL
-expose the two factors machine-readably with the product spelled out in the
-title. The context inspector SHALL show the same multiplication for the whole
-session, together with the price of the next call, the prompt tokens actually
-sent and the last turn's figures.
+The figures of the running turn, in the panel over the composer, SHALL tell the
+multiplier (tool calls × context, with the product spelled out) in their tooltip,
+only when BOTH factors exist, and SHALL update it as calls accumulate during the
+turn, with the two factors machine-readable. The context inspector SHALL show the
+same multiplication for the whole session, together with the price of the next
+call, the prompt tokens actually sent and the last turn's figures.
 
 #### Scenario: One factor is not a multiplication
 - **GIVEN** a live turn for which the context is known but no call has happened
-- **WHEN** the composer strip is inspected
-- **THEN** the multiplier SHALL NOT be present
+- **WHEN** the figures of the turn are inspected
+- **THEN** no product SHALL be told
 
 #### Scenario: The multiplier appears with the first call and grows
 - **GIVEN** a turn reporting one call, then six, then twelve, at a constant context
 - **WHEN** each frame arrives
-- **THEN** the multiplier SHALL show the current call count against that context each time
+- **THEN** the tooltip SHALL tell the current call count against that context each time
 
 #### Scenario: The factors are machine-readable and the product is spelled out
 - **GIVEN** a multiplier showing twelve calls at a known context

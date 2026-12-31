@@ -2,7 +2,7 @@
  * THE WORK OF A CHAT: A PANEL ON THE RIGHT, OR ONE ROW (CHAT-WORK-01/02).
  *
  * The chat's own width decides. Opened by hand, the panel never shrinks the
- * reading column and never covers it; on a narrow chat the row opens a sheet.
+ * reading column and never covers it; on a narrower chat it stands over its right, and on the phone it is a sheet.
  * With `WORK_SHOT_DIR` set the page is photographed.
  *
  * @covers CHAT-WORK-01, CHAT-WORK-02
@@ -78,8 +78,9 @@ for (const [width, height] of WINDOWS) {
       await page.getByRole("treeitem", { name: new RegExp(NAME) }).first().click({ timeout: 20_000 }).catch(() => {});
     }
     await expect(row.getByTestId("chat-work-plan")).toHaveText("11 di 41", { timeout: 20_000 });
-    // The question is whole on screen: the row says what else is going, and does not ask again.
-    await expect(row.getByTestId("chat-standing")).toHaveText("5 agenti al lavoro", { timeout: 20_000 });
+    // What it needs from the person comes first; whole on screen, there is no way to it. Who works is on the second row.
+    await expect(row.getByTestId("chat-standing")).toHaveText("Aspetta 2 tue risposte", { timeout: 20_000 });
+    await expect(row.getByTestId("chat-work-names")).toContainText("Foto leggere per le schede");
     await expect(row.getByTestId("chat-standing-answer")).toHaveCount(0);
     const shoot = async (name: string) => {
       const dir = process.env.WORK_SHOT_DIR;
@@ -89,7 +90,7 @@ for (const [width, height] of WINDOWS) {
         await page.screenshot({ path: join(dir, `${name}-${width}-${scheme}-${test.info().project.name}.png`) });
       }
     };
-    /** Read further up, the question is out of sight: now the row asks, and leads back to it. */
+    /** Read further up, the question is out of sight: now the panel leads back to it. */
     const shootAway = async () => {
       const deck = page.getByTestId("questions-deck");
       await page.mouse.move(500, 300);
@@ -109,7 +110,7 @@ for (const [width, height] of WINDOWS) {
     // In the list itself: while the chat loads, a narrower preview of its last message stands over it.
     const words = page.getByTestId("chat-scroll-container").getByTestId("virtuoso-item-list").getByText("Due schede su tre sono pronte").first();
     const closed = (await words.boundingBox())!;
-    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(44);
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(48);
     await shoot("chiusa");
     // Closed, the text keeps most of the pane: from under the bar over the chat to the row.
     const pane = await page.getByTestId("chat-input-area").filter({ visible: true }).evaluate((el) => {
@@ -121,12 +122,15 @@ for (const [width, height] of WINDOWS) {
     console.log(`TESTO ${test.info().project.name} ${width}x${height} ${(share * 100).toFixed(1)}% row ${Math.round((await row.boundingBox())!.y)} field ${Math.round((await page.getByTestId("composer-card").boundingBox())!.y)} pane ${Math.round(pane.top)}-${Math.round(pane.bottom)}`);
     expect(share, "the text has at least 60% of the pane").toBeGreaterThanOrEqual(0.6);
     await row.getByTestId("chat-work-toggle").click();
-    const surface = page.getByTestId(wide ? "chat-work-panel" : "chat-work-sheet");
-    await expect(surface.getByTestId("subagent-row")).toHaveCount(wide ? 6 : 3);
+    const phone = width === 390;
+    const surface = page.getByTestId(phone ? "chat-work-sheet" : "chat-work-panel");
+    await expect(surface.getByTestId("subagent-row")).toHaveCount(phone ? 3 : 6);
+    // Beside the text or over it, a panel blocks nothing: no veil on the page.
+    if (!phone) await expect(page.locator(".modal-backdrop-enter")).toHaveCount(0);
     // Open, the counts are in the panel: the row keeps only how the chat stands.
-    if (wide) await expect(row.getByTestId("chat-work-plan")).toHaveCount(0);
+    if (!phone) await expect(row.getByTestId("chat-work-plan")).toHaveCount(0);
     for (const name of await surface.getByTestId("live-work-name").all()) {
-      expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), "a name is never cut").toBe(true);
+      expect(await name.evaluate((el) => el.getClientRects().length === 1 && el.clientHeight < 24), "a name is one line").toBe(true);
     }
     await expect(surface.getByTestId("chat-work-done")).toHaveText("11 fatti");
     await expect(surface.getByTestId("chat-work-rest")).toHaveText("altri 24 passi");
@@ -169,18 +173,19 @@ for (const width of [1440, 390]) {
       const last = page.getByTestId("chat-scroll-container").getByTestId("virtuoso-item-list").getByText("Alle 14 a Tokyo", { exact: false });
       const card = page.getByTestId("composer-card");
       const place = page.getByTestId("chat-work-row");
+      const seat = page.getByTestId("chat-work-place");
       /** The chat open and at rest at its bottom. */
       const measure = async (shot: string) => {
         await page.goto(`/?topic=${quiet}`);
         if (!(await comes(last))) await page.getByRole("treeitem", { name: /Chat quieta/ }).first().click({ timeout: 10_000 }).catch(() => {});
         await expect(last).toBeVisible({ timeout: 20_000 });
         await expect.poll(() => page.locator('[data-testid="chat-message-list"]:visible').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
-        if (rows.length) await expect(place).toContainText("2 agenti al lavoro", { timeout: 20_000 });
+        if (rows.length) await expect(place).toContainText("Aspetta 2 agenti", { timeout: 20_000 });
         if (dir) await page.screenshot({ path: join(dir, `${shot}-${width}-${test.info().project.name}.png`) });
-        return { words: (await last.boundingBox())!, card: (await card.boundingBox())!, place: (await place.boundingBox())! };
+        return { words: (await last.boundingBox())!, card: (await card.boundingBox())!, place: (await (rows.length ? place : seat).boundingBox())! };
       };
       const without = await measure("senza-riga");
-      await expect(place).toHaveAttribute("data-empty", "");
+      await expect(place).toHaveCount(0);
       await expect(page.getByTestId("chat-work-toggle")).toHaveCount(0);
       expect(without.place.height, "a breath, not a hole").toBeLessThanOrEqual(12);
       const startedAt = new Date(Date.now() - 5 * 60_000).toISOString();

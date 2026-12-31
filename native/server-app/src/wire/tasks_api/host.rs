@@ -25,6 +25,7 @@ use super::{arg, not_wired, Env};
 
 pub(in crate::wire) mod card;
 mod cut;
+pub(in crate::wire) use cut::kill_tree;
 pub(in crate::wire::tasks_api) use card::spawner;
 mod git;
 pub(super) mod local_waits;
@@ -179,6 +180,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "task_unpublished_delivery" => Ok(card::unpublished_delivery(env, &text(0), arg(args, 1), arg(args, 2), arg(args, 3))),
         "task_worktree_dirt_probe" => Ok(card::dirt_probe(env, &text(0), arg(args, 1))),
         "task_has_branch_attempt" => Ok(card::has_branch_attempt(env, &text(0))),
+        "task_left_nothing" => Ok(card::left_nothing(env, &text(0), arg(args, 1))),
         "task_released_delivery_safe" => Ok(card::released_delivery(env, &text(0), &text(1), arg(args, 2))),
         "task_branch_status" => Ok(card::branch_status(env, &text(0))),
         "task_merged_pr_note" => Ok(card::merged_pr_note(env, &text(0))),

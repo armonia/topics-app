@@ -599,6 +599,11 @@ impl NativeProvider {
         self.session(session_key).is_some_and(|s| lock(&s).running.is_some()) || self.state().detached_live.contains(session_key)
     }
 
+    /// The turn hosts of this provider's chats (`Detached::host_pids`).
+    pub fn turn_host_pids(&self) -> Vec<u32> {
+        self.deps().detached.host_pids()
+    }
+
     /// What the watchdogs ask before they extend a silent turn (`Detached::resync`).
     pub async fn resync_stream(&self, session_key: &str) -> bool {
         self.deps().detached.resync(session_key, js::now_ms()).await

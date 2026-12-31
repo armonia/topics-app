@@ -316,6 +316,16 @@ export async function callWaitForPr(
   return `Waiting for ${toolArgs.repo}#${toolArgs.number} (${toolArgs.until}; wait ${res?.waitId}, until ${res?.expiresAt ?? "the deadline"}). You will get ONE message in this chat at the outcome or at the deadline, with no model turn in between. End your turn now.`;
 }
 
+export async function callCancelPrWait(
+  args: ParsedArgs,
+  toolArgs: { wait_id?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  if (typeof toolArgs?.wait_id !== "string" || !toolArgs.wait_id) throw new Error("cancel_pr_wait: 'wait_id' (string) is required");
+  const res = await httpJson<{ cancelled?: boolean }>(args, "DELETE", `/api/sessions/${encodeURIComponent(args.sessionKey)}/pr-waits/${encodeURIComponent(toolArgs.wait_id)}`, undefined, fetchImpl);
+  return res?.cancelled ? `Wait ${toolArgs.wait_id} cancelled: no wake will follow.` : `Wait ${toolArgs.wait_id} was not open any more (already completed or cancelled).`;
+}
+
 export async function callCancelMailWait(
   args: ParsedArgs,
   toolArgs: { wait_id?: unknown },

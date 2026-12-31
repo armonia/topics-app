@@ -50,7 +50,7 @@ import { callListAgents, callReadAgent, callSendToAgent, callSpawnAgent, callSto
 import { callReadChatMessages, callSendChatMessage } from "./chat-tools";
 import {
   callCommentGlobalTask, callCommentTask, callCreateGlobalTask, callCreateTask, callGetGlobalTask, callGetTask,
-  callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition, callHandCardToPerson, callWaitForMail, callWaitForPr, callCancelMailWait, callReadMail, callSearchMail,
+  callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition, callHandCardToPerson, callWaitForMail, callWaitForPr, callCancelPrWait, callCancelMailWait, callReadMail, callSearchMail,
 } from "./board-tools";
 import { callReviewTask } from "./review-tools";
 import { callApprovalPrompt, callAskUserQuestion } from "./human-prompt-tools";
@@ -426,6 +426,7 @@ export const TOOL_HANDLERS: Record<
   wait_for_local: (a, t) => callWaitForLocal(a, t),
   cancel_local_wait: (a, t) => callCancelLocalWait(a, t),
   cancel_mail_wait: (a, t) => callCancelMailWait(a, t),
+  cancel_pr_wait: (a, t) => callCancelPrWait(a, t),
   read_mail: (a, t) => callReadMail(a, t),
   search_mail: (a, t) => callSearchMail(a, t),
   move_session_to_project: (a, t) => callMoveToProject(a, t as { project_path?: unknown }),

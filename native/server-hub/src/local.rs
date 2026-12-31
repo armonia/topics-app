@@ -532,6 +532,17 @@ impl LocalHub {
         lock(&self.inner.sockets).by_seq.values().any(|s| !s.closing && s.visitor.device_id.as_deref() == Some(device_id))
     }
 
+    /// Is a person looking at this chat (`server/lib/watched-chat.ts`): a window
+    /// that has it open, declares it present or has the focus on it.
+    pub fn chat_is_open(&self, topic_id: &str) -> bool {
+        !topic_id.is_empty()
+            && lock(&self.inner.sockets).by_seq.values().filter(|s| !s.closing).any(|s| {
+                s.open_topics.as_ref().is_some_and(|open| open.contains(topic_id))
+                    || s.focused.as_deref() == Some(topic_id)
+                    || s.window.as_ref().is_some_and(|w| w.topic_ids.iter().any(|t| t == topic_id))
+            })
+    }
+
     pub fn client_count(&self) -> usize {
         lock(&self.inner.sockets).by_seq.len()
     }

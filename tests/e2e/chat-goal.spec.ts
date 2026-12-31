@@ -242,7 +242,7 @@ test.describe("Obiettivo della chat", () => {
     await openChat(page, chatPage);
     await expect((await openChatWork(page)).getByTestId("goal-bar")).toBeVisible({ timeout: 10_000 });
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("chat-work-sheet")).toHaveCount(0);
+    await expect(page.locator('[data-testid="chat-work-sheet"], [data-testid="chat-work-panel"]')).toHaveCount(0);
 
     await runCommand(page, chatPage.messageInput, "/goal fatto");
     await expect(page.locator(WORK_LINE)).toHaveCount(0, { timeout: 10_000 });
