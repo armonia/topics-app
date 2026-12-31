@@ -2596,8 +2596,9 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
-/* On a phone the two doors stand right under the status bar and right over the first row: their 44px are target, not air. */
-@media (width < 768px) { .sidebar-column > .nav-row { margin-block: -6px -5px; } }
+/* On a phone the two doors stand one step under the status bar, as from the sides, and right over the first row: their 44px
+ * are target, not air. */
+@media (width < 768px) { .sidebar-column > .nav-row { margin-block: 0 -5px; } }
 /* A NAV TILE IS ONE LINE: glyph, name, then its figures, in the order of every row. Three of them do not fit their names
  * on a line: they go back to the glyph, figures beside it, over the name. A narrow column draws only the figure that asks for you; the other is in the tooltip. */
 .nav-tile-glyph { display: contents; }
@@ -2608,12 +2609,14 @@ input[type="range"]::-webkit-slider-thumb {
 @container (width < 230px) { .nav-tile:has(.nav-tile-badge) .nav-tile-side { display: none; } }
 /* Its closing circle stands at the tile's end, on its middle line, with the full finger target. */
 .nav-tile > .row-actions { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); }
-/* Under a finger the circle is always drawn: it has a place of its own after the figure that asks for you. */
+/* Under a finger it is not in sight, as on the rows: an empty ring said nothing. It is in the menu of a long press. Only
+ * its countdown is drawn, which is the way back, in a place of its own after the figure that asks for you. */
 @media (hover: none) {
+  .nav-tile > .row-actions:not([data-pending]) { display: none; }
   .nav-tile > .row-actions { --row-action-box: 44px; }
   .nav-tile > .row-actions button { justify-content: flex-end; padding-right: 6px; }
-  .nav-tile:has(> .row-actions) { padding-right: 30px; }
-  .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-side { display: none; }
+  .nav-tile:has(> .row-actions[data-pending]) { padding-right: 30px; }
+  .nav-tile:has(> .row-actions[data-pending]):has(.nav-tile-badge) .nav-tile-side { display: none; }
 }
 /* With a mouse the circle takes the figures' place. */
 @media (hover: hover) {
@@ -2691,7 +2694,10 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 .row-head > .row-counts > button.row-count:first-child::after { left: 4px; }
 .row-one { height: calc(var(--row-one) + 2 * var(--row-hair, 0px)); }
 /* Two lines of words share the one height: the air between them is what is left of it. */
-.row-words { gap: 2px; }
+.row-words { gap: 2px; position: relative; }
+/* The line of a row at work (`RowLine`): on the row's own lowest pixels, whatever the box of its words, and as wide as the
+ * row's content less the columns before the name. Clear of the pills above it and of the row's edge below. */
+.row-line { position: absolute; left: 0; top: calc(50% + var(--row-one) / 2 - 5px); width: calc(100cqi - var(--leads) * 16px); }
 .row-second, .row-second > * { font-size: 11.5px; color: var(--text-secondary); }
 .row-ask-lead { font-weight: 600; color: var(--text); }
 @media (width < 768px) {
