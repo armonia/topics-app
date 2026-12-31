@@ -110,12 +110,13 @@ pub struct Declaration {
     pub declared_at: String,
 }
 
-/// A wait read from a table. `parked`: a backlog card, which an explicit
-/// "it can be closed" outranks.
+/// A wait read from a table. `parked` (a backlog card) and `carries_itself` (a card
+/// with a column, a description and a bar) are outranked by an explicit "it can be closed".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pending {
     pub wait: CloseWait,
     pub parked: bool,
+    pub carries_itself: bool,
 }
 
 /// What the last assistant messages say, their waits resolved by the reader.
@@ -160,8 +161,8 @@ fn is_settled(wait: &CloseWait, settled: &HashSet<String>, now: i64) -> bool {
     }
 }
 
-/// - A fact in the tables always counts, except a parked card against a closing
-///   statement.
+/// - A fact in the tables always counts, except two kinds of card against a closing
+///   statement: a parked one and one that carries its own work.
 /// - A declared wait leaves only by settling; once the person has written, a
 ///   closing statement also ends the declared waits nobody can check.
 /// - "It can be closed" holds only while nothing but the end-of-work turn
@@ -202,8 +203,8 @@ pub fn close_verdict(facts: CloseFacts) -> Verdict {
 
     let explicit = (wrote || declared) && !keeps_open;
     let mut waits: Vec<CloseWait> = Vec::new();
-    for Pending { wait, parked } in &facts.pending {
-        if *parked && explicit {
+    for Pending { wait, parked, carries_itself } in &facts.pending {
+        if (*parked || *carries_itself) && explicit {
             continue;
         }
         match waits.iter_mut().find(|w| w.key == wait.key) {

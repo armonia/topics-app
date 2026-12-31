@@ -47,6 +47,12 @@ pub trait IntakePort {
         matches!(topic["archived"], Value::Null | Value::Bool(false))
     }
 
+    /// A chat the automatic archive closed, brought back where it was because a
+    /// person wrote into it: the topic as it is now. One a person closed: `None`.
+    fn reopen_if_auto_archived(&self, _topic: &Value) -> Option<Value> {
+        None
+    }
+
     // the request
     fn is_internal(&self) -> bool;
     fn agent_auth_ok(&self) -> bool;

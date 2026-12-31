@@ -543,6 +543,16 @@ impl LocalHub {
             })
     }
 
+    /// Every open window with whether it shows this chat in one of its panes.
+    pub fn panes_of(&self, topic_id: &str) -> Vec<(String, bool)> {
+        lock(&self.inner.sockets)
+            .by_seq
+            .values()
+            .filter(|s| !s.closing)
+            .map(|s| (s.visitor.id.clone(), s.window.as_ref().is_some_and(|w| w.topic_ids.iter().any(|t| t == topic_id))))
+            .collect()
+    }
+
     pub fn client_count(&self) -> usize {
         lock(&self.inner.sockets).by_seq.len()
     }

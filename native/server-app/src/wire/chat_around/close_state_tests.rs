@@ -93,7 +93,7 @@ impl World {
         self.now += FINISHED_IDLE_MS + 60_000;
         self.pass();
         let (archivable, now) = (self.states.archivable(), self.now);
-        self.app.ctx.db.read_blocking(|db| sweep_finished_sessions(db, &["x".into()], &archivable, now, &|_| false, &|_| Ok(()), &|_| {})).unwrap()
+        self.app.ctx.db.read_blocking(|db| sweep_finished_sessions(db, &["x".into()], &archivable, now, &|_| false, &|_| false, &|_| Ok(()), &|_| {})).unwrap()
     }
 }
 
@@ -278,4 +278,25 @@ async fn the_routes_answer_as_bun() {
     assert_eq!(call(Method::PUT, "/api/sessions/none/close-state", json!({ "state": "closable" })).await, (404, json!({ "error": "no open chat for this id", "code": "not_found" })));
     assert_eq!(call(Method::POST, "/api/topics/a/close-handoff", json!({})).await, (400, json!({ "error": "toTopicId required", "code": "invalid" })));
     assert_eq!(call(Method::DELETE, "/api/topics/a/close-handoff/none", json!({})).await, (404, json!({ "error": "no such hand-over", "code": "not_found" })));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_carries_its_own_work_does_not_hold_the_chat_that_opened_it() {
+    let mut w = World::new("carries");
+    let full = |w: &World, id: &str, status: &str| {
+        w.card(&format!("c-{id}"), Some(id), status);
+        w.run("UPDATE tasks SET description = 'Measure it', bar = 'The number is on the card' WHERE origin_topic_id = ?", [id]);
+    };
+    for (id, status) in [("queued", "todo"), ("working", "in_progress"), ("delivered", "review"), ("nobar", "todo"), ("failed", "todo")] {
+        w.chat(id, &[("user", "Do it"), ("assistant", "Delivered.")]);
+        w.declare(id, json!({ "state": "closable", "reason": "delivered" })).unwrap();
+        full(&w, id, status);
+    }
+    w.run("UPDATE tasks SET bar = ' ' WHERE id = 'c-nobar'", []);
+    w.run("UPDATE tasks SET dispatch_state = 'failed' WHERE id = 'c-failed'", []);
+    assert_eq!(w.of("queued"), json!({ "phase": "closable", "waits": [], "handoff": null }));
+    assert_eq!((kinds(&w.of("nobar")), kinds(&w.of("failed"))), (vec!["card"], vec!["card"]));
+    let mut swept = w.swept();
+    swept.sort();
+    assert_eq!(swept, ["delivered", "queued", "working"]);
 }
