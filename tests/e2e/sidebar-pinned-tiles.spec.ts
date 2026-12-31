@@ -4,7 +4,7 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import fs from "node:fs";
 import { E2E_BASE } from "./helpers/test-server";
-import { createTopic, deleteTopic } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, putAgentAtWork } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { moveTabToGroupViaSheet } from "./helpers/tab-sheet";
@@ -1076,6 +1076,7 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
         const res = await request.post(`${E2E_BASE}/api/boards/_none/tasks`, { data: { text, status } });
         expect(res.ok()).toBe(true);
         creati.push((await res.json()).id as string);
+        if (status === "in_progress") await putAgentAtWork(request, "_none", creati.at(-1)!);
       }
 
       // Niente da aprire: nessun chevron, nessuna fascia.

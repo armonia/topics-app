@@ -995,6 +995,18 @@ export async function holdDispatchReconcile(request: APIRequestContext, ms: numb
 }
 
 /**
+ * An agent at work on a card, as the server writes it. The board's blue numbers count these, not the column
+ * (ATTN-16). The dispatcher's sweep takes such a card back when no turn is behind it, so it is held; the patch
+ * is what tells the clients, the test route does not.
+ */
+export async function putAgentAtWork(request: APIRequestContext, projectId: string, taskId: string): Promise<void> {
+  await holdDispatchReconcile(request, 120_000);
+  const staged = await request.post(`${BASE}/api/test/tasks/${taskId}/dispatch-state`, { data: { state: "working" }, ignoreHTTPSErrors: true });
+  if (!staged.ok()) throw new Error(`dispatch-state: ${staged.status()} ${await staged.text()}`);
+  await request.patch(`${BASE}/api/boards/${projectId}/tasks/${taskId}`, { data: { priority: 2 }, ignoreHTTPSErrors: true });
+}
+
+/**
  * Wait for the server to have a return in full: no window holds a tab of a
  * project any more, and the project's saved layout lists `chatIds`. Past this,
  * the debounced saves and their echoes have nothing left to move.

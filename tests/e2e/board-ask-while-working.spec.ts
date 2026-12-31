@@ -138,20 +138,20 @@ test("a question withdrawn while it is answered takes nothing", async ({ page, r
   expect(after.comments.filter((c) => c.author === "user")).toEqual([]);
 });
 
-test("the bell, the board and the one list say one number, and the bell answers the card", async ({ page, request }) => {
+test("the bell and the one list count what is asked, the board its cards, and the bell answers the card", async ({ page, request }) => {
   // What a spec before this one left waiting is in the list too.
   await forgetHubItems();
   agent = await startAskingAgent(request, "Colori del tema scuro", [BACKGROUND, TEXT]);
   for (let i = 0; i < 3; i++) await agent.goOn();
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
-  const saysEverywhere = async (n: number) => {
+  const says = async (n: number, cards: number) => {
     await expect(page.getByTestId("inbox-button").locator("[data-notification-count]")).toHaveAttribute("data-notification-count", String(n), { timeout: 20_000 });
-    await expect(page.getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(n));
+    await expect(page.getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(cards));
     expect((await (await request.get("/api/needs-you")).json()) as unknown[]).toHaveLength(n);
   };
   // Two questions of one card, and a finished one.
-  await saysEverywhere(3);
+  await says(3, 2);
   await expect(yours(page).getByTestId("working-yours-count")).toHaveText("2");
 
   await page.getByTestId("inbox-button").click();
@@ -166,5 +166,5 @@ test("the bell, the board and the one list say one number, and the bell answers 
   await row.getByRole("button", { name: /Blu notte/ }).click();
   await expect.poll(owed).toEqual(["Blu notte"]);
   await page.keyboard.press("Escape");
-  await saysEverywhere(2);
+  await says(2, 2);
 });

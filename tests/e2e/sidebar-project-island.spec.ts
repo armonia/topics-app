@@ -26,7 +26,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { projectStep } from "./helpers/motion-contract";
-import { createTopic, deleteTask, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
+import { createTopic, deleteTask, deleteTopic, putAgentAtWork, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { expectOnNameLine, placeOfChip } from "./helpers/board-chip";
@@ -112,6 +112,8 @@ test.describe("sidebar: an open project is one card", () => {
   const ids: Record<string, string[]> = {};
   let hub: FakeHub | null = null;
 
+  /** The one card in progress, with its agent on it. */
+  let atWork: [board: string, task: string];
   test.beforeAll(async ({ request }) => {
     // The hub with automations to fix, so the Automazioni tile wears its badge.
     hub = await startFakeHub(undefined, { automations: true });
@@ -152,6 +154,7 @@ test.describe("sidebar: an open project is one card", () => {
       await ensureBoardProject(request, board);
       const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(originTopicId ? { originTopicId } : {}) } });
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
+      if (res.ok() && status === "in_progress") atWork = tasks.at(-1)!;
     }
     // Twelve cards awaiting you, opened by no chat: the Board tile's badge has two
     // figures, as in the owner's shot of 18/12 («26» over the glyph).
@@ -161,6 +164,9 @@ test.describe("sidebar: an open project is one card", () => {
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
   });
+
+  // At every test: the hold on the dispatcher's sweep is shorter than the file.
+  test.beforeEach(async ({ request }) => { await putAgentAtWork(request, ...atWork); });
 
   test.afterAll(async ({ request }) => {
     await hub?.close();

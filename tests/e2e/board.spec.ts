@@ -20,7 +20,7 @@
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page } from "@playwright/test";
-import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane, deleteTask } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, putAgentAtWork, resetPaneStore, resetProjectPanes, seedProjectPane, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, realpathSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
@@ -461,7 +461,8 @@ test.describe("Kanban board", () => {
     // Since LAYOUT-43 (card 0b363072) the per-project chips are gone from the
     // Board row: the chip on each project's row says whose tasks they are.
     // What stays on the tile is the work in progress, and it must sit inside it.
-    await apiCreateTask(page.request, { text: `Count probe ${Date.now()}`, status: "in_progress" });
+    const probe = await apiCreateTask(page.request, { text: `Count probe ${Date.now()}`, status: "in_progress" });
+    await putAgentAtWork(page.request, PROJECT_ID, probe.id);
     await resetPaneStore(page.request, []);
     await page.goto("/");
 
@@ -497,7 +498,8 @@ test.describe("Kanban board", () => {
       data: { status: "review" },
     });
     expect(patch.ok()).toBe(true);
-    await apiCreateTask(page.request, { text: `Tab count B ${stamp}`, status: "in_progress" });
+    const t2 = await apiCreateTask(page.request, { text: `Tab count B ${stamp}`, status: "in_progress" });
+    await putAgentAtWork(page.request, PROJECT_ID, t2.id);
 
     await resetPaneStore(page.request, []);
     await page.goto("/");
@@ -505,12 +507,12 @@ test.describe("Kanban board", () => {
     await page.getByTestId("new-tab-create-board").click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 
-    // Quanti ne conta il server, adesso, su TUTTE le board (root soltanto: è lo
-    // stesso feed che alimenta la tab).
-    const atteso = async (status: string) => {
-      const r = await page.request.get(`${BASE}/api/all-boards/tasks`);
-      const { tasks } = (await r.json()) as { tasks: { status: string }[] };
-      return tasks.filter((t) => t.status === status).length;
+    // What the server says now, on EVERY board: the cards that wait for you, in any column, and the ones with an agent on them.
+    type Row = { status: string; dispatchState: string | null; waitOnPerson?: unknown; reviewPlace?: { section: string } };
+    const expected = async (kind: "yours" | "working") => {
+      const { tasks } = (await (await page.request.get(`${BASE}/api/all-boards/tasks`)).json()) as { tasks: Row[] };
+      const yours = (t: Row) => t.status !== "done" && (t.reviewPlace ? t.reviewPlace.section === "you" : t.waitOnPerson != null);
+      return tasks.filter((t) => (kind === "yours" ? yours(t) : !yours(t) && t.status === "in_progress" && t.dispatchState === "working")).length;
     };
 
     const tab = page.locator('[data-pane-id="__board__"]');
@@ -521,16 +523,16 @@ test.describe("Kanban board", () => {
     const review = tab.getByTestId("tab-board-count-review");
     await expect(review, "manca il conteggio review sulla tab").toBeVisible({ timeout: 10000 });
     await expect.poll(async () => (await review.innerText()).trim(), { timeout: 10000 })
-      .toBe(String(await atteso("review")));
+      .toBe(String(await expected("yours")));
     const ring = tab.getByTestId("tab-board-count-in_progress");
     await expect(ring, "manca l'anello del lavoro in corso").toBeVisible({ timeout: 10000 });
     await expect.poll(async () => ring.getAttribute("data-count"), { timeout: 10000 })
-      .toBe(String(await atteso("in_progress")));
+      .toBe(String(await expected("working")));
     // …with a REAL width: inside a fixed-width tab a collapsing container
     // leaves elements "visible" and zero wide (BOARD-14). The slot is 20px.
     const box = await ring.boundingBox();
     expect(Math.round(box?.width ?? 0), "l'anello è largo zero").toBeGreaterThanOrEqual(16);
-    await expect(ring).toHaveAttribute("title", new RegExp(`: ${await atteso("in_progress")}`));
+    await expect(ring).toHaveAttribute("title", new RegExp(`: ${await expected("working")}`));
   });
 
   /**
@@ -545,16 +547,18 @@ test.describe("Kanban board", () => {
   test("BOARD-16: la tab della board di progetto conta solo i task di quel progetto", async ({ page }) => {
     const stamp = Date.now();
     const OTHER_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-board-altro-${stamp}`);
-    await apiCreateTask(page.request, { text: `Solo mio ${stamp}`, status: "in_progress" });
-    await apiCreateTask(page.request, { text: `Di un altro ${stamp}`, status: "in_progress" }, OTHER_ID);
+    const mine = await apiCreateTask(page.request, { text: `Solo mio ${stamp}`, status: "in_progress" });
+    const other = await apiCreateTask(page.request, { text: `Di un altro ${stamp}`, status: "in_progress" }, OTHER_ID);
+    await putAgentAtWork(page.request, PROJECT_ID, mine.id);
+    await putAgentAtWork(page.request, OTHER_ID, other.id);
 
     await page.goto("/");
     await openProjectBoard(page);
 
     const perProject = async (projectId: string) => {
       const r = await page.request.get(`${BASE}/api/boards/${projectId}/tasks`);
-      const { tasks } = (await r.json()) as { tasks: { status: string; parentTaskId: string | null }[] };
-      return tasks.filter((t) => t.status === "in_progress" && !t.parentTaskId).length;
+      const { tasks } = (await r.json()) as { tasks: { status: string; dispatchState: string | null }[] };
+      return tasks.filter((t) => t.status === "in_progress" && t.dispatchState === "working").length;
     };
     const mio = await perProject(PROJECT_ID);
     const altro = await perProject(OTHER_ID);
