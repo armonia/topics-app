@@ -115,6 +115,8 @@ pub fn sweep_finished_sessions(
     archivable: &HashSet<String>,
     now: i64,
     is_live: &dyn Fn(&str) -> bool,
+    // A chat a person has on screen: nothing closes under their eyes, the next pass tries again.
+    is_watched: &dyn Fn(&str) -> bool,
     archive: &dyn Fn(&str) -> Result<(), String>,
     log: &dyn Fn(String),
 ) -> rusqlite::Result<Vec<String>> {
@@ -123,7 +125,7 @@ pub fn sweep_finished_sessions(
     }
     let candidates = last_assistant_messages(db)?;
     let picked: HashSet<String> = pick_finished(&candidates, archivable, now, FINISHED_IDLE_MS).into_iter().collect();
-    let ids: Vec<&String> = candidates.iter().filter(|c| picked.contains(&c.topic_id) && !is_live(&c.session_key)).map(|c| &c.topic_id).collect();
+    let ids: Vec<&String> = candidates.iter().filter(|c| picked.contains(&c.topic_id) && !is_live(&c.session_key) && !is_watched(&c.topic_id)).map(|c| &c.topic_id).collect();
     let mut done = Vec::new();
     for id in ids {
         match archive(id) {

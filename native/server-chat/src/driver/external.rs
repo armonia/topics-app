@@ -562,8 +562,10 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
             let db = open(a)?;
             let phrases = strings(&a["phrases"]);
             let live = strings(&a["live"]);
+            let watched = strings(&a["watched"]);
             let done = finished::sweep_finished_sessions(
                 &db, &phrases, &strings(&a["archivable"]).into_iter().collect(), a["now"].as_i64().unwrap_or(0), &|k| live.iter().any(|l| l == k),
+                &|id| watched.iter().any(|w| w == id),
                 &|id| if id == s(a, "fail") { Err("no".into()) } else { Ok(()) }, &|_| {},
             )
             .map_err(say)?;

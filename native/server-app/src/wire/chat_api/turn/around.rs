@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
+use topics_server_shared::services::retirement;
 use topics_server_attention::api::{classify_turn_end, plan_approval_opened, topic_subject, AttentionStore, TurnEnd, TurnEndFacts};
 use topics_server_attention::ports::{SessionSubjects, TurnWords};
 use topics_server_chat::api::{turn_gate, GateScope, HeldTurns, TurnOrigin};
@@ -106,6 +107,16 @@ pub(super) fn plan_opened(ports: &Ports, session_key: &str, tool_call_id: &str, 
     with_attention(&ports.app, "server-attention::plan_approval_opened", |store| {
         plan_approval_opened(store, &Subjects(ports), session_key, tool_call_id, Some(text));
     });
+}
+
+/// A topic the automatic archive closed, open again (`reopenTopicFully`); `None`
+/// for one closed any other way.
+pub(super) fn reopen_auto_archived(ports: &Ports, topic_id: &str) -> Option<Value> {
+    let reason = ports.db("why it was closed", |db| Ok(retirement::retirement_reason(db, "topic", topic_id))).flatten();
+    if reason.as_deref() != Some("finished-session") {
+        return None;
+    }
+    with_topics(ports, |topics, _| topics.reopen_topic_fully(topic_id)).flatten()
 }
 
 // ---- projects ----

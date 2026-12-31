@@ -21,7 +21,8 @@ pub const COALESCE_MS: u64 = 250;
 const CARD_SIGNATURES_KEEP: usize = 5000;
 /// A hook has a minute to answer: before twice that, "not on record" only means "not yet".
 const FOLLOW_UP_GRACE_MS: i64 = 120_000;
-const CARD_FIELDS: [&str; 7] = ["status", "archived", "openerTopicId", "text", "topicId", "assignedTopicId", "parentTaskId"];
+const CARD_FIELDS: [&str; 11] =
+    ["status", "archived", "openerTopicId", "text", "topicId", "assignedTopicId", "parentTaskId", "description", "descriptionPreview", "bar", "dispatchState"];
 /// The frames after which the last words of a chat may be others.
 const MESSAGE_FRAMES: [&str; 4] = ["message:new", "stream:end", "stream:error", "topic:created"];
 /// `local-wait:changed` stands for the `schedule()` Bun calls beside that frame.
@@ -239,7 +240,7 @@ impl CloseStates {
             let answers = self.answers.entry(topic.id.clone()).or_default();
             let mut facts = pending.remove(&topic.id).unwrap_or_default();
             if let Some(asked) = (pass.asking)(&topic.id) {
-                facts.push(Pending { wait: CloseWait::new("question:on-screen", WaitKind::Question, asked), parked: false });
+                facts.push(Pending { wait: CloseWait::new("question:on-screen", WaitKind::Question, asked), parked: false, carries_itself: false });
             }
             let verdict = close_verdict(CloseFacts {
                 working,

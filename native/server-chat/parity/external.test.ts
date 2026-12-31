@@ -669,13 +669,14 @@ describe("finished chats", () => {
     db.run("INSERT INTO messages VALUES ('k:carded', 'assistant', 'line', '2026-05-01T11:59:00Z', 2, NULL, ?)", ['[{"kind":"card-born"}]']);
     // Every chat but `held`: whether one may go is its close verdict, compared elsewhere.
     add("held", [["assistant", say, "2026-05-01T09:00:00Z", 1]]);
-    const archivable = ["done", "carded", "fresh", "offset", "answered", "undated", "live", "archived", "fails", "empty"];
+    add("watched", [["assistant", say, "2026-05-01T09:00:00Z", 1]]);
+    const archivable = ["done", "carded", "fresh", "offset", "answered", "undated", "live", "archived", "fails", "empty", "watched"];
     const verdicts = new Map(archivable.map((id) => [id, { archivable: true }]));
     for (const todoKey of ["k:todo", "k:bad", "k:done"]) {
       const bunDone = finished.sweepFinishedSessions({
-        db, phrases: () => [say.slice(0, -1)], verdicts: () => verdicts, now: () => now, isLive: (k) => k === "k:live", archive: (id) => { if (id === "fails") throw new Error("no"); },
+        db, phrases: () => [say.slice(0, -1)], verdicts: () => verdicts, now: () => now, isLive: (k) => k === "k:live", isWatched: (id) => id === "watched", archive: (id) => { if (id === "fails") throw new Error("no"); },
       });
-      expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], archivable, now, live: ["k:live"], fail: "fails", todoKey })).toEqual({ done: bunDone, todos: finished.hasOpenTodos(db, todoKey) });
+      expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], archivable, now, live: ["k:live"], watched: ["watched"], fail: "fails", todoKey })).toEqual({ done: bunDone, todos: finished.hasOpenTodos(db, todoKey) });
     }
   });
 });

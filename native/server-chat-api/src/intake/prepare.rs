@@ -15,6 +15,13 @@ pub fn prepare_turn_messages(port: &impl IntakePort, req: &ChatRequest, turn: &m
     let content = last["content"].clone();
     let key = turn.session_key.clone();
     let body = turn.body.clone();
+    // A chat the automatic archive closed comes back where it was when a person writes into it.
+    // One a person closed keeps the rules it had.
+    if turn.sent_by_person {
+        if let Some(reopened) = turn.matched_topic.as_ref().filter(|t| js::truthy(&t["archived"])).and_then(|t| port.reopen_if_auto_archived(t)) {
+            turn.matched_topic = Some(reopened);
+        }
+    }
     let topic = turn.matched_topic.clone();
     // A message the saving-phase hold already wrote is not written a second time.
     let held_row = body["savingStoredRow"].as_str().filter(|r| !r.is_empty() && port.held_user_row_exists(r, &key));

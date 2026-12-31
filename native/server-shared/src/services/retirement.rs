@@ -36,6 +36,11 @@ pub fn record_retirement(db: &Connection, kind: &RetirementKind, ref_id: &str, a
     Ok(changes > 0)
 }
 
+/// Why it was retired, or `None` when it is not (or nobody said).
+pub fn retirement_reason(db: &Connection, kind: &RetirementKind, ref_id: &str) -> Option<String> {
+    db.query_row("SELECT reason FROM retirements WHERE kind = ? AND ref_id = ?", params![kind, ref_id], |r| r.get::<_, Option<String>>(0)).ok().flatten()
+}
+
 /// `true` when there was something to take back.
 pub fn clear_retirement(db: &Connection, kind: &RetirementKind, ref_id: &str) -> Result<bool, String> {
     if ref_id.is_empty() {

@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::http::Method;
 use serde_json::json;
 use tokio::runtime::Handle;
+use topics_server_attention::api::AttentionStore;
 use topics_server_chat::api::{declared_wait, open_questions, TurnLedger};
 use topics_server_chat::external::finished_session_archive::{has_open_todos, session_is_live, sweep_finished_sessions, LiveProbes};
+use topics_server_chat::external::watched_chat::{chat_is_on_screen, OnScreen};
 use topics_server_chat::ports::{Checkouts, GitOut};
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
 use topics_server_chat::resume::native_chat_sweep::{NativeChatSweeper, SweepGate, SweepOptions, NATIVE_CHAT_SWEEP_EVERY_MS};
@@ -20,6 +21,7 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::Registry;
 use topics_server_fleet::api::commands::{Commands, Status};
+use topics_server_hub::local::LocalHub;
 use topics_server_shared::server::subagent_store::parent_has_pending_results;
 use topics_server_shared::shared::direct_endpoints::is_direct_provider_name;
 use topics_server_worktrees::api as wt;
@@ -27,10 +29,10 @@ use topics_server_worktrees::api as wt;
 use super::git::{read_git, Changes};
 use super::ports::Role;
 use super::resume::open_connection;
-use super::route;
 use super::state::lock;
 use crate::wire::chat_around::close_state::{finished_phrases, Closing};
 use crate::wire::chat_around::AskPictures;
+use crate::wire::chat_api::archive_for_system;
 use crate::wire::worktrees::cleanup_gate;
 use crate::App;
 use topics_server_chat::ports::ResumeRole;
@@ -92,6 +94,24 @@ impl LiveProbes for Probes<'_> {
     }
 }
 
+/// Is a person looking at this chat (`chatIsOnScreen`): asked of the hub first and
+/// of the attention store after, never one lock inside the other.
+fn on_screen(app: &App, topic_id: &str) -> bool {
+    let Some(hub) = app.services.find::<LocalHub>() else { return false };
+    let panes = hub.panes_of(topic_id);
+    let Some(store) = app.services.find::<Mutex<AttentionStore>>() else { return false };
+    let store = lock(&store);
+    let windows: Vec<OnScreen> = panes
+        .into_iter()
+        .filter_map(|(socket, shown)| {
+            let focus = store.socket_focus(&socket)?;
+            let presence_topic_ids = if shown { vec![topic_id.to_string()] } else { Vec::new() };
+            Some(OnScreen { awake: focus.awake, focused_subject: focus.subject.clone(), presence_topic_ids })
+        })
+        .collect();
+    chat_is_on_screen(&windows, topic_id)
+}
+
 /// The sessions, among the chats about to be archived, whose own checkout still
 /// holds uncommitted work. A git that does not answer counts as unsaved; a chat
 /// with no checkout of its own is not read.
@@ -126,16 +146,12 @@ fn finished_pass(app: &Arc<App>, handle: &Handle) -> Result<(), String> {
     let unsaved = sessions_with_unsaved_work(&db, &closing.archivable()?)?;
     let archivable = closing.archivable()?;
     let probes = Probes { app, db: &db };
+    // Under a reason of its own: that is what a person writing into the chat undoes.
     let archive = |id: &str| {
-        let answer = handle.block_on(route::send(app, Method::DELETE, &format!("/api/topics/{id}"), json!({ "archived": true }).to_string()))?;
-        if answer.status().is_success() {
-            return Ok(());
-        }
-        let status = answer.status();
-        let body = handle.block_on(axum::body::to_bytes(answer.into_body(), 4096)).unwrap_or_default();
-        Err(format!("DELETE answered {status}: {}", String::from_utf8_lossy(&body)))
+        let _runtime = handle.enter();
+        archive_for_system(app, id, "finished-session")
     };
-    let done = sweep_finished_sessions(&db, &phrases, &archivable, now_ms(), &|key| unsaved.contains(key) || session_is_live(&probes, key), &archive, &|line| {
+    let done = sweep_finished_sessions(&db, &phrases, &archivable, now_ms(), &|key| unsaved.contains(key) || session_is_live(&probes, key), &|id| on_screen(app, id), &archive, &|line| {
         eprintln!("{line}")
     })
     .map_err(|e| e.to_string())?;
@@ -344,6 +360,9 @@ mod tests {
             .await
             .expect("read");
         assert_eq!(archived, vec!["d".to_string()]);
+        // A reason of its own: what a person writing into the chat undoes.
+        let reason: String = app.ctx.db.read(|db| db.query_row("SELECT reason FROM retirements WHERE kind = 'topic' AND ref_id = 'd'", [], |r| r.get(0))).await.expect("retired");
+        assert_eq!(reason, "finished-session");
     }
 
     /// A checkout with uncommitted work, and one that git cannot read, keep their chat open.
