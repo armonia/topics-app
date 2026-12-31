@@ -27,6 +27,12 @@ describe('cardStanding: it waits for you, an agent is on it, it waits on somethi
     expect(cardStanding(card('todo', { waitOnPerson: waits('human_ask'), dispatchState: 'waiting' }))).toBe('needsYou');
   });
 
+  test('its agent stopped on a permission or a question is theirs too; stopped by the load of the machine it is not', () => {
+    const held = (reason: 'permission' | 'question' | 'load') => card('in_progress', { dispatchState: 'working', workHeld: { since: '2026-12-31T10:00:00Z', reason } });
+    expect((['permission', 'question', 'load'] as const).map((r) => cardStanding(held(r)))).toEqual(['needsYou', 'needsYou', 'working']);
+    expect(boardWorkCounts([held('permission'), held('load')], 'p')).toEqual([{ kind: 'needsYou', n: 1 }, { kind: 'working', n: 1 }]);
+  });
+
   test('a closed or archived card is nobody\'s, whatever it still says', () => {
     expect(cardStanding(card('done', { waitOnPerson: waits('review') }))).toBeNull();
     expect(cardStanding(card('review', { waitOnPerson: waits('review'), archived: true }))).toBeNull();

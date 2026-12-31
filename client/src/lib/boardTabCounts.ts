@@ -10,6 +10,7 @@
 import { isAgentWorking } from '../../../shared/board-base';
 import { trayLitGroups, trayLitReason, type TrayGroup } from '../../../shared/tray-board';
 import { waitsOnPerson } from './waitsOnPerson';
+import { rowState, type RowState } from './rowState';
 import type { BoardTask } from './board';
 
 /**
@@ -17,7 +18,7 @@ import type { BoardTask } from './board';
  * `statusVisual.ts`). A card is in ONE of them, never in two:
  *
  *   needsYou  it waits for the person (`waitsOnPerson`, the board's own filter), even
- *             with its agent still on it: amber, the "your turn" mark, still
+ *             with its agent still on it, or its agent is stopped on their yes: amber, still
  *   working   an agent is on it now: the working loader
  *   pending   it waits on something that is not you: in Todo deferred on a
  *             condition (`dispatch_state = waiting`), or past its agent and
@@ -37,17 +38,22 @@ export interface WorkCount {
 
 export const WORK_COUNT_ORDER: readonly WorkCountKind[] = ['needsYou', 'working', 'pending'];
 
-export type StandingCard = Pick<BoardTask, 'status' | 'archived' | 'dispatchState' | 'waitOnPerson' | 'reviewPlace'> & Partial<Pick<BoardTask, 'checksState'>>;
+export type StandingCard = Pick<BoardTask, 'status' | 'archived' | 'dispatchState' | 'waitOnPerson' | 'reviewPlace'> & Partial<Pick<BoardTask, 'checksState' | 'workHeld'>>;
+
+/** The facts of the one table (`rowState`) that a board counts. */
+const COUNTED: Partial<Record<RowState, WorkCountKind>> = { 'needs-you': 'needsYou', working: 'working', waiting: 'pending' };
 
 /** How one card stands, or null: closed, archived, or still with nobody on it (a queue is not work). */
 export function cardStanding(t: StandingCard): WorkCountKind | null {
   if (t.status === 'done' || t.archived) return null;
-  if (waitsOnPerson(t)) return 'needsYou';
-  if (t.status !== 'review' && (t.dispatchState === 'starting' || t.dispatchState === 'working')) return 'working';
-  if (t.status === 'todo') return t.dispatchState === 'waiting' ? 'pending' : null;
   // In review without waiting on a person is the CI phase.
   const pastAgent = (t.status === 'in_progress' || t.status === 'review') && !isAgentWorking(t.dispatchState);
-  return pastAgent && t.checksState === 'running' ? 'pending' : null;
+  return COUNTED[rowState({
+    tier: null,
+    asks: waitsOnPerson(t),
+    working: t.status !== 'review' && (t.dispatchState === 'starting' || t.dispatchState === 'working'),
+    waiting: t.status === 'todo' ? t.dispatchState === 'waiting' : pastAgent && t.checksState === 'running',
+  })] ?? null;
 }
 
 /** How many of these cards wait for the person and how many are at work: the pill of a chat, of a project and of a folder. */

@@ -260,7 +260,8 @@ function countedOf(
   for (const o of openQuestions) if (o.card && !asked.has(o.card.id)) asked.set(o.card.id, o);
   for (const card of cards) {
     const { id } = card;
-    const waits = cardStanding({ ...card, status: card.status as BoardTask['status'], dispatchState: card.dispatchState ?? null } as StandingCard) === 'needsYou';
+    // Its agent stopped on a permission has a row of its own below, with the buttons that answer it.
+    const waits = cardStanding({ ...card, workHeld: undefined, status: card.status as BoardTask['status'], dispatchState: card.dispatchState ?? null } as StandingCard) === 'needsYou';
     known.set(id, waits ? 'waits' : card.archived || card.status === 'done' ? 'closed' : 'open');
     if (!waits) continue;
     if (card.assignedTopicId) cardChats.add(card.assignedTopicId);
