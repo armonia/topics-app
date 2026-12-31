@@ -160,9 +160,9 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     scheduledCards: fakeScheduledCards(),
     stopCardProcesses: (id: string) => note("stopCardProcesses", id),
     stopSessionProcesses: (key: string) => note("stopSessionProcesses", key),
-    closeDelivery: async (i: { branch: string; closePr: boolean }) => {
-      note("closeDelivery", i.branch, i.closePr);
-      return { pr: i.closePr ? { number: 7 } : null, branchDeleted: true, problems: [] };
+    closeDelivery: async (i: { branch: string; closePr: boolean; keepBranch?: boolean }) => {
+      note("closeDelivery", i.branch, i.closePr, i.keepBranch);
+      return { pr: i.closePr ? { number: 7 } : null, branchDeleted: !i.keepBranch, problems: [] };
     },
     teardownPreview: async (id: string) => note("teardownPreview", id),
     preparePreview: async (id: string) => note("preparePreview", id),
@@ -194,6 +194,8 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     svc_update: (input) => svc.update(input),
     svc_add_comment: (input) => svc.addComment(input),
     svc_set_labels: (input) => svc.setLabels(input),
+    svc_record_landing_state: (input) => svc.recordLandingState(input),
+    svc_keep_remote_branch: (input) => void db.run("UPDATE tasks SET keep_remote_branch = ? WHERE id = ?", [input.keep ? 1 : 0, input.taskId]),
     svc_task_id_of_topic: (id) => svc.taskIdOfTopic(id),
     svc_get_global_auto_dispatch: () => svc.getGlobalAutoDispatch(),
     svc_set_global_auto_dispatch: (on) => svc.setGlobalAutoDispatch(on),
