@@ -18,6 +18,7 @@
  *
  * @covers KANBAN-02
  */
+import { openCardMenu } from "./helpers/card-menu";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page, type APIRequestContext } from "@playwright/test";
@@ -189,12 +190,14 @@ test.describe("Scelte sempre presenti sulla card", () => {
     // ── 1. Review CON ramo: landare, rimandare indietro, prenderselo ──────────
     const ramo = card(taskIds.ramo);
     await expect(ramo).toBeVisible({ timeout: 10000 });
-    await expect(choice(taskIds.ramo, "land")).toHaveText("Landa su main");
-    await expect(choice(taskIds.ramo, "send-back")).toHaveText("Rimanda indietro");
-    await expect(choice(taskIds.ramo, "take-over")).toHaveText("Serve a me");
+    await expect(choice(taskIds.ramo, "accept")).toHaveText("Approva");
+    await expect(ramo.getByTestId("review-correct")).toHaveText("Rimanda");
+    const exits = await openCardMenu(ramo);
+    await expect(exits.getByTestId("task-choice-land")).toHaveText("Landa su main");
+    await expect(exits.getByTestId("task-choice-take-over")).toHaveText("Serve a me");
     await beat(page);
     // Un click: la card esce dalla review e passa in mano all'umano (@io).
-    await choice(taskIds.ramo, "take-over").click();
+    await exits.getByTestId("task-choice-take-over").click();
     await expect(page.getByTestId("kanban-column-body-in_progress").locator(`[data-task-card="${taskIds.ramo}"]`))
       .toBeVisible({ timeout: 10000 });
     await expect(ramo).toContainText("@io");
@@ -209,11 +212,12 @@ test.describe("Scelte sempre presenti sulla card", () => {
     // text back), and «Archivia» sits in the «…» menu.
     await expect(choice(taskIds.piano, "redo")).toHaveCount(0);
     await expect(choice(taskIds.piano, "drop")).toHaveCount(0);
-    await piano.getByTestId("task-choices-menu").click();
-    await expect(page.getByTestId("task-choices-panel").getByTestId("task-choice-drop")).toHaveText("Archivia");
+    await expect((await openCardMenu(piano)).getByText("Archivia", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     // The free comment stays: it is how the card goes back to the agent.
-    await expect(piano.getByPlaceholder("Commenta o correggi…")).toBeVisible();
+    await piano.getByTestId("review-correct").click();
+    await expect(piano.getByPlaceholder("Commenta o correggi…")).toBeFocused();
+    await page.keyboard.press("Escape");
     await beat(page);
     await choice(taskIds.piano, "accept").click();
     await expect(page.getByTestId("kanban-column-body-done").locator(`[data-task-card="${taskIds.piano}"]`))

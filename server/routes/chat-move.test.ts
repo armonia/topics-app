@@ -231,6 +231,27 @@ describe("an adopted chat", () => {
     expect(getSubagentBySessionKey(db, "topic:kid")?.parentSessionKey).toBe("topic:other");
   });
 
+  // 29/12: a channel's chat is closed between messages, and its agent put a child at work in a project it had just made.
+  test("a child at work, under a closed parent it keeps, is listed in the registered project it already works in", () => {
+    const db = getDatabase();
+    const made = join(root, "made");
+    mkdirSync(made, { recursive: true });
+    topic("channel", { archived: true });
+    topic("worker", { projectPath: made, subagentOf: "topic:channel" });
+    insertSubagent(db, { id: "worker", parentSessionKey: "topic:channel", name: "worker", model: null, agentType: null, effort: null, promptSnippet: null, cwd: made, branch: null, claudeSessionId: null, createdAt: new Date().toISOString(), runtime: "topics", sessionKey: "topic:worker" });
+    const owner = { kind: "agent" as const, sessionKey: "topic:channel" };
+    const move = () => moveChat(deps(), owner, "worker", { parent: "channel", projectPath: made });
+    expect(move()).toMatchObject({ ok: true, changed: false });
+    expect(topics.get("worker")?.listed ?? false).toBe(false);
+    db.run("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('made', 'Made', 'made', ?, 'x', 'x')", [made]);
+    expect(move()).toMatchObject({ ok: true, changed: true });
+    expect(topics.get("worker")?.listed).toBe(true);
+    expect(getSubagentBySessionKey(db, "topic:worker")?.parentSessionKey).toBe("topic:channel");
+    // A closed parent it does not have is still refused.
+    topic("closed", { archived: true });
+    expect(moveChat(deps(), { kind: "person", label: "human" }, "worker", { parent: "closed" })).toMatchObject({ ok: false, code: "parent_archived" });
+  });
+
   test("a sub-agent archived at the end of its turn, moved into a project, is open and listed there", async () => {
     configureSubagentRuntime({
       liveChildren: () => [], adoptTranscriptId: () => {}, readLines: async () => null, branchOf: () => null,

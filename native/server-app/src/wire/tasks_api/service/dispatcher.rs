@@ -26,6 +26,8 @@ fn absent(method: &str, args: &[Value]) -> Answer {
             eprintln!("[tasks] not wired: server-dispatcher::engine::Handle (card {} is queued, nothing will launch it)", card(1));
             Ok(Value::Null)
         }
+        // The answer is on its row: whoever starts the card again hands it over.
+        "deliver_answers" => Ok(Value::Null),
         // `dispatcher?.x?.() ?? null`: Bun's own answer without a dispatcher.
         "on_leave_todo" | "on_blocker_done" | "on_enter_review" | "dispatch_work" | "memory_queue_snapshot" | "night_status" | "admission_holds" | "heat_holds" | "start_anyway" => {
             eprintln!("[tasks] not wired: server-dispatcher::engine::Handle ({method})");
@@ -72,6 +74,11 @@ fn live(dispatcher: &Handle, method: &str, args: &[Value]) -> Answer {
         "resume" => {
             // Posted at the call: the turn runs on the dispatcher's thread, nobody waits.
             drop(dispatcher.resume(text(0), text(1), resume_options(arg(args, 2))));
+            Value::Null
+        }
+        "deliver_answers" => {
+            // As `resume`: posted at the call.
+            drop(dispatcher.deliver_answers(text(0)));
             Value::Null
         }
         "defer_wait" => dispatcher.defer_wait_coded(text(0), wait_of(args)).map_err(service_error)?,

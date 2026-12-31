@@ -130,7 +130,9 @@ function focusSectionSoon(sectionRef: React.RefObject<ProfileSection | null>) {
 /** Out of sight, still where its panel hangs from. */
 const PILL_AWAY = 'invisible w-0 overflow-hidden';
 /** A narrow card has little room for it beside the words: what departs from the usual, in its shortest form. */
-const PILL_NARROW = '@max-lg:max-w-20 @max-lg:justify-center @max-lg:px-1.5';
+const PILL_NARROW = '@max-lg:max-w-20 @max-lg:justify-center @max-lg:px-1';
+/** Under a finger the four buttons take 176px of the card: the name gives up its own room before the words do, down to its first letters. */
+const PILL_NAME_YIELDS = 'coarse:@max-lg:px-0.5 coarse:@max-lg:max-w-[clamp(3.125rem,calc(100cqw-20.125rem),5rem)]';
 
 export function SessionProfilePill({
   override, defaultProviderLabel, pinnedModel = null, autoModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
@@ -459,13 +461,13 @@ export function SessionProfilePill({
         // model's name, so no sibling is pushed out of a narrow pane (seen:
         // the effort pill at x=837 in an 800px window).
         data-usual={usual || undefined}
-        className={`inline-flex ${tall ? 'h-11' : 'h-8 coarse:h-11'} min-w-0 items-center gap-1 rounded-lg text-mini ${!onSaid ? 'max-w-55 shrink px-2' : usual && !open ? `shrink-0 ${PILL_AWAY}` : `shrink-0 max-w-40 px-2 coarse:min-w-11 ${PILL_NARROW}`} font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
+        className={`inline-flex ${tall ? 'h-11' : 'h-8 coarse:h-11'} min-w-0 items-center gap-1 rounded-lg text-mini ${!onSaid ? 'max-w-55 shrink px-2' : usual && !open ? `shrink-0 ${PILL_AWAY}` : `shrink-0 max-w-40 px-2 coarse:min-w-11 ${PILL_NARROW} ${effortDeparts || fastDeparts ? '' : PILL_NAME_YIELDS}`} font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
           open ? 'bg-app-hover text-app-text' : failed ? 'text-amber-600 dark:text-amber-400' : 'text-app-text-muted'
         }`}
         title={pillTitle}
       >
         {route.via === 'topics' && (
-          <span data-testid="model-route-mark" title={tr('ai.selector.route.topics')} className="inline-flex shrink-0 items-center rounded px-0.5 py-0.5 bg-primary/10 text-primary">
+          <span data-testid="model-route-mark" title={tr('ai.selector.route.topics')} className={`inline-flex shrink-0 items-center rounded px-0.5 py-0.5 bg-primary/10 text-primary ${onSaid ? '@max-lg:hidden' : ''}`}>
             <Route className="h-2.5 w-2.5" aria-label={tr('ai.selector.route.topics')} />
           </span>
         )}

@@ -177,6 +177,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "task_stray_branches" => Ok(card::stray_branches(env, &text(0), arg(args, 1))),
         "task_work_ref" => Ok(card::work_ref(env, &text(0), arg(args, 1))),
         "task_publish_branch" => publish_refusal(env, &text(0)),
+        "task_unpublished_delivery" => Ok(card::unpublished_delivery(env, &text(0), arg(args, 1), arg(args, 2), arg(args, 3))),
         "task_worktree_dirt_probe" => Ok(card::dirt_probe(env, &text(0), arg(args, 1))),
         "task_has_branch_attempt" => Ok(card::has_branch_attempt(env, &text(0))),
         "task_released_delivery_safe" => Ok(card::released_delivery(env, &text(0), &text(1), arg(args, 2))),

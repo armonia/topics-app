@@ -1,0 +1,82 @@
+[
+  {
+    "component": "client/src/components/Board/AgentNow.tsx",
+    "widths": {
+      "375": "asking-375.jpg",
+      "768": "asking-768.jpg",
+      "1440": "asking-1440.jpg",
+      "3440": "asking-3440.jpg"
+    },
+    "reference": "asking-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Board/WorkingParts.tsx",
+    "widths": {
+      "375": "asking-375.jpg",
+      "768": "asking-768.jpg",
+      "1440": "asking-1440.jpg",
+      "3440": "asking-3440.jpg"
+    },
+    "reference": "asking-1440-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Board/CheckStepList.tsx",
+    "widths": {
+      "375": "checks-375.jpg",
+      "768": "checks-768.jpg",
+      "1440": "checks-1440.jpg",
+      "3440": "checks-3440.jpg"
+    },
+    "reference": "checks-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/FileBeingWritten.tsx",
+    "widths": {
+      "375": "file-375.jpg",
+      "768": "file-768.jpg",
+      "1440": "file-1440.jpg",
+      "3440": "file-3440.jpg"
+    },
+    "reference": "file-390-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/RowPhaseChip.tsx",
+    "widths": {
+      "375": "file-375.jpg",
+      "768": "file-768.jpg",
+      "1440": "file-1440.jpg",
+      "3440": "file-3440.jpg"
+    },
+    "reference": "file-390-dark.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/RunningTail.tsx",
+    "widths": {
+      "375": "command-375.jpg",
+      "768": "command-768.jpg",
+      "1440": "command-1440.jpg",
+      "3440": "command-3440.jpg"
+    },
+    "reference": "command-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ElapsedTimer.tsx",
+    "widths": {
+      "375": "command-375.jpg",
+      "768": "command-768.jpg",
+      "1440": "command-1440.jpg",
+      "3440": "command-3440.jpg"
+    },
+    "reference": "command-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/RunningCallStatus.tsx",
+    "widths": {
+      "375": "call-375.jpg",
+      "768": "call-768.jpg",
+      "1440": "call-1440.jpg",
+      "3440": "call-3440.jpg"
+    },
+    "reference": "command-1440.jpg"
+  }
+]

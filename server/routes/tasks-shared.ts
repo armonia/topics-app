@@ -25,6 +25,7 @@ export const ERROR_STATUS: Record<string, number> = {
   // look at, so it delivers with a preview. 409 like the other review gates:
   // the delivery is refused for its state, not for a missing permission.
   review_needs_preview: 409,
+  review_needs_published_branch: 409,
   // The task was taken away from the agent (park/requeue): 409 like the other
   // ownership refusals, not 403. This is not a permissions problem, it is a
   // state that changed underneath in the meantime.

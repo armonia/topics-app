@@ -8,7 +8,7 @@
  * most urgent state; open, its rows say their own and the header keeps the number.
  */
 import { useState, type ReactNode } from 'react';
-import { Activity, Folder, Kanban, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Activity, Kanban, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { folderPinKey } from '../../../../shared/sidebar-folders';
 import { useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -18,6 +18,7 @@ import { useMobile } from '../../hooks/useMobile';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { DisclosureRowButton } from '../Shared/DisclosureRowButton';
 import { DisclosureBody } from '../Chat/DisclosureBody';
+import { FolderGlyph } from './FolderGlyph';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { sidebarRowCard, rowIndent, ROW_CARD, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_HEAD, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL } from '../../lib/selectionStyles';
 import { rowState } from '../../lib/rowState';
@@ -29,7 +30,7 @@ import type { SidebarItem } from '../../lib/buildSidebarItems';
 import { rememberDraggedFolder, FOLDER_DRAG_TYPE } from './useSidebarFolderDrag';
 import { MoveToFolderEntries } from './MoveToFolderEntries';
 import { RowMenuItem } from './RowMenuItem';
-import { NestedFolderShell, ProjectShell } from './ProjectShell';
+import { FolderRowShell, NestedFolderShell, ProjectShell } from './ProjectShell';
 import { RowCounts, type RowSegment } from './RowCounts';
 import { RowEnd } from './RowEnd';
 import { useAsked, useQuestionSegment } from './useChatCounts';
@@ -130,9 +131,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
             className={`flex h-full min-w-0 shrink items-center ${ROW_GAP} text-left ${TAB_LABEL}`}
           >
             <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="folder" aria-hidden="true">
-              {folder.icon
-                ? <span className="leading-none">{folder.icon}</span>
-                : <Folder size={ROW_GLYPH} className="text-app-text-secondary" style={folder.color ? { color: folder.color, fill: `${folder.color}33` } : undefined} />}
+              <FolderGlyph icon={folder.icon} color={folder.color} size={ROW_GLYPH} />
             </span>
             <span className={`truncate row-name-steady ${lit ? 'font-semibold text-app-text' : ''}`} data-row-name="folder">{folder.name}</span>
           </DisclosureRowButton>
@@ -157,7 +156,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
                 <FolderBlock key={entry.folder.folder.id} node={entry.folder} renderRow={renderRow} countsOf={countsOf} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
               ) : (
                 <div key={entry.item.id} data-folder-entry={entry.item.id} data-folder-id={folder.id} className="flex flex-col">
-                  {renderRow(entry.item)}
+                  {entry.item.type === 'project' ? renderRow(entry.item) : <FolderRowShell>{renderRow(entry.item)}</FolderRowShell>}
                 </div>
               )))}
               {node.entries.length === 0 && (

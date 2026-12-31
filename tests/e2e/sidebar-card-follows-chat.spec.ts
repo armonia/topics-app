@@ -8,7 +8,7 @@
  *
  * @covers LAYOUT-43
  */
-import { copyFileSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -64,6 +64,7 @@ test("clicking a card under its chat puts the tab on that chat", async ({ page, 
     removeTmpDir(PROJECT_PATH);
     const video = page.video();
     await page.close();
-    if (video) copyFileSync(await video.path(), test.info().outputPath("card-follows-chat.webm"));
+    // The file is there once the recording is over, not when the page closes.
+    if (video) await video.saveAs(test.info().outputPath("card-follows-chat.webm"));
   }
 });

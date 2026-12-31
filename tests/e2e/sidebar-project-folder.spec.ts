@@ -252,7 +252,7 @@ test.describe("Sidebar folders", () => {
   const projects: Record<string, { id: string; path: string }> = {};
 
   type Tree = {
-    folders: { id: string; name: string; color: string | null; parentId: string | null; open: boolean }[];
+    folders: { id: string; name: string; color: string | null; icon: string | null; parentId: string | null; open: boolean }[];
     items: { key: string; folderId: string; position: number }[];
   };
   const api = `${E2E_BASE}/api/sidebar-folders`;
@@ -341,6 +341,27 @@ test.describe("Sidebar folders", () => {
     await expect.poll(async () => new Set((await colors()).filter(Boolean)).size).toBe(2);
   });
 
+  test("TOPIC-FOLDER-03n: a folder wears the drawing picked for it, then the real icon of a project inside", async ({ page }) => {
+    const [one] = KEPT;
+    writeFileSync(`${projects[one!]!.path}/favicon.svg`, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#0a0"/></svg>');
+    const id = await makeFolder(page.request, "e2e-signed", { items: [`project:${projects[one!]!.path}`] });
+    await open(page);
+    const stored = async () => (await tree(page.request)).folders.find((f) => f.id === id)?.icon;
+    const pick = async (name: string | RegExp) => {
+      await head(page, "e2e-signed").click({ button: "right" });
+      await page.getByTestId("folder-edit").click();
+      await page.getByTestId("folder-dialog-icons").getByRole("radio", { name }).click();
+      await page.getByTestId("folder-dialog-save").click();
+    };
+    const sign = head(page, "e2e-signed").locator('[data-row-glyph-slot="folder"]');
+    await pick("Tavolozza");
+    await expect.poll(stored).toBe("glyph:palette");
+    await expect(sign.locator("svg.lucide-palette")).toBeVisible();
+    await pick(/^Logo di /);
+    await expect.poll(stored).toBe(`project:${projects[one!]!.id.slice(0, 8)}`);
+    await expect(sign.locator("img")).toBeVisible();
+  });
+
   test("TOPIC-FOLDER-03b: a folder goes inside a folder, and a third level is refused", async ({ page }) => {
     const top = await makeFolder(page.request, "e2e-top");
     await makeFolder(page.request, "e2e-other");
@@ -395,6 +416,33 @@ test.describe("Sidebar folders", () => {
       // Shut, the inner one is a plain row again: a ground says «open».
       await page.getByTestId("folder-toggle-e2e-wrap-in").click();
       await expect.poll(async () => (await card("e2e-wrap-in", two!)).painted).toBe(0);
+    });
+  }
+
+  for (const [where, size] of [["a desktop", { width: 1440, height: 900 }], ["a phone", { width: 375, height: 812 }]] as const) {
+    test(`TOPIC-FOLDER-03o: a chat between two projects is drawn as their sibling, at both levels, on ${where}`, async ({ page, request }) => {
+      const [one, two, three] = KEPT;
+      const chats = [await createTopic(request, `own-sibling-${STAMP}`), await createTopic(request, `own-sibling-in-${STAMP}`)];
+      try {
+        const top = await makeFolder(request, "e2e-mixed", { items: [key(one!), chats[0]!.id, key(two!)] });
+        await makeFolder(request, "e2e-mixed-in", { parentId: top, items: [key(three!), chats[1]!.id] });
+        await page.setViewportSize(size);
+        await open(page);
+        /** Where a row's box starts and ends, and where its name starts. */
+        const measure = (entry: string) => page.locator(`[data-folder-entry="${entry}"]`).evaluate((el) => {
+          const row = el.querySelector(".row-card")!;
+          const box = row.getBoundingClientRect();
+          const name = row.querySelector("[data-row-name]")!.getBoundingClientRect();
+          return [box.left, box.right, name.left].map(Math.round);
+        });
+        // Not the first project: TOPIC-FOLDER-03n gives it an icon, and a name behind an icon starts further in.
+        for (const [project, chat] of [[two, chats[0]], [three, chats[1]]] as const) {
+          await expect(page.locator(`[data-folder-entry="${chat!.id}"]`)).toBeVisible();
+          await expect.poll(async () => [await measure(chat!.id), await measure(key(project!))].map(String)).toEqual(Array(2).fill(String(await measure(key(project!)))));
+        }
+      } finally {
+        for (const chat of chats) await deleteTopic(request, chat.id).catch(() => {});
+      }
     });
   }
 

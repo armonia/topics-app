@@ -174,7 +174,7 @@ test.describe("EditorTabs: rapid file opening does not show stale content", () =
     // serve a garantire — la risposta della prima fetch, se arriva dopo, non
     // deve sovrascrivere il contenuto piu' recente.
     //
-    // Il segnale e' il breadcrumb del FilePane attivo. Prima si aspettava
+    // Il segnale e' la tab attiva, che porta il nome del file (sulla barra restano le cartelle). Prima si aspettava
     // `[data-testid="editor-tabs"]`, che in questo percorso non compare mai:
     // quel testid sta dentro il pane «Files» (FileExplorer.tsx), e questo test
     // clicca nell'albero della SIDEBAR, che apre un FilePane nell'area
@@ -182,9 +182,9 @@ test.describe("EditorTabs: rapid file opening does not show stale content", () =
     // un `if` che non si avverava. `:visible` perche' i pane inattivi restano
     // montati con display:none, quindi un locator nudo ne trova due.
     await expect(
-      page.locator('[data-testid="breadcrumb-nav"]:visible'),
+      page.locator('[role="tab"][data-active="true"]:visible').filter({ hasText: "server.ts" }),
       "deve restare aperto l'ULTIMO file cliccato, non il primo",
-    ).toContainText("server.ts", { timeout: 10_000 });
+    ).toBeVisible({ timeout: 10_000 });
 
     // The key assertion: no page errors from the abort controller cleanup
     // Filter out unrelated errors (e.g., network errors from other components)
@@ -255,7 +255,7 @@ test.describe("PanelGrid: resize works after split", () => {
     const firstTab = page.locator('[role="main"] [draggable="true"]').first();
     await expect(firstTab).toBeVisible({ timeout: 5000 });
     // The tab's right click opens its sheet (TABSHEET-01), and the split is a
-    // row of it, on the first level or in its Layout level.
+    // row of it, on the first level or in its «This tab» level.
     await chooseInTabSheet(page, firstTab, "Dividi a destra");
 
     // Wait for split to create multiple tab bars (one per solo panel group)

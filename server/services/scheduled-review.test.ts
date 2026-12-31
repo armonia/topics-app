@@ -6,7 +6,8 @@
 import { describe, expect, test } from "bun:test";
 import { conflictedFiles, failedTestNames } from "./scheduled-review-inspect";
 import { resolveWorkflowRules } from "../../shared/workflow";
-import { autoLandVerdict, scheduledReviewCmd, type AutoLandCard } from "./auto-land";
+import type { AutoLandCard } from "../../shared/land-stops";
+import { autoLandVerdict, scheduledReviewCmd } from "./auto-land";
 import { buildSensePrompt, claimedMainShas, diffIsClipped, newSenseNonce, parseSense, senseModelFor, splitDiff, threadLinesOf } from "./scheduled-review-sense";
 import { bouncesSinceHuman, scheduledBounceMessage } from "./red-bounce";
 import { MAX_DIFF_CHUNKS, reviewScheduled, scheduledReviewDue, type InspectionReport, type OutcomeRecord, type ScheduledReviewCard, type ScheduledReviewDeps, type SenseOptions, type SenseVerdict } from "./scheduled-review";
@@ -28,6 +29,7 @@ function harness(report: InspectionReport, files: string[] = ["server/a.ts", "se
     inspect: async () => report,
     falseMainClaims: async () => [],
     onMain: async () => false,
+    outsideMain: async () => null,
     bouncedBefore: () => null,
     sense: async (): Promise<SenseVerdict> => ({ kind: "ok", note: "does what the card asks" }),
     turnIsLive: () => false,

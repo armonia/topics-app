@@ -49,7 +49,9 @@ impl Repo {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let root = std::env::temp_dir().join(format!("conflict-git-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&root).unwrap();
-        let repo = Self(std::fs::canonicalize(&root).unwrap());
+        // git does not read the verbatim form (`\\?\C:\...`) Windows canonicalizes to.
+        let real = std::fs::canonicalize(&root).unwrap();
+        let repo = Self(real.to_string_lossy().trim_start_matches(r"\\?\").into());
         git(&repo.0, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
         git(&repo.0, &["init", "-q", "-b", "main", "work"]);
         for (file, content) in files {

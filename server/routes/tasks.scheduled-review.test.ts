@@ -35,7 +35,7 @@ describe("the scheduled review, end to end through the sweep", () => {
   beforeEach(() => { db = freshDb(); svc = createTaskService(db); merges = []; });
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
 
-  async function deliverAndSweep(doors: { inspect: InspectionReport; sense?: SenseVerdict; onMain?: boolean; sentBack?: boolean; ci?: object }, files: string[] = ["server/lib/git-numstat.ts", "server/lib/git-numstat.test.ts"]) {
+  async function deliverAndSweep(doors: { inspect: InspectionReport; sense?: SenseVerdict; onMain?: boolean; sentBack?: boolean; ci?: object; outside?: string }, files: string[] = ["server/lib/git-numstat.ts", "server/lib/git-numstat.test.ts"]) {
     const router = createTasksRouter(makeCtx(db, []), undefined, {
       taskCheckoutRef: async () => ({ cwd, commit: "abc1234" }),
       realignForChecks: async () => ({ ok: true, note: null }),
@@ -44,6 +44,7 @@ describe("the scheduled review, end to end through the sweep", () => {
       deliveryFiles: async () => files,
       deliveryReferenced: async () => [],
       integrationRepo: async () => "/repo",
+      branchOutsideMain: async () => doors.outside ?? null,
       liveTurnCount: () => 0,
       reviewCiRun: async () => (doors.ci ? { code: 0, out: JSON.stringify(doors.ci) } : { code: 1, out: "" }),
       autoLandPollMs: 5,
@@ -95,6 +96,13 @@ describe("the scheduled review, end to end through the sweep", () => {
     expect(merges).toEqual([]);
     expect(d.read().task.status).not.toBe("review");
     expect(d.read().comments.some((c) => c.content.includes("check `unit`"))).toBe(true);
+  });
+
+  // @covers LAND-05
+  test("a delivery on main with a commit left on its branch stays in review and says which", async () => {
+    const d = await deliverAndSweep({ inspect: { kind: "green", tested: [] }, onMain: true, outside: "a11fee0000aa" });
+    expect(d.read().task.status).toBe("review");
+    expect(d.read().comments.some((c) => c.content.includes("a11fee0000"))).toBe(true);
   });
 
   test("a running CI holds the reviewer", async () => {

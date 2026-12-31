@@ -337,6 +337,16 @@ impl NativeSubagents {
         self.host().reopen(topic).unwrap_or_else(|| self.save_archived(topic, false, self.now()))
     }
 
+    /// The slow half of a reopen, to be called with no turn held: a restore
+    /// waits for whoever is building a worktree of the project, and every other
+    /// sub-agent and card would wait with it.
+    fn restore_before_reopen(&self, session_key: &str) -> Result<(), HostError> {
+        match self.topic(session_key)?.filter(|t| flag(t, "archived")) {
+            Some(topic) => self.host().restore_folder(&topic),
+            None => Ok(()),
+        }
+    }
+
     fn topic(&self, session_key: &str) -> Result<Option<Topic>, HostError> {
         self.host().topic_by_session_key(session_key)
     }
@@ -489,6 +499,7 @@ impl NativeSubagents {
         let Some(session_key) = row.session_key.as_deref().filter(|k| !k.is_empty()) else {
             return Err((410, format!("sub-agent \"{}\" has no chat", row.name)));
         };
+        self.restore_before_reopen(session_key).map_err(|e| (500, e.message))?;
         let (answer, resumed) = {
             let _turn = self.inner.runtime.turn();
             let working = {
@@ -1197,6 +1208,10 @@ impl NativeSubagents {
     /// A turn opened on a chat (`key` is the send's own, `by_person` a message a
     /// person typed). On a stopped child only a person reopens it.
     pub fn on_turn_start(&self, session_key: &str, turn_id: &str, by_person: bool, key: Option<&str>) -> Result<(), HostError> {
+        // Only a person reopens a stopped child. A folder that does not come back
+        // is reported where the reopen would be, with the turn already written down.
+        let by_hand = by_person && self.store().by_session_key(session_key).is_some_and(|r| r.runtime == "topics" && r.state == "stopped");
+        let restored = if by_hand { self.restore_before_reopen(session_key) } else { Ok(()) };
         let _turn = self.inner.runtime.turn();
         let Some(row) = self.store().by_session_key(session_key).filter(|r| r.runtime == "topics") else { return Ok(()) };
         let driven = {
@@ -1237,6 +1252,7 @@ impl NativeSubagents {
             state.stop_turns.remove(&row.id);
             drop(state);
             if let Some(topic) = self.topic(session_key)?.filter(|t| flag(t, "archived")) {
+                restored?;
                 self.reopen(&topic)?;
             }
         } else if row.state != "retired" {

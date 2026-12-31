@@ -169,9 +169,10 @@ pub fn aged_finished(rows: &[Value], now_ms: i64, after_hours: f64) -> Vec<Value
         .collect()
 }
 
-/// `badgeCount`: what the badges count for a `dockCount` mode.
-pub fn badge_count(mode: &str, lit: i64, needs_you: i64) -> i64 {
-    if mode == "needs-you" { needs_you } else { lit }
+/// `badgeCount`: the push badge counts the one list of what waits, so the phone says the number of the bell and of the
+/// board. `needs-you` counts every row, `lit` (the default) the ones the bell counts.
+pub fn badge_count(mode: &str, rows: &[Value], now: i64) -> i64 {
+    rows.iter().filter(|r| mode == "needs-you" || super::needs_you::counts_on_bell(r, now)).count() as i64
 }
 
 #[derive(Debug, Clone, Default)]
@@ -269,6 +270,8 @@ mod tests {
         let rows = [json!({ "state": "finished", "lit": true, "since": "1970-01-01T00:00:00.000Z" }), json!({ "state": "needs-you", "lit": true, "since": "1970-01-01T00:00:00.000Z" })];
         assert_eq!(aged_finished(&rows, 3_600_000, 1.0).len(), 1);
         assert!(aged_finished(&rows, 3_600_000, 0.0).is_empty());
-        assert_eq!(badge_count("needs-you", 3, 5), 5);
+        let waits = [json!({ "source": "card", "reason": "question" }), json!({ "source": "card", "reason": "parked" }), json!({ "source": "entry", "reason": "decision", "since": 1, "due": null })];
+        assert_eq!(badge_count("needs-you", &waits, 700_000_000), 3);
+        assert_eq!(badge_count("lit", &waits, 700_000_000), 1);
     }
 }

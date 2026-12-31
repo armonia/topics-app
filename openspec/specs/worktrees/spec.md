@@ -1189,6 +1189,14 @@ or still-resumable sub-agent and every check above still keep the folder and its
 are deleted. A bound chat keeps its row and the Git reference needed for reopening.
 `TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too.
 
+When an archived sub-agent is reopened and its checkout was removed, the system SHALL bring the checkout back
+before it takes the turn that sub-agents share. A restore waits for whoever is building a worktree of the same
+project, which can take minutes, and no other sub-agent's turn, result or card SHALL wait with it.
+
+#### Scenario: A message to an archived child while the restore is slow
+- **WHEN** a person or the parent writes to an archived sub-agent and its checkout takes long to come back
+- **THEN** the turns of the other sub-agents SHALL go on meanwhile
+
 #### Scenario: A clean, published worktree of a stopped sub-agent is removed
 - **WHEN** a sub-agent working in a clean worktree already on origin or main is stopped and the round runs
 - **THEN** the worktree SHALL be gone, its branch SHALL remain and its row SHALL be deleted

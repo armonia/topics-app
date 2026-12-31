@@ -11,7 +11,7 @@ import type { Database } from "bun:sqlite";
 
 import { parsePersonAskClass } from "../../shared/ask-class";
 import { cleanImageRef, cleanImageRefs, questionImageRefs } from "../../shared/ask-images";
-import { answersOpenQuestion, type OpenQuestion } from "../../shared/open-questions";
+import { answersOpenQuestion, carriesThisAnswer, type OpenQuestion } from "../../shared/open-questions";
 export type { OpenQuestion };
 export type OpenQuestionOption = OpenQuestion["options"][number];
 
@@ -50,11 +50,13 @@ function decodeBody(json: string): QuestionBody {
   }
 }
 
-function mapRow(r: Record<string, unknown>): OpenQuestion {
+/** A row of `open_questions` as the clients read it. */
+export function mapQuestionRow(r: Record<string, unknown>): OpenQuestion {
   const { class: askClass, images, options } = decodeBody(String(r.options_json));
   return {
     id: String(r.id),
     topicId: String(r.topic_id),
+    ...(r.task_id ? { taskId: String(r.task_id) } : {}),
     question: String(r.question),
     ...(askClass ? { class: askClass } : {}),
     ...(images?.length ? { images } : {}),
@@ -84,19 +86,28 @@ export function normalizeOptions(raw: unknown): OpenQuestionOption[] {
   return out;
 }
 
+/** A question of a card that is closed or gone asks nobody anything: it is not listed, whatever its row says. */
+export const CARD_STILL_OPEN = "(task_id IS NULL OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = open_questions.task_id AND t.archived = 0 AND t.status != 'done'))";
+
 export function listOpenQuestions(db: Database, topicId: string): OpenQuestion[] {
   const rows = db
-    .prepare("SELECT * FROM open_questions WHERE topic_id = ? AND status = 'open' ORDER BY created_at ASC, rowid ASC")
+    .prepare(`SELECT * FROM open_questions WHERE topic_id = ? AND status = 'open' AND ${CARD_STILL_OPEN} ORDER BY created_at ASC, rowid ASC`)
     .all(topicId) as Record<string, unknown>[];
-  return rows.map(mapRow);
+  return rows.map(mapQuestionRow);
 }
 
 /** Every open question of every chat, oldest first: what the hub lists. */
 export function listAllOpenQuestions(db: Database): OpenQuestion[] {
   const rows = db
-    .prepare("SELECT * FROM open_questions WHERE status = 'open' ORDER BY created_at ASC, rowid ASC")
+    .prepare(`SELECT * FROM open_questions WHERE status = 'open' AND ${CARD_STILL_OPEN} ORDER BY created_at ASC, rowid ASC`)
     .all() as Record<string, unknown>[];
-  return rows.map(mapRow);
+  return rows.map(mapQuestionRow);
+}
+
+/** The questions of the chats still here: an archived chat asks nobody, and a card's are read with the card. */
+export function listChatQuestions(db: Database): OpenQuestion[] {
+  const live = new Set((db.prepare("SELECT id FROM topics WHERE archived = 0 AND id IN (SELECT topic_id FROM open_questions WHERE status = 'open')").all() as { id: string }[]).map((t) => t.id));
+  return listAllOpenQuestions(db).filter((q) => !q.taskId && live.has(q.topicId));
 }
 
 /** The open questions the server pinned from a report, oldest first. */
@@ -104,7 +115,7 @@ export function listDeclaredQuestions(db: Database, topicId: string): OpenQuesti
   const rows = db
     .prepare("SELECT * FROM open_questions WHERE topic_id = ? AND status = 'open' ORDER BY created_at ASC, rowid ASC")
     .all(topicId) as Record<string, unknown>[];
-  return rows.filter((r) => decodeBody(String(r.options_json)).declared).map(mapRow);
+  return rows.filter((r) => decodeBody(String(r.options_json)).declared).map(mapQuestionRow);
 }
 
 /** How long a question has been waiting, in the agent's words. */
@@ -135,10 +146,10 @@ export function openQuestionsContextContent(questions: OpenQuestion[], now = Dat
 
 export function askOpenQuestion(
   db: Database,
-  input: { topicId: string; question: string } & QuestionBody,
+  input: { topicId: string; question: string; taskId?: string | null } & QuestionBody,
 ): OpenQuestion {
   const question = input.question.trim().slice(0, MAX_QUESTION_CHARS);
-  const read = (id: string) => mapRow(db.prepare("SELECT * FROM open_questions WHERE id = ?").get(id) as Record<string, unknown>);
+  const read = (id: string) => mapQuestionRow(db.prepare("SELECT * FROM open_questions WHERE id = ?").get(id) as Record<string, unknown>);
   // The same sentence asked twice while still open is one question, not two.
   // Asked again WITH pictures, it is the agent adding the ones it forgot.
   const same = listOpenQuestions(db, input.topicId).find((q) => q.question === question);
@@ -147,13 +158,13 @@ export function askOpenQuestion(
     // A question the server had pinned from a report becomes the agent's, options and all.
     const wasDeclared = listDeclaredQuestions(db, input.topicId).some((q) => q.id === same.id);
     const body = wasDeclared || questionImageRefs([input]).length > 0 ? input : { ...same, class: input.class };
-    db.prepare("UPDATE open_questions SET options_json = ? WHERE id = ?").run(encodeBody(body), same.id);
+    db.prepare("UPDATE open_questions SET options_json = ?, task_id = COALESCE(?, task_id) WHERE id = ?").run(encodeBody(body), input.taskId ?? null, same.id);
     return read(same.id);
   }
   const id = crypto.randomUUID();
   db.prepare(
-    "INSERT INTO open_questions (id, topic_id, question, options_json, status, created_at) VALUES (?, ?, ?, ?, 'open', ?)",
-  ).run(id, input.topicId, question, encodeBody(input), new Date().toISOString());
+    "INSERT INTO open_questions (id, topic_id, task_id, question, options_json, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)",
+  ).run(id, input.topicId, input.taskId ?? null, question, encodeBody(input), new Date().toISOString());
   return read(id);
 }
 
@@ -175,9 +186,11 @@ function findOpenQuestion(db: Database, topicId: string, id: string): OpenQuesti
 export function closeQuestionsAnsweredBy(db: Database, sessionKey: string, content: string): string | null {
   const topic = db.prepare("SELECT id FROM topics WHERE session_key = ?").get(sessionKey) as { id: string } | null;
   if (!topic) return null;
-  const answered = listOpenQuestions(db, topic.id).filter((q) => answersOpenQuestion(content, q));
+  // The board is asked only when these words answer something: a message is stored whatever state the board is in.
+  const words = db.prepare("SELECT id, question FROM open_questions WHERE topic_id = ? AND status = 'open'").all(topic.id) as { id: string; question: string }[];
+  const answered = words.some((q) => answersOpenQuestion(content, q)) ? listOpenQuestions(db, topic.id).filter((q) => answersOpenQuestion(content, q)) : [];
   for (const q of answered) closeOpenQuestion(db, topic.id, q.id, "answered");
-  return answered.length > 0 ? topic.id : null;
+  return markAnswersDelivered(db, topic.id, content) || answered.length > 0 ? topic.id : null;
 }
 
 /** Closes an open question of this topic, by whole or short id; null when there is none such. */
@@ -191,4 +204,13 @@ export function closeOpenQuestion(
   if (!open) return null;
   db.prepare("UPDATE open_questions SET status = ?, closed_at = ? WHERE id = ?").run(status, new Date().toISOString(), open.id);
   return open;
+}
+
+/** Marks as delivered the answers given on a card that `content`, a message just stored in this chat, carries. True when any was. */
+function markAnswersDelivered(db: Database, topicId: string, content: string): boolean {
+  const owed = db.prepare("SELECT id, question, answer FROM open_questions WHERE topic_id = ? AND answer IS NOT NULL AND delivered_at IS NULL").all(topicId) as { id: string; question: string; answer: string }[];
+  const carried = owed.filter((a) => carriesThisAnswer(content, a));
+  const mark = db.prepare("UPDATE open_questions SET delivered_at = ? WHERE id = ?");
+  for (const a of carried) mark.run(new Date().toISOString(), a.id);
+  return carried.length > 0;
 }

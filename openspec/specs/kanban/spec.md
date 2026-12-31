@@ -1979,8 +1979,8 @@ SHALL aprirsi in «Dettagli»; evidenze, file, verifiche e
 comandi della decisione SHALL essere raccolti in «Consegna», accessibile accanto a
 «Dettagli» con un gesto a qualunque posizione dello scroll. Le due sezioni SHALL
 usare il flusso della conversazione, senza uno scroller concorrente. Chiudere
-una sezione NON SHALL muovere il composer. Lo spazio finale e la sfumatura dello
-scroll SHALL seguire l'altezza misurata del composer.
+una sezione NON SHALL muovere il composer. Lo spazio finale dello scroll SHALL
+seguire l'altezza misurata del composer, che ha un fondo suo e finisce netto: niente sfumatura.
 
 La sessione dell'agente SHALL stare nella conversazione (KANBAN-73), mai in una
 scheda o colonna separata. Il workspace SHALL aprirsi soltanto su richiesta:
@@ -5305,8 +5305,8 @@ Richiesta dell'utente, 05/10/2026: «la barra di ricerca è troppo piccola nella
 Kanban». Sotto un dito il campo di ricerca (e l'`<input>` che riceve il tocco)
 SHALL essere alto almeno 44 px, come ogni altro controllo della barra
 (KANBAN-12). Sotto la larghezza `sm` la board occupa lo schermo intero e il
-campo SHALL prendere almeno tre quarti della larghezza visibile; accanto sta il
-solo bottone che apre il resto (KANBAN-PHONE-SHEET-01).
+campo SHALL prendere almeno tre quarti della larghezza visibile, su una riga sua; il
+bottone che apre il resto sta sulla barra del titolo (KANBAN-PHONE-SHEET-01).
 
 Misurato prima: campo 231x24 su una finestra da 390, `<input>` 197x24, il
 segnaposto tagliato a «@agente, et».

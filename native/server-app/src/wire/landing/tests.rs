@@ -461,6 +461,52 @@ async fn a_delivery_already_merged_closes_the_card() {
     assert_eq!(card(&app).0, "done");
 }
 
+/// The door of review on a branch that a squash already brought to main: the card
+/// closes and no second pull request is opened.
+/// @covers KANBAN-163
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delivery_squash_merged_closes_at_the_door_of_review_with_no_second_pull_request() {
+    let folder = Folder::new("squashed");
+    let app = app(&folder);
+    let (repo, origin, bin) = (folder.0.join("repo"), folder.0.join("origin.git"), folder.0.join("bin"));
+    repository(&repo);
+    git(&folder.0, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    // A GitHub URL whose "ssh" is the bare repository next door.
+    let serve = format!("case \"$*\" in *receive-pack*) exec git-receive-pack '{0}';; *) exec git-upload-pack '{0}';; esac", origin.display());
+    program(&bin, "ssh-origin", &serve);
+    git(&repo, &["config", "core.sshCommand", bin.join("ssh-origin").to_str().unwrap()]);
+    git(&repo, &["config", "ssh.variant", "simple"]);
+    git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
+    git(&repo, &["push", "-q", "origin", "main", "topics/card"]);
+    // The merge queue's squash: main gets the work, the branch keeps its own commit.
+    git(&repo, &["merge", "-q", "--squash", "topics/card"]);
+    git(&repo, &["commit", "-qm", "card (#7)"]);
+    git(&repo, &["push", "-q", "origin", "main"]);
+    delivered_card(&app, &repo);
+    sql(&app, "UPDATE tasks SET status = 'in_progress' WHERE id = 't1';".into());
+
+    let (head, squash) = (git(&repo, &["rev-parse", "topics/card"]), git(&repo, &["rev-parse", "main"]));
+    let merged = format!(
+        r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{{"number":7,"baseRefName":"main","headRefOid":"{head}","mergedAt":"2026-12-24T10:00:00Z","mergeCommit":{{"oid":"{squash}"}}}}]}}}}}}}}"#
+    );
+    let asked = folder.0.join("gh.log");
+    let gh = format!(
+        "echo \"$1 $2\" >> '{}'\ncase \"$1 $2\" in\n'api graphql') echo '{merged}';;\n'pr list') echo '[]';;\n'pr create') echo https://github.com/owner/name/pull/8;;\nesac",
+        asked.display()
+    );
+    program(&bin, "gh", &gh);
+    let desk = desk(&app);
+    fake_path(&desk, &bin);
+
+    let door = app.clone();
+    let told = blocking(&desk, move |_| super::super::tasks_api::publish_card_branch(&door, "t1")).await.unwrap();
+
+    let calls = std::fs::read_to_string(&asked).unwrap_or_default();
+    assert!(!calls.contains("pr create"), "a second pull request was opened: {calls}");
+    assert!(told.as_deref().is_some_and(|t| t.starts_with("the work of `topics/card` is already on main through https://github.com/owner/name/pull/7")), "{told:?}");
+    assert_eq!(card(&app).0, "done");
+}
+
 #[tokio::test]
 async fn a_build_that_leaves_no_bundle_is_not_a_success() {
     let folder = Folder::new("build");

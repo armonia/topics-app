@@ -61,6 +61,27 @@ pub fn parse_question_block(text: &str) -> Option<Question> {
     })
 }
 
+/// `questionBlock`: the one layout [`parse_question_block`] reads.
+pub fn question_block<S: AsRef<str>>(question: &str, options: &[S]) -> String {
+    let flat = question.replace("\r\n", " ").replace('\n', " ");
+    let mut lines = vec!["```question".to_string(), trim(&flat).to_string()];
+    lines.extend(options.iter().map(|o| format!("- {}", o.as_ref())));
+    lines.push("```".into());
+    lines.join("\n")
+}
+
+/// `readAnswersText`: the answers to several questions out of one comment, in
+/// the order of the questions; `None` when the text is anything else.
+pub fn read_answers_text(text: &str, count: usize) -> Option<Vec<String>> {
+    let parts: Vec<&str> = text.split("\n\u{2192} ").skip(1).collect();
+    if parts.len() != count {
+        return None;
+    }
+    // Every answer but the last is followed by a blank line and the next question.
+    let each = parts.iter().enumerate().map(|(i, p)| if i + 1 < count { &p[..p.rfind("\n\n").unwrap_or(0)] } else { p });
+    Some(each.map(|p| trim(p).to_string()).collect())
+}
+
 /// Whether a question is for a person: its buttons are not all the board's own.
 pub fn question_asks_human<S: AsRef<str>>(options: Option<&[S]>) -> bool {
     options.is_some_and(|o| o.is_empty() || !o.iter().all(|label| is_board_action_label(Some(label.as_ref()))))

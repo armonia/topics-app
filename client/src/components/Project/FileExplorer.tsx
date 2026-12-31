@@ -19,6 +19,7 @@ import { isContextMenuKey } from '@/lib/contextMenuOrigin';
 import { ConfirmDialog } from '../Shared/ConfirmDialog';
 import { SELECTED_SURFACE, SELECTED_SURFACE_SOFT, SIDEBAR_ACTIVE, SIDEBAR_INDENT_STEP, TREE_ROW_CARD } from '@/lib/selectionStyles';
 import { useToast } from '../Shared/Toast';
+import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 import { useT } from '../../hooks/useT';
 import { Spinner, SpinnerFallback } from '../Shared/Spinner';
 import { SkeletonRows } from '../Shared/Skeleton';
@@ -1639,32 +1640,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     );
   }
 
-  return (
-    <>
-      <div className="flex flex-col h-full">
-        {bandError}
-        {/* File tree */}
-        <div
-          ref={treeRef}
-          // `reveal-in`: l'albero prende il posto del suo scheletro con una
-          // dissolvenza corta invece che di scatto. Lo scheletro ha gia' le
-          // misure giuste (stessa altezza di riga, stesso passo di rientro),
-          // quindi non c'e' niente da far crescere: c'e' solo da non accendere
-          // il contenuto sopra il grigio che pulsava.
-          className={`reveal-in flex-shrink-0 overflow-y-auto border-b border-app-border ${selectedFile ? 'max-h-50' : ''}`}
-          // La stessa radice della variante compatta qui sopra, stesso `into` e
-          // stessa cessione alla riga sotto al puntatore.
-          data-drop-active={rootDragOver && !dragOverPath ? 'into' : undefined}
-          role="tree"
-          data-testid="file-tree"
-          tabIndex={0}
-          onKeyDown={handleKeyDown}
-          onDragOver={handleRootDragOver}
-          onDragLeave={handleRootDragLeave}
-          onDrop={handleRootDrop}
-        >
-          <div className="flex items-center justify-between px-2 py-1.5 border-b border-app-border sticky top-0 bg-surface z-10">
-            <span className="text-mini font-medium text-app-text-tertiary uppercase tracking-wider">{tr('files.title')}</span>
+  // On the title's bar: the pane's name is there already.
+  const commands = (
             <div className="flex items-center gap-0.5">
               <button
                 onClick={() => handleNewItem('file')}
@@ -1695,7 +1672,35 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
                 <RefreshCw size={12} />
               </button>
             </div>
-          </div>
+  );
+
+  return (
+    <>
+      <PaneCommands tiers={[420]}>
+        {(tier) => tier > 0 ? commands : <CommandsMenu testId="file-tree-commands"><div className="px-3 py-2">{commands}</div></CommandsMenu>}
+      </PaneCommands>
+      <div className="under-chrome flex flex-1 min-h-0 flex-col">
+        {bandError && <div className="under-chrome-strips flex-shrink-0">{bandError}</div>}
+        {/* File tree */}
+        <div
+          ref={treeRef}
+          // `reveal-in`: l'albero prende il posto del suo scheletro con una
+          // dissolvenza corta invece che di scatto. Lo scheletro ha gia' le
+          // misure giuste (stessa altezza di riga, stesso passo di rientro),
+          // quindi non c'e' niente da far crescere: c'e' solo da non accendere
+          // il contenuto sopra il grigio che pulsava.
+          className={`under-chrome-scroll reveal-in overflow-y-auto border-b border-app-border ${selectedFile ? 'flex-shrink-0 max-h-[calc(12.5rem+var(--chat-gutter))]' : 'min-h-0'}`}
+          // La stessa radice della variante compatta qui sopra, stesso `into` e
+          // stessa cessione alla riga sotto al puntatore.
+          data-drop-active={rootDragOver && !dragOverPath ? 'into' : undefined}
+          role="tree"
+          data-testid="file-tree"
+          tabIndex={0}
+          onKeyDown={handleKeyDown}
+          onDragOver={handleRootDragOver}
+          onDragLeave={handleRootDragLeave}
+          onDrop={handleRootDrop}
+        >
           {newItemParent === projectPath && newItemType && (
             <InlineInput
               depth={0}
@@ -1720,7 +1725,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
         </div>
 
         {/* Editor tabs */}
-        <div className="flex-1 min-w-0 min-h-7 coarse:min-h-115 flex flex-col overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-7 coarse:min-h-115 flex flex-col overflow-hidden under-chrome-clear">
           <Suspense fallback={<SpinnerFallback />}>
             <EditorTabs ref={editorTabsRef} projectPath={projectPath} />
           </Suspense>

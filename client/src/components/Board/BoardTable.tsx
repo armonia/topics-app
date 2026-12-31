@@ -9,7 +9,7 @@ import '../../lib/i18n-board-words';
 import { ArrowDown, ArrowUp, GitBranch, GitPullRequest, MessageSquare, SquareKanban, type LucideIcon } from 'lucide-react';
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { WorkflowColumn } from '../../../../shared/workflow';
-import { columnOfTask } from '../../../../shared/workflow';
+import { columnOfCard } from '../../lib/reviewPlace';
 import { formatProjectFamilyLabel, projectFamilyLabel } from '../../../../shared/project-family';
 import { useT } from '../../hooks/useT';
 import { useToast } from '../Shared/Toast';
@@ -21,7 +21,7 @@ import { taskWaitsOnPerson } from './boardLanes';
 import { COLUMNS_ROW_LIST } from './boardGeometry';
 import { DEFAULT_TABLE_SORT, nextTableSort, sortTableTasks, tableLayout, type TableSort, type TableSortKey } from './boardTableModel';
 import type { GroupKey, GroupNode } from './boardGrouping';
-import { PRIORITY_DOT, PRIORITY_LABEL } from './constants';
+import { PRIORITY_DOT, priorityLabel } from './constants';
 import { DraftCard } from './DraftCard';
 import type { DraftPreview } from './draftPreview';
 import { GroupedBoard } from './GroupedBoard';
@@ -97,7 +97,7 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
   };
 
   const row = (task: BoardTask): ReactNode => {
-    const column = columnOfTask(columns as WorkflowColumn[], task);
+    const column = columnOfCard(columns as WorkflowColumn[], task);
     const chip = ownerChip(task, tr, personName);
     const ownerName = chip.label || tr(`board.owner.${chip.kind}`);
     const waits = taskWaitsOnPerson(task);
@@ -133,9 +133,9 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
           {/* The card's own owner chip, always with its name: the column is there to read who. Not a door to the chat here, a click on the row opens the task. */}
           <OriginChipView chip={{ ...chip, label: ownerName, openTopicId: null }} />
         </span>
-        <span role="cell" data-col="priority" className={`${CELL} ${layout.extra} text-app-text-secondary`} title={PRIORITY_LABEL[task.priority] ?? String(task.priority)}>
+        <span role="cell" data-col="priority" className={`${CELL} ${layout.extra} text-app-text-secondary`} title={priorityLabel(tr, task.priority) ?? String(task.priority)}>
           <span className={`h-2 w-2 shrink-0 rounded-full ${PRIORITY_DOT[task.priority] ?? PRIORITY_DOT[2]}`} />
-          <span className="truncate">{PRIORITY_LABEL[task.priority] ?? task.priority}</span>
+          <span className="truncate">{priorityLabel(tr, task.priority) ?? task.priority}</span>
         </span>
         <span role="cell" data-col="updated" className={`flex ${CELL} whitespace-nowrap text-mini text-app-text-secondary`} title={new Date(task.updatedAt).toLocaleString()}>
           <UpdatedAgo iso={task.updatedAt} />
@@ -163,7 +163,7 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
 
   // `overflow-clip`, not `hidden`: it rounds the corners without making the box a scroll container, so the header stays sticky.
   const headerRow = (
-    <div role={grouped ? undefined : 'row'} className={`sticky top-0 z-10 grid shrink-0 items-center bg-app-inset ${grouped ? `overflow-clip ${BOX}` : 'border-b border-app-border'} ${layout.grid}`}>
+    <div role={grouped ? undefined : 'row'} className={`sticky top-(--chat-gutter) z-10 grid shrink-0 items-center bg-app-inset ${grouped ? `overflow-clip ${BOX}` : 'border-b border-app-border'} ${layout.grid}`}>
       {header('status', tr('board.table.col.status'), false)}
       {showProject && header('project', tr('board.table.col.project'), false, SquareKanban)}
       {header('title', tr('board.table.col.title'), false)}

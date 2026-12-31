@@ -58,10 +58,31 @@ export function createAgentChatDoor(deps: AgentChatDoorDeps): AgentChatDoor {
     return row?.rid ?? first.rid;
   }
 
-  const answerAfter = (sessionKey: string, rid: number): AssistantRow | null =>
-    db.query(`SELECT end_reason, content, blocks, latency_ms, timestamp AS ts FROM messages
-      WHERE session_key = ? AND role = 'assistant' AND rowid > ? ORDER BY rowid ASC LIMIT 1`)
-      .get(sessionKey, rid) as AssistantRow | null;
+  /**
+   * The answer of the turn that starts at `rid`. A resume sends the same message
+   * again on its own row, so the answers it cut stand before the good one, each
+   * traced `ripreso` before the resend: the answer is the one after the last
+   * trace, or that row while the resend has written nothing.
+   */
+  function answerAfter(sessionKey: string, rid: number): AssistantRow | null {
+    const rows = db.query(`SELECT role, end_reason, content, blocks, latency_ms, timestamp AS ts FROM messages
+      WHERE session_key = ? AND rowid > ? AND role IN ('user', 'assistant') ORDER BY rowid ASC LIMIT 64`)
+      .all(sessionKey, rid) as Array<AssistantRow & { role: string }>;
+    const answers: AssistantRow[] = [];
+    for (const row of rows) {
+      if (row.role === "assistant") answers.push(row);
+      // The next message of the chat, not one that travelled with this turn.
+      else if (answers.length > 0) break;
+    }
+    const traced = answers.findLastIndex((row) => hasBlock(row, "ripreso"));
+    return (traced < 0 ? answers[0] : answers[traced + 1] ?? answers[traced]) ?? null;
+  }
+
+  function hasBlock(row: AssistantRow, kind: string): boolean {
+    try {
+      return (JSON.parse(decodeCol(row.blocks) ?? "[]") as Array<{ kind?: string }>).some((b) => b.kind === kind);
+    } catch { return false; }
+  }
 
   function textOf(row: AssistantRow): string {
     const content = decodeCol(row.content);

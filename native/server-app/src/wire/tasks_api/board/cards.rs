@@ -86,6 +86,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
             // Without the store nothing can have routed a question: none is open.
             None => Ok(Value::Null),
         },
+        "answers_are_given" => Ok(json!(topics_server_core::card_questions::read_given_answers(arg(args, 0)).is_some())),
         "routed_ask_is_confirmation" => Ok(json!(env.app.services.find::<RoutedAsks>().is_some_and(|a| a.is_confirmation(first(args))))),
         "answer_routed_ask" => match env.app.services.find::<RoutedAsks>() {
             Some(asks) => {

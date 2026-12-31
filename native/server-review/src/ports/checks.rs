@@ -208,6 +208,8 @@ pub struct ExecOpts {
     pub tree_sample_ms: Option<u64>,
     pub on_tree_kb: Option<Arc<dyn Fn(f64) + Send + Sync>>,
     pub local_gate: Option<LocalGate>,
+    /// What the command is doing, each time it changes: `running`, `queued` behind other gates, `frozen` under load.
+    pub on_state: Option<Arc<dyn Fn(&'static str) + Send + Sync>>,
 }
 
 pub type Exec = Arc<dyn Fn(ReviewCheck, ExecOpts) -> BoxFuture<CheckRun> + Send + Sync>;

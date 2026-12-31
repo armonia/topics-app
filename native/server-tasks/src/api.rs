@@ -244,8 +244,17 @@ pub struct Task {
     pub subtask_work: Option<Value>,
     pub waiting_on_count: i64,
     pub awaiting_answer: bool,
+    /// Whose turn a card in review is (`CardReviewPlace`), decided once by the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_place: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait_on_person: Option<Value>,
+    /// What its agent asks while it goes on working: answered on the card.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub open_questions: Vec<Value>,
+    /// Answers given on the card that its agent has not received yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub owed_answers: Vec<Value>,
     pub queue_reason: Option<Value>,
     pub delivery_branch: Option<String>,
     pub delivery_commit: Option<String>,
@@ -458,6 +467,8 @@ pub struct UpdateArgs {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AddCommentArgs {
+    /// The id it takes, when its caller already wrote it elsewhere.
+    pub id: Option<String>,
     pub task_id: String,
     pub author: String,
     pub content: String,

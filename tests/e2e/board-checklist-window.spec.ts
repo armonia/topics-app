@@ -100,7 +100,8 @@ test.describe("Checklist della card · quali cinque step", () => {
     // `in_progress`. The step itself is the ambiguous shape — in progress,
     // never dispatched.
     const parent = await createTask(request, { text: PARENT });
-    await patch(request, parent.id, { status: "review" });
+    // Not in review: there the steps are in the card's page (KANBAN-REVIEW-CARD-01).
+    await patch(request, parent.id, { status: "backlog" });
 
     for (let i = 1; i <= 5; i++) {
       const done = await createTask(request, { text: `Passo chiuso ${i}`, parentTaskId: parent.id });

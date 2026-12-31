@@ -3,7 +3,7 @@
 A tab that goes back from its own window SHALL keep one row in the column, where it
 was: by "Riporta", by the entry of its menu, by a drag, by its window closing or by a
 restart. This holds for a loose chat, a project's chat, a whole project, a terminal,
-a browser, a file and the board. A file of a project has a row only while it is out.
+a browser, a file and the board. A file has its row at home too (SIDEBAR-FILE-01).
 
 - the tab SHALL be there once, not archived, with its unsaved text and its process;
 - asked back by "Riporta", the menu or a drag, it SHALL be in front;

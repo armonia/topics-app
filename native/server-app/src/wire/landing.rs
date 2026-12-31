@@ -79,6 +79,7 @@ use super::tasks::Board;
 use crate::App;
 
 mod approval;
+mod board_reads;
 mod capture;
 mod checks;
 mod doors;

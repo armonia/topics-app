@@ -4,7 +4,7 @@ A busy machine (the heat ladder at the step of the turns, more than 150% of load
 
 The CPU SHALL be the mean the heat ladder measured last. Nothing SHALL be measured for a turn that asks, and nothing SHALL be read from outside while the line is locked. A reading that is missing or older than a minute SHALL let turns through, never hold them.
 
-Who goes next SHALL be the turn whose chat a person wrote in within the last hour, or whose parent chat they did, then the one that has waited longest. A turn that waited twenty minutes SHALL go before both. A message a person writes SHALL never wait.
+Who goes next SHALL be the turn whose chat a person wrote in within the last hour, or whose parent chat they did, then the one that has waited longest. A turn that waited twenty minutes SHALL go before both and SHALL start whatever is full, but on a busy machine still one every twenty seconds. A chat that leaves the line because it is already working SHALL forget since when it waited. A message a person writes SHALL never wait.
 
 #### Scenario: a busy night with CPU to spare
 - **GIVEN** a load that stays at 1.9 per core, 30% of the CPU free and eight turns in line
@@ -14,6 +14,11 @@ Who goes next SHALL be the turn whose chat a person wrote in within the last hou
 #### Scenario: no CPU left
 - **WHEN** the CPU is at 100% on a busy machine, or memory is at its limit
 - **THEN** no turn SHALL start by itself until there is room, or until it has waited twenty minutes
+
+#### Scenario: a whole line past twenty minutes
+- **GIVEN** a full CPU and six turns that have all waited twenty minutes
+- **WHEN** the line is looked at
+- **THEN** one SHALL start, and the next only twenty seconds later
 
 #### Scenario: nothing can be measured
 - **WHEN** the heat ladder is off or its readings have stopped

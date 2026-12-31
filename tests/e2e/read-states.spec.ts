@@ -27,6 +27,7 @@ import { quotaUseAnswer } from "./helpers/quota-use-answer";
 import { stubQuotaRate } from "./helpers/quota-rate";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -157,7 +158,7 @@ test("your profile: why it was not read, and «Riprova» reads it", async ({ pag
   await goToApp(page);
   const me = page.getByTestId("identity-me-profile");
   await expect(me).toBeVisible({ timeout: 20_000 });
-  await me.click();
+  await pressUserCard(me);
   const people = await gate(page, "/api/people", { people: [] });
   people("fail");
   await page.getByTestId("account-identity").click();
@@ -186,7 +187,7 @@ test.describe("with the hub", () => {
     await expect(who).toHaveAttribute("data-read", "reading", { timeout: 20_000 });
     await expect(section).not.toContainText("Nessuno, negli ultimi 7 giorni");
     await expect(section.getByTestId("usage-left")).toHaveAttribute("data-read", "reading");
-    await expect(section.getByTestId("hub-usage-freshness")).toHaveText("Lettura in corso");
+    await expect(page.getByTestId("hub-usage-freshness")).toHaveText("Lettura in corso");
     // The room is taken already: nothing jumps when the numbers land.
     const room = async () => (await section.getByTestId("usage-left").boundingBox())!.height;
     const before = await room();

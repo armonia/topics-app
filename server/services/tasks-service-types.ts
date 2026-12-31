@@ -1,4 +1,6 @@
 /** The task service contract (options, merge outcome, the TaskService surface), split out of tasks.ts (types only). */
+import type { CardQuestionsService } from "./card-questions-service-types";
+import type { CheckStep } from "../../shared/check-steps";
 import type { Actor, UpdateBoardSettingsPatch } from "./tasks";
 import type { RepoProbe } from "./deliveryReportChecks";
 import { type CheckRun } from "./review-checks";
@@ -81,7 +83,7 @@ export type QueueCard = Pick<Task,
   | "blockedByTaskId" | "reuseBlockerContext"
 > & { queueable: boolean };
 
-export interface TaskService {
+export interface TaskService extends CardQuestionsService {
   create(input: CreateTaskInput): Task;
   get(taskId: string, opts?: { projectId?: string }): { task: Task; comments: TaskComment[]; children: Task[] } | null;
   /**
@@ -90,6 +92,7 @@ export interface TaskService {
    * Counts in SQL: `get` loads every comment of the thread, and this is asked every few seconds per live turn.
    */
   framingMark(taskId: string): { text: string; priorityAuto: boolean; marks: number } | null;
+  /** Why it cannot enter review yet: work on a branch never published. */ unpublishedDelivery(taskId: string, projectId: string | undefined, summary: string | null): Promise<string | null>;
   list(input: ListTasksInput): Task[];
   /** How many `done` rows `list` would return without its `doneLimit`. */
   countDone(input: ListTasksInput): number;
@@ -181,7 +184,7 @@ export interface TaskService {
    * problem (the identical text repeated); here the text changes on every run,
    * which is exactly why they piled up.
    */
-  addComment(args: { taskId: string; author: string; content: string; mentions?: string[]; media?: string[]; projectId?: string; questionOptions?: string[]; kind?: "comment" | "review-note" | "service" | "delivery"; once?: boolean; replaces?: string | string[]; messageId?: string | null; origin?: TaskActionOrigin; quiet?: boolean; agentNote?: boolean }): TaskComment;
+  addComment(args: { id?: string; taskId: string; author: string; content: string; mentions?: string[]; media?: string[]; projectId?: string; questionOptions?: string[]; kind?: "comment" | "review-note" | "service" | "delivery"; once?: boolean; replaces?: string | string[]; messageId?: string | null; origin?: TaskActionOrigin; quiet?: boolean; agentNote?: boolean }): TaskComment;
   /**
    * Checks again the claims of the agent deliveries still in review, touched
    * since `sinceIso`, that carry no delivery note. A note waiting on git dies
@@ -864,7 +867,7 @@ export interface TaskService {
     /** A che punto e' la corsa: quanti comandi FINITI su quanti dichiarati.
      *  Serve alla card, che diceva «check in corso» senza dire quanto manca —
      *  segnalato: «se c'e' qualcosa in corso, dovrebbe esserci un progress». */
-    progress?: { done: number; total: number } | null;
+    progress?: { done: number; total: number; steps?: CheckStep[] } | null;
     /** The pull request and the run a `github-ci:` row is waiting on, while it
      *  waits: they exist within seconds and used to reach the card only with the
      *  verdict, fifteen minutes later (run 35158365969, 22:34:48 → 22:49:48). */

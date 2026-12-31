@@ -8,7 +8,7 @@ import { ZoomableImage } from '../Shared/ImageLightbox';
 import { boardApi, boardDrafts, AUTO_PROJECT_ID, STATUS_LABEL, UNASSIGNED_PROJECT_ID, type BoardProjectRef, type BoardSettings, type LinkProposal, type TaskStatus } from '../../lib/board';
 import { addBoardProject, loadBoardProjects, projectNameFromId, useBoardProjects, useNewProjectDir } from '../../lib/boardProjectsStore';
 import { writeCursor, markActiveComposer, restoreCursor } from '../../lib/composerCursor';
-import { CHIP_CHEVRON, CHIP_STACK, COMPOSER_CURSOR_KEY, PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER } from './constants';
+import { CHIP_CHEVRON, CHIP_STACK, COMPOSER_CURSOR_KEY, PRIORITY_DOT, priorityLabel, PRIORITY_ORDER } from './constants';
 import { autoGrow } from './format';
 import { useTaskModelTrigger } from '../../hooks/useTaskModelTrigger';
 import { StatusIcon } from './atoms';
@@ -764,12 +764,12 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               ref={prioBtnRef}
               onClick={() => setPrioOpen(true)}
               data-testid="composer-priority-chip"
-              aria-label={`${tr('board.task.priority')}: ${prio !== null ? PRIORITY_LABEL[prio] : tr('board.composer.priorityAuto')}`}
-              title={prio !== null ? tr('board.composer.priorityNamedTitle', { label: PRIORITY_LABEL[prio] }) : tr('board.composer.priorityAutoTitle')}
+              aria-label={`${tr('board.task.priority')}: ${prio !== null ? priorityLabel(tr, prio) : tr('board.composer.priorityAuto')}`}
+              title={prio !== null ? tr('board.composer.priorityNamedTitle', { label: priorityLabel(tr, prio)! }) : tr('board.composer.priorityAutoTitle')}
               className={`flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 ${CHIP_STACK}`}
             >
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${prio !== null ? PRIORITY_DOT[prio] : 'border border-app-text-faint'}`} />
-              <ChipWord long={prio !== null ? PRIORITY_LABEL[prio]! : tr('board.composer.priorityAutoChip')} short={prio !== null ? PRIORITY_LABEL[prio]! : tr('board.task.priority')} />
+              <ChipWord long={prio !== null ? priorityLabel(tr, prio)! : tr('board.composer.priorityAutoChip')} short={prio !== null ? priorityLabel(tr, prio)! : tr('board.task.priority')} />
               <ChevronDown className={CHIP_CHEVRON} />
             </button>
             <Menu open={prioOpen} anchorRef={prioBtnRef} onClose={() => setPrioOpen(false)} role="listbox">
@@ -791,7 +791,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
                   className={POPOVER_ITEM}
                 >
                   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_DOT[p]}`} />
-                  <span className="min-w-0 flex-1">{PRIORITY_LABEL[p]}</span>
+                  <span className="min-w-0 flex-1">{priorityLabel(tr, p)}</span>
                   {prio === p && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
                 </button>
               ))}

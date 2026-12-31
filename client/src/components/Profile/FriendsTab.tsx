@@ -4,6 +4,7 @@ import { type FriendPerson } from '@/lib/api';
 import { useFriendship } from '@/hooks/useFriendship';
 import { useT } from '@/hooks/useT';
 import { openPersonProfile } from '@/state/profileTarget';
+import { NotRead } from '../Shared/NotRead';
 import { PersonAvatar } from './PersonAvatar';
 
 /**
@@ -30,7 +31,7 @@ export function FriendsTab() {
   // The polling, the hidden-window guard and the refresh-after-a-gesture all
   // live in the hook, which was written for this screen and until now had no
   // caller. This component only draws.
-  const { friends, incoming, outgoing, pronto, accept, decline, cancel } = useFriendship();
+  const { friends, incoming, outgoing, pronto, unread, reload, accept, decline, cancel } = useFriendship();
   const [busy, setBusy] = useState<string | null>(null);
 
   const act = useCallback(async (id: string, what: 'accept' | 'decline' | 'cancel') => {
@@ -44,9 +45,11 @@ export function FriendsTab() {
     setBusy(null);
   }, [accept, decline, cancel]);
 
-  // Nothing until the first answer is in: an empty state that turns into three
+  // No empty state until the first answer is in: one that turns into three
   // lists half a second later reads as a bug in the lists, not as loading.
-  if (!pronto) return null;
+  if (!pronto) {
+    return <div data-testid="friends-tab-unread"><NotRead source={{ state: unread ? 'failed' : 'reading', reread: reload }} testId="friends-again" /></div>;
+  }
 
   const row = (p: FriendPerson, actions: Array<{ what: 'accept' | 'decline' | 'cancel'; label: string; tone: 'primary' | 'quiet'; testId: string }>) => (
     <li key={p.id} className="flex items-center gap-3 rounded-md border border-app-border px-3 py-2">

@@ -176,7 +176,11 @@ export async function readLabel(
       const [pxB, pxN, pxT] = await Promise.all([decode(a), decode(b), decode(c)]);
       const n = Math.min(pxB.length, pxN.length, pxT.length);
 
-      const rgb = declared.match(/[\d.]+/g)!.map(Number);
+      // Painted and read back: a colour may be written in oklch, whose numbers are not levels of red, green and blue.
+      const dot = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      dot.fillStyle = declared;
+      dot.fillRect(0, 0, 1, 1);
+      const rgb = Array.from(dot.getImageData(0, 0, 1, 1).data);
       const inkLum = 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
 
       const coverage: number[] = [];

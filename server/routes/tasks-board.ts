@@ -894,7 +894,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       return json({ ok: true, text: migliore, before: t.text });
     }
 
-    // The comment thread: `tasks-board-feedback.ts`.
+    // The answers to the card's questions and the comment thread: `tasks-board-feedback.ts`.
     const commentAnswer = await feedback.comments(req, pathname, method, { signer, actionOrigin });
     if (commentAnswer !== undefined) return commentAnswer;
 

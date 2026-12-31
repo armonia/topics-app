@@ -26,6 +26,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Z_NOTICE } from '../../lib/popoverStyles';
 import { createPortal } from 'react-dom';
+import { SAY_HINT } from '../../lib/sayHint';
 import { useExitGhost } from '../../lib/exitGhost';
 import { toFixed } from '../../lib/fixedFrame';
 import { addsNothing, borrowedHint, canScroll, cutLineAt, linesWith, NAMED_ROW, ROW } from '../../lib/hoverText';
@@ -83,7 +84,7 @@ interface Rest {
   muted: boolean;
 }
 
-interface Shown { text: string; anchor: Element; x: number; y: number }
+interface Shown { text: string; anchor: Element; x: number; y: number; /** The answer to a key, not a rest: read aloud. */ said?: boolean }
 
 /** Takes `title` off for as long as the pointer is there. Returns how to give it back. */
 function holdTitle(el: Element, onMenu: () => void): () => void {
@@ -298,10 +299,24 @@ export function TooltipDelegate() {
     };
 
     const onKey = (e: KeyboardEvent) => {
+      // Held down: the first press has done it, and what it said stays.
+      if (e.repeat) return;
       keyboard = NAVIGATION_KEYS.has(e.key);
       dismiss();
     };
     const onPress = () => { keyboard = false; dismiss(); };
+
+    /** Said at once, by whoever got a key it does not take (`lib/sayHint.ts`); the next key or press sends it away. */
+    const onSay = (e: CustomEvent<{ anchor: Element; text: string }>) => {
+      const { anchor, text } = e.detail;
+      const box = anchor.getBoundingClientRect();
+      const at = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+      settleOn({ titled: null, region: anchor, target: anchor, ...at, focused: true, muted: false });
+      visible = true;
+      stood = box;
+      setPos(null);
+      setShown({ text, anchor, ...at, said: true });
+    };
 
     // The keyboard path leaves `title` alone: no native tooltip comes with the
     // focus, and this is the moment the screen reader reads it.
@@ -343,6 +358,7 @@ export function TooltipDelegate() {
       [document, 'pointerdown', onPress],
       [document, 'contextmenu', dismiss],
       [document, 'dragstart', dismiss],
+      [document, SAY_HINT, onSay],
       [document, 'focusin', onFocusIn],
       [document, 'focusout', onFocusOut],
       [window, 'keydown', onKey],
@@ -389,7 +405,7 @@ export function TooltipDelegate() {
       }}
     >
       {/* The clamp has a box of its own: on the padded one a ninth line shows in the padding. */}
-      <div className="line-clamp-8 whitespace-pre-line [overflow-wrap:anywhere]">{shown.text}</div>
+      <div role={shown.said ? 'status' : undefined} className="line-clamp-8 whitespace-pre-line [overflow-wrap:anywhere]">{shown.text}</div>
     </div>,
     document.body,
   );

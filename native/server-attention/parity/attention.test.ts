@@ -8,6 +8,7 @@
  *   cargo build --release --manifest-path native/server-attention/Cargo.toml
  *   bun test ./native/server-attention/parity/attention.test.ts
  */
+import type { OpenQuestion } from "../../../shared/open-questions";
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import crypto from "node:crypto";
@@ -217,7 +218,7 @@ async function bunScript(script: Json, dbPath: string | null): Promise<Json> {
       case "drained": return ends.drained(s, now);
       case "tick": await sleep(90); return null;
       case "cardMethod": {
-        const service = cardSync.withCardAttention(db, { [step.method]: () => step.result, get: taskGet } as never, () => false);
+        const service = cardSync.withCardAttention(db, { [step.method]: () => step.result, cardsByIds: (ids: string[]) => ids.map((id) => taskGet(id).task) } as never, () => false);
         (service as Json)[step.method](step.arg);
         return null;
       }
@@ -439,12 +440,15 @@ describe("the store, Rust against Bun", () => {
 
   test("the card sync reads the row back, its descendants and a failing service", async () => {
     await parity({
-      sources: { waits: { c1: "review", c2: "parked", c3: "review", c5: "waits" }, broken: ["c4"] },
+      sources: { waits: { c1: "review", c2: "parked", c3: "review", c5: "waits", c6: "review", c7: "review", c8: "review" }, broken: ["c4"] },
       steps: [
         { op: "cardMethod", method: "update", arg: { taskId: "c1" }, result: null },
         { op: "cardMethod", method: "claim", arg: null, result: [{ id: "c2", status: "backlog" }, { intoTaskId: "c4" }] },
         { op: "cardMethod", method: "archive", arg: { taskIds: ["c1"] }, result: { task: { id: "c3", status: "x" }, children: [{ id: "c5", status: "todo" }] } },
         { op: "cardMethod", method: "update", arg: { taskId: "gone" }, result: null },
+        { op: "cardMethod", method: "addComment", arg: { taskId: "c6" }, result: { id: "m1", taskId: "c6" } },
+        { op: "cardMethod", method: "clearChecksCommit", arg: "c7", result: null },
+        { op: "cardMethod", method: "clearStaleChecksRuns", arg: null, result: ["c8", "c4"] },
         { op: "init" },
       ],
     }, (db) => {
@@ -453,6 +457,7 @@ describe("the store, Rust against Bun", () => {
       insert(db, "tasks", { id: "c3", project_id: "p1", text: "", status: "review", updated_at: "2026-01-03T00:00:00.000Z", archived: 0, parent_task_id: "c2" });
       insert(db, "tasks", { id: "c4", project_id: "p1", text: "four", status: "review", updated_at: "u", archived: 0 });
       insert(db, "tasks", { id: "c5", project_id: "p1", text: "five", status: "todo", updated_at: "u", archived: 0 });
+      for (const id of ["c6", "c7", "c8"]) insert(db, "tasks", { id, project_id: "p1", text: id, status: "review", updated_at: "u", archived: 0 });
     });
   });
 
@@ -591,11 +596,13 @@ describe("the pure pieces, Rust against Bun", () => {
       }));
 
       const ids = () => r.pick(["1", "2", "3"]);
-      const cards = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), text: "card", waitOnPerson: r.pick([null, { reason: "review" }, { reason: "parked" }, { reason: "machine" }]), humanAskClass: r.pick([undefined, "money"]), since: iso() }));
+      const asks = (id: string, question: string, taskId?: string) => plain({ id, topicId: "t", taskId, question, class: r.pick([undefined, "visual"]), options: r.pick([[], [{ label: "A" }, { label: "B", recommended: true }]]), createdAt: "2026-12-29T10:00:00.000Z" }) as OpenQuestion;
+      const questions = r.pick([[], [asks("q3", "From a chat?"), asks("q4", "Of a card?", "9")]]);
+      const cards = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), text: "card", waitOnPerson: r.pick([null, { reason: "question", detail: "Ask one?" }, { reason: "question", detail: "Stopped on this?" }, { reason: "review" }, { reason: "parked" }, { reason: "machine" }]), humanAskClass: r.pick([undefined, "money"]), since: iso(), openQuestions: r.pick([undefined, [asks("q1", "Ask one?")], [asks("q1", "Ask one?"), asks("q2", "Ask two?")]]) }));
       const entries = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), tipo: r.pick([...WAITING_KINDS, "other"]), title: "entry", link: null, at: r.pick([1, 2]), due: r.maybe(r.pick([5, 9])), taskId: r.maybe(ids()), recommended: r.maybe("yes") }));
       const snapshots = Array.from({ length: Math.floor(r.next() * 3) }, () => ({ subject: r.pick(["topic:1", "terminal:2", "task:1"]), state: r.pick(["needs-you", "working"]), detail: r.pick([null, "d"]), since: iso() ?? "" }));
       const names: Record<string, string> = { "topic:1": "One" };
-      expect(await ask("needsYou", { cards, entries, snapshots, names })).toEqual(plain(needsYou.collectNeedsYou({ cards, entries, snapshots: snapshots as never, nameOf: (s: string) => names[s] ?? null })));
+      expect(await ask("needsYou", { cards, entries, snapshots, questions, names })).toEqual(plain(needsYou.collectNeedsYou({ cards, entries, questions, snapshots: snapshots as never, nameOf: (s: string) => names[s] ?? null })));
     }
   }, 60_000);
 });

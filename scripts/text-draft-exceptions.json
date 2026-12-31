@@ -1,12 +1,15 @@
 {
-  "client/src/components/Shared/TabSheetBody.tsx": {
-    "draft": "browser address bar: an address, pre-filled from the page"
+  "client/src/components/Shared/TabAddressField.tsx": {
+    "value": "the address or path edited on its tab, pre-filled from what the tab shows"
   },
   "client/src/components/Browser/BrowserDevControls.tsx": {
     "query": "search box: retyped in a second, never sent anywhere"
   },
   "client/src/components/Browser/BrowserKeyboardCapture.tsx": {
     "(el) => { fieldsRef.current[i] = el; }": "forwards keystrokes to the remote page, can be a password: never saved"
+  },
+  "client/src/components/Board/ReviewFace.tsx": {
+    "reply.text": "kept by the card that draws it (useReplyDraft, components/Board/Card.tsx)"
   },
   "client/src/components/Shared/FindBar.tsx": {
     "st.query": "find and replace terms: retyped in a second",
@@ -200,7 +203,6 @@
     "title": "short name of a goal or of a group, not a sentence"
   },
   "client/src/components/Sidebar/FolderDialogHost.tsx": {
-    "icon": "short name or identifier, not a sentence",
     "name": "short name or identifier, not a sentence"
   },
   "client/src/components/Board/ChainEditor.tsx": {

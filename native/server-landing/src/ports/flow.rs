@@ -95,6 +95,50 @@ pub struct ReviewCheck {
 pub struct Progress {
     pub done: usize,
     pub total: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<CheckStep>,
+}
+
+/// What one declared check is doing while the round goes on (`shared/check-steps.ts`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckStep {
+    pub name: String,
+    /// `waiting`, `queued`, `running`, `frozen`; over: `pass`, `fail`, `unknown`, `skipped`.
+    pub state: String,
+    /// When the state of a check under way began.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
+    /// How long a check that is over ran, its queue apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms: Option<i64>,
+}
+
+impl CheckStep {
+    pub fn is_over(&self) -> bool {
+        matches!(self.state.as_str(), "pass" | "fail" | "unknown" | "skipped")
+    }
+
+    /// The step a finished run leaves (`stepOfRun`).
+    pub fn of_run(run: &CheckRun) -> Self {
+        if run.extra.get("skipped").and_then(Value::as_bool) == Some(true) {
+            return CheckStep { name: run.name.clone(), state: "skipped".into(), ..CheckStep::default() };
+        }
+        let spawn_error = run.extra.get("spawnError").and_then(Value::as_str).is_some_and(|e| !e.is_empty());
+        let state = match run.ok {
+            true => "pass",
+            false if run.timed_out || run.not_measured || spawn_error => "unknown",
+            false => "fail",
+        };
+        let queued = run.extra.get("queuedMs").and_then(Value::as_i64).unwrap_or(0);
+        CheckStep { name: run.name.clone(), state: state.into(), since: None, ms: Some((run.ms - queued).max(0)) }
+    }
+}
+
+/// What a round says of the check at one place of its list.
+pub enum CheckNews {
+    /// `running`, `queued` or `frozen`.
+    Doing(&'static str),
+    Over(CheckRun),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -459,6 +503,8 @@ pub trait ScheduledDoors {
     fn inspect(&self, files: &[String], unit_ran_in_ci: bool) -> Result<Value, String>;
     fn false_main_claims(&self) -> Result<Option<Vec<String>>, String>;
     fn on_main(&self) -> Result<Option<ScheduledOnMain>, String>;
+    /// What of the delivery's whole branch main does not have.
+    fn outside_main(&self) -> OutsideMain;
     fn bounced_before(&self) -> Option<String>;
     /// `options` is `SenseOptions`; `options.chunk` is `{index, total}`.
     fn sense(&self, files: &[String], options: Option<&Value>) -> Result<Value, String>;
@@ -567,7 +613,7 @@ pub trait FlowChecks: Send + Sync {
     fn own_checks(&self, cwd: &str) -> Vec<ReviewCheck>;
     fn has_touched_tests(&self, cwd: &str) -> bool;
     fn is_mac_only_diff(&self, cwd: &str) -> bool;
-    fn run(&self, batch: &LocalRun<'_>, lane: &dyn Lane, progress: &mut dyn FnMut(usize)) -> Result<Vec<CheckRun>, Interrupt>;
+    fn run(&self, batch: &LocalRun<'_>, lane: &dyn Lane, news: &mut dyn FnMut(usize, CheckNews)) -> Result<Vec<CheckRun>, Interrupt>;
     fn swap_interrupted(&self, task_id: &str, commit: Option<&str>) -> bool;
     fn interruption_count(&self, task_id: &str, commit: Option<&str>) -> usize;
     fn forget_delivery(&self, task_id: &str);

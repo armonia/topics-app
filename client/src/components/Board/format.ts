@@ -99,6 +99,12 @@ export function fmtAttesa(iso: string | null, now = Date.now()): string | null {
   return now - t < 3_600_000 ? null : ageText(now - t, 'it');
 }
 
+/** How long a card has waited, whole: «11 h», «1 g». Empty for a date that is not one. */
+export function fmtWaited(iso: string | null | undefined, locale: 'it' | 'en'): string {
+  const at = Date.parse(iso ?? '');
+  return Number.isFinite(at) ? ageText(Date.now() - at, locale) : '';
+}
+
 /** Compact duration: 42 s, 7 min, 1 h 12. */
 export const fmtMs = (ms: number): string => durationText(ms, { round: true });
 

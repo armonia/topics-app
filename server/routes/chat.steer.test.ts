@@ -135,14 +135,35 @@ describe("steer into a running native turn", () => {
     expect(sent).toBe(1);
   });
 
-  test("a turn that takes no messages answers the usual stream_in_flight", async () => {
+  // @covers CHAT-QUEUE-11
+  test("GET without an id says whether the running turn takes messages", async () => {
+    const sk = topic("steer-accepting");
+    const accepting = async () => {
+      const url = new URL(`http://topics.test/api/chat/steer?sessionKey=${encodeURIComponent(sk)}`);
+      return (await (await chat(new Request(url), url, url.pathname, "GET"))!.json()) as { accepting: boolean };
+    };
+    expect((await post(sk, "go")).status).toBe(200);
+    expect(await accepting()).toEqual({ accepting: false });
+    const target = openSteerTarget(sk);
+    expect(await accepting()).toEqual({ accepting: true });
+    target.close();
+    await endTurns();
+  });
+
+  test("a turn that takes no messages queues it: 202, then its own turn once the session is free", async () => {
     const sk = topic("steer-closed");
     expect((await post(sk, "primo")).status).toBe(200);
     const resp = await post(sk, "secondo", { steer: true });
-    expect(resp.status).toBe(409);
-    expect((await resp.json()).code).toBe("stream_in_flight");
+    expect(resp.status).toBe(202);
+    const { steerId, queued } = await resp.json() as { steerId: string; queued: boolean };
+    expect(queued).toBe(true);
+    expect(await (await steerStatus(sk, steerId)).json()).toEqual({ state: "pending" });
     await endTurns();
-  });
+    for (let i = 0; i < 400 && sent < 2; i++) await Bun.sleep(25);
+    expect(sent).toBe(2);
+    expect(userRows(sk, "secondo")).toHaveLength(1);
+    await endTurns();
+  }, 20_000);
 
   test("a message the turn never took goes as a turn of its own once the session is free", async () => {
     const sk = topic("steer-returned");

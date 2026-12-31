@@ -7,6 +7,11 @@
 import type { Dict } from './i18n-types';
 
 const APP_BOARD_IT = {
+  'task.priority.urgent': 'Urgente',
+  'task.priority.high': 'Alta',
+  'task.priority.medium': 'Media',
+  'task.priority.low': 'Bassa',
+  'task.priority.minimal': 'Minima',
   // The row, the card's quota and the palette entry of «Account e quote»;
   // the view's own strings come with its chunk (`i18n-accounts-it.ts`).
   'accounts.open': 'Account e quote',
@@ -17,6 +22,7 @@ const APP_BOARD_IT = {
   'usage.open': 'Consumi',
   'usage.openHint': 'Token, quota della settimana, resa dei piani e consumo per progetto',
   'usage.todayTail': 'oggi {tokens} tok · {share} sett.',
+  'usage.todayTokens': 'oggi {tokens} tok',
   'accounts.hot.named': '{provider} {pct}%',
   'accounts.hot.others': 'Altri piani in uso: {list}',
   'accounts.hot.title': 'Quota più calda: {who}, {window} {pct}%',

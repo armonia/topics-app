@@ -573,12 +573,13 @@ impl Engine {
         let t0 = self.clock();
         let usage0 = self.anchor_usage(task_id, session_key, t.model());
         self.start_live_turn(t, session_key, t0, usage0, t.model(), false);
+        let (human_message, opts) = self.with_owed_answers(task_id, human_message, opts);
         // The nudge goes through the claim on the task, a resume never does.
         let content = if opts.continuation {
             let last_chance = t.get("dispatchAttempts").and_then(Value::as_u64).is_some_and(|n| n >= u64::from(self.attempt_cap(t)));
             self.claimed_nudge(task_id, continue_nudge(task_id, last_chance))
         } else {
-            self.build_resume(t, human_message)
+            self.build_resume(t, &human_message)
         };
         // Lean: the session already carries the envelope of the kickoff.
         let mut options = json!({ "timeoutMs": timeout_ms, "idleMs": idle_ms, "contextMode": "lean" });

@@ -21,6 +21,7 @@
  */
 import { test, expect } from "./fixtures/topic-management.fixture";
 import { createTopic, archiveTopic, cleanupAll, fetchTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { cachedLiveTopics } from "./helpers/topics-cache";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { closeProfileMenu, openColumnViewMenu } from "./helpers/open-perf-panel";
@@ -87,9 +88,9 @@ test.describe("Topics — the archive is off the boot path", () => {
     // key is written, and the live cache never holds the archived topic.
     expect(await archiveList, "the archive was fetched after the first frame").toBeTruthy();
     expect(await page.evaluate(() => window.localStorage.getItem("topics-archived-cache"))).toBeNull();
-    // The cache is written behind a two second window (`useTopics`): a copy left by the page before still
-    // holds the topic until the boot list has been written over it.
-    await expect.poll(() => page.evaluate(() => window.localStorage.getItem("topics-cache") ?? ""), { timeout: 8_000 }).not.toContain(topic.id);
+    // A copy left by the page before still holds the topic until the boot list
+    // has been written over it.
+    await expect.poll(() => cachedLiveTopics(page), { timeout: 8_000 }).not.toContain(topic.id);
 
     // «Mostra archiviati» (allow-italian: the UI label): the row is back. The
     // toggle sits in the menu under the user card, the one door of the chrome

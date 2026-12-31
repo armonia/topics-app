@@ -102,7 +102,11 @@ test.describe('the head of the task drawer', () => {
     await expect(drawer.getByTestId('task-delivery-panel')).toHaveCount(0);
     await expect(drawer.getByTestId('task-brief-scroll')).toHaveCount(0);
     await expect(drawer.getByTestId('task-head-node')).toBeVisible();
-    await expect(drawer.getByTestId('task-head-model')).toBeVisible();
+    const model = drawer.getByTestId('task-head-model');
+    await expect(model).toBeVisible();
+    // A long model name gives way with an ellipsis: the row never cuts the chip.
+    const [chip, room] = await model.evaluate((el) => [el.getBoundingClientRect().right, el.parentElement!.getBoundingClientRect().right]);
+    expect(chip, 'the model chip ends inside its row').toBeLessThanOrEqual(room! + 0.5);
 
     // The thread is the default view and stays visible, with the head open too.
     const column = drawer.getByTestId('task-session-column');

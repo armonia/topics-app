@@ -50,6 +50,7 @@ import { TopicPageRows } from './TopicPagesNest';
 import { useTopicPages } from '../../state/topicBrowserPages';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { ProjectShell } from './ProjectShell';
+import { ProjectFileRow } from './ProjectFileRow';
 import { ScrollThumb } from './ScrollThumb';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
@@ -124,7 +125,7 @@ import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { FolderArchiveHint } from './FolderArchiveHint';
 import { MissingFolderHint } from './MissingFolderHint';
 import { useAskBeforeArchiveProject } from './useAskBeforeArchiveProject';
-import { useArchivedProjects, useRegisteredProjects } from '../../state/archivedProjects';
+import { useArchivedProjects, useListedProjects, useRegisteredProjects } from '../../state/archivedProjects';
 import { ProjectPauseSign } from './ProjectPauseSign';
 import { ProjectRowName } from './ProjectRowFacts';
 import { useMoveChat } from '@/hooks/useMoveChat';
@@ -751,7 +752,7 @@ export function TopicTree({
   // record rewritten from the server (another device) must rebuild the tree too.
   const [projectPanesRev, setProjectPanesRev] = useState(0);
   const onArchiveProject = useAskBeforeArchiveProject(archiveProject, terminalSessions);
-  const [archivedProjects, registeredProjects] = [useArchivedProjects(), useRegisteredProjects()];
+  const [archivedProjects, registeredProjects, listedProjects] = [useArchivedProjects(), useRegisteredProjects(), useListedProjects()];
   useEffect(() => subscribeProjectPanes(() => setProjectPanesRev((r) => r + 1)), []);
   const channels = useProjectChannels();
   const channelInFront = useChannelInFront();
@@ -775,8 +776,8 @@ export function TopicTree({
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-    archivedProjects, registeredProjects,
-  }); }, [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, registeredProjects, projectPanesRev, projectNames]));
+    archivedProjects, registeredProjects, listedProjects,
+  }); }, [topics, channels, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, registeredProjects, listedProjects, projectPanesRev, projectNames]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -1089,18 +1090,19 @@ export function TopicTree({
    * fissata) DEVE dichiararlo, o quelle righe escono a filo del bordo mentre le
    * stesse righe altrove sono rientrate — la tabulazione che salta.
    */
-  const renderItem = (item: SidebarItem, depth = 0) => {
+  // `inFolder`: a row of a folder stands for a tab, open or closed, like the projects beside it.
+  const renderItem = (item: SidebarItem, depth = 0, inFolder = false) => {
     switch (item.type) {
       case 'project':
         return renderProjectItem(item);
       case 'chat':
-        return renderChatItem(item, depth);
+        return renderChatItem(item, depth, { inProject: inFolder });
       case 'channel':
         return renderChannelItem(item, depth);
       case 'terminal':
-        return renderTerminalItem(item, depth);
+        return renderTerminalItem(item, depth, inFolder);
       case 'browser':
-        return renderBrowserItem(item, depth);
+        return renderBrowserItem(item, depth, inFolder);
       case 'utility':
         return renderUtilityItem(item);
     }
@@ -1529,6 +1531,7 @@ export function TopicTree({
       // A project inside a folder: its whole row, one step in.
       if (child.type === 'project') return renderProjectItem(child);
       if (child.type === 'utility') return renderUtilityItem(child);
+      if (child.type === 'file') return <ProjectFileRow key={child.id} item={child} depth={d} isInFront={isActiveInnerChild} />;
       return null;
     };
     const baseGroupId = `project:${pp}:base`;
@@ -1816,8 +1819,9 @@ export function TopicTree({
             <ProjectGlyphSlot path={pp} />
             <ProjectRowName signals={signals} name={item.name} lastActivity={item.lastActivity} />
           </button>
-          {/* The empty stretch between the name and the counts answers like the name. */}
-          <span aria-hidden className="flex-1 self-stretch min-w-0 -mx-2" onClick={pressName} />
+          {/* The empty stretch between the name and the counts answers like the name. Never under 8px: with none, the
+              gaps it takes back drew the first sign over the last letters (LAYOUT-46). */}
+          <span aria-hidden className="flex-1 self-stretch min-w-2 -mx-2" onClick={pressName} />
           <ProjectRowSplitMap projectPath={pp} />
           {/* What the project says beyond its state gives way to the name, a whole sign at a time (`.row-yield`). */}
           <span className={`${ROW_TRAIL} row-yield`} data-testid="project-signs">
@@ -1828,8 +1832,8 @@ export function TopicTree({
                 <Pin size={12} />
               </span>
             )}
+            <ElsewhereGlyph paneId={projectPaneId} />
           </span>
-          <ElsewhereGlyph paneId={projectPaneId} />
           {/* Folded, the project says the most urgent state of what it hides, in their same signs. Open, they say it
               themselves one row below, and only what has no row there is said here. */}
           <ProjectRowTail
@@ -2063,7 +2067,7 @@ export function TopicTree({
       searching={!!searchQuery.trim()}
       pinned={pinnedIds}
       onTogglePin={onTogglePin}
-      renderRow={(item) => (item.type === 'project' ? renderProjectItem(item) : renderItem(item, 1))}
+      renderRow={(item) => (item.type === 'project' ? renderProjectItem(item) : renderItem(item, 1, true))}
     />
   );
 

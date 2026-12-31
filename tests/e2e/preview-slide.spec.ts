@@ -66,7 +66,7 @@ test.beforeAll(async ({ request }) => {
   topicId = t.id;
 
   const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
-    data: { text: 'card con tre evidenze', status: 'review' },
+    data: { text: 'card con tre evidenze', status: 'backlog' },
   });
   taskId = ((await res.json()) as { id: string }).id;
 
