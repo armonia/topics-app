@@ -5,12 +5,13 @@ import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { reviewPlaceOf, reviewPlaceText } from '../../lib/reviewPlace';
 import { LandingMark } from './LandingMark';
+import { landsAlone } from './landingChoices';
 import type { DecideWhen } from '../../../../shared/review-place';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import type { ObjectMenuTarget } from '../Shared/ObjectMenu';
 import { Menu } from '../Shared/Menu';
 
-type Entry = BoardTask;
+type Entry = Pick<BoardTask, 'id' | 'projectId' | 'text' | 'status' | 'reviewPlace'> & Partial<Pick<BoardTask, 'archived' | 'autoMergeIntent' | 'ownership'>>;
 
 /** «When do you want to decide?», where there is a setting to write: absent, the choice is not offered. */
 export interface DecideWhenControl { value: DecideWhen; onChange: (next: DecideWhen) => void; everyProject: boolean }
@@ -55,15 +56,23 @@ export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, ren
           <ul className="divide-y divide-app-border overflow-hidden rounded-md border border-app-border bg-surface shadow-sm">
             {moving.map((card) => {
               const place = reviewPlaceOf(card);
+              const at = place ? reviewPlaceText(place, tr) : '';
+              // One that lands by itself says it in its status line, which is then a control of its own, under the row.
+              const alone = !!at && landsAlone(card);
               return (
                 // `data-task-card`: the board's motion follows it, so a card that starts asking travels to the part above.
                 <li key={card.id} data-task-card={card.id}>
                   {renderMenu(card, (target) => (
-                    <RowButton {...target} data-testid="review-moving-row" onClick={() => onOpen(card.id)} className="block px-2.5 py-2">
-                      <span className="flex items-start gap-1.5"><span className="min-w-0 flex-1 break-words text-body-lg leading-5 text-app-text">{card.text}</span><LandingMark task={card} /></span>
-                      {place && <span data-testid="review-at" className="block break-words text-compact leading-4 text-app-text-secondary">{reviewPlaceText(place, tr)}</span>}
+                    <RowButton {...target} data-testid="review-moving-row" onClick={() => onOpen(card.id)} className={`block px-2.5 ${alone ? 'pb-0 pt-2' : 'py-2'}`}>
+                      <span className="block break-words text-body-lg leading-5 text-app-text">{card.text}</span>
+                      {at && !alone && <span data-testid="review-at" className="block break-words text-compact leading-4 text-app-text-secondary">{at}</span>}
                     </RowButton>
                   ))}
+                  {alone && (
+                    <LandingMark task={card} className="block w-full px-2.5 pb-2 text-left text-compact! leading-4 font-normal!">
+                      <span data-testid="review-at" className="block break-words">{tr('board.landing.then', { at })}</span>
+                    </LandingMark>
+                  )}
                 </li>
               );
             })}

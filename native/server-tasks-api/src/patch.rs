@@ -105,6 +105,8 @@ const FIELDS: &[(&str, &str, Kind, bool)] = &[
     ("human_ask_class", "humanAskClass", Kind::AskClassOrNull, true),
     ("humanAskOptions", "humanAskOptions", Kind::OptionListOrNull, true),
     ("human_ask_options", "humanAskOptions", Kind::OptionListOrNull, true),
+    ("humanAskOpen", "humanAskOpen", Kind::Boolean, true),
+    ("human_ask_open", "humanAskOpen", Kind::Boolean, true),
 ];
 
 /// Fields a card has that this route does not change: the refusal says where.
@@ -367,6 +369,15 @@ pub(crate) fn parse(
             }
             if let Some(reason) = ask_options_refusal(patch.get("humanAskOptions"), patch.get("humanAsk")) {
                 errors.push(("human_ask_options".into(), reason));
+            }
+            // A declaration to this reader, not a fact about the card.
+            let open = patch.remove("humanAskOpen").unwrap_or(Value::Null);
+            if scope == Scope::Agent {
+                let said = |key: &str| patch.get(key).cloned().unwrap_or(Value::Null);
+                let unanswered = ports.unanswered_ask_refusal(said("humanAsk"), said("humanAskClass"), said("humanAskOptions"), open)?;
+                if truthy(&unanswered) {
+                    errors.push(("human_ask_options".into(), crate::call::string(&unanswered)));
+                }
             }
         }
     }

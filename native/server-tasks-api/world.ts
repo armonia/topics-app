@@ -42,6 +42,7 @@ import { AGENT_AUTHOR, AGENT_AUTHOR_PREFIX, isAgentAuthor } from "../../shared/c
 import { archivedSentence } from "../../shared/card-merge-note";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { ASK_CLASSES, askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
+import { unansweredAskRefusal, unansweredCommentRefusal } from "../../server/services/tasks/ask-options";
 import { isFallbackEngine } from "../../shared/fallback-engines";
 import { MAX_CHECKS } from "../../shared/board-contract";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
@@ -377,6 +378,8 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     is_reminder_sync_source: (source) => isReminderSyncSource(source),
     ask_class_refusal: (ask, cls, reserved) => askClassRefusal(ask ?? undefined, cls ?? undefined, reserved),
     restart_ask_refusal: (text) => restartAskRefusal(text ?? undefined),
+    unanswered_ask_refusal: (ask, cls, options, open) => unansweredAskRefusal(ask, cls, options, open),
+    unanswered_comment_refusal: (content, forPerson, options, open) => unansweredCommentRefusal(content, forPerson, options, open),
     parse_ask_class: (raw) => parseAskClass(raw),
     parse_requires: (raw) => parseRequires(raw ?? undefined),
     parse_date: (text) => Date.parse(text),

@@ -20,13 +20,13 @@ test.describe.configure({ timeout: 120_000 });
 const STOPPED = "Quale sfondo tengo per il tema scuro?";
 const CHOICE = "Il controllo esterno è fermo: unisco senza, o sistemi prima il pagamento?";
 const OPEN = "Quale indirizzo e provider chiudo?";
-const YES = "Accendo il riepilogo serale per lo studio? Consiglio sì.";
+const WORDS = "Accendo il riepilogo serale per lo studio? Consiglio sì.";
 const SIZES = [
   { width: 390, height: 844, touch: true },
   { width: 1440, height: 900, touch: false },
 ] as const;
 
-interface Scene { ids: Record<string, string>; dispose: () => Promise<void> }
+interface Scene { ids: Record<string, string>; boardOf: Record<string, string>; dispose: () => Promise<void> }
 let scene: Scene;
 
 const ok = async (res: APIResponse, what: string) => { expect(res.ok(), `${what}: ${res.status()} ${await res.text()}`).toBe(true); return res; };
@@ -36,6 +36,7 @@ const idOf = async (res: APIResponse) => ((await res.json()) as { id: string }).
 async function seed(browser: Browser, request: APIRequestContext): Promise<Scene> {
   const root = canonicalTmpDir("e2e-asks-answers");
   const ids: Record<string, string> = {};
+  const boardOf: Record<string, string> = {};
   const cards: { board: string; id: string }[] = [];
   const topics: string[] = [];
   const boards = { manual: "", auto: "" };
@@ -55,9 +56,11 @@ async function seed(browser: Browser, request: APIRequestContext): Promise<Scene
   const card = async (key: string, board: keyof typeof boards, text: string, column: string) => {
     ids[key] = await idOf(await ok(await request.post(`/api/boards/${boards[board]}/tasks`, { data: { text, status: column } }), text));
     cards.push({ board: boards[board], id: ids[key]! });
+    boardOf[key] = boards[board];
   };
   await card("todoAuto", "auto", "Spostare un appuntamento trascinandolo", "todo");
   await card("todoManual", "manual", "Mappa dello studio nella pagina contatti", "todo");
+  await card("running", "auto", "Esportare gli appuntamenti del mese", "review");
   await card("stopped", "manual", "Colori del tema scuro", "in_progress");
   await ok(await request.post(`/api/test/tasks/${ids.stopped}/anchored-comment`, {
     data: { author: "agent", messageId: "m-stopped", content: `\`\`\`question\nDomanda a meta' turno:\n\n${STOPPED}\n\nClasse: decisione\n- Grigio caldo\n- Blu notte (consigliata)\n\`\`\`` },
@@ -68,13 +71,13 @@ async function seed(browser: Browser, request: APIRequestContext): Promise<Scene
   for (const [key, text, ask, options] of [
     ["choice", "Controllo esterno fermo sul sito", CHOICE, ["Sistemo il pagamento, poi riprova", "Unisci senza il controllo (consigliata)"]],
     ["open", "Chiudere la vecchia casella di posta", OPEN, undefined],
-    ["yes", "Riepilogo serale delle prenotazioni", YES, undefined],
+    ["words", "Riepilogo serale delle prenotazioni", WORDS, undefined],
   ] as const) {
     await card(key, "manual", text, "review");
     await ok(await request.patch(`/api/boards/${boards.manual}/tasks/${ids[key]}`, { data: { human_ask: ask, human_ask_class: "decision", ...(options ? { human_ask_options: options } : {}) } }), "ask");
   }
   return {
-    ids,
+    ids, boardOf,
     dispose: async () => {
       for (const c of cards.reverse()) await deleteTask(request, c.board, c.id);
       for (const id of topics) await deleteTopic(request, id);
@@ -110,6 +113,7 @@ for (const size of SIZES) {
       await expect(asks.getByTestId("review-ask")).toHaveText(STOPPED);
       await expect(asks.getByTestId("review-answer-0")).toHaveText("Blu notte");
       await expect(asks.getByTestId("review-answer-1")).toHaveText("Grigio caldo");
+      await expect(asks.getByTestId("card-agent-now"), "«Up to you» says it waits").toHaveCount(0);
       const goal = column(page, "in_progress").getByTestId("goal-card");
       expect((await asks.boundingBox())!.y, "what is asked is above the goals").toBeLessThan((await goal.boundingBox())!.y);
       await expect(asks.getByTestId("review-answers"), "seen without scrolling").toBeInViewport({ ratio: 1 });
@@ -119,33 +123,70 @@ for (const size of SIZES) {
   });
 }
 
-test("a choice has its choices; a question without them is replied to, unless a yes was recommended", async ({ page, request }) => {
+test("a choice has its choices; a question without them has no filled button, whatever its words say", async ({ page, request }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
   const choice = cardOf(page, "choice");
   await expect(choice.getByTestId("review-answer-0")).toHaveText("Unisci senza il controllo");
   await expect(choice.getByTestId("review-answer-1")).toHaveText("Sistemo il pagamento, poi riprova");
   await expect(choice.getByTestId("task-choice-accept")).toHaveCount(0);
+  // «Other» shares the row of the last answer when it fits, else starts at the buttons' edge.
+  const [last, other] = [(await choice.getByTestId("review-answer-1").boundingBox())!, (await choice.getByTestId("review-answer-other").boundingBox())!];
+  if (Math.abs((last.y + last.height / 2) - (other.y + other.height / 2)) > 2) expect(Math.abs(other.x - last.x)).toBeLessThanOrEqual(1);
 
-  const open = cardOf(page, "open");
-  await expect(open.locator(filled)).toHaveText("Rispondi");
-  await expect(open.getByTestId("task-choice-accept")).toHaveText("Approva");
-
-  await expect(cardOf(page, "yes").locator(filled)).toHaveText("Approva");
+  for (const key of ["open", "words"]) {
+    const asks = cardOf(page, key);
+    await expect(asks.getByTestId("task-choice-accept")).toHaveText("Approva");
+    await expect(asks.getByTestId("review-correct")).toHaveText("Rispondi");
+    await expect(asks.locator(filled)).toHaveCount(0);
+  }
 
   await choice.getByTestId("review-answer-1").click();
   await expect.poll(() => commentsOf(request, page, "choice"), { timeout: 20_000 }).toContain("Sistemo il pagamento, poi riprova");
 });
 
-test("only the card that lands by itself is marked, and its menu changes that", async ({ page }) => {
+for (const size of SIZES) {
+  test(`at ${size.width}: a card that lands by itself says so on its first line, and a press changes it`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: size.touch, isMobile: size.touch, locale: "it-IT", reducedMotion: "reduce" });
+    const page = await context.newPage();
+    try {
+      await openSceneBoard(page, "all");
+      await column(page, "todo").scrollIntoViewIfNeeded();
+      const auto = cardOf(page, "todoAuto");
+      const mark = auto.getByTestId("card-landing");
+      await expect(mark).toHaveText("entra da sola");
+      await expect(cardOf(page, "todoManual")).toBeVisible();
+      await expect(cardOf(page, "todoManual").getByTestId("card-landing")).toHaveCount(0);
+      const [words, card] = [(await mark.boundingBox())!, (await auto.boundingBox())!];
+      expect(words.y - card.y, "on the first line").toBeLessThan(24);
+      expect(words.x + words.width, "whole inside the card").toBeLessThanOrEqual(card.x + card.width);
+      await mark.click();
+      const menu = page.getByTestId("card-landing-menu");
+      await expect(menu.getByTestId("card-landing-board")).toHaveText("Come la board: sì");
+      await expect(menu.getByTestId("card-landing-no")).toHaveText("Solo dopo il mio sì");
+      await expect(page.getByTestId("task-detail-drawer"), "the press opens the choice, not the card").toHaveCount(0);
+      await menu.getByTestId("card-landing-no").click();
+      await expect(mark).toHaveCount(0);
+    } finally { await context.close(); }
+  });
+}
+
+test("in Review the status line of a card going on says it, and the card's menu offers the same choice", async ({ page, request }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
-  const auto = cardOf(page, "todoAuto");
-  await expect(auto.getByTestId("card-landing")).toHaveAttribute("title", /senza chiedertelo/);
-  await expect(cardOf(page, "todoManual")).toBeVisible();
-  await expect(cardOf(page, "todoManual").getByTestId("card-landing")).toHaveCount(0);
-  await auto.click({ button: "right" });
+  const row = cardOf(page, "running");
+  // A seeded «running» has no run behind it and is taken back now and then: it is said again until it is read.
+  await expect(async () => {
+    const id = scene.ids.running!;
+    await ok(await request.post(`/api/test/tasks/${id}/checks`, { data: { state: "running" } }), "checks");
+    await ok(await request.patch(`/api/boards/${scene.boardOf.running}/tasks/${id}`, { data: { priority: 3 } }), "touch");
+    await expect(row.getByTestId("review-at")).toHaveText("Controlli in corso, poi entra da sola", { timeout: 2_500 });
+  }).toPass({ timeout: 30_000 });
+  await row.getByTestId("card-landing").click();
+  await expect(page.getByTestId("card-landing-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await cardOf(page, "todoAuto").click({ button: "right" });
   await page.getByTestId("card-menu-landing").click();
-  await page.getByTestId("card-menu-landing-no").click();
-  await expect(auto.getByTestId("card-landing")).toHaveCount(0);
+  await expect(page.getByTestId("card-menu-landing-board")).toHaveText("Come la board: sì");
+  await expect(page.getByTestId("card-menu-landing-no")).toHaveText("Solo dopo il mio sì");
 });

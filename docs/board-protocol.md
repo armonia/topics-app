@@ -214,9 +214,13 @@ queste regole.
    guardare o decidere, insieme alla consegna. **Se la domanda è una scelta, porta
    le scelte**: `human_ask_options`, da 2 a 6 risposte brevi su una riga, la
    consigliata per prima con ` (consigliata)` (` (recommended)` in inglese), nella
-   stessa chiamata. La card le disegna come tasti e si decide lì; senza, chi legge
-   ha solo il campo per scrivere. Restano legate a quella domanda: un `human_ask`
-   riscritto le lascia cadere. Vale anche un commento dell'agente
+   stessa chiamata. La card le disegna come tasti e si decide lì. Restano legate a
+   quella domanda: un `human_ask` riscritto le lascia cadere. **Senza, il server la
+   rifiuta** (`ask_without_answers`) e dice come rimediare: vale per la consegna di
+   un agente con una domanda che spetta a una persona, e per un commento
+   `for_person` che finisce con una domanda. Se possono rispondere solo parole
+   libere si dichiara aperta: `human_ask_open: true` (commento: `open_question:
+   true`). Vale anche un commento dell'agente
    con `options` (il blocco ```question```) che sia l'ultima parola del thread al
    momento della consegna: la domanda diventa il suo `human_ask`. Le opzioni che
    sono solo azioni della board («Landa su main») non sono una domanda. Ogni

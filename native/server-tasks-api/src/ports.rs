@@ -313,6 +313,9 @@ ports! {
     fn ask_class_refusal(ask, raw_class, reserved);
     /// `restartAskRefusal(text)`.
     fn restart_ask_refusal(text);
+    /// `unansweredAskRefusal` and `unansweredCommentRefusal` (`tasks/ask-options.ts`).
+    fn unanswered_ask_refusal(ask, ask_class, options, open);
+    fn unanswered_comment_refusal(content, for_person, options, open);
     fn parse_ask_class(raw);
     fn parse_requires(raw);
     /// `Date.parse(s)` in ms, `null` for NaN.

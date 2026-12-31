@@ -1020,6 +1020,14 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
                 sight_ok_wanted = json!("plain yes");
             }
         }
+        // An agent that comes through the board's door is held to the same rule as one in its own session.
+        if !is_person {
+            let said = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
+            let unanswered = call.ports.unanswered_comment_refusal(said("content"), said("forPerson"), said("options"), said("openQuestion"))?;
+            if truthy(&unanswered) {
+                return status(400, json!({ "error": unanswered, "code": "ask_without_answers" }));
+            }
+        }
         let mentions = body.get("mentions").filter(|m| m.is_array()).cloned();
         let media = filter_media(call, body.get("media").unwrap_or(&Value::Null)).map(|m| json!(m));
         let saved = call.comment(object([

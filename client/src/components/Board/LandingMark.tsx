@@ -1,24 +1,49 @@
 import '../../lib/i18n-board-words';
-import { GitMerge } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
+import { Check, GitMerge } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import type { BoardTask } from '../../lib/board';
-import { landingOf } from '../../../../shared/step-owners';
-import { reviewPlaceOf } from '../../lib/reviewPlace';
+import { boardApi, type BoardTask } from '../../lib/board';
+import { TextButton } from '../../ui/primitives/Button';
+import { POPOVER_ITEM } from '../../lib/popoverStyles';
+import { Menu } from '../Shared/Menu';
+import { useToast } from '../Shared/Toast';
+import { landingChoices, type Landing } from './landingChoices';
+import { taskActionErrorMessage } from './taskActionError';
 
 /**
- * HOW A CARD WILL END, marked only where it ends with nobody asked: that is the one that acts without the person, and
- * a mark on every other card would say what they already expect. The rule is the steps' own (`landingOf`).
+ * HOW A CARD WILL END, in words, and the place to change it. Drawn only on one that lands with nobody asked
+ * (`landsAlone`): that is the card that acts without the person. A press opens the same choice as the card's menu.
+ * `children` replace the usual words where the row says more (the status line of a card going on).
  */
-export function LandingMark({ task }: { task: BoardTask }) {
+export function LandingMark({ task, children, className = '' }: { task: Landing & Pick<BoardTask, 'id' | 'projectId'>; children?: ReactNode; className?: string }) {
   const tr = useT();
-  if (task.archived || (task.status !== 'todo' && task.status !== 'in_progress' && task.status !== 'review')) return null;
-  // A card that asks says so itself, whatever its rule.
-  if (reviewPlaceOf(task)?.section === 'you') return null;
-  if (landingOf({ autoMergeIntent: task.autoMergeIntent ?? 'board', ownership: task.ownership }) !== 'alone') return null;
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
   const why = tr(task.autoMergeIntent === 'yes' ? 'board.landing.aloneCard' : 'board.landing.aloneProject');
+  const choose = (value: NonNullable<BoardTask['autoMergeIntent']>) => {
+    setOpen(false);
+    boardApi.update(task.projectId, task.id, { autoMergeIntent: value })
+      .catch((e: unknown) => toast.error(taskActionErrorMessage(e, tr, tr('board.landing.menu'))));
+  };
   return (
-    <span data-testid="card-landing" role="img" title={why} aria-label={why} className="inline-flex shrink-0 text-app-text-muted">
-      <GitMerge className="h-3.5 w-3.5" aria-hidden="true" />
+    // The card under it opens on a press and lifts on a drag: neither starts from here, the menu included.
+    <span className="contents" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <TextButton
+        ref={anchor} tone="quiet" data-testid="card-landing" title={why} aria-haspopup="menu" aria-expanded={open}
+        onClick={() => setOpen((v) => !v)} className={`tap-expand ${className}`}
+      >
+        {children ?? <span className="flex items-center gap-1 whitespace-nowrap"><GitMerge className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.landing.alone')}</span>}
+      </TextButton>
+      <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} align="right" width="list" role="menu" ariaLabel={tr('board.landing.menu')} testId="card-landing-menu">
+        <p className="px-2.5 pb-1 pt-1.5 text-compact leading-4 text-app-text-secondary">{why}</p>
+        {landingChoices(task, tr).map((c) => (
+          <button key={c.value} type="button" role="menuitemradio" aria-checked={c.checked} data-testid={`card-landing-${c.value}`} onClick={() => choose(c.value)} className={POPOVER_ITEM}>
+            <span className="min-w-0 flex-1">{c.label}</span>
+            {c.checked && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
+          </button>
+        ))}
+      </Menu>
     </span>
   );
 }

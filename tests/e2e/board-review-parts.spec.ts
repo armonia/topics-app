@@ -189,7 +189,8 @@ test("one button is filled; approve and correct are in the menu when the questio
 
   // An open question with no options: approve, or answer it; and what was typed is kept.
   const form = cardIn(page, yours, "form");
-  await expect(filled(form)).toHaveText(["Approva"]);
+  await expect(filled(form), "the asker recommended nothing: neither is filled").toHaveCount(0);
+  await expect(form.getByTestId("task-choice-accept")).toHaveText("Approva");
   await expect(form.getByTestId("review-correct")).toHaveText("Rispondi");
   await form.getByTestId("review-correct").click();
   await expect(form.getByTestId("review-reply-field")).toBeFocused();

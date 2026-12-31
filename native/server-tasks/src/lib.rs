@@ -21,5 +21,6 @@ pub mod step_log;
 pub use api::*;
 pub use service::triage::{Choice, Decision, Mode, Modes, Request as TriageRequest, TRIAGE_AUTHOR};
 pub use service::owner_request::owner_words_of;
+pub use service::ask_options::{unanswered_ask_refusal, unanswered_comment_refusal};
 pub use service::status::{Sweep, WaitBranch, WaitSeat};
 pub use topics_server_core::rusqlite;

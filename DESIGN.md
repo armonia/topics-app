@@ -594,3 +594,6 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 28/12 «dobbiamo mostrare le opzioni già da card… gestire tutto da board velocemente senza aprire task» e «il sistema di
   domande dovrebbe esserci anche sulla board» → una scelta mostra le scelte, anche per una card al lavoro, e sta in alto
   senza scorrere (KANBAN-REVIEW-OPTIONS-01, KANBAN-ASK-WORKING-01).
+  Visto sulle tavole il 31/12 (chat «Topics: design dell'app»): il segno è a parole («entra da sola») accanto al progetto,
+  un'icona sola col dito non si capisce; verde solo il tasto che chi chiede ha marcato come consigliato; «Altro» sulla riga
+  dell'ultima opzione; niente «L'agente aspetta la tua risposta», lo dice già «Tocca a te».

@@ -915,6 +915,11 @@ fn session_comment(call: &mut Call, session_key: &str, task_id: &str, origin: &s
     if requested > 0 && media.as_ref().map_or(0, Vec::len) < requested {
         return status(400, json!({ "error": "some attachments are outside the allowed dirs. Copy the file(s) into ~/.topics/media/ (or the workspace) and re-attach from there", "code": "media_path_not_allowed" }));
     }
+    let said = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
+    let unanswered = call.ports.unanswered_comment_refusal(said("content"), said("forPerson"), said("options"), said("openQuestion"))?;
+    if truthy(&unanswered) {
+        return status(400, json!({ "error": unanswered, "code": "ask_without_answers" }));
+    }
     guarded(call, |call| {
         let message_id = call.ports.streaming_message_id(json!(session_key))?;
         let comment = call.comment(object([

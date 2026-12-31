@@ -40,7 +40,7 @@ function Answer({ answer, at, enterKey, keys, busy, className }: { answer: CardA
         testId={answer.testId ?? `review-answer-${answer.id}`} title={answer.title} answerAt={at} keyShortcuts={String(at + 1)} expanded={answer.open}
         variant={answer.quiet ? 'ghost' : answer.recommended ? RECOMMENDED_VARIANT : 'outline'} onClick={busy ? false : answer.onPick}
         // An answer is as long as whoever asked wrote it: it wraps, it is never cut.
-        className={`h-auto! min-h-7 max-w-full shrink! whitespace-normal! py-1 leading-4 coarse:min-h-11 coarse:px-4 ${answer.why || className.includes('flex-1') || className.includes('w-full') ? 'w-full' : ''} ${answer.why ? 'justify-start! text-left' : 'text-center'} ${answer.open ? 'bg-app-hover' : ''}`}
+        className={`h-auto! min-h-7 max-w-full shrink! whitespace-normal! py-1 leading-4 coarse:min-h-11 coarse:px-4 ${answer.why || className.includes('flex-1') || className.includes('w-full') ? 'w-full' : ''} ${answer.why ? 'justify-start! text-left' : 'text-center'} ${answer.open ? 'bg-app-hover' : ''} ${answer.quiet ? 'px-0! coarse:min-w-11 coarse:justify-start!' : ''}`}
       >
         {answer.why
           ? <span className="min-w-0 break-words"><span className="block">{answer.label}</span><span className={`block text-mini font-normal leading-4 ${answer.recommended ? 'text-white/85' : 'text-app-text-secondary'}`}>{answer.why}</span></span>

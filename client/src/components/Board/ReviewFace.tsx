@@ -178,7 +178,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
           </span>
         )}
       </div>
-      {!settled && <AgentNow task={task} stopped={usable.length > 0} />}
+      {!settled && <AgentNow task={task} stopped={usable.length > 0 || !task.openQuestions?.length} />}
       {decision?.phase === 'changing' && !replying && (
         <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
           <Button testId="review-keep" variant="ghost" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.keep', { said: decision.said })}</Button>

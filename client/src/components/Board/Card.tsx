@@ -36,6 +36,7 @@ import { LandingNotice } from './LandingNotice';
 import { CardTurnLine } from './StepOwners';
 import { ReviewFace } from './ReviewFace';
 import { LandingMark } from './LandingMark';
+import { landsAlone } from './landingChoices';
 import { ReviewSections, type DecideWhenControl, type ElsewhereRowProps } from './ReviewSections';
 import { useStillAsking } from '../../state/cardDecisions';
 import { stoppedQuestion } from './cardAsk';
@@ -1005,7 +1006,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // and the door to its session. Everything about the turn (state, model,
   // tokens, git) moved to the card's foot, so this row renders only when it
   // has something of its own to say.
-  const showTopRow = (showProject && !unassigned) || canOpenSession || sessionEnded;
+  // Beside the project, on the first line: there the words are read without opening anything.
+  const alone = density !== 'title' && landsAlone(task);
+  const showTopRow = (showProject && !unassigned) || canOpenSession || sessionEnded || alone;
   // Three stops (`DensitySlider`): the title alone, the compact card, the whole card.
   const compact = density !== 'full';
   const titleOnly = density === 'title';
@@ -1273,6 +1276,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
                 <ProjectFamilyLabelText label={projectLabel} className="min-w-0 truncate font-medium" />
               </>
             )}
+            {/* The project's name gives way, never this. */}
+            {alone && <LandingMark task={task} className={`shrink-0 text-compact! leading-4 font-normal! md:text-mini! ${showProject && !unassigned ? 'ml-1.5' : ''}`} />}
             {/* Il `#` NON sta più qui. Nell'eyebrow leggeva come una proprietà
                 del PROGETTO — «topics-app #» — mentre è l'identità di QUESTA
                 card, e chi lo copia lo copia per parlare del task. Adesso apre
@@ -1955,7 +1960,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           and closes with the measure of whoever is working it. The row is
           always there, because the last update always is: no state hides it. */}
       <div className={`${titleOnly ? 'hidden' : compact ? 'mt-1' : 'mt-1.5'} flex flex-wrap items-center gap-1.5 empty:hidden`} data-testid="card-foot">
-        <LandingMark task={task} />
         {/* The live chip's pulse dot already says "working": while it ticks,
             the 'al lavoro' state chip is redundant — one chip, not two. */}
         {awaiting ? (

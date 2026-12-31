@@ -699,6 +699,8 @@ export interface UpdateTaskPatch {
   humanAsk?: string | null;
   /** The answers of a `humanAsk` that is a choice; sent in the same call, replaced with it. */
   humanAskOptions?: string[] | null;
+  /** «Only free words can answer it»: read by the patch reader, never written. */
+  humanAskOpen?: boolean;
   /**
    * The class the question is asked under (`shared/ask-class.ts`). Without one
    * the class is `system` when the server wrote the question, none otherwise.

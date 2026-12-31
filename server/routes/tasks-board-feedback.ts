@@ -4,6 +4,7 @@
  * unchanged; the two routes stay two handlers so the router keeps asking them
  * at the places they were matched.
  */
+import { unansweredCommentRefusal } from "../services/tasks/ask-options";
 import { refuseArchived } from "./tasks-archived";
 import { isLandedWork, pressedADeadQuickReply } from "../../shared/board";
 import { landedOnMain } from "./tasks-ci-phase";
@@ -466,6 +467,9 @@ export function createBoardFeedbackRoutes(deps: BoardFeedbackRouteDeps) {
           // On 13/12 an "ok" on server-only cards (2e686774, f7778c9f) sent them back to in_progress.
           if (!sightOkWanted && got?.task.status === "review") sightOkWanted = "plain yes";
         }
+        // An agent that comes through the board's door is held to the same rule as one in its own session.
+        const unanswered = commentAuthor !== PERSON_SIGNER ? unansweredCommentRefusal(body?.content, body?.forPerson, body?.options, body?.openQuestion) : null;
+        if (unanswered) return json({ error: unanswered, code: "ask_without_answers" }, 400);
         const comment = svc.addComment({
           taskId: bComments.taskId, author: commentAuthor, content: body?.content,
           mentions: Array.isArray(body?.mentions) ? body.mentions : undefined,

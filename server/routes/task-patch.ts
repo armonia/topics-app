@@ -22,7 +22,7 @@ import { TASK_STATUSES } from "../../shared/board";
 import { ASK_CLASSES, askClassRefusal, parseAskClass, restartAskRefusal, type AskClass } from "../../shared/ask-class";
 import type { UpdateTaskPatch } from "../services/tasks";
 import { parseRequires } from "../services/machine-capabilities";
-import { askOptionsRefusal } from "../services/tasks/ask-options";
+import { askOptionsRefusal, unansweredAskRefusal } from "../services/tasks/ask-options";
 
 /**
  * I DOMINI CHIUSI, detti a parole, in un posto solo.
@@ -230,6 +230,8 @@ const HUMAN_FIELDS: Record<string, FieldSpec> = {
   human_ask_class: { to: "humanAskClass", read: asAskClassOrNull },
   humanAskOptions: { to: "humanAskOptions", read: asOptionListOrNull },
   human_ask_options: { to: "humanAskOptions", read: asOptionListOrNull },
+  humanAskOpen: { to: "humanAskOpen", read: asBoolean },
+  human_ask_open: { to: "humanAskOpen", read: asBoolean },
 };
 
 /**
@@ -267,6 +269,8 @@ const AGENT_FIELDS: Record<string, FieldSpec> = {
   human_ask_class: { to: "humanAskClass", read: asAskClassOrNull },
   humanAskOptions: { to: "humanAskOptions", read: asOptionListOrNull },
   human_ask_options: { to: "humanAskOptions", read: asOptionListOrNull },
+  humanAskOpen: { to: "humanAskOpen", read: asBoolean },
+  human_ask_open: { to: "humanAskOpen", read: asBoolean },
   // The one exception to the narrower agent surface above: a future step is a
   // card wired with `blockedByTaskId`, never a promise in a comment
   // (`buildKickoff`, docs/board-protocol.md). Without this an agent could
@@ -351,6 +355,11 @@ export function parseTaskPatch(
   if (restartAsk) errors.push({ field: "human_ask", reason: restartAsk });
   const badOptions = askOptionsRefusal(patch.humanAskOptions as string[] | null | undefined, patch.humanAsk as string | null | undefined);
   if (badOptions) errors.push({ field: "human_ask_options", reason: badOptions });
+  // A person writing a question on the board is asking themselves or an agent: only an agent's is held to it.
+  const unanswered = scope === "agent" ? unansweredAskRefusal(patch.humanAsk, patch.humanAskClass, patch.humanAskOptions, patch.humanAskOpen) : null;
+  if (unanswered) errors.push({ field: "human_ask_options", reason: unanswered });
+  // A declaration to this reader, not a fact about the card.
+  delete patch.humanAskOpen;
   if (errors.length) return { ok: false, errors };
   return { ok: true, patch: patch as UpdateTaskPatch };
 }

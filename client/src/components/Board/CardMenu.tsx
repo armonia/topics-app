@@ -28,7 +28,7 @@ import { taskActionWord, type TaskActionId } from './taskActionWords';
 import { PRIORITY_DOT, priorityLabel, PRIORITY_ORDER, type LiveUsage, type OpenTask } from './constants';
 import { taskCopyText } from './format';
 import '../../lib/i18n-card-words';
-import { AUTO_MERGE_INTENT_VALUES } from '../../../../shared/step-owners';
+import { landingChoices } from './landingChoices';
 
 /** Where the right-click menu opens; `includePeek` adds the session preview (touch long press). */
 export type CardMenuAnchor = { x: number; y: number; includePeek?: boolean };
@@ -177,7 +177,7 @@ export function CardMenu({ task, live, archived = false, sessionState, menu, set
               </SubmenuItem>
               {task.status !== 'done' && (
                 <SubmenuItem label={tr('board.landing.menu')} icon={GitMerge} testId="card-menu-landing" rowClassName={LEVEL_ROW}>
-                  {AUTO_MERGE_INTENT_VALUES.map((v) => <span key={v} className="contents">{row(null, tr(`board.task.autoMerge.${v}`), () => void patch({ autoMergeIntent: v }, tr('board.landing.menu')), { checked: (task.autoMergeIntent ?? 'board') === v, title: tr(`board.task.autoMerge.${v}Title`), testId: `card-menu-landing-${v}` })}</span>)}
+                  {landingChoices(task, tr).map((c) => <span key={c.value} className="contents">{row(null, c.label, () => void patch({ autoMergeIntent: c.value }, tr('board.landing.menu')), { checked: c.checked, testId: `card-menu-landing-${c.value}` })}</span>)}
                 </SubmenuItem>
               )}
               <SubmenuItem label={tr('board.task.priority')} icon={Flag} testId="card-menu-priority" rowClassName={LEVEL_ROW}>

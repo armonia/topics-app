@@ -192,7 +192,7 @@ describe("a delivery that needs no one lands itself", () => {
   }, 30_000);
 
   test("a human_ask on the delivery keeps it in review", async () => {
-    const d = await deliver({}, { human_ask: "guarda il testo del messaggio ai canali" });
+    const d = await deliver({}, { human_ask: "guarda il testo del messaggio ai canali", human_ask_options: ["Va bene", "Da correggere"] });
     expect(merges).toEqual([]);
     expect(d.read().task.status).toBe("review");
   }, 30_000);

@@ -8,7 +8,7 @@
  */
 import { recommendedFirst } from '../../lib/recommendedAnswer';
 import { isPreviewablePath } from '../../../../shared/media-kind';
-import { parseQuestionBlocks } from '../../../../shared/board';
+import { CARRIED_QUESTION_OPENINGS, parseQuestionBlocks } from '../../../../shared/board';
 import type { OpenQuestion } from '../../../../shared/open-questions';
 import { readRecommendation } from '../Chat/questionAnswers';
 import { askClassLine, askClassOfText } from '../../../../shared/ask-class';
@@ -35,14 +35,12 @@ export interface AskStep {
   pictures: string[];
 }
 
-/** What the server writes in front of a question it carries to the thread. */
-const OPENINGS = ["Domanda a meta' turno:", 'Una sessione di lavoro di questo task chiede:']; // allow-italian: matched against server text
 const PICTURES_TAIL = /\s*Immagini: ((?:.+? = n\. \d+)(?:, .+? = n\. \d+)*)\s*$/; // allow-italian: matched against server text
 
 /** The question without what the server wrote around it, and what those lines said. */
 export function readRoutedQuestion(text: string): { question: string; askClass: string | null; pictureOf: ReadonlyMap<string, number> } {
   let rest = text.trim();
-  const opening = OPENINGS.find((o) => rest.startsWith(o));
+  const opening = CARRIED_QUESTION_OPENINGS.find((o) => rest.startsWith(o));
   if (opening) rest = rest.slice(opening.length).trim();
   const askClass = askClassOfText(rest);
   if (askClass) rest = rest.slice(0, -askClassLine(askClass).length).trimEnd();
@@ -95,9 +93,6 @@ export function stoppedQuestion(comment: { content: string } | null, detail: str
   const block = comment ? parseQuestionBlocks(comment.content)[0] : undefined;
   return readRoutedQuestion(block?.question ?? detail ?? '').question || null;
 }
-
-/** «Consigliata: sì»: the asker saying, in the convention agents write, that a yes answers it. */
-export const declaresYes = (question: string): boolean => /\b(?:consiglio|consigliat[oa]|recommended)\s*:?\s*(?:s[iì]|yes)(?![\p{L}])/iu.test(question);
 
 /** A `human_ask` that came with its answers: the delivery said them, so nothing is read out of its text. */
 export const readHumanAsk = (question: string, options: readonly string[], humanAskClass?: string | null): AskStep[] => [{

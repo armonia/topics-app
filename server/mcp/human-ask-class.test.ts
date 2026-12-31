@@ -75,7 +75,7 @@ describe("human_ask class", () => {
 
   test("with reserved classes an ask with a valid class goes through and the class is stored with it", async () => {
     updateAppSettings({ reservedAskClasses: JSON.stringify(["money"]) });
-    await viaTool({ human_ask: "Il piano costa 20 euro: lo attivo?", human_ask_class: "money" });
+    await viaTool({ human_ask: "Il piano costa 20 euro: lo attivo?", human_ask_class: "money", human_ask_options: ["Sì", "No"] });
     expect(stored()).toEqual({ human_ask: "Il piano costa 20 euro: lo attivo?", human_ask_class: "money" });
   });
 

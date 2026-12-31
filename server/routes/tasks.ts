@@ -20,6 +20,7 @@
 import { createLedger } from "../services/reconciler/ledger";
 import { existsSync } from "node:fs";
 import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../lib/wait-after-failed-land";
+import { unansweredCommentRefusal } from "../services/tasks/ask-options";
 import { basename } from "node:path";
 import { homedir } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
@@ -1423,6 +1424,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           code: "media_path_not_allowed",
         }, 400);
       }
+      const unanswered = unansweredCommentRefusal(body?.content, body?.forPerson, body?.options, body?.openQuestion);
+      if (unanswered) return json({ error: unanswered, code: "ask_without_answers" }, 400);
       try {
         const comment = svc.addComment({
           taskId: commentsRoute.taskId,

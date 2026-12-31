@@ -39,7 +39,7 @@ export async function callListTasks(
 
 export async function callUpdateTask(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; human_ask_class?: unknown; human_ask_options?: unknown; bar?: unknown; source?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; requires?: unknown },
+  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; human_ask_class?: unknown; human_ask_options?: unknown; human_ask_open?: unknown; bar?: unknown; source?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; requires?: unknown },
   fetchImpl: typeof fetch = fetch,
   /** How long this request may wait for a verdict; tests shorten it. */
   opts: { legMs?: number } = {},
@@ -93,6 +93,7 @@ export async function callUpdateTask(
   if (typeof toolArgs.human_ask === "string") patch.humanAsk = toolArgs.human_ask;
   if (typeof toolArgs.human_ask_class === "string") patch.human_ask_class = toolArgs.human_ask_class;
   if (Array.isArray(toolArgs.human_ask_options)) patch.human_ask_options = toolArgs.human_ask_options;
+  if (toolArgs.human_ask_open === true) patch.human_ask_open = true;
   // Same wiring, same reason, as `callCreateTask`: a future step is a card
   // with this field set, never a promise in a comment.
   const blockedBy = typeof toolArgs.blockedByTaskId === "string" ? toolArgs.blockedByTaskId
@@ -372,7 +373,7 @@ export async function callLabelTask(
 
 export async function callCommentTask(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; content?: unknown; mentions?: unknown; options?: unknown; media?: unknown; for_person?: unknown },
+  toolArgs: { task_id?: unknown; content?: unknown; mentions?: unknown; options?: unknown; media?: unknown; for_person?: unknown; open_question?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   if (typeof toolArgs?.task_id !== "string" || !toolArgs.task_id) {
@@ -384,6 +385,7 @@ export async function callCommentTask(
   const reqBody: Record<string, unknown> = { content: toolArgs.content };
   if (Array.isArray(toolArgs.mentions)) reqBody.mentions = toolArgs.mentions;
   if (toolArgs.for_person === true) reqBody.forPerson = true;
+  if (toolArgs.open_question === true) reqBody.openQuestion = true;
   if (Array.isArray(toolArgs.media)) {
     const media = toolArgs.media.filter((m): m is string => typeof m === "string" && m.startsWith("/"));
     if (media.length > 0) reqBody.media = media;
@@ -501,7 +503,7 @@ export async function callCreateGlobalTask(
 
 export async function callUpdateGlobalTask(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; text?: unknown; description?: unknown; summary?: unknown; human_ask?: unknown; human_ask_class?: unknown; human_ask_options?: unknown; bar?: unknown; source?: unknown },
+  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; text?: unknown; description?: unknown; summary?: unknown; human_ask?: unknown; human_ask_class?: unknown; human_ask_options?: unknown; human_ask_open?: unknown; bar?: unknown; source?: unknown },
   fetchImpl: typeof fetch = fetch,
   opts: { legMs?: number } = {},
 ): Promise<string> {
@@ -522,6 +524,7 @@ export async function callUpdateGlobalTask(
     ...(typeof toolArgs.human_ask === "string" ? { human_ask: toolArgs.human_ask } : {}),
     ...(typeof toolArgs.human_ask_class === "string" ? { human_ask_class: toolArgs.human_ask_class } : {}),
     ...(Array.isArray(toolArgs.human_ask_options) ? { human_ask_options: toolArgs.human_ask_options } : {}),
+    ...(toolArgs.human_ask_open === true ? { human_ask_open: true } : {}),
     ...(typeof toolArgs.bar === "string" ? { bar: toolArgs.bar } : {}),
     ...(typeof toolArgs.source === "string" ? { source: toolArgs.source } : {}),
   };

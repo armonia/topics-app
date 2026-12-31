@@ -463,7 +463,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     if (noDelivery) return noDelivery;
     const unexpected = rejectUnexpectedGlobalFields(
       body,
-      ["status", "priority", "assignee", "text", "description", "summary", "legMs", "stage", "human_ask", "humanAsk", "human_ask_class", "humanAskClass", "human_ask_options", "humanAskOptions", "bar", "source", "createdSource", "created_source"],
+      ["status", "priority", "assignee", "text", "description", "summary", "legMs", "stage", "human_ask", "humanAsk", "human_ask_class", "humanAskClass", "human_ask_options", "humanAskOptions", "human_ask_open", "humanAskOpen", "bar", "source", "createdSource", "created_source"],
     );
     if (unexpected) return unexpected;
     // `legMs` is transport for the review-check polling loop, not a persisted

@@ -21,7 +21,7 @@ import { isDeliverySheetPath, isPreviewablePath } from '../../../../shared/media
 import { isAgentWorking } from '../../../../shared/board-base';
 import type { OpenQuestion } from '../../../../shared/open-questions';
 import type { CardAnswer } from './AnswerButtons';
-import { declaresYes, readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, type AskOption } from './cardAsk';
+import { readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, type AskOption } from './cardAsk';
 import { choiceOfOption, reviewDecisions, usableQuestionOptions, type TaskChoice } from './taskChoices';
 import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord } from './taskActionWords';
@@ -165,15 +165,14 @@ export function useCardDecision(task: BoardTask, around: Around) {
         free(tr('board.review.other')),
       ];
     }
-    // A QUESTION IS ANSWERED, NOT APPROVED: without its own answers, «Reply» leads unless the asker said a yes does it.
-    const replyFirst = decisions.correctFirst || (openQuestion && !declaresYes(asked));
-    const back = { ...free(tr(openQuestion ? 'board.review.reply' : 'board.review.sendBack'), 'correct'), recommended: replyFirst };
+    // GREEN IS THE ASKER'S OWN PICK: a question that came without answers has none, so neither button of it is filled.
+    const back = { ...free(tr(openQuestion ? 'board.review.reply' : 'board.review.sendBack'), 'correct'), recommended: !openQuestion && decisions.correctFirst };
     if (!decisions.approve || task.status !== 'review') return [back];
     const approve: CardAnswer = {
-      id: 'approve', label: decisions.approve.label, title: decisions.approve.title, testId: 'task-choice-accept', recommended: !replyFirst,
+      id: 'approve', label: decisions.approve.label, title: decisions.approve.title, testId: 'task-choice-accept', recommended: !openQuestion && !decisions.correctFirst,
       onPick: () => act(decisions.approve!, tr('board.review.approved'), goesIn, true),
     };
-    return replyFirst ? [back, approve] : [approve, back];
+    return decisions.correctFirst ? [back, approve] : [approve, back];
   })();
 
   /** Is there a yes here that a plain Enter must not give? Words being written are an answer or a send-back, never a yes. */

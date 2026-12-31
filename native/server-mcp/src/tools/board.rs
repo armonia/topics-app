@@ -117,6 +117,7 @@ impl Bridge {
         copy(&mut patch, args, "human_ask", "humanAsk", is_text);
         copy(&mut patch, args, "human_ask_class", "human_ask_class", is_text);
         copy(&mut patch, args, "human_ask_options", "human_ask_options", Value::is_array);
+        copy(&mut patch, args, "human_ask_open", "human_ask_open", |v| v == &Value::Bool(true));
         copy(&mut patch, args, "blockedByTaskIds", "blockedByTaskIds", Value::is_array);
         if let Some(by) = blocked_by(args) {
             patch.insert("blockedByTaskId".into(), if by.is_empty() { Value::Null } else { json!(by) });
@@ -383,6 +384,9 @@ impl Bridge {
         if js::field(args, "for_person") == Some(&Value::Bool(true)) {
             body.insert("forPerson".into(), json!(true));
         }
+        if js::field(args, "open_question") == Some(&Value::Bool(true)) {
+            body.insert("openQuestion".into(), json!(true));
+        }
         let media: Vec<&str> = js::array(args, "media").into_iter().flatten().filter_map(Value::as_str).filter(|m| m.starts_with('/')).collect();
         if !media.is_empty() {
             body.insert("media".into(), json!(media));
@@ -455,6 +459,7 @@ impl Bridge {
             copy(&mut allowed, args, key, key, is_text);
         }
         copy(&mut allowed, args, "human_ask_options", "human_ask_options", Value::is_array);
+        copy(&mut allowed, args, "human_ask_open", "human_ask_open", |v| v == &Value::Bool(true));
         for key in ["bar", "source"] {
             copy(&mut allowed, args, key, key, is_text);
         }

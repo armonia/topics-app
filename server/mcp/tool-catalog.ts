@@ -15,8 +15,10 @@ const HUMAN_ASK_OPTIONS_SCHEMA = {
   type: "array",
   items: { type: "string" },
   description:
-    'When `human_ask` is a choice, its answers: the card draws one button for each, and the person decides there. 2 to 6 short answers, your pick FIRST and ending with " (consigliata)" (" (recommended)" in English); a few words of why may precede it in brackets. Each answer says what will happen, so it reads on its own. Send it in the same call as `human_ask`; leave it out for an open question.',
+    'When `human_ask` is a choice, its answers: the card draws one button for each, and the person decides there. 2 to 6 short answers, your pick FIRST and ending with " (consigliata)" (" (recommended)" in English); a few words of why may precede it in brackets. Each answer says what will happen, so it reads on its own. Send it in the same call as `human_ask`. A question for a person is refused without them, unless `human_ask_open` says only free words can answer it.',
 } as const;
+
+const HUMAN_ASK_OPEN_SCHEMA = { type: "boolean", description: "The `human_ask` cannot be a choice: only free words answer it, so it comes without `human_ask_options`." } as const;
 import { SHOW_VIEW_TOOL } from "./view-tools";
 import { PHONE_TEST_TOOL } from "./phone-tools";
 import { CLOSE_STATE_TOOLS } from "./close-state-tools";
@@ -433,6 +435,7 @@ export const TOOLS = [
         },
         human_ask_class: HUMAN_ASK_CLASS_SCHEMA,
         human_ask_options: HUMAN_ASK_OPTIONS_SCHEMA,
+        human_ask_open: HUMAN_ASK_OPEN_SCHEMA,
         blocked_by_task_id: { type: "string", description: "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too." },
         requires: { type: "array", items: { type: "string" }, description: "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure." },
       },
@@ -503,7 +506,8 @@ export const TOOLS = [
         options: { type: "array", items: { type: "string" }, description: `Answer choices for a human decision (renders quick-reply buttons on the board card). Omit for a plain comment. ${RECOMMENDED_OPTION_RULE}` },
         media: { type: "array", items: { type: "string" }, description: "Absolute file paths to attach (screenshots, artifacts you produced) — rendered inline on the board." },
         mentions: { type: "array", items: { type: "string" }, description: "Optional @-mentions." },
-        for_person: { type: "boolean", description: "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»." },
+        for_person: { type: "boolean", description: "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». One that ends by asking them something is refused without `options`, unless `open_question` is true." },
+        open_question: { type: "boolean", description: "The question in this comment cannot be a choice: only free words answer it, so it comes without `options`." },
       },
       required: ["task_id", "content"],
     },
@@ -592,6 +596,7 @@ export const TOOLS = [
         },
         human_ask_class: HUMAN_ASK_CLASS_SCHEMA,
         human_ask_options: HUMAN_ASK_OPTIONS_SCHEMA,
+        human_ask_open: HUMAN_ASK_OPEN_SCHEMA,
         bar: { type: "string", description: "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete." },
         source: { type: "string", description: "Where the card comes from (the session or channel opening it); add it to a card that was flagged incomplete." },
       },
