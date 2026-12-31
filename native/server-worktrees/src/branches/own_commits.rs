@@ -6,6 +6,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::base_ref::unrelated_origin;
 use super::support::{count_of, git_with_stdin, lines};
 use crate::api::{git, GitResult};
 use crate::cleanup::RESIDUE_SUBJECT;
@@ -39,7 +40,8 @@ fn ref_name(name: &str) -> String {
 }
 
 pub fn resolve_main_ref(repo: &Path) -> &'static str {
-    if git(repo, &["rev-parse", "--verify", "--quiet", "origin/main^{commit}"]).ok() { "origin/main" } else { "main" }
+    let published = git(repo, &["rev-parse", "--verify", "--quiet", "origin/main^{commit}"]).ok();
+    if published && !unrelated_origin(repo, "main") { "origin/main" } else { "main" }
 }
 
 /// Is `commit` in the history of `reference`? `None` when git cannot tell.
