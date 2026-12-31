@@ -12,10 +12,10 @@ describe('ownTints', () => {
   });
 
   test('from the id: the same whatever the order, while the box has a colour for each', () => {
-    const five = rows(5);
-    const tints = ownTints(five);
-    expect(new Set(tints.values()).size).toBe(5);
-    expect([...ownTints([...five].reverse())].sort()).toEqual([...tints].sort());
+    const four = rows(4);
+    const tints = ownTints(four);
+    expect(new Set(tints.values()).size).toBe(4);
+    expect([...ownTints([...four].reverse())].sort()).toEqual([...tints].sort());
   });
 
   test('two side by side are never alike, nor one and what holds it, in any order', () => {

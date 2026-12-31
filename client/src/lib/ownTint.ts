@@ -7,7 +7,8 @@
  */
 import { hueOf } from './islandTint';
 
-export const OWN_TINTS = ['#84cc16', '#16a34a', '#14b8a6', '#8b5cf6', '#d946ef'] as const;
+/** Four, so pale that a fifth between two of them read as one of the two. Between a neighbour on each side and the box around, one is always left. */
+export const OWN_TINTS = ['#84cc16', '#10b981', '#8b5cf6', '#d946ef'] as const;
 
 export interface Tintable {
   id: string;
@@ -54,7 +55,7 @@ export function ownTints(roots: readonly Tintable[]): Map<string, string> {
       const next = rows[i + 1];
       const after = next && (next.picked ?? first.get(next.id));
       let mine = row.picked ?? first.get(row.id)!;
-      if (!row.picked && alike(mine, before)) {
+      if (!row.picked && (alike(mine, before) || alike(mine, next?.picked))) {
         const free = wishes(row.id).filter((c) => !alike(c, before) && !alike(c, around));
         mine = free.find((c) => !alike(c, after)) ?? free[0] ?? mine;
       }
