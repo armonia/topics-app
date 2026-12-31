@@ -12,6 +12,7 @@ import { attentionOf, rollupAttention, type AttentionRows, type SubjectAttention
 import { useQuestionsByChat } from '../../state/chatQuestions';
 import { useBoardTasks } from '../../lib/boardTasksStore';
 import { boardIdForPath } from '../../lib/board';
+import { cardWorkKind } from '../../lib/boardTabCounts';
 import { topicSubject } from '../../../../shared/attention';
 import type { Topic, TerminalSessionInfo } from '../../types';
 import type { FolderCounts } from './SidebarFolders';
@@ -71,7 +72,7 @@ export function useSidebarFolderRows(
     const cardsWaiting = boards.size ? askedOf(boardLitCards(attention, tasks, [...boards]).map((c) => c.attention)) : 0;
     const totals = totalsOf(inside);
     const beyond = cardsBeyond(totals.cards, boards);
-    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length + beyond.open, cardsWaiting: cardsWaiting + beyond.waiting, lastActivity, totals };
+    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length + beyond.open, cardsWaiting: cardsWaiting + beyond.waiting, cardsWorking: open.filter((t) => cardWorkKind(t) === 'working').length + beyond.working, lastActivity, totals };
   }, [topics, terminalSessions, attention, questions, tasks, totalsOf]);
 
   return { ...rows, countsOf };

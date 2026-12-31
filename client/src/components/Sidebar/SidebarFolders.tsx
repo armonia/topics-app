@@ -21,7 +21,7 @@ import { DisclosureBody } from '../Chat/DisclosureBody';
 import { FolderGlyph } from './FolderGlyph';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { sidebarRowCard, rowIndent, ROW_CARD, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_HEAD, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL } from '../../lib/selectionStyles';
-import { rowState } from '../../lib/rowState';
+import { fillsRow, rowState } from '../../lib/rowState';
 import { openChatWithQuestions } from '../../state/chatQuestions';
 import type { AttentionTier } from '../../types';
 import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
@@ -49,6 +49,7 @@ export interface FolderCounts {
   /** Open cards on the boards of the projects inside, and those that wait for the person. */
   cards: number;
   cardsWaiting: number;
+  cardsWorking: number;
   lastActivity: number;
   /** The rows inside, summed. */
   totals: RowTotals;
@@ -97,8 +98,8 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
     // Open, the chats that ask are rows of their own.
     ...(asked && !open ? [asked] : []),
     ...totalSegments(tr, counts.totals, 'folder', {
-      id: 'cards', icon: Kanban, n: counts.cards, urgent: counts.cardsWaiting > 0, testId: 'folder-board',
-      label: counts.cardsWaiting > 0 ? `${tr('rowState.cardsWait', { n: counts.cardsWaiting })} · ${all}` : all,
+      id: 'cards', icon: Kanban, n: counts.cards, split: { waiting: counts.cardsWaiting, working: counts.cardsWorking }, urgent: counts.cardsWaiting > 0, working: counts.cardsWorking > 0, testId: 'folder-board',
+      label: [all, counts.cardsWaiting > 0 && tr('attention.board.waiting', { n: counts.cardsWaiting }), counts.cardsWorking > 0 && tr('board.counts.working', { n: counts.cardsWorking })].filter(Boolean).join(' · '),
     }, { onPress: toggle, expanded: open }),
   ];
 
@@ -153,7 +154,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
           />
           {/* The empty stretch between the name and the counts answers like the name, and keeps the same air as on a project. */}
           <span aria-hidden="true" className="flex-1 self-stretch min-w-2 -mx-2" onClick={toggle} />
-          <RowCounts segments={segments} name={folder.name} lead={16} whole quiet={open} />
+          <RowCounts segments={segments} name={folder.name} lead={16} whole quiet={open} yields={atWork > 0 && fillsRow(state)} />
           <RowEnd state={state} last={counts.lastActivity || null} plain={open} />
         </div>
 

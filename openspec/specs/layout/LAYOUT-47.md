@@ -13,7 +13,8 @@ con pillole finisce con l'ultima, una senza finisce col suo orario, e le due cos
 col dito, la sola riga davanti, che tiene il suo cerchio in fondo.
 
 DUE RIGHE DI TESTO SHALL averle solo chi chiede, chi ha una novità, chi è in errore e chi Topics tiene fermo: tutte le
-altre SHALL stare su una, e che un lavoro è in corso lo dicono i puntini. L'ALTEZZA SHALL essere una sola per
+altre SHALL stare su una, e che un lavoro è in corso lo dicono i puntini e la linea del tempo sul bordo basso, che non è
+una riga di testo e non cambia l'altezza (KANBAN-WORK-METER-02). L'ALTEZZA SHALL essere una sola per
 ogni riga (cartella, progetto, chat, terminale, pagina), con una riga di testo o con due: 32 px col mouse e 40 col dito.
 Una tessera fissata in forma di riga è alta uguale, 44 col dito; la freccia di un progetto risponde comunque su 44. A 390x844 la scena di prova SHALL
 mostrare almeno sedici righe intere sopra la barra.
@@ -29,7 +30,10 @@ hanno qualcosa per la persona, una ciascuna, comprese quelle con una domanda fis
 I conti di una riga (domande, server accesi, agenti fuori da Topics, sotto-agenti, pagine, card) SHALL stare
 ognuno nella sua pillola con l'icona, tutte alte uguali, sempre in quest'ordine: le card in fondo, prima di loro le
 pagine, prima ancora i sotto-agenti, così la stessa icona cade sulla stessa verticale. Il numero dello stato SHALL essere una
-pillola piena. Le card SHALL essere tutte quelle aperte; quante aspettano la persona lo dice il suggerimento. La seconda
+pillola piena. Le card SHALL essere tutte quelle aperte; quante aspettano la persona lo dice il suggerimento. Su un progetto e
+su una cartella la pillola delle card SHALL dire gli stati al posto del totale, con al più due numeri divisi da un filo: prima quante
+aspettano la persona (ambra), poi quante lavorano (azzurro), come il tasto Board; il totale e ogni stato stanno nel suggerimento. Se
+nessuna aspetta e nessuna lavora SHALL dire il totale. Su una riga colorata i due numeri hanno l'inchiostro della riga. La seconda
 riga SHALL dire cosa chiede («Ti chiede: …»), cosa è andato male («Errore: …») o il messaggio da leggere.
 
 I TOTALI SUI PADRI. Una cartella, un progetto e una chat con altre sotto SHALL dire la somma di ciò che contengono, a
@@ -39,13 +43,19 @@ nessuna chat ha aperto. Quante righe lavorano, il padre compreso se lavora, SHAL
 Se c'è anche qualcosa per la persona, prima il suo numero colorato, poi i puntini, più quieti. Aperto, il padre SHALL
 essere più quieto delle sue righe, con un contrasto di almeno 4,5:1. I totali SHALL partire dalle righe disegnate, mai da tutte le chat.
 
-IL NOME VINCE. Quando non ci sta tutto, SHALL uscire prima l'orario, poi i puntini che seguono un numero colorato, poi le
-pillole una alla volta: gli agenti fuori da Topics, i server, i sotto-agenti, le pagine. Il nome di una chat SHALL tenere comunque le
+IL NOME VINCE, E CHI LAVORA SI LEGGE SEMPRE. Su una riga stretta SHALL restare il nome, il segno dello stato, i puntini con
+quante righe lavorano, e le card che aspettano la persona. Il resto SHALL uscire uno alla volta, intero, in quest'ordine: gli agenti
+fuori da Topics e i server, il secondo numero delle card (chi lavora), le pagine, i sotto-agenti; l'orario, che c'è solo senza
+pillole, esce prima del nome. Se nessuna card aspetta la persona, il loro totale esce prima che i puntini tolgano una lettera al
+nome di un progetto o di una cartella. Il nome di una chat SHALL tenere comunque le
 sue prime sedici lettere; quello di un progetto o di una cartella SHALL restare intero (LAYOUT-46). Una pillola resta sempre, le
 domande se ci sono, se no le card, e il suo suggerimento le dice tutte. Decide il CSS, senza misure in JavaScript.
 
 Col mouse i comandi SHALL comparire in fondo alla riga, al posto dell'orario o dell'ultima pillola, senza spostare niente (LAYOUT-46). Col
-dito NON SHALL essere in vista su una riga a riposo: stanno nel menu della pressione lunga, che comprende «Chiudi».
+dito NON SHALL essere in vista su una riga a riposo, e nemmeno sulle porte Agenti e Board: stanno nel menu della pressione
+lunga, che comprende «Chiudi». Durante il conto alla rovescia il cerchio SHALL tornare, per annullare.
+
+UN RAGGIO SOLO. Le schede della colonna e i riquadri delle sezioni nella barra del progetto SHALL avere lo stesso raggio, 8 px.
 
 #### Scenario: una riga ferma e una che ha bisogno di te
 - **GIVEN** una chat ferma, una che ha fatto una domanda, una al lavoro, una finita male e una finita da leggere
@@ -59,6 +69,13 @@ dito NON SHALL essere in vista su una riga a riposo: stanno nel menu della press
 - **GIVEN** una chat dal nome lungo con sotto-agenti, card e pagine, a 256 px
 - **THEN** si leggono almeno sedici lettere del nome, l'orario è uscito, e resta intera la pillola che resta sempre
 - **AND** il suo suggerimento dice tutti i conti
+
+#### Scenario: la board di un progetto in una pillola
+- **GIVEN** un progetto con dodici card che aspettano la persona, tre al lavoro e altre in coda
+- **THEN** la sua pillola dice 12 e 3, in quest'ordine e coi due colori, e il suggerimento dice il totale e ogni stato
+- **WHEN** il nome ha bisogno di quel posto
+- **THEN** esce il secondo numero, intero, poi le pagine e i sotto-agenti, e il nome non perde una lettera
+- **AND** i puntini con quante righe lavorano restano
 
 #### Scenario: il padre è la somma delle sue righe
 - **GIVEN** una cartella con due progetti, uno con chat al lavoro, sotto-agenti, card e pagine a più livelli

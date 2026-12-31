@@ -31,6 +31,7 @@ import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { expectOnNameLine, placeOfChip } from "./helpers/board-chip";
 import { waitForLayoutSettled } from "./helpers/layout";
+import { AA_TESTO, paintedContrast } from "./helpers/contrast";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
@@ -287,7 +288,9 @@ test.describe("sidebar: an open project is one card", () => {
       // without, on the name's line, and out from under the hover commands.
       const boardChip = page.getByTestId(`project-board-${OPEN}`);
       // This project has cards awaiting you, one in work and two queued: the row carries them all, its label each state.
-      await expect(boardChip.locator("[data-count]")).toHaveAttribute("data-count", String(REVIEW_CARDS + 3), { timeout: 20_000 });
+      await expect(boardChip).toHaveAttribute("data-total", String(REVIEW_CARDS + 3), { timeout: 20_000 });
+      // It says who waits for you, then who works; the sum is in its label.
+      expect(await boardChip.locator("[data-count]").evaluateAll((l) => l.map((n) => [(n as HTMLElement).dataset.kind, n.textContent]))).toEqual([["wait", String(REVIEW_CARDS)], ["working", "1"]]);
       await expect(boardChip).toHaveAttribute("data-urgent", "true");
       await expect(boardChip).toHaveAccessibleName(/1/);
       if (!vp.touch) await projectRow(page, OPEN).hover();
@@ -316,6 +319,8 @@ test.describe("sidebar: an open project is one card", () => {
       test.info().annotations.push({ type: "nav", description: JSON.stringify(nav) });
       expect(nav.map((n) => n.id).sort(), "both nav tiles drawn").toEqual(["sidebar-agents", "sidebar-board-generale"]);
       expect(new Set(nav.map((n) => n.top)).size, `nav tiles on one line: ${JSON.stringify(nav)}`).toBe(1);
+      // On a phone one step under the edge, or under the clock (MOBILE-CHROME-07).
+      if (vp.width < 768) expect(await page.getByTestId("sidebar-agents").evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(vp.sat + 6, 0);
       // One line of glyph and name: 44 under a finger, 32 with a mouse.
       for (const n of nav) expect(Math.min(n.w, n.h), `${n.id} is ${n.w.toFixed(0)}x${n.h.toFixed(0)}`).toBeGreaterThanOrEqual(vp.touch ? 43.5 : 31.5);
       for (const n of nav) {
@@ -511,7 +516,7 @@ test.describe("sidebar: an open project is one card", () => {
             circle: (() => {
               const c = el.querySelector<HTMLElement>('[data-testid="row-close-tab"]');
               const r = c && (c.firstElementChild ?? c).getBoundingClientRect();
-              return r ? { from: r.left - t.left, offLine: r.top + r.height / 2 - (g.top + g.height / 2) } : null;
+              return r?.width ? { from: r.left - t.left, offLine: r.top + r.height / 2 - (g.top + g.height / 2) } : null;
             })(),
             labelTop: shown ? label!.getBoundingClientRect().top - t.top : null,
             labelBottom: shown ? t.bottom - label!.getBoundingClientRect().bottom : null,
@@ -520,7 +525,7 @@ test.describe("sidebar: an open project is one card", () => {
             // The closing circle clear of the name (it almost touched «Agenti» at 375).
             circleGap: (() => {
               const c = el.querySelector<HTMLElement>('[data-testid="row-close-tab"]');
-              if (!c || !shown) return null;
+              if (!c?.getClientRects().length || !shown) return null;
               // The visible circle, not its button: the button keeps its full target (44 under a finger).
               const cr = (c.firstElementChild ?? c).getBoundingClientRect();
               const lr = label!.getBoundingClientRect();
@@ -528,7 +533,7 @@ test.describe("sidebar: an open project is one card", () => {
             })(),
             closeTarget: (() => {
               const c = el.querySelector<HTMLElement>('[data-testid="row-close-tab"]')?.getBoundingClientRect();
-              return c ? Math.min(c.width, c.height) : null;
+              return c?.width ? Math.min(c.width, c.height) : null;
             })(),
           };
         }),
@@ -565,12 +570,12 @@ test.describe("sidebar: an open project is one card", () => {
           expect(f.tileRight, `figures inside the tile: ${note}`).toBeGreaterThanOrEqual(0);
         }
         const end = parts[parts.length - 1]![1]!;
-        // Under a finger the circle is always drawn, after everything else; a mouse's one takes the figures' place.
-        if (t.circle && vp.touch) expect(t.circle.from - end, `the closing circle after the figures: ${note}`).toBeGreaterThanOrEqual(1);
-        else expect(Math.abs(t.glyph[0]! - (t.w - end)), `the group in the middle of its tile: ${note}`).toBeLessThanOrEqual(4);
+        // Under a finger there is no circle at rest (it is in the long-press menu); a mouse's one takes the figures' place.
+        expect(Math.abs(t.glyph[0]! - (t.w - end)), `the group in the middle of its tile: ${note}`).toBeLessThanOrEqual(4);
         if (t.circle) expect(Math.abs(t.circle.offLine), `the closing circle on the middle line: ${note}`).toBeLessThanOrEqual(1);
       }
-      expect(tiles.find((t) => t.id === "sidebar-agents")?.circle, "the open Agenti tile has its closing circle").not.toBeNull();
+      if (vp.touch) expect(tiles.map((t) => t.circle), "no empty ring under a finger").toEqual(tiles.map(() => null));
+      else expect(tiles.find((t) => t.id === "sidebar-agents")?.circle, "the open Agenti tile has its closing circle").not.toBeNull();
       if (!vp.touch) {
         // The tooltip says both counts, and a column too narrow for the two keeps only what asks for you.
         const board = page.getByTestId("sidebar-board-generale");
@@ -697,9 +702,9 @@ test.describe("sidebar: an open project is one card", () => {
     });
   }
 
-  // Three numbers of two digits: the row carries their sum, its label says them all, a press or its menu opens the board.
+  // Three numbers of two digits: the pill carries the two that matter, its label says them all, a press or its menu opens the board.
   // Last on purpose: it adds cards to the board the tests above count.
-  test("three two-digit counts: their sum on the row, all of them in its label", async ({ page, request }) => {
+  test("three two-digit counts: who waits and who works on the row, all of them in its label", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
     const board = boardIdFor(paths[OPEN]!);
     for (const status of ["review", "in_progress", "todo"]) {
@@ -724,8 +729,14 @@ test.describe("sidebar: an open project is one card", () => {
       await seedProjectInnerChats(request, paths[OPEN]!, ids[OPEN]!);
       await other.goto(`${E2E_BASE}/?windowChrome=mac`);
       const chip = other.getByTestId(`project-board-${OPEN}`);
-      await expect(chip.locator("[data-count]")).toHaveAttribute("data-count", /^\d{2}$/, { timeout: 20_000 });
-      await expect(chip.locator("[data-count]"), "one number on the row").toHaveCount(1);
+      await expect(chip).toHaveAttribute("data-total", /^\d{2}$/, { timeout: 20_000 });
+      const figures = chip.locator("[data-count]");
+      expect(await figures.evaluateAll((l) => l.map((n) => (n as HTMLElement).dataset.kind)), "one pill, two numbers at most").toEqual(["wait", "working"]);
+      for (const n of await figures.all()) await expect(n).toHaveText(/^\d{2}$/);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await other.emulateMedia({ colorScheme });
+        for (const n of await figures.all()) expect(await paintedContrast(n), `${colorScheme}: ${await n.getAttribute("data-kind")}`).toBeGreaterThanOrEqual(AA_TESTO);
+      }
       await expect.poll(async () => ((await chip.getAttribute("aria-label")) ?? "").match(/\b\d{2}\b/g)?.length, { message: "the sum and every state in the label" }).toBe(4);
       await waitForLayoutSettled(other, '[aria-label="Topics sidebar"]');
       // At rest: under the pointer the end of a long name fades under the «+» (LAYOUT-46).

@@ -2583,8 +2583,9 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
-/* On a phone the two doors stand right under the status bar and right over the first row: their 44px are target, not air. */
-@media (width < 768px) { .sidebar-column > .nav-row { margin-block: -6px -5px; } }
+/* On a phone the two doors stand one step under the status bar, as from the sides, and right over the first row: their 44px
+ * are target, not air. */
+@media (width < 768px) { .sidebar-column > .nav-row { margin-block: 0 -5px; } }
 /* A NAV TILE IS ONE LINE: glyph, name, then its figures, in the order of every row. Three of them do not fit their names
  * on a line: they go back to the glyph, figures beside it, over the name. A narrow column draws only the figure that asks for you; the other is in the tooltip. */
 .nav-tile-glyph { display: contents; }
@@ -2595,12 +2596,14 @@ input[type="range"]::-webkit-slider-thumb {
 @container (width < 230px) { .nav-tile:has(.nav-tile-badge) .nav-tile-side { display: none; } }
 /* Its closing circle stands at the tile's end, on its middle line, with the full finger target. */
 .nav-tile > .row-actions { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); }
-/* Under a finger the circle is always drawn: it has a place of its own after the figure that asks for you. */
+/* Under a finger it is not in sight, as on the rows: an empty ring said nothing. It is in the menu of a long press. Only
+ * its countdown is drawn, which is the way back, in a place of its own after the figure that asks for you. */
 @media (hover: none) {
+  .nav-tile > .row-actions:not([data-pending]) { display: none; }
   .nav-tile > .row-actions { --row-action-box: 44px; }
   .nav-tile > .row-actions button { justify-content: flex-end; padding-right: 6px; }
-  .nav-tile:has(> .row-actions) { padding-right: 30px; }
-  .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-side { display: none; }
+  .nav-tile:has(> .row-actions[data-pending]) { padding-right: 30px; }
+  .nav-tile:has(> .row-actions[data-pending]):has(.nav-tile-badge) .nav-tile-side { display: none; }
 }
 /* With a mouse the circle takes the figures' place. */
 @media (hover: hover) {
@@ -2678,7 +2681,12 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 .row-head > .row-counts > button.row-count:first-child::after { left: 4px; }
 .row-one { height: calc(var(--row-one) + 2 * var(--row-hair, 0px)); }
 /* Two lines of words share the one height: the air between them is what is left of it. */
-.row-words { gap: 2px; }
+.row-words { gap: 2px; position: relative; }
+/* The line of a row at work (`RowLine`): on the row's own lowest pixels, whatever the box of its words, and as wide as the
+ * row's content less the columns before the name. Clear of the pills above it and of the row's edge below. */
+.row-line { position: absolute; left: 0; top: calc(50% + var(--row-one) / 2 - 5px); width: calc(100cqi - var(--leads) * 16px); }
+/* With no estimate: the road alone, on the pixel the line of the others lies on. */
+.row-line-bare { display: block; height: 1px; margin-top: 1.5px; color: var(--text-secondary); opacity: 0.6; background-position-x: -3px; }
 .row-second, .row-second > * { font-size: 11.5px; color: var(--text-secondary); }
 .row-ask-lead { font-weight: 600; color: var(--text); }
 @media (width < 768px) {
@@ -2722,6 +2730,12 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 }
 /* An open row says it again more quietly: its rows, right below, say it themselves. */
 .row-counts[data-quiet] > .row-count { background: var(--fill-chip, color-mix(in srgb, var(--text) 5%, transparent)); color: color-mix(in srgb, var(--text) 80%, transparent); }
+/* A board's pill says two states of its cards: who waits for the person, who works. The second leaves the pill before the
+ * name loses a letter (`--need`, as a pill does). On a coloured row both take its ink: the hair between keeps them apart. */
+.row-figures { display: inline-flex; align-items: center; }
+.row-figure-more { display: inline-flex; align-items: center; overflow-x: clip; max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 4rem); }
+.row-figure-more::before { content: ""; flex: none; width: 1px; height: 9px; margin-inline: 4px; background: var(--text); opacity: 0.25; }
+.row-card:has(> .row-end[data-fill]) .row-figures [data-count] { color: inherit; }
 /* What is between and beside the pills is the row's own. */
 .row-count { pointer-events: auto; }
 button.row-count { cursor: pointer; }
@@ -2743,8 +2757,13 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 /* THE STATE FOLLOWS THE NAME: its sign stands `--sign-step` after the last letter, on every kind of row, and after the
  * dots of a name that is cut. The name shrinks, the sign never does. */
 .row-card { --sign-step: 6px; --sign-room: 0px; --glyph-room: 0px; }
-.row-card:has(.state-sign) { --sign-room: 22px; }
-.row-card:has([data-state="working"][data-count]):not(:has(.sign-after)) { --sign-room: 32px; }
+.row-card:has(.state-sign) { --sign-room: calc(22px + var(--sign-wide, 0px)); }
+.row-card:has([data-state="working"][data-count]) { --sign-room: calc(32px + var(--sign-wide, 0px)); }
+/* A full pill and, after it, the dots of who works; then with their number. */
+.row-card:has(.sign-after) { --sign-room: calc(42px + var(--sign-wide, 0px)); }
+.row-card:has(.sign-after [data-count]) { --sign-room: calc(53px + var(--sign-wide, 0px)); }
+.row-card:has(.state-sign[data-wide]) { --sign-wide: 7px; }
+.row-card:has(.state-sign[data-wide] + .sign-after [data-wide]) { --sign-wide: 14px; }
 .row-head:has([data-row-glyph-slot] > *) { --glyph-room: 22px; }
 .row-title { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 100%; }
 .row-title > [data-row-name] { flex: 0 1 auto; min-width: 0; }
@@ -2809,9 +2828,8 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 .state-sign[data-shape] { padding: 0; }
 .state-sign[data-state="working"] > * { color: inherit; }
 .state-sign[data-quiet] { font-weight: 500; color: color-mix(in srgb, var(--text) 80%, transparent); }
-/* After a louder sign the mark of work leaves whole when there is no room, before anything else does. */
-.sign-after { display: flex; flex: 0 1000000 auto; flex-wrap: wrap; align-items: center; align-content: flex-start; height: 16px; min-width: 0; overflow: hidden; }
-.sign-after::before { content: ""; width: 0; height: 16px; }
+/* After a louder sign the mark of work, with how many: it never leaves (LAYOUT-47), the pills count its room. */
+.sign-after { display: flex; flex: 0 0 auto; align-items: center; height: 16px; }
 .sign-after > .state-sign { margin-left: var(--sign-step); }
 .row-head > .sign-after, .row-room > .sign-after { margin-left: -8px; }
 @media (width < 768px) {

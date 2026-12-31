@@ -9,8 +9,11 @@
  * @covers LAYOUT-46, LAYOUT-47, TOPIC-FOLDER-03
  */
 import { expect, test, type Page } from "@playwright/test";
+import { projectIdForPath } from "../../shared/board";
+import { deleteTask } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { attentionUpdated } from "./helpers/attention";
+import { waitForLayoutSettled } from "./helpers/layout";
 import { AA_TESTO, paintedContrast } from "./helpers/contrast";
 import { dropRowScene, KIDS, openRowScene, PHOTOS, RECIPES, ROWS, seedRowScene, SHOP, STUDIO, type RowScene } from "./helpers/row-scene";
 import { E2E_BASE } from "./helpers/test-server";
@@ -70,7 +73,8 @@ const rows = (page: Page) => page.evaluate(() => [...document.querySelectorAll<H
   const end = row.querySelector<HTMLElement>(":scope > .row-end");
   const time = row.querySelector<HTMLElement>(".row-end-time");
   const timed = !!end && !!time?.textContent && time.getClientRects().length > 0 && time.getBoundingClientRect().top < end.getBoundingClientRect().bottom - 2;
-  const count = (id: string) => Number(pills.find((p) => p.dataset.testid === id || p.dataset.testid?.startsWith(id))?.querySelector<HTMLElement>("[data-count]")?.dataset.count ?? 0);
+  const count = (id: string) => Number(pills.find((p) => p.dataset.testid === id || p.dataset.testid?.startsWith(id))?.dataset.total ?? 0);
+  const line = row.querySelector<HTMLElement>(".row-line")?.getBoundingClientRect();
   const at = signs.find((s) => s.dataset.state === "working");
   return [{
     name: name.textContent!, kind: name.dataset.rowName!, height: row.getBoundingClientRect().height,
@@ -81,6 +85,7 @@ const rows = (page: Page) => page.evaluate(() => [...document.querySelectorAll<H
     pillsEnd: seen.length ? Math.max(...seen.map((p) => p.getBoundingClientRect().right)) : null,
     timeEnd: timed ? time!.getBoundingClientRect().right : null,
     order: seen.map((p) => p.dataset.testid!.replace(/^(topic|project|folder)-/, "").replace(/-chip$/, "").replace(/^board.*/, "cards")),
+    line: line ? { from: line.left - box.left, to: line.right } : null, colour: end?.dataset.fill ?? null,
     working: at ? Number(at.dataset.count ?? 1) : 0,
     cards: count("topic-cards-chip") || count("project-board-") || count("folder-board"),
     agents: count("subagents-chip") || count("project-subagents") || count("folder-subagents"),
@@ -115,6 +120,12 @@ for (const view of [
         expect(ends.length).toBeGreaterThan(8);
         expect(Math.max(...ends) - Math.min(...ends), JSON.stringify(all.map((r) => [r.name, r.pillsEnd, r.timeEnd]))).toBeLessThanOrEqual(0.5);
         expect(all.filter((r) => r.pillsEnd !== null && r.timeEnd !== null).map((r) => r.name), "a time after the pills").toEqual([]);
+        // The line of the work: on every row of its own at work, from its name to that vertical; never on a colour, never on a quiet one.
+        for (const r of all.filter((o) => ["chat", "nested", "terminal", "channel"].includes(o.kind))) {
+          expect(!!r.line, `«${r.name}» (${r.states}, ${r.colour})`).toBe(r.states[0] === "working" && !r.colour);
+          if (r.line) expect(Math.max(Math.abs(r.line.from), Math.abs(r.line.to - Math.max(...ends))), `«${r.name}»: ${JSON.stringify(r.line)}`).toBeLessThanOrEqual(0.5);
+        }
+        expect(all.filter((r) => r.line).length).toBeGreaterThan(1);
         // One place for each icon: the cards last, then the pages, then the agents.
         for (const r of all) expect(r.order, `«${r.name}»`).toEqual([...r.order].sort((a, b) => ["questions", "subagents", "pages", "cards"].indexOf(a) - ["questions", "subagents", "pages", "cards"].indexOf(b)));
         // The quiet pills of what is open are still read.
@@ -219,4 +230,61 @@ test("under the pointer nothing moves: the circle takes the place of the last pi
     await expect(board).toHaveCSS("opacity", "1");
     await expect(pills.filter({ has: page.getByTestId(`project-toggle-${STUDIO}`) }).locator("> .row-actions")).toHaveCSS("opacity", "0");
   } finally { await context.close(); }
+});
+
+for (const width of [256, 288, 380]) test(`who works is always read: the other counts leave first, one at a time (${width})`, async ({ browser, request }) => {
+  // A card at work beside the one in review: the pill of the board has its second number.
+  const board = projectIdForPath(scene.path(SHOP));
+  const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: "Prove del pagamento", status: "in_progress" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id } = (await made.json()) as { id: string };
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  try {
+    await openScene(page, request, width);
+    await expect(page.getByTestId(`project-board-${SHOP}`).locator("[data-count]")).toHaveCount(2);
+    const read = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] .row-card')].flatMap((row) => {
+      const name = row.querySelector<HTMLElement>('[data-row-name="project"], [data-row-name="folder"]');
+      if (!name) return [];
+      const wide = (el?: Element | null) => (el?.getBoundingClientRect().width ?? 0) > 3;
+      const own = row.getBoundingClientRect();
+      const dots = row.querySelector<HTMLElement>('.state-sign[data-state="working"]');
+      const at = dots?.getBoundingClientRect();
+      const pill = (id: string) => row.querySelector(`.row-count[data-testid="project-${id}"], .row-count[data-testid="folder-${id}"]`);
+      const cards = row.querySelector('.row-count[data-testid^="project-board-"], .row-count[data-testid="folder-board"]');
+      const first = [...row.querySelectorAll(".row-count")].filter(wide)[0]?.getBoundingClientRect();
+      return [{
+        name: name.textContent!, cut: name.scrollWidth > name.clientWidth + 1,
+        dots: dots ? { text: dots.textContent, seen: at!.width > 9 && at!.top >= own.top && at!.bottom <= own.bottom && at!.right <= (first?.left ?? own.right) } : null,
+        waiting: cards?.querySelector('[data-kind="wait"]') ? wide(cards) : null,
+        // In the order they leave: what is not there at all leaves nobody behind.
+        out: [cards?.querySelector(".row-figure-more"), pill("pages"), pill("subagents")].map((el) => (el ? wide(el) : null)).filter((seen) => seen !== null),
+      }];
+    }));
+    // The rows as they are, then with the shop and the folder shut.
+    for (const step of ["open", "shop shut", "folder shut"]) {
+      if (step === "shop shut") await page.getByTestId(`project-chevron-${SHOP}`).click();
+      if (step === "folder shut") await page.getByTestId(`folder-chevron-${FOLDER}`).click();
+      await page.mouse.move(1000, 800);
+      await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+      const all = await read();
+      const busy = all.filter((r) => r.dots);
+      expect(busy.map((r) => r.name), step).toContain(FOLDER);
+      for (const r of all) {
+        const note = `${step} «${r.name}»: ${JSON.stringify(r)}`;
+        // The name gives way last: only once nothing that may leave is left, in a font wider than the app's.
+        if (r.cut) expect(r.out.some(Boolean), note).toBe(false);
+        if (r.dots) expect(r.dots.seen, note).toBe(true);
+        if (r.waiting !== null) expect(r.waiting, note).toBe(true);
+        expect(r.out, note).toEqual([...r.out].sort((a, b) => Number(a) - Number(b)));
+        if (width === 380) expect(r.out.every(Boolean), note).toBe(true);
+      }
+      expect(all.find((r) => r.name === FOLDER)!.dots!.text, "how many, not only that").toBe("4");
+    }
+    await page.screenshot({ path: test.info().outputPath(`who-works-${width}.png`), clip: { x: 0, y: 0, width, height: 700 } });
+  } finally {
+    await context.close();
+    await request.patch(`${E2E_BASE}/api/sidebar-folders/${folder}`, { data: { open: true } });
+    await deleteTask(request, board, id).catch(() => {});
+  }
 });

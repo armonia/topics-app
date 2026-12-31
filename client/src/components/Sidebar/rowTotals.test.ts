@@ -43,7 +43,7 @@ describe('the totals of a parent', () => {
 
   test('a card already counted by its board is not counted again', () => {
     const { cards: all } = rowTotals([shop], facts);
-    expect(cardsBeyond(all, new Set(['shop']))).toEqual({ open: 1, waiting: 1 });
-    expect(cardsBeyond(all, new Set(['shop', 'elsewhere']))).toEqual({ open: 0, waiting: 0 });
+    expect(cardsBeyond(all, new Set(['shop']))).toEqual({ open: 1, waiting: 1, working: 0 });
+    expect(cardsBeyond(all, new Set(['shop', 'elsewhere']))).toEqual({ open: 0, waiting: 0, working: 0 });
   });
 });

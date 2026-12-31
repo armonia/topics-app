@@ -43,6 +43,7 @@ import { RowCounts } from './RowCounts';
 import { RowEnd, RowSign, RowTitle } from './RowEnd';
 import { ProjectRowSign } from './ProjectRowSign';
 import { useRowTotals } from './useRowTotals';
+import { RowLine } from './RowLine';
 import { WantedLine } from './RowSecondLine';
 import { useChatCounts } from './useChatCounts';
 import { numberBeyondQuestions, rowsWithSomething } from './rowNumbers';
@@ -2907,7 +2908,8 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             <span data-row-name="terminal" className={`truncate-tight ${second ? 'font-semibold' : ''}`}>{s.name}</span>
             <RowSign state={state} atWork={atWork} open={subagents?.open} />
           </RowTitle>
-          {wants ? <WantedLine state={state} attention={attention} /> : second && <span className="row-second flex min-w-0"><TerminalStatusLine subjectId={s.id} /></span>}
+          {wants ? <WantedLine state={state} attention={attention} /> : second ? <span className="row-second flex min-w-0"><TerminalStatusLine subjectId={s.id} /></span>
+            : state === 'working' && <RowLine work={work} leads={subagents ? 2 : 1} />}
         </span>
         {projectName && (
           <span className={WIDE_ROW_ONLY}><span className="text-mini truncate max-w-20 text-app-text-tertiary" title={s.cwd}>{projectName}</span></span>
