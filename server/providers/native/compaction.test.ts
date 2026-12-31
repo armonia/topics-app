@@ -285,7 +285,7 @@ describe("il contesto pieno non uccide la chat", () => {
 
   test("dopo una compattazione il giro successivo NON ricompatta", () => {
     // RED BEFORE: target = trigger, so the history came out a hair under the
-    // threshold and the next round crossed it again. topic:64095902 (08/10):
+    // threshold and the next round crossed it again. topic:11111111 (08/10):
     // 68 compactions in 34 hours, 40 closed at >=145k on a 150k threshold.
     const h = writes(2_000, 500);
     const c = compact(h, { windowTokens: 40_000, overheadChars: 0 });
