@@ -58,6 +58,8 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
   test("dice «Aspetta la tua risposta», non una frase di lavoro in corso", async ({ page, chatPage }) => {
 
     test.info().annotations.push({ type: "spec", description: "CHAT-WAIT-01" });
+    // The bench's server never opened this turn: without its word the window takes it for over.
+    await page.route("**/api/topics/streaming", (r) => r.fulfill({ json: { sessions: [{ topicId, sessionKey, state: "streaming" }] } }));
     const ws = await interceptWebSocket(page);
     await goToApp(page);
     await page.keyboard.press("Escape");
@@ -93,7 +95,8 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       type: "stream:tool_call",
       sessionKey,
       topicId,
-      toolCall: { id: toolCallId, name: "mcp__topics__ask_user_question", args: {}, status: "running" },
+      // The server stamps every call: asked four seconds into the turn.
+      toolCall: { id: toolCallId, name: "mcp__topics__ask_user_question", args: {}, status: "running", startedAt: Date.now() + 4_000 },
     });
     ws.send({
       type: "stream:tool_user_input_required",
@@ -291,7 +294,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await split.scrollIntoViewIfNeeded();
     // The box of EVERY piece of the strip, not only the breakdown: the whole
     // strip must stay clear of the goal.
-    const footer = page.getByTestId("message-meta-footer").last();
+    const footer = page.getByTestId("message-meta-row").last();
     const f = (await footer.boundingBox())!;
     const s = (await split.boundingBox())!;
     const b = (await bar.boundingBox())!;
