@@ -32,6 +32,8 @@ interface Step {
   keep?: string;
   /** Compare only the keys of the body (machine readings). */
   keys?: boolean;
+  /** Compare what the host was asked as a set: Bun starts the sweep before the reply, Rust after it. */
+  anyOrder?: boolean;
   guest?: string;
   /** Puts this side back where the other one started. */
   before?: (side: "bun" | "rust") => void;
@@ -432,7 +434,7 @@ const steps: Step[] = [
   // LAND-36: the pull request closes, the branch stays, and the request outlives the approval.
   { name: "create kept", method: "POST", path: p("/tasks"), body: { text: "A delivery closed with its branch kept" }, headers: interfaceMark, keep: "kept" },
   { name: "kept to review", method: "PATCH", path: p("/tasks/{kept}"), body: { status: "review" }, headers: interfaceMark },
-  { name: "superseded keeping the branch", method: "POST", path: p("/tasks/{kept}/review"), body: { decision: "approve", superseded: true, keepBranch: true, force: true }, headers: interfaceMark, before: (side) => void worlds[side].db.run("UPDATE tasks SET delivery_branch = 'topics/kept' WHERE id = ?", [kept[side].kept!]) },
+  { name: "superseded keeping the branch", anyOrder: true, method: "POST", path: p("/tasks/{kept}/review"), body: { decision: "approve", superseded: true, keepBranch: true, force: true }, headers: interfaceMark, before: (side) => void worlds[side].db.run("UPDATE tasks SET delivery_branch = 'topics/kept' WHERE id = ?", [kept[side].kept!]) },
   { name: "the receipt of the kept branch", method: "GET", path: p("/tasks/{kept}") },
   { name: "archive a card with a kept branch", method: "DELETE", path: p("/tasks/{kept}") },
   // ── Deploy ──
@@ -569,7 +571,7 @@ describe("task routes, Rust against Bun", () => {
           headers,
           body: normalize(side, step.keys ? keysOf(body) : body),
           events: normalize(side, worlds[side].broadcasts.splice(0)),
-          asked: normalize(side, worlds[side].log.splice(0)),
+          asked: normalize(side, step.anyOrder ? worlds[side].log.splice(0).map((entry) => JSON.stringify(entry)).sort() : worlds[side].log.splice(0)),
         };
       };
       expect(seenBy("rust", rust)).toEqual(seenBy("bun", bun) as never);

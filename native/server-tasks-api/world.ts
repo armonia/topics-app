@@ -194,6 +194,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     svc_update: (input) => svc.update(input),
     svc_add_comment: (input) => svc.addComment(input),
     svc_set_labels: (input) => svc.setLabels(input),
+    svc_record_landing_state: (input) => svc.recordLandingState(input),
     svc_keep_remote_branch: (input) => void db.run("UPDATE tasks SET keep_remote_branch = ? WHERE id = ?", [input.keep ? 1 : 0, input.taskId]),
     svc_task_id_of_topic: (id) => svc.taskIdOfTopic(id),
     svc_get_global_auto_dispatch: () => svc.getGlobalAutoDispatch(),
