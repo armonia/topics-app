@@ -543,7 +543,9 @@ saprebbe a chi parlare.
 
 Un parcheggio SHALL distinguere i propri motivi: consegna mancata, richiesta di
 intervento, e richiesta di una decisione sono TRE testi diversi, e degradano
-senza titolo. Anche qui il gesto SHALL portare al task.
+senza titolo. Anche qui il gesto SHALL portare al task. Un'attesa parcheggiata
+che non ha una card (un'automazione da accendere) SHALL restare in campanella e
+NON SHALL mandare una spinta: non c'è una card da nominare né da aprire.
 
 La fine PULITA di una conversazione SHALL mandare una spinta col nome
 dell'argomento, con etichetta e indirizzo chiavati su di esso, e senza nome

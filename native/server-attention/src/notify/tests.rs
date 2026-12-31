@@ -376,3 +376,16 @@ fn a_push_goes_through_the_proxy_of_the_environment() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
     assert_eq!(seen.lock().unwrap().iter().map(|(p, _, _)| p.clone()).collect::<Vec<_>>(), ["http://push.invalid/ok/a"]);
 }
+
+/// An automation that waits to be switched on is parked with no card: it stays in the bell and says
+/// nothing on the phone, where the words would be those of a card that does not exist.
+/// @covers PUSH-04
+#[test]
+fn only_a_parked_card_is_announced() {
+    use super::driver::drive;
+    let parked = |fact: Value| drive("announce", &json!({ "fact": fact })).unwrap();
+    let without = parked(json!({ "kind": "parked", "subject": "job:nightly" }));
+    assert_eq!(without, Value::Null);
+    let with = parked(json!({ "kind": "parked", "subject": "task:t1", "projectId": "p", "taskId": "t1", "taskTitle": "Sign the builds" }));
+    assert_eq!((&with["push"]["title"], &with["push"]["url"]), (&json!("Task non consegnato"), &json!("/task/t1")), "{with}");
+}
