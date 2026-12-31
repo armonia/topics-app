@@ -280,7 +280,7 @@
      },
      "revokedAt": "<ms>",
      "role": "guest",
-     "userAgent": "Mozilla/5.0 (Linux; Android 15) Mobile"
+     "userAgent": null
     }
    ],
    "people": [
