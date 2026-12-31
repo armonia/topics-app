@@ -1205,6 +1205,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   type UtilityPageType = UtilityPanelType;
   const handleOpenAsPage = useCallback((type: UtilityPageType, subject?: string) => {
     const id = utilityPanelId(type, subject);
+    // Going to a page is a choice like a click on a tab: a link opened a moment
+    // ago brought its chat back over the Settings. Not when the link asks for this very page.
+    if (![deepLinkFocusRef, deepLinkTabFocusRef].some((intent) => liveFocusIntent(intent.current) === id)) releaseFocusIntents();
     // Register in the pane store BEFORE pushing into openPanels —
     // otherwise Effect A reconciles openPanels back to the store-known
     // ids and silently drops the new utility id (same trap that
@@ -1233,7 +1236,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // away (the deep-link "board opens but isn't active" bug). Doing it now
     // closes that race without touching the server_seq UNION gate.
     usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id } });
-  }, [isMobile, setSidebarCollapsed]);
+  }, [isMobile, setSidebarCollapsed, releaseFocusIntents]);
 
   // Utility panes opened from surfaces that don't get handleOpenAsPage as a
   // prop (e.g. the standalone tab bar's "+" → Board generale). Event-based
@@ -1842,9 +1845,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     const policy = closePolicyRef?.current;
     if (!policy || policy.pinnedClosable) return false;
     if (!isPinnedRef?.current?.(pinKeyFromPaneId(paneId))) return false;
-    toast.info(tr('app.pinnedClosed'));
+    // Not `useToast`: this hook lives above the provider, and ⌘W on a pinned tab did nothing and said nothing.
+    appToast.info(tr('app.pinnedClosed'));
     return true;
-  }, [closePolicyRef, isPinnedRef, toast, tr]);
+  }, [closePolicyRef, isPinnedRef, tr]);
 
   // handleClosePanel (stable identity via ref-backed impl)
   const handleClosePanelRef = useRef<(topicId: string, opts?: { silent?: boolean }) => void>(() => {});
@@ -3022,14 +3026,16 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (!goElsewhere(createPaneId('project', projectPath), () => handleProjectClick(projectPath))) handleProjectClick(projectPath);
   }, [goElsewhere, handleProjectClick]);
   const clickTerminal = useCallback((sessionId: string, name: string) => {
+    releaseFocusIntents();
     if (!goElsewhere(createPaneId('terminal', sessionId), () => handleTerminalClick(sessionId, name))) handleTerminalClick(sessionId, name);
-  }, [goElsewhere, handleTerminalClick]);
+  }, [goElsewhere, handleTerminalClick, releaseFocusIntents]);
   const clickPage = useCallback((type: UtilityPageType) => {
     if (!goElsewhere(utilityPanelId(type), () => handleOpenAsPage(type))) handleOpenAsPage(type);
   }, [goElsewhere, handleOpenAsPage]);
   const clickBrowser = useCallback((contextId: string, opts?: OpenBrowserOptions) => {
+    releaseFocusIntents();
     if (!goElsewhere(`browser:${contextId}`, () => openBrowserPane(contextId, opts))) openBrowserPane(contextId, opts);
-  }, [goElsewhere, openBrowserPane]);
+  }, [goElsewhere, openBrowserPane, releaseFocusIntents]);
 
   // ---- 21. Cross-window presence announce ----
   // Every window advertises the chat topics it currently holds so peers can

@@ -7,6 +7,8 @@ import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { AttentionTier } from '../../types';
 import { RESTING_SURFACE, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL, WIDE_TILE_ONLY } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
+import { useT } from '../../hooks/useT';
+import { shownTabName } from '../../lib/browserTabLabel';
 import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
@@ -178,6 +180,8 @@ export function PinnedTile({
   form?: PinnedForm;
 }) {
   useProjectNames();
+  const tr = useT();
+  const name = shownTabName(item.name, tr);
   const projectPath = item.type === 'project' ? (item.projectPath ?? '') : '';
   const icon = useProjectIcon(projectPath);
   const hasRealIcon = icon.status === 'has';
@@ -330,7 +334,7 @@ export function PinnedTile({
   // state: the two widths, the observer and the first-paint timing live in
   // `pinnedLabelFit`, next to the box they read the name from.
   const { tileRef, measureRef, labelShown } = usePinnedLabelFit({
-    isRow, name: item.name, hasIcon: hasIdentityIcon, expandable: !!expandable,
+    isRow, name, hasIcon: hasIdentityIcon, expandable: !!expandable,
   });
 
   return (
@@ -338,7 +342,7 @@ export function PinnedTile({
       ref={tileRef}
       type="button"
       role="treeitem"
-      aria-label={item.name}
+      aria-label={name}
       aria-selected={focused}
       aria-expanded={expanded}
       data-pinned="true"
@@ -348,7 +352,7 @@ export function PinnedTile({
       // A pinned calendar page is the calendar's home (SETHOME-01): the
       // calendar form opens beside it, from its menu or from the palette.
       {...(item.type === 'browser' && isCalendarPageUrl(item.browser?.url) ? { [HOME_ANCHOR_ATTR]: 'calendar' } : {})}
-      title={item.name}
+      title={name}
       draggable={!isTouch}
       onDragStart={e => {
         // DUE tipi sullo stesso dataTransfer, di proposito: `PINNED_TILE` per la
@@ -373,7 +377,7 @@ export function PinnedTile({
         // mostra la sola icona, quindi il nome è proprio la cosa che sparisce
         // dallo schermo nel momento in cui la si prende in mano.
         startDragPreview(e, {
-          title: item.name,
+          title: name,
           // Per una tessera di PROGETTO il nome è già il nome della cartella:
           // sotto va il percorso intero, che è l'unica cosa che distingue due
           // progetti chiamati uguale.
@@ -635,7 +639,7 @@ export function PinnedTile({
 
       {/* THE MEASURING BOX (see `pinnedLabelFit`): the whole name in a box of
           no size, only in grid form, where the question is asked. */}
-      {!isRow && <PinnedLabelMeasure measureRef={measureRef} name={item.name} />}
+      {!isRow && <PinnedLabelMeasure measureRef={measureRef} name={name} />}
 
       {/* THE NAME LEAVES ONLY WHEN THERE IS ANOTHER IDENTITY TO READ.
           Below the threshold the tile is too narrow for the title to say
@@ -705,7 +709,7 @@ export function PinnedTile({
             }`
         }`}
       >
-        {item.name}
+        {name}
       </span>
 
       {/* IN ROW FORM IT IS IN LINE, IN GRID FORM IT LEAVES THE FLOW: in the middle of a row the sign is one more thing on

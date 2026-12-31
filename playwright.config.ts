@@ -760,6 +760,8 @@ export default defineConfig({
         "**/sidebar-open-files.spec.ts",
         // A page of a project clicked by a device that never opened it: the desktop shell and the phone are WebKit.
         "**/sidebar-page-cold.spec.ts",
+        // Who holds the keyboard when a chat comes up late: WebKit gives no focus to a clicked button.
+        "**/chat-arrival-focus.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
         // Drafts live in browser storage and are read back after a reload: the engine that ships.

@@ -570,12 +570,12 @@ function ChatPaneComponent({
       .finally(() => { if (alive) setHistoryProbed(true); });
     return () => { alive = false; };
   }, [topic.sessionKey, topic.id, loadHistory]);
-  const caretDue = useCaretOnArrival({ isFocused, textareaRef, paneRootRef });
+  const { caretDue, arrivedFrom } = useCaretOnArrival({ isFocused, textareaRef, paneRootRef });
 
   // Where the composer sits (centred when the chat is empty) and how it moves:
   // `useComposerDock`.
   const { inputAreaHeight, paneHeight, greetingHeight, composerCentered, composerOffset, showGreeting, composerResizeRef, startDescent, settleDescent, bornFromDraft } = useComposerDock({
-    topicId: topic.id, paneRootRef, inputAreaRef, greetingRef, textareaRef, isFocused, historyProbed, knownEmpty: emptyOnDevice, loading: currentLoading, messageCount: currentMessages.length,
+    topicId: topic.id, paneRootRef, inputAreaRef, greetingRef, textareaRef, isFocused, arrivedFrom, historyProbed, knownEmpty: emptyOnDevice, loading: currentLoading, messageCount: currentMessages.length,
   });
   const noticesAbove = useNoticeOverComposer({ composerResizeRef, isMobile, isFocused, inputAreaHeight, composerOffset });
   const composerField = useComposerFieldHeight({ message, paneHeight, inputAreaHeight, greetingHeight, inputAreaRef, greetingRef, textareaRef });
