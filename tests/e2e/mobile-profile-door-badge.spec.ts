@@ -19,6 +19,8 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true
 
 const door = (page: Page) => page.getByTestId("mobile-chrome-profile");
 const count = (page: Page) => door(page).getByTestId("mobile-chrome-profile-count");
+/** With no chat stopped the door beside is the bell's, and the number is on it alone. */
+const beside = (page: Page) => page.getByTestId("mobile-chrome-waiting").locator("[data-notification-count]");
 const dot = (page: Page) => door(page).getByTestId("mobile-chrome-profile-dot");
 
 test("the door says what waits for the person, a dot for the rest, nothing for an empty bell", { annotation: { type: "spec", description: "MOBILE-CHROME-16" } }, async ({ page, request }, testInfo) => {
@@ -59,10 +61,11 @@ test("the door says what waits for the person, a dot for the rest, nothing for a
     expect(created.ok(), await created.text()).toBe(true);
     card = ((await created.json()) as { id: string }).id;
     await page.reload();
-    await expect(count(page)).toBeVisible({ timeout: 30_000 });
+    await expect(beside(page)).toBeVisible({ timeout: 30_000 });
+    await expect(count(page)).toHaveCount(0);
     await expect(dot(page)).toHaveCount(0);
     await shoot("waits");
-    const n = (await count(page).getAttribute("data-notification-count"))!;
+    const n = (await beside(page).getAttribute("data-notification-count"))!;
     // In words too: what waits, and what is only to read.
     await expect(door(page)).toHaveAttribute("aria-label", new RegExp(`\\b${n}\\b.*\\d`));
     // The very number of the bell behind the door.
