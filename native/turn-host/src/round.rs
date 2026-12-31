@@ -173,11 +173,13 @@ fn request(client: &reqwest::Client, spec: &Value, base: &str, token: &str, body
 
 /// `pingPromptCache`: the turn's own prefix sent again with one short user line
 /// after it, so the API reads it from the cache and its lifetime starts over.
-/// The breakpoint stays on the history's last message. The stream is dropped at
+/// The breakpoints stay where the turn's rounds put them. The stream is dropped at
 /// `message_start`, which carries the usage: the model writes nothing.
 pub async fn keep_alive(client: &reqwest::Client, spec: &Value, token: &str) -> Result<crate::sse::Usage, String> {
     let mut history: Vec<Value> = spec["history"].as_array().cloned().unwrap_or_default();
+    let oldest_image = crate::images::oldest_message(&history);
     crate::cache::mark_history(&mut history);
+    crate::cache::mark_before(&mut history, oldest_image);
     let (mut body, long_window) = build_body(spec, &history, 1);
     if let Some(messages) = body["messages"].as_array_mut() {
         messages.push(json!({"role":"user","content":KEEP_ALIVE_PROMPT}));

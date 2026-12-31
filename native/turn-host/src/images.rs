@@ -411,6 +411,11 @@ fn image_refs(history: &[Value]) -> Vec<(usize, usize, usize, usize)> {
     refs
 }
 
+/// The message of the oldest live image, for `cache::mark_before`.
+pub fn oldest_message(history: &[Value]) -> Option<usize> {
+    image_refs(history).first().map(|r| r.0)
+}
+
 fn replace_blocks(history: &mut [Value], targets: &HashSet<(usize, usize)>) {
     for &(mi, bi) in targets {
         let seen = was_sent(history, mi);
@@ -512,20 +517,23 @@ mod tests {
         hit.map_or(0, |i| prefixes[i].0)
     }
 
-    /// Thirty rounds of plain work, then one image a round. Returns what each
-    /// request read back of its messages, and the first image's message.
-    fn rounds_with_images(fourth_mark: bool) -> (Vec<usize>, usize) {
+    /// One request as `turn.rs` prepares it.
+    fn request(history: &mut [Value], fourth_mark: bool) {
+        let oldest = oldest_message(history);
+        enforce_budget(history);
+        crate::cache::mark_history(history);
+        if fourth_mark {
+            crate::cache::mark_before(history, oldest);
+        }
+    }
+
+    /// Thirty rounds of plain work, then one image a round, up to the request
+    /// that prunes a second time. What each request read back of its messages.
+    fn rounds_with_images(fourth_mark: bool) -> Vec<usize> {
         let mut history = vec![json!({"role":"user","content":[{"type":"text","text":"go"}]})];
         let (mut written, mut read) = (HashSet::new(), Vec::new());
-        for i in 0..51 {
-            // Before the prune: the message right behind the oldest live image.
-            let anchor = image_refs(&history).first().map(|r| r.0 - 1);
-            enforce_budget(&mut history);
-            crate::cache::mark_history(&mut history);
-            if let Some(at) = anchor.filter(|_| fourth_mark) {
-                let blocks = history[at]["content"].as_array_mut().unwrap();
-                blocks.last_mut().unwrap()["cache_control"] = crate::cache::mark();
-            }
+        for i in 0..63 {
+            request(&mut history, fourth_mark);
             read.push(messages_read_back(&history, &mut written));
             history.push(json!({"role":"assistant","content":[{"type":"tool_use","id":format!("t{i}"),"name":"read_file","input":{}}]}));
             history.push(match i {
@@ -533,28 +541,19 @@ mod tests {
                 _ => history_with(1).remove(0),
             });
         }
-        // The 21st image is in the history now: the next request prunes.
-        let first = image_refs(&history)[0].0;
-        let anchor = first - 1;
-        enforce_budget(&mut history);
-        crate::cache::mark_history(&mut history);
-        if fourth_mark {
-            history[anchor]["content"].as_array_mut().unwrap().last_mut().unwrap()["cache_control"] = crate::cache::mark();
-        }
-        read.push(messages_read_back(&history, &mut written));
-        (read, first)
+        read
     }
 
     /// The defect: the request that prunes reads back no message, not even those
     /// before the first image, because no mark is left near them. The fourth
-    /// mark the API allows, set right before the oldest live image, reads them all.
+    /// mark reads back all that precedes the oldest image, at every prune.
     #[test]
-    fn a_prune_rewrites_every_message_unless_a_mark_sits_before_the_oldest_image() {
-        let (today, _) = rounds_with_images(false);
-        assert!(today[50] > 90, "an ordinary round reads the conversation back: {}", today[50]);
-        assert_eq!(today[51], 0, "the round that prunes reads none of it");
-        let (marked, first) = rounds_with_images(true);
-        assert_eq!(marked[51], first, "with the fourth mark, all that precedes the first image");
+    fn a_prune_reads_back_all_that_precedes_the_oldest_image() {
+        let without = rounds_with_images(false);
+        assert_eq!((without[50], without[51], without[62]), (99, 0, 0), "{without:?}");
+        let with = rounds_with_images(true);
+        assert_eq!((with[50], with[51], with[62]), (99, 61, 83), "{with:?}");
+        assert!(with.iter().zip(&without).all(|(a, b)| a >= b), "never worse than before");
     }
 
     #[test]
