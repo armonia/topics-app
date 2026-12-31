@@ -66,7 +66,14 @@ export interface SteadyTail {
 export function useSteadyTail(): SteadyTail {
   const restRef = useRef<Rest | null>(null);
   return useMemo(() => {
-    const topIn = (el: HTMLElement) => { const box = el.getBoundingClientRect().top; return (row: Element) => row.getBoundingClientRect().top - box; };
+    // Where the rows are laid out, not where the closing of a turn's room is drawing them (`roomLeft`): that slide,
+    // read as rows coming down, was put back as room below, and the answer went down and up again.
+    const topIn = (el: HTMLElement) => {
+      const list = el.querySelector('[data-testid="virtuoso-item-list"]');
+      const slide = list?.getAnimations().length ? new DOMMatrixReadOnly(getComputedStyle(list).transform).m42 : 0;
+      const box = el.getBoundingClientRect().top + slide;
+      return (row: Element) => row.getBoundingClientRect().top - box;
+    };
     const record = (el: HTMLElement) => {
       const topOf = topIn(el);
       const rows: Rest['rows'] = [];

@@ -24,7 +24,8 @@ export const ONE_LINE_PLACEHOLDER = 'placeholder:whitespace-nowrap placeholder:o
  * empty card with no caret folds to one row; there it is stacked with the caret in
  * it, or something in it. CSS only, so the textarea is never mounted again and
  * keeps its caret and its composition; and stacked in the first frame of a reload
- * that brings a draft (`data-filled`).
+ * that brings a draft (`data-filled`). One row again over the keyboard of a phone
+ * on its side (`data-keyboard-tight`, index.css): the words come first there.
  */
-export const COMPOSER_ROW_STACKS = 'group/row md:flex-wrap data-writing:flex-wrap data-filled:flex-wrap';
-export const COMPOSER_FIELD_STACKS = 'md:order-first md:basis-full group-data-writing/row:order-first group-data-writing/row:basis-full group-data-filled/row:order-first group-data-filled/row:basis-full';
+export const COMPOSER_ROW_STACKS = 'composer-row group/row md:flex-wrap data-writing:flex-wrap data-filled:flex-wrap';
+export const COMPOSER_FIELD_STACKS = 'composer-words md:order-first md:basis-full group-data-writing/row:order-first group-data-writing/row:basis-full group-data-filled/row:order-first group-data-filled/row:basis-full';

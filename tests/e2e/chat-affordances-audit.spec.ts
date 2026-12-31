@@ -168,7 +168,7 @@ test.describe("Chat — superfici e affordance, misurate", () => {
     const bordi = await page.evaluate((nome) => {
       const pane = document.querySelector(`[aria-label="Messages for ${nome}"]`)?.parentElement;
       const form = pane?.querySelector("form");
-      const strip = document.querySelector('[data-testid="chat-work-row"]');
+      const strip = document.querySelector('[data-testid="chat-work-place"]');
       if (!form || !strip) return null;
       const f = form.getBoundingClientRect(), s = strip.getBoundingClientRect();
       return { formL: Math.round(f.left), formR: Math.round(f.right), stripL: Math.round(s.left), stripR: Math.round(s.right) };
