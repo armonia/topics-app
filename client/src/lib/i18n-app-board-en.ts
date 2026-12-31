@@ -200,6 +200,8 @@ const APP_BOARD_EN = {
   'board.systemDelivery.chip.fanout': 'pick the attempt',
   'board.systemDelivery.chip.parkedChildren': 'parked subtasks',
   'board.systemDelivery.chip.unknown': 'moved by the system',
+  'board.chain.waits.place': 'Waits for a free place',
+  'board.chain.waits.checks': 'Waits for its checks',
   'board.chain.waits.cards': 'waits for {n} cards',
   'board.chain.waits.step': 'waits for the turn of its parent card',
   'board.chain.waits.work': 'being worked or queued',

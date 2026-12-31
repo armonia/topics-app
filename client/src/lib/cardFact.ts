@@ -25,9 +25,9 @@ export function cardWaits(t: BoardTask, tr: Tr, locale: string): string | null {
     const line = cardWaitLine(on, tr, locale);
     return line.charAt(0).toLocaleUpperCase(locale) + line.slice(1);
   }
-  if (t.dispatchState === 'queued') return tr('rowState.wait.place');
+  if (t.dispatchState === 'queued') return tr('board.chain.waits.place');
   if (cardStanding(t) !== 'pending') return null;
-  return tr(t.status === 'todo' ? 'chat.now.waits' : 'rowState.wait.checks');
+  return tr(t.status === 'todo' ? 'chat.now.waits' : 'board.chain.waits.checks');
 }
 
 export function cardFact(t: BoardTask, waits: string | null): RowState {

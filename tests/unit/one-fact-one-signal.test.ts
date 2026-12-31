@@ -17,7 +17,7 @@ const TABLE = new Set(["lib/rowState.ts", "lib/statusVisual.ts"]);
 
 /** Every surface that says a state, and reads it from the table. */
 const SURFACES = [
-  "components/Sidebar/TopicItem.tsx", "components/Sidebar/StateGlyph.tsx", "components/Shared/StateSign.tsx", "components/Sidebar/RowEnd.tsx",
+  "components/Sidebar/TopicItem.tsx", "components/Sidebar/StateGlyph.tsx", "components/Shared/StateSign.tsx", "components/Shared/FactSign.tsx", "components/Sidebar/RowEnd.tsx",
   "components/Sidebar/RowSecondLine.tsx", "components/Sidebar/QuestionsChip.tsx", "components/Sidebar/useProjectRowState.ts", "components/Sidebar/SidebarFolders.tsx",
   "components/Sidebar/TopicTree.tsx", "components/Sidebar/PinnedTile.tsx", "components/Sidebar/ChannelRow.tsx", "components/Sidebar/TopicCardsNest.tsx",
   "components/Sidebar/SpaceGroups.tsx", "components/Sidebar/BoardTileCounts.tsx", "components/Sidebar/RowCounts.tsx", "components/Sidebar/MobileChromeBar.tsx",
@@ -64,7 +64,7 @@ describe("one fact, one signal", () => {
 
   test("every surface reads the table", async () => {
     const deaf: string[] = [];
-    for (const file of SURFACES) if (!/from '[^']*(?:lib\/rowState|\/rowTotals|\/StateSign|\/RowEnd|\/QuestionsChip)'/.test(await read(file))) deaf.push(file);
+    for (const file of SURFACES) if (!/from '[^']*(?:lib\/rowState|\/FactSign|\/rowTotals|\/StateSign|\/RowEnd|\/QuestionsChip)'/.test(await read(file))) deaf.push(file);
     expect(deaf).toEqual([]);
   });
 

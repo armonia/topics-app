@@ -4,6 +4,7 @@ import { addCatalogue } from '../../lib/i18n';
 import ROW_STATE_EN from '../../lib/i18n-row-state-en';
 import ROW_STATE_IT from '../../lib/i18n-row-state-it';
 import { signOf, type RowState } from '../../lib/rowState';
+import { FactSign } from './FactSign';
 import type { WaitingWords } from './useWaitingWords';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { formatBadgeCount } from './NotificationBadge';
@@ -43,13 +44,13 @@ export function StateSign({ state, count = 1, label, testId = 'row-state', onPre
   if (state === 'still') return null;
   const many = formatBadgeCount(Math.max(1, count));
   const say = label ?? [tr(`rowState.${state}`), waits?.text, count > 1 && many].filter(Boolean).join(' · ');
-  const Sign = (sign || shape) && signOf(state, going);
+  const signed = (sign || shape) && signOf(state, going) !== null;
   const Tag = onPress ? 'button' : 'span';
   return (
-    <Tag {...(onPress ? { type: 'button' as const, onClick: (e: MouseEvent) => { e.stopPropagation(); onPress(); } } : { role: 'img' })} aria-label={say} title={say} data-testid={testId} data-state={state} data-waiting-on={waits?.on} data-agents={waits?.agents || undefined} data-loader-state={state === 'working' ? 'working' : undefined} data-count={count > 1 ? count : undefined} data-quiet={quiet || undefined} data-shape={shape ? '' : undefined} data-sign={Sign && !shape ? '' : undefined} data-going={going || undefined} data-wide={!shape && (state === 'working' ? figure && count > 1 : true) && many.length > 1 ? '' : undefined} className={onPress ? 'state-sign tap-expand-y' : 'state-sign'}>
+    <Tag {...(onPress ? { type: 'button' as const, onClick: (e: MouseEvent) => { e.stopPropagation(); onPress(); } } : { role: 'img' })} aria-label={say} title={say} data-testid={testId} data-state={state} data-waiting-on={waits?.on} data-agents={waits?.agents || undefined} data-loader-state={state === 'working' ? 'working' : undefined} data-count={count > 1 ? count : undefined} data-quiet={quiet || undefined} data-shape={shape ? '' : undefined} data-sign={signed && !shape ? '' : undefined} data-going={going || undefined} data-wide={!shape && (state === 'working' ? figure && count > 1 : true) && many.length > 1 ? '' : undefined} className={onPress ? 'state-sign tap-expand-y' : 'state-sign'}>
       {state === 'working' && <SparkLoader size={12} activity="think" onFill={onFill} />}
       {state === 'working' && figure && count > 1 && <span className="cap-box">{many}</span>}
-      {Sign && <Sign size={shape ? 13 : 11} aria-hidden="true" />}
+      {signed && <FactSign state={state} going={going} size={shape ? 13 : 11} />}
       {state !== 'working' && !shape && <span className="cap-box">{many}</span>}
     </Tag>
   );

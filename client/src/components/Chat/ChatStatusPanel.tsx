@@ -6,14 +6,14 @@
  * quieter, is who works beside it, and is there only when somebody does. Nothing
  * in the transcript says it again.
  */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createElement, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, Globe, PanelRight, Play, Server, Target, type LucideIcon } from 'lucide-react';
 import type { CloseWait } from '../../../../shared/close-state';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { useLocale, useT } from '../../hooks/useT';
 import type { WorkLayout } from '../../lib/chatWorkLayout';
 import { CHAT_ROW_RISE_PROPERTY, CHAT_STATUS_CUT_PROPERTY } from '../../lib/selectionStyles';
-import { FACT_SIGNALS, signOf } from '../../lib/rowState';
+import { FACT_SIGNALS } from '../../lib/rowState';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
 import { useTopicAction } from '../../state/agentActionHooks';
 import { many, saidOf, type Said, type WaitFacts } from '../../state/chatSaid';
@@ -29,6 +29,7 @@ import type { WSMessage } from '../../types';
 import { Button, RowButton, TextButton } from '../../ui/primitives/Button';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import { FactSign } from '../Shared/FactSign';
 import { SystemNoticeBar } from '../System/SystemNoticeBar';
 import { requestArchive, waitText } from './closeWaits';
 import { TurnTime, TurnUsage } from './TurnFigures';
@@ -240,11 +241,11 @@ function SaidRow({ said, counts }: { said: Said; counts: WorkCounts }) {
   const locale = useLocale();
   const now = useSharedNow();
   const ended = ENDED[said.kind];
-  const Icon = ended ? STATUS_ICON[ended] : signOf(said.fact, said.going);
   const ink = ended ? STATUS_INK[ended] : FACT_SIGNALS[said.fact].ink;
   return (
     <>
-      {Icon ? <Icon size={13} aria-hidden="true" data-fact={said.fact} className={`shrink-0 ${ink}`} />
+      {ended ? createElement(STATUS_ICON[ended], { size: 13, 'aria-hidden': true, className: `shrink-0 ${ink}` })
+        : said.fact !== 'working' ? <FactSign state={said.fact} going={said.going} size={13} data-fact={said.fact} className={`shrink-0 ${ink}`} />
         : <span data-loader-state="working" className="flex shrink-0"><SparkLoader size={13} state="working" /></span>}
       <span data-testid="chat-standing" title={said.until ? `${said.text}, ${said.until}` : said.text} className="flex min-w-0 items-center gap-2">
         <span className={`min-w-0 truncate font-medium ${said.fact === 'needs-you' ? ASKS.ink : ''}`}>

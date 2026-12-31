@@ -320,6 +320,9 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // mostrare l'onda del turno che macina. Chi non ha la chat davanti — cioè
     // il caso in cui la domanda serve DAVVERO — non aveva modo di sapere che
     // la palla era sua.
+    // The bench's server never opened this turn: without its word the window takes it for over.
+    let turn: "streaming" | "waiting" = "streaming";
+    await page.route("**/api/topics/streaming", (r) => r.fulfill({ json: { sessions: [{ topicId, sessionKey, state: turn }] } }));
     const ws = await interceptWebSocket(page);
     await goToApp(page);
     await page.keyboard.press("Escape");
@@ -343,6 +346,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await expect(waiting).toHaveCount(0);
 
     const toolCallId = "toolu_ask_signal_e2e";
+    turn = "waiting";
     ws.send({
       type: "stream:tool_call",
       sessionKey,
@@ -372,6 +376,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await expect(waiting.first()).toHaveAttribute("title", /in attesa (di una|della) tua risposta/i);
 
     // A domanda chiusa si torna a lavorare, e con essa l'onda.
+    turn = "streaming";
     ws.send({
       type: "stream:tool_result",
       sessionKey,

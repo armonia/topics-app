@@ -207,6 +207,8 @@ const APP_BOARD_IT = {
   'board.systemDelivery.chip.fanout': 'scegli il tentativo',
   'board.systemDelivery.chip.parkedChildren': 'sottotask parcheggiati',
   'board.systemDelivery.chip.unknown': 'portata dal sistema',
+  'board.chain.waits.place': 'Aspetta un posto libero',
+  'board.chain.waits.checks': 'Aspetta l\u2019esito dei controlli',
   'board.chain.waits.cards': 'aspetta {n} card',
   'board.chain.waits.step': 'aspetta il turno della card madre',
   'board.chain.waits.work': 'è in lavorazione o in coda',

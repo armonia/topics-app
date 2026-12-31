@@ -7,8 +7,6 @@ const ROW_STATE_IT: Dict = {
   'rowState.working': 'Al lavoro',
   'rowState.unread': 'Finita, da leggere',
   'rowState.waiting': 'In attesa',
-  'rowState.wait.place': 'Aspetta un posto libero',
-  'rowState.wait.checks': 'Aspetta l\u2019esito dei controlli',
   'rowState.errorWord': 'Errore',
   'rowState.failed': 'L\u2019ultimo turno è finito male',
   'rowState.ask.question': 'Ti chiede:',

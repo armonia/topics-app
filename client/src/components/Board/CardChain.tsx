@@ -6,7 +6,7 @@ import { cardWaitLine } from '../../lib/card-chain';
 import type { OpenTask } from './constants';
 import { ChainEditor } from './ChainEditor';
 import '../../lib/i18n-card-words';
-import { signOf } from '../../lib/rowState';
+import { FactSign } from '../Shared/FactSign';
 
 /**
  * The chain of one card: what comes before it, what comes after, and the link
@@ -28,12 +28,11 @@ export function CardChain({ task, onOpen, editor = true, wait = true }: {
   // Cards it waits for are already the «before» row: no sentence repeats them.
   const line = wait && waitsOn && waitsOn.kind !== 'cards' ? cardWaitLine(waitsOn, tr, locale) : null;
   const holding = waitsOn?.holding;
-  const WaitIcon = signOf('waiting')!;
   return (
     <div data-testid="card-chain" className="mt-1.5 flex min-w-0 flex-col gap-1 text-compact leading-4 md:text-mini">
       {line && (
         <p data-testid="card-waits-on" data-kind={waitsOn!.kind} className="flex items-start gap-1 text-app-text-muted">
-          <WaitIcon className="mt-0.5 h-3 w-3 shrink-0" /> <span className="min-w-0 break-words">{line}</span>
+          <FactSign state="waiting" className="mt-0.5 h-3 w-3 shrink-0" /> <span className="min-w-0 break-words">{line}</span>
         </p>
       )}
       <ChainRow label={tr('board.chain.before')} testid="card-chain-before" cards={blockers} onOpen={onOpen} />

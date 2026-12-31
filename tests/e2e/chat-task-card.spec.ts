@@ -71,7 +71,7 @@ test("the card in the transcript and the waiting line follow the board without a
   const card = page.locator(`[data-testid="task-tool-card"][data-task-id="${id}"]`);
   // The one line says what the chat waits for; its loader, that somebody is at work on it.
   const waiting = page.locator(WORK_LINE);
-  const line = page.locator(`${WORK_LINE} [data-fact]`);
+  const line = page.locator(`${WORK_LINE} [data-fact="waiting"]`);
   await expect(card).toBeVisible({ timeout: 20_000 });
   // The title is said once, by the row; the card under it does not repeat it.
   await expect(page.getByTestId(`tool-call-row-ct-${stamp}`)).toContainText(title);

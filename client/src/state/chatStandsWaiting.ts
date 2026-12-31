@@ -4,7 +4,7 @@
  * The first answer is cheap, a row asks it at each change; the words are read
  * only by the row that says them.
  */
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import type { CloseState } from '../../../shared/close-state';
 import { useOwnerName } from '../hooks/useOwnerName';
 import { useLocale, useT } from '../hooks/useT';
@@ -70,12 +70,8 @@ export const useAskOfOwner = (topicId: string | undefined): string | null => ask
 export function useChatsAskingOwner(): ReadonlySet<string> {
   const states = useCloseStates();
   const owner = useOwnerName();
-  const last = useRef<ReadonlySet<string>>(new Set());
-  return useMemo(() => {
-    const now = new Set(Object.keys(states).filter((id) => askOfOwner(states[id], owner) !== null));
-    const same = now.size === last.current.size && [...now].every((id) => last.current.has(id));
-    return same ? last.current : (last.current = now);
-  }, [states, owner]);
+  const ids = useMemo(() => Object.keys(states).filter((id) => askOfOwner(states[id], owner) !== null).sort().join(' '), [states, owner]);
+  return useMemo(() => new Set(ids ? ids.split(' ') : []), [ids]);
 }
 
 /** What it waits for, in the words of the line over its field. */

@@ -295,7 +295,7 @@ function SlotView({
           <Stopped size={SLOT_PX - 4} className={onFill ? ON_FILL_TEXT_SOFT : FACT_SIGNALS['needs-you'].ink} aria-label={tr('sidebar.state.needsYou')} data-testid="pane-tab-waiting" />
         )}
         {standsBy && !waiting && !showQuestions && signal.kind === 'none' && (
-          <div className={`inline-flex ${onFill ? ON_FILL_TEXT_SOFT : FACT_SIGNALS.waiting.ink}`} role="img" aria-label={tr('rowState.waiting')} title={standsBy === true ? tr('rowState.waiting') : standsBy.text} data-testid="pane-tab-stands-by" data-loader-state="pending" data-waiting-on={standsBy === true ? undefined : standsBy.on}>
+          <div className={`inline-flex ${onFill ? ON_FILL_TEXT_SOFT : FACT_SIGNALS.waiting.ink}`} role="img" aria-label={tr('chat.now.waits')} title={standsBy === true ? tr('chat.now.waits') : standsBy.text} data-testid="pane-tab-stands-by" data-loader-state="pending" data-waiting-on={standsBy === true ? undefined : standsBy.on}>
             <Waits size={SLOT_PX - 6} aria-hidden="true" />
           </div>
         )}
