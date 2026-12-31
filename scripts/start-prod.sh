@@ -72,7 +72,7 @@ fi
 # had been started under an interactive shell PATH that the plist no longer
 # reproduces. Resolve bun (+ Homebrew/local) explicitly so a restart is always
 # self-sufficient, regardless of the launchd environment.
-export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$HOME/.cargo/bin"
 
 # ─── The server runs the Bun of .bun-version (2026-10-08) ──────────────────
 # CI, the release and the tests run the version pinned in .bun-version; this
@@ -129,9 +129,7 @@ source "$CODE_DIR/scripts/lib/server-env.sh"
 server_env_snapshot
 [ -f "$HOME/.topics-server-env" ] && source "$HOME/.topics-server-env"
 
-# Which server this supervisor starts is read at every launch from
-# $TOPICS_HOME/server-engine (scripts/server-engine.ts). The pid file below is how
-# `bun run server:rust` knows a supervisor that reads it is running.
+# The pid file below is how `bun run server:previous` knows a supervisor is running.
 ENGINE_HOME="${TOPICS_HOME:-$HOME/.topics}"
 
 # Optional: proxy for Claude Code sessions opened OUTSIDE Topics (the Claude
@@ -417,19 +415,7 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # si aspetta che un ricarico basti: gli serviva invece un riavvio di launchd.
   # Una variabile TOLTA dal file non resta: server_env_restore riporta
   # l'ambiente a quello salvato prima del primo source.
-  # BUN OPTIONS ONLY WHILE THE FILE ASKS FOR THEM (2026-12-04). A
-  # `BUN_OPTIONS=--cpu-prof` written there for a profiling session and then
-  # removed stayed in this shell (see above) and every relaunch after it ran
-  # under the CPU profiler. The profiler keeps every sampled stack until the
-  # process exits, and a sampled closure keeps its whole scope: the server grew
-  # ~150-500 MB a minute, 28 GB after 2.5 h, swap full. So the server never
-  # inherits BUN_OPTIONS: it gets TOPICS_SERVER_BUN_OPTIONS, cleared here before
-  # each source, which therefore lives exactly as long as its line in the file.
-  # Restore first, then unset: the snapshot may itself carry
-  # TOPICS_SERVER_BUN_OPTIONS (inherited from launchd), and restoring after
-  # the unset would bring it back.
   server_env_restore
-  unset TOPICS_SERVER_BUN_OPTIONS
   if [ -f "$HOME/.topics-server-env" ]; then
     # shellcheck source=/dev/null
     source "$HOME/.topics-server-env" || echo "[start-prod] ~/.topics-server-env non si legge: tengo l'ambiente di prima"
@@ -483,38 +469,19 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
     TOPICS_TURN_HOST_TARGET_DIR="$_turn_host_target" /bin/bash "$RUN_DIR/scripts/ensure-turn-host.sh" "$RUN_DIR" || echo "[start-prod] turn host not built: starting the server anyway"
   fi
   _boot_t="$(date +%s)"
-  # The Rust server without Bun, only while the switch says so (off by default).
-  ENGINE=bun
-  if [ "$(cat "$ENGINE_HOME/server-engine" 2>/dev/null)" = rust ]; then
-    # The program of THIS tree, by key (server-program.ts): any other one is refused.
-    if _program=$("$BUN" "$CODE_DIR/scripts/server-program.ts" path "$RUN_DIR"); then
-      ENGINE=rust
-    else
-      env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" revert "${_program:-no Rust program to run}"
-    fi
+  # The program of THIS tree, or the previous version's when it failed (server-way-back.ts).
+  if ! _said=$(env "${RUN_ENV[@]}" TOPICS_RUN_DIR="$RUN_DIR" "$BUN" "$CODE_DIR/scripts/server-engine.ts" program "$RUN_DIR"); then
+    echo "[start-prod] no server to start, asking again in ${TOPICS_ENGINE_HOLD_S:-30}s"
+    sleep "${TOPICS_ENGINE_HOLD_S:-30}"
+    continue
   fi
-  if [ "$ENGINE" = rust ]; then
-    echo "[start-prod] Rust server (without Bun); back with: bun run server:bun"
-    if ! env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" backup; then
-      # No copy, no Rust: the way back from a broken database is that file.
-      env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" revert "database copy failed"
-      sleep 1
-      continue
-    fi
-    # The argument is for `ps`: release.sh prune keeps a release a live command line names.
-    env -u BUN_OPTIONS "${RUN_ENV[@]}" TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$RUN_DIR" "$_program" "$RUN_DIR/" &
-  elif [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
-    echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"
-    env "${RUN_ENV[@]}" BUN_OPTIONS="$TOPICS_SERVER_BUN_OPTIONS" "$BUN" run "$RUN_DIR/server.ts" &
-  else
-    env -u BUN_OPTIONS "${RUN_ENV[@]}" "$BUN" run "$RUN_DIR/server.ts" &
-  fi
+  IFS=$'\t' read -r ENGINE_KEY ENGINE_ROOT _program <<< "$_said"
+  # The argument is for `ps`: release.sh prune keeps a release a live command line names.
+  env -u BUN_OPTIONS "${RUN_ENV[@]}" TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$ENGINE_ROOT" "$_program" "$ENGINE_ROOT/" &
   SERVER_PID=$!
   echo "$SERVER_PID" > "$SERVER_PIDFILE"
-  # Healthy in time and for its first minute, or Bun is selected again.
-  if [ "$ENGINE" = rust ]; then
-    (exec 9>&-; env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" check --pid "$SERVER_PID") &
-  fi
+  # Healthy in time and for its first minute, or the previous program takes over.
+  (exec 9>&-; env "${RUN_ENV[@]}" TOPICS_RUN_DIR="$RUN_DIR" "$BUN" "$CODE_DIR/scripts/server-engine.ts" check --pid "$SERVER_PID" --key "$ENGINE_KEY" --root "$ENGINE_ROOT") &
   # The health check of a release lives HERE, on the real restart (release.sh switch only
   # moves `current` and asks for a restart, which may wait for the agents). A release that
   # does not answer healthz on its own commit within the boot window goes back to the
@@ -526,10 +493,8 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # Re-check in case the SIGTERM raced in after `wait` returned but before the
   # trap set the flag — never relaunch once we're tearing down.
   [ "$SHUTTING_DOWN" = 1 ] && break
-  # Before the next launch reads the switch: an unasked end is one of the signals that bring Bun back.
-  if [ "$ENGINE" = rust ]; then
-    env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" exited --code "$code"
-  fi
+  # Before the next launch chooses a program: an unasked end counts against this one.
+  env "${RUN_ENV[@]}" TOPICS_RUN_DIR="$RUN_DIR" "$BUN" "$CODE_DIR/scripts/server-engine.ts" exited --pid "$SERVER_PID" --key "$ENGINE_KEY" --code "$code"
 
   _exit_t="$(date +%s)"
   _lived=$(( _exit_t - _boot_t ))

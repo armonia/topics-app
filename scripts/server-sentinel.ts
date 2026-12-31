@@ -1,5 +1,5 @@
 /**
- * The thresholds that bring Bun back while the Rust server runs
+ * The thresholds that give up on a running server program
  * (openspec/changes/server-on-rust/switch-on.md, "Cosa fa tornare indietro"). allow-italian: the section's title
  *
  * This file only measures and decides; `server-engine.ts` acts. It runs in a
@@ -33,9 +33,8 @@ export interface Limits {
  * The numbers of the table; the environment overrides them.
  *
  * Memory and CPU come from the real server at work, 27 and 28/12, all chats
- * open: Bun at 82% of a core and 1.5 to 2.9 GB, Rust between 45% and 90% and at
- * 0.6 to 0.85 GB. The first values, 956 MB and 37%, were below the ordinary
- * use of either server.
+ * open: between 45% and 90% of a core and 0.6 to 0.85 GB. The first values,
+ * 956 MB and 37%, were below the ordinary use of the server.
  */
 export function limits(env: Record<string, string | undefined> = process.env): Limits {
   const n = (name: string, fallback: number) => Number(env[name] || fallback);
@@ -58,7 +57,7 @@ export function limits(env: Record<string, string | undefined> = process.env): L
 export const notPortedPath = (home: string) => join(home, "server-engine-not-ported.log");
 const exitsPath = (home: string) => join(home, "server-engine-exits");
 
-/** A new switch starts from nothing. */
+/** A new program starts from nothing. */
 export function forgetSignals(home: string): void {
   rmSync(notPortedPath(home), { force: true });
   rmSync(exitsPath(home), { force: true });
@@ -66,7 +65,7 @@ export function forgetSignals(home: string): void {
 
 const lines = (path: string): string[] => (existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean) : []);
 
-/** Distinct routes said not ported between the switch and `withinMs` later. */
+/** Distinct routes said not ported between the start of the program and `withinMs` later. */
 export function notPortedRoutes(home: string, since: number, withinMs: number): string[] {
   const found = new Set<string>();
   for (const line of lines(notPortedPath(home))) {
@@ -121,7 +120,6 @@ export interface Signal {
 
 export interface SentinelDeps {
   alive(): boolean;
-  selected(): "rust" | "bun";
   state(): DaemonState | null;
   /** `null` when `healthz?query=1` answers 200. */
   unhealthy(state: DaemonState): Promise<string | null>;
@@ -150,8 +148,8 @@ export function overload(samples: Sample[], l: Limits): string | null {
 }
 
 /**
- * Watches one Rust server until a threshold is passed. `null` when there is
- * nothing left to watch: the process ended, or Bun was selected.
+ * Watches one server until a threshold is passed. `null` when there is
+ * nothing left to watch: the process ended.
  *
  * `foundHealthy`: the boot check already saw the server answer. Without it a
  * server that hangs before the first probe here gets the boot window again.
@@ -165,7 +163,7 @@ export async function sentinel(pid: number, deps: SentinelDeps, l: Limits, found
   let findings: string[] = [];
   let checking = false;
   for (;;) {
-    if (deps.selected() !== "rust" || !deps.alive()) return null;
+    if (!deps.alive()) return null;
     const state = deps.state();
     const problem = state?.pid === pid ? await deps.unhealthy(state) : "no state file";
     if (problem === null) {

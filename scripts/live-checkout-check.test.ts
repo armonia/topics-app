@@ -149,7 +149,7 @@ describe("live-checkout-check.sh", () => {
 
   test("start-prod.sh asks it before every launch of the server, not only the hot reload", () => {
     const loop = START_PROD.indexOf("scripts/live-checkout-check.sh");
-    const spawn = START_PROD.indexOf('"$BUN" run "$RUN_DIR/server.ts" &');
+    const spawn = START_PROD.indexOf('"$_program" "$ENGINE_ROOT/" &');
     expect(loop).toBeGreaterThan(0);
     expect(spawn).toBeGreaterThan(loop);
   });
