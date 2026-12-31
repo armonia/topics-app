@@ -86,6 +86,9 @@ export const MENU_WIDTH = {
  *  the sidebar row a menu stands on: as wide as the column, never under a list. */
 export type MenuWidth = keyof typeof MENU_WIDTH | { anchor: number } | { field: number } | { card: number } | { sidebar: number };
 
+/** A level as narrow as a list: the gloss of a preference goes under its line, and its select takes the room left. */
+export const isListWide = (width: MenuWidth): boolean => width === 'list' || width === 'row';
+
 /** How far a list may follow its trigger. */
 const ANCHOR_WIDTH = { min: 160, max: 320 } as const;
 

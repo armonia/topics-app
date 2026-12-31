@@ -13,9 +13,8 @@
  *    or past the right edge of the panel that owns it, and the panel it came
  *    from does not get taller.
  *
- * 2. NO NUMBER ON YOUR NAME. How many agents work is on the Agents tile, and
- *    the level behind the menu lists them: the test counts its rows and
- *    compares them with the figure, never with a constant alone.
+ * 2. NO NUMBER ON YOUR NAME. How many agents work is the tail of the row that
+ *    lists them: the test counts the rows and compares them with the figure.
  *
  * The agents are seeded through the route the app really reads
  * (`/api/topics/streaming`, the authoritative snapshot of the chats mid-reply),
@@ -372,7 +371,7 @@ test.describe("il menu utente apre i livelli di lato", () => {
     await expect(menu.getByRole("button", { name: "Impostazioni", exact: true })).toHaveCount(1);
   });
 
-  test("il tasto Agenti mostra quanti stanno lavorando, la scheda col nome nessun numero", async ({ page, request }) => {
+  test("la scheda col nome non porta numeri, e «Agenti e lavori» conta le righe che elenca", async ({ page, request }) => {
     // Two chats mid-reply, said by the route the app polls for exactly this.
     const first = await createTopic(request, "E2E Agent One");
     const second = await createTopic(request, "E2E Agent Two");
@@ -390,10 +389,10 @@ test.describe("il menu utente apre i livelli di lato", () => {
 
     await goToApp(page);
 
-    // On the Agents tile, before any gesture, and nowhere on the card with your name.
-    const tile = page.getByTestId("sidebar-agents-work");
-    await expect(tile).toContainText("2", { timeout: 20_000 });
-    await expect(page.getByTestId("identity-me-profile").locator("[data-notification-count]")).toHaveCount(0);
+    // The card knows (its tooltip says so in words) and carries no number.
+    const card = page.getByTestId("identity-me-profile");
+    await expect.poll(() => card.getAttribute("title"), { timeout: 20_000 }).toMatch(/\b2 al lavoro/);
+    await expect(card.locator("[data-notification-count]")).toHaveCount(0);
 
     const menu = await openProfileMenu(page);
     // ONE ROW FOR THE WORK AND ITS COST (STATUSLINE-05): «active agents» and
@@ -408,7 +407,8 @@ test.describe("il menu utente apre i livelli di lato", () => {
     // THE NAMES HAVE THEIR OWN LEVEL. Who is working sat on top of
     // Performance; with the usage hub it is one list with the proxy's
     // sessions, the hub's queue and the workflows (HUBBR-13), so it moved to
-    // «Agenti e lavori», and the rows are the ones the tile counts.
+    // «Agenti e lavori», and its tail counts the rows.
+    await expect(status.getByTestId("menu-system-agents-tail")).toHaveText("2 al lavoro", { timeout: 10_000 });
     await status.getByTestId("menu-system-agents").click();
     const level = page.getByTestId("menu-system-agents-menu");
     await expect(level).toBeVisible({ timeout: 10_000 });
@@ -421,12 +421,12 @@ test.describe("il menu utente apre i livelli di lato", () => {
     // EVIDENCE, one frame: the card with its digit, the open menu and the
     // level it counts. Clipped to the column that holds them, never the whole
     // page: a full-page shot is a haystack, this is the needle.
-    const card = await box(page.getByTestId("identity-me-profile"));
+    const cardBox = await box(page.getByTestId("identity-me-profile"));
     const host = await box(menu);
     const levelBox = await box(level);
-    const top = Math.max(0, Math.min(card.top, host.top, levelBox.top) - 8);
-    const bottom = Math.max(card.top + card.height, host.top + host.height, levelBox.top + levelBox.height) + 8;
-    const right = Math.max(card.right, host.right, levelBox.right) + 8;
+    const top = Math.max(0, Math.min(cardBox.top, host.top, levelBox.top) - 8);
+    const bottom = Math.max(cardBox.top + cardBox.height, host.top + host.height, levelBox.top + levelBox.height) + 8;
+    const right = Math.max(cardBox.right, host.right, levelBox.right) + 8;
     // The frame stays wider than it is tall (height/width <= 0.70) so the
     // reviewer sees the column, not a strip of it.
     const width = Math.min(1440, Math.max(right, Math.ceil((bottom - top) / 0.7)));

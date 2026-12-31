@@ -16,6 +16,7 @@ import { longPress } from "./helpers/long-press";
 import { projectRow } from "./helpers/project-row";
 import { openSceneInSidebar, seedScene } from "./helpers/shot-scene";
 import { canonicalTmpRoot, E2E_BASE } from "./helpers/test-server";
+import { setSidebarWidth } from "./helpers/identity-stub";
 import { removeTmpDir } from "./helpers/file-project";
 import { projectIdForPath } from "../../shared/board";
 
@@ -676,12 +677,13 @@ test.describe("over a native web page", () => {
       closedStack: [],
     }));
     await goToApp(page);
+    await setSidebarWidth(page, 400);
     const slot = page.locator(`[data-native-browser-slot]`).first();
     await expect(slot).toBeVisible({ timeout: 15_000 });
     const lastX = () => page.evaluate(() => (window as unknown as { __bounds: { x: number }[] }).__bounds.at(-1)?.x ?? null);
     await expect.poll(lastX, { message: "the native page is on screen", timeout: 15_000 }).toBeGreaterThan(0);
 
-    // At the left edge of the row: the menu stays over the column.
+    // A column wide enough for the menu, pressed at the left edge of the row: the menu stays over the column.
     await row(page).click({ button: "right", position: { x: 6, y: 8 } });
     await expect(menu(page)).toBeVisible();
     const pane = (await slot.boundingBox())!;
