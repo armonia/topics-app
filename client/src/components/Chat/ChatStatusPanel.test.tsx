@@ -176,6 +176,7 @@ describe('the row of a chat', () => {
     const page = { contextId: 'c', topicId: TOPIC, url: 'https://example.com/a', site: 'example.com', card: false };
     const row = draw(null, { pages: [page] });
     expect(row.says()).toContain('Tiene aperta una pagina');
+    expect(row.byId('globe-in-use'), 'its sign is the globe, not the hourglass of a wait').not.toBeNull();
     expect(row.says()).toContain('usa example.com');
   });
   test('nothing on record of what it waits for: waiting, and no guess', () => {

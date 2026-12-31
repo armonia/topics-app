@@ -118,7 +118,7 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
   const own = counts.own.filter((w) => !w.expired);
   // At rest with a page of its agent still open: it keeps the computer awake, so it is said (NATDEL-06).
   const said: Said | null = running ? null : saidOf(tr, locale, state, owner, counts, others)
-    ?? (counts.pages.length > 0 ? { kind: 'onItsOwn', fact: 'waiting', text: tr('chat.now.pageOpen'), still: true } : null);
+    ?? (counts.pages.length > 0 ? { kind: 'onItsOwn', fact: 'working', text: tr('chat.now.pageOpen'), page: true, still: true } : null);
   const asks = turn?.asks || said?.fact === 'needs-you';
   /** Asked without stopping the turn: said beside it, and only where the question is out of sight. */
   const asksBeside = running && !turn?.asks && counts.questions > 0 && !counts.questionInView;
@@ -247,6 +247,7 @@ function SaidRow({ said, counts }: { said: Said; counts: WorkCounts }) {
     <>
       {ended ? createElement(STATUS_ICON[ended], { size: 13, 'aria-hidden': true, className: `shrink-0 ${ink}` })
         : said.fact !== 'working' ? <FactSign state={said.fact} going={said.going} size={13} data-fact={said.fact} className={`shrink-0 ${ink}`} />
+        : said.page ? <GlobeInUse size={13} />
         : <span data-loader-state="working" className="flex shrink-0"><SparkLoader size={13} state="working" /></span>}
       <span data-testid="chat-standing" title={said.until ? `${said.text}, ${said.until}` : said.text} className="flex min-w-0 items-center gap-2">
         <span className={`min-w-0 truncate font-medium ${said.fact === 'needs-you' ? ASKS.ink : ''}`}>

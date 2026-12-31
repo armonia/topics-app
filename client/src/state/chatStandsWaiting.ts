@@ -17,7 +17,8 @@ import { saidOf, saidWords, type Said } from './chatSaid';
 import { TOPIC_SUBJECT_PREFIX } from '../../../shared/attention';
 import { useAgentActionStore } from './agentActions';
 import { useAttentionStore } from './attention';
-import { askOfOwner, standingOf } from './chatStanding';
+import { askOfOwner } from './asksByName';
+import { standingOf } from './chatStanding';
 import { useChatWaits, useWorkPulse } from './chatWaits';
 import { useAgentsAtWork, useChildrenOf } from './childWork';
 import { useCloseState, useCloseStates } from './closeStates';
@@ -76,15 +77,6 @@ function useParkedOnPerson(): string {
   const waits = useAgentActionStore((s) => [...s.actions].flatMap(([id, entry]) => (entry.action === 'wait' ? [id] : [])).join(' '));
   const { live, hydrated } = useSignalsStore(useShallow((s) => ({ live: s.liveStreamTopics, hydrated: s.hydratedStreamTopics })));
   return [asked, waits.split(' ').filter((id) => live.has(id) || hydrated.has(id)).join(' ')].filter(Boolean).join(' ');
-}
-
-/** The chats that wait for the person of this app by name, and for what: one fact for the row, the bell, the Dock and the queue. */
-export function useAsksByName(): ReadonlyMap<string, string> {
-  const states = useCloseStates();
-  const owner = useOwnerName();
-  // A string first: a verdict of another chat wakes nobody.
-  const key = useMemo(() => JSON.stringify(Object.keys(states).flatMap((id) => { const ask = askOfOwner(states[id], owner); return ask === null ? [] : [[id, ask]]; })), [states, owner]);
-  return useMemo(() => new Map(JSON.parse(key) as [string, string][]), [key]);
 }
 
 /** The chats whose open turn is parked on the person: they ask, and do not work. */

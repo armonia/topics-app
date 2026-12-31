@@ -9,7 +9,8 @@ import type { useT } from '../hooks/useT';
 import type { RowState } from '../lib/rowState';
 import { runsCommand } from './backgroundWork';
 import type { OwnWait } from './chatOwnWaits';
-import { askOfOwner, standingOf, type StandingKind } from './chatStanding';
+import { askOfOwner } from './asksByName';
+import { standingOf, type StandingKind } from './chatStanding';
 import type { ChatWait } from './chatWaits';
 
 type Tr = ReturnType<typeof useT>;
@@ -44,6 +45,8 @@ export interface Said {
   trouble?: string;
   /** Nobody is at work on it: a card moved by hand, a page left open. The moving squares would say somebody is. */
   still?: boolean;
+  /** All there is, is a page its agent drives: its sign is the globe. */
+  page?: boolean;
   /** What this sentence already names is not named again beside it. */
   names?: 'agents' | 'own' | 'waits';
 }

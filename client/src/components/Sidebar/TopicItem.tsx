@@ -1,6 +1,6 @@
 import { useProjectNames } from '../../lib/projectLabel';
 import { chatLabel } from '../../lib/chatLabel';
-import { useCallback, useState, memo, createElement, type CSSProperties } from 'react';
+import { useCallback, useState, memo, createElement } from 'react';
 import { Pin, AppWindow } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
@@ -40,6 +40,7 @@ import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByCha
 import type { TopicCardsChipState } from './TopicCardsNest';
 import { RowCounts } from './RowCounts';
 import { RowSecondLine } from './RowSecondLine';
+import { secondLineStyle } from './secondLineStyle';
 import { RowLine } from './RowLine';
 import { useAsked, useChatCounts } from './useChatCounts';
 import { useWaitingWords } from '../Shared/useWaitingWords';
@@ -572,7 +573,7 @@ export const TopicItem = memo(function TopicItem({
           {createElement(channelMark, { size: 14, 'aria-label': topic.icon, style: { color: topic.color } })}
         </span>
       )}
-      <div className="flex-1 min-w-0 flex flex-col justify-center row-words" style={{ '--second': `calc(100cqi - ${16 * (Number(!!subagents || hasChildren || (depth > 0 && !channelMark) || lead) + Number(!!channelMark))}px)` } as CSSProperties}>
+      <div className="flex-1 min-w-0 flex flex-col justify-center row-words" style={secondLineStyle(Number(!!subagents || hasChildren || (depth > 0 && !channelMark) || lead) + Number(!!channelMark))}>
         {saveName ? (
           // Taller than the line it replaces, by as much as its margins take back.
           <RenameField

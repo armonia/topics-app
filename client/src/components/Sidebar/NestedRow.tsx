@@ -1,4 +1,5 @@
-import type { CSSProperties, HTMLAttributes, ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
+import { secondLineStyle } from './secondLineStyle';
 import { ExternalLink, Link as LinkIcon, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
@@ -54,7 +55,7 @@ export function NestedRow({ icon: Icon, iconInk = 'text-app-text-tertiary', seco
     >
       <span className={ROW_LEAD_SLOT}><Icon size={13} aria-hidden="true" className={iconInk} /></span>
       <RowButton className="relative flex h-full min-w-0 flex-1 items-center hover:bg-transparent! coarse:min-h-0!">
-        <span className="row-words flex min-w-0 flex-1 flex-col justify-center text-left" style={{ '--second': 'calc(100cqi - 16px)' } as CSSProperties}>
+        <span className="row-words flex min-w-0 flex-1 flex-col justify-center text-left" style={secondLineStyle(1)}>
           <RowTitle><span data-row-name="nested" className="truncate-tight">{name}</span>{sign}</RowTitle>
           {second && <span className="truncate-tight row-second" data-testid="row-waits" title={second}>{second}</span>}
         </span>
