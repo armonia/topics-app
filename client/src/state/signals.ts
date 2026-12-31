@@ -1163,11 +1163,6 @@ export function activeAgentCount(rows: Pick<ActiveAgentRows, 'working'>): number
   return rows.working.length;
 }
 
-/** Of those, the ones that wait on their own work (`pending`), said when nobody else is at work. */
-export function pendingAgentCount(rows: Pick<ActiveAgentRows, 'working'>): number {
-  return rows.working.filter((r) => r.pending).length;
-}
-
 /** The rows behind the "Active agents" submenu and the card badge. See
  *  `activeAgentRowsFrom` for the rule. */
 export function useActiveAgentRows(

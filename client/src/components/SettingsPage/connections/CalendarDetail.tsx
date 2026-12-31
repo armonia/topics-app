@@ -1,12 +1,7 @@
 /** The calendar feed: read it or not, the secret address (tried before it is saved) and the two dials. */
 import { Calendar } from 'lucide-react';
 import { useT } from '../../../hooks/useT';
-import {
-  CALENDAR_HORIZON_CHOICES,
-  CALENDAR_REFRESH_CHOICES,
-  DEFAULT_CALENDAR_HORIZON_DAYS,
-  DEFAULT_CALENDAR_REFRESH_MINUTES,
-} from '../../../../../shared/calendar';
+import { calendarDials, type CalendarDial } from '../../Settings/calendarDials';
 import { Button } from '../../../ui/primitives/Button';
 import { TextField } from '../../../ui/primitives/Field';
 import { Select } from '../../Shared/Select';
@@ -48,24 +43,13 @@ export function CalendarDetail({ calendar: c }: { calendar: ReturnType<typeof us
       {c.saveError && <p role="alert" className="text-compact text-red-700 dark:text-red-400">{c.saveError}</p>}
       {c.configured && <div><Button variant="danger" className={TOUCH} testId="calendar-forget" onClick={() => void c.forget()}>{t('calendar.forget')}</Button></div>}
       <div className="divide-y divide-app-border border-t border-app-border">
-        <Dial label={t('calendar.refresh')} hint={t('calendar.refresh.hint')} value={c.settings.calendarRefreshMinutes ?? DEFAULT_CALENDAR_REFRESH_MINUTES}
-          options={CALENDAR_REFRESH_CHOICES.map((m) => ({ value: String(m), label: t('calendar.minutes', { n: String(m) }) }))}
-          onChange={(v) => { void c.patch({ calendarRefreshMinutes: Number(v) }); }} />
-        <Dial label={t('calendar.horizon')} hint={t('calendar.horizon.hint')} value={c.settings.calendarHorizonDays ?? DEFAULT_CALENDAR_HORIZON_DAYS}
-          options={CALENDAR_HORIZON_CHOICES.map((d) => ({ value: String(d), label: t('calendar.days', { n: String(d) }) }))}
-          onChange={(v) => { void c.patch({ calendarHorizonDays: Number(v) }); }} />
+        {calendarDials(c, t).map((d) => <Dial key={d.label} {...d} />)}
       </div>
     </div>
   );
 }
 
-function Dial({ label, hint, value, options, onChange }: {
-  label: string;
-  hint: string;
-  value: number;
-  options: Array<{ value: string; label: string }>;
-  onChange: (value: string) => void;
-}) {
+function Dial({ label, hint, value, options, onChange }: CalendarDial) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
       <span className="min-w-0 flex-1 basis-40">

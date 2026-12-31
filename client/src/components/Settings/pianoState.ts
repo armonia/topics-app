@@ -54,21 +54,6 @@ export function mostraMotivo(r: MotivoLicenza): boolean {
   return r !== 'valid' && r !== 'no_token';
 }
 
-/**
- * Di CHI è il problema.
- *
- * `no_verification_key` è nostro: questa build non ha con cosa controllare
- * nessuna licenza, quindi nessun gettone potrà mai funzionare e incollarne un
- * altro è tempo perso. Dirlo cambia cosa fa la persona dopo — smette di
- * riprovare e ci scrive.
- *
- * `expired` e `other_installation` sono suoi, nel senso che ha in mano
- * qualcosa da sistemare: rinnovare, o chiedere un gettone per QUESTA macchina.
- */
-export function colpaNostra(r: MotivoLicenza): boolean {
-  return r === 'no_verification_key';
-}
-
 /** La chiave della frase da mostrare per un motivo. */
 export function chiaveMotivo(r: MotivoLicenza): string {
   return `plan.reason.${r}`;

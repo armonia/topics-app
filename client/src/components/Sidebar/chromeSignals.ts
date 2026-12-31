@@ -10,7 +10,6 @@
  * ITS own tuning in `lib/gitStatusColors.ts`, where the 700 ramp is enough.) */
 import { STATUS_DOT, STATUS_INK } from '../../lib/statusVisual';
 
-export const SEGNALE_OK = STATUS_INK.ok;
 export const SEGNALE_ATTESA = STATUS_INK.wait;
 export const PALLINO_OK = STATUS_DOT.ok;
 export const PALLINO_ATTESA = STATUS_DOT.wait;

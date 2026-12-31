@@ -6,10 +6,11 @@ import { useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useMailRules } from './useMailRules';
+import { mailRuleRow, mailRuleWords, type MailRuleRow } from './mailRuleRow';
 import { mailRulesApi } from '../../lib/apiSystem';
 import { useBoardProjects } from '../../lib/boardProjectsStore';
 import {
-  conditionParts, movedPosition, rulesByMailbox,
+  rulesByMailbox,
   type MailRuleView, type MailRuleAction, type MailRuleMailbox,
 } from '../../lib/mailRules';
 import { Select } from '../Shared/Select';
@@ -34,10 +35,7 @@ export function MailRulesSection() {
           <h4 className="mb-1 break-all text-mini text-app-text-muted">{group.mailbox}</h4>
           <ol className="flex flex-col gap-1">
             {group.rules.map((rule) => (
-              <RuleRow key={rule.id} rule={rule} siblings={group.rules.length}
-                onMove={(dir) => { const to = movedPosition(rule, group.rules.length, dir); if (to) void act(() => mailRulesApi.move(rule.id, to)); }}
-                onToggle={() => void act(() => mailRulesApi.setEnabled(rule.id, !rule.enabled))}
-                onRemove={() => void act(() => mailRulesApi.remove(rule.id))} />
+              <RuleRow key={rule.id} {...mailRuleRow(rule, group.rules.length, act)} />
             ))}
           </ol>
         </section>
@@ -59,18 +57,13 @@ export function MailRulesSection() {
   );
 }
 
-function RuleRow({ rule, siblings, onMove, onToggle, onRemove }: {
-  rule: MailRuleView; siblings: number; onMove: (dir: -1 | 1) => void; onToggle: () => void; onRemove: () => void;
-}) {
+function RuleRow({ rule, siblings, onMove, onToggle, onRemove }: MailRuleRow) {
   const tr = useT();
-  const parts = conditionParts(rule.condition);
   return (
     <li className="rounded-md border border-app-border px-2 py-1.5" data-testid="mail-rule" data-rule-id={rule.id} data-enabled={rule.enabled}>
       <p className="break-words font-medium text-app-text">{rule.position}. {rule.name}{!rule.enabled && <span className="ml-1.5 text-mini text-app-text-muted">{tr('mailRules.disabled')}</span>}</p>
       <p className="break-words text-app-text-secondary">
-        {parts.length === 0 ? tr('mailRules.always') : parts.map((p) => tr(`mailRules.${p.field}`, { value: p.value })).join(' · ')}
-        {' → '}{rule.actions.map((a: MailRuleAction) => tr(`mailRules.action.${a.kind}`)).join(', ')}
-        {rule.stop ? ` · ${tr('mailRules.stop')}` : ''}
+        {mailRuleWords(rule, tr)}
       </p>
       <div className="mt-1 flex flex-wrap gap-1">
         <Button variant="ghost" size="sm" icon={ArrowUp} onClick={rule.position > 1 ? () => onMove(-1) : false} title={tr('mailRules.up')}>{tr('mailRules.up')}</Button>
