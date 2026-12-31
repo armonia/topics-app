@@ -1,4 +1,4 @@
-# Written by scripts/rust-port/bun-routes.ts: do not edit.
+# The routes of the removed Bun server, as last read off its routers.
 ANY exact /api/auth/agent-start-capabilities
 ANY exact /api/billing/webhook
 ANY exact /api/dispatch/brakes

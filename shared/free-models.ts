@@ -16,16 +16,8 @@
  * touches security, merges, data migrations or real people's data.
  */
 
-/** Id of the free-router endpoint in Settings (`/api/providers/endpoints`). */
-export const FREE_ENDPOINT_ID = 'free-router';
-
 /** The runtime that runs a free card: jcode over ACP, with tools. */
 export const FREE_RUNTIME = 'jcode';
-
-/** jcode model ids served by free-router. `free-auto` tries the channels in
- *  order of intelligence and skips the ones answering 429. */
-export const FREE_MODELS = ['free-auto', 'free-auto:nim-nemotron-ultra'] as const;
-export const DEFAULT_FREE_MODEL = FREE_MODELS[0];
 
 /** Board or card selection meaning "Auto, but free on mechanical cards". */
 export const FREE_AUTO_SELECTION = 'free:auto';
@@ -50,10 +42,6 @@ export function isFreeTaskModel(value: string | null | undefined): boolean {
   if (v === FREE_AUTO_SELECTION) return false;
   if (v.startsWith(`${FREE_RUNTIME}:`)) return isFreeModelId(v.slice(FREE_RUNTIME.length + 1));
   return isFreeModelId(v);
-}
-
-export function isFreeAutoSelection(value: string | null | undefined): boolean {
-  return value?.trim() === FREE_AUTO_SELECTION;
 }
 
 /** Boards whose cards carry real people's data or private notes. */

@@ -8,16 +8,17 @@
  *
  *   ensure <repo> <rev>       the program of <rev>, downloaded from a «Rust server» run of the
  *                             same key with green jobs for this system, when it is not here yet. Never compiles.
- *   path <tree>               the program the supervisor may run on <tree>
- *   prune <repo> <releases>   forgets the programs no release folder needs
+ *   prune <repo> <releases>   forgets the programs no release folder and no way back needs
  *
- * `ensure` and `path` print the program and exit 0, or print what is missing and exit 1.
+ * `ensure` prints the program and exits 0, or prints what is missing and exits 1.
+ * Which of the kept programs the supervisor runs is server-way-back.ts.
  */
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { topicsHome } from "./lib/state/daemon-state";
 import { hasStableSignature, signingIdentity, signProgram } from "./lib/server-program-signature";
+import { healthyKeys } from "./server-way-back";
 
 export const BINARY_NAME = "topics-server-rs";
 const WORKFLOW = "server-rs.yml";
@@ -35,7 +36,7 @@ const ARTIFACTS: Record<string, string> = {
  * system: the tests on Linux and the two contracts. A red or lost Windows or
  * other Mac build holds no release back on this machine.
  */
-export const JOBS_EVERY_SYSTEM_NEEDS = ["build (ubuntu-latest)", "contract (with-bun)", "contract (without-bun)"];
+export const JOBS_EVERY_SYSTEM_NEEDS = ["build (ubuntu-latest)", "contract (without-bun)"];
 
 /** The job that compiles the program of each system (the Linux artifact is uploaded by the contract). */
 export const BUILD_JOBS: Record<string, string> = {
@@ -46,7 +47,7 @@ export const BUILD_JOBS: Record<string, string> = {
 
 const programsDir = () => join(topicsHome(), "server-rs");
 const programAt = (key: string) => join(programsDir(), key, BINARY_NAME);
-/** Not `server-rs/<BINARY_NAME>`: server-engine.ts removes that one, a supervisor of before would run it. */
+/** Not `server-rs/<BINARY_NAME>`: the one fixed program of older versions was there. */
 const fixedProgram = () => join(programsDir(), "run", BINARY_NAME);
 
 /** Throws when the key cannot be read: no key, no program. */
@@ -120,13 +121,15 @@ function atFixedPath(program: string): string {
   }
 }
 
-/** The program to run on `tree`; throws when it is missing or was built for another key. */
-function programOf(tree: string): string {
-  const key = treeKey(tree);
+/** Is the program of `key` on this machine, and does it say that key? */
+export function isHere(key: string): boolean {
   const program = programAt(key);
-  if (!existsSync(program)) throw new Error(`no Rust program for key ${key.slice(0, 10)}`);
-  refuseOther(program, key);
-  return atFixedPath(program);
+  return existsSync(program) && keyOf(program) === key;
+}
+
+/** Where the supervisor runs the program of `key` from. */
+export function runPath(key: string): string {
+  return atFixedPath(programAt(key));
 }
 
 interface Run { id: number; head_sha: string; status: string; conclusion: string | null }
@@ -219,10 +222,14 @@ export function ensure(repo: string, rev: string): string {
   throw new Error(`${name}: no «Rust server» run has built it yet`);
 }
 
-/** Every release folder keeps its program; one key that cannot be read keeps them all. */
+/**
+ * Every release folder keeps its program, and so do the ones that passed a boot
+ * check (the way back); one key that cannot be read keeps them all.
+ */
 function prune(repo: string, releases: string): void {
   if (!existsSync(programsDir())) return;
   const needed = new Set(readdirSync(releases).filter((name) => KEY.test(name)).map((sha) => treeKey(repo, sha)));
+  for (const key of healthyKeys(topicsHome())) needed.add(key);
   for (const key of readdirSync(programsDir())) {
     if (!KEY.test(key) || needed.has(key)) continue;
     rmSync(join(programsDir(), key), { recursive: true, force: true });
@@ -234,9 +241,8 @@ if (import.meta.main) {
   const [command, tree, extra] = process.argv.slice(2);
   try {
     if (command === "ensure" && tree && extra) console.log(ensure(tree, extra));
-    else if (command === "path" && tree) console.log(programOf(tree));
     else if (command === "prune" && tree && extra) prune(tree, extra);
-    else throw new Error("usage: server-program.ts ensure <repo> <rev> | path <tree> | prune <repo> <releases>");
+    else throw new Error("usage: server-program.ts ensure <repo> <rev> | prune <repo> <releases>");
   } catch (error) {
     // On stdout: the caller writes it in its own log.
     console.log(error instanceof Error ? error.message : String(error));

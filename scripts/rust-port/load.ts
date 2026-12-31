@@ -192,7 +192,7 @@ try {
       name,
       seconds: Math.round(seconds),
       processes: tree1.map((p) => ({
-        name: p.pid === pid ? "server (bun server.ts)" : p.name,
+        name: p.pid === pid ? "server" : p.name,
         pssMb: Math.round(p.pssMb),
         cpuPercent: Math.round(((p.cpuS - (tree0.find((q) => q.pid === p.pid)?.cpuS ?? 0)) / seconds) * 1000) / 10,
       })).sort((a, b) => b.pssMb - a.pssMb),

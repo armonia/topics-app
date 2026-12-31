@@ -35,13 +35,16 @@ DATA="$OUT/data"
 mkdir -p "$DATA"
 cd "$REPO_ROOT"
 
+cargo build --release --manifest-path server-rs/Cargo.toml --bin topics-server-rs
+SERVER_BIN="${CARGO_TARGET_DIR:-$REPO_ROOT/server-rs/target}/release/topics-server-rs"
+
 BUN_PORT=$PORT \
 DATA_DIR="$DATA" \
 TOPICS_HOME="$DATA/.topics-home" \
 TOPICS_PTY_SOCKET="/tmp/topics-pty-woken-$PORT.sock" \
 TOPICS_AI_BRIDGE_SOCKET="/tmp/topics-ai-woken-$PORT.sock" \
 TOPICS_AI_BRIDGE=0 \
-  bun run server.ts > "$OUT/server.log" 2>&1 &
+  TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$REPO_ROOT" "$SERVER_BIN" > "$OUT/server.log" 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null' EXIT
 

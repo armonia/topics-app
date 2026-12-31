@@ -37,7 +37,7 @@ const ROOT = resolve(import.meta.dir, "..");
  * Tests, e2e specs and `scripts/` stay out: their strings are assertions and
  * logs for us, not copy for a user.
  */
-const SCAN_ROOTS = ["client/src", "server", "runtime", "shared", "scripts/lib"];
+const SCAN_ROOTS = ["client/src", "runtime", "shared", "scripts/lib"];
 const EXTENSIONS = [".ts", ".tsx"];
 const SKIP_DIRS = new Set(["node_modules", "dist", "build", "__tests__", "__mocks__"]);
 const SKIP_FILE = /\.(test|spec|e2e)\.[cm]?tsx?$/;
@@ -51,26 +51,7 @@ const SKIP_FILE = /\.(test|spec|e2e)\.[cm]?tsx?$/;
  * The dispatcher is not here: it writes both the briefing AND the notes a
  * person reads on a card, so its prompt region carries a block marker instead.
  */
-const PROMPT_SURFACES = new Set([
-  "server/mcp/topics-mcp-server.ts", // MCP tool schemas handed to the agent
-  // The tool catalog and the handler modules split out of the server: their
-  // strings are the same schemas and tool results the agent reads.
-  "server/mcp/tool-catalog.ts",
-  "server/mcp/browser-pane-tools.ts",
-  "server/mcp/bridge-shared.ts",
-  "server/mcp/goal-tools.ts",
-  "server/mcp/process-tools.ts",
-  "server/mcp/topic-tools.ts",
-  "server/mcp/agent-tools.ts",
-  "server/mcp/chat-tools.ts",
-  "server/mcp/board-tools.ts",
-  "server/mcp/human-prompt-tools.ts",
-  "server/browser-tool-spec.ts", // browser_* tool descriptions
-  "server/context/assemble.ts", // the awareness/context prefix
-  "server/services/task-model-picker.ts", // the model+effort classifier prompt
-  "server/control-tools.ts", // control tool descriptions
-  "server/lib/commit-message.ts", // the commit-message writing prompt
-]);
+const PROMPT_SURFACES = new Set<string>();
 
 /**
  * Server logs and dev warnings print to a terminal, not into the app. They are

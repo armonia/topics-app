@@ -7,7 +7,6 @@ import { describe, test, expect } from "bun:test";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { turnHostBinary } from "../../server/providers/native/turn-host-binary";
 
 const root = resolve(import.meta.dir, "../..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -37,13 +36,7 @@ describe("turn host in the app package", () => {
     expect(shell).toContain('c.env("TOPICS_TURN_HOST_BIN"');
   });
 
-  test("the server finds the binary at that path, and beside its own executable without it", () => {
-    const mac = "/Applications/Topics.app/Contents/MacOS";
-    const lookup = { platform: "darwin" as const, execPath: `${mac}/topics-server`, exists: (p: string) => p === `${mac}/turn-host` };
-    expect(turnHostBinary({ TOPICS_TURN_HOST_BIN: `${mac}/turn-host` }, lookup)).toBe(`${mac}/turn-host`);
-    expect(turnHostBinary({}, lookup)).toBe(`${mac}/turn-host`);
-  });
-
+  
   test.skipIf(process.platform === "win32")("the build script fails when cargo leaves no binary", () => {
     const dir = mkdtempSync(join(tmpdir(), "turn-host-sidecar-"));
     try {

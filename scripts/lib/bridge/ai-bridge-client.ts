@@ -20,7 +20,6 @@ import { registerFleetSocket } from "../usage/fleet-usage";
 import { aiBridgeDaemonLaunch } from "./ai-bridge-daemon-argv";
 import { withoutGatewayToken } from "./child-env";
 import { BridgeAckStalled, BridgeConnectionLost, BridgeSpawnRefused, isRetryableBridgeError, shouldRecycleSocket } from "./ai-bridge-errors";
-export { shouldRecycleSocket } from "./ai-bridge-errors";
 // runtime-dep-ok: a static import, not a spawn. The compiled server bundles this
 // module like any other, so there is no loose .mjs to miss and no runtime to run it.
 import { aiBridgeSocketPath, bridgeOutsideGuiSession, guiSessionName, socketIsFile } from "../../../runtime/bridges/pty-bridge-platform.mjs";
@@ -783,10 +782,6 @@ function computeSocketPath(): string {
 }
 
 let singleton: AiBridgeClient | null = null;
-export function getAiBridgeClient(): AiBridgeClient {
-  if (!singleton) singleton = new AiBridgeClient();
-  return singleton;
-}
 
 /** Test-only: drop the cached singleton so the next getAiBridgeClient() picks up
  *  a fresh socket/store from the current env. Prevents a prior test file's client

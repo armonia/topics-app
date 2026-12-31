@@ -57,8 +57,3 @@ export function senderAddressOf(value: string): string {
   return one(parts[0]!) ?? "";
 }
 
-/** The domain of an address, lowercased; "" when it has none. */
-export function domainOf(address: string): string {
-  const at = address.lastIndexOf("@");
-  return at < 0 ? "" : address.slice(at + 1).trim().toLowerCase();
-}
