@@ -41,6 +41,7 @@ const REVIEW_EN: Dict = {
   'board.review.closed': "the card closes",
   'board.review.agentResumes': "the agent goes on",
   'board.review.agentReads': "the agent reads when this turn ends",
+  'board.review.answerRecorded': "answer recorded",
   'board.review.agentGoesOn': "The agent goes on meanwhile",
   'board.review.agentWaits': "The agent is waiting for your answer",
   'board.review.answered': "You answered: {answer}.",
