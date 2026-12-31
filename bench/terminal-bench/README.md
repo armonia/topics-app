@@ -101,10 +101,32 @@ it cannot read, or older than 30 minutes, is not pushed. Where the node's firewa
 drops inbound TCP from containers, the relay is a container with a port published
 on the docker bridge address, forwarding through a unix socket to the tunnel.
 
+## On the cloud node
+
+`node/` is a round on `topics-permanent-node`, started from the Mac with
+`node/tbench` (its head lists the verbs; `tbench install` copies it to
+`~/.topics/tbench`). `before` and `after` are the two rounds; each measures
+`/root/bench/round/bundle-<name>.tgz`.
+
+- **What it counts.** Every model call of every arm passes through `meter.py`, which
+  writes its tokens to `/root/bench/round/ledger.jsonl`: calls cut half-way and the
+  server's own are in it, what others use on the same accounts is not. Points of the
+  week = list price x the points per dollar Topics measures (never under 0.0266) x 1.5.
+- **When it stops.** 5 points a round, 10 for both (the meter then refuses calls).
+  It waits, and goes on by itself, when no account is under 90% of the week and 80% of
+  the five hours, when a reading is missing or old, when the tunnel is down, and when
+  the disk has less than 13 GB.
+- **What brings it back.** systemd after a crash, the launchd job of the Mac after a
+  reboot of the node. The Mac holds the tunnel: without it calls wait five minutes.
+- Harbor runs from `/root/bench/hv`: the node's cleanup deletes a `uv` tool folder left
+  alone for a week.
+
 ## The bundle
 
 `make-bundle.sh <topics-server-rs> <turn-host> <node> <out.tgz>`, on linux-x64 with
-`patchelf`, compiles nothing. The server is the artifact `topics-server-rs-Linux`
+`patchelf` from pip and Node 22, compiles nothing. Ubuntu's own `patchelf` 0.18 with Node 26
+makes a node that crashes, and then no task is ever handed over: run
+`bin/node --version` from the bundle inside a task image first. The server is the artifact `topics-server-rs-Linux`
 of a `server-rs.yml` run (kept 7 days) whose `--program` says the key of the release
 to measure (`scripts/server-program-key.sh . <release>`); the turn host is
 `usr/bin/turn-host` in the `.deb` of the same release. Both need a newer libc than
