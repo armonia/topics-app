@@ -174,7 +174,8 @@ pub(crate) fn invalid(message: &str) -> Response {
 pub(crate) type Answer = Result<Response, Response>;
 
 /// `resolveProjectPath`: the resolved path when its REAL path is inside a known project.
-pub(crate) fn project_path(host: &dyn Host, input: &str) -> Option<PathBuf> {
+/// The one boundary: whoever else asks "is this a project folder" calls this.
+pub fn project_path(host: &dyn Host, input: &str) -> Option<PathBuf> {
     if input.is_empty() {
         return None;
     }

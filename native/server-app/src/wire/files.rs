@@ -4,7 +4,7 @@
 //! media cleanup and the commit message. The rest is mounted by `server-rs`
 //! (`solo_files.rs`), which reads multipart bodies and streams files.
 
-use std::path::Path;
+use std::path::{Component, Path};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -27,6 +27,7 @@ use topics_server_files::watch::{TreeWatch, Watchers};
 use topics_server_providers::registry::Registry as Providers;
 use topics_server_providers::{ChatMessage, ChatRole, CompletionOptions};
 use topics_server_review::ci::api::{github_gate, Lane};
+use topics_server_shared::server::canonical_project_path::canonical_project_path;
 use topics_server_system_around::housekeeping::media_cleanup as cleanup;
 use topics_server_system_around::housekeeping::ports::ProjectWatchHost;
 use topics_server_system_around::housekeeping::watcher::ProjectWatchers;
@@ -40,6 +41,17 @@ const MODEL_WAIT: Duration = Duration::from_secs(30);
 
 /// Bun's own limit on a request body.
 const MAX_BODY: usize = 128 * 1024 * 1024;
+
+/// May a paired device name `dir`, to bind a chat to it or to run something in it?
+/// Only inside a known project, by its real path: the boundary of the file routes.
+/// Callers ask for a device without the agent token; this computer is never asked.
+pub(crate) fn device_may_name(app: &App, dir: &str) -> bool {
+    let Some(host) = app.services.find::<ServerHost>() else { return false };
+    let real = canonical_project_path(dir, &app.ctx.home.to_string_lossy());
+    // A missing piece keeps the `..` after it as written, and would climb out once it appears.
+    let climbs = Path::new(&real).components().any(|part| part == Component::ParentDir);
+    !climbs && files::project_path(&*host, &real).is_some()
+}
 
 pub fn install(app: &Arc<App>) {
     let db = app.ctx.db.clone();
