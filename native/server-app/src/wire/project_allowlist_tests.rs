@@ -160,10 +160,8 @@ async fn from_this_computer_the_same_requests_pass() {
     assert_eq!((uri, b.send(false, method, uri, &body).await.0), (TERMINAL, 401), "the folder passes, the command does not");
 }
 
-/// The path is compared as written while a piece of it is missing, so the `..`
-/// after that piece is never folded. The device then makes the missing folder
-/// inside the project, and the stored path leads to the keys.
-#[ignore = "defect: a chat's projectPath with `..` behind a missing folder passes the check (client_project_path_refused in wire/chat_api/topics/ports.rs)"]
+/// A missing piece keeps the `..` after it unfolded. The device could then make
+/// that folder inside the project, and the stored path would lead to the keys.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_climb_hidden_behind_a_missing_folder_is_refused() {
     let b = bench("climb").await;
